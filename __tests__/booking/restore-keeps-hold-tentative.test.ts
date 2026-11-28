@@ -18,6 +18,7 @@ jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   restoreEarningsHold: jest.fn(),
 }));
 
+import "../fixtures/no-open-dispute";
 import { restoreRescheduledBooking } from "@/lib/booking/reschedule-restore";
 import type { Tx } from "@/lib/prisma";
 

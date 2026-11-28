@@ -121,6 +121,7 @@ jest.mock("../../lib/email/senders/booking", () => ({
     stageEmail(...(a as [])),
 }));
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import prisma from "../../lib/prisma";
 import {

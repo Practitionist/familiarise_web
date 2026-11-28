@@ -8,6 +8,10 @@
  * and the refund step re-reads doneAt under that lock.
  */
 
+import {
+  bookingIsFrozen,
+  DISPUTE_FREEZE_REFUSAL,
+} from "@/lib/payments/dispute-guard";
 import type { Prisma } from "@prisma/client";
 import type { z } from "zod";
 
@@ -536,6 +540,13 @@ export async function rebookIncidentRemedy(args: {
                   },
                 ],
               );
+              if (
+                await bookingIsFrozen(tx, {
+                  appointmentId: voided.appointmentId,
+                })
+              ) {
+                throw refuse("DISPUTE_ACTIVE", DISPUTE_FREEZE_REFUSAL);
+              }
               return commitRebook(tx, ctx);
             },
             { timeout: 15_000 },

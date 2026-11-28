@@ -25,6 +25,7 @@
  * and app/api/cleanup/settle-cancelled-sessions/route.ts (the ticker twin).
  */
 
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { HOST_CANCELLED_SESSION_REASON } from "@/lib/booking/class-sessions";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
@@ -1115,6 +1116,11 @@ async function settleEndedPlan(
               select: { id: true },
             });
             if (openReschedule) throw new PlanWaiting();
+            // A frozen plan does not reach its end: the dispute's verdict
+            // either moves the end out or ends it here on a later run.
+            if (await bookingIsFrozen(tx, { appointmentId })) {
+              throw new PlanWaiting();
+            }
             // An approved session-count remedy whose refund is not live yet
             // would be paid again by this share; ops retries or voids it first.
             const unsentRemedy =

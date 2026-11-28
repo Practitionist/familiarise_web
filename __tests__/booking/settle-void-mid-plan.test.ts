@@ -247,6 +247,7 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
+import "../fixtures/no-open-dispute";
 import {
   parsePlanCursor,
   settleCancelledSessions,
