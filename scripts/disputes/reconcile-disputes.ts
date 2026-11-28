@@ -283,6 +283,7 @@ async function reconcileDisputesUnlocked(opts: {
                   disputeId: dispute.disputeId,
                   amountPaise: dispute.amountPaise,
                   paymentId: payment.id,
+                  createdAt: dispute.createdAt,
                   payment: { amount: payment.amount },
                 },
                 newStatus,

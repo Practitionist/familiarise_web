@@ -1,3 +1,10 @@
+import {
+  applyDisputeVerdictToPlan,
+  flushFreezeNotices,
+  freezePlanForDispute,
+  type StagedFreezeNotices,
+} from "@/lib/booking/dispute-freeze";
+import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import type { Tx } from "@/lib/prisma";
 import {
   refundNoticeKind,
@@ -1399,10 +1406,12 @@ export async function handleDisputeCreated(
 
   let stagedNotification: StagedTrigger | null = null;
   let stagedDisputeEmails: StagedRecipientEmail[] = [];
+  let stagedFreeze: StagedFreezeNotices | null = null;
   let unadopted: UnadoptedDisputeEvent | null = null;
   const result = await withSerializableRetry(() => {
     stagedNotification = null;
     stagedDisputeEmails = [];
+    stagedFreeze = null;
     unadopted = null;
     return prisma.$transaction(
       async (tx) => {
@@ -1489,6 +1498,15 @@ export async function handleDisputeCreated(
           );
         }
 
+        // A dispute that arrives already decided freezes nothing.
+        stagedFreeze = DISPUTE_INACTIVE_FOR_GATING.includes(created.status)
+          ? null
+          : await freezePlanForDispute(tx, {
+              paymentId: payment.id,
+              disputeRowId: created.id,
+              now: new Date(),
+            });
+
         const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
         const notifications = await notifyDisputeCreated(
           [payment.userId],
@@ -1549,6 +1567,7 @@ export async function handleDisputeCreated(
       EMAIL_BUDGET_MS.WEBHOOK,
     ),
   ]);
+  if (stagedFreeze) await flushFreezeNotices(stagedFreeze);
   return result;
 }
 
@@ -1992,14 +2011,26 @@ const noMismatch = (
  */
 export async function settleDisputeVerdict(
   tx: Tx,
-  dispute: DisputeSettlementInput,
+  // `createdAt` is when the dispute opened: a plan it froze resumes later by the time since.
+  dispute: DisputeSettlementInput & { createdAt: Date },
   verdict: DisputeStatus,
   amountDeductedPaise: number | null,
 ): Promise<DisputeVerdictSettlement> {
+  // The plan the payment bought follows the money, in this same transaction.
+  const plan = (settledAs: "won" | "lost") =>
+    applyDisputeVerdictToPlan(tx, {
+      paymentId: dispute.paymentId,
+      openedAt: dispute.createdAt,
+      settledAs,
+      now: new Date(),
+    });
   switch (verdict) {
     case "WON":
-    case "WARNING_CLOSED":
-      return noMismatch(await settleWonDispute(tx, dispute));
+    case "WARNING_CLOSED": {
+      const settlement = await settleWonDispute(tx, dispute);
+      await plan("won");
+      return noMismatch(settlement);
+    }
     case "LOST":
     case "CHARGE_REFUNDED": {
       const { settledPaise, mismatch } = lostDisputeAmount(
@@ -2007,15 +2038,21 @@ export async function settleDisputeVerdict(
         verdict,
         amountDeductedPaise,
       );
-      return {
-        ...(await settleLostDispute(tx, dispute, settledPaise)),
-        deductionMismatch: mismatch,
-      };
+      const settlement = await settleLostDispute(tx, dispute, settledPaise);
+      await plan(settledPaise > 0 ? "lost" : "won");
+      return { ...settlement, deductionMismatch: mismatch };
     }
-    case "CLOSED":
-      return noMismatch(
-        await settleClosedDispute(tx, dispute, amountDeductedPaise),
+    case "CLOSED": {
+      const settlement = await settleClosedDispute(
+        tx,
+        dispute,
+        amountDeductedPaise,
       );
+      await plan(
+        amountDeductedPaise && amountDeductedPaise > 0 ? "lost" : "won",
+      );
+      return noMismatch(settlement);
+    }
     default:
       return noMismatch(NO_CLAWBACK_PAGE);
   }
