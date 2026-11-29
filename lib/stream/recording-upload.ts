@@ -26,6 +26,7 @@ import prisma, { type PrismaLike } from "@/lib/prisma";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
   insertRecordingUpload,
+  reapExpiredUpload,
   recordingUploadKey,
   rejectReasonOf,
   rejectUpload,
@@ -141,7 +142,14 @@ const uploadGateSelect = {
   },
   multipartUploads: {
     where: { status: { in: LIVE_UPLOAD } },
-    select: { id: true, uploadedById: true },
+    select: {
+      id: true,
+      purpose: true,
+      uploadedById: true,
+      expiresAt: true,
+      storageKey: true,
+      r2UploadId: true,
+    },
   },
   appointment: {
     select: {
@@ -309,6 +317,22 @@ async function callerProfileId(userId: string): Promise<string | null> {
   return profile?.id ?? null;
 }
 
+/** A release R2 refused leaves the row ABORTED; the expire-recordings sweep retries it. */
+async function reapExpiredUploads(
+  sessions: UploadGateRow["multipartUploads"],
+  now: Date,
+): Promise<void> {
+  for (const session of sessions) {
+    const { failures } = await reapExpiredUpload(session, now);
+    if (failures.length > 0) {
+      streamLogger.warn("Expired recording upload's R2 storage not released", {
+        uploadId: session.id,
+        error: failures[0],
+      });
+    }
+  }
+}
+
 type OpenOutcome =
   | { kind: "opened"; session: UploadSessionView }
   | { kind: "not-found" }
@@ -323,13 +347,22 @@ export async function openRecordingUpload(
 ): Promise<OpenOutcome> {
   const [row] = await loadUploadGates(prisma, { id: body.occurrenceId });
   if (!row) return { kind: "not-found" };
-  const refusal = uploadGateRefusal(row, {
+  const gateInput: UploadGateInput = {
     consultantProfileId: await callerProfileId(userId),
     attested: body.attested,
     now,
     retentionDeadline: await retentionOf(prisma, row, now),
     selfUploadId: null,
-  });
+  };
+  let refusal = uploadGateRefusal(row, gateInput);
+  // An expired session holds the live slot but can take no more bytes: reap it when nothing else blocks.
+  if (
+    refusal === "UPLOAD_IN_PROGRESS" &&
+    row.multipartUploads.every((u) => u.expiresAt <= now)
+  ) {
+    refusal = uploadGateRefusal({ ...row, multipartUploads: [] }, gateInput);
+    if (!refusal) await reapExpiredUploads(row.multipartUploads, now);
+  }
   if (refusal === "UPLOAD_IN_PROGRESS") {
     const own = row.multipartUploads.find((u) => u.uploadedById === userId);
     return { kind: "refused", code: refusal, uploadId: own?.id };

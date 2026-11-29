@@ -15,7 +15,12 @@ jest.mock("@/lib/rate-limit", () => ({
 }));
 const r2 = {
   createR2MultipartUpload: jest.fn(async () => "u-1"),
-  abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
+  abortR2MultipartUpload: jest.fn(
+    async (): Promise<{ success: boolean; error?: string }> => ({
+      success: true,
+    }),
+  ),
+  deleteR2Object: jest.fn(async () => ({ success: true })),
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
@@ -23,6 +28,7 @@ jest.mock("@/lib/storage/r2-client", () => ({
     r2.createR2MultipartUpload(...(a as [])),
   abortR2MultipartUpload: (...a: unknown[]) =>
     r2.abortR2MultipartUpload(...(a as [])),
+  deleteR2Object: (...a: unknown[]) => r2.deleteR2Object(...(a as [])),
 }));
 jest.mock("@/lib/stream/recording-handlers", () => ({
   stageAndSendRecordingReadyNotifications: jest.fn(),
@@ -39,6 +45,7 @@ const db = {
     rejectReason: null,
     createdAt: new Date(),
   })),
+  updateMany: jest.fn(async (_args: unknown) => ({ count: 1 })),
 };
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -46,7 +53,10 @@ jest.mock("@/lib/prisma", () => ({
     appointmentOccurrence: { findMany: async () => db.rows },
     consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
     subscription: { findUnique: async () => null },
-    multipartUpload: { create: (a: never) => db.create(a) },
+    multipartUpload: {
+      create: (a: never) => db.create(a),
+      updateMany: (a: never) => db.updateMany(a),
+    },
   },
 }));
 
@@ -88,7 +98,13 @@ function oneToOne(over: Record<string, unknown> = {}) {
       _count: { recordings: 0 },
       recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
     } as Record<string, unknown> | null,
-    multipartUploads: [] as { id: string; uploadedById: string | null }[],
+    multipartUploads: [] as Array<{
+      id: string;
+      uploadedById: string | null;
+      expiresAt?: Date;
+      storageKey?: string;
+      r2UploadId?: string;
+    }>,
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -432,5 +448,98 @@ describe("group attestation", () => {
   it("opens a group upload once the host attests", async () => {
     const res = await open(webinar(), body({ attested: true }));
     expect(res.status).toBe(201);
+  });
+});
+
+describe("an expired live upload at open", () => {
+  const live = (expiresAt: Date, uploadedById = "host-2") => ({
+    id: "s-old",
+    uploadedById,
+    expiresAt,
+    storageKey: "recordings/r-old/upload-s-old.mp4",
+    r2UploadId: "u-old",
+  });
+
+  it("no longer blocks: it is CAS-aborted and released, then the new session opens", async () => {
+    const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
+    expect(res.status).toBe(201);
+    expect(db.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "s-old",
+        purpose: "SESSION_RECORDING",
+        status: { in: ["OPEN", "ASSEMBLED"] },
+        expiresAt: { lte: expect.any(Date) },
+      },
+      data: { status: "ABORTED" },
+    });
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith({
+      key: "recordings/r-old/upload-s-old.mp4",
+      uploadId: "u-old",
+    });
+    expect(r2.deleteR2Object).toHaveBeenCalledWith({
+      key: "recordings/r-old/upload-s-old.mp4",
+    });
+    expect(db.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens even when R2 refuses the release; the row stays ABORTED for the sweep", async () => {
+    r2.abortR2MultipartUpload.mockResolvedValueOnce({
+      success: false,
+      error: "HTTP 503",
+    });
+    const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
+    expect(res.status).toBe(201);
+    expect(db.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unexpired session still answers UPLOAD_IN_PROGRESS and is left alone", async () => {
+    const res = await open(
+      oneToOne({
+        multipartUploads: [live(new Date(Date.now() + 60_000), "host-1")],
+      }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-old",
+      }),
+    });
+    expect(db.updateMany).not.toHaveBeenCalled();
+    expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+  });
+
+  it("is not reaped when another gate also blocks, and that gate answers", async () => {
+    const row = withMeeting(oneToOne({ multipartUploads: [live(ago(1000))] }), {
+      _count: { recordings: 5 },
+    });
+    const res = await open(row);
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "RECORDING_UPLOAD_LIMIT" }),
+    });
+    expect(db.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("two opens racing the reap: one CAS wins, one insert wins, the other answers 409", async () => {
+    db.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    db.create.mockImplementationOnce(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        ...data,
+        rejectReason: null,
+        createdAt: new Date(),
+      }),
+    );
+    db.create.mockRejectedValueOnce(
+      Object.assign(new Error("dup"), { code: "P2002" }),
+    );
+    const row = oneToOne({ multipartUploads: [live(ago(1000))] });
+    const [a, b] = await Promise.all([open(row), open(row)]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    expect(db.updateMany).toHaveBeenCalledTimes(2);
+    // Only the CAS winner released the expired session's storage.
+    expect(r2.deleteR2Object).toHaveBeenCalledTimes(1);
   });
 });
