@@ -41,6 +41,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 - [01-booking-system-hld.md](./start-here/01-booking-system-hld.md) - Booking system high-level design: pipeline, allocation, concurrency layers, state machines, cron architecture
 - [02-money-system-hld.md](./start-here/02-money-system-hld.md) - Money system high-level design: pricing, capture, legs, ledger, earnings, payouts, refunds and policy decisions
 - [03-booking-and-money-machinery.md](./start-here/03-booking-and-money-machinery.md) - Canonical worked guide: the seeded cast, the entity model, numeric permutation walk-throughs and end-to-end examples, with pointers to the scoping matrices and the 20 ledger permutations
+- [11-files-and-media-hld.md](./start-here/11-files-and-media-hld.md) - Files and media high-level design: the storage rule and map, four files followed end to end, the shared upload blocks, the erasure fan-out and the steps only the owner can do
 
 ---
 
@@ -189,6 +190,7 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [12-error-handling.md](./stream/12-error-handling.md) - Error handling
 - [13-recording-webhooks.md](./stream/13-recording-webhooks.md) - Recording webhooks
 - [19-recordings-lifecycle-and-access.md](./stream/19-recordings-lifecycle-and-access.md) - Recording lifecycle, retention and shared-run access
+- [20-uploaded-recordings.md](./stream/20-uploaded-recordings.md) - (planned) Host upload of a recording, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
 - [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
@@ -283,9 +285,11 @@ The public reputation rail (`ConsultantReview`, `ConsultantReviewRevision`, the 
 
 ### Storage
 
-Storage management and document review system.
+Where every file lives, how it is keyed, who can read it and which job cleans it up.
 
-- [management-strategy.md](./storage/management-strategy.md) - Storage management strategy
+- [01-storage-map-and-buckets.md](./storage/01-storage-map-and-buckets.md) - Every bucket and R2 store, key conventions, who can read what, the cleanup jobs, and the planned presigned image path
+- [02-browser-multipart-upload.md](./storage/02-browser-multipart-upload.md) - (planned) Browser multipart upload to R2: the session, its state machine, the invariants and the R2 settings
+- [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - (planned) The storage rule, the eight owner decisions on files and media, the Elluminar boundary and what the replay research found
 
 ---
 
