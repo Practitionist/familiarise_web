@@ -824,10 +824,11 @@ describe("the window and its position", () => {
       }),
     );
 
-    mockList.mockResolvedValue([]);
+    // The list still shows it on the fourth pass: it is passed over, not handed over again.
     mockReadCheckpoint.mockResolvedValue(third.checkpoint);
-    await discoverGatewayRefunds(never, minutesLater(15));
+    const fourth = await discoverGatewayRefunds(never, minutesLater(15));
 
+    expect(fourth).toMatchObject({ listed: 1, notHeld: 1, errors: [] });
     expect(mockHandleRefundCreated).toHaveBeenCalledTimes(1);
     expect(mockList).toHaveBeenLastCalledWith(
       { from: NOW_S - DAY_S, to: NOW_S + 900 },
