@@ -45,6 +45,7 @@ jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
+  SessionFiles: () => null,
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 

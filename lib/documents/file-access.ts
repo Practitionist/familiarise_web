@@ -111,6 +111,7 @@ const materialFileSelect = {
   storagePath: true,
   originalName: true,
   mimeType: true,
+  isStorageMissing: true,
   organizationId: true,
   consultationPlan: { select: planOwnerSelect },
   subscriptionPlan: { select: planOwnerSelect },
@@ -185,6 +186,15 @@ export async function authorizePlanMaterial(
     material.webinarPlan?.consultantProfile?.userId ??
     material.classPlan?.consultantProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;
+  // Only a reader learns the object is gone; anyone else reads not found above.
+  if (material.isStorageMissing) {
+    return {
+      ok: false,
+      code: "STORAGE_MISSING",
+      viewerIsUploader,
+      appointmentId: null,
+    };
+  }
   return {
     ok: true,
     file: {

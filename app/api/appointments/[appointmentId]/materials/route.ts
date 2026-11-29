@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth-server";
 import { answerFileRoute, fileApiError } from "@/lib/documents/api-error";
 import { readBookingMaterials } from "@/lib/plans/booking-materials";
 
-/** The booking's plan materials the viewer may open; metadata only, opened through the viewer route. */
+/** The booking's plan materials the viewer may open, whole-offering and per session; metadata only, opened through the viewer route. */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ appointmentId: string }> },
@@ -18,9 +18,8 @@ export async function GET(
       session.user.id,
     );
     if (!materials) return fileApiError("NOT_FOUND");
-    return NextResponse.json(
-      { materials },
-      { headers: { "Cache-Control": "private, no-store" } },
-    );
+    return NextResponse.json(materials, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   }, "plans");
 }

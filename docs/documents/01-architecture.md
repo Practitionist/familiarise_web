@@ -56,7 +56,7 @@ sequenceDiagram
     Browser->>API: 3. POST /documents { storagePath, originalName, mimeType, fileSize, description, parentDocumentId }
     API->>SB: verifyDirectUploadedObject (4 KB range magic-byte header check)
     API->>DB: BEGIN + SELECT 1 FROM "Appointment" WHERE id = $1 FOR UPDATE
-    API->>DB: Replay lookup by storagePath; re-resolve party on tx, repeat the checks, allocate the slot + INSERT
+    API->>DB: Replay lookup by storagePath, then re-resolve party on tx, repeat the checks, allocate the slot + INSERT
     API->>DB: COMMIT
     API-->>Browser: 201 Created (200 when the replay found the first attempt's row)
 ```
@@ -95,6 +95,39 @@ All six library routes run inside `timedLibraryRead` (`lib/library/timed-read.ts
 ## 4. Error Model
 
 Document, material, recording, explore-recording, organisation-material and admin or staff document routes answer failures with `{ code, message }` from `lib/documents/file-errors.ts` (for example `REMOVAL_NOT_REQUESTED`, `SUPPORT_UNAVAILABLE`, `RECORDING_DECLINED`). The removal-request route returns `removal.supportThreadId`; if the support thread cannot be raised it withdraws the request with a conditional `updateMany` and answers 503 `SUPPORT_UNAVAILABLE`. The middleware answers a signed-out API call with a coded 401 `{ code, message }`, and file routes write one log line per unhandled error because previews send Sentry only 10% of errors other than uncaught Next server errors. `MEDIA_UNPLAYABLE` is raised by the player after one failed retry. The replay purchase route, the meeting recording-consent and recording-info routes and the verification routes keep their older shapes.
+
+## 5. Plan-Material Scopes, Caps and Missing Objects
+
+A `PlanMaterial` row is scoped by `sessionOrdinal` and an optional `classId` or `webinarId` (whole offering, one session of every batch, one session of one batch; the product rules and the access flowchart are in the [README](./README.md#plan-materials)).
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant API as Next.js API
+    participant DB as PostgreSQL
+    participant SB as Supabase Storage (private)
+
+    Browser->>API: POST /plans/classes/:planId/materials/upload-url { file, scope }
+    API->>DB: assertScopeOnPlan (early answer, no lock)
+    API->>SB: createSignedUploadUrl(plans/class-plans/{planId}/{name})
+    API-->>Browser: { uploadUrl, storagePath, mimeType }
+    Browser->>SB: PUT binary payload
+    Browser->>API: POST /plans/classes/:planId/materials { storagePath, ..., scope }
+    API->>DB: Replay lookup by storagePath (200 on a match)
+    API->>SB: verifyDirectUploadedObject
+    API->>DB: BEGIN + SELECT 1 FROM "ClassPlan" WHERE id = $1 FOR UPDATE
+    API->>DB: Replay lookup, assertScopeOnPlan on tx, count the scope's rows, INSERT with order = max + 1
+    API->>DB: COMMIT
+    API-->>Browser: 201 Created, or 400 / 409 with the object discarded
+```
+
+### Invariants
+
+1. **One lock, every check on `tx`.** The commit, a scope move (`PATCH` with `scope`) and a replace that carries a scope take `lockPlanRowForUpdate` and then run `assertScopeOnPlan` and the cap count on the transaction client. The batch check puts the plan in the same `where` (`{ id: classId, classPlanId: planId, deletedAt: null }`) and requires exactly one row; a webinar run is checked the same way against `webinarPlanId`.
+2. **Caps per scope.** The count is over one scope's rows only: 25 for the whole offering, 10 for each session scope, where a scope is the triple (ordinal, batch or every batch). Two concurrent commits into a scope holding 9 files serialize on the plan row, so one takes the tenth slot and the other answers `SESSION_MATERIAL_LIMIT_REACHED` (database-tier test `__tests__/db/session-materials.db.test.ts`). A move counts the destination scope without the moving row.
+3. **Session count.** A class plan's sessions are `ClassPlan.totalSessions`; a webinar run is one session (`WEBINAR_SESSION_COUNT`). A commit or move past the count answers `MATERIAL_SCOPE_INVALID`. When a host lowers `totalSessions`, rows past the new count stay: `readBookingMaterials` leaves them out for learners and returns them to hosts with `scheduled: false`.
+4. **Order within a scope.** A new or moved file takes `max(order) + 1` of its scope, and `PUT .../materials/order` takes one scope and the exact ids of that scope.
+5. **Missing objects.** The `documents` pass of `scripts/cleanup/reconcile-document-storage.ts` reads `PlanMaterial` rows beside `AppointmentDocument` rows: a row whose path is absent from the listing gets `isStorageMissing = true` and `missingDetectedAt` once, and a flagged row whose object is listed again is cleared. Flags are written in one `updateMany` per table and direction, and the run reports once. `authorizePlanMaterial` (`lib/documents/file-access.ts`) answers `STORAGE_MISSING` only after the reader check passed, and a verified replace clears the flag.
 
 ---
 
