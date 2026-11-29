@@ -105,32 +105,42 @@ const completedTx = (outcome: "LEARNER_ABSENT" | "HELD") =>
 const notices = { entityRef: "appointment:apt-1", bells: [], emails: null };
 
 it.each([
-  ["a negative verdict ops overturn", "LEARNER_ABSENT", "LEARNER_ABSENT", 1],
-  [
-    "a verdict that changed since the notice was rendered",
-    "HELD",
-    "LEARNER_ABSENT",
-    0,
-  ],
-  ["a non-negative verdict", "HELD", "HELD", 0],
+  ["a negative verdict ops overturn", 1, "LEARNER_ABSENT", "HELD"],
+  ["a non-negative verdict", 0, "HELD", "LEARNER_ABSENT"],
 ] as const)(
   "%s stages the reviewed notice %i time(s), in the overturn's transaction",
-  async (_label, stored, renderedFrom, times) => {
+  async (_label, times, stored, to) => {
     const tx = completedTx(stored);
     await setSessionOutcome(tx, {
       occurrenceId: "occ-1",
-      outcome:
-        stored === renderedFrom && stored === "HELD"
-          ? "LEARNER_ABSENT"
-          : "HELD",
+      outcome: to,
       actorUserId: "ops-1",
-      review: { from: renderedFrom, notices: notices as never },
+      review: { from: stored, notices: notices as never },
     });
     expect(stageNotices.mock.calls).toEqual(
       Array.from({ length: times }, () => [tx, notices]),
     );
   },
 );
+
+it("refuses the overturn when the verdict under the lock is not the one the door read, writing and staging nothing", async () => {
+  // The door read HELD and rendered no notice; another operator made it learner absent since.
+  const updateMany = jest.fn(async () => ({ count: 1 }));
+  const tx = completedTx("LEARNER_ABSENT");
+  Object.assign(tx.appointmentOccurrence, { updateMany });
+
+  await expect(
+    setSessionOutcome(tx, {
+      occurrenceId: "occ-1",
+      outcome: "HELD",
+      actorUserId: "ops-1",
+      review: { from: "HELD", notices: null },
+    }),
+  ).rejects.toMatchObject({ code: "SESSION_MOVED", httpStatus: 409 });
+
+  expect(updateMany).not.toHaveBeenCalled();
+  expect(stageNotices).not.toHaveBeenCalled();
+});
 
 it("an expert absent that runs the no-show claim stages the reviewed notice with the claim, and sends it after the claim's own refund drive", async () => {
   // A parked consultation session whose learner absence both sides were told of.

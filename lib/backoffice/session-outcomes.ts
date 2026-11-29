@@ -172,8 +172,11 @@ type OverturnArgs = {
   outcome: OccurrenceOutcome;
   actorUserId: string;
   now?: Date;
-  /** Rendered before the transaction for the negative verdict read then; staged only if it still stands. */
-  review?: { from: OccurrenceOutcome; notices: PreparedOutcomeNotices };
+  /** The door's read before the lock: the overturn is refused unless the row still shows `from`, the verdict `notices` was rendered for. */
+  review?: {
+    from: OccurrenceOutcome | null;
+    notices: PreparedOutcomeNotices | null;
+  };
 };
 
 /** Ops changing a negative verdict to anything else: both sides were told of it, so both hear the result. */
@@ -619,18 +622,26 @@ async function oweSessionRefund(
   };
 }
 
-/** Stages the reviewed notice in the overturn's transaction, only while the negative verdict it was rendered for still stands. */
+/** Stages the reviewed notice in the overturn's transaction; `assertUnmoved` has held the row to the verdict it was rendered for. */
 async function stageReviewedNotices(
   tx: Tx,
   occ: Pick<OverturnRow, "outcome">,
   args: OverturnArgs,
 ): Promise<StagedOutcomeNotices | null> {
-  const { review } = args;
-  return review &&
-    review.from === occ.outcome &&
-    isNegativeOverturn(occ.outcome, args.outcome)
-    ? stageOutcomeNotices(tx, review.notices)
+  const notices = args.review?.notices;
+  return notices && isNegativeOverturn(occ.outcome, args.outcome)
+    ? stageOutcomeNotices(tx, notices)
     : null;
+}
+
+/** The door chose its notice on the verdict it read before the lock; one that changed since is the operator's to read again. */
+function assertUnmoved(
+  occ: Pick<OverturnRow, "outcome">,
+  review: OverturnArgs["review"],
+): void {
+  if (review && review.from !== occ.outcome) {
+    throw new OpsRefusal("SESSION_MOVED", "This session changed; reload.");
+  }
 }
 
 /** Attempts the staged reviewed notice once the overturn has committed. */
@@ -655,6 +666,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     select: OVERTURN_SELECT,
   });
   assertDecided(occ, now);
+  assertUnmoved(occ, args.review);
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;
   if (args.outcome === "HOST_ABSENT" && occ.appointment.consultation) {
@@ -768,36 +780,35 @@ export async function overturnSessionOutcome(args: {
   // Keys the reviewed notice only; the overturn reads its own clock under the lock.
   const reviewedAt = new Date();
   const from = occ.outcome;
-  const notices =
-    from && isNegativeOverturn(from, args.outcome)
-      ? await prepareReviewedOutcomeNotices({
-          occurrenceId: args.occurrenceId,
-          appointmentId: occ.appointmentId,
-          startsAt: occ.startsAt,
-          endsAt: occ.endsAt,
-          outcome: args.outcome,
-          reviewedAt,
-        }).catch((err: unknown) => {
-          // A negative verdict is never changed with nobody told: refused before the lock, reported once.
-          reportSentryError(err, {
-            subsystem: "booking",
-            op: "session.set-outcome.reviewed-notice",
-            extra: { occurrenceId: args.occurrenceId },
-          });
-          throw new OpsRefusal(
-            "NOTICE_UNPREPARED",
-            "We couldn't prepare the notice both sides get, so the outcome was not changed. Try again.",
-            503,
-          );
-        })
-      : null;
+  const notices = isNegativeOverturn(from, args.outcome)
+    ? await prepareReviewedOutcomeNotices({
+        occurrenceId: args.occurrenceId,
+        appointmentId: occ.appointmentId,
+        startsAt: occ.startsAt,
+        endsAt: occ.endsAt,
+        outcome: args.outcome,
+        reviewedAt,
+      }).catch((err: unknown) => {
+        // A negative verdict is never changed with nobody told: refused before the lock, reported once.
+        reportSentryError(err, {
+          subsystem: "booking",
+          op: "session.set-outcome.reviewed-notice",
+          extra: { occurrenceId: args.occurrenceId },
+        });
+        throw new OpsRefusal(
+          "NOTICE_UNPREPARED",
+          "We couldn't prepare the notice both sides get, so the outcome was not changed. Try again.",
+          503,
+        );
+      })
+    : null;
   const { afterCommit, ...result } = await withAppointmentLock(
     occ.appointmentId,
     () =>
       prisma.$transaction((tx) =>
         setSessionOutcome(tx, {
           ...args,
-          ...(from && notices && { review: { from, notices } }),
+          review: { from, notices },
         }),
       ),
   );

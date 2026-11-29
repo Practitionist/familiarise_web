@@ -113,3 +113,19 @@ it("refuses the overturn, before the lock, when the reviewed notice cannot be pr
   expect(cancelMakeUp).not.toHaveBeenCalled();
   expect(reportError).toHaveBeenCalledTimes(1);
 });
+
+it("hands the overturn the verdict it read before the lock, so one made negative since is refused, not changed with nobody told", async () => {
+  // The door read an inconclusive session and prepared no notice; under the lock it is a cut-short void.
+  findOccurrence.mockResolvedValue({ ...voided, outcome: "INCONCLUSIVE" });
+
+  await expect(
+    overturnSessionOutcome({
+      occurrenceId: "occ-1",
+      outcome: "HELD",
+      actorUserId: "ops-1",
+    }),
+  ).rejects.toMatchObject({ code: "SESSION_MOVED", httpStatus: 409 });
+
+  expect(prepareReviewed).not.toHaveBeenCalled();
+  expect(cancelMakeUp).not.toHaveBeenCalled();
+});
