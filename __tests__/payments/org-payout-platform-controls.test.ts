@@ -7,7 +7,7 @@
  * co-approval by someone other than its maker or org approver, a platform hold
  * parks it, verifying a sponsor releases only that sponsor's trust park, one
  * org's batch failure is counted without aborting the run, and a stuck org
- * payout is re-armed only when the gateway confirms it holds none.
+ * payout is retried in place only when the gateway confirms it holds none.
  */
 
 type Row = Record<string, unknown>;
@@ -98,10 +98,13 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   mapGatewayStatus: jest.fn(),
   WEBHOOK_STATUS_MAP: {},
 }));
+const retryStagedOrgPayout = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
   applyOrgGatewayStatus: jest.fn(),
   handlePayoutWebhook: jest.fn(),
   markOrgPayoutFailed: jest.fn(),
+  retryStagedOrgPayout: (...a: unknown[]) => retryStagedOrgPayout(...a),
+  failOrgPayoutNeverSent: jest.fn(),
 }));
 
 const db = {
@@ -339,13 +342,18 @@ it("counts an org's batch failure once and still batches the next org", async ()
   );
 });
 
-it("re-arms a stuck org payout only when the gateway confirms it holds none", async () => {
+it("retries a stuck org payout in place only when the gateway confirms it holds none", async () => {
   payout = {
     id: "op_s",
     status: "PROCESSING",
     gatewayPayoutId: null,
+    retryCount: 0,
     updatedAt: new Date(0),
   };
+  retryStagedOrgPayout.mockResolvedValue({
+    kind: "sent",
+    providerPayoutId: "pout_retry",
+  });
   findByReference.mockResolvedValueOnce({
     kind: "gateway_error",
     detail: "503",
@@ -353,9 +361,11 @@ it("re-arms a stuck org payout only when the gateway confirms it holds none", as
   const first = await handleStuckPayouts();
   expect(payout.status).toBe("PROCESSING");
   expect(first.errors).toHaveLength(1);
+  expect(retryStagedOrgPayout).not.toHaveBeenCalled();
 
   findByReference.mockResolvedValueOnce({ kind: "none" });
   const second = await handleStuckPayouts();
-  expect(payout.status).toBe("APPROVED");
+  expect(retryStagedOrgPayout).toHaveBeenCalledWith("op_s");
+  expect(payout.status).toBe("PROCESSING");
   expect(second.retriedCount).toBe(1);
 });

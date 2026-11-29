@@ -42,6 +42,8 @@ export {
   processPendingOrgPayouts,
   markOrgPayoutCompleted,
   markOrgPayoutFailed,
+  retryStagedOrgPayout,
+  failOrgPayoutNeverSent,
   markOrgPayoutReversed,
 } from "./org-payout-service";
 export type { OrgProcessingResult, OrgBatchResult } from "./org-payout-service";

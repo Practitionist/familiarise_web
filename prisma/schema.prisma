@@ -2340,7 +2340,9 @@ model OrganizationPayout {
 
   payoutReference            String?
   failureReason              String?
-  /// Sends attempted after the first. Reserved: nothing writes or reads it yet.
+  /// Sends attempted after the first. `retryStagedOrgPayout` increments it by compare-and-set to
+  /// record each retry in place; the stuck-payout job reads it against
+  /// PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS and fails the payout at the ceiling.
   retryCount                 Int       @default(0)
   processedAt                DateTime? @db.Timestamptz
   failedAt                   DateTime? @db.Timestamptz

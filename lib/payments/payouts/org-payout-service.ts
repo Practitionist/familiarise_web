@@ -75,6 +75,9 @@ import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
   classifyGatewaySubmissionError,
+  decidePayoutSend,
+  type PayoutSendChecks,
+  type StagedPayoutRetry,
   computeResidentPayoutTds,
   DISPUTE_GATED_PAYMENT_WHERE,
   PayoutMakerCheckerError,
@@ -854,8 +857,9 @@ async function processOrgPayoutClaim(
           }
 
           // Read in the claim's own transaction, so a freeze, suspension or account change committed before it refuses the claim.
+          // Nothing has been sent yet, so a changed account refuses the payout like any other check.
           const refusal = await orgPayoutAccountRefusal(tx, row);
-          if (refusal.kind === "refused") {
+          if (refusal.kind !== "ok") {
             const failure = await failUnpaidOrgPayoutTx(
               tx,
               payoutId,
@@ -989,7 +993,7 @@ async function processOrgPayoutClaim(
     prisma,
     await readOrgPayoutDestinationRow(prisma, payoutId),
   );
-  if (fresh.kind === "refused") {
+  if (fresh.kind !== "ok") {
     const failure = await withSerializableRetry(() =>
       prisma.$transaction(
         (tx) =>
@@ -1078,11 +1082,15 @@ type OrgPayoutDestinationRow = {
   currency: string;
   paymentGateway: PaymentGateway;
   createdAt: Date;
+  netPayoutPaise: number;
+  retryCount: number;
+  tdsDeductedAt: Date | null;
   orgPayoutAccount: {
     status: string;
     razorpayFundAccountId: string | null;
     payoutsAllowedAfter: Date | null;
     payoutsFrozenAt: Date | null;
+    updatedAt: Date;
   } | null;
 };
 
@@ -1101,12 +1109,16 @@ async function readOrgPayoutDestinationRow(
       currency: true,
       paymentGateway: true,
       createdAt: true,
+      netPayoutPaise: true,
+      retryCount: true,
+      tdsDeductedAt: true,
       orgPayoutAccount: {
         select: {
           status: true,
           razorpayFundAccountId: true,
           payoutsAllowedAfter: true,
           payoutsFrozenAt: true,
+          updatedAt: true,
         },
       },
     },
@@ -1123,7 +1135,8 @@ async function orgPayoutAccountRefusal(
   payout: OrgPayoutDestinationRow,
 ): Promise<
   | { kind: "refused"; reason: string }
-  | { kind: "ok"; destination: OrgPayoutDestination }
+  | { kind: "changed"; reason: string }
+  | { kind: "ok"; destination: OrgPayoutDestination; accountUpdatedAt: Date }
 > {
   const refused = (reason: string) => ({ kind: "refused" as const, reason });
 
@@ -1144,6 +1157,7 @@ async function orgPayoutAccountRefusal(
           razorpayFundAccountId: true,
           payoutsAllowedAfter: true,
           payoutsFrozenAt: true,
+          updatedAt: true,
         },
       });
   const fallbackHold = fallback ? payoutAccountHold(fallback) : null;
@@ -1174,12 +1188,15 @@ async function orgPayoutAccountRefusal(
     ? payoutAccountChangedAt(account)
     : null;
   if (changedAt !== null && changedAt > payout.createdAt.getTime()) {
-    return refused(
-      "PAYOUT_ACCOUNT_CHANGED: the payout account changed after this payout was created; its earnings return to the next batch, which needs a fresh approval",
-    );
+    return {
+      kind: "changed",
+      reason:
+        "PAYOUT_ACCOUNT_CHANGED: the payout account changed after this payout was created; its earnings return to the next batch, which needs a fresh approval",
+    };
   }
   return {
     kind: "ok",
+    accountUpdatedAt: account.updatedAt,
     destination: {
       fundAccountId,
       amountPaise: payout.amountPaise,
@@ -1192,7 +1209,7 @@ async function orgPayoutAccountRefusal(
 async function submitOrgPayoutToGateway(
   payoutId: string,
   destination: OrgPayoutDestination,
-): Promise<void> {
+): Promise<string> {
   const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
   const sdk = getRazorpayPayoutsService();
   const idempotencyKey = sdk.generateIdempotencyKey(payoutId);
@@ -1217,6 +1234,181 @@ async function submitOrgPayoutToGateway(
       gatewayResponseRaw: response as unknown as Prisma.JsonObject,
     },
   });
+  return response.id;
+}
+
+/** The money checks of the send gate over one organisation payout's batched earnings. */
+function orgMoneyChecks(
+  tx: Tx,
+  payout: { id: string; amountPaise: number; netPayoutPaise: number | null },
+): Pick<
+  PayoutSendChecks,
+  "activeDispute" | "refundInFlightOrOwed" | "shortfall"
+> {
+  const gated = async (payment: Prisma.PaymentWhereInput) =>
+    (await tx.organizationEarnings.findFirst({
+      where: { orgPayoutId: payout.id, payment },
+      select: { id: true },
+    })) !== null;
+  return {
+    activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
+    refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
+    shortfall: async () => {
+      const owedAgg = await tx.organizationEarnings.aggregate({
+        where: { orgPayoutId: payout.id },
+        _sum: { orgSharePaise: true, refundedAmountPaise: true },
+      });
+      const owedPaise =
+        sumPaise(owedAgg._sum.orgSharePaise) -
+        sumPaise(owedAgg._sum.refundedAmountPaise);
+      const expectedPaise = payout.netPayoutPaise ?? payout.amountPaise;
+      return owedPaise < expectedPaise ? { owedPaise, expectedPaise } : null;
+    },
+  };
+}
+
+/** A payout nothing reached the gateway for: still PROCESSING, no gateway payout bound. */
+const ORG_PROCESSING_UNSENT = {
+  status: "PROCESSING",
+  gatewayPayoutId: null,
+} satisfies Prisma.OrganizationPayoutWhereInput;
+
+/**
+ * Sends a claimed organisation payout again, in place: the caller holds the
+ * gateway's fresh "no payout under this reference". The row stays PROCESSING;
+ * the send gate runs in the transaction that records the attempt by a
+ * compare-and-set on `retryCount`; the body is the minted amount under the
+ * payout's own key. An account row written since the first submission holds
+ * the retry, and no error from the re-send fails the row.
+ */
+export async function retryStagedOrgPayout(
+  payoutId: string,
+): Promise<StagedPayoutRetry> {
+  const livePayoutsEnabled = process.env.ENABLE_LIVE_PAYOUTS === "true";
+  const moved = { kind: "moved" as const };
+  const decision = await withSerializableRetry(
+    () =>
+      prisma.$transaction(
+        async (tx) => {
+          const row = await readOrgPayoutDestinationRow(tx, payoutId);
+          if (row.status !== "PROCESSING" || row.gatewayPayoutId) return moved;
+          let destination: OrgPayoutDestination | null = null;
+          const verdict = await decidePayoutSend({
+            livePayoutsEnabled,
+            platformHeld: async () => row.platformHeldAt !== null,
+            destination: async () => {
+              const check = await orgPayoutAccountRefusal(tx, row);
+              if (check.kind !== "ok") return check;
+              if (
+                !row.tdsDeductedAt ||
+                check.accountUpdatedAt > row.tdsDeductedAt
+              ) {
+                return {
+                  kind: "changed",
+                  reason:
+                    "PAYOUT_ACCOUNT_CHANGED_SINCE_FIRST_SEND: the payout account was written after this payout was first submitted",
+                };
+              }
+              destination = check.destination;
+              return { kind: "ok" };
+            },
+            ...orgMoneyChecks(tx, { id: payoutId, ...row }),
+          });
+          if (verdict.kind === "hold") {
+            return {
+              kind: "held" as const,
+              reason: verdict.reason,
+              hold: verdict.hold,
+            };
+          }
+          if (verdict.kind === "fail") {
+            const failure = await failUnpaidOrgPayoutTx(
+              tx,
+              payoutId,
+              verdict.reason,
+              "FAILED",
+              "PROCESSING_UNSENT",
+            );
+            if (failure.wasNoOp) return moved;
+            return {
+              kind: "failed" as const,
+              reason: verdict.reason,
+              failure,
+            };
+          }
+          const attempt = await tx.organizationPayout.updateMany({
+            where: {
+              id: payoutId,
+              ...ORG_PROCESSING_UNSENT,
+              retryCount: row.retryCount,
+            },
+            data: { retryCount: { increment: 1 } },
+          });
+          if (attempt.count === 0 || !destination) {
+            return { kind: "moved" as const };
+          }
+          return { kind: "send" as const, destination };
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 25_000,
+        },
+      ),
+    1,
+  );
+  if (decision.kind === "failed") {
+    await deliverOrgPayoutFailureNotices(
+      decision.failure,
+      payoutId,
+      "FAILED",
+      decision.reason,
+    );
+    return { kind: "failed", reason: decision.reason };
+  }
+  if (decision.kind !== "send") return decision;
+
+  try {
+    const providerPayoutId = await submitOrgPayoutToGateway(
+      payoutId,
+      decision.destination,
+    );
+    return { kind: "sent", providerPayoutId };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await prisma.organizationPayout.updateMany({
+      where: { id: payoutId, ...ORG_PROCESSING_UNSENT },
+      data: {
+        failureReason:
+          `Retry outcome unknown; awaiting reconcile by reference id: ${message}`.slice(
+            0,
+            500,
+          ),
+      },
+    });
+    return { kind: "held", reason: `retry outcome unknown: ${message}` };
+  }
+}
+
+/** Fails a payout the gateway confirms it never received and returns its earnings; a lost CAS is a no-op. */
+export async function failOrgPayoutNeverSent(
+  payoutId: string,
+  reason: string,
+): Promise<{ wasNoOp: boolean; status: PayoutStatus }> {
+  const result = await withSerializableRetry(() =>
+    prisma.$transaction(
+      (tx) =>
+        failUnpaidOrgPayoutTx(
+          tx,
+          payoutId,
+          reason,
+          "FAILED",
+          "PROCESSING_UNSENT",
+        ),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+  await deliverOrgPayoutFailureNotices(result, payoutId, "FAILED", reason);
+  return { wasNoOp: result.wasNoOp, status: result.status };
 }
 
 async function markPayoutFailedFromSubmission(
@@ -1386,18 +1578,7 @@ async function redriveSingleOrgPayoutRow(
         data: { gatewayPayoutId },
       });
     } else if (lookup.kind === "none") {
-      // A re-drive never sends: re-armed APPROVED, the next processOrgPayout re-runs every first-send gate.
-      // `updatedAt` pins the claim the lookup saw; a newer claim moved it, so its create is never undone.
-      const reset = await prisma.organizationPayout.updateMany({
-        where: {
-          id: p.id,
-          status: "PROCESSING",
-          gatewayPayoutId: null,
-          updatedAt: p.updatedAt,
-        },
-        data: { status: "APPROVED" },
-      });
-      if (reset.count > 0) result.advanced++;
+      // The re-drive only reconciles: the stuck-payout job retries this row in place, through the send gate.
       return;
     } else {
       result.errors.push(

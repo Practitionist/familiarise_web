@@ -13,6 +13,7 @@ import {
   getIndianFYQuarter,
 } from "@/lib/payments/tax/tds-service";
 import { MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { PAYOUT_CONSTANTS } from "./constants";
 import { isDefinitiveGatewayRejection } from "./razorpay-payouts";
 
 /** Claim gate, both payout rails: an active dispute on an earning's payment blocks the payout. */
@@ -287,4 +288,31 @@ export async function decidePayoutSend(
     };
   }
   return { kind: "send" };
+}
+
+/** What one retry in place of a staged payout did. */
+export type StagedPayoutRetry =
+  | { kind: "sent"; providerPayoutId: string }
+  /** A staged amount of zero moves no cash and completes locally. */
+  | { kind: "completed" }
+  /** Nothing moved and nothing was released; `hold` names a gate, absent for a lost claim or an unknown send outcome. */
+  | { kind: "held"; reason: string; hold?: PayoutSendHold }
+  /** Failed with its earnings returned to READY. */
+  | { kind: "failed"; reason: string }
+  /** No longer an unsent PROCESSING payout, or another run took this attempt: nothing was done. */
+  | { kind: "moved" };
+
+/**
+ * True when a payout with this many retries behind it has used its sends
+ * (`PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS`, the first included): on a fresh
+ * "none" it fails and returns its earnings instead of being sent again.
+ */
+export function retryCeilingReached(retryCount: number): boolean {
+  return retryCount + 1 >= PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS;
+}
+
+/** Why a payout failed at the retry ceiling, after whatever the last attempt recorded. */
+export function retryCeilingReason(lastReason: string | null): string {
+  const ceiling = `never reached the gateway after ${PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS} attempts`;
+  return lastReason ? `${lastReason} | ${ceiling}` : `Payout ${ceiling}`;
 }

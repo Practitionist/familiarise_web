@@ -179,10 +179,13 @@ jest.mock("../../lib/novu/service", () => ({
   notifyPayoutProcessed: jest.fn(),
 }));
 // The stuck job reaches the webhook handlers only for a payout the gateway holds.
+const mockRetryOrg = jest.fn();
+const mockFailOrg = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
   applyOrgGatewayStatus: jest.fn(),
   handlePayoutWebhook: jest.fn(),
-  markOrgPayoutFailed: jest.fn(),
+  retryStagedOrgPayout: (...a: unknown[]) => mockRetryOrg(...a),
+  failOrgPayoutNeverSent: (...a: unknown[]) => mockFailOrg(...a),
 }));
 jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
@@ -481,26 +484,43 @@ describe("at the ceiling, an answer that is not a confirmed none", () => {
   );
 });
 
-it("does not pull back an organisation payout claimed again while its lookup was out", async () => {
-  mockPayout.status = "COMPLETED";
-  const org: Row = {
-    id: "op_1",
-    status: "PROCESSING",
-    gatewayPayoutId: null,
-    updatedAt: new Date(0),
+describe("an organisation payout the gateway never received shares the ceiling", () => {
+  const stuckOrg = (retryCount: number) => {
+    mockPayout.status = "COMPLETED";
+    mockOrgPayouts.push({
+      id: "op_1",
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      retryCount,
+      updatedAt: new Date(0),
+    });
   };
-  mockOrgPayouts.push(org);
-  listPayouts.mockImplementation(async () => {
-    // process-payouts re-armed and claimed it again; its create is accepted but not yet bound.
-    apply(org, { status: "APPROVED" });
-    apply(org, { status: "PROCESSING" });
-    return { entity: "collection", items: [] };
+
+  it("below the ceiling it is retried in place, never re-armed", async () => {
+    stuckOrg(1);
+    mockRetryOrg.mockResolvedValue({ kind: "sent", providerPayoutId: "p" });
+
+    const run = await handleStuckPayouts();
+
+    expect(mockRetryOrg).toHaveBeenCalledWith("op_1");
+    expect(mockFailOrg).not.toHaveBeenCalled();
+    expect(mockOrgPayouts[0].status).toBe("PROCESSING");
+    expect(run).toMatchObject({ retriedCount: 1, failedCount: 0 });
   });
 
-  const run = await handleStuckPayouts();
+  it("at the ceiling it fails on the fresh none and is not sent again", async () => {
+    stuckOrg(2);
+    mockFailOrg.mockResolvedValue({ wasNoOp: false, status: "FAILED" });
 
-  expect(org).toMatchObject({ status: "PROCESSING", gatewayPayoutId: null });
-  expect(run.retriedCount).toBe(0);
+    const run = await handleStuckPayouts();
+
+    expect(mockRetryOrg).not.toHaveBeenCalled();
+    expect(mockFailOrg).toHaveBeenCalledWith(
+      "op_1",
+      expect.stringContaining("3 attempts"),
+    );
+    expect(run).toMatchObject({ retriedCount: 0, failedCount: 1 });
+  });
 });
 
 it("counts a failure CAS lost to a gateway id bound mid-lookup as skipped, not failed", async () => {

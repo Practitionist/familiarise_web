@@ -30,12 +30,17 @@ import {
 } from "@/lib/enterprise/system-events";
 import {
   applyOrgGatewayStatus,
+  failOrgPayoutNeverSent,
   handlePayoutWebhook,
+  retryStagedOrgPayout,
 } from "@/lib/payments/payouts";
+import {
+  retryCeilingReached,
+  retryCeilingReason,
+} from "@/lib/payments/payouts/shared-lifecycle";
 import { retryStagedConsultantPayout } from "@/lib/payments/payouts/payout-service";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
 import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
-import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import {
   type PayoutLookup,
   WEBHOOK_STATUS_MAP,
@@ -275,7 +280,7 @@ async function handleStuckPayoutsUnlocked(
         console.log(`   Gateway holds no payout for this reference`);
 
         // A re-arm that would reach the ceiling fails instead, so the disbursement run never strands it APPROVED.
-        if (payout.retryCount + 1 >= PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS) {
+        if (retryCeilingReached(payout.retryCount)) {
           // #1205-triage — CAS the terminal flip inside the same tx as the
           // earnings release: without the PROCESSING guard, a concurrently
           // completing gateway webhook could be overwritten by this FAILED.
@@ -333,6 +338,8 @@ async function handleStuckPayoutsUnlocked(
             retriedCount++;
           } else if (retry.kind === "failed") {
             failedCount++;
+          } else if (retry.kind === "moved") {
+            skippedCount++;
           } else {
             skippedCount++;
             // A gate hold lifts on its own; a changed account or an unknown send outcome needs a person.
@@ -485,6 +492,7 @@ async function handleStuckPayoutsUnlocked(
   );
   reconciledCount += org.reconciled;
   retriedCount += org.retried;
+  failedCount += org.failed;
   skippedCount += org.skipped;
   held.push(...org.held);
   errors.push(...org.errors);
@@ -519,6 +527,7 @@ interface StuckOrgPayoutsRun {
   processed: number;
   reconciled: number;
   retried: number;
+  failed: number;
   skipped: number;
   held: string[];
   errors: string[];
@@ -526,8 +535,8 @@ interface StuckOrgPayoutsRun {
 
 /**
  * The same rules for OrganizationPayout: a row with no gateway id is looked up
- * by reference id, and only a confirmed "gateway has none" re-arms it APPROVED,
- * so the next run re-checks holds, disputes and the account before resending.
+ * by reference id, and only a confirmed "gateway has none" retries it in place
+ * through the send gate, or fails it at the retry ceiling.
  */
 async function handleStuckOrgPayouts(
   stuckThreshold: Date,
@@ -540,13 +549,14 @@ async function handleStuckOrgPayouts(
     processed: 0,
     reconciled: 0,
     retried: 0,
+    failed: 0,
     skipped: 0,
     held: [],
     errors: [],
   };
   const stuck = await prisma.organizationPayout.findMany({
     where: stuckPayoutWhere(stuckThreshold),
-    select: { id: true, gatewayPayoutId: true, updatedAt: true },
+    select: { id: true, gatewayPayoutId: true, retryCount: true },
     orderBy: [LEAST_RECENTLY_RECONCILED, { updatedAt: "asc" }],
     take: limit,
   });
@@ -578,7 +588,7 @@ async function handleStuckOrgPayouts(
 }
 
 async function reconcileStuckOrgPayout(
-  payout: { id: string; gatewayPayoutId: string | null; updatedAt: Date },
+  payout: { id: string; gatewayPayoutId: string | null; retryCount: number },
   run: StuckOrgPayoutsRun,
   failures: RunFailureReporter,
 ): Promise<void> {
@@ -592,18 +602,41 @@ async function reconcileStuckOrgPayout(
       return;
     }
     if (ref.kind === "none") {
-      // `updatedAt` pins the claim the lookup saw; a newer claim moved it, so its create is never undone.
-      const reset = await prisma.organizationPayout.updateMany({
-        where: {
-          id: payout.id,
-          status: PayoutStatus.PROCESSING,
-          gatewayPayoutId: null,
-          updatedAt: payout.updatedAt,
-        },
-        data: { status: PayoutStatus.APPROVED },
-      });
-      if (reset.count === 0) run.skipped++;
-      else run.retried++;
+      // The same ceiling and the same retry in place as the consultant rail.
+      if (retryCeilingReached(payout.retryCount)) {
+        const failed = await failOrgPayoutNeverSent(
+          payout.id,
+          retryCeilingReason(null),
+        );
+        if (failed.wasNoOp) run.skipped++;
+        else run.failed++;
+        return;
+      }
+      const retry = await retryStagedOrgPayout(payout.id);
+      if (retry.kind === "sent" || retry.kind === "completed") {
+        run.retried++;
+      } else if (retry.kind === "failed") {
+        run.failed++;
+      } else if (retry.kind === "moved") {
+        run.skipped++;
+      } else {
+        run.skipped++;
+        // A gate hold lifts on its own; a changed account or an unknown send outcome needs a person.
+        const gateLifts =
+          retry.hold !== undefined && retry.hold !== "DESTINATION_CHANGED";
+        if (!gateLifts) {
+          failures.add(
+            "payout.retry-held",
+            new Error("A staged payout's retry was held"),
+            {
+              payoutId: payout.id,
+              retryCount: payout.retryCount,
+              reason: retry.reason,
+            },
+            { level: "error" },
+          );
+        }
+      }
       return;
     }
     await prisma.organizationPayout.updateMany({

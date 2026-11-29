@@ -64,7 +64,14 @@ const byId = (id: unknown) => {
   return row;
 };
 const write = (row: Row, data: Row) => {
-  Object.assign(row, data, { updatedAt: new Date() });
+  for (const [k, v] of Object.entries(data)) {
+    const inc = v as { increment?: number } | null;
+    row[k] =
+      inc && typeof inc === "object" && "increment" in inc
+        ? (row[k] as number) + (inc.increment ?? 0)
+        : v;
+  }
+  row.updatedAt = new Date();
   if (typeof data.status === "string") {
     mockStatusTrail[row.id as string].push(data.status);
   }
@@ -240,6 +247,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 import {
   processOrgPayout,
   processPendingOrgPayouts,
+  retryStagedOrgPayout,
 } from "../../lib/payments/payouts/org-payout-service";
 import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
 
@@ -264,11 +272,14 @@ function addPayout(id: string, over: Row = {}): Row {
     failureReason: null,
     createdAt: new Date(Date.now() - 24 * HOUR),
     updatedAt: new Date(),
+    retryCount: 0,
+    tdsDeductedAt: null,
     orgPayoutAccount: {
       status: "VERIFIED",
       razorpayFundAccountId: "fa_org",
       payoutsAllowedAfter: null,
       payoutsFrozenAt: null,
+      updatedAt: new Date(Date.now() - 72 * HOUR),
     },
     ...over,
   };
@@ -306,102 +317,142 @@ afterAll(() => {
   delete process.env.ENABLE_LIVE_PAYOUTS;
 });
 
-describe("the re-drive reconciles and never sends", () => {
-  /** Claimed two hours ago; nothing reached the gateway. */
+describe("a stale payout the gateway never received", () => {
+  /** Claimed and first submitted two hours ago; nothing reached the gateway. */
   const stale = () =>
     addPayout("op_1", {
       status: "PROCESSING",
+      tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
       updatedAt: new Date(Date.now() - 2 * HOUR),
     });
+  const linked = () => earningsOf("op_1").map((e) => [e.status, e.orgPayoutId]);
+  const STILL_LINKED = [
+    ["BATCHED", "op_1"],
+    ["BATCHED", "op_1"],
+  ];
 
-  it("re-arms a stale payout the gateway never received and sends it only on the next pass", async () => {
-    const payout = stale();
+  it("is left PROCESSING by the hourly re-drive, which neither sends nor re-arms", async () => {
+    stale();
 
+    await processPendingOrgPayouts();
     await processPendingOrgPayouts();
 
     expect(createPayout).not.toHaveBeenCalled();
-    expect(payout).toMatchObject({ status: "APPROVED", gatewayPayoutId: null });
+    expect(mockStatusTrail.op_1).toEqual(["PROCESSING"]);
+    expect(linked()).toEqual(STILL_LINKED);
+  });
 
-    await processPendingOrgPayouts();
+  it("is sent again in place: the same body under the same key, one attempt recorded", async () => {
+    const payout = stale();
 
+    const out = await retryStagedOrgPayout("op_1");
+
+    expect(out).toMatchObject({ kind: "sent", providerPayoutId: "pout_1" });
     expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(createPayout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 4_000_000,
+        fundAccountId: "fa_org",
+        referenceId: "op_1",
+        idempotencyKey: "idem_op_1",
+      }),
+    );
     expect(payout).toMatchObject({
       status: "PROCESSING",
       gatewayPayoutId: "pout_1",
+      retryCount: 1,
     });
+    expect(mockStatusTrail.op_1).toEqual(["PROCESSING"]);
   });
 
-  it.each([
+  it.each<[string, (p: Row) => void]>([
     [
       "live payouts switched off",
       () => {
         delete process.env.ENABLE_LIVE_PAYOUTS;
       },
-      "APPROVED",
     ],
     [
       "an open dispute on one of its payments",
       () => {
         mockDisputedPayments.add("op_1_pay_2");
       },
-      "APPROVED",
     ],
     [
       "an owed refund on one of its payments",
       () => {
         mockOwedRefundPayments.add("op_1_pay_2");
       },
-      "APPROVED",
     ],
     [
       "a platform hold",
-      (p: Row) => {
+      (p) => {
         p.platformHeldAt = new Date();
       },
-      "APPROVED",
     ],
+    [
+      "an account written since the first submission",
+      (p) => {
+        (p.orgPayoutAccount as Row).updatedAt = new Date();
+      },
+    ],
+  ])(
+    "%s holds the retry: nothing sent, no attempt spent",
+    async (_label, arrange) => {
+      const payout = stale();
+      arrange(payout);
+
+      const out = await retryStagedOrgPayout("op_1");
+
+      expect(out.kind).toBe("held");
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(payout).toMatchObject({ status: "PROCESSING", retryCount: 0 });
+      expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
+
+  it.each<[string, (p: Row) => void]>([
     [
       "a refund that left the batch short",
       () => {
         mockEarnings[0].refundedAmountPaise = 500_000;
       },
-      "FAILED",
+    ],
+    [
+      "a frozen account",
+      (p) => {
+        (p.orgPayoutAccount as Row).payoutsFrozenAt = new Date();
+      },
     ],
   ])(
-    "never sends a stale payout past %s, on the re-drive or the pass after it",
-    async (_label, arrange: (p: Row) => void, settled) => {
+    "%s fails it on the fresh none and returns the earnings",
+    async (_label, arrange) => {
       const payout = stale();
       arrange(payout);
 
-      await processPendingOrgPayouts();
-      expect(payout.status).toBe("APPROVED");
-      await processPendingOrgPayouts();
+      const out = await retryStagedOrgPayout("op_1");
 
+      expect(out.kind).toBe("failed");
       expect(createPayout).not.toHaveBeenCalled();
-      expect(payout.status).toBe(settled);
+      expect(payout.status).toBe("FAILED");
+      expect(linked()).toEqual([
+        ["READY", null],
+        ["READY", null],
+      ]);
     },
   );
 
-  it("does not pull back a newer claim that landed while its lookup was out", async () => {
+  it("a 4xx on the re-send holds the row: it is never proof that nothing was sent", async () => {
     const payout = stale();
-    listPayouts.mockImplementation(async () => {
-      // Another pass re-armed and claimed it again; its create is accepted but not yet bound.
-      write(payout, { status: "APPROVED" });
-      write(payout, { status: "PROCESSING" });
-      return { entity: "collection", items: [] };
-    });
+    createPayout.mockRejectedValue(
+      new RazorpayXHttpError("BAD_REQUEST", "BAD_REQUEST_ERROR", 400),
+    );
 
-    await processPendingOrgPayouts();
+    const out = await retryStagedOrgPayout("op_1");
 
-    expect(payout).toMatchObject({
-      status: "PROCESSING",
-      gatewayPayoutId: null,
-    });
-    expect(mockStatusTrail.op_1).toEqual([
-      "PROCESSING",
-      "APPROVED",
-      "PROCESSING",
-    ]);
+    expect(out.kind).toBe("held");
+    expect(payout).toMatchObject({ status: "PROCESSING", retryCount: 1 });
+    expect(linked()).toEqual(STILL_LINKED);
   });
 });
 
@@ -496,7 +547,7 @@ describe("before the claim, a refusing account check fails the payout", () => {
     },
   );
 
-  it("leaves nothing for the hourly re-drive to re-arm", async () => {
+  it("leaves nothing PROCESSING for the hourly re-drive to look up", async () => {
     const payout = addPayout("op_1");
     (payout.orgPayoutAccount as Row).payoutsFrozenAt = new Date();
 

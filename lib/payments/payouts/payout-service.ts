@@ -104,6 +104,7 @@ import {
   resolvePayoutMsmeDeadline,
   type PayoutDestinationCheck,
   type PayoutSendChecks,
+  type StagedPayoutRetry,
 } from "./shared-lifecycle";
 import { findRazorpayPayoutByReference } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
@@ -1959,15 +1960,6 @@ function stagedRetryDestination(payout: {
   return { kind: "ok" };
 }
 
-export type StagedPayoutRetry =
-  | { kind: "sent"; providerPayoutId: string }
-  /** A staged amount of zero moves no cash and completes here. */
-  | { kind: "completed" }
-  /** Nothing moved and nothing was released; `hold` names a gate, absent for a lost claim or an unknown send outcome. */
-  | { kind: "held"; reason: string; hold?: string }
-  /** Failed with its earnings returned to READY. */
-  | { kind: "failed"; reason: string };
-
 /**
  * Sends a staged payout again, in place: the caller holds the gateway's fresh
  * "no payout under this reference". The row stays PROCESSING throughout; the
@@ -1993,10 +1985,7 @@ export async function retryStagedConsultantPayout(
           row.netAmount === null ||
           row.provider !== PaymentGateway.RAZORPAY
         ) {
-          return {
-            kind: "held" as const,
-            reason: "the payout moved before its retry",
-          };
+          return { kind: "moved" as const };
         }
         const verdict = await decidePayoutSend({
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
@@ -2019,10 +2008,7 @@ export async function retryStagedConsultantPayout(
             verdict.reason,
           );
           if (!failed) {
-            return {
-              kind: "held" as const,
-              reason: "the payout moved before its retry",
-            };
+            return { kind: "moved" as const };
           }
           notice = failed.notice;
           return { kind: "failed" as const, reason: verdict.reason };
@@ -2036,10 +2022,7 @@ export async function retryStagedConsultantPayout(
           data: { retryCount: { increment: 1 } },
         });
         if (attempt.count === 0) {
-          return {
-            kind: "held" as const,
-            reason: "another run took this attempt",
-          };
+          return { kind: "moved" as const };
         }
         return { kind: "send" as const, row, netAmount: row.netAmount };
       },
