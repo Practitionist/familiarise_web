@@ -37,6 +37,10 @@ jest.mock("../../lib/redis", () => ({
   checkRedisHealth: jest.fn().mockResolvedValue(true),
   isRedisCircuitOpen: jest.fn().mockReturnValue(false),
 }));
+// The dispute verdict's seat ending reaches the Stream client, which this suite never drives.
+jest.mock("../../lib/stream/access-revocation", () => ({
+  persistSeatRevocationInTx: jest.fn(async () => null),
+}));
 jest.mock("../../lib/feature-flags", () => ({
   ...jest.requireActual("../../lib/feature-flags"),
   ENABLE_LIVE_PAYOUTS: true,
