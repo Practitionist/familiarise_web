@@ -1,0 +1,396 @@
+/** @jest-environment node */
+
+/**
+ * The back-office Recordings and Products pages behind the real page guard:
+ * a non-operator and an operator without the page's surface are sent away
+ * before any loader runs; a missing product answers notFound(); the takedown
+ * door shows only where it can act; nothing on a page is a storage location.
+ */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
+
+const mockSession = jest.fn();
+jest.mock("@/lib/auth-session-lookup", () => ({
+  lookupSession: async () => ({ kind: "found", session: mockSession() }),
+}));
+jest.mock("@sentry/nextjs", () => ({}));
+jest.mock("@/lib/observability/identity", () => ({
+  setSentryIdentityFromSession: jest.fn(),
+  setSentryOrgContext: jest.fn(),
+}));
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+jest.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-pathname": "/dashboard/staff/x" }),
+}));
+jest.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT ${url}`);
+  },
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+  useRouter: () => ({ refresh: jest.fn() }),
+}));
+
+// The real matrix, with one surface taken from STAFF when a test asks.
+const mockRevoked = new Set<string>();
+jest.mock("@/lib/auth/backoffice-permissions", () => {
+  const actual = jest.requireActual<
+    typeof import("@/lib/auth/backoffice-permissions")
+  >("@/lib/auth/backoffice-permissions");
+  return {
+    ...actual,
+    hasBackofficePermission: (
+      role: Parameters<typeof actual.hasBackofficePermission>[0],
+      surface: BackofficeSurface,
+    ) =>
+      !(role === "STAFF" && mockRevoked.has(surface)) &&
+      actual.hasBackofficePermission(role, surface),
+  };
+});
+
+jest.mock("@/lib/stream/recording-retention", () => ({
+  recordingRetentionLabels: async () => new Map(),
+}));
+jest.mock("@/lib/stream/recording-transfer-service", () => ({
+  MAX_TRANSFER_ATTEMPTS: 12,
+}));
+const mockAudit = jest.fn();
+jest.mock("@/lib/stream/recording-operator-access", () => ({
+  auditOperatorRecordingAccess: (...args: unknown[]) => mockAudit(...args),
+}));
+const mockReadRecordings = jest.fn();
+const mockReadUploads = jest.fn();
+jest.mock("@/lib/backoffice/recordings-read", () => ({
+  ...jest.requireActual("@/lib/backoffice/recordings-read"),
+  readRecordings: (...args: unknown[]) => mockReadRecordings(...args),
+  readUploadSessions: (...args: unknown[]) => mockReadUploads(...args),
+}));
+const mockReadProducts = jest.fn();
+const mockReadDetail = jest.fn();
+jest.mock("@/lib/backoffice/products-read", () => ({
+  ...jest.requireActual("@/lib/backoffice/products-read"),
+  readProducts: (...args: unknown[]) => mockReadProducts(...args),
+  readProductDetail: (...args: unknown[]) => mockReadDetail(...args),
+}));
+
+import RecordingsPage from "@/app/dashboard/(backoffice)/[tree]/recordings/page";
+import ProductsPage from "@/app/dashboard/(backoffice)/[tree]/products/(index)/page";
+import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[productId]/page";
+import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
+import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
+
+const NOW = new Date("2026-11-29T06:00:00Z");
+const operator = (role: "ADMIN" | "STAFF") => ({
+  session: { id: "s1", userId: `u-${role}` },
+  user: { id: `u-${role}`, role, banned: false, twoFactorEnabled: true },
+});
+const learner = {
+  session: { id: "s2", userId: "u-l" },
+  user: {
+    id: "u-l",
+    role: "CONSULTEE",
+    banned: false,
+    onboardingCompleted: true,
+  },
+};
+
+const recording = {
+  id: "rec-1",
+  session: { id: "appt-1", type: "WEBINAR", title: "Systems design" },
+  sessionAt: NOW,
+  host: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
+  organizationName: null,
+  status: "READY",
+  storageType: "STREAM_S3",
+  origin: "UPLOAD",
+  sizeBytes: 2_000_000,
+  durationMinutes: 61,
+  transferAttempts: 10,
+  lastTransferError: "Timed out",
+  streamCopyExpiresAt: new Date("2026-12-01T06:00:00Z"),
+  keptUntil: { kind: "WHILE_ACTIVE" },
+  removedAt: null,
+  removalReason: null,
+  attention: "COPY_EXPIRING",
+};
+const upload = {
+  id: "up-1",
+  purpose: "SESSION_RECORDING",
+  status: "OPEN",
+  sizeBytes: 500_000_000,
+  originalName: "batch-3.mp4",
+  rejectReason: null,
+  expiresAt: NOW,
+  createdAt: NOW,
+  uploader: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
+};
+const product = {
+  id: "dp-1",
+  title: "Interview kit",
+  owner: { id: "u-a", name: "Asha", email: "asha@example.com" },
+  organizationName: null,
+  category: "VIDEO",
+  pricePaise: 49_900,
+  status: "PUBLISHED",
+  takenDownAt: null,
+  fileCount: 2,
+  totalBytes: 4096,
+  videoSeconds: 3900,
+  purchases: 3,
+  openReports: 1,
+};
+const detail = {
+  ...product,
+  takedownReason: null,
+  publishedAt: NOW,
+  createdAt: NOW,
+  files: [
+    {
+      id: "a-1",
+      originalName: "lesson-1.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 2048,
+      durationSeconds: 1800,
+      version: 1,
+      status: "VERIFIED",
+      rejectReason: null,
+      createdAt: NOW,
+    },
+  ],
+  reports: [
+    {
+      id: "r-1",
+      reason: "Not what it says",
+      createdAt: NOW,
+      resolvedAt: null,
+      reporter: { id: "u-r", name: "Riya", email: "riya@example.com" },
+    },
+  ],
+};
+
+const tree = (role: "ADMIN" | "STAFF") =>
+  role === "ADMIN" ? "admin" : "staff";
+const recordingsPage = async (sp: Record<string, string> = {}) =>
+  renderToStaticMarkup(
+    await RecordingsPage({
+      params: Promise.resolve({ tree: tree(mockSession().user.role) }),
+      searchParams: Promise.resolve(sp),
+    }),
+  );
+const productsPage = async (sp: Record<string, string> = {}) =>
+  renderToStaticMarkup(
+    await ProductsPage({
+      params: Promise.resolve({ tree: tree(mockSession().user.role) }),
+      searchParams: Promise.resolve(sp),
+    }),
+  );
+const detailPage = async (productId = "dp-1") =>
+  renderToStaticMarkup(
+    await ProductDetailPage({
+      params: Promise.resolve({
+        tree: tree(mockSession().user.role),
+        productId,
+      }),
+    }),
+  );
+
+beforeEach(() => {
+  mockRevoked.clear();
+  mockReadRecordings.mockResolvedValue({
+    rows: [recording],
+    total: 1,
+    page: 1,
+  });
+  mockReadUploads.mockResolvedValue([upload]);
+  mockReadProducts.mockResolvedValue({ rows: [product], total: 1, page: 1 });
+  mockReadDetail.mockResolvedValue(detail);
+});
+
+describe("access", () => {
+  it("sends a non-operator to their dashboard before any loader runs", async () => {
+    mockSession.mockReturnValue(learner);
+    const params = Promise.resolve({ tree: "staff" });
+    await expect(
+      RecordingsPage({ params, searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("REDIRECT /dashboard");
+    await expect(
+      ProductsPage({ params, searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("REDIRECT /dashboard");
+    await expect(
+      ProductDetailPage({
+        params: Promise.resolve({ tree: "staff", productId: "dp-1" }),
+      }),
+    ).rejects.toThrow("REDIRECT /dashboard");
+    expect(mockReadRecordings).not.toHaveBeenCalled();
+    expect(mockReadUploads).not.toHaveBeenCalled();
+    expect(mockReadProducts).not.toHaveBeenCalled();
+    expect(mockReadDetail).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it("sends an operator without recordings.read to their landing, unread and unaudited", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockRevoked.add("recordings.read");
+    await expect(recordingsPage()).rejects.toThrow(
+      "REDIRECT /dashboard/staff/support",
+    );
+    expect(mockReadRecordings).not.toHaveBeenCalled();
+    expect(mockReadUploads).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it("sends an operator without moderation.manage away from both product pages", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockRevoked.add("moderation.manage");
+    await expect(productsPage()).rejects.toThrow(
+      "REDIRECT /dashboard/staff/support",
+    );
+    await expect(detailPage()).rejects.toThrow(
+      "REDIRECT /dashboard/staff/support",
+    );
+    expect(mockReadProducts).not.toHaveBeenCalled();
+    expect(mockReadDetail).not.toHaveBeenCalled();
+  });
+
+  it("lists each page in the sidebar exactly where its guard admits the viewer", () => {
+    const paths = (role: "ADMIN" | "STAFF") =>
+      buildBackofficeNav(resolveBackofficeCapability(role, tree(role))!)
+        .flatMap((g) => g.items)
+        .map((i) => i.path);
+    for (const role of ["ADMIN", "STAFF"] as const) {
+      expect(paths(role)).toEqual(
+        expect.arrayContaining(["recordings", "products"]),
+      );
+    }
+    mockRevoked.add("recordings.read");
+    mockRevoked.add("moderation.manage");
+    expect(paths("STAFF")).not.toContain("recordings");
+    expect(paths("STAFF")).not.toContain("products");
+  });
+});
+
+describe("Recordings page", () => {
+  it("passes the URL filters and page to the loader and audits the read once", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    const html = await recordingsPage({
+      status: "READY",
+      storage: "STREAM_S3",
+      origin: "bogus",
+      attention: "1",
+      page: "2",
+    });
+    expect(mockReadRecordings).toHaveBeenCalledWith(
+      {
+        filters: {
+          status: "READY",
+          storage: "STREAM_S3",
+          origin: undefined,
+          attention: true,
+        },
+        page: 2,
+      },
+      expect.any(Date),
+    );
+    expect(mockAudit).toHaveBeenCalledTimes(1);
+    expect(mockAudit).toHaveBeenCalledWith({
+      actorUserId: "u-STAFF",
+      actorRole: "STAFF",
+      surface: "backoffice.recordings",
+      played: false,
+    });
+    expect(html).toContain("Systems design");
+    expect(html).toContain("Ravi");
+    expect(html).toContain("Uploaded");
+    expect(html).toContain("Stream copy expires within 3 days");
+    expect(html).toContain("Kept while the booking is active");
+    expect(html).toContain("batch-3.mp4");
+    expect(html).toContain("Uploading");
+    // The pager keeps the filters it was given.
+    expect(html).toContain(
+      'href="/dashboard/staff/recordings?status=READY&amp;storage=STREAM_S3&amp;attention=1"',
+    );
+  });
+
+  it("offers no playback and prints no storage location", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    const html = await recordingsPage();
+    expect(html).not.toMatch(/<video|Play\b/);
+    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
+    expect(html).not.toContain("recordings/");
+  });
+});
+
+describe("Products pages", () => {
+  it("passes the URL filters to the loader and links each row to its detail", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    const html = await productsPage({ reported: "1", category: "VIDEO" });
+    expect(mockReadProducts).toHaveBeenCalledWith({
+      filters: {
+        status: undefined,
+        category: "VIDEO",
+        reported: true,
+        takenDown: false,
+      },
+      page: 1,
+    });
+    expect(html).toContain('href="/dashboard/admin/products/dp-1"');
+    expect(html).toContain("Interview kit");
+    expect(html).toContain("₹499.00");
+    expect(html).toContain("1 h 5 min");
+  });
+
+  it("answers notFound() for a product that does not exist, and for an id that cannot be one", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadDetail.mockResolvedValue(null);
+    await expect(detailPage("dp-missing")).rejects.toThrow("NEXT_NOT_FOUND");
+    mockReadDetail.mockClear();
+    await expect(detailPage("../x")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mockReadDetail).not.toHaveBeenCalled();
+  });
+
+  it("shows files, reports and the takedown door to an operator holding moderation.manage", async () => {
+    for (const role of ["ADMIN", "STAFF"] as const) {
+      mockSession.mockReturnValue(operator(role));
+      const html = await detailPage();
+      expect(html).toContain("lesson-1.mp4");
+      expect(html).toContain("Not what it says");
+      expect(html).toContain("Riya");
+      expect(html).toContain("Take down");
+      expect(html).not.toContain("products/dp-1/");
+    }
+  });
+
+  it("hides the takedown door once the product is down", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    mockReadDetail.mockResolvedValue({
+      ...detail,
+      takenDownAt: NOW,
+      takedownReason: "Pirated",
+    });
+    const html = await detailPage();
+    expect(html).not.toContain(">Take down<");
+    expect(html).toContain("Pirated");
+  });
+});
+
+it("keeps the product list's skeleton off the product detail", () => {
+  const dir = join(process.cwd(), "app/dashboard/(backoffice)/[tree]/products");
+  expect(() => readFileSync(join(dir, "loading.tsx"))).toThrow();
+  expect(readFileSync(join(dir, "(index)/loading.tsx"), "utf8")).toContain(
+    "TableSkeleton",
+  );
+});
+
+it("has no reference left to the deleted presigned-expiry helper", () => {
+  const name = ["isPresigned", "UrlExpired"].join("");
+  const src = readFileSync(
+    join(process.cwd(), "lib/stream/recording-service.ts"),
+    "utf8",
+  );
+  expect(src).not.toContain(name);
+});
