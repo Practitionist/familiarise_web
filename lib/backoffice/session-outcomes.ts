@@ -778,13 +778,17 @@ export async function overturnSessionOutcome(args: {
           outcome: args.outcome,
           reviewedAt,
         }).catch((err: unknown) => {
-          // The overturn stands without its notice; one request, one report.
+          // A negative verdict is never changed with nobody told: refused before the lock, reported once.
           reportSentryError(err, {
             subsystem: "booking",
             op: "session.set-outcome.reviewed-notice",
             extra: { occurrenceId: args.occurrenceId },
           });
-          return null;
+          throw new OpsRefusal(
+            "NOTICE_UNPREPARED",
+            "We couldn't prepare the notice both sides get, so the outcome was not changed. Try again.",
+            503,
+          );
         })
       : null;
   const { afterCommit, ...result } = await withAppointmentLock(

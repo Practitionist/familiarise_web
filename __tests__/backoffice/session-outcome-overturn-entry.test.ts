@@ -2,8 +2,10 @@
  * @jest-environment node
  */
 
-// Invariant: the overturn's clock is read inside the appointment lock, so a
-// make-up that started while the door waited for the lock is not cancelled as unstarted.
+// Invariants of the overturn door's entry: its clock is read inside the
+// appointment lock, so a make-up that started while the door waited for the lock
+// is not cancelled as unstarted; and a negative verdict is never changed with
+// nobody told, so a reviewed notice that cannot be prepared refuses the overturn.
 const findOccurrence = jest.fn();
 const WAIT_MS = 5 * 60_000;
 jest.mock("../../lib/prisma", () => ({
@@ -16,11 +18,17 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 // The door waits five minutes for the lock before its transaction opens.
+const takeLock = jest.fn(async (_id: string, fn: () => unknown) => {
+  jest.setSystemTime(Date.now() + WAIT_MS);
+  return fn();
+});
 jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: async (_id: string, fn: () => unknown) => {
-    jest.setSystemTime(Date.now() + WAIT_MS);
-    return fn();
-  },
+  withAppointmentLock: (id: string, fn: () => unknown) => takeLock(id, fn),
+}));
+const reportError = jest.fn();
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryError: (...a: unknown[]) => reportError(...a),
 }));
 const cancelMakeUp = jest.fn(async (..._a: unknown[]) => ({
   cancelled: false,
@@ -88,4 +96,20 @@ it("judges an unstarted make-up on the clock read under the lock, and keys the r
       now: new Date(REQUESTED_AT.getTime() + WAIT_MS),
     }),
   );
+});
+
+it("refuses the overturn, before the lock, when the reviewed notice cannot be prepared, and reports it once", async () => {
+  prepareReviewed.mockRejectedValueOnce(new Error("render failed"));
+
+  await expect(
+    overturnSessionOutcome({
+      occurrenceId: "occ-1",
+      outcome: "HELD",
+      actorUserId: "ops-1",
+    }),
+  ).rejects.toMatchObject({ code: "NOTICE_UNPREPARED", httpStatus: 503 });
+
+  expect(takeLock).not.toHaveBeenCalled();
+  expect(cancelMakeUp).not.toHaveBeenCalled();
+  expect(reportError).toHaveBeenCalledTimes(1);
 });
