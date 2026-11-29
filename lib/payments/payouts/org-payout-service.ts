@@ -49,6 +49,7 @@ import {
   postPayoutClawback,
 } from "@/lib/payments/operations/reversal-engine";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import type { RunDeadline } from "@/lib/cron/run-deadline";
 import {
   ORG_PAYOUT_ACCOUNT_ALLOWED_FROM,
   PAYOUT_ALLOWED_FROM,
@@ -1449,7 +1450,7 @@ export async function processPendingOrgPayouts(
       orgApprovedBy: true,
       amountPaise: true,
     },
-    // Least recently touched first: a payout re-armed after an attempt queues behind every payout untouched since.
+    // Least recently touched first, so a payout written just now queues behind every payout untouched since.
     orderBy: [{ updatedAt: "asc" }, { createdAt: "asc" }],
   });
   result.scanned = pending.length;
@@ -2625,6 +2626,8 @@ export async function createOrgPayoutBatches(opts?: {
   limit?: number;
   /** The admin who started a manual run; scheduled runs leave it unset and mint as SYSTEM_CRON. */
   createdBy?: string;
+  /** True once the run must stop starting organisations; the rest are reported as `remaining`. */
+  pastDeadline?: RunDeadline;
 }): Promise<OrgBatchResult> {
   const { createHash } = await import("crypto");
   const { getActiveOrgMaintenanceWindow } = await import("@/lib/maintenance");
@@ -2665,6 +2668,7 @@ export async function createOrgPayoutBatches(opts?: {
     ) {
       break;
     }
+    if (opts?.pastDeadline?.()) break;
     visited += 1;
     const orgId = row.organizationId;
     const orgMaint = await getActiveOrgMaintenanceWindow(orgId);

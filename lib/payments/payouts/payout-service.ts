@@ -66,6 +66,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import type { RunDeadline } from "@/lib/cron/run-deadline";
 import { assertPayoutBalance } from "./balance-preflight";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { resolveEffectiveTdsRate } from "@/lib/compliance/tds";
@@ -303,13 +304,20 @@ export async function createPayoutBatchSlice(opts: {
   limit: number;
   windowStart?: Date;
   createdBy?: string;
+  /** True once the run must stop starting consultants; the rest are reported as `remaining`. */
+  pastDeadline?: RunDeadline;
 }): Promise<PayoutBatchSlice> {
   return runPayoutBatch(undefined, opts);
 }
 
 async function runPayoutBatch(
   consultantProfileIds: string[] | undefined,
-  opts: { createdBy?: string; limit?: number; windowStart?: Date },
+  opts: {
+    createdBy?: string;
+    limit?: number;
+    windowStart?: Date;
+    pastDeadline?: RunDeadline;
+  },
 ): Promise<PayoutBatchSlice> {
   // Fail closed when Redis is mocked or unreachable so concurrent callers cannot double-batch.
   if (isMockRedis()) {
@@ -362,6 +370,8 @@ async function runPayoutBatch(
     const failures: Array<{ consultantProfileId: string; error: string }> = [];
     for (const { consultantProfileId } of eligibleConsultants) {
       if (opts.limit !== undefined && minted >= opts.limit) break;
+      // A skipped consultant costs a read too, so the run's time bounds the loop as well as the mint count.
+      if (opts.pastDeadline?.()) break;
       visited += 1;
       try {
         const payout = await mintConsultantPayout({

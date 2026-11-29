@@ -200,10 +200,8 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
             isVerified: false,
             razorpayFundAccId: "fa_456",
           },
-          data: expect.objectContaining({
-            isVerified: true,
-            accountHolderName: "Asha Rao",
-          }),
+          // The name the account holder typed stays; the bank's registered name is never written over it.
+          data: { isVerified: true },
         }),
       );
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith(
