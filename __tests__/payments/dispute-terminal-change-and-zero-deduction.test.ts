@@ -526,6 +526,42 @@ describe("a terminal dispute that the gateway reports differently", () => {
     });
   });
 
+  test("a replayed opening on a dispute a webhook has since settled writes no event", async () => {
+    seedSubscription();
+    await deliver("payment.dispute.created", {
+      ...SUB,
+      status: "open",
+      phase: "chargeback",
+    });
+    await deliver("payment.dispute.won", {
+      ...SUB,
+      status: "won",
+      phase: "chargeback",
+    });
+    const { handleDisputeCreated } = await import("@/app/api/webhooks/utils");
+
+    await handleDisputeCreated(
+      SUB.id,
+      SUB.payment_id,
+      SUB.amount,
+      "INR",
+      "chargeback",
+      "open",
+      null,
+      false,
+      {
+        isRedrive: true,
+        phase: "chargeback",
+        webhookEventId: "dispute-discovery:disp_sub:won:chargeback",
+        replayedOpen: true,
+      },
+    );
+
+    expect(world.disputes).toHaveLength(1);
+    expect(disputeStatus("disp_sub")).toBe("WON");
+    expect(errorEvents()).toHaveLength(0);
+  });
+
   test.each([
     [undefined, 0],
     ["chargeback", 0],

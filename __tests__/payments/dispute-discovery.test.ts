@@ -165,6 +165,7 @@ describe("a dispute the database does not hold", () => {
         isRedrive: true,
         phase: "chargeback",
         webhookEventId: "dispute-discovery:disp_new:open:chargeback",
+        replayedOpen: true,
       },
     );
     expect(mockHandleDisputeUpdated).not.toHaveBeenCalled();

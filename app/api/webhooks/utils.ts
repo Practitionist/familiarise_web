@@ -1359,6 +1359,8 @@ export async function handleDisputeCreated(
     isRedrive?: boolean;
     phase?: string | null;
     webhookEventId?: string | null;
+    /** `status` is a replayed opening, not the gateway's current word: an existing row is left unjudged. */
+    replayedOpen?: boolean;
   },
 ) {
   const gateway = PaymentGateway.RAZORPAY;
@@ -1432,6 +1434,7 @@ export async function handleDisputeCreated(
         if (existingDispute) {
           const phase = options?.phase ?? null;
           if (
+            !options?.replayedOpen &&
             isTerminalDisputeChange(
               existingDispute.status,
               mapDisputeStatus(status),

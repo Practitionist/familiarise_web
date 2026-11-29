@@ -90,7 +90,8 @@ function discoveryEventId(listed: RazorpayListedDispute): string {
 
 /**
  * Replays the two webhooks in order: the dispute is created open, which places
- * its holds, and then moved to the listed status, which settles a verdict.
+ * its holds, and then moved to the listed status, which settles a verdict. A
+ * row a webhook wrote meanwhile is not judged by the replayed opening.
  */
 async function importDispute(
   listed: RazorpayListedDispute,
@@ -108,7 +109,12 @@ async function importDispute(
     listed.respond_by ?? null,
     listed.deduct_at_onset === false,
     // The redrive flag keeps an unknown payment to this pass's one report a run.
-    { isRedrive: true, phase: listed.phase ?? null, webhookEventId: eventId },
+    {
+      isRedrive: true,
+      phase: listed.phase ?? null,
+      webhookEventId: eventId,
+      replayedOpen: true,
+    },
   );
   if (created instanceof DeferSignal) return "unknown-payment";
   if (mapDisputeStatus(listed.status) !== "NEEDS_RESPONSE") {
