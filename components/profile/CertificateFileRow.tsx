@@ -152,7 +152,7 @@ export function CertificateFileRow({
         hint={`${CERTIFICATE_FILE_TYPES_LABEL}, up to ${Math.round(CERTIFICATE_FILE_MAX_BYTES / 1024 / 1024)} MB. Only you and our verification team can open it.`}
         accept={CERTIFICATE_FILE_ACCEPT}
         disabled={disabled}
-        onFile={(picked) => void start(picked)}
+        onFiles={([picked]) => void start(picked)}
       />
       {row && <UploadRow row={row} onRetry={retry} onRemove={clear} />}
     </div>
