@@ -1322,12 +1322,23 @@ BEGIN
       ADD CONSTRAINT "AppointmentDocument_fileSize_positive_check"
       CHECK ("fileSize" > 0 AND "versionNo" >= 1);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'PlanMaterial_single_plan_fk_check') THEN
-    ALTER TABLE "PlanMaterial"
-      ADD CONSTRAINT "PlanMaterial_single_plan_fk_check"
-      CHECK (num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1 AND "fileSize" > 0);
-  END IF;
 END $$;
+
+-- SPLIT
+-- A material belongs to exactly one plan. A per-session row names a webinar or class plan and an
+-- ordinal from 1, and a class or webinar narrows it only on a session row of its own plan kind.
+ALTER TABLE "PlanMaterial"
+  DROP CONSTRAINT IF EXISTS "PlanMaterial_single_plan_fk_check",
+  ADD CONSTRAINT "PlanMaterial_single_plan_fk_check"
+    CHECK (
+      num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1
+      AND "fileSize" > 0
+      AND ("sessionOrdinal" IS NULL OR ("sessionOrdinal" >= 1 AND num_nonnulls("webinarPlanId", "classPlanId") = 1))
+      AND ("classId" IS NULL OR ("classPlanId" IS NOT NULL AND "sessionOrdinal" IS NOT NULL))
+      AND ("webinarId" IS NULL OR ("webinarPlanId" IS NOT NULL AND "sessionOrdinal" IS NOT NULL))
+    ) NOT VALID;
+-- SPLIT
+ALTER TABLE "PlanMaterial" VALIDATE CONSTRAINT "PlanMaterial_single_plan_fk_check";
 
 -- SPLIT
 -- Recording storage and marketplace listing invariants:
@@ -1714,11 +1725,13 @@ ALTER TABLE "DigitalProductPurchase" DROP CONSTRAINT IF EXISTS "digital_product_
 ALTER TABLE "DigitalProductPurchase" ADD CONSTRAINT "digital_product_purchase_free_has_no_order"
   CHECK ("amountPaise" >= 0 AND ("amountPaise" = 0) = ("gatewayOrderId" IS NULL));
 -- SPLIT
--- 250 MB per file (DIGITAL_PRODUCT_MAX_FILE_BYTES in lib/digital-products/constants.ts).
-ALTER TABLE "DigitalProductAsset" DROP CONSTRAINT IF EXISTS "digital_product_asset_size_cap";
+-- 2 GiB per file, the multipart ceiling; DIGITAL_PRODUCT_MAX_FILE_BYTES in lib/digital-products/constants.ts is the lower upload cap.
+ALTER TABLE "DigitalProductAsset"
+  DROP CONSTRAINT IF EXISTS "digital_product_asset_size_cap",
+  ADD CONSTRAINT "digital_product_asset_size_cap"
+    CHECK ("sizeBytes" >= 0 AND "sizeBytes" <= 2147483648) NOT VALID;
 -- SPLIT
-ALTER TABLE "DigitalProductAsset" ADD CONSTRAINT "digital_product_asset_size_cap"
-  CHECK ("sizeBytes" >= 0 AND "sizeBytes" <= 262144000);
+ALTER TABLE "DigitalProductAsset" VALIDATE CONSTRAINT "digital_product_asset_size_cap";
 -- SPLIT
 -- At most one current version per file lineage; verification retires the old one first.
 CREATE UNIQUE INDEX IF NOT EXISTS "digital_product_asset_one_verified_per_lineage"
@@ -1776,3 +1789,35 @@ ALTER TABLE "ConsultantProfile" DROP CONSTRAINT IF EXISTS "consultant_profile_ma
 -- SPLIT
 ALTER TABLE "ConsultantProfile" ADD CONSTRAINT "consultant_profile_max_active_plan_clients_min"
   CHECK ("maxActivePlanClients" IS NULL OR "maxActivePlanClients" >= 1);
+-- SPLIT
+-- An upload is 1 byte to 2 GiB in parts of at least R2's 5 MiB, and targets either one session's
+-- recording (with the id the Recording row will take) or one product file, never both.
+ALTER TABLE "MultipartUpload" DROP CONSTRAINT IF EXISTS "multipart_upload_target_check";
+-- SPLIT
+ALTER TABLE "MultipartUpload" ADD CONSTRAINT "multipart_upload_target_check"
+  CHECK ("sizeBytes" BETWEEN 1 AND 2147483648
+    AND "partSizeBytes" >= 5242880
+    AND (
+      ("purpose" = 'SESSION_RECORDING' AND "occurrenceId" IS NOT NULL AND "recordingId" IS NOT NULL AND "productAssetId" IS NULL)
+      OR ("purpose" = 'PRODUCT_ASSET' AND "productAssetId" IS NOT NULL AND "occurrenceId" IS NULL)
+    ));
+-- SPLIT
+-- One open or assembling upload per session; a settled one frees the session for the next.
+CREATE UNIQUE INDEX IF NOT EXISTS "multipart_upload_one_live_per_occurrence"
+  ON "MultipartUpload" ("occurrenceId")
+  WHERE "status" IN ('OPEN', 'ASSEMBLED');
+-- SPLIT
+-- A class or webinar never takes its own recordings as a shared source.
+ALTER TABLE "Class"
+  DROP CONSTRAINT IF EXISTS "class_shared_recordings_not_self",
+  ADD CONSTRAINT "class_shared_recordings_not_self"
+    CHECK ("sharedRecordingsFromId" IS NULL OR "sharedRecordingsFromId" <> "id") NOT VALID;
+-- SPLIT
+ALTER TABLE "Class" VALIDATE CONSTRAINT "class_shared_recordings_not_self";
+-- SPLIT
+ALTER TABLE "Webinar"
+  DROP CONSTRAINT IF EXISTS "webinar_shared_recordings_not_self",
+  ADD CONSTRAINT "webinar_shared_recordings_not_self"
+    CHECK ("sharedRecordingsFromId" IS NULL OR "sharedRecordingsFromId" <> "id") NOT VALID;
+-- SPLIT
+ALTER TABLE "Webinar" VALIDATE CONSTRAINT "webinar_shared_recordings_not_self";

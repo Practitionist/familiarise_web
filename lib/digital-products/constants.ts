@@ -1,7 +1,7 @@
 import type { DigitalProductCategory } from "@prisma/client";
 import { goLibraryHref } from "@/lib/dashboard/go";
 
-/** 250 MB; prisma/sql/check-constraints.sql pins the same cap on the column. */
+/** 250 MB per uploaded file; the column's CHECK `digital_product_asset_size_cap` allows up to 2 GiB. */
 export const DIGITAL_PRODUCT_MAX_FILE_BYTES = 250 * 1024 * 1024;
 export const DIGITAL_PRODUCT_MAX_FILES = 20;
 export const DIGITAL_PRODUCT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
@@ -43,7 +43,17 @@ export const DIGITAL_PRODUCT_CATEGORY_LABEL: Record<
   ARCHIVE: "ZIP bundle",
   IMAGE: "Images",
   AUDIO: "Audio",
+  VIDEO: "Video",
 };
+
+/** The categories a creator can choose and a listing can be filtered by; VIDEO is left out. */
+export const SELECTABLE_DIGITAL_PRODUCT_CATEGORIES = [
+  "DOCUMENT",
+  "TEMPLATE",
+  "ARCHIVE",
+  "IMAGE",
+  "AUDIO",
+] as const satisfies readonly DigitalProductCategory[];
 
 const TEXT_CATEGORIES = ["DOCUMENT", "TEMPLATE"] as const;
 
