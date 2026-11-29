@@ -2828,7 +2828,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2845,13 +2845,18 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
+          decidedDeleted: r.decidedDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,
         }),
         status: (r) => statusFor(r, r.errors.length > 0),
         items: (r) => ({
-          processed: r.unlinkedDeleted + r.remindersSent + r.staleClosed,
+          processed:
+            r.unlinkedDeleted +
+            r.decidedDeleted +
+            r.remindersSent +
+            r.staleClosed,
         }),
         failureMessage: "Failed to sweep verification",
       }),

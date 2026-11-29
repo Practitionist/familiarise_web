@@ -48,6 +48,7 @@ import {
   type MaterialScope,
   type SessionPlanKind,
 } from "@/lib/plans/material-scope";
+import { planMaterialFolder } from "@/lib/plans/material-folder";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -569,10 +570,6 @@ async function readScopeOptions(
   return null;
 }
 
-function materialFolder(planType: PlanType, planId: string): string {
-  return `plans/${planType}-plans/${planId}`;
-}
-
 function policyMimeType(file: {
   originalName: string;
   mimeType: string;
@@ -595,7 +592,7 @@ async function verifyMaterialObject(
   const verified = await verifyDirectUploadedObject({
     bucket: "documents",
     storagePath: file.storagePath,
-    requiredPrefix: `${materialFolder(planType, planId)}/`,
+    requiredPrefix: `${planMaterialFolder(planType, planId)}/`,
     claimedMimeType: policyMimeType(file),
   });
   if (!verified.ok) throw new FileRouteError(verified.code);
@@ -697,7 +694,7 @@ export function handleMaterialUploadUrl(
       body.scope ?? null,
     );
     if (!supabaseAdmin) throw new FileRouteError("STORAGE_UNAVAILABLE");
-    const storagePath = `${materialFolder(config.planType, planId)}/${generateStorageFileName(mimeType)}`;
+    const storagePath = `${planMaterialFolder(config.planType, planId)}/${generateStorageFileName(mimeType)}`;
     const { data, error } = await supabaseAdmin.storage
       .from("documents")
       .createSignedUploadUrl(storagePath, { upsert: false });
@@ -740,7 +737,7 @@ async function discardRefusedMaterial(
   storagePath: string,
 ): Promise<void> {
   if (
-    !storagePath.startsWith(`${materialFolder(planType, planId)}/`) ||
+    !storagePath.startsWith(`${planMaterialFolder(planType, planId)}/`) ||
     storagePath.includes("..")
   )
     return;

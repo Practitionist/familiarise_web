@@ -5,13 +5,17 @@
  * ----------------
  *   User.name        → "Erased User <8-char-hash>"
  *   User.email       → "erased-<hash>@erased.invalid"
- *   User.image, phone, address, bio, linkedinUrl, dateOfBirth → NULL
+ *   User.image, profileDisplayImage, phone, address, bio, linkedinUrl,
+ *   dateOfBirth → NULL
  *   User.erasedAt    → now()
  *   User.pseudonymousId → sha256(userId + ERASURE_SALT)
  *
  *   Membership[].status   → ERASED (every active row across every org)
  *   Collaborator.status   → REMOVED (every PENDING/ACCEPTED row, #1580)
  *   ConsultantProfile.headline / videoIntroUrl → NULL, deletedAt → now()
+ *   Profile files (avatar, display image, cover, intro video, certificate
+ *   files, verification documents, departing plans' materials) → deleted;
+ *   see ./profile-files.ts
  *   ConsulteeProfile.goals → NULL (#1598 P4-P0-05)
  *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
  *
@@ -111,7 +115,14 @@ import { scrubMailFootprintTx } from "./mail-footprint";
 import {
   abortUserUploadsTx,
   releaseErasedUserUploads,
+  retryErasedUserUploads,
 } from "@/lib/storage/multipart-upload";
+import {
+  purgeProfileFiles,
+  retryProfileFiles,
+  scrubProfileFilesTx,
+  type ErasedProfileFiles,
+} from "./profile-files";
 import { NULLED_REFERRAL_SIGNALS } from "@/lib/compliance/signal-retention";
 import {
   removeSupportAttachmentObjects,
@@ -802,6 +813,7 @@ async function settleVendorErasureOutbox(
 async function retryErasedUserVendorCleanup(
   prisma: Db,
   userId: string,
+  images: { image: string | null; profileDisplayImage: string | null },
 ): Promise<string[]> {
   const now = new Date();
   const vendorFailures = await offboardNotificationVendor(userId);
@@ -861,11 +873,15 @@ async function retryErasedUserVendorCleanup(
     userId,
     now,
   );
+  const profileFileFailures = await retryProfileFiles(prisma, userId, images);
+  const uploadFailures = await retryErasedUserUploads(prisma, userId);
   vendorFailures.push(
     ...recordingFailures,
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
+    ...profileFileFailures,
+    ...uploadFailures,
   );
   return vendorFailures;
 }
@@ -1019,6 +1035,8 @@ export async function scrubUser(
       erasedAt: true,
       pseudonymousId: true,
       razorpayCustomerId: true,
+      image: true,
+      profileDisplayImage: true,
     },
   });
   if (!existing) {
@@ -1037,7 +1055,10 @@ export async function scrubUser(
     // transient failure was permanent: re-running the erasure reported a
     // clean success and the processor kept the data forever. This is the
     // retry path for exactly that.
-    const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId);
+    const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
+      image: existing.image,
+      profileDisplayImage: existing.profileDisplayImage,
+    });
     return {
       scrubbed: false,
       pseudonymousId: existing.pseudonymousId,
@@ -1084,6 +1105,7 @@ export async function scrubUser(
   let archivedProducts: { consultantProfileId: string; slug: string }[] = [];
   let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
+  let profileFiles: ErasedProfileFiles | undefined;
   let erasureRequestId: string | null = null;
   let principalOutboxQueued = false;
   let endedSessions: EndedSessions[] = [];
@@ -1094,6 +1116,7 @@ export async function scrubUser(
         name: `Erased User ${shortHash}`,
         email: scrubbedEmail,
         image: null,
+        profileDisplayImage: null,
         phone: null,
         address: null,
         bio: null,
@@ -1182,8 +1205,13 @@ export async function scrubUser(
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
-    // A verify that commits later finds its session ABORTED and creates no recording.
+    // A verify that commits later finds its session ABORTED and creates no recording or product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
+    // The avatar URLs come from the read before this transaction; a later swap stays in the listed folder.
+    profileFiles = await scrubProfileFilesTx(tx, userId, {
+      image: existing.image,
+      profileDisplayImage: existing.profileDisplayImage,
+    });
     // Matched by the pre-erasure address, which the user update above replaces.
     await scrubMailFootprintTx(tx, { userId, email: existing.email });
     // Users are scrubbed, not deleted, so the cascade on these never fires.
@@ -1486,6 +1514,11 @@ export async function scrubUser(
   );
 
   const uploadFailures = await releaseErasedUserUploads(abortedUploads, userId);
+  const profileFileFailures = await purgeProfileFiles(
+    prisma,
+    userId,
+    profileFiles,
+  );
 
   const vendorFailures = [
     ...paymentFailures,
@@ -1495,6 +1528,7 @@ export async function scrubUser(
     ...supportFailures,
     ...productFileFailures,
     ...uploadFailures,
+    ...profileFileFailures,
   ];
 
   const notificationFailures = await offboardNotificationVendor(userId);

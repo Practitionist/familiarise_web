@@ -3,7 +3,7 @@ title: Verification lifecycle
 band: onboarding
 audience: sde1
 status: live
-last-reviewed: 2026-11-21
+last-reviewed: 2026-11-29
 ---
 
 # Verification lifecycle
@@ -53,7 +53,14 @@ A request for more information is a round. Rounds are counted as request rows si
 
 ## The sweep
 
-`scripts/cleanup/sweep-verification.ts` runs daily at 03:20 UTC on the Netlify ticker (target `sweep-verification`) and through its HTTP twin `POST /api/cleanup/sweep-verification`. It deletes unlinked uploads older than 7 days — the row first, guarded on `verificationId` still being null, then the object, so a submission that links the row between the read and the delete keeps both and the worst case of a failed object removal is one orphaned object rather than a linked row whose file is gone. It sends the day-7 reminder with the `reminderSentAt` stamp and the outbox row committed in one transaction (a stamp without a row would silence the reminder for good), and it closes the day-14 stale requests with the profile update and the decision bell and email staged in the same per-row transaction. It imports the storage leaf module (`lib/supabase-storage-core`) rather than `lib/supabase`, which carries `server-only` and cannot load in a bare Node process (#1270).
+`scripts/cleanup/sweep-verification.ts` runs daily at 03:20 UTC on the Netlify ticker (target `sweep-verification`) and through its HTTP twin `POST /api/cleanup/sweep-verification`. Two arms delete documents, each through the same loop (`deleteDocumentsWhere`): the object first through `deleteAsset`, which calls `removeObjects` and confirms the key is gone, then the row with the arm's own filter repeated in the `deleteMany`. An object storage does not confirm keeps its row, so the next run tries again; each arm takes at most five pages of 100 a run, and every failure of a run goes into one Sentry event (`sweepVerification.deleteDocuments`).
+
+| Arm      | Filter                                                                                                                                                                                                                          | Window              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Unlinked | `unlinkedUploadWhere`: `verificationId` null                                                                                                                                                                                    | 7 days after upload |
+| Decided  | `decidedDocumentWhere`: the request is `APPROVED` or `REJECTED`, and both `reviewedAt` (the reviewer's decision) and `updatedAt` (moved by the day-14 close, which keeps the reviewer's `reviewedAt`) are older than the window | 180 days            |
+
+Example: a request approved on 1 March keeps its documents until 28 August and the run after that deletes them. A request staff asked for more information on 1 March and the sweep closed as `REJECTED` on 15 March is held until 11 September, 180 days after the close. `PENDING`, `NEEDS_INFO` and `SUPERSEDED` requests are never matched; a `SUPERSEDED` request keeps the flagged documents the re-file did not carry over. Nothing needs a decided request's documents afterwards: the booking doors' `assertExpertVerified` reads `ConsultantProfile.verificationStatus`, and the review modal (`GET /api/admin/verification/[id]`) and the expert's status page only display what is left, so after the window they show the request with no documents. Two races are accepted because each needs a person to act on a months-old row in the second the sweep deletes it: a submission that links a 7-day-old upload, or a re-file that carries over a 180-day-old rejected request's documents, while the sweep is deleting the object leaves a linked row whose file is gone, and the expert re-uploads it. The sweep also sends the day-7 reminder with the `reminderSentAt` stamp and the outbox row committed in one transaction (a stamp without a row would silence the reminder for good), and it closes the day-14 stale requests with the profile update and the decision bell and email staged in the same per-row transaction. It imports the storage leaf module (`lib/supabase-storage-core`) rather than `lib/supabase`, which carries `server-only` and cannot load in a bare Node process (#1270).
 
 ## What verification gates
 
@@ -70,4 +77,9 @@ A moderation reject (`PROFILE_UNVERIFIED`) sets the profile to `REJECTED`, so th
 
 ## Tests
 
-`__tests__/db/booking/unverified-expert-doors.db.test.ts` and `unverified-expert-plans.db.test.ts` pin what verification gates. `__tests__/verification/sniff-mime.test.ts`, `upload-admission.test.ts`, `submit-request.test.ts` (CAS, ownership, empty request) and `review.test.ts` (reason codes, CAS, round cap) pin the rules above; `__tests__/maintenance/workflow-import-env.test.ts` and `cron-lock-registry.test.ts` keep the sweep loadable and locked.
+`__tests__/db/booking/unverified-expert-doors.db.test.ts` and `unverified-expert-plans.db.test.ts` pin what verification gates. `__tests__/verification/sniff-mime.test.ts`, `upload-admission.test.ts`, `submit-request.test.ts` (CAS, ownership, empty request) and `review.test.ts` (reason codes, CAS, round cap) pin the rules above; `__tests__/maintenance/workflow-import-env.test.ts` and `cron-lock-registry.test.ts` keep the sweep loadable and locked. `__tests__/cleanup/sweep-verification-documents.test.ts` pins the document arms' order, the kept row on an unconfirmed delete and the one Sentry event a run; `__tests__/db/erasure-profile-files.db.test.ts` pins `decidedDocumentWhere` on Postgres (181 days deleted, 179 kept, open, answered and recently closed requests kept).
+
+## Deprecated & Superseded Approaches
+
+- **Unlinked uploads deleted row first.** The sweep deleted the row, then the object, and only logged a failed object delete, so a failed delete left an object no row named and no later run retried. Both arms now delete the object first and keep the row until storage confirms.
+- **Linked documents kept with no end date.** A decided request's documents stayed for as long as the account did; they now go 180 days after the decision.
