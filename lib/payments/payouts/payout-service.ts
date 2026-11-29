@@ -93,6 +93,7 @@ import {
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
+import { PAYOUT_ACCOUNT_PAUSED_NOTICE } from "@/lib/dashboard/earnings-state";
 import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -690,6 +691,8 @@ async function stageConsultantPayoutNotice(
     method?: string | null;
     reason?: string | null;
     withheldText?: string;
+    /** The returned payout's account was frozen in this transaction. */
+    accountPaused?: boolean;
   },
 ): Promise<StagedConsultantPayoutNotice> {
   const dashboardUrl = `${getAppUrl()}${goHref("expert", "earnings")}`;
@@ -733,6 +736,7 @@ async function stageConsultantPayoutNotice(
           payoutId: params.payoutId,
           kind: params.status === "REVERSED" ? "REVERSED" : "FAILED",
           ...(params.reason ? { reason: params.reason } : {}),
+          ...(params.accountPaused ? { accountPaused: true } : {}),
           dashboardUrl,
         },
         {
@@ -2744,6 +2748,7 @@ export async function markConsultantPayoutReversed(
           tdsFinancialYear: true,
           currency: true,
           method: true,
+          payoutAccountId: true,
         } as const;
         let payout = await tx.consultantPayout.findFirst({
           where: { providerPayoutId },
@@ -2862,6 +2867,26 @@ export async function markConsultantPayoutReversed(
             });
           }
 
+          // The account this payout was sent to returned the money: nothing is sent there again until an admin lifts the freeze.
+          const accountPaused = payout.payoutAccountId !== null;
+          if (payout.payoutAccountId) {
+            await tx.payoutAccount.updateMany({
+              where: { id: payout.payoutAccountId, payoutsFrozenAt: null },
+              data: { payoutsFrozenAt: new Date() },
+            });
+          } else {
+            await recordSystemEventSafe({
+              db: tx,
+              category: "PAYOUT",
+              severity: "ERROR",
+              message: `PAYOUT_REVERSED_NO_ACCOUNT_SNAPSHOT: payout ${payout.id} was returned by the bank and names no payout account, so none was frozen`,
+              context: {
+                payoutId: payout.id,
+                consultantProfileId: payout.consultantProfileId,
+              },
+            });
+          }
+
           stagedNotice = await stageConsultantPayoutNotice(tx, {
             consultantProfileId: payout.consultantProfileId,
             payoutId: payout.id,
@@ -2869,7 +2894,10 @@ export async function markConsultantPayoutReversed(
             amountPaise: Number(payout.amount),
             currency: payout.currency,
             method: payout.method,
-            reason,
+            reason: accountPaused
+              ? PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT
+              : reason,
+            accountPaused,
           });
 
           console.log(

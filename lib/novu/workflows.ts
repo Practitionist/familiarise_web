@@ -516,6 +516,8 @@ export type PayoutPayload = {
   payoutId?: string;
   kind?: "FAILED" | "REVERSED";
   reason?: string;
+  /** The returned payout's account is paused until someone clears it. */
+  accountPaused?: boolean;
   dashboardUrl: string;
 };
 

@@ -49,7 +49,10 @@ import {
   postPayoutClawback,
 } from "@/lib/payments/operations/reversal-engine";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { PAYOUT_ALLOWED_FROM } from "@/lib/enterprise/transitions";
+import {
+  ORG_PAYOUT_ACCOUNT_ALLOWED_FROM,
+  PAYOUT_ALLOWED_FROM,
+} from "@/lib/enterprise/transitions";
 import {
   VISIBILITY_ROLES,
   notifyOrgPayoutCompleted,
@@ -69,7 +72,10 @@ import {
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
-import { payoutNoticeReason } from "@/lib/dashboard/earnings-state";
+import {
+  PAYOUT_ACCOUNT_PAUSED_NOTICE,
+  payoutNoticeReason,
+} from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   buildPayoutCompletionPostings,
@@ -2394,6 +2400,7 @@ export async function markOrgPayoutReversed(
             select: {
               id: true,
               organizationId: true,
+              orgPayoutAccountId: true,
               netPayoutPaise: true,
               amountPaise: true,
               tdsAmountPaise: true,
@@ -2401,6 +2408,21 @@ export async function markOrgPayoutReversed(
               organization: { select: { name: true } },
             },
           });
+
+          // The account this payout was sent to returned the money: it stops being payable until it is verified again.
+          const suspended = payout.orgPayoutAccountId
+            ? await tx.organizationPayoutAccount.updateMany({
+                where: {
+                  id: payout.orgPayoutAccountId,
+                  status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
+                },
+                data: { status: "SUSPENDED" },
+              })
+            : { count: 0 };
+          const noticeReason =
+            suspended.count > 0
+              ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG
+              : reason.slice(0, 200);
 
           await tx.organizationEarnings.updateMany({
             where: { orgPayoutId: payoutId, status: "PAID" },
@@ -2469,7 +2491,7 @@ export async function markOrgPayoutReversed(
               netPayoutPaise: payout.netPayoutPaise,
               tdsAmountPaise: payout.tdsAmountPaise ?? 0,
               currency: payout.currency,
-              reason: reason.slice(0, 200),
+              reason: noticeReason,
               kind: "REVERSED",
               dashboardUrl: `${getAppUrl()}/dashboard/organization/${payout.organizationId}/payouts`,
             },
@@ -2483,7 +2505,7 @@ export async function markOrgPayoutReversed(
             amountPaise: payout.amountPaise,
             currency: payout.currency,
             tdsAmountPaise: payout.tdsAmountPaise ?? 0,
-            reason: reason.slice(0, 200),
+            reason: noticeReason,
           });
 
           return {
