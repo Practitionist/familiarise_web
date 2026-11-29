@@ -21,10 +21,10 @@ describe("ProductsFilters", () => {
     for (const control of controls) expect(control).toContain("h-10");
   });
 
-  it("offers every selectable category and never VIDEO", () => {
+  it("offers every selectable category, Video included", () => {
     const markup = html();
     expect(markup).toContain('<option value="AUDIO"');
-    expect(markup).not.toContain('value="VIDEO"');
+    expect(markup).toContain('<option value="VIDEO">Video</option>');
   });
 
   it("draws its own arrow on each of the three selects", () => {

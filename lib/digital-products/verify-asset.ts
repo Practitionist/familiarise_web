@@ -6,10 +6,13 @@ import {
   R2PreconditionFailedError,
 } from "@/lib/storage/r2-client";
 import {
-  DIGITAL_PRODUCT_MAX_FILE_BYTES,
   isDigitalProductMime,
+  isDigitalProductVideo,
+  maxFileBytesFor,
   mimePolicy,
 } from "@/lib/digital-products/constants";
+import { probeMp4 } from "@/lib/storage/mp4-probe";
+import { settleProductAssetUploadTx } from "@/lib/storage/multipart-upload";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
 import { checkFileSignature } from "@/lib/digital-products/file-signature";
 import { inspectZip } from "@/lib/digital-products/zip-inspect";
@@ -18,6 +21,8 @@ import { formatRejectReason } from "@/lib/digital-products/reject-reasons";
 import { purgeSupersededObjects } from "@/lib/digital-products/storage-sweep";
 
 const HEADER_BYTES = 4096;
+/** The MP4 probe's whole budget; the edge times a request out near 26 s. */
+const PROBE_TIMEOUT_MS = 15_000;
 
 export type AssetVerification =
   | { status: "VERIFIED" }
@@ -40,14 +45,15 @@ interface PendingAsset {
 }
 
 type Inspection =
-  | { ok: true }
+  | { ok: true; durationSeconds: number | null }
   | { ok: false; reason: string }
   | { missing: true }
   | { changed: true };
 
 /**
  * The structural verdict on one uploaded object, reading only its header and
- * ZIP directory. Every read is fenced to the ETag the HEAD saw.
+ * ZIP directory, or for a video the boxes the MP4 probe walks. Every read is
+ * fenced to the ETag the HEAD saw.
  */
 export async function inspectUploadedObject(
   asset: PendingAsset,
@@ -73,7 +79,7 @@ async function inspectOneVersion(asset: PendingAsset): Promise<Inspection> {
   if (!head.etag) throw new Error("R2 HEAD response missing an ETag");
   const ifMatch = head.etag;
   if (
-    head.contentLength > DIGITAL_PRODUCT_MAX_FILE_BYTES ||
+    head.contentLength > maxFileBytesFor(mime) ||
     head.contentLength !== asset.sizeBytes ||
     head.contentLength === 0
   ) {
@@ -119,7 +125,32 @@ async function inspectOneVersion(asset: PendingAsset): Promise<Inspection> {
       };
     }
   }
-  return { ok: true };
+  if (isDigitalProductVideo(mime)) {
+    const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+    const video = await probeMp4({
+      size: head.contentLength,
+      read: async (start, endInclusive) => {
+        const bytes = await getR2ObjectRange({
+          key: asset.storageKey,
+          bucket,
+          start,
+          endInclusive,
+          ifMatch,
+          signal,
+        });
+        if (!bytes) throw new R2PreconditionFailedError(asset.storageKey);
+        return bytes;
+      },
+    });
+    if (!video.ok) {
+      return {
+        ok: false,
+        reason: formatRejectReason(`VIDEO_${video.reason}`, video.codec),
+      };
+    }
+    return { ok: true, durationSeconds: Math.round(video.durationSeconds) };
+  }
+  return { ok: true, durationSeconds: null };
 }
 
 /**
@@ -173,6 +204,9 @@ export async function verifyDigitalProductAsset(
           where: { id: asset.id, status: "PENDING" },
           data: { status: "REJECTED", rejectReason: reason },
         });
+        if (rejected.count === 1) {
+          await settleProductAssetUploadTx(tx, asset.id, "REJECTED");
+        }
         return {
           outcome:
             rejected.count === 1
@@ -184,7 +218,10 @@ export async function verifyDigitalProductAsset(
       // Row-locks the still-PENDING asset; the one-verified-per-lineage index needs the old version retired first.
       const claimed = await tx.digitalProductAsset.updateMany({
         where: { id: asset.id, status: "PENDING" },
-        data: { verifiedAt: now },
+        data: {
+          verifiedAt: now,
+          durationSeconds: verdict.ok ? verdict.durationSeconds : null,
+        },
       });
       if (claimed.count === 0)
         return { outcome: { status: "SETTLED" }, stale: [] };
@@ -200,6 +237,7 @@ export async function verifyDigitalProductAsset(
         where: { id: asset.id, status: "PENDING" },
         data: { status: "VERIFIED" },
       });
+      await settleProductAssetUploadTx(tx, asset.id, "DONE");
       // Versions behind the one just superseded are retired; their objects go after commit.
       const stale = await tx.digitalProductAsset.findMany({
         where: {

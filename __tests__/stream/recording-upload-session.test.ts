@@ -86,6 +86,7 @@ const MiB = 1024 * 1024;
 const now = new Date("2026-11-29T10:00:00Z");
 const session = (over: Partial<UploadSession> = {}): UploadSession => ({
   id: "s-1",
+  purpose: "SESSION_RECORDING",
   status: "OPEN",
   storageKey: "recordings/r-1/upload-s-1.mp4",
   r2UploadId: "u-1",
@@ -94,6 +95,7 @@ const session = (over: Partial<UploadSession> = {}): UploadSession => ({
   originalName: "talk.mp4",
   occurrenceId: "occ-1",
   recordingId: "r-1",
+  productAssetId: null,
   uploadedById: "host-1",
   rejectReason: null,
   expiresAt: new Date(now.getTime() + 60_000),

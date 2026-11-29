@@ -321,6 +321,7 @@ export function DigitalProductEditorContainer({
             <ProductFilesManager
               productId={product.id}
               category={product.category}
+              allowVideoDownload={product.allowVideoDownload}
               isPublished={status === "PUBLISHED"}
               buyerCount={product.buyerCount}
               assets={product.assets}

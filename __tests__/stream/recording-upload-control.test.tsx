@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
+import { presignPartsBodySchema } from "@/lib/storage/multipart-contract";
 import {
   openUploadBodySchema,
-  presignPartsBodySchema,
   type UploadSlot,
 } from "@/lib/stream/recording-upload-contract";
 

@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { uploadSessionSchema } from "@/lib/storage/multipart-contract";
 import {
-  DIGITAL_PRODUCT_MAX_FILE_BYTES,
   DIGITAL_PRODUCT_MAX_FILES,
+  DIGITAL_PRODUCT_MAX_UPLOAD_BYTES,
   DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
   SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
   isDigitalProductMime,
@@ -36,6 +37,8 @@ export const updateDigitalProductSchema = z
   .object({
     ...productFields,
     previewAssetId: z.string().min(1).nullable(),
+    /** A VIDEO product's buyers may download its files as well as play them. */
+    allowVideoDownload: z.boolean(),
   })
   .partial()
   .strict()
@@ -52,9 +55,47 @@ export const assetUploadRequestSchema = z
   .object({
     fileName: z.string().trim().min(1).max(255),
     mimeType: mimeTypeSchema,
-    sizeBytes: z.number().int().positive().max(DIGITAL_PRODUCT_MAX_FILE_BYTES),
+    // The category's own per-file cap is checked under the product row lock.
+    sizeBytes: z
+      .number()
+      .int()
+      .positive()
+      .max(DIGITAL_PRODUCT_MAX_UPLOAD_BYTES),
   })
   .strict();
+
+/** What upload-url and replace answer: a single create-only PUT, or a multipart session for a file over 100 MB. */
+export const assetUploadResponseSchema = z.object({
+  data: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("single"),
+      assetId: z.string(),
+      uploadUrl: z.string().url(),
+      headers: z.record(z.string()),
+    }),
+    z.object({
+      kind: z.literal("multipart"),
+      assetId: z.string(),
+      session: uploadSessionSchema,
+    }),
+  ]),
+});
+export type AssetUploadResponse = z.infer<typeof assetUploadResponseSchema>;
+
+/** What the commit route answers for an upload it has judged or found settled. */
+export const assetCommitResponseSchema = z.object({
+  data: z.object({
+    status: z.enum(["PENDING", "VERIFIED", "REJECTED", "SUPERSEDED"]),
+    reason: z.string().nullable(),
+  }),
+});
+
+/** The play route's answer: an inline presigned GET and when it stops working. */
+export const assetPlaybackSchema = z.object({
+  url: z.string().url(),
+  expiresAt: z.string().datetime(),
+});
+export type AssetPlayback = z.infer<typeof assetPlaybackSchema>;
 
 export const reorderAssetsSchema = z
   .object({
