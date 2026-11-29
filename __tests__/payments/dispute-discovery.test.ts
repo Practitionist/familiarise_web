@@ -385,6 +385,34 @@ describe("a dispute on a payment the database does not hold", () => {
     expect(second).toMatchObject({ unknownPayment: 2, waiting: 5 });
   });
 
+  it("reports a thrown hand-over it could not remember apart, as tried again whenever the walk next reaches it", async () => {
+    mockReadCheckpoint.mockResolvedValue(
+      JSON.stringify({
+        skip: 0,
+        cutRuns: 0,
+        deferred: Array.from({ length: 100 }, (_, i) => ({
+          id: `disp_old_${i}`,
+          triedAt: NOW_S,
+        })),
+      }),
+    );
+    mockList.mockResolvedValue([listed("disp_bad")]);
+    mockHandleDisputeCreated.mockRejectedValue(new Error("ledger refused"));
+
+    const run = await discoverGatewayDisputes(never, hoursLater(1));
+
+    expect(run).toMatchObject({ failing: 1 });
+    expect(mockStanding).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: "reconcile-disputes:discovery-failing",
+        ids: ["disp_bad"],
+        message: expect.stringContaining(
+          "Threw while 100 ids were already remembered: disp_bad; each is tried whenever the walk next reaches it",
+        ),
+      }),
+    );
+  });
+
   it("gives the run's turns to the ids that have waited longest, a never-attempted one before any retry", async () => {
     noPaymentHeld();
     const orphans = Array.from({ length: 31 }, (_, i) => `disp_orphan_${i}`);
@@ -616,6 +644,9 @@ describe("the place in the list", () => {
       expect.objectContaining({
         key: "reconcile-disputes:discovery-failing",
         ids: ["disp_review"],
+        message: expect.stringContaining(
+          "Hand-over threw 3 times: disp_review; each is tried again once its entry is forgotten, 162 hours after its last try, when the walk next reaches it",
+        ),
       }),
     );
 

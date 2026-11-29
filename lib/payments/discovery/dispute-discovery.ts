@@ -233,6 +233,7 @@ export async function discoverGatewayDisputes(
     state.deferred.map(({ id, ...entry }) => [id, entry]),
   );
   const failing: string[] = [];
+  const unremembered: string[] = [];
   const unknownPayment: string[] = [];
   const waiting: string[] = [];
   const overRunBound: string[] = [];
@@ -341,7 +342,8 @@ export async function discoverGatewayDisputes(
           { triedAt: nowSeconds },
           nowSeconds,
         );
-        if (kept !== "retry") failing.push(listed.id);
+        if (kept === "given-up") failing.push(listed.id);
+        else if (kept === "no-room") unremembered.push(listed.id);
       }
     }
     if (cutInPage) {
@@ -356,7 +358,7 @@ export async function discoverGatewayDisputes(
   run.unknownPayment = unknownPayment.length;
   run.waiting = waiting.length + overRunBound.length + outranked.length;
   run.untried = untried.length;
-  run.failing = failing.length;
+  run.failing = failing.length + unremembered.length;
   // An entry not tried again for this long is forgotten, and its dispute starts afresh.
   const deferred = [...remembered]
     .filter(([, entry]) => entry.triedAt >= nowSeconds - DEFERRED_KEEP_SECONDS)
@@ -375,7 +377,7 @@ export async function discoverGatewayDisputes(
     await reportDiscoveryFindings(
       [...unknownPayment, ...waiting],
       { overRunBound, outranked, untried },
-      failing,
+      { givenUp: failing, unremembered },
       run.stoppedShort,
       next,
     );
@@ -389,7 +391,7 @@ export async function discoverGatewayDisputes(
 async function reportDiscoveryFindings(
   unknownPayment: string[],
   notAttempted: NotAttempted,
-  failing: string[],
+  failing: { givenUp: string[]; unremembered: string[] },
   stoppedShort: DiscoveryStoppedShort | null,
   next: DiscoveryState,
 ): Promise<void> {
@@ -418,12 +420,21 @@ async function reportDiscoveryFindings(
       ...notHandedOver,
     });
   }
-  if (failing.length > 0) {
-    const message = `Dispute discovery: ${failing.length} gateway dispute(s) are not handed over any more: the hand-over threw ${MAX_HANDOVER_FAILURES} times (each error is in its run's result), or threw while ${MAX_REMEMBERED_DEFERRALS} ids were already remembered. Their rows are as the last successful write left them; each is tried again 7 days after its last try`;
+  const failingIds = [...failing.givenUp, ...failing.unremembered];
+  if (failingIds.length > 0) {
+    const forgottenAfterHours =
+      (DEFERRED_KEEP_SECONDS - DEFERRED_RETRY_SECONDS) / 3600;
+    const groups = [
+      failing.givenUp.length > 0 &&
+        `Hand-over threw ${MAX_HANDOVER_FAILURES} times: ${failing.givenUp.join(", ")}; each is tried again once its entry is forgotten, ${forgottenAfterHours} hours after its last try, when the walk next reaches it`,
+      failing.unremembered.length > 0 &&
+        `Threw while ${MAX_REMEMBERED_DEFERRALS} ids were already remembered: ${failing.unremembered.join(", ")}; each is tried whenever the walk next reaches it`,
+    ].filter(Boolean);
+    const message = `Dispute discovery: the hand-over of ${failingIds.length} gateway dispute(s) keeps throwing (each error is in its run's result); their rows are as the last successful write left them. ${groups.join(". ")}`;
     await reportStandingFinding(
       {
         key: `${DISPUTE_DISCOVERY_JOB}:discovery-failing`,
-        ids: failing,
+        ids: failingIds,
         message,
       },
       () =>
@@ -432,7 +443,7 @@ async function reportDiscoveryFindings(
           op: "dispute-discovery.failing",
           level: "error",
           tags: { provider: "razorpay" },
-          extra: { gatewayDisputeIds: failing },
+          extra: { gatewayDisputeIds: failingIds },
         }),
     );
   }
