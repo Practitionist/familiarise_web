@@ -1,0 +1,321 @@
+import "server-only";
+
+import {
+  RecordingStatus,
+  RecordingStorageType,
+  type Prisma,
+} from "@prisma/client";
+import { NextResponse } from "next/server";
+
+import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
+import {
+  answerFileRoute,
+  fileApiError,
+  FileRouteError,
+  parseJsonBody,
+} from "@/lib/documents/api-error";
+import prisma from "@/lib/prisma";
+import { batchLabelFor } from "@/lib/stream/recording-slots";
+import {
+  recordingSourceBodySchema,
+  type RecordingSourceKind,
+  type RecordingSourceOption,
+  type RecordingSourceView,
+} from "@/lib/stream/recording-sharing-contract";
+
+/**
+ * A class batch's or webinar run's pinned recording source: another run of the
+ * same plan that has held a session. Read by the slot rule in
+ * `recording-slots.ts`; written only here, under the plan row lock.
+ */
+
+interface Actor {
+  role: string | null | undefined;
+  consultantProfileId: string | null | undefined;
+}
+
+/** The plan predicate the batch and run update routes use: the owner, or ADMIN/STAFF. */
+function managedPlan(actor: Actor) {
+  return isPrivileged(actor.role)
+    ? {}
+    : { consultantProfileId: actor.consultantProfileId ?? "__none__" };
+}
+
+/** A run that has started a session that was not cancelled or moved. */
+function heldSessionWhere(now: Date): Prisma.AppointmentWhereInput {
+  return {
+    deletedAt: null,
+    occurrences: {
+      some: {
+        deletedAt: null,
+        startsAt: { lte: now },
+        completionStatus: { notIn: ["CANCELLED", "RESCHEDULED"] },
+      },
+    },
+  };
+}
+
+const optionSelect = {
+  id: true,
+  appointment: {
+    select: {
+      occurrences: {
+        where: { deletedAt: null },
+        orderBy: { startsAt: "asc" },
+        select: {
+          ordinal: true,
+          startsAt: true,
+          meeting: {
+            select: {
+              recordings: {
+                where: {
+                  status: RecordingStatus.AVAILABLE,
+                  storageType: RecordingStorageType.PLATFORM,
+                },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ClassSelect & Prisma.WebinarSelect;
+
+type OptionRow = Prisma.ClassGetPayload<{ select: typeof optionSelect }> & {
+  schedulingPeriodStartsAt?: Date | null;
+};
+
+function toOption(row: OptionRow): RecordingSourceOption & { at: number } {
+  const sessions = row.appointment?.occurrences ?? [];
+  const startedAt =
+    row.schedulingPeriodStartsAt ?? sessions[0]?.startsAt ?? null;
+  // "the batch that started 3 Oct" names an option as "Batch that started 3 Oct".
+  const label = (batchLabelFor(startedAt) ?? "another batch").replace(
+    /^the /,
+    "",
+  );
+  const recorded = new Set(
+    sessions
+      .filter((s) => (s.meeting?.recordings.length ?? 0) > 0)
+      .map((s) => s.ordinal),
+  );
+  return {
+    id: row.id,
+    label: label.charAt(0).toUpperCase() + label.slice(1),
+    recordedSessions: recorded.size,
+    at: startedAt?.getTime() ?? 0,
+  };
+}
+
+/** The pin and the plan's other runs a host may pick, or null when the caller does not manage the run. */
+export async function loadRecordingSource(
+  kind: RecordingSourceKind,
+  instanceId: string,
+  actor: Actor,
+  now: Date,
+): Promise<RecordingSourceView | null> {
+  const current =
+    kind === "class"
+      ? await prisma.class.findFirst({
+          where: {
+            id: instanceId,
+            deletedAt: null,
+            classPlan: managedPlan(actor),
+          },
+          select: { classPlanId: true, sharedRecordingsFromId: true },
+        })
+      : await prisma.webinar.findFirst({
+          where: {
+            id: instanceId,
+            deletedAt: null,
+            webinarPlan: managedPlan(actor),
+          },
+          select: { webinarPlanId: true, sharedRecordingsFromId: true },
+        });
+  if (!current) return null;
+  const sourceId = current.sharedRecordingsFromId;
+  // The current pin stays listed even after its run stopped qualifying, so it can be cleared.
+  const eligible = [
+    { appointment: heldSessionWhere(now) },
+    ...(sourceId ? [{ id: sourceId }] : []),
+  ];
+  const rows: OptionRow[] =
+    "classPlanId" in current
+      ? await prisma.class.findMany({
+          where: {
+            classPlanId: current.classPlanId,
+            id: { not: instanceId },
+            deletedAt: null,
+            OR: eligible,
+          },
+          select: { ...optionSelect, schedulingPeriodStartsAt: true },
+        })
+      : await prisma.webinar.findMany({
+          where: {
+            webinarPlanId: current.webinarPlanId,
+            id: { not: instanceId },
+            deletedAt: null,
+            OR: eligible,
+          },
+          select: optionSelect,
+        });
+  const options = rows
+    .map(toOption)
+    .sort((a, b) => b.at - a.at)
+    .map(({ at: _at, ...option }) => option);
+  return { sourceId, options };
+}
+
+/**
+ * Sets or clears the pin. The source must be another run of the same plan that
+ * has held a session; the caller's plan predicate and the source rule ride the
+ * update's own `where`, and exactly one row must change.
+ */
+export async function setRecordingSource(
+  kind: RecordingSourceKind,
+  instanceId: string,
+  sourceId: string | null,
+  actor: Actor,
+  now: Date,
+): Promise<{ sourceId: string | null }> {
+  if (sourceId === instanceId) throw new FileRouteError("SHARE_SOURCE_SELF");
+  const source = sourceId
+    ? {
+        some: {
+          id: sourceId,
+          deletedAt: null,
+          appointment: heldSessionWhere(now),
+        },
+      }
+    : undefined;
+  return prisma.$transaction(async (tx) => {
+    if (kind === "class") {
+      const target = await tx.class.findFirst({
+        where: {
+          id: instanceId,
+          deletedAt: null,
+          classPlan: managedPlan(actor),
+        },
+        select: { classPlanId: true },
+      });
+      if (!target) throw new FileRouteError("NOT_FOUND");
+      await tx.$executeRaw`SELECT 1 FROM "ClassPlan" WHERE id = ${target.classPlanId} FOR UPDATE`;
+      const { count } = await tx.class.updateMany({
+        where: {
+          id: instanceId,
+          deletedAt: null,
+          classPlanId: target.classPlanId,
+          classPlan: {
+            ...managedPlan(actor),
+            ...(source && { classes: source }),
+          },
+        },
+        data: { sharedRecordingsFromId: sourceId },
+      });
+      if (count === 1) return { sourceId };
+      const samePlan = sourceId
+        ? await tx.class.count({
+            where: {
+              id: sourceId,
+              classPlanId: target.classPlanId,
+              deletedAt: null,
+            },
+          })
+        : 0;
+      throw refusal(sourceId, samePlan);
+    }
+    const target = await tx.webinar.findFirst({
+      where: {
+        id: instanceId,
+        deletedAt: null,
+        webinarPlan: managedPlan(actor),
+      },
+      select: { webinarPlanId: true },
+    });
+    if (!target) throw new FileRouteError("NOT_FOUND");
+    await tx.$executeRaw`SELECT 1 FROM "WebinarPlan" WHERE id = ${target.webinarPlanId} FOR UPDATE`;
+    const { count } = await tx.webinar.updateMany({
+      where: {
+        id: instanceId,
+        deletedAt: null,
+        webinarPlanId: target.webinarPlanId,
+        webinarPlan: {
+          ...managedPlan(actor),
+          ...(source && { webinars: source }),
+        },
+      },
+      data: { sharedRecordingsFromId: sourceId },
+    });
+    if (count === 1) return { sourceId };
+    const samePlan = sourceId
+      ? await tx.webinar.count({
+          where: {
+            id: sourceId,
+            webinarPlanId: target.webinarPlanId,
+            deletedAt: null,
+          },
+        })
+      : 0;
+    throw refusal(sourceId, samePlan);
+  });
+}
+
+/** Why the update matched no row: the source's plan or start, else the target went away. */
+function refusal(sourceId: string | null, samePlan: number): FileRouteError {
+  if (!sourceId) return new FileRouteError("NOT_FOUND");
+  return new FileRouteError(
+    samePlan > 0 ? "SHARE_SOURCE_NOT_STARTED" : "SHARE_SOURCE_OTHER_PLAN",
+  );
+}
+
+const instanceIdSchema = recordingSourceBodySchema.shape.sourceId.unwrap();
+
+/** GET: the host's picker data. */
+export async function handleGetRecordingSource(
+  kind: RecordingSourceKind,
+  rawId: string,
+): Promise<Response> {
+  return answerFileRoute(async () => {
+    const auth = await requireApiAuth();
+    if (auth.error) return auth.error;
+    const id = instanceIdSchema.safeParse(rawId);
+    if (!id.success) return fileApiError("NOT_FOUND");
+    const view = await loadRecordingSource(
+      kind,
+      id.data,
+      auth.session.user,
+      new Date(),
+    );
+    if (!view) return fileApiError("NOT_FOUND");
+    return NextResponse.json(view, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }, "stream");
+}
+
+/** PATCH: set or clear the pin. */
+export async function handlePatchRecordingSource(
+  request: Request,
+  kind: RecordingSourceKind,
+  rawId: string,
+): Promise<Response> {
+  return answerFileRoute(async () => {
+    const auth = await requireApiAuth();
+    if (auth.error) return auth.error;
+    const id = instanceIdSchema.safeParse(rawId);
+    if (!id.success) return fileApiError("NOT_FOUND");
+    const body = await parseJsonBody(request, recordingSourceBodySchema);
+    const result = await setRecordingSource(
+      kind,
+      id.data,
+      body.sourceId,
+      auth.session.user,
+      new Date(),
+    );
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }, "stream");
+}
