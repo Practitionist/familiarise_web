@@ -22,6 +22,9 @@ import {
   seedUser,
   settledValues,
 } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 describe("intake races on one open scope", () => {
   it("creates one case and appends the losing intake to it", async () => {
