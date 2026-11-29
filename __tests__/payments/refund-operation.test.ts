@@ -161,15 +161,30 @@ function txStub() {
     },
     // #785 — refundPayment now nets refundable against prior lost chargebacks.
     dispute: {
+      // The two sums the refund door asks for: lost disputes with no recorded
+      // deduction, and every dispute with one (a close with a deduction included).
       aggregate: jest.fn(async ({ where }: any) => {
-        const sum = state.disputes
-          .filter(
-            (d) =>
-              d.paymentId === where.paymentId &&
-              where.status?.in?.includes(d.status),
-          )
-          .reduce((acc, d) => acc + (d.amountPaise as number), 0);
-        return { _sum: { amountPaise: sum } };
+        const took = (d: any) =>
+          where.OR.some((arm: any) =>
+            arm.status?.in
+              ? arm.status.in.includes(d.status)
+              : d.status === arm.status && (d.deductedAmountPaise ?? 0) > 0,
+          );
+        const rows = state.disputes.filter(
+          (d) =>
+            d.paymentId === where.paymentId &&
+            took(d) &&
+            (where.deductedAmountPaise === null) ===
+              (d.deductedAmountPaise == null),
+        );
+        const sum = (field: string) =>
+          rows.reduce((acc, d) => acc + ((d[field] as number) ?? 0), 0);
+        return {
+          _sum: {
+            amountPaise: sum("amountPaise"),
+            deductedAmountPaise: sum("deductedAmountPaise"),
+          },
+        };
       }),
       // #1008 — live-dispute guard reads (outer + in-tx). notIn = terminal set.
       findFirst: jest.fn(async ({ where }: any) => {
@@ -1316,6 +1331,25 @@ describe("refundPayment — validation guards", () => {
       refundPayment({ paymentId: "pay-1", amountPaise: 99999, reason: "x" }),
     ).rejects.toBeInstanceOf(RefundValidationError);
   });
+
+  it.each([
+    ["closed with the whole payment deducted", "CLOSED", 10000, 10000, 1],
+    ["lost for part of what was disputed", "LOST", 10000, 4000, 6001],
+  ])(
+    "rejects a refund above what the bank left after a dispute %s",
+    async (_label, status, amountPaise, deductedAmountPaise, asked) => {
+      seedSinglePartyWalletPayment({ amount: 10000 });
+      state.disputes.push({
+        paymentId: "pay-1",
+        amountPaise,
+        deductedAmountPaise,
+        status,
+      });
+      await expect(
+        refundPayment({ paymentId: "pay-1", amountPaise: asked, reason: "x" }),
+      ).rejects.toBeInstanceOf(RefundValidationError);
+    },
+  );
 
   it("#785 rejects a refund after a lost chargeback already pulled the full amount", async () => {
     seedSinglePartyWalletPayment({ amount: 10000 });

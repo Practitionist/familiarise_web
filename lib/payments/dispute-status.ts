@@ -171,3 +171,25 @@ export function mapDisputeStatus(status: string): DisputeStatus | null {
       return null;
   }
 }
+
+/**
+ * What a verdict records as taken by the bank: the gateway's reported
+ * deduction, never above the disputed amount. Null for a verdict that takes
+ * nothing and when the gateway reported no figure.
+ */
+export function recordedDeductionPaise(
+  verdict: DisputeStatus,
+  disputedPaise: number,
+  reportedPaise: number | null,
+): number | null {
+  if (
+    verdict !== "LOST" &&
+    verdict !== "CHARGE_REFUNDED" &&
+    verdict !== "CLOSED"
+  ) {
+    return null;
+  }
+  return reportedPaise !== null && reportedPaise > 0
+    ? Math.min(reportedPaise, disputedPaise)
+    : null;
+}

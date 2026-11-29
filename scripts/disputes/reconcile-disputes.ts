@@ -21,7 +21,10 @@ import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "../../lib/payments/core/razorpay";
-import { mapDisputeStatus } from "@/lib/payments/dispute-status";
+import {
+  mapDisputeStatus,
+  recordedDeductionPaise,
+} from "@/lib/payments/dispute-status";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
@@ -269,6 +272,13 @@ async function reconcileDisputesUnlocked(opts: {
             where: { disputeId: dispute.disputeId, status: dispute.status },
             data: {
               status: newStatus,
+              // What the bank took rides the same write as the verdict.
+              deductedAmountPaise:
+                recordedDeductionPaise(
+                  newStatus,
+                  dispute.amountPaise,
+                  gatewayDispute.amountDeductedPaise,
+                ) ?? undefined,
               evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
               isChargeRefundable: gatewayDispute.isChargeRefundable,
               dueBy: gatewayDispute.dueBy,

@@ -18,6 +18,7 @@
  * Schedule: Hourly
  */
 
+import { RETURNED_DISPUTE_WHERE } from "@/lib/payments/refundable-balance";
 import prisma, { type PrismaLike } from "../../lib/prisma";
 import { PaymentStatus, AppointmentsType, type Prisma } from "@prisma/client";
 import { AppointmentType } from "../../lib/payments/payouts/constants";
@@ -55,14 +56,12 @@ const MAX_PAYMENTS_PER_RUN = 500;
 
 /** Refund rows that have taken money out, or are about to (refund.ts:237). */
 const RETURNED_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
-/** Dispute verdicts where the bank has already pulled the funds (refund.ts:248). */
-const RETURNED_DISPUTE_STATUSES = ["LOST", "CHARGE_REFUNDED"] as const;
 
 /** #1583 C-P0-05 — the money that left, so the cohort must never re-accrue it. */
 const REFUNDED_OR_DISPUTED: Prisma.PaymentWhereInput = {
   OR: [
     { refunds: { some: { status: { in: [...RETURNED_REFUND_STATUSES] } } } },
-    { disputes: { some: { status: { in: [...RETURNED_DISPUTE_STATUSES] } } } },
+    { disputes: { some: RETURNED_DISPUTE_WHERE } },
   ],
 };
 
@@ -85,7 +84,7 @@ const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   appointmentId: { not: null },
   ...NO_EARNINGS,
   refunds: { none: { status: { in: [...RETURNED_REFUND_STATUSES] } } },
-  disputes: { none: { status: { in: [...RETURNED_DISPUTE_STATUSES] } } },
+  disputes: { none: RETURNED_DISPUTE_WHERE },
   // A parked capture's cash sits in UNAPPLIED_RECEIPTS; booking it would count CASH twice.
   AND: [notSettledElsewhereWhere],
 };

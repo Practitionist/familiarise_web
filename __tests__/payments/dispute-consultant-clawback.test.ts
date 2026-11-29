@@ -381,6 +381,19 @@ beforeEach(() => {
 });
 
 describe("LOST dispute on a PAID consultant earning — the clawback", () => {
+  test("a lost verdict records what the bank took, capped at the disputed amount, in the status write", async () => {
+    seedPayment(10_000);
+    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedOpenDispute(5_000);
+
+    await handleDisputeUpdated("disp_1", "lost", null, null, 9_000);
+
+    expect(store.disputes[0]).toMatchObject({
+      status: "LOST",
+      deductedAmountPaise: 5_000,
+    });
+  });
+
   test("posts exactly one clawback, prorated to the dispute, with the earnings reversal's own integer", async () => {
     seedPayment(10_000);
     seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });

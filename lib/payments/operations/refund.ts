@@ -47,7 +47,7 @@ import {
   reportSentryError,
   reportSentryMessage,
 } from "@/lib/observability/report";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
   type LedgerAccountKind,
   PaymentStatus,
@@ -129,6 +129,7 @@ import {
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  RETURNED_DISPUTE_WHERE,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -410,6 +411,34 @@ export function isModelledRefundRefusal(err: unknown): boolean {
  * For gateway-initiated refunds (webhook → Refund already exists), use
  * `applyRefundCascade` directly — it takes the existing refundId.
  */
+/**
+ * What the bank has taken from a payment through disputes: the recorded
+ * deduction where a verdict stored one (a close with a deduction included),
+ * the disputed amount for a lost dispute that stored none.
+ */
+async function disputesReturnedPaise(
+  db: Pick<PrismaLike, "dispute">,
+  paymentId: string,
+): Promise<number> {
+  const unrecorded = await db.dispute.aggregate({
+    where: { paymentId, ...RETURNED_DISPUTE_WHERE, deductedAmountPaise: null },
+    _sum: { amountPaise: true },
+  });
+  const recorded = await db.dispute.aggregate({
+    where: {
+      paymentId,
+      ...RETURNED_DISPUTE_WHERE,
+      deductedAmountPaise: { not: null },
+    },
+    _sum: { deductedAmountPaise: true },
+  });
+  // Aggregations bypass the money extension, hence `sumPaise`.
+  return (
+    sumPaise(unrecorded._sum.amountPaise) +
+    sumPaise(recorded._sum.deductedAmountPaise)
+  );
+}
+
 export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // #1780 — a key already spent answers with its refund, before any balance check.
   const deduped = await findDedupedRefund(input.dedupeKey, input);
@@ -481,14 +510,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   //   - B2C: a LOST dispute means the bank already returned the money to the
   //     customer; an app refund on top would return it twice (platform loss).
   // A partial dispute still leaves the un-disputed remainder refundable.
-  const chargedBackAgg = await prisma.dispute.aggregate({
-    where: {
-      paymentId: input.paymentId,
-      status: { in: ["LOST", "CHARGE_REFUNDED"] },
-    },
-    _sum: { amountPaise: true },
-  });
-  const chargedBack = sumPaise(chargedBackAgg._sum.amountPaise);
+  const chargedBack = await disputesReturnedPaise(prisma, input.paymentId);
   const alreadyRefunded = refundedSoFar + chargedBack;
 
   const refundable = payment.amount - alreadyRefunded;
@@ -593,17 +615,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             (a, r) => a + r.amountPaise,
             0,
           );
-          const chargedBackNow = await tx.dispute.aggregate({
-            where: {
-              paymentId: input.paymentId,
-              status: { in: ["LOST", "CHARGE_REFUNDED"] },
-            },
-            _sum: { amountPaise: true },
-          });
           const remainingNow =
             payment.amount -
             refundedNow -
-            sumPaise(chargedBackNow._sum.amountPaise);
+            (await disputesReturnedPaise(tx, input.paymentId));
           if (requested > remainingNow) {
             const err = new RefundValidationError(
               `Race-loss: refund amount ${requested} exceeds refundable ${remainingNow} on payment ${input.paymentId}`,

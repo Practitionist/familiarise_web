@@ -160,7 +160,14 @@ describe("the cohort has no age window", () => {
       organizationEarnings: { none: {} },
       // Money that already left is not owed to anyone.
       refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
-      disputes: { none: { status: { in: ["LOST", "CHARGE_REFUNDED"] } } },
+      disputes: {
+        none: {
+          OR: [
+            { status: { in: ["LOST", "CHARGE_REFUNDED"] } },
+            { status: "CLOSED", deductedAmountPaise: { gt: 0 } },
+          ],
+        },
+      },
       // A parked capture's cash is already in UNAPPLIED_RECEIPTS.
       AND: [notSettledElsewhereWhere],
     });

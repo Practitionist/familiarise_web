@@ -4,7 +4,6 @@ import {
   freezePlanForDispute,
   type StagedFreezeNotices,
 } from "@/lib/booking/dispute-freeze";
-import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import type { Tx } from "@/lib/prisma";
 import {
   refundNoticeKind,
@@ -16,9 +15,11 @@ import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { bookTopUpRefund } from "@/lib/payments/operations/wallet-refund";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
+  DISPUTE_INACTIVE_FOR_GATING,
   isLegalDisputeTransition,
   isTerminalDisputeChange,
   mapDisputeStatus,
+  recordedDeductionPaise,
 } from "@/lib/payments/dispute-status";
 import {
   DisputeStatus,
@@ -2226,8 +2227,17 @@ export async function handleDisputeUpdated(
           };
         }
 
+        const deductedPaise = recordedDeductionPaise(
+          mappedStatus,
+          dispute.amountPaise,
+          amountDeductedPaise,
+        );
         const updateData = {
           status: mappedStatus,
+          // What the bank took rides the same write as the verdict.
+          ...(deductedPaise !== null
+            ? { deductedAmountPaise: deductedPaise }
+            : {}),
           ...(respondBy ? { dueBy: new Date(respondBy * 1000) } : {}),
           ...(evidence ? { evidence } : {}),
           updatedAt: new Date(),
