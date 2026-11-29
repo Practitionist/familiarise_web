@@ -1,7 +1,8 @@
 /**
  * The uploads, session-materials and shared-recordings schema on real Postgres:
  * the multipart target CHECK and its one-live-per-session index, the per-session
- * arms of the material CHECK, the 2 GiB product-file cap and the not-self CHECKs.
+ * arms of the material CHECK, the plan-keyed batch foreign keys, the 2 GiB
+ * product-file cap and the not-self CHECKs.
  */
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -288,6 +289,72 @@ describe("PlanMaterial_single_plan_fk_check", () => {
         webinarId: webinar.id,
       }),
     ).rejects.toThrow(/PlanMaterial_single_plan_fk_check/);
+  });
+
+  it("refuses a class of another class plan and takes one of its own", async () => {
+    const host = await seedHost();
+    const { classPlan, klass } = await seedPlans(host);
+    const other = await seedPlans(host);
+
+    // A foreign-key failure, not the CHECK: the row is well formed but names a batch of another plan.
+    await expect(
+      material({
+        classPlanId: classPlan.id,
+        sessionOrdinal: 1,
+        classId: other.klass.id,
+      }),
+    ).rejects.toMatchObject({ code: "P2003" });
+    await expect(
+      material({
+        classPlanId: other.classPlan.id,
+        sessionOrdinal: 1,
+        classId: other.klass.id,
+      }),
+    ).resolves.toMatchObject({
+      classPlanId: other.classPlan.id,
+      classId: other.klass.id,
+    });
+    await expect(
+      material({
+        classPlanId: classPlan.id,
+        sessionOrdinal: 1,
+        classId: klass.id,
+      }),
+    ).resolves.toMatchObject({ classPlanId: classPlan.id, classId: klass.id });
+  });
+
+  it("refuses a webinar of another webinar plan and takes one of its own", async () => {
+    const host = await seedHost();
+    const { webinarPlan, webinar } = await seedPlans(host);
+    const other = await seedPlans(host);
+
+    await expect(
+      material({
+        webinarPlanId: webinarPlan.id,
+        sessionOrdinal: 1,
+        webinarId: other.webinar.id,
+      }),
+    ).rejects.toMatchObject({ code: "P2003" });
+    await expect(
+      material({
+        webinarPlanId: other.webinarPlan.id,
+        sessionOrdinal: 1,
+        webinarId: other.webinar.id,
+      }),
+    ).resolves.toMatchObject({
+      webinarPlanId: other.webinarPlan.id,
+      webinarId: other.webinar.id,
+    });
+    await expect(
+      material({
+        webinarPlanId: webinarPlan.id,
+        sessionOrdinal: 1,
+        webinarId: webinar.id,
+      }),
+    ).resolves.toMatchObject({
+      webinarPlanId: webinarPlan.id,
+      webinarId: webinar.id,
+    });
   });
 
   it("still takes a plan-level row and refuses one with no plan", async () => {
