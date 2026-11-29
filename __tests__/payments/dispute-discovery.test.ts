@@ -405,6 +405,21 @@ describe("a dispute on a payment the database does not hold", () => {
       ...orphans.slice(0, 4),
       "disp_orphan_30",
     ]);
+    // The fifth was passed over for the longer-waiting one, not because five had been deferred.
+    const notAttempted = mockStanding.mock.calls
+      .map(([finding]) => finding)
+      .filter(
+        (finding) =>
+          finding.key === "reconcile-disputes:discovery-not-attempted",
+      )
+      .at(-1);
+    expect(notAttempted.ids).toEqual(["disp_orphan_4"]);
+    expect(notAttempted.message).toContain(
+      "1 because the turns the run had left were kept for ids that have waited longer",
+    );
+    expect(notAttempted.message).toContain(
+      "0 because 5 such hand-overs had already been deferred in the run",
+    );
   });
 
   it("does not count a gateway-read hand-over that imported its dispute against the run's five", async () => {

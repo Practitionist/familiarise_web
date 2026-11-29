@@ -69,11 +69,11 @@ export const GATEWAY_READ_DEFERRALS_PER_RUN = 5;
 /**
  * Whether a hand-over that costs a gateway read may start now. "wait": the
  * handler deferred it within the retry time. "later": the run's bound of
- * deferrals is spent, so it is remembered as `due` and tried when a later run
- * reaches it. "untried": no room was left to remember it. Only "wait" is a
- * handler's deferral; the caller reports the other two as not attempted.
- * The turns a run has left go to the ids that have waited longest: one never
- * handed over before any retry, then the oldest try first.
+ * deferrals is spent. "outranked": the turns the run has left are kept for
+ * ids that have waited longer (one never handed over before any retry, then
+ * the oldest try first). Both are remembered as `due` and tried when a later
+ * run reaches them. "untried": no room was left to remember it. Only "wait" is
+ * a handler's deferral; the caller reports the other three as not attempted.
  */
 export function gatewayReadTurn<T extends Remembered>(
   remembered: Map<string, T>,
@@ -81,7 +81,7 @@ export function gatewayReadTurn<T extends Remembered>(
   due: T,
   nowSeconds: number,
   deferralsThisRun: number,
-): "try" | "wait" | "later" | "untried" {
+): "try" | "wait" | "later" | "outranked" | "untried" {
   const prior = remembered.get(id);
   if (prior && nowSeconds - prior.triedAt < DEFERRED_RETRY_SECONDS) {
     return "wait";
@@ -99,19 +99,31 @@ export function gatewayReadTurn<T extends Remembered>(
         : otherUntried;
     if (sooner) ahead++;
   }
-  if (ahead < GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun) return "try";
+  const turnsLeft = GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun;
+  if (ahead < turnsLeft) return "try";
   if (!prior) remembered.set(id, due);
-  return "later";
+  return turnsLeft > 0 ? "outranked" : "later";
 }
 
-/** The standing-finding text for hand-overs a run never started, by the bound that stopped each. */
-export function notAttemptedMessage(
+/** The ids a run never handed over, by what stopped each. */
+export interface NotAttempted {
+  overRunBound: string[];
+  outranked: string[];
+  untried: string[];
+}
+
+/** The standing finding for hand-overs a run never started: its ids, and its text by what stopped each. */
+export function notAttemptedFinding(
   pass: "Refund" | "Dispute",
-  overRunBound: number,
-  noRoom: number,
-): string {
+  { overRunBound, outranked, untried }: NotAttempted,
+): { ids: string[]; message: string } | null {
+  const ids = [...overRunBound, ...outranked, ...untried];
+  if (ids.length === 0) return null;
   const noun = pass === "Refund" ? "refund" : "dispute";
-  return `${pass} discovery: ${overRunBound + noRoom} gateway ${noun}(s) with no payment row under their capture id were not handed over in this run, so the handler has not judged them: ${overRunBound} because ${GATEWAY_READ_DEFERRALS_PER_RUN} such hand-overs had already been deferred in the run (a later run tries them), ${noRoom} because ${MAX_REMEMBERED_DEFERRALS} deferred ${noun}s are already remembered (not tried until one of those leaves)`;
+  return {
+    ids,
+    message: `${pass} discovery: ${ids.length} gateway ${noun}(s) with no payment row under their capture id were not handed over in this run, so the handler has not judged them: ${overRunBound.length} because ${GATEWAY_READ_DEFERRALS_PER_RUN} such hand-overs had already been deferred in the run, ${outranked.length} because the turns the run had left were kept for ids that have waited longer (a later run tries both kinds), ${untried.length} because ${MAX_REMEMBERED_DEFERRALS} deferred ${noun}s are already remembered (not tried until one of those leaves)`,
+  };
 }
 
 /** The job's stored discovery position; null when none is stored or it no longer parses. */

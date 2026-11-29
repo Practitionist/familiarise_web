@@ -31,9 +31,10 @@ import {
   MAX_REMEMBERED_DEFERRALS,
   rememberedEntryShape,
   rememberFailure,
-  notAttemptedMessage,
+  notAttemptedFinding,
   readDiscoveryState,
   type DiscoveryStoppedShort,
+  type NotAttempted,
 } from "./checkpoint";
 
 /** The lock name of the job that runs this pass; its run rows keep the position. */
@@ -235,6 +236,7 @@ export async function discoverGatewayDisputes(
   const unknownPayment: string[] = [];
   const waiting: string[] = [];
   const overRunBound: string[] = [];
+  const outranked: string[] = [];
   const untried: string[] = [];
   let gatewayReadDeferrals = 0;
   let skip = state.skip;
@@ -307,7 +309,8 @@ export async function discoverGatewayDisputes(
         );
         if (turn !== "try") {
           if (turn === "wait") waiting.push(listed.id);
-          else (turn === "later" ? overRunBound : untried).push(listed.id);
+          else if (turn === "untried") untried.push(listed.id);
+          else (turn === "later" ? overRunBound : outranked).push(listed.id);
           continue;
         }
       }
@@ -351,7 +354,7 @@ export async function discoverGatewayDisputes(
   }
 
   run.unknownPayment = unknownPayment.length;
-  run.waiting = waiting.length + overRunBound.length;
+  run.waiting = waiting.length + overRunBound.length + outranked.length;
   run.untried = untried.length;
   run.failing = failing.length;
   // An entry not tried again for this long is forgotten, and its dispute starts afresh.
@@ -371,7 +374,7 @@ export async function discoverGatewayDisputes(
   try {
     await reportDiscoveryFindings(
       [...unknownPayment, ...waiting],
-      { overRunBound, untried },
+      { overRunBound, outranked, untried },
       failing,
       run.stoppedShort,
       next,
@@ -385,7 +388,7 @@ export async function discoverGatewayDisputes(
 /** Once per run: the disputes the handler deferred, the ones never handed over, the ones whose hand-over keeps throwing, and a pass a bound keeps cutting. */
 async function reportDiscoveryFindings(
   unknownPayment: string[],
-  notAttempted: { overRunBound: string[]; untried: string[] },
+  notAttempted: NotAttempted,
   failing: string[],
   stoppedShort: DiscoveryStoppedShort | null,
   next: DiscoveryState,
@@ -408,16 +411,11 @@ async function reportDiscoveryFindings(
         }),
     );
   }
-  const { overRunBound, untried } = notAttempted;
-  if (overRunBound.length + untried.length > 0) {
+  const notHandedOver = notAttemptedFinding("Dispute", notAttempted);
+  if (notHandedOver) {
     await reportStandingFinding({
       key: `${DISPUTE_DISCOVERY_JOB}:discovery-not-attempted`,
-      ids: [...overRunBound, ...untried],
-      message: notAttemptedMessage(
-        "Dispute",
-        overRunBound.length,
-        untried.length,
-      ),
+      ...notHandedOver,
     });
   }
   if (failing.length > 0) {

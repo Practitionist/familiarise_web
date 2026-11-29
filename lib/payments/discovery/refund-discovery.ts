@@ -31,9 +31,10 @@ import {
   MAX_REMEMBERED_DEFERRALS,
   rememberedEntryShape,
   rememberFailure,
-  notAttemptedMessage,
+  notAttemptedFinding,
   readDiscoveryState,
   type DiscoveryStoppedShort,
+  type NotAttempted,
 } from "./checkpoint";
 
 /** The lock name of the job that runs this pass; its run rows keep the position. */
@@ -269,6 +270,7 @@ export async function discoverGatewayRefunds(
   const unknownPayment: string[] = [];
   const waiting: string[] = [];
   const overRunBound: string[] = [];
+  const outranked: string[] = [];
   const untried: string[] = [];
   const notHeld: NotHeld[] = [];
   let gatewayReadDeferrals = 0;
@@ -354,8 +356,9 @@ export async function discoverGatewayRefunds(
         );
         if (turn !== "try") {
           if (settledNow) settledUnattempted.add(listed.id);
-          if (turn !== "wait") {
-            (turn === "later" ? overRunBound : untried).push(listed.id);
+          if (turn === "untried") untried.push(listed.id);
+          else if (turn !== "wait") {
+            (turn === "later" ? overRunBound : outranked).push(listed.id);
           } else if (remembered.get(listed.id)?.pending) pendingWaits++;
           else waiting.push(listed.id);
           continue;
@@ -434,7 +437,8 @@ export async function discoverGatewayRefunds(
     }
   }
   run.unknownPayment = unknownPayment.length;
-  run.waiting = waiting.length + overRunBound.length + pendingWaits;
+  run.waiting =
+    waiting.length + overRunBound.length + outranked.length + pendingWaits;
   run.notHeld = notHeld.length + untried.length;
   const deferred = [...remembered].map(([id, entry]) => ({ id, ...entry }));
   const next: DiscoveryState = windowDone
@@ -451,7 +455,7 @@ export async function discoverGatewayRefunds(
   try {
     await reportDiscoveryFindings(
       [...unknownPayment, ...waiting],
-      { overRunBound, untried },
+      { overRunBound, outranked, untried },
       notHeld,
       run.stoppedShort,
       next,
@@ -465,7 +469,7 @@ export async function discoverGatewayRefunds(
 /** Once per run: the refunds the handler deferred, the ones never handed over, the ones no longer retried, and a pass a bound keeps cutting. */
 async function reportDiscoveryFindings(
   unknownPayment: string[],
-  notAttempted: { overRunBound: string[]; untried: string[] },
+  notAttempted: NotAttempted,
   notHeld: NotHeld[],
   stoppedShort: DiscoveryStoppedShort | null,
   next: DiscoveryState,
@@ -488,16 +492,11 @@ async function reportDiscoveryFindings(
         }),
     );
   }
-  const { overRunBound, untried } = notAttempted;
-  if (overRunBound.length + untried.length > 0) {
+  const notHandedOver = notAttemptedFinding("Refund", notAttempted);
+  if (notHandedOver) {
     await reportStandingFinding({
       key: `${REFUND_DISCOVERY_JOB}:discovery-not-attempted`,
-      ids: [...overRunBound, ...untried],
-      message: notAttemptedMessage(
-        "Refund",
-        overRunBound.length,
-        untried.length,
-      ),
+      ...notHandedOver,
     });
   }
   if (notHeld.length > 0) {
