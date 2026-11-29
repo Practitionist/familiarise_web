@@ -12,9 +12,9 @@ const CONFIG: PlanMaterialsConfig = {
 
 type RouteContext = { params: Promise<{ classPlanId: string }> };
 
-export async function GET(_request: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: RouteContext) {
   const { classPlanId } = await params;
-  return handleGetMaterials(classPlanId, CONFIG);
+  return handleGetMaterials(request, classPlanId, CONFIG);
 }
 
 export async function POST(request: Request, { params }: RouteContext) {

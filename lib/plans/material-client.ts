@@ -10,6 +10,7 @@ import {
   friendlyFileError,
 } from "@/lib/documents/file-errors";
 import { validateUploadFile } from "@/lib/documents/file-policy";
+import type { MaterialScope } from "@/lib/plans/material-scope";
 
 /** Browser side of plan-material uploads: policy check, presign, PUT, then commit or replace. */
 
@@ -37,6 +38,7 @@ async function uploadToPlan(
   kind: MaterialPlanKind,
   planId: string,
   file: File,
+  scope: MaterialScope | null | undefined,
   onProgress?: (percent: number) => void,
 ) {
   const policy = validateUploadFile(file);
@@ -45,6 +47,7 @@ async function uploadToPlan(
     originalName: file.name,
     mimeType: policy.mimeType,
     fileSize: file.size,
+    ...(scope ? { scope } : {}),
   });
   const presign = PresignSchema.safeParse(await res.json());
   if (!presign.success) {
@@ -64,11 +67,12 @@ async function uploadToPlan(
   };
 }
 
-/** Adds a file as the plan's next material. */
+/** Adds a file as the next material of a scope; no scope is the whole offering. */
 export async function addPlanMaterial(args: {
   kind: MaterialPlanKind;
   planId: string;
   file: File;
+  scope?: MaterialScope | null;
   onProgress?: (percent: number) => void;
 }): Promise<void> {
   try {
@@ -76,9 +80,13 @@ export async function addPlanMaterial(args: {
       args.kind,
       args.planId,
       args.file,
+      args.scope,
       args.onProgress,
     );
-    await postJson(planMaterialsPath(args.kind, args.planId), uploaded);
+    await postJson(planMaterialsPath(args.kind, args.planId), {
+      ...uploaded,
+      ...(args.scope ? { scope: args.scope } : {}),
+    });
   } catch (error) {
     throw asFileActionError(error);
   }
@@ -92,7 +100,12 @@ export async function replacePlanMaterial(args: {
   file: File;
 }): Promise<void> {
   try {
-    const uploaded = await uploadToPlan(args.kind, args.planId, args.file);
+    const uploaded = await uploadToPlan(
+      args.kind,
+      args.planId,
+      args.file,
+      undefined,
+    );
     await postJson(
       `/api/plans/materials/${encodeURIComponent(args.materialId)}`,
       uploaded,

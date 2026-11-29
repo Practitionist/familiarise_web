@@ -28,6 +28,8 @@ export interface OrgMaterialRow {
   planId: string | null;
   planTitle: string | null;
   planType: MaterialPlanType;
+  /** "Whole offering", or the session and batch the file belongs to. */
+  scopeLabel: string;
 }
 
 export interface OrgPlanOption {
@@ -67,6 +69,12 @@ const columns: ResponsiveColumn<OrgMaterialRow>[] = [
     header: "Plan",
     className: "max-w-[200px] truncate",
     cell: (m) => m.planTitle ?? "—",
+  },
+  {
+    key: "scope",
+    header: "Scope",
+    className: "max-w-[220px] truncate text-muted-foreground",
+    cell: (m) => m.scopeLabel,
   },
   {
     key: "type",

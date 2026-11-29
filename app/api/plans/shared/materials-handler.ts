@@ -28,6 +28,26 @@ import {
 import { validateUploadFile } from "@/lib/documents/file-policy";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
 import { getMaterialViewerUrl } from "@/lib/documents/urls";
+import {
+  MaterialCommitSchema,
+  MaterialFileSchema,
+  MaterialListQuerySchema,
+  MaterialOrderSchema,
+  MaterialReplaceSchema,
+  MaterialUpdateSchema,
+  MaterialUploadUrlSchema,
+} from "@/schemas/plan-materials";
+import {
+  MaterialScopeSchema,
+  WEBINAR_SESSION_COUNT,
+  batchLabel,
+  curriculumTitle,
+  scopeColumns,
+  scopeLimit,
+  sessionLabel,
+  type MaterialScope,
+  type SessionPlanKind,
+} from "@/lib/plans/material-scope";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -350,8 +370,6 @@ async function lockPlanRowForUpdate(
   }
 }
 
-const MAX_MATERIALS_PER_PLAN = 25;
-
 /** What list and mutation responses carry: never the storage path or a stored link. */
 const MATERIAL_PUBLIC_SELECT = {
   id: true,
@@ -360,37 +378,196 @@ const MATERIAL_PUBLIC_SELECT = {
   mimeType: true,
   description: true,
   order: true,
+  sessionOrdinal: true,
+  classId: true,
+  webinarId: true,
+  isStorageMissing: true,
   uploadedAt: true,
   updatedAt: true,
 } as const satisfies Prisma.PlanMaterialSelect;
 
-const MaterialFileSchema = z.object({
-  storagePath: z.string().trim().min(1),
-  originalName: z.string().trim().min(1).max(200),
-  mimeType: z.string().trim().max(120),
-  fileSize: z.number().int().nonnegative(),
-});
+const PLAN_MODEL: Record<
+  PlanType,
+  Pick<PlanMaterialsConfig, "planIdField" | "planModel">
+> = {
+  consultation: {
+    planIdField: "consultationPlanId",
+    planModel: "consultationPlan",
+  },
+  subscription: {
+    planIdField: "subscriptionPlanId",
+    planModel: "subscriptionPlan",
+  },
+  webinar: { planIdField: "webinarPlanId", planModel: "webinarPlan" },
+  class: { planIdField: "classPlanId", planModel: "classPlan" },
+};
 
-const MaterialCommitSchema = MaterialFileSchema.extend({
-  description: z.string().trim().max(500).nullish(),
-});
+function sessionPlanKind(
+  planModel: PlanMaterialsConfig["planModel"],
+): SessionPlanKind | null {
+  if (planModel === "classPlan") return "class";
+  if (planModel === "webinarPlan") return "webinar";
+  return null;
+}
 
-const MaterialUploadUrlSchema = MaterialFileSchema.omit({ storagePath: true });
+/** Only class and webinar plans have sessions to scope a file to. */
+function refuseScopeOnSessionlessPlan(
+  planModel: PlanMaterialsConfig["planModel"],
+  scope: MaterialScope | null | undefined,
+): void {
+  if (scope && !sessionPlanKind(planModel)) {
+    throw new FileRouteError("MATERIAL_SCOPE_UNSUPPORTED");
+  }
+}
 
-const MaterialUpdateSchema = z
-  .object({
-    originalName: z.string().trim().min(1).max(200).optional(),
-    description: z.string().trim().max(500).nullish(),
-  })
-  .refine((b) => b.originalName !== undefined || b.description !== undefined);
+/** The rows of one scope of one plan. */
+function scopeWhere(
+  planIdField: string,
+  planId: string,
+  scope: MaterialScope | null,
+): Prisma.PlanMaterialWhereInput {
+  return { [planIdField]: planId, ...scopeColumns(scope) };
+}
 
-const MaterialOrderSchema = z.object({
-  orderedIds: z
-    .array(z.string().min(1))
-    .min(1)
-    .max(MAX_MATERIALS_PER_PLAN)
-    .refine((ids) => new Set(ids).size === ids.length),
-});
+type ScopeReader = Pick<Tx, "classPlan" | "class" | "webinar">;
+
+/**
+ * A scope's session is within the plan's session count and its batch is one
+ * of this plan's live batches. Called under the plan row lock on commit and edit.
+ */
+async function assertScopeOnPlan(
+  db: ScopeReader,
+  planModel: PlanMaterialsConfig["planModel"],
+  planId: string,
+  scope: MaterialScope | null,
+): Promise<void> {
+  if (!scope) return;
+  const kind = sessionPlanKind(planModel);
+  if (!kind) throw new FileRouteError("MATERIAL_SCOPE_UNSUPPORTED");
+  let sessionCount = WEBINAR_SESSION_COUNT;
+  if (kind === "class") {
+    if (scope.webinarId) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+    const plan = await db.classPlan.findUnique({
+      where: { id: planId },
+      select: { totalSessions: true },
+    });
+    if (!plan) throw new FileRouteError("NOT_FOUND");
+    sessionCount = plan.totalSessions;
+    if (scope.classId) {
+      const batches = await db.class.count({
+        where: { id: scope.classId, classPlanId: planId, deletedAt: null },
+      });
+      if (batches !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+    }
+  } else {
+    if (scope.classId) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+    if (scope.webinarId) {
+      const runs = await db.webinar.count({
+        where: { id: scope.webinarId, webinarPlanId: planId, deletedAt: null },
+      });
+      if (runs !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+    }
+  }
+  if (scope.sessionOrdinal > sessionCount) {
+    throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+  }
+}
+
+function limitReached(scope: MaterialScope | null): FileRouteError {
+  return new FileRouteError(
+    scope ? "SESSION_MATERIAL_LIMIT_REACHED" : "MATERIAL_LIMIT_REACHED",
+  );
+}
+
+/** A session-plan's sessions and batches, so the editor can name every scope. */
+interface MaterialScopeOptions {
+  kind: SessionPlanKind;
+  sessionCount: number;
+  sessions: { ordinal: number; label: string }[];
+  batches: { id: string; label: string; cancelled: boolean }[];
+}
+
+async function readScopeOptions(
+  planModel: PlanMaterialsConfig["planModel"],
+  planId: string,
+): Promise<MaterialScopeOptions | null> {
+  const now = new Date();
+  if (planModel === "classPlan") {
+    const plan = await prisma.classPlan.findUnique({
+      where: { id: planId },
+      select: {
+        totalSessions: true,
+        classContents: {
+          select: { order: true, title: true },
+          orderBy: { order: "asc" },
+        },
+        classes: {
+          where: { deletedAt: null },
+          select: { id: true, status: true, schedulingPeriodStartsAt: true },
+          orderBy: [{ schedulingPeriodStartsAt: "asc" }, { createdAt: "asc" }],
+        },
+      },
+    });
+    if (!plan) return null;
+    return {
+      kind: "class",
+      sessionCount: plan.totalSessions,
+      sessions: Array.from({ length: plan.totalSessions }, (_, i) => ({
+        ordinal: i + 1,
+        label: sessionLabel(i + 1, curriculumTitle(i + 1, plan.classContents)),
+      })),
+      batches: plan.classes.map((c) => ({
+        id: c.id,
+        label: batchLabel("class", c.schedulingPeriodStartsAt, now),
+        cancelled: c.status === "CANCELLED",
+      })),
+    };
+  }
+  if (planModel === "webinarPlan") {
+    const plan = await prisma.webinarPlan.findUnique({
+      where: { id: planId },
+      select: {
+        webinars: {
+          where: { deletedAt: null },
+          select: {
+            id: true,
+            status: true,
+            appointment: {
+              select: {
+                occurrences: {
+                  where: { deletedAt: null },
+                  orderBy: { ordinal: "asc" },
+                  take: 1,
+                  select: { startsAt: true },
+                },
+              },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+    if (!plan) return null;
+    const startOf = (w: (typeof plan.webinars)[number]) =>
+      w.appointment?.occurrences[0]?.startsAt ?? null;
+    const runs = [...plan.webinars].sort(
+      (a, b) =>
+        (startOf(a)?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+        (startOf(b)?.getTime() ?? Number.MAX_SAFE_INTEGER),
+    );
+    return {
+      kind: "webinar",
+      sessionCount: WEBINAR_SESSION_COUNT,
+      sessions: [{ ordinal: 1, label: sessionLabel(1) }],
+      batches: runs.map((w) => ({
+        id: w.id,
+        label: batchLabel("webinar", startOf(w), now),
+        cancelled: w.status === "CANCELLED",
+      })),
+    };
+  }
+  return null;
+}
 
 function materialFolder(planType: PlanType, planId: string): string {
   return `plans/${planType}-plans/${planId}`;
@@ -448,24 +625,54 @@ async function requireMaterialManager(userId: string, materialId: string) {
   return access;
 }
 
-/** GET: the plan's materials in display order, for people who manage them. */
+/**
+ * GET: the plan's materials in display order, for people who manage them, with
+ * the plan's sessions and batches on a class or webinar plan. Query
+ * `sessionOrdinal` (plus `classId` or `webinarId`) narrows it to one scope.
+ */
 export function handleGetMaterials(
+  request: Request,
   planId: string,
   config: PlanMaterialsConfig,
 ): Promise<Response> {
   return answerFileRoute(async () => {
     const userId = await requireSessionUser();
     const access = await requirePlanManager(userId, planId, config);
-    const data = await prisma.planMaterial.findMany({
-      where: { [config.planIdField]: planId },
-      orderBy: [{ order: "asc" }, { uploadedAt: "asc" }],
-      select: MATERIAL_PUBLIC_SELECT,
-    });
+    const query = MaterialListQuerySchema.safeParse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    if (!query.success) throw new FileRouteError("INVALID_INPUT");
+    const { sessionOrdinal, classId, webinarId } = query.data;
+    let filter: Prisma.PlanMaterialWhereInput = {
+      [config.planIdField]: planId,
+    };
+    if (sessionOrdinal !== undefined || classId || webinarId) {
+      const scope = MaterialScopeSchema.safeParse({
+        sessionOrdinal,
+        ...(classId ? { classId } : {}),
+        ...(webinarId ? { webinarId } : {}),
+      });
+      if (!scope.success) throw new FileRouteError("INVALID_INPUT");
+      refuseScopeOnSessionlessPlan(config.planModel, scope.data);
+      filter = scopeWhere(config.planIdField, planId, scope.data);
+    }
+    const [data, scopeOptions] = await Promise.all([
+      prisma.planMaterial.findMany({
+        where: filter,
+        orderBy: [{ order: "asc" }, { uploadedAt: "asc" }],
+        select: MATERIAL_PUBLIC_SELECT,
+      }),
+      readScopeOptions(config.planModel, planId),
+    ]);
     const orgChanges =
       access.orgActor === null && access.organizationId
         ? await orgChangesForPlan(access.organizationId, planId)
         : undefined;
-    return NextResponse.json({ data, orgChanges });
+    return NextResponse.json({
+      data,
+      orgChanges,
+      ...(scopeOptions ? { scopeOptions } : {}),
+    });
   }, "plans");
 }
 
@@ -482,6 +689,13 @@ export function handleMaterialUploadUrl(
     await requirePlanManager(userId, planId, config);
     const body = await parseJsonBody(request, MaterialUploadUrlSchema);
     const mimeType = policyMimeType(body);
+    // An early answer before the upload; the commit repeats it under the plan lock.
+    await assertScopeOnPlan(
+      prisma,
+      config.planModel,
+      planId,
+      body.scope ?? null,
+    );
     if (!supabaseAdmin) throw new FileRouteError("STORAGE_UNAVAILABLE");
     const storagePath = `${materialFolder(config.planType, planId)}/${generateStorageFileName(mimeType)}`;
     const { data, error } = await supabaseAdmin.storage
@@ -552,6 +766,8 @@ export function handleUploadMaterial(
 
     // A corrected retry may commit this same upload; preflight refusal preserves it.
     policyMimeType(body);
+    const scope = body.scope ?? null;
+    refuseScopeOnSessionlessPlan(config.planModel, scope);
     // A lookup failure is ambiguous; keep the uploaded object for a retry.
     const committed = await prisma.planMaterial.findFirst({
       where: { ...whereClause, storagePath: body.storagePath },
@@ -570,12 +786,12 @@ export function handleUploadMaterial(
           select: MATERIAL_PUBLIC_SELECT,
         });
         if (replayed) return { row: replayed, created: false };
-        const existing = await tx.planMaterial.count({ where: whereClause });
-        if (existing >= MAX_MATERIALS_PER_PLAN) {
-          throw new FileRouteError("MATERIAL_LIMIT_REACHED");
-        }
+        await assertScopeOnPlan(tx, config.planModel, planId, scope);
+        const inScope = scopeWhere(config.planIdField, planId, scope);
+        const existing = await tx.planMaterial.count({ where: inScope });
+        if (existing >= scopeLimit(scope)) throw limitReached(scope);
         const maxOrder = await tx.planMaterial.aggregate({
-          where: whereClause,
+          where: inScope,
           _max: { order: true },
         });
         const id = randomUUID();
@@ -591,6 +807,7 @@ export function handleUploadMaterial(
             description: body.description || null,
             order: (maxOrder._max.order ?? -1) + 1,
             organizationId: access.organizationId,
+            ...scopeColumns(scope),
             [config.planIdField]: planId,
           } as Prisma.PlanMaterialUncheckedCreateInput,
           select: MATERIAL_PUBLIC_SELECT,
@@ -620,7 +837,7 @@ export function handleUploadMaterial(
   }, "plans");
 }
 
-/** PUT order: one call that sets the whole plan's order; the ids must be exactly the plan's materials. */
+/** PUT order: sets one scope's order; the ids must be exactly that scope's materials. */
 export function handleReorderMaterials(
   request: Request,
   planId: string,
@@ -629,10 +846,11 @@ export function handleReorderMaterials(
   return answerFileRoute(async () => {
     const userId = await requireSessionUser();
     const access = await requirePlanManager(userId, planId, config);
-    const { orderedIds } = await parseJsonBody(request, MaterialOrderSchema);
-    const whereClause: Prisma.PlanMaterialWhereInput = {
-      [config.planIdField]: planId,
-    };
+    const body = await parseJsonBody(request, MaterialOrderSchema);
+    const { orderedIds } = body;
+    const scope = body.scope ?? null;
+    refuseScopeOnSessionlessPlan(config.planModel, scope);
+    const whereClause = scopeWhere(config.planIdField, planId, scope);
     await prisma.$transaction(async (tx) => {
       await lockPlanRowForUpdate(tx, config.planModel, planId);
       const current = await tx.planMaterial.findMany({
@@ -694,7 +912,51 @@ export function handleDeleteMaterial(materialId: string): Promise<Response> {
   }, "plans");
 }
 
-/** PATCH: rename a material or edit its description. */
+type ManagedMaterial = Extract<
+  Awaited<ReturnType<typeof requireMaterialManager>>,
+  { status: "allowed" }
+>;
+
+/**
+ * The columns that move a material into `scope`, checked under the plan row
+ * lock: the scope belongs to the plan and has room. Empty when nothing moves.
+ */
+async function scopeMove(
+  tx: Tx,
+  material: ManagedMaterial,
+  materialId: string,
+  scope: MaterialScope | null,
+): Promise<Prisma.PlanMaterialUncheckedUpdateManyInput> {
+  const { planModel, planIdField } = PLAN_MODEL[material.planType];
+  refuseScopeOnSessionlessPlan(planModel, scope);
+  await lockPlanRowForUpdate(tx, planModel, material.planId);
+  const current = await tx.planMaterial.findFirst({
+    where: { id: materialId, [planIdField]: material.planId },
+    select: { sessionOrdinal: true, classId: true, webinarId: true },
+  });
+  if (!current) throw new FileRouteError("NOT_FOUND");
+  const target = scopeColumns(scope);
+  if (
+    current.sessionOrdinal === target.sessionOrdinal &&
+    current.classId === target.classId &&
+    current.webinarId === target.webinarId
+  ) {
+    return {};
+  }
+  await assertScopeOnPlan(tx, planModel, material.planId, scope);
+  const inScope = scopeWhere(planIdField, material.planId, scope);
+  const others = await tx.planMaterial.count({
+    where: { ...inScope, id: { not: materialId } },
+  });
+  if (others >= scopeLimit(scope)) throw limitReached(scope);
+  const maxOrder = await tx.planMaterial.aggregate({
+    where: inScope,
+    _max: { order: true },
+  });
+  return { ...target, order: (maxOrder._max.order ?? -1) + 1 };
+}
+
+/** PATCH: rename a material, edit its description or move it to another scope. */
 export function handleUpdateMaterial(
   request: Request,
   materialId: string,
@@ -703,17 +965,31 @@ export function handleUpdateMaterial(
     const userId = await requireSessionUser();
     const access = await requireMaterialManager(userId, materialId);
     const body = await parseJsonBody(request, MaterialUpdateSchema);
+    const { planIdField } = PLAN_MODEL[access.planType];
     const updated = await prisma.$transaction(async (tx) => {
-      const row = await tx.planMaterial.update({
+      const moved =
+        body.scope === undefined
+          ? {}
+          : await scopeMove(tx, access, materialId, body.scope);
+      const data: Prisma.PlanMaterialUncheckedUpdateManyInput = {
+        ...(body.originalName !== undefined && {
+          originalName: body.originalName,
+        }),
+        ...(body.description !== undefined && {
+          description: body.description || null,
+        }),
+        ...moved,
+      };
+      // A move to the scope the file already has changes nothing.
+      if (Object.keys(data).length > 0) {
+        const result = await tx.planMaterial.updateMany({
+          where: { id: materialId, [planIdField]: access.planId },
+          data,
+        });
+        if (result.count !== 1) throw new FileRouteError("NOT_FOUND");
+      }
+      const row = await tx.planMaterial.findUniqueOrThrow({
         where: { id: materialId },
-        data: {
-          ...(body.originalName !== undefined && {
-            originalName: body.originalName,
-          }),
-          ...(body.description !== undefined && {
-            description: body.description || null,
-          }),
-        },
         select: MATERIAL_PUBLIC_SELECT,
       });
       if (access.orgActor) {
@@ -741,7 +1017,11 @@ export function handleReplaceMaterial(
   return answerFileRoute(async () => {
     const userId = await requireSessionUser();
     const access = await requireMaterialManager(userId, materialId);
-    const body = await parseJsonBody(request, MaterialFileSchema);
+    const body = await parseJsonBody(request, MaterialReplaceSchema);
+    refuseScopeOnSessionlessPlan(
+      PLAN_MODEL[access.planType].planModel,
+      body.scope,
+    );
     // A retry of a replace whose response was lost names the path the row now
     // holds. It is already the live object, so this is a no-op, not a swap.
     if (body.storagePath === access.storagePath) {
@@ -756,25 +1036,41 @@ export function handleReplaceMaterial(
       access.planId,
       body,
     );
-    const swapped = await prisma.$transaction(async (tx) => {
-      const result = await tx.planMaterial.updateMany({
-        where: { id: materialId, storagePath: access.storagePath },
-        data: {
-          storagePath: body.storagePath,
-          fileName: stored.fileName,
-          fileSize: stored.fileSize,
-          mimeType: stored.mimeType,
-        },
-      });
-      if (result.count === 1 && access.orgActor) {
-        await auditOrgMaterialChange(tx, access.orgActor, {
-          action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
-          materialId,
-          fileName: access.fileName,
+    let swapped: boolean;
+    try {
+      swapped = await prisma.$transaction(async (tx) => {
+        const moved =
+          body.scope === undefined
+            ? {}
+            : await scopeMove(tx, access, materialId, body.scope);
+        // A verified new object also clears a missing-file flag.
+        const result = await tx.planMaterial.updateMany({
+          where: { id: materialId, storagePath: access.storagePath },
+          data: {
+            storagePath: body.storagePath,
+            fileName: stored.fileName,
+            fileSize: stored.fileSize,
+            mimeType: stored.mimeType,
+            isStorageMissing: false,
+            missingDetectedAt: null,
+            ...moved,
+          },
         });
+        if (result.count === 1 && access.orgActor) {
+          await auditOrgMaterialChange(tx, access.orgActor, {
+            action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
+            materialId,
+            fileName: access.fileName,
+          });
+        }
+        return result.count === 1;
+      });
+    } catch (error) {
+      if (error instanceof FileRouteError) {
+        await discardUnreferencedMaterial(body.storagePath);
       }
-      return result.count === 1;
-    });
+      throw error;
+    }
     if (!swapped) {
       await discardUnreferencedMaterial(body.storagePath);
       return fileApiError("SUPERSEDED");
