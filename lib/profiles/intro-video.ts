@@ -1,0 +1,268 @@
+import "server-only";
+
+import prisma from "@/lib/prisma";
+import { purgeExpertSurfaces } from "@/lib/data/public-cache";
+import { readStoredObjectHead } from "@/lib/documents/storage-verify";
+import {
+  reportSentryError,
+  reportSentryMessage,
+} from "@/lib/observability/report";
+import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
+import {
+  publicObjectUrl,
+  storagePathFromPublicUrl,
+} from "@/lib/storage/public-object-url";
+import {
+  deleteAsset,
+  ensureBucketExists,
+  generateStorageFileName,
+  supabaseAdmin,
+} from "@/lib/supabase-storage-core";
+import {
+  INTRO_VIDEO_CONTENT_TYPE,
+  INTRO_VIDEO_MAX_BYTES,
+  judgeIntroVideo,
+  type IntroVideoError,
+  type IntroVideoUploadUrlRequest,
+} from "./intro-video-contract";
+
+/**
+ * A consultant's intro video: the browser PUTs an MP4 straight to the public
+ * `profile-media` bucket; the commit probes the stored object by ranged reads,
+ * swaps `videoIntroPath` by compare-and-swap on its previous value, and only
+ * then deletes the previous object.
+ */
+
+const BUCKET = "profile-media";
+/** The probe's whole budget; the edge times a request out near 26 s. */
+const PROBE_TIMEOUT_MS = 15_000;
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/** The caller's own profile; every path is derived from it, never from the client. */
+export interface IntroVideoOwner {
+  consultantProfileId: string;
+  userId: string;
+}
+
+type Refusal = { ok: false } & Pick<
+  IntroVideoError,
+  "code" | "reason" | "codec"
+>;
+
+function folderOf(owner: IntroVideoOwner): string {
+  return `intro/${owner.consultantProfileId}`;
+}
+
+function supabaseUrl(): string {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+}
+
+/** A key this module minted for the owner; anything else is refused. */
+function isOwnKey(owner: IntroVideoOwner, path: string): boolean {
+  return new RegExp(`^intro/${owner.consultantProfileId}/${UUID}\\.mp4$`).test(
+    path,
+  );
+}
+
+/** The object a stored URL names inside the owner's folder; null for anything else. */
+function ownedPathOf(
+  owner: IntroVideoOwner,
+  stored: string | null,
+): string | null {
+  if (!stored) return null;
+  const path = storagePathFromPublicUrl(supabaseUrl(), BUCKET, stored);
+  return path?.startsWith(`${folderOf(owner)}/`) ? path : null;
+}
+
+async function readCurrent(owner: IntroVideoOwner) {
+  return prisma.consultantProfile.findFirst({
+    where: { id: owner.consultantProfileId, userId: owner.userId },
+    select: { videoIntroPath: true, videoIntroDurationSeconds: true },
+  });
+}
+
+/** Mints a single-use signed upload URL for a fresh MP4 key in the owner's folder. */
+export async function createIntroVideoUpload(
+  owner: IntroVideoOwner,
+  file: IntroVideoUploadUrlRequest,
+): Promise<
+  { ok: true; path: string; signedUrl: string; token: string } | Refusal
+> {
+  if (file.mimeType !== INTRO_VIDEO_CONTENT_TYPE) {
+    return { ok: false, code: "VIDEO_TYPE_UNSUPPORTED" };
+  }
+  if (file.sizeBytes > INTRO_VIDEO_MAX_BYTES) {
+    return { ok: false, code: "VIDEO_TOO_LARGE" };
+  }
+  if (!supabaseAdmin || !(await ensureBucketExists(BUCKET))) {
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
+  const path = `${folderOf(owner)}/${generateStorageFileName(INTRO_VIDEO_CONTENT_TYPE)}`;
+  const { data, error } = await supabaseAdmin.storage
+    .from(BUCKET)
+    .createSignedUploadUrl(path, { upsert: false });
+  if (error || !data?.signedUrl) {
+    reportSentryError(error ?? new Error("No signed upload URL"), {
+      subsystem: "storage",
+      op: "createIntroVideoUpload",
+    });
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
+  return { ok: true, path, signedUrl: data.signedUrl, token: data.token };
+}
+
+class RangeReadError extends Error {}
+
+/**
+ * Probes the stored object through a 60-second signed link, one ranged GET per
+ * probe read. A response that is not the requested range is never read in full.
+ */
+async function probeStoredVideo(path: string, size: number): Promise<Mp4Probe> {
+  if (!supabaseAdmin) throw new RangeReadError("No storage client");
+  const { data, error } = await supabaseAdmin.storage
+    .from(BUCKET)
+    .createSignedUrl(path, 60);
+  if (error || !data?.signedUrl) throw new RangeReadError("No signed link");
+  const signedUrl = data.signedUrl;
+  const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+  return probeMp4({
+    size,
+    read: async (start, endInclusive) => {
+      const wanted = endInclusive - start + 1;
+      const res = await fetch(signedUrl, {
+        headers: { Range: `bytes=${start}-${endInclusive}` },
+        signal,
+      });
+      const length = Number(res.headers.get("content-length") ?? Number.NaN);
+      const whole = res.status === 200 && length <= wanted;
+      if (res.status !== 206 && !whole) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new RangeReadError(`Range read answered ${res.status}`);
+      }
+      return new Uint8Array(await res.arrayBuffer()).slice(0, wanted);
+    },
+  });
+}
+
+async function discard(path: string): Promise<void> {
+  await deleteAsset(BUCKET, path).catch(() => false);
+}
+
+/**
+ * Commits an uploaded intro video: a key minted for this owner, at most 50 MB,
+ * H.264 with AAC or no audio, at most 120 s. A refused object is deleted; a
+ * replay of the committed key answers the committed video.
+ */
+export async function commitIntroVideo(
+  owner: IntroVideoOwner,
+  path: string,
+): Promise<{ ok: true; url: string; durationSeconds: number } | Refusal> {
+  if (!isOwnKey(owner, path)) return { ok: false, code: "VIDEO_PATH_INVALID" };
+
+  const url = publicObjectUrl(supabaseUrl(), BUCKET, path);
+  const current = await readCurrent(owner);
+  if (!current) return { ok: false, code: "NOT_FOUND" };
+  if (current.videoIntroPath === url) {
+    return {
+      ok: true,
+      url,
+      durationSeconds: current.videoIntroDurationSeconds ?? 0,
+    };
+  }
+  const previous = current.videoIntroPath;
+
+  const stored = await readStoredObjectHead(BUCKET, path);
+  if (!stored.ok) {
+    // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
+    return {
+      ok: false,
+      code:
+        stored.code === "STORAGE_MISSING"
+          ? "VIDEO_NOT_UPLOADED"
+          : "STORAGE_UNAVAILABLE",
+    };
+  }
+  const { size } = stored;
+  if (size <= 0) {
+    await discard(path);
+    return { ok: false, code: "VIDEO_NOT_UPLOADED" };
+  }
+  if (size > INTRO_VIDEO_MAX_BYTES) {
+    await discard(path);
+    return { ok: false, code: "VIDEO_TOO_LARGE" };
+  }
+
+  let probe: Mp4Probe;
+  try {
+    probe = await probeStoredVideo(path, size);
+  } catch {
+    // A failed read proves nothing about the file; keep it for a retried commit.
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
+  const refusal = judgeIntroVideo(probe, size);
+  if (refusal || !probe.ok) {
+    await discard(path);
+    return { ok: false, ...(refusal ?? { code: "VIDEO_UNPLAYABLE" }) };
+  }
+  const durationSeconds = Math.round(probe.durationSeconds);
+
+  const { count } = await prisma.consultantProfile.updateMany({
+    where: {
+      id: owner.consultantProfileId,
+      userId: owner.userId,
+      videoIntroPath: previous,
+    },
+    data: {
+      videoIntroPath: url,
+      videoIntroDurationSeconds: durationSeconds,
+      videoIntroUrl: null,
+    },
+  });
+  if (count !== 1) {
+    // The same key committed by a concurrent request is live; anything else lost the race.
+    if ((await readCurrent(owner))?.videoIntroPath === url) {
+      return { ok: true, url, durationSeconds };
+    }
+    await discard(path);
+    return { ok: false, code: "VIDEO_CHANGED" };
+  }
+  purgeExpertSurfaces(owner.consultantProfileId);
+
+  const previousPath = ownedPathOf(owner, previous);
+  if (previousPath && !(await deleteAsset(BUCKET, previousPath))) {
+    reportSentryMessage("Previous intro video was not removed", {
+      subsystem: "storage",
+      op: "commitIntroVideo",
+      level: "warning",
+      extra: { bucket: BUCKET, path: previousPath },
+    });
+  }
+  return { ok: true, url, durationSeconds };
+}
+
+/**
+ * Deletes the uploaded intro video, then clears its columns by compare-and-swap.
+ * A failed object delete keeps the columns so it can be retried.
+ */
+export async function removeIntroVideo(
+  owner: IntroVideoOwner,
+): Promise<{ ok: true; removed: boolean } | Refusal> {
+  const current = await readCurrent(owner);
+  if (!current) return { ok: false, code: "NOT_FOUND" };
+  if (!current.videoIntroPath) return { ok: true, removed: false };
+  const path = ownedPathOf(owner, current.videoIntroPath);
+  if (path && !(await deleteAsset(BUCKET, path))) {
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
+  const { count } = await prisma.consultantProfile.updateMany({
+    where: {
+      id: owner.consultantProfileId,
+      userId: owner.userId,
+      videoIntroPath: current.videoIntroPath,
+    },
+    data: { videoIntroPath: null, videoIntroDurationSeconds: null },
+  });
+  if (count !== 1) return { ok: false, code: "VIDEO_CHANGED" };
+  purgeExpertSurfaces(owner.consultantProfileId);
+  return { ok: true, removed: true };
+}

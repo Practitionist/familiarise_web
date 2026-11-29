@@ -3,7 +3,11 @@ import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
-import { resolveMaterialPlanRef } from "@/lib/plans/material-plan-ref";
+import {
+  materialScopeLabelOf,
+  materialScopeSelect,
+  resolveMaterialPlanRef,
+} from "@/lib/plans/material-plan-ref";
 
 import { CatalogClient } from "./CatalogClient";
 
@@ -53,6 +57,7 @@ export default async function OrgCatalogPage({
           subscriptionPlan: { select: { id: true, title: true } },
           webinarPlan: { select: { id: true, title: true } },
           classPlan: { select: { id: true, title: true } },
+          ...materialScopeSelect,
         },
         orderBy: { uploadedAt: "desc" },
         take: 200,
@@ -83,6 +88,7 @@ export default async function OrgCatalogPage({
           planId: planRef?.planId ?? null,
           planTitle: planRef?.title ?? null,
           planType: planRef?.planType ?? "CLASS",
+          scopeLabel: materialScopeLabelOf(planRef?.planType ?? null, m),
         };
       })}
       materialsTotal={materialsTotal}

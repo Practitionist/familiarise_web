@@ -55,7 +55,11 @@ export function isPersistedDocument<
 interface VerificationDocumentUploadProps {
   documents: UploadedDocument[];
   onDocumentsChange: (documents: UploadedDocument[]) => void;
-  onUpload: (file: File, description?: string) => Promise<UploadedDocument>;
+  /** Uploads one file, reporting the percent sent to storage. */
+  onUpload: (
+    file: File,
+    onProgress: (percent: number) => void,
+  ) => Promise<UploadedDocument>;
   onRemove?: (documentId: string) => Promise<void>;
   maxFiles?: number;
   maxSize?: number; // in bytes
@@ -141,7 +145,9 @@ export function VerificationDocumentUpload({
         onDocumentsChange([...documents, placeholder]);
 
         try {
-          const uploaded = await onUpload(file);
+          const uploaded = await onUpload(file, (progress) =>
+            onDocumentsChange([...documents, { ...placeholder, progress }]),
+          );
           onDocumentsChange([
             ...documents.filter((d) => d.fileName !== placeholder.fileName),
             uploaded,

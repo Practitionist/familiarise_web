@@ -28,6 +28,7 @@ import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import { OfferingEditor } from "./OfferingEditor";
 import { DIGITAL_PRODUCT_MANIFEST } from "./manifests";
 import {
@@ -135,6 +136,8 @@ export function DigitalProductEditorContainer({
   const [stagedImage, setStagedImage] = React.useState<StagedPlanImage | null>(
     null,
   );
+  const [imageProgress, setImageProgress] =
+    React.useState<ImageUploadProgress | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [archiveReason, setArchiveReason] = React.useState<string | null>(null);
@@ -167,7 +170,12 @@ export function DigitalProductEditorContainer({
     try {
       const id = await saveDigitalProduct(values, product?.id, createUrl);
       if (stagedImage && product) {
-        await commitPlanImage("digital-products", id, stagedImage);
+        await commitPlanImage(
+          "digital-products",
+          id,
+          stagedImage,
+          setImageProgress,
+        );
         setStagedImage(null);
       }
       if (publish && status !== "PUBLISHED") {
@@ -308,8 +316,11 @@ export function DigitalProductEditorContainer({
             ? {
                 staged: stagedImage,
                 onStage: (image) => {
-                  if (savingAction === null) setStagedImage(image);
+                  if (savingAction !== null) return;
+                  setStagedImage(image);
+                  setImageProgress(null);
                 },
+                progress: imageProgress,
               }
             : undefined
         }

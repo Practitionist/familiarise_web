@@ -6,6 +6,7 @@ import {
 } from "./document-review";
 import { DOCUMENT_UPLOAD_WINDOW_DAYS } from "./document-dates";
 import { ALLOWED_FILE_TYPES_LABEL, MAX_FILE_MB } from "./file-policy";
+import { SESSION_MATERIAL_LIMIT } from "@/lib/plans/material-scope";
 
 /**
  * The one error vocabulary for document, material and recording routes: the
@@ -32,6 +33,9 @@ export const FileErrorCode = z.enum([
   "VERSION_LIMIT_REACHED",
   "DOCUMENT_LIMIT_REACHED",
   "MATERIAL_LIMIT_REACHED",
+  "SESSION_MATERIAL_LIMIT_REACHED",
+  "MATERIAL_SCOPE_UNSUPPORTED",
+  "MATERIAL_SCOPE_INVALID",
   "DOCUMENT_NOT_DELETABLE",
   "REMOVAL_ALREADY_REQUESTED",
   "REMOVAL_NOT_REQUESTED",
@@ -42,17 +46,12 @@ export const FileErrorCode = z.enum([
   "SLUG_TAKEN",
   "STORAGE_POLICY",
   "PLAN_ARCHIVED",
-  "ORG_VISIBILITY",
-  "PREVIEW_TRANSCRIPT_REQUIRED",
-  "RECORDING_HAS_BUYERS",
   "RECORDING_CHANGED",
   "RECORDING_NOT_ENABLED",
   "RECORDING_DECLINED",
   "RECORDING_IN_PROGRESS",
   "RECORDING_NOT_IN_PROGRESS",
   "VENDOR_UNAVAILABLE",
-  "PREVIEW_UPLOAD_FAILED",
-  "PARTIAL_UPLOAD",
   "OWN_RECORDING_AVAILABLE",
   "LATE_JOIN_HIDDEN",
   "SESSION_NOT_ENDED",
@@ -66,6 +65,9 @@ export const FileErrorCode = z.enum([
   "UPLOAD_CLOSED",
   "UPLOAD_EXPIRED",
   "UPLOAD_INCOMPLETE",
+  "SHARE_SOURCE_SELF",
+  "SHARE_SOURCE_OTHER_PLAN",
+  "SHARE_SOURCE_NOT_STARTED",
   "RATE_LIMITED",
   "NETWORK",
   "MEDIA_UNPLAYABLE",
@@ -105,6 +107,9 @@ export const FILE_ERROR_STATUS: Record<
   VERSION_LIMIT_REACHED: 409,
   DOCUMENT_LIMIT_REACHED: 409,
   MATERIAL_LIMIT_REACHED: 409,
+  SESSION_MATERIAL_LIMIT_REACHED: 409,
+  MATERIAL_SCOPE_UNSUPPORTED: 400,
+  MATERIAL_SCOPE_INVALID: 400,
   DOCUMENT_NOT_DELETABLE: 409,
   REMOVAL_ALREADY_REQUESTED: 409,
   REMOVAL_NOT_REQUESTED: 409,
@@ -115,17 +120,12 @@ export const FILE_ERROR_STATUS: Record<
   SLUG_TAKEN: 409,
   STORAGE_POLICY: 400,
   PLAN_ARCHIVED: 403,
-  ORG_VISIBILITY: 403,
-  PREVIEW_TRANSCRIPT_REQUIRED: 422,
-  RECORDING_HAS_BUYERS: 409,
   RECORDING_CHANGED: 409,
   RECORDING_NOT_ENABLED: 400,
   RECORDING_DECLINED: 409,
   RECORDING_IN_PROGRESS: 409,
   RECORDING_NOT_IN_PROGRESS: 409,
   VENDOR_UNAVAILABLE: 502,
-  PREVIEW_UPLOAD_FAILED: 400,
-  PARTIAL_UPLOAD: 400,
   OWN_RECORDING_AVAILABLE: 403,
   LATE_JOIN_HIDDEN: 403,
   SESSION_NOT_ENDED: 409,
@@ -139,6 +139,9 @@ export const FILE_ERROR_STATUS: Record<
   UPLOAD_CLOSED: 409,
   UPLOAD_EXPIRED: 410,
   UPLOAD_INCOMPLETE: 409,
+  SHARE_SOURCE_SELF: 409,
+  SHARE_SOURCE_OTHER_PLAN: 409,
+  SHARE_SOURCE_NOT_STARTED: 409,
   RATE_LIMITED: 429,
   SERVER_ERROR: 500,
 };
@@ -293,6 +296,21 @@ export function friendlyFileError(
         "File limit reached",
         "This offering already has the most files it can hold. Remove one first.",
       );
+    case "SESSION_MATERIAL_LIMIT_REACHED":
+      return copy(
+        "Session file limit reached",
+        `This session already has ${SESSION_MATERIAL_LIMIT} files. Remove one or choose another session.`,
+      );
+    case "MATERIAL_SCOPE_UNSUPPORTED":
+      return copy(
+        "No sessions to choose",
+        "Files can be attached to one session only on a class or a webinar.",
+      );
+    case "MATERIAL_SCOPE_INVALID":
+      return copy(
+        "Session not found",
+        "That session or batch is no longer part of this offering. Refresh and choose again.",
+      );
     case "DOCUMENT_NOT_DELETABLE":
       return copy(
         "Can't remove this",
@@ -337,21 +355,6 @@ export function friendlyFileError(
         "Plan archived",
         "This recording's plan is archived, so it can't be published.",
       );
-    case "ORG_VISIBILITY":
-      return copy(
-        "Not visible",
-        "This organization limits who can see its plans, so the recording can't be published.",
-      );
-    case "PREVIEW_TRANSCRIPT_REQUIRED":
-      return copy(
-        "Transcript needed",
-        "Add a transcript of the preview clip before publishing.",
-      );
-    case "RECORDING_HAS_BUYERS":
-      return copy(
-        "Replay has buyers",
-        "Someone bought this replay, so it can't be deleted.",
-      );
     case "RECORDING_CHANGED":
       return copy(
         "Recording changed",
@@ -378,16 +381,6 @@ export function friendlyFileError(
       return copy(
         "Video service unavailable",
         "The video service didn't respond. Try again in a moment.",
-      );
-    case "PREVIEW_UPLOAD_FAILED":
-      return copy(
-        "Preview not uploaded",
-        "The preview couldn't be uploaded. Check the file type and size and try again.",
-      );
-    case "PARTIAL_UPLOAD":
-      return copy(
-        "Some previews not uploaded",
-        "Some previews were saved; upload the one that failed again.",
       );
     case "OWN_RECORDING_AVAILABLE":
       return copy(
@@ -453,6 +446,21 @@ export function friendlyFileError(
       return copy(
         "Upload incomplete",
         "Some parts of the file haven't arrived yet. Resume the upload.",
+      );
+    case "SHARE_SOURCE_SELF":
+      return copy(
+        "Pick another batch",
+        "A batch can't share recordings from itself.",
+      );
+    case "SHARE_SOURCE_OTHER_PLAN":
+      return copy(
+        "Not part of this plan",
+        "You can share recordings only from another batch of the same plan.",
+      );
+    case "SHARE_SOURCE_NOT_STARTED":
+      return copy(
+        "Nothing to share yet",
+        "That batch hasn't held a session yet, so it has no recordings to share.",
       );
     case "RATE_LIMITED":
       return copy(
@@ -522,6 +530,9 @@ export const FILE_ERROR_MESSAGE: Record<
   VERSION_LIMIT_REACHED: "The version limit is reached.",
   DOCUMENT_LIMIT_REACHED: "The document limit is reached.",
   MATERIAL_LIMIT_REACHED: "The material limit is reached.",
+  SESSION_MATERIAL_LIMIT_REACHED: "The session material limit is reached.",
+  MATERIAL_SCOPE_UNSUPPORTED: "This plan has no sessions to scope a file to.",
+  MATERIAL_SCOPE_INVALID: "The session or batch is not on this plan.",
   DOCUMENT_NOT_DELETABLE: "The document cannot be removed.",
   REMOVAL_ALREADY_REQUESTED: "Removal was already requested.",
   REMOVAL_NOT_REQUESTED: "No removal request is open.",
@@ -532,17 +543,12 @@ export const FILE_ERROR_MESSAGE: Record<
   SLUG_TAKEN: "The slug is taken.",
   STORAGE_POLICY: "The recording is not in durable storage yet.",
   PLAN_ARCHIVED: "The plan is archived.",
-  ORG_VISIBILITY: "The organization limits visibility.",
-  PREVIEW_TRANSCRIPT_REQUIRED: "A preview transcript is required.",
-  RECORDING_HAS_BUYERS: "The recording has active or pending buyers.",
   RECORDING_CHANGED: "The recording changed concurrently.",
   RECORDING_NOT_ENABLED: "Recording is not enabled for this plan.",
   RECORDING_DECLINED: "A participant declined recording.",
   RECORDING_IN_PROGRESS: "A recording is already in progress.",
   RECORDING_NOT_IN_PROGRESS: "No recording is in progress.",
   VENDOR_UNAVAILABLE: "The video service is unavailable.",
-  PREVIEW_UPLOAD_FAILED: "The preview upload failed.",
-  PARTIAL_UPLOAD: "Some preview assets were saved; retry the failed one.",
   OWN_RECORDING_AVAILABLE: "The viewer's own recording is available.",
   LATE_JOIN_HIDDEN: "The session predates the viewer's seat.",
   SESSION_NOT_ENDED: "The session has not ended.",
@@ -557,6 +563,9 @@ export const FILE_ERROR_MESSAGE: Record<
   UPLOAD_CLOSED: "The upload session is closed.",
   UPLOAD_EXPIRED: "The upload session expired.",
   UPLOAD_INCOMPLETE: "The upload's parts are incomplete.",
+  SHARE_SOURCE_SELF: "A run cannot share its own recordings.",
+  SHARE_SOURCE_OTHER_PLAN: "The source is not another run of the same plan.",
+  SHARE_SOURCE_NOT_STARTED: "The source has not held a session.",
   RATE_LIMITED: "Too many requests.",
   SERVER_ERROR: "Something went wrong.",
 };

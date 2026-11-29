@@ -34,7 +34,6 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { reportSentryMessage } from "@/lib/observability/report";
 import {
-  REPLAY_SALE_PREFIX,
   DIGITAL_PRODUCT_SALE_PREFIX,
   notSettledElsewhereWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
@@ -187,7 +186,7 @@ async function alertOrphanedPaymentsUnlocked(
   // Find succeeded payments without appointments, oldest first so a backlog
   // drains in arrival order. Side-charges carry appointmentId null by design,
   // so they are excluded from the critical cohort and counted separately;
-  // replay sales and auto-refund markers are settled by their own rails.
+  // digital product sales and auto-refund markers are settled by their own rails.
   const rawOrphanedPayments = await prisma.payment.findMany({
     where: orphanedPaymentAlertWhere(sevenDaysAgo),
     include: {
@@ -222,7 +221,6 @@ async function alertOrphanedPaymentsUnlocked(
       OR: [
         { parentPaymentId: { not: null } },
         { paymentIntent: { startsWith: "overage:" } },
-        { description: { startsWith: REPLAY_SALE_PREFIX } },
         { description: { startsWith: DIGITAL_PRODUCT_SALE_PREFIX } },
       ],
     },

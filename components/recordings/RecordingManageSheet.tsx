@@ -23,8 +23,6 @@ import {
 export interface ManagedRecordingData {
   id: string;
   title: string;
-  listingStatus: "DRAFT" | "PUBLISHED" | "UNPUBLISHED";
-  hasBuyers: boolean;
   /** "Only you and the attendee", "Attendees of this run", … */
   whoCanWatch: string;
   /** "Kept until 9 Jan 2027", "Kept while the subscription is active", … */
@@ -40,12 +38,6 @@ export interface RecordingManageSheetProps {
   readonly onUpdated?: () => void | Promise<void>;
 }
 
-export function canDeleteRecording(
-  recording: Pick<ManagedRecordingData, "hasBuyers">,
-): boolean {
-  return !recording.hasBuyers;
-}
-
 const ErrorBodySchema = z.object({ code: z.string().optional() });
 
 async function failureCopy(res: Response): Promise<string> {
@@ -55,15 +47,14 @@ async function failureCopy(res: Response): Promise<string> {
     parsed.success ? parsed.data.code : undefined,
   );
   if (res.status === 409) {
-    return "This recording has buyers or changed while you were editing. Refresh and try again.";
+    return "This recording changed while you were editing. Refresh and try again.";
   }
   return friendlyFileError(code).description;
 }
 
 /**
  * The host's manage sheet: rename, delete (attendees are told), who can
- * watch and how long it is kept. Replays are not sold; a listing made
- * before that can still be withdrawn.
+ * watch and how long it is kept.
  */
 export function RecordingManageSheet({
   open,
@@ -73,9 +64,7 @@ export function RecordingManageSheet({
 }: Readonly<RecordingManageSheetProps>) {
   const { toast } = useToast();
   const [title, setTitle] = useState("");
-  const [pending, setPending] = useState<
-    "rename" | "delete" | "unpublish" | null
-  >(null);
+  const [pending, setPending] = useState<"rename" | "delete" | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
@@ -84,11 +73,10 @@ export function RecordingManageSheet({
   }, [recording, open]);
 
   if (!recording) return null;
-  const canDelete = canDeleteRecording(recording);
   const base = `/api/stream/recordings/${encodeURIComponent(recording.id)}`;
 
   const act = async (
-    kind: "rename" | "delete" | "unpublish",
+    kind: "rename" | "delete",
     request: () => Promise<Response>,
     success: string,
   ) => {
@@ -179,7 +167,7 @@ export function RecordingManageSheet({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!canDelete || pending !== null}
+                disabled={pending !== null}
                 className="border-destructive/30 text-destructive hover:bg-destructive/10"
                 onClick={() => setConfirmingDelete(true)}
               >
@@ -226,50 +214,18 @@ export function RecordingManageSheet({
                 </div>
               </div>
             )}
-            {recording.hasBuyers && (
-              <p className="text-xs text-muted-foreground">
-                Recordings that have been bought can&apos;t be deleted: buyers
-                keep access.
-              </p>
-            )}
           </section>
 
-          {(recording.sharedAcrossRuns !== null ||
-            recording.listingStatus === "PUBLISHED") && (
+          {recording.sharedAcrossRuns !== null && (
             <section className="space-y-2 border-t border-border pt-5">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Sharing
               </h3>
-              {recording.sharedAcrossRuns !== null && (
-                <p className="text-xs text-muted-foreground">
-                  Shared with attendees of every run:{" "}
-                  {recording.sharedAcrossRuns ? "yes" : "no"} (set on the
-                  offering)
-                </p>
-              )}
-              {recording.listingStatus === "PUBLISHED" && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={pending !== null}
-                  onClick={() =>
-                    void act(
-                      "unpublish",
-                      () => fetch(`${base}/publish`, { method: "DELETE" }),
-                      "Listing withdrawn",
-                    )
-                  }
-                >
-                  {pending === "unpublish" && (
-                    <Loader2
-                      className="mr-1.5 h-3.5 w-3.5 animate-spin"
-                      aria-hidden
-                    />
-                  )}
-                  Withdraw the existing listing
-                </Button>
-              )}
+              <p className="text-xs text-muted-foreground">
+                Shared with attendees of every run:{" "}
+                {recording.sharedAcrossRuns ? "yes" : "no"} (set on the
+                offering)
+              </p>
             </section>
           )}
         </div>

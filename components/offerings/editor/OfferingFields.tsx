@@ -47,6 +47,7 @@ import {
   PlanImageUploader,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import type { FieldSpec } from "./manifest";
 import { useWaitingCounts } from "./waiting-count";
 import { WaitlistSwitch } from "./WaitlistSwitch";
@@ -131,6 +132,7 @@ function renderControl<T extends FieldValues = FieldValues>(
           currentImageUrl={field.value ?? null}
           staged={coverImage.staged}
           onStage={coverImage.onStage}
+          progress={coverImage.progress}
         />
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -196,6 +198,7 @@ function MinutesChoice<T extends FieldValues = FieldValues>({
 export interface CoverImageControl {
   staged: StagedPlanImage | null;
   onStage: (change: StagedPlanImage | null) => void;
+  progress: ImageUploadProgress | null;
 }
 
 interface OfferingFieldProps<T extends FieldValues = FieldValues> {

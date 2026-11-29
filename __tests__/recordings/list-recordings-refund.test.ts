@@ -21,8 +21,6 @@ import { listRecordingsScoped } from "../../lib/api/scope/list-recordings";
 const row = (id: string, appointmentId: string, appointmentType: string) => ({
   id,
   thumbnailUrl: `https://cdn.example/${id}.jpg`,
-  previewClipUrl: `https://cdn.example/${id}.mp4`,
-  previewClipDuration: 30,
   meeting: {
     id: `m-${id}`,
     occurrence: {
@@ -63,7 +61,6 @@ describe("listRecordingsScoped: refunded 1:1 learner", () => {
     expect(items[0]).toMatchObject({
       id: "refunded",
       thumbnailUrl: null,
-      previewClipUrl: null,
     });
     expect(items[1]).toMatchObject({
       id: "partial",

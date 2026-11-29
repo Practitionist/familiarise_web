@@ -239,7 +239,6 @@ it("does not repeat a completed wind-down or mark a failed retention purge compl
     {
       id: "recording-a",
       storagePath: "object-a",
-      previewClipStoragePath: null,
     },
   ]);
   mockDeleteRecordingObject.mockResolvedValueOnce({
@@ -375,7 +374,6 @@ it("claims EXPIRED before vendor deletion and never admits an active copy", asyn
       id: "r",
       status: "READY",
       storagePath: "old-key",
-      previewClipStoragePath: null,
     },
   ]);
   const order: string[] = [];
@@ -400,11 +398,17 @@ it("claims EXPIRED before vendor deletion and never admits an active copy", asyn
     where: {
       id: "r",
       storagePath: "old-key",
-      purchases: { none: {} },
       status: { in: ["READY", "AVAILABLE", "EXPIRED"] },
     },
     data: { status: "EXPIRED" },
   });
+  // Nothing is sold, so no recording is exempt from the purge.
+  expect(mockClaimRecording.mock.calls[0][0].where).not.toHaveProperty(
+    "purchases",
+  );
+  expect(mockClaimRecording.mock.calls[0][0].where).not.toHaveProperty(
+    "listingStatus",
+  );
 });
 
 it("performs no vendor deletion after a lost expiry claim and withholds retention completion", async () => {
@@ -414,7 +418,6 @@ it("performs no vendor deletion after a lost expiry claim and withholds retentio
       id: "r",
       status: "READY",
       storagePath: "old-key",
-      previewClipStoragePath: null,
     },
   ]);
   mockClaimRecording.mockResolvedValueOnce([]);

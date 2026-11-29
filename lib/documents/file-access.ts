@@ -111,6 +111,7 @@ const materialFileSelect = {
   storagePath: true,
   originalName: true,
   mimeType: true,
+  isStorageMissing: true,
   organizationId: true,
   consultationPlan: { select: planOwnerSelect },
   subscriptionPlan: { select: planOwnerSelect },
@@ -185,6 +186,15 @@ export async function authorizePlanMaterial(
     material.webinarPlan?.consultantProfile?.userId ??
     material.classPlan?.consultantProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;
+  // Only a reader learns the object is gone; anyone else reads not found above.
+  if (material.isStorageMissing) {
+    return {
+      ok: false,
+      code: "STORAGE_MISSING",
+      viewerIsUploader,
+      appointmentId: null,
+    };
+  }
   return {
     ok: true,
     file: {
@@ -197,6 +207,103 @@ export async function authorizePlanMaterial(
       ),
       viewerIsUploader,
       viewerRole: viewerIsUploader ? "consultant" : "consultee",
+      appointmentId: null,
+    },
+  };
+}
+
+/** Platform roles that review verification: they may open verification documents and certificate files. */
+function isVerificationReviewer(role: string | null | undefined): boolean {
+  return role === "ADMIN" || role === "STAFF";
+}
+
+/**
+ * One verification document for its uploader, the consultant whose request
+ * it belongs to, or platform ADMIN or STAFF; anyone else reads not found.
+ */
+export async function authorizeVerificationDocument(
+  viewer: { id: string; role?: string | null },
+  documentId: string,
+): Promise<FileAccessOutcome> {
+  const document = await prisma.profileVerificationDocument.findUnique({
+    where: { id: documentId },
+    select: {
+      storagePath: true,
+      originalName: true,
+      mimeType: true,
+      uploadedByUserId: true,
+      verification: {
+        select: { consultantProfile: { select: { userId: true } } },
+      },
+    },
+  });
+  const isOwner =
+    !!document &&
+    (document.uploadedByUserId === viewer.id ||
+      document.verification?.consultantProfile.userId === viewer.id);
+  const isReviewer = isVerificationReviewer(viewer.role);
+  if (!document || (!isOwner && !isReviewer)) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
+  return {
+    ok: true,
+    file: {
+      storagePath: document.storagePath,
+      originalName: document.originalName,
+      mimeType: document.mimeType,
+      previewable: isPreviewableMimeType(
+        document.mimeType,
+        document.originalName,
+      ),
+      viewerIsUploader: isOwner,
+      viewerRole: isOwner ? "consultant" : "consultee",
+      appointmentId: null,
+    },
+  };
+}
+
+/** A certification's file for its owner or verification reviewers; anyone else, or no file, reads not found. */
+export async function authorizeCertificateFile(
+  viewer: { id: string; role?: string | null },
+  certificationId: string,
+): Promise<FileAccessOutcome> {
+  const certification = await prisma.certification.findUnique({
+    where: { id: certificationId },
+    select: {
+      userId: true,
+      fileStoragePath: true,
+      fileOriginalName: true,
+      fileMimeType: true,
+    },
+  });
+  const isOwner = certification?.userId === viewer.id;
+  if (
+    !certification?.fileStoragePath ||
+    (!isOwner && !isVerificationReviewer(viewer.role))
+  ) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
+  const originalName = certification.fileOriginalName ?? "certificate";
+  const mimeType = certification.fileMimeType ?? "application/octet-stream";
+  return {
+    ok: true,
+    file: {
+      storagePath: certification.fileStoragePath,
+      originalName,
+      mimeType,
+      previewable: isPreviewableMimeType(mimeType, originalName),
+      viewerIsUploader: isOwner,
+      viewerRole: isOwner ? "consultant" : "consultee",
       appointmentId: null,
     },
   };

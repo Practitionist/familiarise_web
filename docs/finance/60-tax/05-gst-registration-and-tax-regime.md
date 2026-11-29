@@ -48,7 +48,7 @@ Every Payment creation that computes tax stamps the regime it priced under. The 
 
 - The direct checkout row: `calculateAmountAndValidate` (`lib/payments/checkout/pricing.ts`) resolves the regime once and `writeCheckoutPayment` (`lib/payments/checkout/commit/payment-row.ts`) writes it.
 - Approval and trial pay-links: `priceWithTax` and the pre-mint and re-mint writes in `lib/payments/operations/approval-payment.ts`. A live pay-link minted under the other regime is re-minted rather than reused.
-- Replays and digital products: the purchase routes write `gstRegime` into the order notes, and the capture handlers (`lib/payments/webhooks/recording-purchase.ts`, `digital-product-purchase.ts` and the shared `standalone-sale-capture.ts`) copy it onto the Payment, so the stamp is the regime the order was minted under even if the capture lands after a switch.
+- Digital products: the purchase route writes `gstRegime` into the order notes, and the capture handlers (`lib/payments/webhooks/digital-product-purchase.ts` and `standalone-sale-capture.ts`) copy it onto the Payment, so the stamp is the regime the order was minted under even if the capture lands after a switch.
 - Overage side-payments: `lib/payments/billing/overage-settlement.ts`.
 
 The pending-checkout page re-derives the total under the current regime (`lib/data/pending-checkout.ts`), so an order minted before a switch-over reads as `TAX_CHANGED`.

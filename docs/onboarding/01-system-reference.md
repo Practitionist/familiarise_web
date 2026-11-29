@@ -124,7 +124,7 @@ The onboarding system is a **multi-step wizard** that collects role-specific dat
 - **Discriminated union on `role`**: Both the form schema (`OnboardingFormDataSchema`) and the server payload schema (`OnboardingDataSchema`) use `z.discriminatedUnion("role", [...])` to ensure role-specific fields aren't stripped.
 - **Flat form ↔ nested server**: Forms use flat objects (`domain: { id, name }`). Server expects Prisma connect syntax (`domain: { connect: { id } }`). The transform layer converts between them.
 - **Claim first, then write**: the terminal `onboardingCompleted` CAS is the first statement of every completion transaction, so a racing submit waits on the user-row lock and then loses cleanly instead of rewriting profile rows.
-- **Replace semantics for arrays**: Availability slots, work experiences, education, certifications, and achievements are deleted-then-recreated on each submission (not merged).
+- **Replace semantics for arrays**: Availability slots, work experiences, education and achievements are deleted-then-recreated on each submission (not merged). Certifications keep every row the list still names by id, so a certification's file survives an edit; the rest are deleted, and their files are deleted after the transaction commits.
 
 ---
 
@@ -322,7 +322,7 @@ Two-tab layout:
 
 - **WorkExperienceSection**: company, companyDomain, title, location, startDate, endDate, isCurrent, description
 - **EducationSection**: institution, degree, fieldOfStudy, startYear, endYear, grade, activities, description
-- **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl
+- **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl. The certificate file is attached later, from Settings › Experience, once the certification is saved (the wizard's modal says so); see [Certificate files and profile media](#certificate-files-and-profile-media).
 - **AchievementsSection**: title, achievementType (AchievementType enum), description, url
 
 ### 3.4 Step 2 Consultant: `ConsultantPreferredScheduleForm`
@@ -372,7 +372,7 @@ package — see `isPersistableVerificationDoc()` in onboarding-shared.ts.
 
 Uses `VerificationDocumentUpload` component (drag & drop, progress, status badges).
 
-- Upload endpoint: `POST /api/verification/documents`
+- Upload endpoints: `POST /api/verification/documents/upload-url`, a direct PUT to storage, then `POST /api/verification/documents/commit` (`lib/verification/upload-client.ts`)
 - Remove endpoint: `DELETE /api/verification/documents?id={docId}`
 
 ### 3.6 Agreement Forms
@@ -693,7 +693,7 @@ Step 5: RETURN
 ```
 
 > "Persistable document" = an existing record uploaded earlier via
-> `/api/verification/documents`, or an onboarding upload carrying its storage
+> `/api/verification/documents/commit`, or an onboarding upload carrying its storage
 > URL (`isPersistableVerificationDoc`). The same predicate gates both the
 > deferral decision and what `submitVerificationRequest` persists.
 
@@ -722,7 +722,26 @@ Then in persistence:
   null   → skip (don't touch DB)
   []     → delete all existing records
   [...]  → delete all, then create new
+           (certifications: update each row the list names by an id this user owns,
+            create the rest, delete rows the list no longer names)
 ```
+
+`persistProfessionalBackground` returns `{ removedCertificateFiles }`, the `fileStoragePath` of every certification it deleted. Each caller (onboarding submit, add-identity, `PUT /api/consultant/experience`, the admin `PATCH /api/user/[id]`) passes them to `deleteRemovedCertificateFiles` in `lib/profiles/certificate-file.ts` after its transaction commits, so no storage call runs inside the transaction. A file that survives that delete is named by no row, and `reconcile-document-storage` removes it after 7 days. The writer never writes the file columns.
+
+### Certificate files and profile media
+
+All four save on their own routes, outside the settings `PUT`, and every write is a compare-and-swap on the previous value with the owner in the same `where`.
+
+| Asset            | Routes                                                                                                                  | Store                                                            | Checks at commit                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Certificate file | `POST /api/user/certifications/[id]/file/upload-url`, `…/commit`, `GET` and `DELETE /api/user/certifications/[id]/file` | private `documents`, `certifications/<userId>/<uuid>.<ext>`      | `verifyDirectUploadedObject`: the caller's folder, at most 10 MB, PDF, JPEG, PNG or WebP by magic bytes           |
+| Cover image      | `POST /api/uploads/image/upload-url` and `/commit` (target `CONSULTANT_COVER`), `DELETE /api/consultant/cover-image`    | public `profile-media`, `covers/<consultantProfileId>/`          | at most 5 MB, JPEG, PNG or WebP by its first bytes                                                                |
+| Display image    | the same image routes (target `DISPLAY_IMAGE`), `DELETE /api/user/profile-display-image`                                | public `profile-images`, `display/<userId>/`                     | at most 2 MB, JPEG, PNG or WebP by its first bytes                                                                |
+| Intro video      | `POST /api/consultant/intro-video/upload-url`, `…/commit`, `DELETE /api/consultant/intro-video`                         | public `profile-media`, `intro/<consultantProfileId>/<uuid>.mp4` | at most 50 MB, `probeMp4` over ranged reads of a 60-second signed link: H.264 with AAC or no audio, at most 120 s |
+
+- **Certificate file.** The certification must belong to the caller; another user's id answers 404. `GET` answers a 60-second signed redirect (`serveAuthorizedFile`) to the certification's owner and to ADMIN and STAFF, the roles that open verification documents, and 404 to anyone else (the middleware answers 401 first to a request with no session cookie). Replacing deletes the previous object after the write; removing deletes the object, then clears `fileStoragePath`, `fileOriginalName`, `fileMimeType` and `fileSize`. Settings › Experience shows a file row on each saved certification (name, View, Replace, Remove); a certification added in the same edit gets its row once saved.
+- **Intro video.** The browser probes the file first and shows the refusal with its fix ("This file is HEVC (H.265). Export it as H.264 MP4."). The commit HEADs the stored object, probes it (each read is a `Range` GET; a response that is not that range is never read in full), and on any refusal deletes the object and answers the reason. On success it writes `videoIntroPath` (the public URL) and `videoIntroDurationSeconds` by compare-and-swap on the previous `videoIntroPath`, sets `videoIntroUrl` to null, and then deletes the previous object. Two tabs committing at once leave one video: the loser's swap fails, and its object is deleted.
+- **Public profile.** `getConsultantDetail` selects `coverImagePath`, `videoIntroPath` and `videoIntroDurationSeconds`, projects certifications through `publicCertificationSelect` (no file column), and reads the ids of certifications with a file in a second query that selects `id` only; each certification carries `documentOnFile: boolean`. The page renders the cover above the header, the uploaded video in a native player with `preload="metadata"` (the pasted `videoIntroUrl` link only when nothing was uploaded), and a "Document on file" badge that links nowhere. The page stays ISR; each commit and removal calls `purgeExpertSurfaces`.
 
 ### Verification Flow
 
@@ -744,7 +763,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 | `AvailabilityWindowCustom`      | Consultant           | Delete all + create new                                                                                      |
 | `WorkExperience`                | All roles            | Delete all + create new (keyed by userId)                                                                    |
 | `Education`                     | All roles            | Delete all + create new (keyed by userId)                                                                    |
-| `Certification`                 | All roles            | Delete all + create new (keyed by userId)                                                                    |
+| `Certification`                 | All roles            | Update rows the list names by id, create the rest, delete the others; their files go after commit            |
 | `Achievement`                   | Consultant           | Delete all + create new (keyed by consultantProfileId)                                                       |
 | `ConsultantProfileVerification` | Consultant (post-tx) | Create                                                                                                       |
 | `ProfileVerificationDocument`   | Consultant (post-tx) | Create/update                                                                                                |
@@ -783,6 +802,9 @@ websiteUrl          String?
 twitterUrl          String?
 githubUrl           String?
 videoIntroUrl       String?
+coverImagePath      String?   (public URL in profile-media)
+videoIntroPath      String?   (public URL in profile-media)
+videoIntroDurationSeconds Int?
 languages           String[]  @default([])
 toolsAndTechnologies String[] @default([])
 mentoringStyle      String?   @db.Text
@@ -900,6 +922,10 @@ issueDate            DateTime
 expiryDate           DateTime?
 credentialId         String?
 credentialUrl        String?
+fileStoragePath      String?   @unique (private documents bucket)
+fileOriginalName     String?
+fileMimeType         String?
+fileSize             Int?
 userId               String    (FK)
 ```
 
@@ -1041,12 +1067,12 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 3. **Verification is post-transaction and conditional.** `submitVerificationRequest()` runs after the main transaction commits, but only when the package is complete (LinkedIn + ≥1 persistable document — see decision #12). If submission itself fails, the user profile is still created. The client receives `verificationWarning` to display a warning toast.
 
-4. **Replace (not merge) semantics.** Professional background sections (work experience, education, certifications, achievements) and availability slots are completely replaced on each submission. This prevents orphaned records but means partial updates aren't supported.
+4. **Replace (not merge) semantics.** Professional background sections (work experience, education, achievements) and availability slots are completely replaced on each submission. This prevents orphaned records but means partial updates aren't supported. Certifications are the exception: a row the list names by id is updated in place, so its file and id survive.
 
 5. **Null vs empty array distinction.** In `persistProfessionalBackground`:
    - `null` = field absent from payload → skip (don't touch existing DB records)
    - `[]` = user explicitly cleared all entries → delete all existing records
-   - `[...items]` = user has entries → delete all then create new
+   - `[...items]` = user has entries → delete all then create new (certifications: keep the named rows)
 
 6. **Goals normalization.** `buildConsulteeScalarData` handles older clients that send `goals: string[]` by joining with `", "`. Current clients always send `goals: string`.
 
@@ -1216,3 +1242,7 @@ shows only live in-progress users.
   the version CAS and `User`-row checks.
 - **Marketing consent fetch on checkbox change**: replaced by recording it with
   the completion.
+- **Delete-all-and-recreate certifications**: every save gave each
+  certification a new id and dropped its file columns, which would have
+  orphaned an attached certificate. Replaced by keeping the rows the list
+  names by id.

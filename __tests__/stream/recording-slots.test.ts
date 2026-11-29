@@ -10,7 +10,6 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recordingPurchase: { count: jest.fn(async () => 0) },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     consulteeProfile: { findUnique: jest.fn(async () => ({ id: "cp-l" })) },
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
@@ -41,7 +40,7 @@ import {
   viewerPlaybackAccess,
   recordingViewerOf,
   type BookingRow,
-  type CatchUpRow,
+  type RunRow,
   type RecordingBookingView,
   type SessionRow,
 } from "@/lib/stream/recording-slots";
@@ -65,6 +64,7 @@ function classBooking(id: string, planId = "plan-1"): BookingRow {
     class: {
       id: `class-${id}`,
       schedulingPeriodStartsAt: ago(30),
+      sharedRecordingsFromId: null,
       classPlan: {
         id: planId,
         title: "Beginner Class",
@@ -119,8 +119,6 @@ function session(
         recordedAt: new Date(startsAt.getTime() + (r.minute ?? 0) * 60_000),
         removedAt: r.status === "EXPIRED" ? ago(1) : null,
         removalReason: r.status === "EXPIRED" ? "EXPERT_DELETED" : null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };
@@ -130,13 +128,17 @@ function otherRun(
   appointmentId: string,
   base: SessionRow,
   planId = "plan-1",
-): CatchUpRow {
+): RunRow {
   return {
     ...base,
     appointmentId,
     appointment: {
       webinar: null,
-      class: { classPlanId: planId, schedulingPeriodStartsAt: ago(60) },
+      class: {
+        id: `class-${appointmentId}`,
+        classPlanId: planId,
+        schedulingPeriodStartsAt: ago(60),
+      },
       occurrences: [],
     },
   };
@@ -146,7 +148,7 @@ function view(
   sessions: SessionRow[],
   opts: {
     floor?: Date | null;
-    rows?: CatchUpRow[];
+    rows?: RunRow[];
     labels?: Map<string, RecordingRetentionLabel>;
   } = {},
 ): RecordingBookingView {
@@ -447,6 +449,7 @@ describe("co-host playback scope", () => {
       class: null,
       webinar: {
         id: "web-1",
+        sharedRecordingsFromId: null,
         webinarPlan: {
           id: "plan-web",
           title: "Webinar",

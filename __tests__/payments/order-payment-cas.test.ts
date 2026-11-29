@@ -54,11 +54,11 @@ it("throws on a lost race so the whole capture rolls back", async () => {
   ).rejects.toBeInstanceOf(OrderPaymentMovedError);
 });
 
-it.each([
-  "lib/payments/webhooks/digital-product-purchase.ts",
-  "lib/payments/webhooks/recording-purchase.ts",
-])("%s never writes a Payment status without CAS", (rel) => {
-  const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
-  expect(src).toContain("settleOrderPayment(tx, orderPayment");
-  expect(src).not.toMatch(/tx\.payment\.update\(/);
-});
+it.each(["lib/payments/webhooks/digital-product-purchase.ts"])(
+  "%s never writes a Payment status without CAS",
+  (rel) => {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    expect(src).toContain("settleOrderPayment(tx, orderPayment");
+    expect(src).not.toMatch(/tx\.payment\.update\(/);
+  },
+);

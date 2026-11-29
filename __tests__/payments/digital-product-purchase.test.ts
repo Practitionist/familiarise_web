@@ -13,7 +13,6 @@ const mockTx = {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
   },
-  recordingPurchase: { updateMany: jest.fn() },
   payment: { findUnique: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
   user: { findUnique: jest.fn() },
   consultantEarnings: { findFirst: jest.fn() },
@@ -66,7 +65,6 @@ jest.mock("../../lib/prisma", () => ({
         return { count: 1 };
       }),
     },
-    recordingPurchase: { findMany: async () => [] },
   },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
@@ -403,7 +401,7 @@ it("commits a sale whose whole price is the platform fee on its booking journal 
   });
 });
 
-it("revokes the digital entitlement by its purchase link, and only then falls back to the replay", async () => {
+it("revokes the digital entitlement by its purchase link, and nothing for a payment no product sale names", async () => {
   const tx = mockTx as unknown as Tx;
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce({
     id: "dpp-1",
@@ -416,17 +414,13 @@ it("revokes the digital entitlement by its purchase link, and only then falls ba
     where: { paymentId: "pay-1", status: "SUCCEEDED" },
     data: { status: "REFUNDED" },
   });
-  expect(mockTx.recordingPurchase.updateMany).not.toHaveBeenCalled();
 
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(null);
   await revokeStandaloneSaleEntitlement(tx, {
     id: "pay-2",
     paymentIntent: "order_2",
   });
-  expect(mockTx.recordingPurchase.updateMany).toHaveBeenCalledWith({
-    where: { gatewayOrderId: "order_2", status: "SUCCEEDED" },
-    data: { status: "REFUNDED" },
-  });
+  expect(mockTx.digitalProductPurchase.updateMany).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the receipt obligation when the process dies after the settling commit", async () => {
