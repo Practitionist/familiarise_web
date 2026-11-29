@@ -159,31 +159,55 @@ Each item below is **(planned)** and gets its own domain page when it is built.
 
 Erasure (`scrubUser` in `lib/compliance/erasure/scrub-user.ts`) removes a person's data. Today it clears `User.image` but leaves the object in the public bucket, and it does not touch the display image, verification documents, plan materials or organisation branding. The design makes it reach every store.
 
-In the transaction, erasure moves the user's open upload sessions to `ABORTED` and clears the pointers: `profileDisplayImage`, `coverImagePath`, `videoIntroPath` and the certificate file columns. After the commit it deletes the objects, each step returning failure strings for the erasure report. A failed vendor delete fails the whole erasure, so it stays retryable; the pointers are already gone, so the run does not forget what to delete.
+In the transaction, erasure moves the user's open upload sessions to `ABORTED`, nulls the profile pointers (`profileDisplayImage`, `coverImagePath`, `videoIntroPath` and the certificate file columns), deletes the verification document and plan material rows, and moves the user's eligible one-to-one recordings to `EXPIRED`. None of that loses a key, because every key stays named by something that survives the commit. After the commit it deletes the objects, each step returning failure strings for the erasure report. A failed vendor delete does not complete the erasure: the request stays in progress, and processing the same erasure again finishes the work.
+
+| Store                                                                   | Cleared in the transaction                                                          | What still names the keys afterwards                                                                                                       | Finished by                                                                                                                                      |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Avatar and display image (`profile-images`)                             | `User.image`, `profileDisplayImage`                                                 | The folders `avatars/<userId>` and `display/<userId>`; the purge lists them (`purgeProfileFiles`)                                          | A re-run of `scrubUser`                                                                                                                          |
+| Cover and intro video (`profile-media`)                                 | `coverImagePath`, `videoIntroPath`                                                  | The folders `covers/<profileId>` and `intro/<profileId>`; the consultant profile row survives erasure                                      | A re-run of `scrubUser`                                                                                                                          |
+| Certificate files, verification documents, plan materials (`documents`) | The certificate columns; the verification document and material rows                | The folders `certifications/<userId>`, `verification/<userId>` and the material folder of each plan the user solely owns, named by plan id | A re-run of `scrubUser`                                                                                                                          |
+| Upload sessions (R2)                                                    | The row moves to `ABORTED`; it keeps its storage key and R2 upload id               | The `ABORTED` row itself                                                                                                                   | A re-run (`retryErasedUserUploads`) releases the storage and deletes the row once R2 confirms; for recordings the recordings sweep does the same |
+| Recordings (R2 and Stream)                                              | The row moves to `EXPIRED`; the storage pointers and `streamRecordingId` stay on it | The `EXPIRED` row. The pointers are cleared only after the delete is confirmed; the Stream id stays until the Stream delete is confirmed   | A re-run, and the daily `expire-recordings` sweep                                                                                                |
+
+The retry is the same call. Running `scrubUser` on a user who is already erased takes the retry path (`retryErasedUserVendorCleanup`), which repeats the database step, purges the folders again and releases the aborted uploads. A re-run is started by an operator processing the erasure request again; nothing starts it on a timer, so a stopped run waits for a person.
+
+If nobody re-runs it, the storage reconciler is the backstop. An object that no row names is deleted after a grace period, with guards that stop a fault from emptying a bucket:
+
+- **Supabase `documents` and `support-attachments`:** 7 days, and the run aborts if a storage health probe fails.
+- **Supabase image buckets (`profile-images`, `plan-images`, `organization-images`, `profile-media`):** 7 days; a bucket where no row names any object, or where more than half the objects look orphaned, is left alone and the run reports why.
+- **R2 `recordings/`:** 2 days, one checkpointed page per run, with the same two guards applied to the page.
+- **R2 digital products:** 1 day.
+
+The limits are plain. A guard that refuses leaves its objects until a person looks at the report. The recordings sweep releases only recording upload sessions; an erasure-aborted product file session keeps its row until a re-run, though its object is still swept by the digital products sweep and an unfinished R2 part upload is aborted by the bucket's lifecycle rule (owner step 3 below).
 
 ```mermaid
 flowchart TD
     E["scrubUser starts"] --> T["Transaction"]
     T --> T1["CAS the user's OPEN and ASSEMBLED upload sessions to ABORTED"]
-    T --> T2["Null profileDisplayImage, coverImagePath, videoIntroPath and the certificate file columns"]
+    T --> T2["Null the profile pointers and certificate columns; delete document and material rows; EXPIRE eligible recordings"]
     T1 --> C["Commit"]
     T2 --> C
     C --> A1["Delete avatars/userId and display/userId in profile-images"]
     C --> A2["Delete the cover and the intro video in profile-media"]
-    C --> A3["Delete certificate files, then verification documents: objects first, then rows"]
-    C --> A4["Abort the R2 uploads of aborted sessions and delete their objects"]
-    C --> A5["eraseOwnedPlanMaterials: objects, then rows, for plans the user solely owns"]
+    C --> A3["List and delete certifications/userId and verification/userId in documents"]
+    C --> A4["Abort the R2 uploads of aborted sessions and delete their objects; keep each row until R2 confirms"]
+    C --> A5["List and delete the material folder of each plan the user solely owns"]
     A1 --> R["Each step returns failure strings for the erasure report"]
     A2 --> R
     A3 --> R
     A4 --> R
     A5 --> R
     R --> F{"Did any vendor delete fail?"}
-    F -- "Yes" --> RETRY["The erasure fails and stays retryable"]
+    F -- "Yes" --> RETRY["The request stays in progress; the folders, ABORTED rows and EXPIRED rows still name the keys"]
+    RETRY --> RERUN["A re-run of scrubUser finishes the deletes"]
+    RERUN --> R
     F -- "No" --> DONE["Erasure complete"]
+    RETRY -. "no re-run" .-> REC["The storage reconciler deletes unnamed objects after its grace"]
 ```
 
 Organisation plans keep their materials, because the organisation owns them. Organisation-owned digital products survive a member's erasure, because the existing scrub filters on the product's consultant owner (`scrubDigitalProductsTx` in `lib/digital-products/erasure.ts`) and an organisation product has none.
+
+Edge case: the process stops between the commit and the first vendor call. Expected: a re-run of the erasure finishes every delete from the durable owners in the table above, and no file outlives the reconciler's grace period.
 
 ## Invariants in plain English
 

@@ -71,7 +71,7 @@ These are findings from a public-web pass, recorded to justify rule 4. They come
 - One new table (`MultipartUpload`), three schema pull requests (additive and relaxing changes first, the money tail second, the contract that drops the replay sale columns last), and one new public bucket (`profile-media`). The schema is in the design; this record does not copy it.
 - Five shared building blocks land with their first consumer and never alone, because `knip` and the root `AGENTS.md` reject unused exports: browser multipart to R2, the MP4 probe, presigned image upload, the upload UI kit and the media player.
 - No new scheduled job. Sweeps fold into `expire-recordings`, `reconcile-document-storage`, `sweep-verification` and `reconcile-digital-product-storage`.
-- Erasure gains a fan-out over every file store (see the diagram in [Files and media: the high-level design](../start-here/11-files-and-media-hld.md)). A failed vendor delete fails the erasure so it stays retryable.
+- Erasure gains a fan-out over every file store (see the diagram in [Files and media: the high-level design](../start-here/11-files-and-media-hld.md)). A failed vendor delete leaves the erasure in progress, and the keys stay named by the owner's folders, the `ABORTED` upload rows and the `EXPIRED` recording rows, so processing the erasure again finishes the deletes; the storage reconciler is the backstop.
 - The two R2 buckets need owner-run settings that no pull request can apply (see "Steps only the owner can do" in the HLD).
 - The replay marketplace page is reduced to a "Deprecated & Superseded" entry in the recordings doc when the sale code is deleted. Its five invariants stay as requirements for a later webinar listing (issue #2412).
 
