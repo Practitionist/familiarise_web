@@ -28,11 +28,15 @@ const UPLOAD_REJECT_REASONS = [...MP4_PROBE_REASONS, "SIZE_MISMATCH"] as const;
 const uploadRejectReasonSchema = z.enum(UPLOAD_REJECT_REASONS);
 export type UploadRejectReason = z.infer<typeof uploadRejectReasonSchema>;
 
+/** `fileFingerprint` of the file the browser holds: SHA-256 as 64 lowercase hex characters. */
+const contentFingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
 export const openUploadBodySchema = z.object({
   occurrenceId: z.string().min(1).max(64),
   originalName: z.string().trim().min(1).max(255),
   sizeBytes: z.number().int().min(1).max(UPLOAD_MAX_BYTES),
   attested: z.boolean(),
+  contentFingerprint: contentFingerprintSchema,
 });
 export type OpenUploadBody = z.infer<typeof openUploadBodySchema>;
 
@@ -42,6 +46,8 @@ export const presignPartsBodySchema = z.object({
     .min(1)
     .max(MAX_PARTS_PER_PRESIGN)
     .refine((n) => new Set(n).size === n.length, "duplicate part number"),
+  /** Parts are signed only for the file the session was opened with. */
+  contentFingerprint: contentFingerprintSchema,
 });
 
 export const uploadSessionSchema = z.object({
@@ -56,6 +62,8 @@ export const uploadSessionSchema = z.object({
   uploadedPartNumbers: z.array(z.number().int()),
   rejectReason: uploadRejectReasonSchema.nullable(),
   recordingId: z.string().nullable(),
+  /** Null when the row holds none; such a session cannot be resumed. */
+  contentFingerprint: z.string().nullable(),
 });
 export type UploadSessionView = z.infer<typeof uploadSessionSchema>;
 

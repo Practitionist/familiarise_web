@@ -96,6 +96,7 @@ const session = (over: Partial<UploadSession> = {}): UploadSession => ({
   recordingId: "r-1",
   uploadedById: "host-1",
   rejectReason: null,
+  contentFingerprint: null,
   expiresAt: new Date(now.getTime() + 60_000),
   createdAt: now,
   ...over,

@@ -357,6 +357,7 @@ export async function openRecordingUpload(
     uploadedById: userId,
     originalName: body.originalName,
     sizeBytes: body.sizeBytes,
+    contentFingerprint: body.contentFingerprint,
     storageKey,
     r2UploadId,
     now,
