@@ -765,7 +765,8 @@ export async function overturnSessionOutcome(args: {
   if (!occ) {
     throw new OpsRefusal("SESSION_NOT_FOUND", "No such session.", 404);
   }
-  const now = new Date();
+  // Keys the reviewed notice only; the overturn reads its own clock under the lock.
+  const reviewedAt = new Date();
   const from = occ.outcome;
   const notices =
     from && isNegativeOverturn(from, args.outcome)
@@ -775,7 +776,7 @@ export async function overturnSessionOutcome(args: {
           startsAt: occ.startsAt,
           endsAt: occ.endsAt,
           outcome: args.outcome,
-          reviewedAt: now,
+          reviewedAt,
         }).catch((err: unknown) => {
           // The overturn stands without its notice; one request, one report.
           reportSentryError(err, {
@@ -792,7 +793,6 @@ export async function overturnSessionOutcome(args: {
       prisma.$transaction((tx) =>
         setSessionOutcome(tx, {
           ...args,
-          now,
           ...(from && notices && { review: { from, notices } }),
         }),
       ),
