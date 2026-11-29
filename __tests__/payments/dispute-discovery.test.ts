@@ -385,6 +385,28 @@ describe("a dispute on a payment the database does not hold", () => {
     expect(second).toMatchObject({ unknownPayment: 2, waiting: 5 });
   });
 
+  it("gives the run's turns to the ids that have waited longest, a never-attempted one before any retry", async () => {
+    noPaymentHeld();
+    const orphans = Array.from({ length: 31 }, (_, i) => `disp_orphan_${i}`);
+    mockList.mockResolvedValue(orphans.map(unlinked));
+    mockHandleDisputeCreated.mockImplementation(async (id: string) =>
+      deferral(id),
+    );
+
+    // Six hourly runs try 30 of the 31; by the seventh the first five are due again.
+    let run = await discoverGatewayDisputes(never, NOW);
+    for (let hour = 1; hour <= 6; hour++) {
+      resume(run);
+      mockHandleDisputeCreated.mockClear();
+      run = await discoverGatewayDisputes(never, hoursLater(hour));
+    }
+
+    expect(mockHandleDisputeCreated.mock.calls.map((c) => c[0])).toEqual([
+      ...orphans.slice(0, 4),
+      "disp_orphan_30",
+    ]);
+  });
+
   it("does not count a gateway-read hand-over that imported its dispute against the run's five", async () => {
     noPaymentHeld();
     mockList.mockResolvedValue([

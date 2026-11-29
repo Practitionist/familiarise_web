@@ -72,8 +72,10 @@ export const GATEWAY_READ_DEFERRALS_PER_RUN = 5;
  * deferrals is spent, so it is remembered as `due` and tried when a later run
  * reaches it. "untried": no room was left to remember it. Only "wait" is a
  * handler's deferral; the caller reports the other two as not attempted.
+ * The turns a run has left go to the ids that have waited longest: one never
+ * handed over before any retry, then the oldest try first.
  */
-export function gatewayReadTurn<T extends { triedAt: number }>(
+export function gatewayReadTurn<T extends Remembered>(
   remembered: Map<string, T>,
   id: string,
   due: T,
@@ -85,7 +87,18 @@ export function gatewayReadTurn<T extends { triedAt: number }>(
     return "wait";
   }
   if (!prior && remembered.size >= MAX_REMEMBERED_DEFERRALS) return "untried";
-  if (deferralsThisRun < GATEWAY_READ_DEFERRALS_PER_RUN) return "try";
+  const mine = prior ?? due;
+  let ahead = 0;
+  for (const [otherId, other] of remembered) {
+    if (otherId === id || givenUp(other)) continue;
+    if (nowSeconds - other.triedAt < DEFERRED_RETRY_SECONDS) continue;
+    const sooner =
+      !other.untried === !mine.untried
+        ? other.triedAt < mine.triedAt
+        : !!other.untried;
+    if (sooner) ahead++;
+  }
+  if (ahead < GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun) return "try";
   if (!prior) remembered.set(id, due);
   return "later";
 }
