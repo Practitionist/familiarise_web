@@ -47,6 +47,7 @@ const uploadSessionSelect = {
   recordingId: true,
   uploadedById: true,
   rejectReason: true,
+  contentFingerprint: true,
   expiresAt: true,
   createdAt: true,
 } satisfies Prisma.MultipartUploadSelect;
@@ -104,6 +105,7 @@ export async function insertRecordingUpload(input: {
   uploadedById: string;
   originalName: string;
   sizeBytes: number;
+  contentFingerprint: string;
   storageKey: string;
   r2UploadId: string;
   now: Date;
@@ -119,6 +121,7 @@ export async function insertRecordingUpload(input: {
         sizeBytes: input.sizeBytes,
         partSizeBytes: UPLOAD_PART_SIZE_BYTES,
         originalName: input.originalName,
+        contentFingerprint: input.contentFingerprint,
         uploadedById: input.uploadedById,
         occurrenceId: input.occurrenceId,
         recordingId: input.recordingId,
@@ -180,19 +183,31 @@ async function heldParts(session: UploadSession) {
   );
 }
 
-/** The session as the browser sees it; an OPEN session lists the parts R2 holds, for resume. */
+/**
+ * The session as the browser sees it; an OPEN session lists the parts R2 holds,
+ * for resume. One R2 no longer holds is settled first and answered as it now stands.
+ */
 export async function describeUpload(
   session: UploadSession,
-): Promise<UploadSessionView> {
-  let uploaded: number[] = [];
-  if (session.status === MultipartUploadStatus.OPEN) {
-    try {
-      uploaded = (await heldParts(session)).map((p) => p.partNumber);
-    } catch (error) {
-      if (!(error instanceof R2NoSuchUploadError)) throw error;
-    }
+): Promise<UploadSessionView | null> {
+  if (session.status !== MultipartUploadStatus.OPEN) {
+    return uploadView(session, []);
   }
-  return uploadView(session, uploaded);
+  try {
+    const held = await heldParts(session);
+    return uploadView(
+      session,
+      held.map((p) => p.partNumber),
+    );
+  } catch (error) {
+    if (!(error instanceof R2NoSuchUploadError)) throw error;
+  }
+  await settleVanishedUpload(session);
+  const settled = await prisma.multipartUpload.findUnique({
+    where: { id: session.id },
+    select: uploadSessionSelect,
+  });
+  return settled ? uploadView(settled, []) : null;
 }
 
 export function uploadView(
@@ -209,6 +224,7 @@ export function uploadView(
     expiresAt: session.expiresAt.toISOString(),
     uploadedPartNumbers,
     rejectReason: rejectReasonOf(session.rejectReason),
+    contentFingerprint: session.contentFingerprint,
     recordingId:
       session.status === MultipartUploadStatus.DONE
         ? session.recordingId

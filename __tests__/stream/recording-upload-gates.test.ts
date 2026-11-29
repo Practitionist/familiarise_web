@@ -147,11 +147,13 @@ const withMeeting = (row: Row, meeting: Record<string, unknown>) => ({
   meeting: { ...row.meeting, ...meeting },
 });
 
+const FINGERPRINT = "0123456789abcdef".repeat(4);
 const body = (over: Record<string, unknown> = {}) => ({
   occurrenceId: "occ-1",
   originalName: "session.mp4",
   sizeBytes: 40 * 1024 * 1024,
   attested: false,
+  contentFingerprint: FINGERPRINT,
   ...over,
 });
 const open = async (row: unknown, payload = body()) => {
@@ -327,8 +329,28 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     ["an empty file", body({ sizeBytes: 0 })],
     [
       "no attested flag",
-      { occurrenceId: "occ-1", originalName: "a.mp4", sizeBytes: 10 },
+      {
+        occurrenceId: "occ-1",
+        originalName: "a.mp4",
+        sizeBytes: 10,
+        contentFingerprint: FINGERPRINT,
+      },
     ],
+    [
+      "no content fingerprint",
+      {
+        occurrenceId: "occ-1",
+        originalName: "a.mp4",
+        sizeBytes: 10,
+        attested: false,
+      },
+    ],
+    ["a short fingerprint", body({ contentFingerprint: "ab".repeat(31) })],
+    [
+      "an uppercase fingerprint",
+      body({ contentFingerprint: FINGERPRINT.toUpperCase() }),
+    ],
+    ["a non-hex fingerprint", body({ contentFingerprint: "g".repeat(64) })],
   ])("refuses %s as invalid input", async (_label, payload) => {
     expect(await open(oneToOne(), payload as ReturnType<typeof body>)).toEqual({
       status: 400,
@@ -350,6 +372,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
       sizeBytes: 40 * 1024 * 1024,
       partSizeBytes: 16 * 1024 * 1024,
       r2UploadId: "u-1",
+      contentFingerprint: FINGERPRINT,
     });
     expect(data.storageKey).toBe(
       `recordings/${data.recordingId}/upload-${data.id}.mp4`,
@@ -361,6 +384,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
       status: "OPEN",
       partCount: 3,
       uploadedPartNumbers: [],
+      contentFingerprint: FINGERPRINT,
     });
   });
 

@@ -31,7 +31,9 @@ function uploadRowLabel(row: UploadRowModel): string {
     case "uploading":
       return `${percent}% · ${formatFileSize(row.uploadedBytes)} of ${formatFileSize(row.sizeBytes)}`;
     case "resumable":
-      return `Paused at ${percent}%`;
+      return row.message
+        ? `Paused at ${percent}%. ${row.message}`
+        : `Paused at ${percent}%`;
     case "assembling":
       return "Putting the file together";
     case "verifying":
