@@ -383,6 +383,52 @@ describe("a refund the handler defers", () => {
     ]);
   });
 
+  it("reports a refund that expires without ever being handed over as never handed over, not as deferred", async () => {
+    noPaymentHeld();
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
+    mockList.mockResolvedValue([
+      ...Array.from({ length: 5 }, (_, i) => listed(`rfnd_orphan_${i}`)),
+      listed("rfnd_old", { created_at: NOW_S - 7 * DAY_S }),
+    ]);
+    mockHandleRefundCreated.mockResolvedValue(deferral());
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(5);
+    expect(run).toMatchObject({ unknownPayment: 5, notHeld: 1 });
+    expect(positionOf(run).deferred.map((entry) => entry.id)).not.toContain(
+      "rfnd_old",
+    );
+    const notHeld = mockStanding.mock.calls
+      .map(([finding]) => finding)
+      .find(
+        (finding) =>
+          finding.key === "reconcile-pending-refunds:discovery-not-held",
+      );
+    expect(notHeld.ids).toEqual(["rfnd_old"]);
+    expect(notHeld.message).toContain("Never handed over: rfnd_old");
+    expect(notHeld.message).not.toContain("Deferred by the handler");
+  });
+
+  it("keeps in the checkpoint whether a remembered refund was ever handed over", async () => {
+    noPaymentHeld();
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
+    mockList.mockResolvedValue(
+      Array.from({ length: 6 }, (_, i) => listed(`rfnd_orphan_${i}`)),
+    );
+    mockHandleRefundCreated.mockResolvedValue(deferral());
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    const remembered = positionOf(run).deferred as {
+      id: string;
+      untried?: boolean;
+    }[];
+    expect(remembered.filter((entry) => entry.untried)).toEqual([
+      expect.objectContaining({ id: "rfnd_orphan_5" }),
+    ]);
+  });
+
   it("does not count a gateway-read hand-over the handler took against the run's five", async () => {
     noPaymentHeld();
     mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });

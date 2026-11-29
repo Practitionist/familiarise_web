@@ -20,14 +20,19 @@ export const MAX_REMEMBERED_DEFERRALS = 100;
 /** A hand-over that has thrown this many times is not started again while it is remembered. */
 export const MAX_HANDOVER_FAILURES = 3;
 
-/** What every remembered id carries: when it was last tried, and how many of its hand-overs threw. */
+/**
+ * What every remembered id carries: when it was last tried, whether it has
+ * never been handed over, and how many of its hand-overs threw.
+ */
 export const rememberedEntryShape = {
   id: z.string(),
   triedAt: z.number().int(),
+  untried: z.boolean().optional(),
   failures: z.number().int().positive().optional(),
 };
 interface Remembered {
   triedAt: number;
+  untried?: boolean;
   failures?: number;
 }
 

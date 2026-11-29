@@ -301,7 +301,7 @@ export async function discoverGatewayDisputes(
         const turn = gatewayReadTurn(
           remembered,
           listed.id,
-          { triedAt: nowSeconds - DEFERRED_RETRY_SECONDS },
+          { triedAt: nowSeconds - DEFERRED_RETRY_SECONDS, untried: true },
           nowSeconds,
           gatewayReadDeferrals,
         );

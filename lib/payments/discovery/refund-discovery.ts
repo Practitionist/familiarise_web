@@ -116,6 +116,7 @@ type HandOver = "imported" | "unknown-payment" | "no-refund-row";
 /** Why a refund is no longer retried, as the not-held finding groups its ids. */
 const NOT_HELD_GROUPS = {
   deferred: "Deferred by the handler",
+  untried: "Never handed over",
   failed: "Hand-over kept failing",
 } as const;
 type NotHeld = { id: string; kind: keyof typeof NOT_HELD_GROUPS };
@@ -314,6 +315,7 @@ export async function discoverGatewayRefunds(
           {
             createdAt: listed.created_at,
             triedAt: nowSeconds - DEFERRED_RETRY_SECONDS,
+            untried: true,
           },
           nowSeconds,
           gatewayReadDeferrals,
@@ -375,7 +377,14 @@ export async function discoverGatewayRefunds(
       if (entry.createdAt > window.to - DEFERRED_KEEP_SECONDS) continue;
       remembered.delete(id);
       if (givenUp(entry)) continue;
-      notHeld.push({ id, kind: entry.failures ? "failed" : "deferred" });
+      notHeld.push({
+        id,
+        kind: entry.failures
+          ? "failed"
+          : entry.untried
+            ? "untried"
+            : "deferred",
+      });
     }
   }
   run.unknownPayment = unknownPayment.length;
