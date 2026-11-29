@@ -103,6 +103,29 @@ it("a report on an ended session is the host's from whoever hosted it then, and 
   expect(await isProvider("u-cohost-later", "RESCHEDULE")).toBe(true);
 });
 
+it("the page of an ended session offers each user the no-show report its turn will run: by the hosts that session had", async () => {
+  const offered = async (userId: string, category?: string) =>
+    flowsForContext(
+      (await buildSupportContext("t1", "appt1", userId, category, "slot-a"))!,
+    ).map((f) => f.title);
+  const noShow = (titles: string[]) =>
+    titles.filter((t) => t.endsWith("didn't join"));
+
+  for (const [userId, title] of [
+    ["u-cohost-then", "The participant didn't join"],
+    ["u-cohost-later", "The expert didn't join"],
+  ]) {
+    // The list the page reads, and the context the report's turn is judged in.
+    expect(noShow(await offered(userId))).toEqual([title]);
+    expect(noShow(await offered(userId, "NO_SHOW"))).toEqual([title]);
+  }
+  // A forward-looking intent on the same page still follows today's team.
+  expect(await offered("u-cohost-then")).toContain("Payment or refund status");
+  expect(await offered("u-cohost-later")).not.toContain(
+    "Payment or refund status",
+  );
+});
+
 const reasonsOffered = (
   ctx: NonNullable<Awaited<ReturnType<typeof buildSupportContext>>>,
 ) =>

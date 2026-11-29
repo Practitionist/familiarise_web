@@ -195,6 +195,13 @@ export async function buildSupportContext(
       ? sessionHostUserIds(appt, reportedRun)
       : currentSessionHostUserIds(appt)
   ).includes(userId);
+  // The no-show offer reads the side its report's turn runs on: the hosts of the named ended session, else the last ended one.
+  const noShowRun = namedEnded ?? lastEndedRun;
+  const reportsAsHost = (
+    noShowRun
+      ? sessionHostUserIds(appt, noShowRun)
+      : currentSessionHostUserIds(appt)
+  ).includes(userId);
 
   // Session stage from the slot window. A past slot (or no live slot at all —
   // e.g. a booking whose every row was cancelled away) reads as COMPLETED; a
@@ -266,6 +273,7 @@ export async function buildSupportContext(
     appointmentType: appt.appointmentType,
     isOrgContext: seatOrgId !== null,
     isProvider,
+    reportsAsHost,
     isOrgOperator,
     stage,
     startsAt,

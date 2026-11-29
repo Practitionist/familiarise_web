@@ -28,7 +28,7 @@ const noShowFlowAttendee: FlowDefinition = {
   category: "NO_SHOW",
   title: "The expert didn't join",
   entryNodeId: "start",
-  available: (ctx) => hasEndedSession(ctx) && !ctx.isProvider,
+  available: (ctx) => hasEndedSession(ctx) && !ctx.reportsAsHost,
   nodes: {
     start: {
       id: "start",
@@ -72,7 +72,7 @@ const noShowFlowProvider: FlowDefinition = {
   category: "NO_SHOW",
   title: "The participant didn't join",
   entryNodeId: "start",
-  available: (ctx) => hasEndedSession(ctx) && ctx.isProvider,
+  available: (ctx) => hasEndedSession(ctx) && ctx.reportsAsHost,
   nodes: {
     start: {
       id: "start",
