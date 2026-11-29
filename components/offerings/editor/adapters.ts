@@ -21,7 +21,7 @@ import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/digital-products/constants";
 import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
 import { defaultPriceForSession } from "@/lib/payments/pricing/price-bounds";
-import type { TPlanImageType } from "@/lib/supabase";
+import type { PlanImageType } from "@/lib/storage/image-upload-policy";
 import { ConsultationService } from "@/components/planner/services/plans/consultation-service";
 import { SubscriptionService } from "@/components/planner/services/plans/subscription-service";
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
@@ -104,7 +104,7 @@ export interface OfferingSaveContext {
 export interface OfferingAdapter {
   schema: ZodTypeAny;
   /** Which bucket the image uploader writes to. */
-  imageType: TPlanImageType;
+  imageType: PlanImageType;
   defaults: Record<string, unknown>;
   /** Pull the plan out of the planner's event wrapper. */
   planOf: (event: unknown) => Record<string, unknown> | undefined;

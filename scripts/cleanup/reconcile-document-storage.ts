@@ -12,6 +12,9 @@
  * - File manually deleted from storage
  * - System errors during upload/delete operations
  *
+ * The public image buckets get an orphan sweep of their own, guarded so a
+ * resolver fault can never empty a bucket (see `planImageBucketSweep`).
+ *
  * Registered as `reconcile-document-storage` in lib/cron/cleanup-registry.ts.
  */
 
@@ -19,6 +22,13 @@ import prisma from "../../lib/prisma";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { DOCUMENT_DELETE_GRACE_DAYS } from "@/lib/documents/document-dates";
+import { reportSentryMessage } from "@/lib/observability/report";
+import {
+  IMAGE_BUCKETS,
+  type ImageBucket,
+} from "@/lib/storage/image-upload-policy";
+import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
+import { removeObjects } from "@/lib/supabase-storage-core";
 
 // Grace period before deleting orphaned files (days)
 const ORPHAN_GRACE_PERIOD_DAYS = 7;
@@ -33,8 +43,20 @@ export interface DocumentReconciliationResult {
   orphanedFilesDeleted: number;
   missingFilesFound: number;
   missingFilesMarked: number;
+  imageBuckets: ImageBucketSweepResult[];
   errors: string[];
   timestamp: string;
+}
+
+export interface ImageBucketSweepResult {
+  bucket: ImageBucket;
+  listed: number;
+  referenced: number;
+  /** Stored values that name no object in this bucket (an external URL, say); they protect nothing. */
+  unparseableReferences: number;
+  deleted: number;
+  /** Why nothing was deleted in this bucket, when a guard or a failure stopped it. */
+  refused: string | null;
 }
 
 interface OrphanedFile {
@@ -383,6 +405,198 @@ async function deleteOrphanedFiles(
   return deleted;
 }
 
+// ---------------------------------------------------------------------------
+// Public image buckets
+// ---------------------------------------------------------------------------
+
+/** The stored column values that may name an object in each public image bucket. */
+async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
+  const notNull = { not: null } as const;
+  switch (bucket) {
+    case "profile-images": {
+      const users = await prisma.user.findMany({
+        where: { OR: [{ image: notNull }, { profileDisplayImage: notNull }] },
+        select: { image: true, profileDisplayImage: true },
+      });
+      return users.flatMap((u) =>
+        [u.image, u.profileDisplayImage].filter((v): v is string => !!v),
+      );
+    }
+    case "plan-images": {
+      const covered = {
+        where: { imageUrl: notNull },
+        select: { imageUrl: true },
+      } as const;
+      const [classes, webinars, consultations, subscriptions, products] =
+        await Promise.all([
+          prisma.classPlan.findMany(covered),
+          prisma.webinarPlan.findMany(covered),
+          prisma.consultationPlan.findMany(covered),
+          prisma.subscriptionPlan.findMany(covered),
+          prisma.digitalProduct.findMany({
+            where: { coverImagePath: notNull },
+            select: { coverImagePath: true },
+          }),
+        ]);
+      return [
+        ...[...classes, ...webinars, ...consultations, ...subscriptions].map(
+          (p) => p.imageUrl,
+        ),
+        ...products.map((p) => p.coverImagePath),
+      ].filter((v): v is string => !!v);
+    }
+    case "organization-images": {
+      const profiles = await prisma.orgBrandingProfile.findMany({
+        where: { OR: [{ logo: notNull }, { bannerImage: notNull }] },
+        select: { logo: true, bannerImage: true },
+      });
+      return profiles.flatMap((p) =>
+        [p.logo, p.bannerImage].filter((v): v is string => !!v),
+      );
+    }
+  }
+}
+
+/**
+ * The object paths stored values name in `bucket`, parsed with the helper
+ * that built them. A value that names nothing there is counted, never matched.
+ */
+export function resolveImageReferences(
+  supabaseUrl: string,
+  bucket: ImageBucket,
+  values: readonly string[],
+): { paths: Set<string>; unparseable: number } {
+  const paths = new Set<string>();
+  let unparseable = 0;
+  for (const value of values) {
+    const path = storagePathFromPublicUrl(supabaseUrl, bucket, value);
+    if (path) paths.add(path);
+    else unparseable++;
+  }
+  return { paths, unparseable };
+}
+
+export type ImageSweepPlan =
+  { kind: "delete"; paths: string[] } | { kind: "refused"; reason: string };
+
+/**
+ * Deletes an object only when no row names it and it is older than the grace
+ * period. Fails safe: a bucket whose references resolve to nothing while it
+ * holds objects, or a run that would delete more than half of what it listed,
+ * deletes nothing in that bucket.
+ */
+export function planImageBucketSweep(args: {
+  bucket: ImageBucket;
+  listed: readonly StorageFileEntry[];
+  referenced: ReadonlySet<string>;
+  now: Date;
+}): ImageSweepPlan {
+  const { bucket, listed, referenced } = args;
+  if (listed.length === 0) return { kind: "delete", paths: [] };
+  if (referenced.size === 0) {
+    return {
+      kind: "refused",
+      reason: `${bucket}: no row names any of its ${listed.length} objects, so nothing was deleted`,
+    };
+  }
+  const graceCutoff =
+    args.now.getTime() - ORPHAN_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
+  const paths = listed
+    .filter(
+      (file) =>
+        !referenced.has(file.path) &&
+        file.createdAt !== undefined &&
+        file.createdAt.getTime() < graceCutoff,
+    )
+    .map((file) => file.path);
+  if (paths.length * 2 > listed.length) {
+    return {
+      kind: "refused",
+      reason: `${bucket}: ${paths.length} of ${listed.length} objects look orphaned, more than half, so nothing was deleted`,
+    };
+  }
+  return { kind: "delete", paths };
+}
+
+async function sweepImageBucket(
+  supabase: SupabaseClient,
+  bucket: ImageBucket,
+): Promise<ImageBucketSweepResult> {
+  const result: ImageBucketSweepResult = {
+    bucket,
+    listed: 0,
+    referenced: 0,
+    unparseableReferences: 0,
+    deleted: 0,
+    refused: null,
+  };
+  try {
+    const listed = await listAllFilesInBucket(supabase, bucket);
+    result.listed = listed.length;
+    if (listed.length === 0) return result;
+    const refs = resolveImageReferences(
+      process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+      bucket,
+      await storedImageValues(bucket),
+    );
+    result.referenced = refs.paths.size;
+    result.unparseableReferences = refs.unparseable;
+
+    const plan = planImageBucketSweep({
+      bucket,
+      listed,
+      referenced: refs.paths,
+      now: new Date(),
+    });
+    if (plan.kind === "refused") {
+      result.refused = plan.reason;
+      return result;
+    }
+    let notRemoved = 0;
+    for (let i = 0; i < plan.paths.length; i += 100) {
+      const batch = plan.paths.slice(i, i + 100);
+      if (await removeObjects(bucket, batch)) result.deleted += batch.length;
+      else notRemoved += batch.length;
+    }
+    if (notRemoved > 0) {
+      result.refused = `${bucket}: ${notRemoved} orphaned objects were not confirmed removed`;
+    }
+  } catch (error) {
+    result.refused = `${bucket}: sweep failed, nothing more deleted: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  return result;
+}
+
+/** Sweeps each public image bucket; one Sentry event per run when any bucket was refused. */
+async function sweepImageBuckets(
+  supabase: SupabaseClient,
+  errors: string[],
+): Promise<ImageBucketSweepResult[]> {
+  const results: ImageBucketSweepResult[] = [];
+  for (const bucket of IMAGE_BUCKETS) {
+    const result = await sweepImageBucket(supabase, bucket);
+    console.log(
+      `   ${bucket}: ${result.listed} listed, ${result.referenced} referenced, ${result.unparseableReferences} unparseable references, ${result.deleted} deleted`,
+    );
+    if (result.refused) errors.push(result.refused);
+    results.push(result);
+  }
+  const refused = results.filter((r) => r.refused);
+  if (refused.length > 0) {
+    reportSentryMessage(
+      "Public image orphan sweep deleted nothing in a bucket",
+      {
+        subsystem: "storage",
+        op: "reconcile-document-storage.images",
+        level: "warning",
+        fingerprint: ["reconcile-document-storage", "image-buckets"],
+        extra: { buckets: results },
+      },
+    );
+  }
+  return results;
+}
+
 /** Reconcile Supabase storage buckets against active and retention-protected DB rows under a single Postgres lease. */
 export async function reconcileDocumentStorage(): Promise<DocumentReconciliationResult> {
   return withCronLock(
@@ -398,6 +612,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   let orphanedFilesDeleted = 0;
   let missingFilesFound = 0;
   let missingFilesMarked = 0;
+  let imageBuckets: ImageBucketSweepResult[] = [];
 
   console.log("📂 Starting document storage reconciliation...");
   console.log(`   Buckets to check: ${BUCKETS_TO_CHECK.join(", ")}`);
@@ -414,6 +629,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       orphanedFilesDeleted,
       missingFilesFound,
       missingFilesMarked,
+      imageBuckets,
       errors,
       timestamp: new Date().toISOString(),
     };
@@ -434,6 +650,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
         orphanedFilesDeleted,
         missingFilesFound,
         missingFilesMarked,
+        imageBuckets,
         errors,
         timestamp: new Date().toISOString(),
       };
@@ -449,6 +666,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       orphanedFilesDeleted,
       missingFilesFound,
       missingFilesMarked,
+      imageBuckets,
       errors,
       timestamp: new Date().toISOString(),
     };
@@ -513,6 +731,9 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     errors.push(msg);
   }
 
+  console.log("\n🖼️ Sweeping public image buckets...");
+  imageBuckets = await sweepImageBuckets(supabase, errors);
+
   // Summary
   console.log("\n📊 Document Storage Reconciliation Summary:");
   console.log(`   Orphaned files found: ${orphanedFilesFound}`);
@@ -531,6 +752,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     orphanedFilesDeleted,
     missingFilesFound,
     missingFilesMarked,
+    imageBuckets,
     errors,
     timestamp: new Date().toISOString(),
   };

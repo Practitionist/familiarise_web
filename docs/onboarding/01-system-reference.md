@@ -372,7 +372,7 @@ package — see `isPersistableVerificationDoc()` in onboarding-shared.ts.
 
 Uses `VerificationDocumentUpload` component (drag & drop, progress, status badges).
 
-- Upload endpoint: `POST /api/verification/documents`
+- Upload endpoints: `POST /api/verification/documents/upload-url`, a direct PUT to storage, then `POST /api/verification/documents/commit` (`lib/verification/upload-client.ts`)
 - Remove endpoint: `DELETE /api/verification/documents?id={docId}`
 
 ### 3.6 Agreement Forms
@@ -693,7 +693,7 @@ Step 5: RETURN
 ```
 
 > "Persistable document" = an existing record uploaded earlier via
-> `/api/verification/documents`, or an onboarding upload carrying its storage
+> `/api/verification/documents/commit`, or an onboarding upload carrying its storage
 > URL (`isPersistableVerificationDoc`). The same predicate gates both the
 > deferral decision and what `submitVerificationRequest` persists.
 

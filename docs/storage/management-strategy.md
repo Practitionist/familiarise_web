@@ -194,7 +194,7 @@ Every bucket the app provisions has one explicit policy in `lib/storage/bucket-p
 | `documents`           | private    | 10 MB | `lib/documents/file-policy.ts` (PDF, Office, images, text, CSV) |
 | `plan-images`         | public     | 5 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
 | `profile-images`      | public     | 2 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
-| `organization-images` | public     | 5 MB  | JPEG, PNG, WebP, SVG                                            |
+| `organization-images` | public     | 5 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
 | `recordings-previews` | public     | 50 MB | MP4, WebM, JPEG, PNG, WebP                                      |
 | `support-attachments` | private    | 20 MB | `lib/support/attachment-policy.ts`                              |
 
@@ -385,6 +385,8 @@ The sweep lists each private bucket and compares the object paths with the rows 
 | --------------------- | -------------------------------------------------------------------- |
 | `documents`           | `AppointmentDocument`, `PlanMaterial`, `ProfileVerificationDocument` |
 | `support-attachments` | `SupportTicketAttachment`                                            |
+
+The public image buckets (`profile-images`, `plan-images`, `organization-images`) are swept the same way, with two guards: a bucket whose rows name none of its objects, or a run that would delete more than half of a bucket, deletes nothing there and is reported. Their referencing columns are `User.image`, `User.profileDisplayImage`, each plan's `imageUrl`, `DigitalProduct.coverImagePath` and `OrgBrandingProfile.logo|bannerImage`.
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 
