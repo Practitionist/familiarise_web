@@ -6,6 +6,7 @@
 # --log-statements runs Postgres with log_statement=all and writes the
 # statements jest issued to <log-file>.statements; exit 3 when jest passed but
 # the count is unavailable (no log, no marker, no statements).
+# Exit 4: another worktree regenerated the shared Prisma client during the run.
 set -u
 
 LOG_STATEMENTS=false
@@ -58,6 +59,14 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   until mkdir "$LOCK" 2>/dev/null; do sleep 15; done
 fi
 HAVE_LOCK=true
+
+# Every worktree shares one generated client: generate it from this schema
+# inside the lock, and hash its schema copy to catch a swap during the run.
+CLIENT_SCHEMA=node_modules/.prisma/client/schema.prisma
+client_schema_hash() { sha256sum "$CLIENT_SCHEMA" 2>/dev/null | cut -d' ' -f1; }
+"$BIN/prisma" generate || die "prisma generate failed"
+CLIENT_HASH="$(client_schema_hash)"
+[[ -n "$CLIENT_HASH" ]] || die "no generated client schema at $CLIENT_SCHEMA"
 
 HEAD_START="$(git rev-parse --short HEAD)"
 echo "head start: $HEAD_START"
@@ -156,6 +165,11 @@ fi
 
 "$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false "$@"
 JEST_RC=$?
+CLIENT_SWAPPED=false
+if [[ "$(client_schema_hash)" != "$CLIENT_HASH" ]]; then
+  CLIENT_SWAPPED=true
+  echo "CLIENT SWAPPED: $CLIENT_SCHEMA changed during jest; these results are void"
+fi
 
 # A measurement is a count read from the log after the marker; anything else is
 # UNAVAILABLE, never zero.
@@ -193,8 +207,12 @@ echo "head end: $HEAD_END"
   echo "jest rc: $JEST_RC"
   if [[ "$LOG_STATEMENTS" == true ]]; then echo "statements: $STATEMENTS_NOTE"; fi
   echo "head end: $HEAD_END"
+  if [[ "$CLIENT_SWAPPED" == true ]]; then
+    echo "CLIENT SWAPPED: another worktree regenerated the Prisma client mid-run; rerun"
+  fi
   echo "log: $LOG_FILE"
 } >&3
+if [[ "$CLIENT_SWAPPED" == true ]]; then exit 4; fi
 # Exit 3: jest passed but the statement measurement is unavailable.
 if [[ "$JEST_RC" -eq 0 && "$STATEMENTS_NOTE" == UNAVAILABLE* ]]; then exit 3; fi
 exit "$JEST_RC"

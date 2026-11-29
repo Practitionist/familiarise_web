@@ -67,6 +67,11 @@ check that depends on it (`npx prisma generate && npx tsc --noEmit`) and expect
 to regenerate again before switching worktrees. This hazard is documented
 nowhere else in the repo; treat this paragraph as the reference.
 
+Never run an ad hoc `prisma generate` outside the heavy lock
+(`/tmp/fw-heavy.lock`). `scripts/dev/pre-push-checks.sh` and
+`scripts/dev/db-tier-local.sh` each generate inside it; the database tier also
+exits 4 if the client's `schema.prisma` copy changes while jest runs.
+
 A related, opposite trap: `jest.config.ts` ignores `/\.claude/worktrees/`, which
 covers agent checkouts nested under `.claude/` but **not** the `~/Desktop/fw-*`
 worktrees, so jest runs their tests normally and needs no override.
