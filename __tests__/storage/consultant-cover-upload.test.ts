@@ -166,8 +166,10 @@ describe("authorizeImageSubject", () => {
       { target: "CONSULTANT_COVER", consultantProfileId: "cp1" },
       "u2",
     );
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(result).toMatchObject({
+      ok: false,
+      response: expect.objectContaining({ status: 403 }),
+    });
   });
 
   it("a display image names no user, so it is always the caller's own", async () => {

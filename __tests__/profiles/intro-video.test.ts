@@ -134,7 +134,7 @@ const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
   if (!bytes) return new Response(null, { status: 404 });
   const range = new Headers(init?.headers).get("range") ?? "";
   const match = /bytes=(\d+)-(\d+)/.exec(range);
-  if (!match) return new Response(bytes, { status: 200 });
+  if (!match) return new Response(bytes.slice(), { status: 200 });
   const start = Number(match[1]);
   const end = Math.min(Number(match[2]), bytes.length - 1);
   const slice = bytes.slice(start, end + 1);
