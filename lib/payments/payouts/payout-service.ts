@@ -310,6 +310,24 @@ export async function createPayoutBatchSlice(opts: {
   return runPayoutBatch(undefined, opts);
 }
 
+/** The longest a payout entry point waits on the Redis health ping. */
+const REDIS_HEALTH_TIMEOUT_MS = 1_500;
+
+/** True only when Redis answers its ping in time: a ping that stalls is a Redis that is down, and the caller fails closed. */
+async function redisAnswersInTime(): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      checkRedisHealth(),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), REDIS_HEALTH_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function runPayoutBatch(
   consultantProfileIds: string[] | undefined,
   opts: {
@@ -323,7 +341,7 @@ async function runPayoutBatch(
   if (isMockRedis()) {
     throw new CronLockUnavailableError("create-payout-batch");
   }
-  if (!(await checkRedisHealth())) {
+  if (!(await redisAnswersInTime())) {
     throw new CronLockUnavailableError("create-payout-batch");
   }
 
@@ -991,7 +1009,7 @@ export async function processApprovedPayouts(
   if (isMockRedis()) {
     throw new CronLockUnavailableError("process-payouts");
   }
-  const redisHealthy = await checkRedisHealth();
+  const redisHealthy = await redisAnswersInTime();
   if (!redisHealthy) {
     throw new CronLockUnavailableError("process-payouts");
   }
@@ -1153,7 +1171,7 @@ export async function createInstantPayout(
     );
   }
 
-  if (isMockRedis() || !(await checkRedisHealth())) {
+  if (isMockRedis() || !(await redisAnswersInTime())) {
     throw new CronLockUnavailableError("create-payout-batch");
   }
   const lockToken = await acquireLock(
@@ -1217,7 +1235,7 @@ export async function createInstantPayout(
 export async function processPayoutById(
   payoutId: string,
 ): Promise<PayoutResult | null> {
-  if (isMockRedis() || !(await checkRedisHealth())) {
+  if (isMockRedis() || !(await redisAnswersInTime())) {
     throw new CronLockUnavailableError("process-payouts");
   }
   if (!ENABLE_LIVE_PAYOUTS) return null;
