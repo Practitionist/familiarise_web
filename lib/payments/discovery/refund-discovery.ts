@@ -123,23 +123,30 @@ type NotHeld = { id: string; kind: keyof typeof NOT_HELD_GROUPS };
 /**
  * Hands one listed refund to the webhook's handler with what its event would
  * have carried. `localOrderId` is the order of the payment row that holds the
- * refunded capture id; without one the gateway is read for it.
+ * refunded capture id; without one the gateway is read for it. A read that
+ * fails goes in `errors` and the hand-over proceeds on the capture id alone,
+ * as the webhook's does.
  */
 async function handOver(
   listed: RazorpayListedRefund,
   localOrderId: string | undefined,
+  errors: string[],
 ): Promise<HandOver> {
   let orderId = localOrderId ?? listed.payment_id;
   let captured: boolean | undefined;
   const client = localOrderId ? null : getRazorpayClient();
   if (client) {
-    const fetched = listedRefundPaymentSchema.parse(
-      await withRazorpaySdkTimeout("payments.fetch", () =>
-        client.payments.fetch(listed.payment_id),
-      ),
-    );
-    if (fetched.order_id) orderId = fetched.order_id;
-    captured = fetched.captured;
+    try {
+      const fetched = listedRefundPaymentSchema.parse(
+        await withRazorpaySdkTimeout("payments.fetch", () =>
+          client.payments.fetch(listed.payment_id),
+        ),
+      );
+      if (fetched.order_id) orderId = fetched.order_id;
+      captured = fetched.captured;
+    } catch (error) {
+      errors.push(`Refund ${listed.id} payment read: ${errorMessageOf(error)}`);
+    }
   }
 
   const { handleRefundCreated, DeferSignal } =
@@ -322,7 +329,7 @@ export async function discoverGatewayRefunds(
         break;
       }
       try {
-        const outcome = await handOver(listed, localOrderId);
+        const outcome = await handOver(listed, localOrderId, run.errors);
         if (outcome !== "unknown-payment") {
           remembered.delete(listed.id);
           if (outcome === "imported") run.imported++;

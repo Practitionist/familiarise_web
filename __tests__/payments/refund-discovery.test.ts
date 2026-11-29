@@ -179,6 +179,31 @@ describe("what reaches the refund webhook's handler", () => {
     );
   });
 
+  it("still hands the refund over by its capture id when the gateway payment cannot be read, and keeps the read's error", async () => {
+    mockList.mockResolvedValue([listed("rfnd_new", { payment_id: "pay_x" })]);
+    noPaymentHeld();
+    mockFetchPayment.mockRejectedValue(new Error("Razorpay SDK timed out"));
+    db.refund.findUnique.mockResolvedValue(null);
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledWith(
+      "rfnd_new",
+      "pay_x",
+      20_000,
+      "INR",
+      "processed",
+      "pay_x",
+      {},
+      undefined,
+    );
+    expect(run.errors).toEqual([
+      "Refund rfnd_new payment read: Razorpay SDK timed out",
+    ]);
+    expect(run).toMatchObject({ noRefundRow: 1 });
+    expect(positionOf(run).deferred).toEqual([]);
+  });
+
   it("never hands over a refund the gateway lists as failed", async () => {
     mockList.mockResolvedValue([listed("rfnd_failed", { status: "failed" })]);
 
