@@ -1611,13 +1611,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-document-storage": {
     meta: {
       title: "Reconcile document storage",
-      description: "Find orphaned and missing files in Supabase storage",
+      description:
+        "Find orphaned and missing files in Supabase storage, and sweep orphaned public images",
       category: "Reconciliation",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Compares Supabase Storage objects with document rows; vendor state.",
+        "Compares Supabase Storage objects with document and image rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -1631,6 +1632,15 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orphanedFilesFound: r.orphanedFilesFound,
           orphanedFilesDeleted: r.orphanedFilesDeleted,
           missingFilesFound: r.missingFilesFound,
+          imageOrphansDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.deleted,
+            0,
+          ),
+          imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
+          imageUnparseableReferences: r.imageBuckets.reduce(
+            (n, b) => n + b.unparseableReferences,
+            0,
+          ),
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
         items: (r) => ({
@@ -2204,7 +2214,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover standalone purchases",
       description:
-        "Settle digital product and replay purchases whose capture never arrived; fail empty orders after 24 hours",
+        "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2818,7 +2828,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2835,13 +2845,18 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
+          decidedDeleted: r.decidedDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,
         }),
         status: (r) => statusFor(r, r.errors.length > 0),
         items: (r) => ({
-          processed: r.unlinkedDeleted + r.remindersSent + r.staleClosed,
+          processed:
+            r.unlinkedDeleted +
+            r.decidedDeleted +
+            r.remindersSent +
+            r.staleClosed,
         }),
         failureMessage: "Failed to sweep verification",
       }),

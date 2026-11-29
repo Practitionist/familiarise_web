@@ -90,10 +90,6 @@ jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: jest.fn(),
   handleOverageMemberFailure: jest.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: jest.fn(),
-  handleRecordingPurchaseFailure: jest.fn(),
-}));
 jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
   handleDigitalProductPurchaseSuccess: jest.fn(),
   handleDigitalProductPurchaseFailure: jest.fn(),

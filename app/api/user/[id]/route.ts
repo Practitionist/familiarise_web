@@ -14,6 +14,7 @@ import {
   type EndedSessions,
 } from "@/lib/auth/session-access-log";
 import { persistProfessionalBackground } from "@/utils/onboarding-server";
+import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
   derivePseudonym,
   eraseStreamPrincipalFootprint,
@@ -270,15 +271,18 @@ export async function PATCH(
     if (read.error) return read.error;
     const body = read.body;
 
-    await prisma.$transaction(async (tx) => {
-      if (adminEdit) {
-        await recordAdminProfileEdit(tx, session.user.id, id, {
-          action: "user.background.update",
-          fields: isPlainObject(body) ? Object.keys(body) : [],
-        });
-      }
-      await persistProfessionalBackground(id, undefined, body, tx);
-    });
+    const { removedCertificateFiles } = await prisma.$transaction(
+      async (tx) => {
+        if (adminEdit) {
+          await recordAdminProfileEdit(tx, session.user.id, id, {
+            action: "user.background.update",
+            fields: isPlainObject(body) ? Object.keys(body) : [],
+          });
+        }
+        return persistProfessionalBackground(id, undefined, body, tx);
+      },
+    );
+    await deleteRemovedCertificateFiles(removedCertificateFiles);
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {

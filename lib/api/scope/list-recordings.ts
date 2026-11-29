@@ -70,8 +70,6 @@ const recordingMetadataSelect = {
 const recordingParticipantSelect = {
   ...recordingMetadataSelect,
   thumbnailUrl: true,
-  previewClipUrl: true,
-  previewClipDuration: true,
   streamUrlExpiresAt: true,
   storageType: true,
   fileSize: true,
@@ -277,7 +275,5 @@ function stripMedia(item: ScopedRecording): ScopedRecording {
   return {
     ...item,
     thumbnailUrl: null,
-    previewClipUrl: null,
-    previewClipDuration: null,
   };
 }

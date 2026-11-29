@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 interface AboutSectionProps {
-  userDetails: User;
+  userDetails: Pick<User, "name">;
   consultantDetails: ConsultantDetailData;
 }
 
@@ -76,7 +76,11 @@ export function AboutSection({
   userDetails,
   consultantDetails,
 }: AboutSectionProps) {
-  const introVideo = webUrl(consultantDetails.videoIntroUrl);
+  // An uploaded intro video plays here; a pasted URL is the fallback link.
+  const uploadedVideo = webUrl(consultantDetails.videoIntroPath);
+  const introVideo = uploadedVideo
+    ? null
+    : webUrl(consultantDetails.videoIntroUrl);
   const tags = consultantDetails.tags ?? [];
   const tools = (consultantDetails.toolsAndTechnologies ?? []).filter(Boolean);
   const mentoringStyle = isRealDescription(consultantDetails.mentoringStyle)
@@ -93,6 +97,16 @@ export function AboutSection({
             ? consultantDetails.description.trim()
             : [userDetails.name, headline].filter(Boolean).join(", ")}
         </p>
+        {uploadedVideo && (
+          <video
+            src={uploadedVideo}
+            controls
+            playsInline
+            preload="metadata"
+            className="mt-4 aspect-video w-full max-w-2xl rounded-xl bg-black"
+            aria-label={`Intro video from ${userDetails.name ?? "this expert"}`}
+          />
+        )}
         {introVideo && (
           <a
             href={introVideo}

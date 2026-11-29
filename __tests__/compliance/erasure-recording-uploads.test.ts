@@ -2,23 +2,48 @@
  * @jest-environment node
  */
 
-// Erasure aborts the erased host's live recording uploads in the scrub
-// transaction, then releases their R2 storage after commit.
+// Erasure aborts the erased user's live uploads (recordings and product
+// files) in the scrub transaction, then releases their R2 storage after
+// commit, each in its purpose's bucket; the retry releases ABORTED ones.
+process.env.R2_DIGITAL_PRODUCTS_BUCKET = "test-products";
 const events: string[] = [];
+type R2Opts = { key: string; bucket?: string };
 const r2 = {
-  abort: jest.fn(async () => {
+  abort: jest.fn(async (_opts: R2Opts) => {
     events.push("r2:abort");
     return { success: true } as { success: boolean; error?: string };
   }),
-  remove: jest.fn(async () => {
+  remove: jest.fn(async (_opts: R2Opts) => {
     events.push("r2:delete");
     return { success: true };
   }),
 };
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
-  abortR2MultipartUpload: () => r2.abort(),
-  deleteR2Object: () => r2.remove(),
+// Every other R2 call rejects: nothing here may reach R2.
+jest.mock("../../lib/storage/r2-client", () => {
+  const actual = jest.requireActual("../../lib/storage/r2-client");
+  return {
+    ...Object.fromEntries(
+      Object.entries(actual).map(([name, value]) => [
+        name,
+        typeof value === "function" && !name.endsWith("Error")
+          ? jest.fn(async () => {
+              throw new Error(`R2 ${name} reached in a test`);
+            })
+          : value,
+      ]),
+    ),
+    abortR2MultipartUpload: (opts: R2Opts) => r2.abort(opts),
+    deleteR2Object: (opts: R2Opts) => r2.remove(opts),
+  };
+});
+jest.mock("../../lib/compliance/erasure/profile-files", () => ({
+  scrubProfileFilesTx: jest.fn(async () => ({
+    "profile-images": [],
+    "profile-media": [],
+    documents: [],
+  })),
+  purgeProfileFiles: jest.fn(async () => []),
+  retryProfileFiles: jest.fn(async () => []),
 }));
 const reportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
@@ -85,8 +110,18 @@ function models(overrides: Record<string, unknown>) {
 }
 
 const aborted = [
-  { id: "s-1", storageKey: "recordings/r-1/upload-s-1.mp4", r2UploadId: "u-1" },
-  { id: "s-2", storageKey: "recordings/r-2/upload-s-2.mp4", r2UploadId: "u-2" },
+  {
+    id: "s-1",
+    purpose: "SESSION_RECORDING",
+    storageKey: "recordings/r-1/upload-s-1.mp4",
+    r2UploadId: "u-1",
+  },
+  {
+    id: "s-2",
+    purpose: "SESSION_RECORDING",
+    storageKey: "recordings/r-2/upload-s-2.mp4",
+    r2UploadId: "u-2",
+  },
 ];
 const abortUploads = jest.fn(async () => {
   events.push("tx:abort-uploads");
@@ -98,16 +133,27 @@ const tx = models({
   collaborator: { findMany: jest.fn(async () => []) },
   erasureRequest: { findFirst: jest.fn(async () => null) },
 });
+const erasedUser = jest.fn(async () => ({
+  id: "u1",
+  erasedAt: null as Date | null,
+  pseudonymousId: null as string | null,
+  razorpayCustomerId: null,
+}));
+let abortedRows: typeof aborted = [];
+const retryUploads = {
+  findMany: jest.fn(async () => abortedRows),
+  deleteMany: jest.fn(async (args: { where: { id: { in: string[] } } }) => {
+    abortedRows = abortedRows.filter((r) => !args.where.id.in.includes(r.id));
+    return { count: args.where.id.in.length };
+  }),
+};
 const db = models({
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "u1",
-      erasedAt: null,
-      pseudonymousId: null,
-      razorpayCustomerId: null,
-    })),
+    findUnique: erasedUser,
     update: jest.fn(async () => ({})),
   },
+  multipartUpload: retryUploads,
+  supportCaseAttachment: { findMany: jest.fn(async () => []) },
   membership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
   $transaction: jest.fn(async (fn: (t: unknown) => unknown) => {
@@ -121,19 +167,19 @@ const db = models({
 beforeEach(() => {
   jest.clearAllMocks();
   events.length = 0;
+  r2.abort.mockImplementation(async () => {
+    events.push("r2:abort");
+    return { success: true };
+  });
 });
 
-it("CASes the erased host's OPEN and ASSEMBLED uploads to ABORTED in the scrub, and releases R2 after commit", async () => {
+it("CASes the erased user's OPEN and ASSEMBLED uploads of either purpose to ABORTED in the scrub, and releases R2 after commit", async () => {
   const result = await scrubUser(db as never, "u1");
 
   expect(abortUploads).toHaveBeenCalledWith({
-    where: {
-      uploadedById: "u1",
-      purpose: "SESSION_RECORDING",
-      status: { in: ["OPEN", "ASSEMBLED"] },
-    },
+    where: { uploadedById: "u1", status: { in: ["OPEN", "ASSEMBLED"] } },
     data: { status: "ABORTED" },
-    select: { id: true, storageKey: true, r2UploadId: true },
+    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
   });
   const commit = events.indexOf("tx:commit");
   expect(events.indexOf("tx:abort-uploads")).toBeLessThan(commit);
@@ -152,12 +198,62 @@ it("reports storage it could not release once, as one erasure failure line", asy
   const result = await scrubUser(db as never, "u1");
 
   expect(result.vendorFailures).toContain(
-    "recording_uploads: 2 upload(s) not confirmed deleted from R2",
+    "multipart_uploads: 2 upload(s) not confirmed deleted from R2",
   );
   expect(
     reportSentryError.mock.calls.filter(
-      ([, opts]) =>
-        (opts as { op?: string }).op === "scrubUser.releaseRecordingUploads",
+      ([, opts]) => (opts as { op?: string }).op === "scrubUser.releaseUploads",
     ),
   ).toHaveLength(1);
+});
+
+it("releases a creator's in-flight product upload in the digital products bucket", async () => {
+  abortUploads.mockResolvedValueOnce([
+    {
+      id: "s-3",
+      purpose: "PRODUCT_ASSET",
+      storageKey: "products/p-1/l-1/a-1.mp4",
+      r2UploadId: "u-3",
+    },
+    aborted[0],
+  ]);
+
+  const result = await scrubUser(db as never, "u1");
+
+  expect(result.vendorFailures).toEqual([]);
+  expect(r2.abort.mock.calls.map(([opts]) => [opts.key, opts.bucket])).toEqual([
+    ["products/p-1/l-1/a-1.mp4", "test-products"],
+    ["recordings/r-1/upload-s-1.mp4", undefined],
+  ]);
+  expect(r2.remove.mock.calls.map(([opts]) => opts.bucket)).toEqual([
+    "test-products",
+    undefined,
+  ]);
+});
+
+it("the retry releases the erased user's ABORTED sessions and deletes their rows, then has none left", async () => {
+  erasedUser.mockResolvedValue({
+    id: "u1",
+    erasedAt: new Date(),
+    pseudonymousId: "pseudo",
+    razorpayCustomerId: null,
+  });
+  abortedRows = [...aborted];
+
+  const retry = await scrubUser(db as never, "u1");
+
+  expect(retry.scrubbed).toBe(false);
+  expect(retry.vendorFailures).toEqual([]);
+  expect(retryUploads.findMany).toHaveBeenCalledWith({
+    where: { uploadedById: "u1", status: "ABORTED" },
+    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
+  });
+  expect(r2.abort).toHaveBeenCalledTimes(2);
+  expect(abortedRows).toEqual([]);
+
+  r2.abort.mockClear();
+  const again = await scrubUser(db as never, "u1");
+
+  expect(again.vendorFailures).toEqual([]);
+  expect(r2.abort).not.toHaveBeenCalled();
 });

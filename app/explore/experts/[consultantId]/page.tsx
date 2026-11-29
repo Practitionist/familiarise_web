@@ -7,7 +7,6 @@ import {
   getConsultantReviewTracks,
 } from "@/lib/data/consultant-detail";
 import { getConsultantDigitalProducts } from "@/lib/data/digital-products-public";
-import { TUserWithProfessionalBackground } from "@/types/user";
 import { JsonLd } from "@/components/seo/JsonLd";
 import {
   expertProfileJsonLd,
@@ -86,7 +85,7 @@ export default async function ExpertProfile({
       <JsonLd data={expertProfileJsonLd(consultant, BASE_URL)} />
       <ExpertProfileClient
         consultantDetails={consultant}
-        userDetails={consultant.user as TUserWithProfessionalBackground}
+        userDetails={consultant.user}
         reviews={reviews}
         reviewTracks={reviewTracks}
         digitalProducts={digitalProducts}

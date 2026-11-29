@@ -34,6 +34,7 @@ import { useZonedFormat } from "@/lib/time/zoned-format";
 import type { UploadSlot } from "@/lib/stream/recording-upload-contract";
 import { RecordingManageSheet } from "./RecordingManageSheet";
 import { RecordingPlayerModal } from "./RecordingPlayerModal";
+import { RecordingSourcePicker } from "./RecordingSourcePicker";
 import { RecordingUploadControl, uploadSlotVisible } from "./RecordingUpload";
 import { RecordingTimelineCard } from "./RecordingTimeline";
 
@@ -149,7 +150,7 @@ export function RecordingSessions({
   const partOf = (id: string) =>
     flatParts.find((p) => p.part.recordingId === id);
   const manageButton = (part: SlotPart) =>
-    host && part.listing ? (
+    host && part.manageable ? (
       <Button
         type="button"
         size="sm"
@@ -176,6 +177,14 @@ export function RecordingSessions({
           {whoCanWatchText(data.audience)}.
         </p>
       </div>
+
+      {host && data.instanceId && data.audience !== "one_to_one" && (
+        <RecordingSourcePicker
+          appointmentId={appointmentId}
+          kind={data.audience === "batch" ? "class" : "webinar"}
+          instanceId={data.instanceId}
+        />
+      )}
 
       {data.slots.length === 0 ? (
         <EmptyState
@@ -252,17 +261,10 @@ export function RecordingSessions({
         open={Boolean(managing)}
         onOpenChange={(open) => !open && setManaging(null)}
         recording={
-          managing?.listing
+          managing?.manageable
             ? {
                 id: managing.recordingId,
                 title: managing.title,
-                listingStatus:
-                  managing.listing.status === "PUBLISHED"
-                    ? "PUBLISHED"
-                    : managing.listing.status === "UNPUBLISHED"
-                      ? "UNPUBLISHED"
-                      : "DRAFT",
-                hasBuyers: managing.listing.hasBuyers,
                 whoCanWatch: whoCanWatchText(data.audience),
                 keptUntil: keptUntilText(managing.keptUntil, day),
                 sharedAcrossRuns: data.sharedAcrossRuns,

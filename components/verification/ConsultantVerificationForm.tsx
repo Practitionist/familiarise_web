@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 import { scrollToFirstErrorSoon } from "@/lib/forms/scroll-to-first-error";
 import { FieldError } from "@/components/ui/field-error";
 import { isPersistedDocument } from "@/components/verification/VerificationDocumentUpload";
+import { uploadVerificationDocument } from "@/lib/verification/upload-client";
 import {
   isLinkedinProfileUrl,
   LINKEDIN_PROFILE_URL_HINT,
@@ -52,29 +53,18 @@ export default function ConsultantVerificationForm({
   const validateLinkedIn = (url: string) => !url || isLinkedinProfileUrl(url);
 
   const handleUpload = useCallback(
-    async (file: File): Promise<UploadedDocument> => {
+    async (
+      file: File,
+      onProgress: (percent: number) => void,
+    ): Promise<UploadedDocument> => {
       setIsUploading(true);
       setError(null);
-
       try {
-        const formData = new FormData();
-        formData.append("file", file);
-        // Flag this as an onboarding upload - profile doesn't exist yet
-        formData.append("onboarding", "true");
-
-        const response = await fetch("/api/verification/documents", {
-          method: "POST",
-          body: formData,
+        // An onboarding upload: the profile may not exist yet.
+        return await uploadVerificationDocument(file, {
+          onboarding: true,
+          onProgress,
         });
-
-        const result = await response.json();
-
-        if (!result.success) {
-          throw new Error(result.error || "Upload failed");
-        }
-
-        // API response boundary — would need a response schema to avoid this
-        return result.data as UploadedDocument;
       } finally {
         setIsUploading(false);
       }

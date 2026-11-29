@@ -65,8 +65,6 @@ const PatchBodySchema = z
     industry: z.string().max(120).nullable().optional(),
     website: z.string().url().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
-    logo: z.string().url().nullable().optional(),
-    bannerImage: z.string().url().nullable().optional(),
     primaryColor: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
@@ -191,8 +189,6 @@ const MAINTAINER_FIELDS = new Set([
   "industry",
   "website",
   "sizeBucket",
-  "logo",
-  "bannerImage",
   "primaryColor",
   "secondaryColor",
   "supportContactEmail",
@@ -358,8 +354,6 @@ function buildBrandingProfileUpsert(
   body: PatchBody,
 ): Prisma.OrganizationUpdateInput["brandingProfile"] | undefined {
   const hasBrandingField =
-    body.logo !== undefined ||
-    body.bannerImage !== undefined ||
     body.primaryColor !== undefined ||
     body.secondaryColor !== undefined ||
     body.description !== undefined ||
@@ -369,8 +363,6 @@ function buildBrandingProfileUpsert(
   if (!hasBrandingField) return undefined;
 
   const fields = {
-    ...(body.logo !== undefined && { logo: body.logo }),
-    ...(body.bannerImage !== undefined && { bannerImage: body.bannerImage }),
     ...(body.primaryColor !== undefined && { primaryColor: body.primaryColor }),
     ...(body.secondaryColor !== undefined && {
       secondaryColor: body.secondaryColor,

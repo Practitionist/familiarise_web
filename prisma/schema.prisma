@@ -3290,7 +3290,7 @@ model ConsultantProfile {
   twitterUrl                  String?
   githubUrl                   String?
   videoIntroUrl               String?
-  // Object paths in the public `profile-media` bucket. Reserved: nothing writes or reads them yet.
+  // Public URLs of the cover image and intro video in the public `profile-media` bucket, and the video's length.
   coverImagePath              String?
   videoIntroPath              String?
   videoIntroDurationSeconds   Int?
@@ -3853,7 +3853,7 @@ model Certification {
   credentialId        String?
   credentialUrl       String?
 
-  // An uploaded certificate in the private `documents` bucket. Reserved: nothing writes or reads them yet.
+  // An uploaded certificate in the private `documents` bucket.
   fileStoragePath  String? @unique
   fileOriginalName String?
   fileMimeType     String?
@@ -4460,7 +4460,7 @@ model WebinarPlan {
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                     Int?
   recordingEnabled                Boolean   @default(false) // Allow consultant to record sessions
-  // Attendees see recordings of every run of this plan, not only the run they joined.
+  // An ended session of a run with no playable recording catches up from the same session of another run.
   shareRecordingsWithAllAttendees Boolean   @default(false)
   durationInHours                 Float     @default(1) // Duration in hours
   maxParticipants                 Int       @default(100)
@@ -4543,7 +4543,7 @@ model Webinar {
 
   appointment Appointment?
 
-  // A past webinar of the same plan whose recordings this one shares. Reserved: nothing writes or reads it yet.
+  // A past webinar of the same plan whose recordings this one shares.
   sharedRecordingsFrom   Webinar?  @relation("WebinarSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
   sharedRecordingsFromId String?
   sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
@@ -4685,7 +4685,7 @@ model Class {
 
   appointment Appointment?
 
-  // A past class of the same plan whose recordings this one shares. Reserved: nothing writes or reads it yet.
+  // A past class of the same plan whose recordings this one shares.
   sharedRecordingsFrom   Class?  @relation("ClassSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
   sharedRecordingsFromId String?
   sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")

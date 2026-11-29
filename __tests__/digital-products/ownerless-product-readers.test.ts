@@ -6,7 +6,8 @@
  * A product row with no consultant owner is never served as if it had one:
  * it is not for sale, the public reads and the library leave it out, the
  * receipt is not built (and nothing throws), the owner view is not handed to a
- * viewer with no consultant profile, and the cache purge skips the expert page.
+ * viewer with no consultant profile, nobody may manage its cover (no null owner
+ * compares equal), and the cache purge skips the expert page.
  */
 jest.mock("server-only", () => ({}));
 jest.mock("react", () => ({
@@ -32,6 +33,8 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 jest.mock("../../lib/storage/r2-client", () => ({}));
+jest.mock("../../lib/auth-server", () => ({ getSession: async () => null }));
+jest.mock("../../lib/rate-limit", () => ({ applyRateLimit: async () => null }));
 
 const mockRevalidatePath = jest.fn();
 const ownerless = {
@@ -104,6 +107,7 @@ import { readDigitalProductLibrary } from "../../lib/data/digital-product-librar
 import { prepareDigitalProductReceipt } from "../../lib/digital-products/purchase-email";
 import { purgeDigitalProductSurfaces } from "../../lib/data/public-cache";
 import { GET } from "../../app/api/digital-products/[productId]/route";
+import { canManagePlanImage } from "../../lib/storage/image-upload-access";
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -148,4 +152,13 @@ it("purges the product page without an expert page", () => {
     "/explore/products/org-guide",
     "/explore/products",
   ]);
+});
+
+it("lets nobody manage its cover, whatever the caller's id", async () => {
+  await expect(
+    canManagePlanImage("digital-products", "dp_org", "u_learner"),
+  ).resolves.toBe(false);
+  await expect(
+    canManagePlanImage("digital-products", "dp_org", ""),
+  ).resolves.toBe(false);
 });

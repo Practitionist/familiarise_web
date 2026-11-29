@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   RecordingStatus,
+  RecordingStorageType,
   type Prisma,
   type RecordingRemovalReason,
 } from "@prisma/client";
@@ -19,10 +20,11 @@ import {
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
  * their own run or batch by session (`ordinal`), several recordings of a
- * session as parts, and, for a learner whose own session ended with nothing
- * playable, a catch-up from the most recent other run of the same plan
- * (classes always, webinars when the plan shares recordings). The list and
- * playback both call it.
+ * session as parts; else the run the host pinned as a source, at the same
+ * ordinal, even before the viewer's own session; else, for a learner whose own
+ * session ended with nothing playable, a catch-up from the most recent other
+ * run of the same plan (classes always, webinars when the plan shares
+ * recordings). The list and playback both call it.
  */
 
 export const PLAYABLE: ReadonlySet<RecordingStatus> = new Set([
@@ -40,6 +42,7 @@ const ENTITLED_SEAT = ["CONFIRMED", "ATTENDED"] as const;
 
 export type SlotState =
   | "recorded"
+  | "shared"
   | "catch_up"
   | "upcoming"
   | "processing"
@@ -56,9 +59,7 @@ export type SlotMissingReason = Extract<
 >;
 
 export type RetentionLabelDTO =
-  | { kind: "DATE"; until: string }
-  | { kind: "WHILE_ACTIVE" }
-  | { kind: "NEVER" };
+  { kind: "DATE"; until: string } | { kind: "WHILE_ACTIVE" };
 
 export interface SlotPart {
   recordingId: string;
@@ -69,8 +70,8 @@ export interface SlotPart {
   durationInMinutes: number;
   makeUp: boolean;
   keptUntil: RetentionLabelDTO | null;
-  /** Hosts only: what the manage sheet needs. */
-  listing: { status: string; hasBuyers: boolean } | null;
+  /** Hosts only: the part is on the host's own run, so the manage sheet opens on it. */
+  manageable: boolean;
 }
 
 export interface RemovedPart {
@@ -96,7 +97,7 @@ export interface RecordingSlot {
   source:
     | { kind: "own" }
     | {
-        kind: "catch_up";
+        kind: "catch_up" | "shared";
         batchLabel: string;
         /** When the source session was recorded, not when its batch began. */
         recordedAt: string;
@@ -132,6 +133,8 @@ export interface RecordingBookingView {
   audience: "one_to_one" | "run" | "batch";
   /** Webinars: whether other runs' attendees may catch up from these recordings. */
   sharedAcrossRuns: boolean | null;
+  /** The booking's Class or Webinar row, which carries the pinned recording source. */
+  instanceId: string | null;
   /** The plan owner, and the learner on a 1:1 booking. */
   expertName: string | null;
   learnerName: string | null;
@@ -148,12 +151,6 @@ const recordingSelect = {
   recordedAt: true,
   removedAt: true,
   removalReason: true,
-  listingStatus: true,
-  purchases: {
-    where: { status: { in: ["PENDING", "SUCCEEDED"] } },
-    select: { id: true },
-    take: 1,
-  },
 } satisfies Prisma.RecordingSelect;
 
 const sessionSelect = {
@@ -221,6 +218,7 @@ const bookingSelect = {
   webinar: {
     select: {
       id: true,
+      sharedRecordingsFromId: true,
       webinarPlan: {
         select: {
           id: true,
@@ -237,6 +235,7 @@ const bookingSelect = {
     select: {
       id: true,
       schedulingPeriodStartsAt: true,
+      sharedRecordingsFromId: true,
       classPlan: {
         select: {
           id: true,
@@ -262,6 +261,8 @@ export interface GroupPlan {
   /** Catch-up across runs is allowed for this plan. */
   sharesAcrossRuns: boolean;
   lateJoinersGetPastRecordings: boolean;
+  /** The Class or Webinar the host pinned as this run's recording source. */
+  sharedFromId: string | null;
 }
 
 function groupPlanOf(row: BookingRow): GroupPlan | null {
@@ -271,6 +272,7 @@ function groupPlanOf(row: BookingRow): GroupPlan | null {
       planId: row.webinar.webinarPlan.id,
       sharesAcrossRuns: row.webinar.webinarPlan.shareRecordingsWithAllAttendees,
       lateJoinersGetPastRecordings: true,
+      sharedFromId: row.webinar.sharedRecordingsFromId,
     };
   }
   if (row.class) {
@@ -280,6 +282,7 @@ function groupPlanOf(row: BookingRow): GroupPlan | null {
       sharesAcrossRuns: true,
       lateJoinersGetPastRecordings:
         row.class.classPlan.lateJoinersGetPastRecordings,
+      sharedFromId: row.class.sharedRecordingsFromId,
     };
   }
   return null;
@@ -412,7 +415,7 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
 });
 
-function batchLabelFor(startsAt: Date | null): string | null {
+export function batchLabelFor(startsAt: Date | null): string | null {
   return startsAt
     ? `the batch that started ${dayLabel.format(startsAt)}`
     : null;
@@ -474,12 +477,7 @@ function toParts(
           ? { kind: "DATE", until: label.until.toISOString() }
           : label
         : null,
-      listing: host
-        ? {
-            status: recording.listingStatus,
-            hasBuyers: recording.purchases.length > 0,
-          }
-        : null,
+      manageable: host,
     };
   });
 }
@@ -566,7 +564,8 @@ function missingReasonOf(
   };
 }
 
-export interface CatchUpSource {
+/** Another run of the plan that fills a slot: a catch-up or the pinned source. */
+export interface RunSource {
   appointmentId: string;
   batchLabel: string;
   startsAt: Date;
@@ -575,13 +574,15 @@ export interface CatchUpSource {
   sessions: SessionRow[];
 }
 
-const catchUpRowSelect = {
+const runRowSelect = {
   ...sessionSelect,
   appointmentId: true,
   appointment: {
     select: {
-      webinar: { select: { webinarPlanId: true } },
-      class: { select: { classPlanId: true, schedulingPeriodStartsAt: true } },
+      webinar: { select: { id: true, webinarPlanId: true } },
+      class: {
+        select: { id: true, classPlanId: true, schedulingPeriodStartsAt: true },
+      },
       occurrences: {
         where: { deletedAt: null },
         orderBy: { startsAt: "asc" },
@@ -592,8 +593,9 @@ const catchUpRowSelect = {
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
-export type CatchUpRow = Prisma.AppointmentOccurrenceGetPayload<{
-  select: typeof catchUpRowSelect;
+/** A session of another run of the plan, with the run's plan and start. */
+export type RunRow = Prisma.AppointmentOccurrenceGetPayload<{
+  select: typeof runRowSelect;
 }>;
 
 function samePlanWhere(groupPlan: GroupPlan): Prisma.AppointmentWhereInput {
@@ -611,9 +613,9 @@ export function pickCatchUpSources(
   groupPlan: GroupPlan,
   ownAppointmentId: string,
   ordinals: number[],
-  rows: CatchUpRow[],
-): Map<number, CatchUpSource> {
-  const sources = new Map<number, CatchUpSource>();
+  rows: RunRow[],
+): Map<number, RunSource> {
+  const sources = new Map<number, RunSource>();
   if (ordinals.length === 0 || !groupPlan.sharesAcrossRuns) return sources;
   const wanted = new Set(ordinals);
   for (const row of rows) {
@@ -624,19 +626,77 @@ export function pickCatchUpSources(
     if (planId !== groupPlan.planId || row.appointmentId === ownAppointmentId)
       continue;
     if (!wanted.has(row.ordinal) || sources.has(row.ordinal)) continue;
-    const startedAt =
-      row.appointment.class?.schedulingPeriodStartsAt ??
-      row.appointment.occurrences[0]?.startsAt ??
-      row.startsAt;
-    sources.set(row.ordinal, {
-      appointmentId: row.appointmentId,
-      batchLabel:
-        batchLabelFor(startedAt) ??
-        (groupPlan.kind === "CLASS" ? "another batch" : "another run"),
-      startsAt: startedAt,
-      recordedAt: playableParts([row])[0]?.recording.recordedAt ?? row.startsAt,
-      sessions: [row],
-    });
+    sources.set(row.ordinal, runSource(groupPlan, [row]));
+  }
+  return sources;
+}
+
+function runSource(groupPlan: GroupPlan, rows: RunRow[]): RunSource {
+  const first = rows[0]!;
+  const startedAt =
+    first.appointment.class?.schedulingPeriodStartsAt ??
+    first.appointment.occurrences[0]?.startsAt ??
+    first.startsAt;
+  return {
+    appointmentId: first.appointmentId,
+    batchLabel:
+      batchLabelFor(startedAt) ??
+      (groupPlan.kind === "CLASS" ? "another batch" : "another run"),
+    startsAt: startedAt,
+    recordedAt: playableParts(rows)[0]?.recording.recordedAt ?? first.startsAt,
+    sessions: rows,
+  };
+}
+
+/** Only a recording copied to our own storage is shared; a pin never reads Stream's copy. */
+const SHAREABLE = {
+  status: RecordingStatus.AVAILABLE,
+  storageType: RecordingStorageType.PLATFORM,
+} satisfies Prisma.RecordingWhereInput;
+
+/**
+ * For each wanted ordinal, the pinned run's sessions of that ordinal with their
+ * available recordings, when it has one. Only the directly pinned run counts:
+ * its own pin is never followed.
+ */
+export function pickSharedSources(
+  groupPlan: GroupPlan,
+  ordinals: number[],
+  rows: RunRow[],
+): Map<number, RunSource> {
+  const sources = new Map<number, RunSource>();
+  const pinned = groupPlan.sharedFromId;
+  if (!pinned || ordinals.length === 0) return sources;
+  const wanted = new Set(ordinals);
+  const byOrdinal = new Map<number, RunRow[]>();
+  for (const row of rows) {
+    const { webinar, class: klass } = row.appointment;
+    const run =
+      groupPlan.kind === "WEBINAR"
+        ? { id: webinar?.id, planId: webinar?.webinarPlanId }
+        : { id: klass?.id, planId: klass?.classPlanId };
+    if (run.id !== pinned || run.planId !== groupPlan.planId) continue;
+    if (!wanted.has(row.ordinal)) continue;
+    const available = {
+      ...row,
+      meeting: row.meeting && {
+        ...row.meeting,
+        recordings: row.meeting.recordings.filter(
+          (r) => r.status === SHAREABLE.status,
+        ),
+      },
+    };
+    byOrdinal.set(row.ordinal, [
+      ...(byOrdinal.get(row.ordinal) ?? []),
+      available,
+    ]);
+  }
+  for (const [ordinal, sessions] of byOrdinal) {
+    const ordered = [...sessions].sort(
+      (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+    );
+    if (playableParts(ordered).length === 0) continue;
+    sources.set(ordinal, runSource(groupPlan, ordered));
   }
   return sources;
 }
@@ -754,13 +814,31 @@ export function catchUpOrdinals(
     .map((d) => d.ordinal);
 }
 
+/**
+ * The ordinals the pinned run may fill: every session with nothing playable of
+ * its own, held or not, except one a late joiner's floor hides.
+ */
+export function sharedOrdinals(
+  viewer: RecordingViewer,
+  sessions: SessionRow[],
+  floor: Date | null,
+  now: Date,
+): number[] {
+  if (!viewer.groupPlan?.sharedFromId) return [];
+  return draftSlots(viewer, sessions, floor, new Map(), now)
+    .filter((d) => d.parts.length === 0 && d.state !== "before_you_joined")
+    .map((d) => d.ordinal);
+}
+
 /** Everything the slot rule reads beyond the booking, preloaded by the caller. */
 export interface SlotInputs {
   /** The booking's live occurrences, by ordinal then start. */
   sessions: SessionRow[];
   floor: Date | null;
-  sources: Map<number, CatchUpSource>;
-  /** Retention labels for own recordings and catch-up parts. */
+  sources: Map<number, RunSource>;
+  /** The pinned run's sessions by ordinal, from `pickSharedSources`. */
+  shared?: Map<number, RunSource>;
+  /** Retention labels for own, shared and catch-up parts. */
   labels: Map<string, RecordingRetentionLabel>;
   /** User id to display name: the parties and anyone who declined recording. */
   names?: ReadonlyMap<string, string>;
@@ -776,6 +854,7 @@ export function buildRecordingView(
     sessions,
     floor,
     sources,
+    shared = new Map(),
     labels,
     names,
     parties,
@@ -804,6 +883,23 @@ export function buildRecordingView(
       removers: d.missing?.removers ?? [],
       declinedBy: nameOf(d.missing?.declinedByUserId),
     };
+    const pinned =
+      d.parts.length === 0 && d.state !== "before_you_joined"
+        ? shared.get(d.ordinal)
+        : undefined;
+    if (pinned) {
+      return {
+        ...base,
+        state: "shared",
+        source: {
+          kind: "shared",
+          batchLabel: pinned.batchLabel,
+          recordedAt: pinned.recordedAt.toISOString(),
+        },
+        parts: toParts(playableParts(pinned.sessions), labels, false),
+        removedParts: [],
+      };
+    }
     if (source && viewer.role === "learner") {
       return {
         ...base,
@@ -862,6 +958,7 @@ export function buildRecordingView(
       viewer.groupPlan?.kind === "WEBINAR"
         ? viewer.groupPlan.sharesAcrossRuns
         : null,
+    instanceId: booking.class?.id ?? booking.webinar?.id ?? null,
     expertName: nameOf(parties?.expert),
     learnerName: nameOf(parties?.learner),
     organizationName,
@@ -942,19 +1039,10 @@ function unusedRelations(
     paths.push(["participants"]);
   }
   if (!canHost) {
-    // Co-hosts and replay buyers only matter on the host side.
+    // Co-hosts only matter on the host side.
     paths.push(
       ["webinar", "select", "webinarPlan", "select", "collaborators"],
       ["class", "select", "classPlan", "select", "collaborators"],
-      [
-        "occurrences",
-        "select",
-        "meeting",
-        "select",
-        "recordings",
-        "select",
-        "purchases",
-      ],
     );
   }
   return paths;
@@ -973,7 +1061,7 @@ function seatFloor(
 async function readCatchUpRows(
   needs: { groupPlan: GroupPlan; ordinals: number[] }[],
   now: Date,
-): Promise<CatchUpRow[]> {
+): Promise<RunRow[]> {
   const byPlan = new Map<
     string,
     { groupPlan: GroupPlan; ordinals: Set<number> }
@@ -1000,18 +1088,66 @@ async function readCatchUpRows(
       },
     },
     orderBy: [{ endsAt: "desc" }, { appointmentId: "asc" }],
-    // Catch-up parts are learner-side and never 1:1: no buyers or consents needed.
-    select: withoutRelations(catchUpRowSelect, [
+    // Catch-up parts are learner-side and never 1:1: no consents needed.
+    select: withoutRelations(runRowSelect, [
       ["meeting", "select", "recordingConsents"],
-      ["meeting", "select", "recordings", "select", "purchases"],
     ]),
+  });
+}
+
+/** The pinned runs' sessions the page's bookings may fill from, with only their shareable recordings. */
+async function readSharedRows(
+  needs: { groupPlan: GroupPlan; ordinals: number[] }[],
+): Promise<RunRow[]> {
+  const pins = needs.flatMap(({ groupPlan, ordinals }) =>
+    groupPlan.sharedFromId && ordinals.length > 0
+      ? [
+          {
+            ordinal: { in: ordinals },
+            appointment: {
+              deletedAt: null,
+              ...(groupPlan.kind === "WEBINAR"
+                ? {
+                    webinar: {
+                      id: groupPlan.sharedFromId,
+                      webinarPlanId: groupPlan.planId,
+                    },
+                  }
+                : {
+                    class: {
+                      id: groupPlan.sharedFromId,
+                      classPlanId: groupPlan.planId,
+                    },
+                  }),
+            },
+          },
+        ]
+      : [],
+  );
+  if (pins.length === 0) return [];
+  // Shared parts are learner-side and never 1:1: no consents needed.
+  const select = withoutRelations(runRowSelect, [
+    ["meeting", "select", "recordingConsents"],
+  ]);
+  return prisma.appointmentOccurrence.findMany({
+    where: { OR: pins, deletedAt: null },
+    orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
+    select: {
+      ...select,
+      meeting: {
+        select: {
+          ...select.meeting.select,
+          recordings: { ...select.meeting.select.recordings, where: SHAREABLE },
+        },
+      },
+    },
   });
 }
 
 /** Recordings whose retention label the view shows or needs to decide a tombstone. */
 function labelledRecordingIds(
   sessions: SessionRow[],
-  sources: Map<number, CatchUpSource>,
+  ...fills: Map<number, RunSource>[]
 ): string[] {
   return [
     ...sessions.flatMap((s) =>
@@ -1022,8 +1158,10 @@ function labelledRecordingIds(
         )
         .map((r) => r.id),
     ),
-    ...[...sources.values()].flatMap((s) =>
-      playableParts(s.sessions).map((p) => p.recording.id),
+    ...fills.flatMap((sources) =>
+      [...sources.values()].flatMap((s) =>
+        playableParts(s.sessions).map((p) => p.recording.id),
+      ),
     ),
   ];
 }
@@ -1124,7 +1262,8 @@ export interface LoadedRecordingView {
 /**
  * Slot views for every booking the viewer is party to, in a fixed number of
  * reads whatever the count: identity, bookings with sessions, late-join
- * floors, catch-up candidates and retention labels.
+ * floors, pinned-run sessions (only when a booking has a pin), catch-up
+ * candidates and retention labels.
  */
 export async function loadRecordingViews(
   appointmentIds: string[],
@@ -1186,17 +1325,34 @@ export async function loadRecordingViews(
         viewer,
         sessions,
         floor,
-        ordinals: catchUpOrdinals(viewer, sessions, floor, now),
+        pinOrdinals: sharedOrdinals(viewer, sessions, floor, now),
       },
     ];
   });
+  const sharedRows = await readSharedRows(
+    drafts.flatMap(({ viewer, pinOrdinals }) =>
+      viewer.groupPlan
+        ? [{ groupPlan: viewer.groupPlan, ordinals: pinOrdinals }]
+        : [],
+    ),
+  );
+  const withShared = drafts.map((d) => {
+    const shared = d.viewer.groupPlan
+      ? pickSharedSources(d.viewer.groupPlan, d.pinOrdinals, sharedRows)
+      : new Map<number, RunSource>();
+    // A slot the pinned run fills needs no catch-up.
+    const ordinals = catchUpOrdinals(d.viewer, d.sessions, d.floor, now).filter(
+      (ordinal) => !shared.has(ordinal),
+    );
+    return { ...d, shared, ordinals };
+  });
   const catchUpRows = await readCatchUpRows(
-    drafts.flatMap(({ viewer, ordinals }) =>
+    withShared.flatMap(({ viewer, ordinals }) =>
       viewer.groupPlan ? [{ groupPlan: viewer.groupPlan, ordinals }] : [],
     ),
     now,
   );
-  const withSources = drafts.map((d) => ({
+  const withSources = withShared.map((d) => ({
     ...d,
     sources: d.viewer.groupPlan
       ? pickCatchUpSources(
@@ -1205,10 +1361,12 @@ export async function loadRecordingViews(
           d.ordinals,
           catchUpRows,
         )
-      : new Map<number, CatchUpSource>(),
+      : new Map<number, RunSource>(),
   }));
   const labels = await recordingRetentionLabels(
-    withSources.flatMap((d) => labelledRecordingIds(d.sessions, d.sources)),
+    withSources.flatMap((d) =>
+      labelledRecordingIds(d.sessions, d.sources, d.shared),
+    ),
     now,
   );
   const people = await readPeople(
@@ -1291,11 +1449,11 @@ export type CatchUpRefusal =
   "FORBIDDEN" | "OWN_RECORDING_AVAILABLE" | "LATE_JOIN_HIDDEN";
 
 /**
- * Playback's cross-run arm: the viewer is entitled to another run of the
- * recording's plan, and that run's same session is a catch-up slot listing
- * exactly this recording.
+ * Playback's cross-run arm: the viewer holds an entitled seat on another run of
+ * the recording's plan, and that run's same session is a catch-up or shared
+ * slot listing exactly this recording.
  */
-export async function catchUpPlaybackAccess(
+export async function crossRunPlaybackAccess(
   recordingId: string,
   recordingAppointmentId: string,
   ordinal: number,
@@ -1307,14 +1465,24 @@ export async function catchUpPlaybackAccess(
     select: bookingSelect,
   });
   const groupPlan = recordingBooking ? groupPlanOf(recordingBooking) : null;
-  if (!groupPlan?.sharesAcrossRuns)
+  if (!recordingBooking || !groupPlan) {
     return { allowed: false, code: "FORBIDDEN" };
+  }
+  // Without catch-up, only a run that pinned the recording's own run can list it.
+  const pinnedTo = groupPlan.sharesAcrossRuns
+    ? {}
+    : {
+        sharedRecordingsFromId:
+          recordingBooking.class?.id ?? recordingBooking.webinar?.id,
+      };
 
   const ownRuns = await prisma.appointment.findMany({
     where: {
       id: { not: recordingAppointmentId },
       deletedAt: null,
-      ...samePlanWhere(groupPlan),
+      ...(groupPlan.kind === "WEBINAR"
+        ? { webinar: { webinarPlanId: groupPlan.planId, ...pinnedTo } }
+        : { class: { classPlanId: groupPlan.planId, ...pinnedTo } }),
       ...entitledSeatWhere(userId),
     },
     select: { id: true },
@@ -1331,10 +1499,12 @@ export async function catchUpPlaybackAccess(
     const slot = view.slots.find((s) => s.ordinal === ordinal);
     return slot ? [slot] : [];
   });
-  const catchUpPartIds = slots.flatMap((slot) =>
-    slot.state === "catch_up" ? slot.parts.map((p) => p.recordingId) : [],
+  const otherRunPartIds = slots.flatMap((slot) =>
+    slot.state === "catch_up" || slot.state === "shared"
+      ? slot.parts.map((p) => p.recordingId)
+      : [],
   );
-  if (catchUpPartIds.includes(recordingId)) return { allowed: true };
+  if (otherRunPartIds.includes(recordingId)) return { allowed: true };
 
   const last = slots.at(-1);
   if (!last) return { allowed: false, code: "FORBIDDEN" };
@@ -1349,8 +1519,7 @@ export async function catchUpPlaybackAccess(
 
 /**
  * Whether the viewer may play this recording as its host, a learner whose
- * slot lists it, a replay buyer or through catch-up. Operator and
- * organisation roles are decided by the playback route.
+ * slot lists it, or through another run's catch-up or shared slot. Operator and organisation roles are decided by the playback route.
  */
 export async function viewerPlaybackAccess(
   userId: string,
@@ -1373,21 +1542,17 @@ export async function viewerPlaybackAccess(
     ) {
       return { allowed: true };
     }
-    // A late seat on this run still lets another of the viewer's runs catch up from it.
+    // A late seat on this run still lets another of the viewer's runs fill from it.
     hiddenFromSeat =
       view.slots.find((s) => s.ordinal === recording.ordinal)?.state ===
       "before_you_joined";
   }
-  const purchase = await prisma.recordingPurchase.count({
-    where: { recordingId: recording.id, buyerId: userId, status: "SUCCEEDED" },
-  });
-  if (purchase > 0) return { allowed: true };
-  const catchUp = await catchUpPlaybackAccess(
+  const crossRun = await crossRunPlaybackAccess(
     recording.id,
     recording.appointmentId,
     recording.ordinal,
     userId,
   );
-  if (catchUp.allowed || !hiddenFromSeat) return catchUp;
+  if (crossRun.allowed || !hiddenFromSeat) return crossRun;
   return { allowed: false, code: "LATE_JOIN_HIDDEN" };
 }

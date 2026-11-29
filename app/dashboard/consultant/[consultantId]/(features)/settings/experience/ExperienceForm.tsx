@@ -23,6 +23,10 @@ import {
   CertificationsSection,
   type Certification,
 } from "@/app/form/onboarding/components/experience/CertificationsSection";
+import {
+  CertificateFileViewSchema,
+  type CertificateFileView,
+} from "@/lib/profiles/certificate-file-contract";
 import AchievementsSection, {
   type Achievement,
 } from "@/app/form/onboarding/components/experience/AchievementsSection";
@@ -34,31 +38,59 @@ interface Background {
   achievements: Achievement[];
 }
 
+/** The saved lists, and each saved certification's file; files save on their own, outside the PUT. */
+interface Loaded {
+  background: Background;
+  files: Record<string, CertificateFileView | null>;
+}
+
+const fileOf = (value: unknown): CertificateFileView | null => {
+  const parsed = CertificateFileViewSchema.nullable().safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
+
 const EXPERIENCE_URL = "/api/consultant/experience";
 const experienceKey = ["consultant-experience"] as const;
 
 const toDate = (value: unknown) => (value ? new Date(value as string) : null);
 
+type LoadedCertification = Certification & { file?: unknown };
+
 /** JSON carries dates as strings; the onboarding cards format Date objects. */
-function revive(data: Background): Background {
+function revive(
+  data: Omit<Background, "certificationsList"> & {
+    certificationsList: LoadedCertification[];
+  },
+): Loaded {
   return {
-    ...data,
-    workExperiences: data.workExperiences.map((w) => ({
-      ...w,
-      startDate: toDate(w.startDate) ?? new Date(),
-      endDate: toDate(w.endDate),
-    })),
-    certificationsList: data.certificationsList.map((c) => ({
-      ...c,
-      issueDate: toDate(c.issueDate) ?? new Date(),
-      expiryDate: toDate(c.expiryDate),
-    })),
+    background: {
+      ...data,
+      workExperiences: data.workExperiences.map((w) => ({
+        ...w,
+        startDate: toDate(w.startDate) ?? new Date(),
+        endDate: toDate(w.endDate),
+      })),
+      certificationsList: data.certificationsList.map((loaded) => {
+        const c: LoadedCertification = { ...loaded };
+        delete c.file;
+        return {
+          ...c,
+          issueDate: toDate(c.issueDate) ?? new Date(),
+          expiryDate: toDate(c.expiryDate),
+        };
+      }),
+    },
+    files: Object.fromEntries(
+      data.certificationsList.map((c) => [c.id, fileOf(c.file)]),
+    ),
   };
 }
 
 async function readBackground(response: Response, fallback: string) {
   const body = (await requireJsonResponse(response, fallback)) as {
-    data: Background;
+    data: Omit<Background, "certificationsList"> & {
+      certificationsList: LoadedCertification[];
+    };
   };
   return revive(body.data);
 }
@@ -111,13 +143,21 @@ export function ExperienceForm() {
     );
   }
   // Keyed by the load, so a save or refetch resets the editor to the server.
-  return <ExperienceEditor key={query.dataUpdatedAt} initial={query.data} />;
+  return <ExperienceEditor key={query.dataUpdatedAt} loaded={query.data} />;
 }
 
-function ExperienceEditor({ initial }: Readonly<{ initial: Background }>) {
+function ExperienceEditor({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const initial = loaded.background;
   const [draft, setDraft] = useState<Background>(initial);
+  const [files, setFiles] = useState(loaded.files);
+  const certificateFiles = {
+    byId: files,
+    // Saved by its own route; the next load of this page reads it back.
+    onChange: (id: string, file: CertificateFileView | null) =>
+      setFiles((prev) => ({ ...prev, [id]: file })),
+  };
   const isDirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const set =
     <K extends keyof Background>(key: K) =>
@@ -176,6 +216,7 @@ function ExperienceEditor({ initial }: Readonly<{ initial: Background }>) {
         <CertificationsSection
           certifications={draft.certificationsList}
           onUpdate={set("certificationsList")}
+          certificateFiles={certificateFiles}
         />
       </Section>
       <Section title="Achievements" variant="card">

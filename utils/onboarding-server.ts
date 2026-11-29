@@ -16,6 +16,7 @@ import type { StagedTrigger } from "@/lib/novu";
 import { attemptBellsAfterResponse } from "@/lib/verification/notify-admins";
 import { submitVerificationRequest as submitVerificationRequestCore } from "@/lib/verification/submit-request";
 import { recomputeProfileCompletion } from "@/lib/profiles/profile-completion";
+import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
   assertCustomWindows,
   assertWeeklyWindows,
@@ -345,6 +346,7 @@ export async function addConsultantIdentity(
       };
     }
 
+    let removedCertificateFiles: string[] = [];
     const updatedUser = await prisma.$transaction(
       async (tx) => {
         const profileFkData = await upsertProfileByRole(
@@ -352,12 +354,12 @@ export async function addConsultantIdentity(
           validatedBody,
           tx,
         );
-        await persistProfessionalBackground(
+        ({ removedCertificateFiles } = await persistProfessionalBackground(
           userId,
           profileFkData.consultantProfileId,
           body as Record<string, unknown>,
           tx,
-        );
+        ));
         if (profileFkData.consultantProfileId) {
           await recomputeProfileCompletion(
             tx,
@@ -392,6 +394,7 @@ export async function addConsultantIdentity(
       },
       { maxWait: 15000, timeout: 45000 },
     );
+    await deleteRemovedCertificateFiles(removedCertificateFiles);
 
     const verification = await maybeSubmitConsultantVerification(
       userId,
@@ -454,7 +457,7 @@ export async function persistProfessionalBackground(
   consultantProfileId: string | undefined,
   body: Record<string, unknown>,
   tx: Tx,
-) {
+): Promise<{ removedCertificateFiles: string[] }> {
   const {
     workExperiences,
     educationHistory,
@@ -503,22 +506,10 @@ export async function persistProfessionalBackground(
     }
   }
 
-  if (certificationsList !== null) {
-    await tx.certification.deleteMany({ where: { userId } });
-    if (certificationsList.length > 0) {
-      await tx.certification.createMany({
-        data: certificationsList.map((cert) => ({
-          userId,
-          name: cert.name,
-          issuingOrganization: cert.issuingOrganization,
-          issueDate: new Date(cert.issueDate),
-          expiryDate: cert.expiryDate ? new Date(cert.expiryDate) : null,
-          credentialId: cert.credentialId || null,
-          credentialUrl: cert.credentialUrl || null,
-        })),
-      });
-    }
-  }
+  const removedCertificateFiles =
+    certificationsList === null
+      ? []
+      : await replaceCertifications(userId, certificationsList, tx);
 
   if (consultantProfileId && achievements !== null) {
     await tx.achievement.deleteMany({
@@ -537,6 +528,66 @@ export async function persistProfessionalBackground(
       });
     }
   }
+  return { removedCertificateFiles };
+}
+
+/**
+ * Certifications keep their row, and so their file, while the list still names
+ * their id; the rest are deleted. Returns the deleted rows' file paths, which
+ * the caller removes from storage after the transaction commits.
+ */
+async function replaceCertifications(
+  userId: string,
+  list: NonNullable<
+    ReturnType<typeof validateProfessionalBackground>["certificationsList"]
+  >,
+  tx: Tx,
+): Promise<string[]> {
+  const existing = await tx.certification.findMany({
+    where: { userId },
+    select: { id: true, fileStoragePath: true },
+  });
+  const existingIds = new Set(existing.map((row) => row.id));
+  const kept = new Set<string>();
+  const updates: Array<{ id: string; cert: (typeof list)[number] }> = [];
+  const creates: Array<(typeof list)[number]> = [];
+  for (const cert of list) {
+    if (cert.id && existingIds.has(cert.id) && !kept.has(cert.id)) {
+      kept.add(cert.id);
+      updates.push({ id: cert.id, cert });
+    } else {
+      creates.push(cert);
+    }
+  }
+  const removed = existing.filter((row) => !kept.has(row.id));
+  if (removed.length > 0) {
+    await tx.certification.deleteMany({
+      where: { userId, id: { in: removed.map((row) => row.id) } },
+    });
+  }
+  const fields = (cert: (typeof list)[number]) => ({
+    name: cert.name,
+    issuingOrganization: cert.issuingOrganization,
+    issueDate: new Date(cert.issueDate),
+    expiryDate: cert.expiryDate ? new Date(cert.expiryDate) : null,
+    credentialId: cert.credentialId || null,
+    credentialUrl: cert.credentialUrl || null,
+  });
+  for (const { id, cert } of updates) {
+    // The owner predicate rides in the same statement; file columns are never written here.
+    await tx.certification.updateMany({
+      where: { id, userId },
+      data: fields(cert),
+    });
+  }
+  if (creates.length > 0) {
+    await tx.certification.createMany({
+      data: creates.map((cert) => ({ userId, ...fields(cert) })),
+    });
+  }
+  return removed.flatMap((row) =>
+    row.fileStoragePath ? [row.fileStoragePath] : [],
+  );
 }
 
 // ============================================================================
@@ -654,7 +705,7 @@ async function runOnboardingTransaction(
   validatedBody: OnboardingData,
   body: unknown,
   provenance: ConsentProvenance,
-): Promise<OnboardingUser> {
+): Promise<{ user: OnboardingUser; removedCertificateFiles: string[] }> {
   return prisma.$transaction(
     async (tx) => {
       // Claim first: holds the user-row lock, so a racing submit waits here
@@ -672,7 +723,7 @@ async function runOnboardingTransaction(
         tx,
       );
 
-      await persistProfessionalBackground(
+      const { removedCertificateFiles } = await persistProfessionalBackground(
         userId,
         profileFkData.consultantProfileId,
         body as Record<string, unknown>,
@@ -685,11 +736,12 @@ async function runOnboardingTransaction(
 
       await recordOnboardingConsent(tx, userId, validatedBody, provenance);
 
-      return tx.user.update({
+      const user = await tx.user.update({
         where: { id: userId },
         data: profileFkData,
         include: onboardingUserInclude,
       });
+      return { user, removedCertificateFiles };
     },
     { maxWait: 15000, timeout: 45000 },
   );
@@ -828,12 +880,14 @@ export async function processOnboardingData(
 
     let updatedUser: OnboardingUser;
     try {
-      updatedUser = await runOnboardingTransaction(
+      const committed = await runOnboardingTransaction(
         userId,
         validatedBody,
         body,
         provenance,
       );
+      updatedUser = committed.user;
+      await deleteRemovedCertificateFiles(committed.removedCertificateFiles);
     } catch (error: unknown) {
       const recovered = await recoverIdempotentOnboarding(
         userId,

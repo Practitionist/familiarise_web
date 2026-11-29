@@ -3,6 +3,7 @@ import type { AppointmentStatus, Prisma, TrialStatus } from "@prisma/client";
 /**
  * Who may open a plan material: the plan's owner, its accepted co-hosts, org
  * operators who manage the plan's materials, and learners on a paid booking.
+ * A file scoped to one batch opens only for a live seat on that batch.
  * Every material list and the open routes use these arms, so a listed file can
  * always be opened and an unpaid booking never reaches one.
  */
@@ -22,43 +23,82 @@ const TRIAL_ACCESS_STATUSES: TrialStatus[] = [
   "CONVERTED",
 ];
 
-/** Materials a learner reaches through their own paid bookings. */
-export function learnerMaterialWhere(
-  userId: string,
-): Prisma.PlanMaterialWhereInput {
-  const paidRequest = {
-    requestedBy: { userId },
+/** A paid, accepted request, by `userId` when given, else by any learner. */
+function paidRequestWhere(userId?: string) {
+  return {
+    ...(userId ? { requestedBy: { userId } } : {}),
     status: { in: PAID_REQUEST_STATUSES },
     appointment: { is: { deletedAt: null } },
   };
-  const paidSeat = {
+}
+
+/** A live seat on a run or batch, held by `userId` when given, else by any learner (never the host's own row). */
+function paidSeatWhere(userId?: string) {
+  return {
     status: { not: "CANCELLED" as const },
     appointment: {
       is: {
         deletedAt: null,
         participants: {
-          some: { userId, status: { in: [...LIVE_SEAT_STATUSES] } },
+          some: {
+            ...(userId ? { userId } : { role: "CONSULTEE" as const }),
+            status: { in: [...LIVE_SEAT_STATUSES] },
+          },
         },
       },
     },
   };
-  // A trial is the plan's front door: once its call is confirmed or held, the
-  // consultee reads the same materials a subscriber does.
-  const heldTrial = {
-    consulteeProfile: { userId },
+}
+
+/** A trial is the plan's front door: once its call is confirmed or held, the consultee reads what a subscriber does. */
+function heldTrialWhere(userId?: string) {
+  return {
+    ...(userId ? { consulteeProfile: { userId } } : {}),
     status: { in: TRIAL_ACCESS_STATUSES },
     appointment: { is: { deletedAt: null } },
   };
+}
+
+/** Materials a learner reaches through their own paid bookings. */
+export function learnerMaterialWhere(
+  userId: string,
+): Prisma.PlanMaterialWhereInput {
+  const paidRequest = paidRequestWhere(userId);
+  const paidSeat = paidSeatWhere(userId);
   return {
     OR: [
       { consultationPlan: { consultations: { some: paidRequest } } },
       { subscriptionPlan: { subscriptions: { some: paidRequest } } },
-      { subscriptionPlan: { trials: { some: heldTrial } } },
-      { webinarPlan: { webinars: { some: paidSeat } } },
-      { classPlan: { classes: { some: paidSeat } } },
+      { subscriptionPlan: { trials: { some: heldTrialWhere(userId) } } },
+      // Whole offering or one session of every run: a live seat on any run.
+      { webinarId: null, webinarPlan: { webinars: { some: paidSeat } } },
+      { webinar: { is: paidSeat } },
+      // Whole offering or one session of every batch: a live seat on any batch.
+      { classId: null, classPlan: { classes: { some: paidSeat } } },
+      { class: { is: paidSeat } },
     ],
   };
 }
+
+/**
+ * Plans on which no booking admits any learner to a material, by the arms
+ * `learnerMaterialWhere` reads; one filter per plan type.
+ */
+export const NO_LEARNER_ENTITLED = {
+  consultation: {
+    consultations: { none: paidRequestWhere() },
+  } satisfies Prisma.ConsultationPlanWhereInput,
+  subscription: {
+    subscriptions: { none: paidRequestWhere() },
+    trials: { none: heldTrialWhere() },
+  } satisfies Prisma.SubscriptionPlanWhereInput,
+  webinar: {
+    webinars: { none: paidSeatWhere() },
+  } satisfies Prisma.WebinarPlanWhereInput,
+  class: {
+    classes: { none: paidSeatWhere() },
+  } satisfies Prisma.ClassPlanWhereInput,
+};
 
 /** Materials a host reaches as the plan's owner or an accepted co-host. */
 export function hostMaterialWhere(
