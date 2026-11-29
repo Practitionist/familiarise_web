@@ -14,7 +14,10 @@ import {
   recordSystemErrorSafe,
   recordSystemEventSafe,
 } from "@/lib/enterprise/system-events";
-import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -1367,11 +1370,10 @@ const ORG_PROCESSING_REDRIVE_AFTER_MS = 60 * 60 * 1000;
 async function redriveSingleOrgPayoutRow(
   p: { id: string; gatewayPayoutId: string | null; updatedAt: Date },
   result: OrgProcessingResult,
+  held: RunFailureReporter,
 ): Promise<void> {
-  const { findRazorpayPayoutByReference } =
+  const { findRazorpayPayoutByReference, getRazorpayPayoutStatus } =
     await import("./payout-gateway-lookup");
-  const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
-  const sdk = getRazorpayPayoutsService();
   let gatewayPayoutId = p.gatewayPayoutId;
 
   if (!gatewayPayoutId) {
@@ -1404,14 +1406,29 @@ async function redriveSingleOrgPayoutRow(
     }
   }
 
-  const remote = await sdk.fetchPayout(gatewayPayoutId);
+  // A read that proves nothing holds the row: only the gateway's own terminal answer for this id moves it.
+  const remote = await getRazorpayPayoutStatus(gatewayPayoutId);
+  if (remote.kind !== "status") {
+    result.errors.push(
+      `OrgPayout redrive ${p.id}: status read ${remote.kind} (${remote.detail})`,
+    );
+    held.add(
+      "org-payout.status-read-held",
+      new Error("An organisation payout's status read proved nothing; held"),
+      {
+        payoutId: p.id,
+        gatewayPayoutId,
+        kind: remote.kind,
+        detail: remote.detail,
+      },
+      { level: "error" },
+    );
+    return;
+  }
   const moved = await applyOrgGatewayStatus(p.id, {
     status: remote.status,
     utr: remote.utr,
-    failureReason:
-      remote.failure_reason ??
-      remote.status_details?.description ??
-      remote.status_details?.reason,
+    failureReason: remote.failureReason,
   });
   if (moved) result.advanced++;
 }
@@ -1474,25 +1491,20 @@ async function redriveStaleProcessingOrgPayouts(
   });
   result.scanned = stale.length;
 
+  // One report per run for the rows a read or an error left where they were.
+  const held = createRunFailureReporter("payments");
   await Promise.all(
     stale.map(async (p) => {
       try {
-        await redriveSingleOrgPayoutRow(p, result);
+        await redriveSingleOrgPayoutRow(p, result, held);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (
-          classifyGatewaySubmissionError(err) === "PERMANENT_4XX" ||
-          err instanceof PayoutValidationError
-        ) {
-          await markOrgPayoutFailed(p.id, `redrive rejected: ${message}`);
-          result.advanced++;
-          return;
-        }
-        reportSentryError(err, { subsystem: "payments" });
+        held.add("org-payout.redrive-error", err, { payoutId: p.id });
         result.errors.push(`OrgPayout redrive ${p.id}: ${message}`);
       }
     }),
   );
+  held.flush();
 
   return result;
 }

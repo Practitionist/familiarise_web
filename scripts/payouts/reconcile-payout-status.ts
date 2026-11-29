@@ -28,7 +28,6 @@ import {
   WEBHOOK_STATUS_MAP,
   getRazorpayPayoutStatus,
   mapGatewayStatus,
-  retireUnknownGatewayPayout,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
 import {
   DEFAULT_RECONCILE_LIMIT,
@@ -38,7 +37,7 @@ import {
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
 import { startDeadline } from "@/lib/cron/run-deadline";
-import { reportSentryMessage } from "@/lib/observability/report";
+import { createRunFailureReporter } from "@/lib/observability/run-failures";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -53,9 +52,8 @@ export interface PayoutReconciliationResult {
   completedCount: number;
   failedCount: number;
   skippedCount: number;
-  /** #1757 — rows retired FAILED because the gateway does not know their id. */
-  retiredCount: number;
-  retired: string[];
+  /** Payouts left as they were because the gateway does not know their id. */
+  held: string[];
   discrepancies: string[];
   errors: string[];
   timestamp: string;
@@ -156,8 +154,8 @@ async function reconcilePayoutStatusUnlocked(
   let completedCount = 0;
   let failedCount = 0;
   let skippedCount = 0;
-  let retiredCount = 0;
-  const retired: string[] = [];
+  const held: string[] = [];
+  const failures = createRunFailureReporter("payments");
 
   const minAge = new Date(Date.now() - MIN_AGE_HOURS * 60 * 60 * 1000);
   const maxAge = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
@@ -236,18 +234,22 @@ async function reconcilePayoutStatusUnlocked(
         return;
       }
 
-      // #1757 — an id the gateway has no record of is terminal for this row, not
-      // a run failure: FAILED via the canonical handler (releases earnings, TDS).
+      // An id the gateway does not know proves nothing about the money: the row stays as it is.
       if (lookup?.kind === "unknown_id") {
-        await retireUnknownGatewayPayout(
-          {
-            provider: payout.provider,
-            providerPayoutId: payout.providerPayoutId,
-          },
-          lookup.detail,
+        console.warn(
+          `   Gateway does not know ${payout.providerPayoutId} (${lookup.detail}) - holding`,
         );
-        retiredCount++;
-        retired.push(payout.id);
+        held.push(payout.id);
+        failures.add(
+          "payout.status-read-held",
+          new Error("A payout's gateway id is unknown to the gateway; held"),
+          {
+            payoutId: payout.id,
+            providerPayoutId: payout.providerPayoutId,
+            detail: lookup.detail,
+          },
+          { level: "error" },
+        );
         return;
       }
 
@@ -458,21 +460,8 @@ async function reconcilePayoutStatusUnlocked(
     discrepancies.forEach((d) => console.log(`   - ${d}`));
   }
 
-  console.log(`   Retired (gateway does not know the id): ${retiredCount}`);
-
-  // One expected warning per run, never one per row per tick (#1757).
-  if (retiredCount > 0) {
-    reportSentryMessage(
-      `reconcile-payout-status: retired ${retiredCount} payout(s) whose gateway id the gateway does not know`,
-      {
-        subsystem: "payments",
-        op: "reconcile-payout-status",
-        expected: true,
-        level: "warning",
-        extra: { retired },
-      },
-    );
-  }
+  console.log(`   Held (gateway does not know the id): ${held.length}`);
+  failures.flush();
 
   return {
     success: errors.length === 0,
@@ -482,8 +471,7 @@ async function reconcilePayoutStatusUnlocked(
     failedCount,
     skippedCount,
     discrepancies,
-    retiredCount,
-    retired,
+    held,
     errors,
     timestamp: new Date().toISOString(),
   };

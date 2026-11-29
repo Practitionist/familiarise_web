@@ -39,7 +39,6 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   })),
   findRazorpayPayoutByReference: jest.fn(),
   mapGatewayStatus: () => "PROCESSING",
-  retireUnknownGatewayPayout: jest.fn(),
 }));
 
 type Row = {

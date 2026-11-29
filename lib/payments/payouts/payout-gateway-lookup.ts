@@ -13,10 +13,9 @@ import {
   RazorpayXHttpError,
   resolveRazorpayXCredentials,
 } from "@/lib/payments/payouts/razorpay-payouts";
-import { handlePayoutWebhook } from "@/lib/payments/payouts";
 
-// #1757 — `unknown_id` (the gateway has no record of the id; terminal per row)
-// is kept apart from `gateway_error` (unreachable, down, bad auth; retried).
+// `unknown_id` (the gateway says it has no record of the id) and `gateway_error`
+// (unreachable, down, bad auth) are both doubt: neither proves no money moved.
 export type PayoutLookup =
   | {
       kind: "status";
@@ -180,24 +179,4 @@ export function mapGatewayStatus(
   }
 
   return null;
-}
-
-/**
- * #1757 — an id the gateway has no record of is terminal for this row, not a
- * run failure: retire it FAILED via the canonical handler (releases
- * earnings, TDS). Callers own their own retiredCount/retired[] accounting.
- */
-export async function retireUnknownGatewayPayout(
-  payout: { provider: PaymentGateway; providerPayoutId: string },
-  detail: string,
-): Promise<void> {
-  console.warn(
-    `   Gateway does not know ${payout.providerPayoutId} (${detail}) - retiring as FAILED/GATEWAY_UNKNOWN_ID`,
-  );
-  await handlePayoutWebhook(
-    payout.provider,
-    payout.providerPayoutId,
-    "FAILED",
-    "GATEWAY_UNKNOWN_ID",
-  );
 }

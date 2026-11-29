@@ -96,7 +96,6 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   findRazorpayPayoutByReference: (...a: unknown[]) => findByReference(...a),
   getRazorpayPayoutStatus: jest.fn(),
   mapGatewayStatus: jest.fn(),
-  retireUnknownGatewayPayout: jest.fn(),
   WEBHOOK_STATUS_MAP: {},
 }));
 jest.mock("../../lib/payments/payouts", () => ({

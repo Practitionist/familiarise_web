@@ -31,7 +31,6 @@ import {
 import {
   applyOrgGatewayStatus,
   handlePayoutWebhook,
-  markOrgPayoutFailed,
 } from "@/lib/payments/payouts";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
 import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
@@ -42,7 +41,6 @@ import {
   getRazorpayPayoutStatus,
   findRazorpayPayoutByReference,
   mapGatewayStatus,
-  retireUnknownGatewayPayout,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
 import {
   DEFAULT_RECONCILE_LIMIT,
@@ -52,11 +50,20 @@ import {
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
 import { startDeadline } from "@/lib/cron/run-deadline";
-import { reportSentryMessage } from "@/lib/observability/report";
-import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 
 // Consider payouts stuck if in PROCESSING for more than 24 hours
 const STUCK_THRESHOLD_HOURS = 24;
+
+/**
+ * A status read that proves nothing (an id the gateway does not know, or an
+ * error) leaves the payout where it is with its earnings linked: a wrong key
+ * or a gateway fault answers the same way while the money may have moved.
+ */
+const STATUS_READ_HELD = "payout.status-read-held";
 
 export interface StuckPayoutsResult {
   success: boolean;
@@ -65,9 +72,8 @@ export interface StuckPayoutsResult {
   retriedCount: number;
   failedCount: number;
   skippedCount: number;
-  /** #1757 — rows retired FAILED because the gateway does not know their id. */
-  retiredCount: number;
-  retired: string[];
+  /** Payouts left PROCESSING because the gateway does not know their id. */
+  held: string[];
   errors: string[];
   timestamp: string;
 }
@@ -155,8 +161,7 @@ async function handleStuckPayoutsUnlocked(
   let retriedCount = 0;
   let failedCount = 0;
   let skippedCount = 0;
-  let retiredCount = 0;
-  const retired: string[] = [];
+  const held: string[] = [];
   const failures = createRunFailureReporter("payments");
 
   const stuckThreshold = new Date(
@@ -366,18 +371,17 @@ async function handleStuckPayoutsUnlocked(
         lookup = await getRazorpayPayoutStatus(providerPayoutId);
       }
 
-      // #1757 — an id the gateway has no record of is terminal for this row, not
-      // a run failure: FAILED via the canonical handler (releases earnings, TDS).
       if (lookup?.kind === "unknown_id") {
-        await retireUnknownGatewayPayout(
-          {
-            provider: payout.provider,
-            providerPayoutId,
-          },
-          lookup.detail,
+        console.warn(
+          `   Gateway does not know ${providerPayoutId} (${lookup.detail}) - holding`,
         );
-        retiredCount++;
-        retired.push(payout.id);
+        held.push(payout.id);
+        failures.add(
+          STATUS_READ_HELD,
+          new Error("A payout's gateway id is unknown to the gateway; held"),
+          { payoutId: payout.id, providerPayoutId, detail: lookup.detail },
+          { level: "error" },
+        );
         return;
       }
 
@@ -454,12 +458,12 @@ async function handleStuckPayoutsUnlocked(
     razorpayConfigured,
     limit,
     pastDeadline,
+    failures,
   );
   reconciledCount += org.reconciled;
   retriedCount += org.retried;
   skippedCount += org.skipped;
-  retiredCount += org.retired.length;
-  retired.push(...org.retired);
+  held.push(...org.held);
   errors.push(...org.errors);
   const totalProcessed = consultantStarted + org.processed;
 
@@ -471,23 +475,9 @@ async function handleStuckPayoutsUnlocked(
   console.log(`   Permanently failed: ${failedCount}`);
   console.log(`   Skipped: ${skippedCount}`);
 
-  console.log(`   Retired (gateway does not know the id): ${retiredCount}`);
+  console.log(`   Held (gateway does not know the id): ${held.length}`);
 
   failures.flush();
-
-  // One expected warning per run, never one per row per tick (#1757).
-  if (retiredCount > 0) {
-    reportSentryMessage(
-      `handle-stuck-payouts: retired ${retiredCount} payout(s) whose gateway id the gateway does not know`,
-      {
-        subsystem: "payments",
-        op: "handle-stuck-payouts",
-        expected: true,
-        level: "warning",
-        extra: { retired },
-      },
-    );
-  }
 
   return {
     success: errors.length === 0,
@@ -496,8 +486,7 @@ async function handleStuckPayoutsUnlocked(
     retriedCount,
     failedCount,
     skippedCount,
-    retiredCount,
-    retired,
+    held,
     errors,
     timestamp: new Date().toISOString(),
   };
@@ -508,7 +497,7 @@ interface StuckOrgPayoutsRun {
   reconciled: number;
   retried: number;
   skipped: number;
-  retired: string[];
+  held: string[];
   errors: string[];
 }
 
@@ -522,13 +511,14 @@ async function handleStuckOrgPayouts(
   razorpayConfigured: boolean,
   limit: number,
   pastDeadline: () => boolean,
+  failures: RunFailureReporter,
 ): Promise<StuckOrgPayoutsRun> {
   const run: StuckOrgPayoutsRun = {
     processed: 0,
     reconciled: 0,
     retried: 0,
     skipped: 0,
-    retired: [],
+    held: [],
     errors: [],
   };
   const stuck = await prisma.organizationPayout.findMany({
@@ -554,7 +544,7 @@ async function handleStuckOrgPayouts(
       ),
     async (payout) => {
       try {
-        await reconcileStuckOrgPayout(payout, run);
+        await reconcileStuckOrgPayout(payout, run, failures);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         run.errors.push(`OrgPayout ${payout.id}: ${message}`);
@@ -567,6 +557,7 @@ async function handleStuckOrgPayouts(
 async function reconcileStuckOrgPayout(
   payout: { id: string; gatewayPayoutId: string | null; updatedAt: Date },
   run: StuckOrgPayoutsRun,
+  failures: RunFailureReporter,
 ): Promise<void> {
   let gatewayPayoutId = payout.gatewayPayoutId;
   if (!gatewayPayoutId) {
@@ -601,8 +592,13 @@ async function reconcileStuckOrgPayout(
 
   const lookup = await getRazorpayPayoutStatus(gatewayPayoutId);
   if (lookup.kind === "unknown_id") {
-    await markOrgPayoutFailed(payout.id, "GATEWAY_UNKNOWN_ID");
-    run.retired.push(payout.id);
+    run.held.push(payout.id);
+    failures.add(
+      STATUS_READ_HELD,
+      new Error("A payout's gateway id is unknown to the gateway; held"),
+      { payoutId: payout.id, gatewayPayoutId, detail: lookup.detail },
+      { level: "error" },
+    );
     return;
   }
   if (lookup.kind === "gateway_error") {

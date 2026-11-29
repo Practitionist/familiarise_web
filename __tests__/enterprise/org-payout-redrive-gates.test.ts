@@ -221,6 +221,7 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   releaseClawbackRecovery: jest.fn(async () => undefined),
 }));
 const listPayouts = jest.fn();
+const fetchPayout = jest.fn();
 const createPayout = jest.fn();
 const getAccountBalance = jest.fn();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
@@ -228,6 +229,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   isRazorpayPayoutsConfigured: () => true,
   getRazorpayPayoutsService: () => ({
     listPayouts: (...a: unknown[]) => listPayouts(...a),
+    fetchPayout: (...a: unknown[]) => fetchPayout(...a),
     createPayout: (...a: unknown[]) => createPayout(...a),
     getAccountBalance: (...a: unknown[]) => getAccountBalance(...a),
     generateIdempotencyKey: (id: string) => `idem_${id}`,
@@ -506,6 +508,46 @@ describe("before the claim, a refusing account check fails the payout", () => {
     expect(listPayouts).not.toHaveBeenCalled();
     expect(mockStatusTrail.op_1).toEqual(["APPROVED", "FAILED"]);
   });
+});
+
+describe("a status read never fails an organisation payout", () => {
+  it.each([
+    ["a 401 from a wrong key", 401, "Authentication failed"],
+    ["an id the gateway does not know", 404, "The id provided does not exist"],
+  ])(
+    "%s leaves the stale payout PROCESSING with its earnings, reported once",
+    async (_label, httpStatus, message) => {
+      process.env.RAZORPAYX_KEY_ID = "kx";
+      process.env.RAZORPAYX_KEY_SECRET = "sx";
+      const payout = addPayout("op_1", {
+        status: "PROCESSING",
+        gatewayPayoutId: "pout_1",
+        updatedAt: new Date(Date.now() - 2 * HOUR),
+      });
+      fetchPayout.mockRejectedValue(
+        new RazorpayXHttpError(message, "BAD_REQUEST_ERROR", httpStatus),
+      );
+
+      const run = await processPendingOrgPayouts();
+
+      expect(payout).toMatchObject({
+        status: "PROCESSING",
+        failureReason: null,
+      });
+      expect(earningsOf("op_1").map((e) => e.status)).toEqual([
+        "BATCHED",
+        "BATCHED",
+      ]);
+      expect(run.errors).toEqual([expect.stringContaining("op_1")]);
+      expect(reportSentryError).toHaveBeenCalledTimes(1);
+      expect(reportSentryError.mock.calls[0][1]).toMatchObject({
+        extra: {
+          count: 1,
+          sample: [expect.objectContaining({ payoutId: "op_1" })],
+        },
+      });
+    },
+  );
 });
 
 describe("one report per run, however many payouts", () => {

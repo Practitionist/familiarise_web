@@ -27,17 +27,20 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   CronLockUnavailableError: class extends Error {},
 }));
 
+const markOrgPayoutFailed = jest.fn().mockResolvedValue(undefined);
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
+  markOrgPayoutFailed: (...a: unknown[]) => markOrgPayoutFailed(...a),
+  applyOrgGatewayStatus: jest.fn(async () => false),
 }));
 
-// #1757 — the retire path reports ONE expected warning per run; count it.
-const reportSentryMessage = jest.fn();
+// A held payout is reported once per run through the run failure reporter.
+const reportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
-  reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
+  reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
 type Row = Record<string, unknown>;
@@ -265,14 +268,11 @@ describe("#1407 — retry reset loses the CAS", () => {
   });
 });
 
-/**
- * #1757 — a PROCESSING row whose gateway id the gateway has no record of (a
- * seed `po_…`, or a real orphan) used to fail the whole run on every tick.
- * It is now retired once through the canonical FAILED handler and reported
- * as an expected warning; a FAILED row leaves the cohort, so run two is silent.
- */
-describe("#1757 — unknown gateway id is retired once, not a run failure", () => {
-  it("RazorpayX 'does not exist' → FAILED/GATEWAY_UNKNOWN_ID via the handler, success:true, retired:1", async () => {
+// Invariant: an id the gateway does not know is doubt, not proof that no money
+// moved. The row stays PROCESSING with its earnings linked and the run reports
+// it once, naming the payout; a read error is a run error, as before.
+describe("a status read never fails a payout", () => {
+  it("an unknown id holds the row and reports it once per run", async () => {
     (global as unknown as { fetch: jest.Mock }).fetch = jest
       .fn()
       .mockResolvedValue({
@@ -285,54 +285,70 @@ describe("#1757 — unknown gateway id is retired once, not a run failure", () =
           },
         }),
       });
-    // The real handler CASes PROCESSING → FAILED; mirror that on the row.
-    handlePayoutWebhook.mockImplementationOnce(async () => {
-      payoutRow.status = "FAILED";
-    });
-    // The cohort query only walks PENDING/PROCESSING, so a FAILED row is gone.
-    prismaStub.consultantPayout.findMany.mockImplementation(async () =>
-      payoutRow.status === "PROCESSING" ? [payoutRow] : [],
-    );
 
     const first = await handleStuckPayouts();
 
-    expect(handlePayoutWebhook).toHaveBeenCalledTimes(1);
-    expect(handlePayoutWebhook).toHaveBeenCalledWith(
-      "RAZORPAY",
-      "pout_live_1",
-      "FAILED",
-      "GATEWAY_UNKNOWN_ID",
-    );
-    expect(first.success).toBe(true);
-    expect(first.errors).toEqual([]);
-    expect(first.retiredCount).toBe(1);
-    expect(first.retired).toEqual(["po_stuck_1"]);
-    expect(reportSentryMessage).toHaveBeenCalledTimes(1);
-    expect(reportSentryMessage.mock.calls[0][1]).toMatchObject({
-      expected: true,
-      extra: { retired: ["po_stuck_1"] },
+    expect(handlePayoutWebhook).not.toHaveBeenCalled();
+    expect(prismaStub.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(payoutRow.status).toBe("PROCESSING");
+    expect(first.held).toEqual(["po_stuck_1"]);
+    expect(reportSentryError).toHaveBeenCalledTimes(1);
+    expect(reportSentryError.mock.calls[0][1]).toMatchObject({
+      level: "error",
+      extra: {
+        count: 1,
+        sample: [expect.objectContaining({ payoutId: "po_stuck_1" })],
+      },
     });
 
+    // Still PROCESSING, so the next run reads it again and reports it again.
     const second = await handleStuckPayouts();
-    expect(handlePayoutWebhook).toHaveBeenCalledTimes(1);
-    expect(second.retiredCount).toBe(0);
-    expect(reportSentryMessage).toHaveBeenCalledTimes(1);
+    expect(handlePayoutWebhook).not.toHaveBeenCalled();
+    expect(second.held).toEqual(["po_stuck_1"]);
+    expect(reportSentryError).toHaveBeenCalledTimes(2);
   });
 
-  it("a 5xx from the gateway keeps today's behaviour: run error, not retired", async () => {
+  it.each([
+    ["a 5xx", 503, { error: { code: "SERVER_ERROR" } }],
+    [
+      "a 400 that names no missing id",
+      400,
+      {
+        error: {
+          code: "BAD_REQUEST_ERROR",
+          description: "Amount must be a positive integer",
+        },
+      },
+    ],
+  ])("%s is a run error and moves nothing", async (_label, status, body) => {
     (global as unknown as { fetch: jest.Mock }).fetch = jest
       .fn()
-      .mockResolvedValue({
-        ok: false,
-        status: 503,
-        json: async () => ({ error: { code: "SERVER_ERROR" } }),
-      });
+      .mockResolvedValue({ ok: false, status, json: async () => body });
 
     const result = await handleStuckPayouts();
 
     expect(handlePayoutWebhook).not.toHaveBeenCalled();
     expect(result.success).toBe(false);
-    expect(result.retiredCount).toBe(0);
-    expect(reportSentryMessage).not.toHaveBeenCalled();
+    expect(result.held).toEqual([]);
   });
+});
+
+it("an unknown id holds a stuck organisation payout too", async () => {
+  prismaStub.consultantPayout.findMany.mockResolvedValueOnce([]);
+  prismaStub.organizationPayout.findMany.mockResolvedValueOnce([
+    { id: "op_stuck_1", gatewayPayoutId: "pout_org_1", updatedAt: new Date(0) },
+  ]);
+  (global as unknown as { fetch: jest.Mock }).fetch = jest
+    .fn()
+    .mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({ error: { description: "not found" } }),
+    });
+
+  const result = await handleStuckPayouts();
+
+  expect(markOrgPayoutFailed).not.toHaveBeenCalled();
+  expect(result.held).toEqual(["op_stuck_1"]);
+  expect(reportSentryError).toHaveBeenCalledTimes(1);
 });
