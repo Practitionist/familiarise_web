@@ -168,6 +168,7 @@ describe("the discovery pass runs after the poll", () => {
       alreadyKnown: 1,
       updated: 0,
       notAdopted: 0,
+      listedBehind: 0,
       unknownPayment: 0,
       waiting: 0,
       untried: 0,

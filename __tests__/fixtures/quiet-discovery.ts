@@ -25,6 +25,7 @@ export const quietDisputeDiscovery = (): DisputeDiscoveryRun => ({
   alreadyKnown: 0,
   updated: 0,
   notAdopted: 0,
+  listedBehind: 0,
   unknownPayment: 0,
   waiting: 0,
   untried: 0,

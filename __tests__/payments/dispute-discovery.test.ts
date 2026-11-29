@@ -248,6 +248,22 @@ describe("a dispute the database holds", () => {
     expect(run).toMatchObject({ updated: 1, notAdopted: 0 });
   });
 
+  it("never moves a dispute under review back to needing a response from the list, and still applies a forward move", async () => {
+    mockList.mockResolvedValue([
+      listed("disp_review", { status: "open" }),
+      listed("disp_open", { status: "under_review" }),
+    ]);
+    held({ disp_review: "UNDER_REVIEW", disp_open: "NEEDS_RESPONSE" });
+    db.dispute.findUnique.mockResolvedValue({ status: "UNDER_REVIEW" });
+
+    const run = await discoverGatewayDisputes(never);
+
+    expect(mockHandleDisputeUpdated.mock.calls.map((c) => c[0])).toEqual([
+      "disp_open",
+    ]);
+    expect(run).toMatchObject({ listedBehind: 1, updated: 1, notAdopted: 0 });
+  });
+
   it("hands a won dispute listed in a later phase to handleDisputeUpdated under one stable event id, and counts it not adopted", async () => {
     mockList.mockResolvedValue([
       listed("disp_won", { status: "open", phase: "pre_arbitration" }),

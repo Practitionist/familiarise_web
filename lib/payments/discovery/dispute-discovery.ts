@@ -69,6 +69,8 @@ export interface DisputeDiscoveryRun {
   updated: number;
   /** Disputes whose row differs from the listing and that the handler left as they were. */
   notAdopted: number;
+  /** Disputes under review that the list shows open: never moved back from a list, which may be older than the row. */
+  listedBehind: number;
   /** Disputes the handler deferred in this run: no payment row is held for them, or it is still PENDING. */
   unknownPayment: number;
   /** Remembered and passed over with no hand-over: deferred by the handler within the retry time, or met after the run's bound on gateway reads was spent. */
@@ -191,6 +193,7 @@ export async function discoverGatewayDisputes(
     alreadyKnown: 0,
     updated: 0,
     notAdopted: 0,
+    listedBehind: 0,
     unknownPayment: 0,
     waiting: 0,
     untried: 0,
@@ -260,6 +263,11 @@ export async function discoverGatewayDisputes(
         !isTerminalDisputeChange(status, mapped, listed.phase)
       ) {
         run.alreadyKnown++;
+        continue;
+      }
+      // A re-open is adopted from its webhook or the poll of stored disputes, which reads that dispute fresh.
+      if (status === "UNDER_REVIEW" && mapped === "NEEDS_RESPONSE") {
+        run.listedBehind++;
         continue;
       }
       const needsGatewayRead =
