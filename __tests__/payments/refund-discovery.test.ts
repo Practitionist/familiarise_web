@@ -550,23 +550,93 @@ describe("the window and its position", () => {
     });
   });
 
-  it("keeps the page for the next run when a hand-over fails, and still hands over the rest of it", async () => {
-    mockList.mockResolvedValue([listed("rfnd_bad"), listed("rfnd_good")]);
+  it("moves past a refund whose hand-over throws, and holds the next window open to try it again", async () => {
+    const created = NOW_S - 2 * DAY_S;
+    mockList.mockResolvedValue([
+      listed("rfnd_bad", { created_at: created }),
+      listed("rfnd_good"),
+    ]);
     mockHandleRefundCreated
       .mockRejectedValueOnce(new Error("could not serialize access"))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValue(undefined);
 
-    const run = await discoverGatewayRefunds(never, NOW);
+    const first = await discoverGatewayRefunds(never, NOW);
 
     expect(mockHandleRefundCreated).toHaveBeenCalledTimes(2);
-    expect(run.errors).toEqual(["Refund rfnd_bad: could not serialize access"]);
-    expect(run).toMatchObject({ imported: 1, stoppedShort: null });
-    expect(positionOf(run)).toEqual({
-      since: null,
-      window: { from: NOW_S - 7 * DAY_S, to: NOW_S, skip: 0 },
-      cutRuns: 0,
-      deferred: [],
+    expect(first.errors).toEqual([
+      "Refund rfnd_bad: could not serialize access",
+    ]);
+    expect(first).toMatchObject({
+      imported: 1,
+      notHeld: 0,
+      stoppedShort: null,
     });
+    expect(positionOf(first)).toEqual({
+      since: NOW_S,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        {
+          id: "rfnd_bad",
+          createdAt: created,
+          triedAt: NOW_S - 6 * HOUR_S,
+          failures: 1,
+        },
+      ],
+    });
+
+    mockList.mockResolvedValue([listed("rfnd_bad", { created_at: created })]);
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    const second = await discoverGatewayRefunds(never, minutesLater(15));
+
+    expect(mockList).toHaveBeenLastCalledWith(
+      { from: created - 1, to: NOW_S + 900 },
+      100,
+      0,
+    );
+    expect(second).toMatchObject({ imported: 1, errors: [] });
+    expect(positionOf(second).deferred).toEqual([]);
+  });
+
+  it("stops handing over a refund after three failed hand-overs, reports it by id, and no longer holds the window for it", async () => {
+    const created = NOW_S - 2 * DAY_S;
+    storedState({
+      since: NOW_S - 900,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        {
+          id: "rfnd_bad",
+          createdAt: created,
+          triedAt: NOW_S - 7 * HOUR_S,
+          failures: 2,
+        },
+      ],
+    });
+    mockList.mockResolvedValue([listed("rfnd_bad", { created_at: created })]);
+    mockHandleRefundCreated.mockRejectedValue(new Error("ledger refused"));
+
+    const third = await discoverGatewayRefunds(never, NOW);
+
+    expect(third).toMatchObject({ notHeld: 1 });
+    expect(mockStanding).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: "reconcile-pending-refunds:discovery-not-held",
+        ids: ["rfnd_bad"],
+        message: expect.stringContaining("Hand-over kept failing: rfnd_bad"),
+      }),
+    );
+
+    mockList.mockResolvedValue([]);
+    mockReadCheckpoint.mockResolvedValue(third.checkpoint);
+    await discoverGatewayRefunds(never, minutesLater(15));
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(1);
+    expect(mockList).toHaveBeenLastCalledWith(
+      { from: NOW_S - DAY_S, to: NOW_S + 900 },
+      100,
+      0,
+    );
   });
 
   it("keeps the position it reached when a database read fails on a later page", async () => {

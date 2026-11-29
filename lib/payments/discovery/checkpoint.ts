@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 
 /** The bound that ended a discovery pass before the end of its list. */
@@ -17,6 +17,47 @@ export const DEFERRED_RETRY_SECONDS = 6 * 60 * 60;
 export const DEFERRED_KEEP_SECONDS = 7 * 24 * 60 * 60;
 /** The most deferrals a pass remembers in its checkpoint. */
 export const MAX_REMEMBERED_DEFERRALS = 100;
+/** A hand-over that has thrown this many times is not started again while it is remembered. */
+export const MAX_HANDOVER_FAILURES = 3;
+
+/** What every remembered id carries: when it was last tried, and how many of its hand-overs threw. */
+export const rememberedEntryShape = {
+  id: z.string(),
+  triedAt: z.number().int(),
+  failures: z.number().int().positive().optional(),
+};
+interface Remembered {
+  triedAt: number;
+  failures?: number;
+}
+
+/** True once a remembered id's hand-over has thrown as often as a pass tries it. */
+export function givenUp(entry: Remembered | undefined): boolean {
+  return (entry?.failures ?? 0) >= MAX_HANDOVER_FAILURES;
+}
+
+/**
+ * Remembers a hand-over that threw, due again when it is next met, so the walk
+ * moves on: "retry" while tries are left, "given-up" at the last one, "no-room"
+ * when the id could not be remembered.
+ */
+export function rememberFailure<T extends Remembered>(
+  remembered: Map<string, T>,
+  id: string,
+  entry: T,
+  nowSeconds: number,
+): "retry" | "given-up" | "no-room" {
+  const prior = remembered.get(id);
+  if (!prior && remembered.size >= MAX_REMEMBERED_DEFERRALS) return "no-room";
+  const failed = {
+    ...entry,
+    triedAt: nowSeconds - DEFERRED_RETRY_SECONDS,
+    failures: (prior?.failures ?? 0) + 1,
+  };
+  remembered.set(id, failed);
+  return givenUp(failed) ? "given-up" : "retry";
+}
+
 /** Once this many hand-overs of a run have cost a gateway read and ended deferred, no further one starts. */
 export const GATEWAY_READ_DEFERRALS_PER_RUN = 5;
 

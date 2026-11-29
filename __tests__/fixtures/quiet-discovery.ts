@@ -29,6 +29,7 @@ export const quietDisputeDiscovery = (): DisputeDiscoveryRun => ({
   unknownPayment: 0,
   waiting: 0,
   untried: 0,
+  failing: 0,
   errors: [],
   stoppedShort: null,
   checkpoint: '{"skip":0,"cutRuns":0,"deferred":[]}',

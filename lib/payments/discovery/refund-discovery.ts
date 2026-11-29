@@ -26,7 +26,11 @@ import {
   DEFERRED_KEEP_SECONDS,
   DEFERRED_RETRY_SECONDS,
   gatewayReadTurn,
+  givenUp,
+  MAX_HANDOVER_FAILURES,
   MAX_REMEMBERED_DEFERRALS,
+  rememberedEntryShape,
+  rememberFailure,
   notAttemptedMessage,
   readDiscoveryState,
   type DiscoveryStoppedShort,
@@ -49,8 +53,9 @@ const FIRST_LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
  * `since` is the end of the last window read to its last page. `window` is one
  * still being paged: its bounds stay fixed so `skip` keeps its meaning across
  * runs. `cutRuns` counts runs in a row that a bound ended. `deferred` are
- * refunds the handler deferred, with when the gateway created each and when it
- * was last tried: the next window opens no later than the oldest of them.
+ * refunds the handler deferred or whose hand-over threw, with when the gateway
+ * created each and when it was last tried: the next window opens no later than
+ * the oldest of them still being tried.
  */
 const stateSchema = z.object({
   since: z.number().int().positive().nullable(),
@@ -65,9 +70,8 @@ const stateSchema = z.object({
   deferred: z
     .array(
       z.object({
-        id: z.string(),
+        ...rememberedEntryShape,
         createdAt: z.number().int().positive(),
-        triedAt: z.number().int(),
       }),
     )
     .max(MAX_REMEMBERED_DEFERRALS)
@@ -95,7 +99,7 @@ export interface RefundDiscoveryRun {
   unknownPayment: number;
   /** Remembered and passed over with no hand-over: deferred by the handler within the retry time, or met after the run's bound on gateway reads was spent. */
   waiting: number;
-  /** Refunds that do not hold the window: deferred and created over 7 days ago, or met when no further deferral could be remembered. */
+  /** Refunds no longer retried: created over 7 days ago, a hand-over that threw its last allowed time, or met when no more could be remembered. */
   notHeld: number;
   /** Refunds the gateway lists as failed; never handed over, so this pass fails nothing. */
   gatewayFailed: number;
@@ -108,6 +112,13 @@ export interface RefundDiscoveryRun {
 }
 
 type HandOver = "imported" | "unknown-payment" | "no-refund-row";
+
+/** Why a refund is no longer retried, as the not-held finding groups its ids. */
+const NOT_HELD_GROUPS = {
+  deferred: "Deferred by the handler",
+  failed: "Hand-over kept failing",
+} as const;
+type NotHeld = { id: string; kind: keyof typeof NOT_HELD_GROUPS };
 
 /**
  * Hands one listed refund to the webhook's handler with what its event would
@@ -179,9 +190,10 @@ async function readPageRows(page: RazorpayListedRefund[]) {
 
 /**
  * One bounded pass. The position moves past a page when every refund on it was
- * handed over or passed over as a remembered deferral, and past a window only
- * at its last page. A refund the handler defers is remembered, and holds the
- * next window open back to its creation until it is imported or 7 days old.
+ * handed over or passed over as remembered, and past a window only at its last
+ * page. A refund the handler defers, or whose hand-over throws, is remembered
+ * and holds the next window open back to its creation until it is imported, 7
+ * days old, or has thrown as often as it is tried.
  */
 export async function discoverGatewayRefunds(
   outOfTime: () => boolean,
@@ -216,7 +228,9 @@ export async function discoverGatewayRefunds(
   );
   // One second earlier, whether or not the gateway's `from` is inclusive.
   const oldestDeferred = Math.min(
-    ...state.deferred.map((entry) => entry.createdAt - 1),
+    ...state.deferred
+      .filter((entry) => !givenUp(entry))
+      .map((entry) => entry.createdAt - 1),
   );
   const window = state.window ?? {
     from: Math.min(
@@ -233,7 +247,7 @@ export async function discoverGatewayRefunds(
   const waiting: string[] = [];
   const overRunBound: string[] = [];
   const untried: string[] = [];
-  const notHeld: string[] = [];
+  const notHeld: NotHeld[] = [];
   let gatewayReadDeferrals = 0;
   let skip = window.skip;
   let pagesHandled = 0;
@@ -269,7 +283,6 @@ export async function discoverGatewayRefunds(
       break;
     }
     const { known, localOrders } = rows;
-    let pageFailed = false;
     let cutInPage = false;
     for (const listed of page) {
       if (known.has(listed.id)) {
@@ -280,6 +293,10 @@ export async function discoverGatewayRefunds(
       if (mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED) {
         run.gatewayFailed++;
         remembered.delete(listed.id);
+        continue;
+      }
+      if (givenUp(remembered.get(listed.id))) {
+        notHeld.push({ id: listed.id, kind: "failed" });
         continue;
       }
       const localOrderId = localOrders.get(listed.payment_id);
@@ -323,29 +340,35 @@ export async function discoverGatewayRefunds(
             triedAt: nowSeconds,
           });
         } else {
-          notHeld.push(listed.id);
+          notHeld.push({ id: listed.id, kind: "deferred" });
         }
       } catch (error) {
-        pageFailed = true;
         run.errors.push(`Refund ${listed.id}: ${errorMessageOf(error)}`);
+        const kept = rememberFailure(
+          remembered,
+          listed.id,
+          { createdAt: listed.created_at, triedAt: nowSeconds },
+          nowSeconds,
+        );
+        if (kept !== "retry") notHeld.push({ id: listed.id, kind: "failed" });
       }
     }
     if (cutInPage) {
       run.stoppedShort = { bound: "deadline", pagesHandled };
       break;
     }
-    if (pageFailed) break;
     pagesHandled++;
     skip += page.length;
     windowDone = page.length < PAGE_SIZE;
   }
 
   if (windowDone) {
-    // A deferral this old stops holding the window: the webhook sweep gives up at the same age.
+    // An entry this old is forgotten: the webhook sweep gives up at the same age. One given up on was reported then.
     for (const [id, entry] of remembered) {
       if (entry.createdAt > window.to - DEFERRED_KEEP_SECONDS) continue;
       remembered.delete(id);
-      notHeld.push(id);
+      if (givenUp(entry)) continue;
+      notHeld.push({ id, kind: entry.failures ? "failed" : "deferred" });
     }
   }
   run.unknownPayment = unknownPayment.length;
@@ -381,7 +404,7 @@ export async function discoverGatewayRefunds(
 async function reportDiscoveryFindings(
   unknownPayment: string[],
   notAttempted: { overRunBound: string[]; untried: string[] },
-  notHeld: string[],
+  notHeld: NotHeld[],
   stoppedShort: DiscoveryStoppedShort | null,
   next: DiscoveryState,
 ): Promise<void> {
@@ -416,11 +439,19 @@ async function reportDiscoveryFindings(
     });
   }
   if (notHeld.length > 0) {
-    const message = `Refund discovery: ${notHeld.length} gateway refund(s) the handler deferred are no longer retried: still deferred 7 days after the gateway created them, or deferred while ${MAX_REMEMBERED_DEFERRALS} deferred refunds were already remembered. Record each by hand once its payment is recorded`;
+    const ids = notHeld.map((entry) => entry.id);
+    const groups = Object.entries(NOT_HELD_GROUPS)
+      .map(([kind, label]) => ({
+        label,
+        ids: notHeld.filter((entry) => entry.kind === kind).map((e) => e.id),
+      }))
+      .filter((group) => group.ids.length > 0)
+      .map((group) => `${group.label}: ${group.ids.join(", ")}`);
+    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried: 7 days have passed since the gateway created them, their hand-over threw ${MAX_HANDOVER_FAILURES} times, or ${MAX_REMEMBERED_DEFERRALS} refunds were already remembered. ${groups.join(". ")}. Record each by hand`;
     await reportStandingFinding(
       {
         key: `${REFUND_DISCOVERY_JOB}:discovery-not-held`,
-        ids: notHeld,
+        ids,
         message,
       },
       () =>
@@ -429,7 +460,7 @@ async function reportDiscoveryFindings(
           op: "refund-discovery.not-held",
           level: "error",
           tags: { provider: "razorpay" },
-          extra: { gatewayRefundIds: notHeld },
+          extra: { gatewayRefundIds: ids },
         }),
     );
   }

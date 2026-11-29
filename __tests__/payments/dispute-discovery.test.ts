@@ -510,23 +510,84 @@ describe("the place in the list", () => {
     expect(positionOf(run)).toEqual({ skip: 0, cutRuns: 1, deferred: [] });
   });
 
-  it("keeps the page for the next run when a hand-over fails, and still hands over the rest of it", async () => {
-    mockReadCheckpoint.mockResolvedValue(
-      JSON.stringify({ skip: 100, cutRuns: 0 }),
+  it("moves past a dispute whose hand-over throws, remembers the failure, and tries it again when the walk next meets it", async () => {
+    db.dispute.findMany.mockImplementation(
+      async (args: { where: { disputeId: { in: string[] } } }) =>
+        args.where.disputeId.in
+          .filter((id) => id.startsWith("disp_first"))
+          .map((disputeId) => ({ disputeId, status: "NEEDS_RESPONSE" })),
     );
-    mockList.mockResolvedValue([listed("disp_bad"), listed("disp_good")]);
-    mockHandleDisputeCreated
-      .mockRejectedValueOnce(new Error("could not serialize access"))
-      .mockResolvedValueOnce(undefined);
+    mockHandleDisputeCreated.mockImplementation(async (id: string) => {
+      if (id === "disp_bad") throw new Error("could not serialize access");
+    });
+    mockList.mockResolvedValueOnce(
+      fullPage("disp_first")
+        .slice(0, 98)
+        .concat([listed("disp_bad"), listed("disp_good")]),
+    );
+    mockList.mockResolvedValueOnce([]);
 
-    const run = await discoverGatewayDisputes(never);
+    const first = await discoverGatewayDisputes(never, NOW);
 
-    expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(2);
-    expect(run.errors).toEqual([
+    expect(first.errors).toEqual([
       "Dispute disp_bad: could not serialize access",
     ]);
-    expect(run).toMatchObject({ imported: 1, stoppedShort: null });
-    expect(positionOf(run)).toEqual({ skip: 100, cutRuns: 0, deferred: [] });
+    expect(first).toMatchObject({
+      imported: 1,
+      failing: 0,
+      stoppedShort: null,
+    });
+    // The full page is behind it: the failed dispute does not hold the walk.
+    expect(mockList).toHaveBeenCalledWith(100, 100);
+    expect(positionOf(first)).toEqual({
+      skip: 0,
+      cutRuns: 0,
+      deferred: [{ id: "disp_bad", triedAt: NOW_S - 6 * HOUR_S, failures: 1 }],
+    });
+
+    mockHandleDisputeCreated.mockReset();
+    mockHandleDisputeCreated.mockResolvedValue(undefined);
+    mockList.mockResolvedValue([listed("disp_bad")]);
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    const second = await discoverGatewayDisputes(never, hoursLater(1));
+
+    expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(1);
+    expect(second).toMatchObject({ imported: 1, errors: [] });
+    expect(positionOf(second).deferred).toEqual([]);
+  });
+
+  it("remembers a failed settlement of a dispute it already holds, and stops after three failures with the id reported", async () => {
+    mockList.mockResolvedValue([
+      listed("disp_review", { status: "lost", amount_deducted: 50_000 }),
+    ]);
+    held({ disp_review: "UNDER_REVIEW" });
+    mockHandleDisputeUpdated.mockRejectedValue(new Error("ledger refused"));
+
+    let run = await discoverGatewayDisputes(never, NOW);
+    for (const hour of [1, 2]) {
+      expect(run).toMatchObject({ failing: 0 });
+      mockReadCheckpoint.mockResolvedValue(run.checkpoint);
+      run = await discoverGatewayDisputes(never, hoursLater(hour));
+    }
+
+    expect(mockHandleDisputeUpdated).toHaveBeenCalledTimes(3);
+    expect(run).toMatchObject({ failing: 1 });
+    expect(positionOf(run).deferred).toEqual([
+      expect.objectContaining({ id: "disp_review", failures: 3 }),
+    ]);
+    expect(mockStanding).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: "reconcile-disputes:discovery-failing",
+        ids: ["disp_review"],
+      }),
+    );
+
+    // A fourth walk passes it over, still reported, with no hand-over.
+    mockReadCheckpoint.mockResolvedValue(run.checkpoint);
+    const fourth = await discoverGatewayDisputes(never, hoursLater(3));
+
+    expect(mockHandleDisputeUpdated).toHaveBeenCalledTimes(3);
+    expect(fourth).toMatchObject({ failing: 1, errors: [] });
   });
 
   it("keeps the position it reached when a database read fails on a later page", async () => {
