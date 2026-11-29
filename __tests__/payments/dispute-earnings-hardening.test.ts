@@ -318,6 +318,15 @@ function makeTxStub() {
         store.payouts.set(where.id, data.status);
         return { count: 1 };
       },
+      // The cancel reads back the payouts its CAS missed that are still open.
+      findMany: async ({
+        where,
+      }: {
+        where: { id: { in: string[] }; status: { in: string[] } };
+      }) =>
+        where.id.in
+          .filter((id) => where.status.in.includes(store.payouts.get(id) ?? ""))
+          .map((id) => ({ id })),
     },
     // Card-funded unless a test says otherwise (FIN-21).
     paymentLeg: { count: async () => 0 },
