@@ -906,13 +906,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "expire-recordings": {
     meta: {
       title: "Expire recordings",
-      description: "Queue recording retention and asset cleanup",
+      description:
+        "Queue recording retention, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Due three times a day in its window; a probe would save at most 90 calls a month.",
+        "Pages the recordings bucket, which no database probe can see; due three times a day in its window.",
     },
     build: () =>
       cleanupRoute({

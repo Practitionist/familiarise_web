@@ -2,14 +2,20 @@
  * Keeps the digital products bucket equal to what the rows promise: deletes
  * the objects of versions superseded over 30 days ago or older than their
  * lineage's two newest (stamping purgedAt), retires and clears REJECTED and
- * abandoned PENDING uploads older than a day,
- * and pages through the bucket deleting objects older than a day no row names.
+ * abandoned PENDING uploads older than a day (aborting a multipart upload
+ * first), and pages through the bucket deleting objects older than a day
+ * that no row or live upload session names.
  */
 import prisma from "@/lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { reportSentryError } from "@/lib/observability/report";
-import { deleteR2Object, listR2Keys } from "@/lib/storage/r2-client";
+import {
+  abortR2MultipartUpload,
+  deleteR2Object,
+  listR2Keys,
+} from "@/lib/storage/r2-client";
+import { abortProductAssetUploads } from "@/lib/storage/multipart-upload";
 import { DIGITAL_PRODUCT_KEY_PREFIX } from "@/lib/digital-products/constants";
 
 const JOB = "reconcile-digital-product-storage";
@@ -102,10 +108,62 @@ async function purgeSuperseded(
   return purgeSupersededObjects(bucket, rows, failures, now);
 }
 
+/** Session states whose R2 upload may still hold parts; an ABORTED one may have failed its R2 abort. */
+const UNFINISHED_UPLOAD = ["OPEN", "ASSEMBLED", "ABORTED"] as const;
+
 /**
- * Retire abandoned PENDING uploads to REJECTED by CAS before any vendor delete,
- * so a racing commit can no longer verify them; a REJECTED row keeps naming its
- * key until R2 confirms the delete, and only then is removed.
+ * Abort the R2 multipart upload of each row that has an unfinished one, after
+ * CASing its session to ABORTED so no part can be presigned again; returns the
+ * ids of rows whose upload R2 has not confirmed gone.
+ */
+async function abortDeadMultipart(
+  bucket: string,
+  rows: {
+    id: string;
+    multipartUpload: {
+      storageKey: string;
+      r2UploadId: string;
+      status: string;
+    } | null;
+  }[],
+  failures: string[],
+): Promise<Set<string>> {
+  const live = rows.flatMap(({ id, multipartUpload: upload }) =>
+    upload && UNFINISHED_UPLOAD.some((s) => s === upload.status)
+      ? [{ id, upload }]
+      : [],
+  );
+  const held = new Set<string>();
+  if (live.length === 0) return held;
+  await abortProductAssetUploads(
+    prisma,
+    live.map((r) => r.id),
+  );
+  for (let i = 0; i < live.length; i += DELETE_CONCURRENCY) {
+    const chunk = live.slice(i, i + DELETE_CONCURRENCY);
+    const results = await Promise.all(
+      chunk.map(({ upload }) =>
+        abortR2MultipartUpload({
+          key: upload.storageKey,
+          uploadId: upload.r2UploadId,
+          bucket,
+        }),
+      ),
+    );
+    results.forEach((res, j) => {
+      if (res.success) return;
+      held.add(chunk[j].id);
+      failures.push(`${chunk[j].id}: ${res.error ?? "multipart abort failed"}`);
+    });
+  }
+  return held;
+}
+
+/**
+ * Abort an abandoned upload's R2 multipart upload, then retire PENDING rows to
+ * REJECTED by CAS before any object delete, so a racing commit can no longer
+ * verify them; a REJECTED row keeps naming its key (and its session) until R2
+ * confirms both the abort and the delete, and only then is removed.
  */
 async function clearDeadUploads(
   bucket: string,
@@ -121,8 +179,16 @@ async function clearDeadUploads(
     },
     orderBy: { createdAt: "asc" },
     take: limit,
-    select: { id: true, storageKey: true, status: true },
+    select: {
+      id: true,
+      storageKey: true,
+      status: true,
+      multipartUpload: {
+        select: { storageKey: true, r2UploadId: true, status: true },
+      },
+    },
   });
+  const unaborted = await abortDeadMultipart(bucket, rows, failures);
   const pendingIds = rows
     .filter((r) => r.status === "PENDING")
     .map((r) => r.id);
@@ -141,7 +207,9 @@ async function clearDeadUploads(
     retired.map((r) => r.storageKey),
     failures,
   );
-  const ids = retired.filter((r) => deleted.has(r.storageKey)).map((r) => r.id);
+  const ids = retired
+    .filter((r) => deleted.has(r.storageKey) && !unaborted.has(r.id))
+    .map((r) => r.id);
   if (ids.length === 0) return 0;
   const res = await prisma.digitalProductAsset.deleteMany({
     where: { id: { in: ids }, status: "REJECTED" },
@@ -164,13 +232,25 @@ async function deleteOrphanPage(
   const old = page.objects.filter(
     (o) => o.lastModified && now.getTime() - o.lastModified.getTime() > DAY_MS,
   );
-  const known = old.length
-    ? await prisma.digitalProductAsset.findMany({
-        where: { storageKey: { in: old.map((o) => o.key) } },
-        select: { storageKey: true },
-      })
-    : [];
-  const knownKeys = new Set(known.map((k) => k.storageKey));
+  const keys = old.map((o) => o.key);
+  // A live upload session names its key as well as its asset row does.
+  const [known, uploading] = keys.length
+    ? await Promise.all([
+        prisma.digitalProductAsset.findMany({
+          where: { storageKey: { in: keys } },
+          select: { storageKey: true },
+        }),
+        prisma.multipartUpload.findMany({
+          where: {
+            purpose: "PRODUCT_ASSET",
+            status: { in: ["OPEN", "ASSEMBLED"] },
+            storageKey: { in: keys },
+          },
+          select: { storageKey: true },
+        }),
+      ])
+    : [[], []];
+  const knownKeys = new Set([...known, ...uploading].map((k) => k.storageKey));
   const orphans = old.map((o) => o.key).filter((k) => !knownKeys.has(k));
   const deleted = await deleteAll(bucket, orphans, failures);
   return {

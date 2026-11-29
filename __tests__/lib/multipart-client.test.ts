@@ -4,14 +4,15 @@
 
 import {
   openUpload,
+  recordingUploadPath,
   sendMissingParts,
   UploadRequestError,
 } from "@/lib/storage/multipart-client";
 import {
-  openUploadBodySchema,
   presignPartsBodySchema,
   type UploadSessionView,
-} from "@/lib/stream/recording-upload-contract";
+} from "@/lib/storage/multipart-contract";
+import { openUploadBodySchema } from "@/lib/stream/recording-upload-contract";
 
 const session = (uploaded: number[] = []): UploadSessionView => ({
   id: "s-1",
@@ -26,6 +27,7 @@ const session = (uploaded: number[] = []): UploadSessionView => ({
   recordingId: null,
 });
 const file = new Blob([new Uint8Array(50)]);
+const PATH = recordingUploadPath("s-1");
 
 interface Call {
   url: string;
@@ -68,7 +70,7 @@ describe("sendMissingParts", () => {
   it("on resume sends only the parts R2 does not hold, and counts the held bytes first", async () => {
     const api = fakeFetch(() => 200);
     const progress: number[] = [];
-    await sendMissingParts(session([1, 3]), file, {
+    await sendMissingParts(PATH, session([1, 3]), file, {
       signal: new AbortController().signal,
       onProgress: (b) => progress.push(b),
     });
@@ -86,7 +88,7 @@ describe("sendMissingParts", () => {
     const api = fakeFetch((part, attempt) =>
       part === 2 && attempt < 3 ? 503 : 200,
     );
-    await sendMissingParts(session(), file, {
+    await sendMissingParts(PATH, session(), file, {
       signal: new AbortController().signal,
       onProgress: () => undefined,
       backoffMs: 1,
@@ -98,7 +100,7 @@ describe("sendMissingParts", () => {
     const api = fakeFetch((part, attempt) =>
       part === 1 && attempt === 1 ? 403 : 200,
     );
-    await sendMissingParts(session([2, 3, 4, 5]), file, {
+    await sendMissingParts(PATH, session([2, 3, 4, 5]), file, {
       signal: new AbortController().signal,
       onProgress: () => undefined,
       backoffMs: 1,
@@ -109,7 +111,7 @@ describe("sendMissingParts", () => {
   it("gives up on a part R2 refuses for good", async () => {
     fakeFetch((part) => (part === 1 ? 400 : 200));
     await expect(
-      sendMissingParts(session(), file, {
+      sendMissingParts(PATH, session(), file, {
         signal: new AbortController().signal,
         onProgress: () => undefined,
         backoffMs: 1,
@@ -143,7 +145,7 @@ describe("sendMissingParts", () => {
     }) as unknown as typeof fetch;
 
     await expect(
-      sendMissingParts(session(), file, {
+      sendMissingParts(PATH, session(), file, {
         signal: controller.signal,
         onProgress: () => undefined,
       }),
@@ -179,7 +181,7 @@ describe("contract", () => {
   it("every presign request parses under the route's schema, at most 20 parts each", async () => {
     const api = fakeFetch(() => 200);
     const big = { ...session(), sizeBytes: 450, partCount: 45 };
-    await sendMissingParts(big, new Blob([new Uint8Array(450)]), {
+    await sendMissingParts(PATH, big, new Blob([new Uint8Array(450)]), {
       signal: new AbortController().signal,
       onProgress: () => undefined,
     });
