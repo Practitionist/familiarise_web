@@ -212,6 +212,177 @@ async function readPageRows(page: RazorpayListedRefund[]) {
   return { known, localOrders };
 }
 
+type RememberedRefund = Omit<DiscoveryState["deferred"][number], "id">;
+
+/** What one run gathers across its pages. */
+interface RefundPass {
+  run: RefundDiscoveryRun;
+  nowSeconds: number;
+  remembered: Map<string, RememberedRefund>;
+  unknownPayment: string[];
+  waiting: string[];
+  notAttempted: NotAttempted;
+  notHeld: NotHeld[];
+  gatewayReadDeferrals: number;
+  pendingWaits: number;
+  /** Remembered pending refunds listed as settled that this run had no turn for; they outlive the window's end. */
+  settledUnattempted: Set<string>;
+}
+
+/** Remembers `entry` when the id is already remembered or room is left; false otherwise. */
+function rememberRefund(
+  pass: RefundPass,
+  id: string,
+  entry: RememberedRefund,
+): boolean {
+  const { remembered } = pass;
+  if (!remembered.has(id) && remembered.size >= MAX_REMEMBERED_DEFERRALS) {
+    return false;
+  }
+  remembered.set(id, entry);
+  return true;
+}
+
+/** True when a refund whose hand-over costs a gateway read gets no turn in this run; counts and remembers why. */
+function withoutGatewayReadTurn(
+  pass: RefundPass,
+  listed: RazorpayListedRefund,
+): boolean {
+  const { remembered, nowSeconds } = pass;
+  // A remembered pending refund the list now shows settled is due at once: its booking does not wait out the retry time.
+  const prior = remembered.get(listed.id);
+  const settledNow =
+    prior?.pending === true &&
+    mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING;
+  if (settledNow) {
+    remembered.set(listed.id, {
+      ...prior,
+      triedAt: Math.min(prior.triedAt, nowSeconds - DEFERRED_RETRY_SECONDS),
+    });
+  }
+  const turn = gatewayReadTurn(
+    remembered,
+    listed.id,
+    {
+      createdAt: listed.created_at,
+      triedAt: nowSeconds - DEFERRED_RETRY_SECONDS,
+      untried: true,
+    },
+    nowSeconds,
+    pass.gatewayReadDeferrals,
+  );
+  if (turn === "try") return false;
+  if (settledNow) pass.settledUnattempted.add(listed.id);
+  if (turn === "untried") pass.notAttempted.untried.push(listed.id);
+  else if (turn === "later") pass.notAttempted.overRunBound.push(listed.id);
+  else if (turn === "outranked") pass.notAttempted.outranked.push(listed.id);
+  else if (remembered.get(listed.id)?.pending) pass.pendingWaits++;
+  else pass.waiting.push(listed.id);
+  return true;
+}
+
+/** True when the refund needs no hand-over in this run; counts and remembers why. */
+function passOverRefund(
+  pass: RefundPass,
+  listed: RazorpayListedRefund,
+  known: boolean,
+  localOrderId: string | undefined,
+): boolean {
+  const { run, remembered } = pass;
+  if (known) {
+    run.alreadyKnown++;
+    remembered.delete(listed.id);
+    return true;
+  }
+  if (mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED) {
+    run.gatewayFailed++;
+    remembered.delete(listed.id);
+    return true;
+  }
+  if (givenUp(remembered.get(listed.id))) {
+    pass.notHeld.push({ id: listed.id, kind: "failed" });
+    return true;
+  }
+  return localOrderId === undefined && withoutGatewayReadTurn(pass, listed);
+}
+
+/** Hands one refund to the webhook's handler and counts the outcome; a throw is remembered, never rethrown. */
+async function handOverRefund(
+  pass: RefundPass,
+  listed: RazorpayListedRefund,
+  localOrderId: string | undefined,
+): Promise<void> {
+  const { run, remembered, nowSeconds } = pass;
+  const tried = { createdAt: listed.created_at, triedAt: nowSeconds };
+  try {
+    const outcome = await handOver(listed, localOrderId, run.errors);
+    if (outcome === "unknown-payment") {
+      pass.unknownPayment.push(listed.id);
+      if (localOrderId === undefined) pass.gatewayReadDeferrals++;
+      if (!rememberRefund(pass, listed.id, tried)) {
+        pass.notHeld.push({ id: listed.id, kind: "deferred" });
+      }
+      return;
+    }
+    if (outcome === "imported") run.imported++;
+    else run.noRefundRow++;
+    // Nothing polls a refund that is pending with no Refund row, so it is listed again until the gateway settles it.
+    if (
+      outcome === "imported" ||
+      mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING
+    ) {
+      remembered.delete(listed.id);
+    } else if (!rememberRefund(pass, listed.id, { ...tried, pending: true })) {
+      pass.notHeld.push({ id: listed.id, kind: "pending" });
+    }
+  } catch (error) {
+    run.errors.push(`Refund ${listed.id}: ${errorMessageOf(error)}`);
+    const kept = rememberFailure(remembered, listed.id, tried, nowSeconds);
+    if (kept !== "retry") pass.notHeld.push({ id: listed.id, kind: "failed" });
+  }
+}
+
+/**
+ * One listed page: "handled" when every refund on it was handed over or passed
+ * over, "cut" when the run's deadline stopped it first, "unread" when its rows
+ * could not be read (the error is in the run's result).
+ */
+async function handleRefundPage(
+  pass: RefundPass,
+  page: RazorpayListedRefund[],
+  outOfTime: () => boolean,
+): Promise<"handled" | "cut" | "unread"> {
+  let rows: Awaited<ReturnType<typeof readPageRows>>;
+  try {
+    rows = await readPageRows(page);
+  } catch (error) {
+    pass.run.errors.push(`Refund lookup: ${errorMessageOf(error)}`);
+    return "unread";
+  }
+  const { known, localOrders } = rows;
+  for (const listed of page) {
+    const localOrderId = localOrders.get(listed.payment_id);
+    if (passOverRefund(pass, listed, known.has(listed.id), localOrderId)) {
+      continue;
+    }
+    if (outOfTime()) return "cut";
+    await handOverRefund(pass, listed, localOrderId);
+  }
+  return "handled";
+}
+
+/** At a window's end: forgets the remembered refunds 7 days past their creation and names the ones to report. */
+function expireRemembered(pass: RefundPass, windowTo: number): void {
+  // The webhook sweep gives up at the same age. One given up on was reported then.
+  for (const [id, entry] of pass.remembered) {
+    if (entry.createdAt > windowTo - DEFERRED_KEEP_SECONDS) continue;
+    if (pass.settledUnattempted.has(id)) continue;
+    pass.remembered.delete(id);
+    if (givenUp(entry)) continue;
+    pass.notHeld.push({ id, kind: expiredKind(entry) });
+  }
+}
+
 /**
  * One bounded pass. The position moves past a page when every refund on it was
  * handed over or passed over as remembered, and past a window only at its last
@@ -247,9 +418,6 @@ export async function discoverGatewayRefunds(
     REFUND_DISCOVERY_JOB,
     stateSchema,
   )) ?? { since: null, window: null, cutRuns: 0, deferred: [] };
-  const remembered = new Map(
-    state.deferred.map(({ id, ...entry }) => [id, entry]),
-  );
   // One second earlier, whether or not the gateway's `from` is inclusive.
   const oldestDeferred = Math.min(
     ...state.deferred
@@ -267,16 +435,18 @@ export async function discoverGatewayRefunds(
     skip: 0,
   };
 
-  const unknownPayment: string[] = [];
-  const waiting: string[] = [];
-  const overRunBound: string[] = [];
-  const outranked: string[] = [];
-  const untried: string[] = [];
-  const notHeld: NotHeld[] = [];
-  let gatewayReadDeferrals = 0;
-  let pendingWaits = 0;
-  /** Remembered pending refunds listed as settled that this run had no turn for; they outlive the window's end. */
-  const settledUnattempted = new Set<string>();
+  const pass: RefundPass = {
+    run,
+    nowSeconds,
+    remembered: new Map(state.deferred.map(({ id, ...entry }) => [id, entry])),
+    unknownPayment: [],
+    waiting: [],
+    notAttempted: { overRunBound: [], outranked: [], untried: [] },
+    notHeld: [],
+    gatewayReadDeferrals: 0,
+    pendingWaits: 0,
+    settledUnattempted: new Set(),
+  };
   let skip = window.skip;
   let pagesHandled = 0;
   let windowDone = false;
@@ -303,121 +473,9 @@ export async function discoverGatewayRefunds(
     }
     run.listed += page.length;
 
-    let rows: Awaited<ReturnType<typeof readPageRows>>;
-    try {
-      rows = await readPageRows(page);
-    } catch (error) {
-      run.errors.push(`Refund lookup: ${errorMessageOf(error)}`);
-      break;
-    }
-    const { known, localOrders } = rows;
-    let cutInPage = false;
-    for (const listed of page) {
-      if (known.has(listed.id)) {
-        run.alreadyKnown++;
-        remembered.delete(listed.id);
-        continue;
-      }
-      if (mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED) {
-        run.gatewayFailed++;
-        remembered.delete(listed.id);
-        continue;
-      }
-      if (givenUp(remembered.get(listed.id))) {
-        notHeld.push({ id: listed.id, kind: "failed" });
-        continue;
-      }
-      const localOrderId = localOrders.get(listed.payment_id);
-      if (localOrderId === undefined) {
-        // A remembered pending refund the list now shows settled is due at once: its booking does not wait out the retry time.
-        const prior = remembered.get(listed.id);
-        const settledNow =
-          prior?.pending === true &&
-          mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING;
-        if (settledNow) {
-          remembered.set(listed.id, {
-            ...prior,
-            triedAt: Math.min(
-              prior.triedAt,
-              nowSeconds - DEFERRED_RETRY_SECONDS,
-            ),
-          });
-        }
-        const turn = gatewayReadTurn(
-          remembered,
-          listed.id,
-          {
-            createdAt: listed.created_at,
-            triedAt: nowSeconds - DEFERRED_RETRY_SECONDS,
-            untried: true,
-          },
-          nowSeconds,
-          gatewayReadDeferrals,
-        );
-        if (turn !== "try") {
-          if (settledNow) settledUnattempted.add(listed.id);
-          if (turn === "untried") untried.push(listed.id);
-          else if (turn !== "wait") {
-            (turn === "later" ? overRunBound : outranked).push(listed.id);
-          } else if (remembered.get(listed.id)?.pending) pendingWaits++;
-          else waiting.push(listed.id);
-          continue;
-        }
-      }
-      if (outOfTime()) {
-        cutInPage = true;
-        break;
-      }
-      try {
-        const outcome = await handOver(listed, localOrderId, run.errors);
-        if (outcome !== "unknown-payment") {
-          if (outcome === "imported") run.imported++;
-          else run.noRefundRow++;
-          // Nothing polls a refund that is pending with no Refund row, so it is listed again until the gateway settles it.
-          if (
-            outcome === "imported" ||
-            mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING
-          ) {
-            remembered.delete(listed.id);
-          } else if (
-            remembered.has(listed.id) ||
-            remembered.size < MAX_REMEMBERED_DEFERRALS
-          ) {
-            remembered.set(listed.id, {
-              createdAt: listed.created_at,
-              triedAt: nowSeconds,
-              pending: true,
-            });
-          } else {
-            notHeld.push({ id: listed.id, kind: "pending" });
-          }
-          continue;
-        }
-        unknownPayment.push(listed.id);
-        if (localOrderId === undefined) gatewayReadDeferrals++;
-        if (
-          remembered.has(listed.id) ||
-          remembered.size < MAX_REMEMBERED_DEFERRALS
-        ) {
-          remembered.set(listed.id, {
-            createdAt: listed.created_at,
-            triedAt: nowSeconds,
-          });
-        } else {
-          notHeld.push({ id: listed.id, kind: "deferred" });
-        }
-      } catch (error) {
-        run.errors.push(`Refund ${listed.id}: ${errorMessageOf(error)}`);
-        const kept = rememberFailure(
-          remembered,
-          listed.id,
-          { createdAt: listed.created_at, triedAt: nowSeconds },
-          nowSeconds,
-        );
-        if (kept !== "retry") notHeld.push({ id: listed.id, kind: "failed" });
-      }
-    }
-    if (cutInPage) {
+    const outcome = await handleRefundPage(pass, page, outOfTime);
+    if (outcome === "unread") break;
+    if (outcome === "cut") {
       run.stoppedShort = { bound: "deadline", pagesHandled };
       break;
     }
@@ -426,21 +484,19 @@ export async function discoverGatewayRefunds(
     windowDone = page.length < PAGE_SIZE;
   }
 
-  if (windowDone) {
-    // An entry this old is forgotten: the webhook sweep gives up at the same age. One given up on was reported then.
-    for (const [id, entry] of remembered) {
-      if (entry.createdAt > window.to - DEFERRED_KEEP_SECONDS) continue;
-      if (settledUnattempted.has(id)) continue;
-      remembered.delete(id);
-      if (givenUp(entry)) continue;
-      notHeld.push({ id, kind: expiredKind(entry) });
-    }
-  }
+  if (windowDone) expireRemembered(pass, window.to);
+  const { unknownPayment, waiting, notAttempted, notHeld } = pass;
   run.unknownPayment = unknownPayment.length;
   run.waiting =
-    waiting.length + overRunBound.length + outranked.length + pendingWaits;
-  run.notHeld = notHeld.length + untried.length;
-  const deferred = [...remembered].map(([id, entry]) => ({ id, ...entry }));
+    waiting.length +
+    notAttempted.overRunBound.length +
+    notAttempted.outranked.length +
+    pass.pendingWaits;
+  run.notHeld = notHeld.length + notAttempted.untried.length;
+  const deferred = [...pass.remembered].map(([id, entry]) => ({
+    id,
+    ...entry,
+  }));
   const next: DiscoveryState = windowDone
     ? { since: window.to, window: null, cutRuns: 0, deferred }
     : {
@@ -455,7 +511,7 @@ export async function discoverGatewayRefunds(
   try {
     await reportDiscoveryFindings(
       [...unknownPayment, ...waiting],
-      { overRunBound, outranked, untried },
+      notAttempted,
       notHeld,
       run.stoppedShort,
       next,
