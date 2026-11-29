@@ -236,9 +236,14 @@ export default function RefundPolicyPage() {
                       anything is applied.
                     </li>
                     <li>
-                      Live classes and webinars: a voided session is offered as
-                      a free make-up within 14 days; if the make-up isn&apos;t
-                      taken, that session is refunded automatically.
+                      Live classes: a voided session is offered as a free
+                      make-up within 14 days; if the make-up isn&apos;t taken,
+                      that session is refunded automatically.
+                    </li>
+                    <li>
+                      Webinars: a webinar has no make-up. A voided webinar
+                      session is refunded automatically 14 days after we confirm
+                      what we recorded.
                     </li>
                     <li>
                       Subscription plans: a voided session returns to your
