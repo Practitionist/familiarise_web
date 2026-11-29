@@ -508,8 +508,9 @@ describe("an organisation payout the gateway never received shares the ceiling",
     expect(run).toMatchObject({ retriedCount: 1, failedCount: 0 });
   });
 
-  it("at the ceiling it fails on the fresh none and is not sent again", async () => {
+  it("at the ceiling it fails on the fresh none, keeping what the last attempt recorded, and is not sent again", async () => {
     stuckOrg(2);
+    mockOrgPayouts[0].failureReason = "Retry outcome unknown: bank offline";
     mockFailOrg.mockResolvedValue({ wasNoOp: false, status: "FAILED" });
 
     const run = await handleStuckPayouts();
@@ -517,7 +518,7 @@ describe("an organisation payout the gateway never received shares the ceiling",
     expect(mockRetryOrg).not.toHaveBeenCalled();
     expect(mockFailOrg).toHaveBeenCalledWith(
       "op_1",
-      expect.stringContaining("3 attempts"),
+      expect.stringMatching(/bank offline.*3 attempts/),
     );
     expect(run).toMatchObject({ retriedCount: 0, failedCount: 1 });
   });
@@ -537,4 +538,86 @@ it("counts a failure CAS lost to a gateway id bound mid-lookup as skipped, not f
 
   expect(run).toMatchObject({ failedCount: 0, skippedCount: 1 });
   expect(recordSystemEvent).not.toHaveBeenCalled();
+});
+
+describe("a payout that fails before anything was sent tells the expert why", () => {
+  const { notifyPayoutFailed } = jest.requireMock("../../lib/novu/service") as {
+    notifyPayoutFailed: jest.Mock;
+  };
+  const report = jest.requireMock("../../lib/observability/report") as {
+    reportSentryError: jest.Mock;
+    reportSentryMessage: jest.Mock;
+  };
+  const outbox = mockDb.notificationOutbox as Row;
+  beforeEach(() => {
+    // The bell outbox exists, so the notice is staged in the failing transaction.
+    outbox.upsert = jest.fn();
+  });
+  afterEach(() => {
+    delete outbox.upsert;
+  });
+  const approvedUnsent = () =>
+    Object.assign(mockPayout, {
+      status: "APPROVED",
+      netAmount: null,
+      tdsDeductedAt: null,
+    });
+
+  it("at the ceiling the reason keeps the last attempt's words and adds the ceiling", async () => {
+    Object.assign(mockPayout, {
+      retryCount: 2,
+      failureReason:
+        "Retry outcome unknown; awaiting reconcile by reference id: RazorpayX API error (HTTP 503)",
+    });
+
+    await handleStuckPayouts();
+
+    expect(mockPayout.status).toBe("FAILED");
+    expect(mockPayout.failureReason).toMatch(
+      /HTTP 503.*never reached the gateway after 3 attempts/,
+    );
+    expect(notifyPayoutFailed).toHaveBeenCalledWith(
+      "user_1",
+      expect.objectContaining({
+        payoutId: "po_1",
+        kind: "FAILED",
+        reason: expect.stringContaining("3 attempts"),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("a shortfall found at the first send fails the payout and notifies", async () => {
+    approvedUnsent();
+    mockEarnings[0].refundedShareAmount = 50_000;
+
+    await processApprovedPayouts();
+
+    expect(mockPayout.status).toBe("FAILED");
+    expect(linked()).toEqual(RELEASED);
+    expect(notifyPayoutFailed).toHaveBeenCalledWith(
+      "user_1",
+      expect.objectContaining({
+        payoutId: "po_1",
+        reason: expect.stringContaining("SHORTFALL_BEFORE_DISBURSEMENT"),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("a blocked payout is reported once for the run, not once for the row", async () => {
+    approvedUnsent();
+    mockGated = "dispute";
+
+    await processApprovedPayouts();
+
+    expect(mockPayout.status).toBe("APPROVED");
+    expect(report.reportSentryMessage).not.toHaveBeenCalled();
+    expect(report.reportSentryError).toHaveBeenCalledTimes(1);
+    expect(report.reportSentryError.mock.calls[0][1]).toMatchObject({
+      op: "payout.held-by-dispute",
+      expected: true,
+      extra: { count: 1, sample: [{ payoutId: "po_1" }] },
+    });
+  });
 });

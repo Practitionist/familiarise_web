@@ -676,59 +676,14 @@ async function readOrgPayoutCurrentStatus(
   return current.status;
 }
 
-/** Fails a claimed payout whose earnings no longer cover it and returns them, before anything is sent. */
-async function failClaimedOrgPayoutOnShortfall(
-  tx: Tx,
-  payout: { id: string; organizationId: string },
-  short: { owedPaise: number; expectedPaise: number; reason: string },
-): Promise<void> {
-  const {
-    owedPaise,
-    expectedPaise: expectedNet,
-    reason: shortfallReason,
-  } = short;
-  await tx.organizationPayout.updateMany({
-    where: { id: payout.id, status: "PROCESSING" },
-    data: {
-      status: "FAILED",
-      failureReason: shortfallReason.slice(0, 500),
-      failedAt: new Date(),
-    },
-  });
-  await tx.organizationEarnings.updateMany({
-    where: { orgPayoutId: payout.id, status: "BATCHED" },
-    data: { status: "READY", orgPayoutId: null },
-  });
-  await releaseClawbackRecovery(tx, payout.id);
-  await tx.orgAuditLog.create({
-    data: {
-      organizationId: payout.organizationId,
-      actorMembershipId: null,
-      category: "PAYOUT",
-      action: AUDIT_ACTIONS.PAYOUT.PAYOUT_FAILED,
-      description:
-        "Payout failed before disbursement: refunds after batching left it short",
-      details: {
-        payoutId: payout.id,
-        owedPaise,
-        expectedNetPaise: expectedNet,
-        reason: shortfallReason,
-      },
-    },
-  });
-  reportSentryMessage("org-payout-batch-earnings-shortfall", {
-    subsystem: "payments",
-    level: "error",
-    extra: { payoutId: payout.id, owedPaise, expectedNetPaise: expectedNet },
-  });
-}
-
 export interface OrgPayoutProcessOutcome {
   status: PayoutStatus;
   submittedToGateway: boolean;
   claimed: boolean;
   /** Set when an account check failed the payout; processPendingOrgPayouts reports these once per run. */
   accountRefusal?: string;
+  /** Set when the claimed payout failed because its earnings no longer cover it; reported once per run. */
+  shortfall?: string;
 }
 
 type OrgPayoutDestination = {
@@ -743,6 +698,7 @@ type OrgPayoutClaimResult = {
   claimed: boolean;
   destination?: OrgPayoutDestination;
   refused?: { reason: string; failure: UnpaidOrgPayoutFailure };
+  short?: { reason: string; failure: UnpaidOrgPayoutFailure };
 };
 
 /** One payout, with its own balance read; a run reads the balance once and calls processOrgPayoutClaim. */
@@ -891,15 +847,19 @@ async function processOrgPayoutClaim(
           });
 
           if (verdict.kind === "fail") {
-            await failClaimedOrgPayoutOnShortfall(tx, payout, {
-              owedPaise: verdict.owedPaise ?? 0,
-              expectedPaise: verdict.expectedPaise ?? 0,
-              reason: verdict.reason,
-            });
+            // Claimed and nothing sent: the payout fails, its earnings return, and the organisation is told in this transaction.
+            const failure = await failUnpaidOrgPayoutTx(
+              tx,
+              payoutId,
+              verdict.reason,
+              "FAILED",
+              "PROCESSING_UNSENT",
+            );
             return {
               status: "FAILED",
               submittedToGateway: false,
               claimed: true,
+              short: { reason: verdict.reason, failure },
             };
           }
 
@@ -946,6 +906,21 @@ async function processOrgPayoutClaim(
       submittedToGateway: false,
       claimed: false,
       accountRefusal: result.refused.reason,
+    };
+  }
+
+  if (result.short) {
+    await deliverOrgPayoutFailureNotices(
+      result.short.failure,
+      payoutId,
+      "FAILED",
+      result.short.reason,
+    );
+    return {
+      status: result.status,
+      submittedToGateway: false,
+      claimed: true,
+      shortfall: result.short.reason,
     };
   }
 
@@ -1493,7 +1468,7 @@ export async function processPendingOrgPayouts(
     );
   }
 
-  // Account refusals are reported once per run; each refused payout keeps its own reason.
+  // Account refusals and shortfalls are reported once per run; each payout keeps its own reason.
   const refusals = createRunFailureReporter("payments");
   for (const p of balance.ok ? disbursable : []) {
     if (
@@ -1505,6 +1480,16 @@ export async function processPendingOrgPayouts(
     try {
       const out = await processOrgPayoutClaim(p.id);
       if (out.claimed || out.accountRefusal) result.advanced++;
+      if (out.shortfall) {
+        refusals.add(
+          "org-payout.shortfall-before-send",
+          new Error(
+            "Organisation payout failed before its send: its earnings no longer cover it",
+          ),
+          { payoutId: p.id, reason: out.shortfall },
+          { level: "error" },
+        );
+      }
       if (out.accountRefusal) {
         refusals.add(
           "org-payout.account-refused",

@@ -434,44 +434,4 @@ describe("processOrgPayout — live submission gating", () => {
     expect(run.advanced).toBe(1);
     expect(createPayout).toHaveBeenCalledTimes(1);
   });
-
-  it("post-batch refund shortfall fails the org payout and releases BATCHED earnings back to READY without calling gateway", async () => {
-    process.env.ENABLE_LIVE_PAYOUTS = "true";
-    setupHappyClaim();
-    mockedPrisma.organizationPayout.findUniqueOrThrow.mockResolvedValue({
-      id: PAYOUT_ID,
-      organizationId: ORG_ID,
-      amountPaise: 247500,
-      netPayoutPaise: 250000,
-      currency: "INR",
-    });
-    mockedPrisma.organizationEarnings.aggregate.mockResolvedValue({
-      _sum: { orgSharePaise: 250000, refundedAmountPaise: 10000 },
-    });
-    const createPayout = jest.fn();
-    setupGatewayService({ createPayout });
-
-    const result = await processOrgPayout(PAYOUT_ID);
-
-    expect(result).toEqual({
-      status: "FAILED",
-      submittedToGateway: false,
-      claimed: true,
-    });
-    expect(createPayout).not.toHaveBeenCalled();
-    expect(mockedPrisma.organizationPayout.updateMany).toHaveBeenCalledWith({
-      where: { id: PAYOUT_ID, status: "PROCESSING" },
-      data: expect.objectContaining({
-        status: "FAILED",
-        failureReason: expect.stringContaining(
-          "SHORTFALL_BEFORE_DISBURSEMENT:",
-        ),
-        failedAt: expect.any(Date),
-      }),
-    });
-    expect(mockedPrisma.organizationEarnings.updateMany).toHaveBeenCalledWith({
-      where: { orgPayoutId: PAYOUT_ID, status: "BATCHED" },
-      data: { status: "READY", orgPayoutId: null },
-    });
-  });
 });

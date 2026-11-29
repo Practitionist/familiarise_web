@@ -601,6 +601,43 @@ describe("a status read never fails an organisation payout", () => {
   );
 });
 
+it("a shortfall found at the first send fails the payout, tells the organisation and is reported once for the run", async () => {
+  const payout = addPayout("op_1");
+  mockEarnings[0].refundedAmountPaise = 500_000;
+  const { notifyOrgPayoutFailed } = jest.requireMock(
+    "../../lib/novu/org-workflows",
+  ) as { notifyOrgPayoutFailed: jest.Mock };
+  const { reportSentryMessage } = jest.requireMock(
+    "../../lib/observability/report",
+  ) as { reportSentryMessage: jest.Mock };
+
+  await processPendingOrgPayouts();
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(payout.status).toBe("FAILED");
+  expect(earningsOf("op_1").map((e) => [e.status, e.orgPayoutId])).toEqual([
+    ["READY", null],
+    ["READY", null],
+  ]);
+  expect(notifyOrgPayoutFailed).toHaveBeenCalledWith(
+    "org_1",
+    expect.objectContaining({
+      payoutId: "op_1",
+      reason: expect.stringContaining("SHORTFALL_BEFORE_DISBURSEMENT"),
+    }),
+    expect.anything(),
+  );
+  expect(reportSentryMessage).not.toHaveBeenCalled();
+  expect(reportSentryError).toHaveBeenCalledTimes(1);
+  expect(reportSentryError.mock.calls[0][1]).toMatchObject({
+    op: "org-payout.shortfall-before-send",
+    extra: {
+      count: 1,
+      sample: [expect.objectContaining({ payoutId: "op_1" })],
+    },
+  });
+});
+
 describe("one report per run, however many payouts", () => {
   it("two refused payouts produce one report", async () => {
     for (const id of ["op_1", "op_2"]) {
@@ -740,10 +777,10 @@ describe("one run, bounded gateway reads and a fair queue", () => {
     expect(createPayout).toHaveBeenCalledTimes(2);
   });
 
-  it("gives a payout never attempted its turn ahead of re-armed retries", async () => {
+  it("gives a payout never attempted its turn ahead of ones written more recently", async () => {
     const older = new Date(Date.now() - 48 * HOUR);
     for (const n of [1, 2, 3, 4, 5]) {
-      // Re-armed just now after a create whose outcome stayed unknown.
+      // Written just now, so they sort behind the one waiting longest.
       addPayout(`op_r${n}`, { createdAt: older, updatedAt: new Date() });
     }
     const fresh = addPayout("op_new", {

@@ -17,12 +17,7 @@
  */
 
 import prisma, { type PrismaLike } from "../../lib/prisma";
-import {
-  PayoutStatus,
-  PaymentGateway,
-  EarningStatus,
-  type Prisma,
-} from "@prisma/client";
+import { PayoutStatus, PaymentGateway, type Prisma } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import {
   recordSystemError,
@@ -40,9 +35,11 @@ import {
   retryCeilingReached,
   retryCeilingReason,
 } from "@/lib/payments/payouts/shared-lifecycle";
-import { retryStagedConsultantPayout } from "@/lib/payments/payouts/payout-service";
+import {
+  failConsultantPayoutNeverSent,
+  retryStagedConsultantPayout,
+} from "@/lib/payments/payouts/payout-service";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
-import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
 import {
   type PayoutLookup,
   getRazorpayPayoutStatus,
@@ -279,47 +276,14 @@ async function handleStuckPayoutsUnlocked(
       if (!providerPayoutId) {
         console.log(`   Gateway holds no payout for this reference`);
 
-        // A re-arm that would reach the ceiling fails instead, so the disbursement run never strands it APPROVED.
+        // At the ceiling the payout fails on this fresh "none", keeping what its last attempt recorded; the expert is told.
         if (retryCeilingReached(payout.retryCount)) {
-          // #1205-triage — CAS the terminal flip inside the same tx as the
-          // earnings release: without the PROCESSING guard, a concurrently
-          // completing gateway webhook could be overwritten by this FAILED.
-          const cas = await prisma.$transaction(async (tx) => {
-            // Only the confirmed "none" releases earnings: a gateway id bound meanwhile means a payout exists.
-            const claimed = await tx.consultantPayout.updateMany({
-              where: {
-                id: payout.id,
-                status: PayoutStatus.PROCESSING,
-                providerPayoutId: null,
-              },
-              data: {
-                status: PayoutStatus.FAILED,
-                failureReason:
-                  "Payout never sent to gateway after multiple attempts",
-                // The TDS outcome is staged before submission (#1846 N1); a
-                // payout that never left withheld nothing.
-                tdsDeducted: 0,
-                netAmount: null,
-                tdsRateAppliedBps: null,
-                tdsFinancialYear: null,
-                tdsCatchUpFy: null,
-                tdsCarryPaise: 0,
-                tdsCreditPaise: 0,
-              },
-            });
-            if (claimed.count === 0) return { released: 0, claimed: false };
-            const released = await tx.consultantEarnings.updateMany({
-              where: { payoutId: payout.id, status: EarningStatus.BATCHED },
-              data: {
-                payoutId: null,
-                status: EarningStatus.READY,
-                releasedFromPayoutId: payout.id,
-              },
-            });
-            await releaseClawbackRecovery(tx, payout.id);
-            return { released: released.count, claimed: true };
-          });
-          if (!cas.claimed) {
+          // Only the confirmed "none" releases earnings: a gateway id bound meanwhile means a payout exists.
+          const failed = await failConsultantPayoutNeverSent(
+            payout.id,
+            retryCeilingReason(payout.failureReason),
+          );
+          if (!failed) {
             skippedCount++;
             console.log(
               `   Skipped — payout left PROCESSING concurrently (webhook won)`,
@@ -327,12 +291,12 @@ async function handleStuckPayoutsUnlocked(
           } else {
             failedCount++;
             console.log(
-              `   Marked as permanently FAILED (max retries reached); released ${cas.released} earning(s)`,
+              `   Marked as permanently FAILED (max retries reached); earnings released`,
             );
           }
         } else if (payout.netAmount !== null) {
           // A staged payout is sent again in place, through the send gate; it never returns to APPROVED.
-          const retry = await retryStagedConsultantPayout(payout.id);
+          const retry = await retryStagedConsultantPayout(payout.id, failures);
           console.log(`   Retry in place: ${retry.kind}`);
           if (retry.kind === "sent" || retry.kind === "completed") {
             retriedCount++;
@@ -522,7 +486,12 @@ async function handleStuckOrgPayouts(
   };
   const stuck = await prisma.organizationPayout.findMany({
     where: stuckPayoutWhere(stuckThreshold),
-    select: { id: true, gatewayPayoutId: true, retryCount: true },
+    select: {
+      id: true,
+      gatewayPayoutId: true,
+      retryCount: true,
+      failureReason: true,
+    },
     orderBy: [LEAST_RECENTLY_RECONCILED, { updatedAt: "asc" }],
     take: limit,
   });
@@ -554,7 +523,12 @@ async function handleStuckOrgPayouts(
 }
 
 async function reconcileStuckOrgPayout(
-  payout: { id: string; gatewayPayoutId: string | null; retryCount: number },
+  payout: {
+    id: string;
+    gatewayPayoutId: string | null;
+    retryCount: number;
+    failureReason: string | null;
+  },
   run: StuckOrgPayoutsRun,
   failures: RunFailureReporter,
 ): Promise<void> {
@@ -572,7 +546,7 @@ async function reconcileStuckOrgPayout(
       if (retryCeilingReached(payout.retryCount)) {
         const failed = await failOrgPayoutNeverSent(
           payout.id,
-          retryCeilingReason(null),
+          retryCeilingReason(payout.failureReason),
         );
         if (failed.wasNoOp) run.skipped++;
         else run.failed++;

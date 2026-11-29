@@ -376,8 +376,16 @@ export function retryCeilingReached(retryCount: number): boolean {
   return retryCount + 1 >= PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS;
 }
 
-/** Why a payout failed at the retry ceiling, after whatever the last attempt recorded. */
+/** The longest failure reason a payout row keeps. */
+const FAILURE_REASON_MAX = 500;
+
+/**
+ * Why a payout failed at the retry ceiling: what the last attempt recorded,
+ * then the ceiling. The earlier text is trimmed so the ceiling is always kept.
+ */
 export function retryCeilingReason(lastReason: string | null): string {
   const ceiling = `never reached the gateway after ${PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS} attempts`;
-  return lastReason ? `${lastReason} | ${ceiling}` : `Payout ${ceiling}`;
+  if (!lastReason) return `Payout ${ceiling}`;
+  const room = FAILURE_REASON_MAX - ceiling.length - 3;
+  return `${lastReason.slice(0, room)} | ${ceiling}`;
 }

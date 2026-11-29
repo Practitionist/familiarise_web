@@ -25,6 +25,13 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     consultantPayout: {
       findMany: jest.fn(),
+      // The failed payout as its notice reads it.
+      findUnique: jest.fn().mockResolvedValue({
+        amount: 500000,
+        currency: "INR",
+        method: "BANK_TRANSFER",
+        consultantProfileId: "cprof_1",
+      }),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
