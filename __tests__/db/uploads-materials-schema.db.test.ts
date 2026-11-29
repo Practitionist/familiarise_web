@@ -176,6 +176,24 @@ describe("multipart_upload_target_check", () => {
     );
   });
 
+  it("refuses a product file that carries a recording id", async () => {
+    const host = await seedHost();
+    const product = await seedProduct(host);
+    const asset = await seedAsset(product.id, 1024);
+    const other = await seedAsset(product.id, 1024);
+
+    await expect(
+      upload({
+        purpose: "PRODUCT_ASSET",
+        productAssetId: asset.id,
+        recordingId: randomUUID(),
+      }),
+    ).rejects.toThrow(/multipart_upload_target_check/);
+    await expect(
+      upload({ purpose: "PRODUCT_ASSET", productAssetId: other.id }),
+    ).resolves.toMatchObject({ productAssetId: other.id, recordingId: null });
+  });
+
   it("bounds the size to 1 byte..2 GiB and the part to at least 5 MiB", async () => {
     const host = await seedHost();
     const product = await seedProduct(host);
