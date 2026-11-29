@@ -32,6 +32,18 @@ it("a cut-short consultation is refunded 14 days after its verdict is confirmed,
   );
 });
 
+it("a consultation the expert never joined is refunded at the window's close, or sooner on the learner's confirmation, with no 14-day wait", () => {
+  const learner = silence({ outcome: "HOST_ABSENT" });
+  const host = silence({ outcome: "HOST_ABSENT", side: "host", refund: null });
+  expect(learner).toBe(
+    `We'll refund ₹1,500.00 automatically after ${CLOSE}, or sooner if you confirm the expert didn't join.`,
+  );
+  expect(host).toBe(
+    `If nobody tells us otherwise by ${CLOSE}, the booking is refunded in full and the miss is added to your reliability record, which only you and our team see.`,
+  );
+  expect(`${learner} ${host}`).not.toContain("14 days");
+});
+
 it("a class's make-up window is the 14 days after the confirmation, for the seat and for the host", () => {
   expect(
     silence({
