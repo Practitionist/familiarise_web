@@ -56,9 +56,9 @@ The removal notice is sent after the row has expired, on a best-effort basis: it
 
 When a session has several parts and one is removed, that part shows as its own "Part 2 of 2 · Removed by the expert on 11 Oct 2026" row in its slot, and the remaining parts keep their k-of-n numbers.
 
-The tombstone row keeps no media: the object, preview folder (clip and thumbnail), transcript and Stream's copy are deleted by the same flow that wrote it (or retried by `expire-recordings`).
+The tombstone row keeps no media: the object, preview folder (clip and thumbnail) and Stream's copy are deleted by the same flow that wrote it (or retried by `expire-recordings`).
 
-**A purchase blocks the delete inside the claim.** The route first refuses with `RECORDING_HAS_BUYERS` when a `PENDING` or `SUCCEEDED` purchase exists, whatever the listing status. The conditional `EXPIRED` write itself also requires that the recording has no such purchase (`purchases: { none: ... }` in `app/api/stream/recordings/[recordingId]/route.ts`), so a purchase that lands after the check makes the write match zero rows and the route answers `RECORDING_HAS_BUYERS` (or `RECORDING_CHANGED` if the status moved instead).
+**The delete is a claim on the status it read.** The conditional `EXPIRED` write requires the status the route read (`app/api/stream/recordings/[recordingId]/route.ts`), so a status that moved in between makes the write match zero rows and the route answers `RECORDING_CHANGED`. Nothing is sold, so no recording is protected from its host's delete.
 
 **Delete answers 200 once the tombstone is written.** `DELETE /api/stream/recordings/:id` returns 200 after the conditional `EXPIRED` write. It also deletes Stream's copy for that segment; a failure there is logged and leaves `streamRecordingId` in place so the row can be retried. The removal notice, the asset purge and the pointer clear that follow are best-effort, and anything left over is finished by the expiry sweep. A storage object that is already missing counts as deleted, so a retry never fails on it. A `DELETE` on a recording that is already `EXPIRED` answers `GONE` and writes nothing, so a repeat never re-stamps `removedAt` or notifies the learners twice. The manage sheet re-reads the list after any failure.
 
@@ -66,7 +66,7 @@ The tombstone row keeps no media: the object, preview folder (clip and thumbnail
 
 ### Erasure during an in-flight transfer
 
-`scrubUser` first claims each eligible unsold 1:1 recording with one `updateManyAndReturn` that repeats the eligibility predicate, writes `EXPIRED`, stamps `removedAt` at the claim and returns the row's current R2 path, preview path and Stream ids. It then deletes Stream's copy and every stored asset (object, preview folder with the thumbnail, transcript) for exactly those identities, and throws on any failure so the pointers stay on the row for the retry. Only after both deletions succeed does it clear the pointers, the thumbnail, the transcript and `streamRecordingId` with a conditional update whose `WHERE` carries `EXPIRED` and the returned identities, keeping any earlier `removedAt`. The claim covers `FAILED` rows as well as live ones, because a late `recording_ready` could otherwise promote them; a row that is already `EXPIRED` is claimed again only to finish clearing its pointers. Storage-vendor failures during an erasure run are reported once per run, not once per object. Group recordings keep their existing unpublish policy, and recordings with purchases remain excluded.
+`scrubUser` first claims each eligible 1:1 recording with one `updateManyAndReturn` that repeats the eligibility predicate, writes `EXPIRED`, stamps `removedAt` at the claim and returns the row's current R2 path and Stream ids. It then deletes Stream's copy and every stored asset (object, preview folder with the thumbnail) for exactly those identities, and throws on any failure so the pointers stay on the row for the retry. Only after both deletions succeed does it clear the pointers, the thumbnail and `streamRecordingId` with a conditional update whose `WHERE` carries `EXPIRED` and the returned identities, keeping any earlier `removedAt`. The claim covers `FAILED` rows as well as live ones, because a late `recording_ready` could otherwise promote them; a row that is already `EXPIRED` is claimed again only to finish clearing its pointers. Storage-vendor failures during an erasure run are reported once per run, not once per object. Group recordings stay with their run; the user's granted recording consents are withdrawn.
 
 If a transfer publishes before this write, erasure deletes the returned current
 object. If erasure wins first, the transfer's `TRANSFERRING` publication CAS
@@ -112,7 +112,7 @@ sequenceDiagram
     TR->>R2: HeadObject, compare stored size with bytes streamed
     TR->>DB: CAS TRANSFERRING to AVAILABLE, storageType PLATFORM, storagePath
     V->>PB: Watch
-    PB->>DB: access rule (host, party, purchase, slot rule)
+    PB->>DB: access rule (host, party, slot rule)
     PB->>R2: presign GET for the recording length (4 to 24 hours)
     PB-->>V: playbackUrl, never stored
 ```
@@ -127,19 +127,18 @@ sequenceDiagram
 
 One platform schedule applies, evaluated by the daily `expire-recordings` job (`lib/stream/recording-retention.ts`).
 
-| Session type                                                            | Deleted after                                                 |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 1:1 consultation or trial                                               | 90 days after the session                                     |
-| Subscription                                                            | 90 days after the subscription ends (kept while it is active) |
-| Webinar                                                                 | 365 days after the session                                    |
-| Class                                                                   | 365 days after the class's final session                      |
-| Published replay, or any recording with a pending or succeeded purchase | Never auto-deleted                                            |
+| Session type              | Deleted after                                                 |
+| ------------------------- | ------------------------------------------------------------- |
+| 1:1 consultation or trial | 90 days after the session                                     |
+| Subscription              | 90 days after the subscription ends (kept while it is active) |
+| Webinar                   | 365 days after the session                                    |
+| Class                     | 365 days after the class's final session                      |
 
-- An organisation can shorten retention for org-scoped recordings (`Organization.streamRecordingRetentionDays`); the effective deadline is the earlier of the two, and sold replays are exempt.
+- An organisation can shorten retention for org-scoped recordings (`Organization.streamRecordingRetentionDays`); the effective deadline is the earlier of the two. No recording is exempt: every live row has a deadline once its session, subscription or class has ended.
 - Expiry deletes every R2 object under `recordings/<id>/` (listed with `listR2Keys`, so abandoned transfer attempts go too, up to 100 keys per run, with a longer listing finished next run), the preview clip and the thumbnail, marks the row `EXPIRED`, and (org-scoped) writes an audit row.
 - **A lapsed copy expires only on Stream's word.** A `READY` row whose Stream link lapsed before the R2 copy is re-listed from Stream, ten rows per default slice (explicit limits clamp to 1–25) and at most 10 calls at a time (`mapBounded` in `lib/stream/batch.ts`). A listing that still holds the file refreshes the link; a 404 for the call, or a listing without the file, expires the row as `COPY_LAPSED`, and its holders get `410`. A failed read (a 429, an outage or an open circuit breaker) leaves the row `READY` for the next run and counts as a failure. A row recorded more than 15 days ago is past Stream's 14-day retention, so it expires without asking. For example, if Stream answers 429 for three of 40 lapsed rows, those three stay `READY`, the run reports `failed: 3`, and the next rotating slice asks again.
 - **One report per run.** `RecordingService.getCallRecordingsFromStream` returns a `listed`, `call-not-found` or `unavailable` result and never reports to Sentry itself. `expire-recordings` collects every failed row and sends one warning at the end of the run, so a Stream outage costs one Sentry event a day rather than one per row.
-- **Cancelled bookings.** A cancelled, rejected or expired booking keeps its recordings watchable by the parties until their retention date, exactly like its documents. Released or refunded seats lose access, because playback checks the seat on every request. Recording surfaces show "Available until <date>", "Kept while the booking is active" or "Never expires" (`retentionText` in `lib/stream/recording-copy.ts`). A trial is a single 1:1 session, so it is kept 90 days after the session whatever it later converted into.
+- **Cancelled bookings.** A cancelled, rejected or expired booking keeps its recordings watchable by the parties until their retention date, exactly like its documents. Released or refunded seats lose access, because playback checks the seat on every request. Recording surfaces show "Available until <date>" or "Kept while the booking is active" (`retentionText` in `lib/stream/recording-copy.ts`). A trial is a single 1:1 session, so it is kept 90 days after the session whatever it later converted into.
 - **Hard delete.** Only untouched offerings can be hard-deleted. The database cascade removes the `Meeting` and `Recording` rows, so `lib/booking/offering-delete.ts` selects each recording's `storagePath` with `tx` before the guarded delete and, after the transaction commits, calls `deleteRecordingAssets` best effort, reporting failures once per request. No sweeper is added.
 
 ### Deleting Stream's copy after the R2 copy
@@ -174,7 +173,6 @@ erDiagram
   Appointment ||--o{ AppointmentOccurrence : "sessions by ordinal"
   AppointmentOccurrence ||--o| Meeting : "one call per session"
   Meeting ||--o{ Recording : "one or more parts"
-  Recording ||--o{ RecordingPurchase : "replay sales"
   WebinarPlan {
     boolean shareRecordingsWithAllAttendees
   }
@@ -219,7 +217,7 @@ A class plan runs batches B1, B2 and B3, each with sessions 1 to N, and any sess
    - Missing one's own live session is not a reason for catch-up: if the learner's batch recorded it, they watch that recording.
    - The candidate batch is the one whose same-ordinal session ended most recently and has a playable recording; ties break on batch id so the choice is deterministic.
 5. **One server rule** decides both what the list shows and what playback signs, so whatever the list offers plays. Catch-up and shared playback take precedence over the late-join refusal: a learner whose seat on the source batch came late can still play the catch-up that their other batch offers, and the source batch's late-join rule applies only when no catch-up covers the session. Catch-up and shared playback are exact: they play only the recordings the viewer's catch-up or shared slot lists, and the viewer's seat on their own run is re-checked on every request.
-6. **"Session details" always opens the learner's own booking**, focused on the slot (`.../appointments/<ownAppointmentId>/recordings?slot=<k>`). A purchased replay with no own appointment links to the public listing when published, otherwise has no link. Hosts and co-hosts open their batch's appointment.
+6. **"Session details" always opens the learner's own booking**, focused on the slot (`.../appointments/<ownAppointmentId>/recordings?slot=<k>`). Hosts and co-hosts open their batch's appointment.
 
 ### Source resolution for one slot
 
@@ -258,7 +256,7 @@ Rename and delete follow the session-content rule (`resolveRecordingWriteAccess`
 
 ### The access check
 
-The playback route keeps its existing order (operator, host, own party, purchase) and replaces the plan-wide arm with the slot-aware rule.
+The playback route keeps its existing order (operator, host, own party) and replaces the plan-wide arm with the slot-aware rule.
 
 ```mermaid
 flowchart TD
@@ -270,9 +268,7 @@ flowchart TD
   CU -- yes --> OK
   CU -- no --> NO[403 LATE_JOIN_HIDDEN]
   LJ -- no --> OK
-  P -- no --> BUY{Succeeded replay purchase?}
-  BUY -- yes --> OK
-  BUY -- no --> SEAT{Viewer holds an entitled seat on another run of the same plan that may list it? any run when the plan allows catch-up, else a run that pinned this one}
+  P -- no --> SEAT{Viewer holds an entitled seat on another run of the same plan that may list it? any run when the plan allows catch-up, else a run that pinned this one}
   SEAT -- no --> NO2[403 FORBIDDEN]
   SEAT -- yes --> SLOT{That run's same-ordinal slot is catch_up or shared and lists this recording?}
   SLOT -- yes --> OK
@@ -303,7 +299,7 @@ sequenceDiagram
     API-->>P: slot 2 catch_up from batch started 1 Sep with parts
     L->>P: Watch slot 2
     P->>PB: GET recording from B1
-    PB->>DB: not a B1 party, no purchase, class plan allows cross-run
+    PB->>DB: not a B1 party, class plan allows cross-run
     PB->>DB: viewer holds entitled B2 seat, B2 slot 2 ended with no playable recording, not before the join floor
     PB->>R2: presign for the recording length (4 to 24 h)
     PB-->>P: playbackUrl
@@ -318,9 +314,9 @@ sequenceDiagram
 | Webinar                               | Attendees (paid or seated) of that run; the pinned run's recordings; catch-up from another run only when the plan shares recordings.             |
 | Class                                 | Enrolled members of the batch; the pinned batch's recordings; catch-up from another batch for sessions their batch lacks; late-join rules apply. |
 
-The owner and accepted co-presenters always have access, a platform `ADMIN` has full access (audited), `STAFF` and organisation roles see metadata only, and buyers of a published replay may play it. Every link is minted by the access-checked playback route (`getBestRecordingUrl` in `lib/stream/recording-storage.ts`): a `READY` or `TRANSFERRING` recording plays from Stream's own signed link until it is copied, and after that every link is a short-lived presigned R2 link. No list or page payload carries an object key.
+The owner and accepted co-presenters always have access, a platform `ADMIN` has full access (audited), `STAFF` and organisation roles see metadata only. Every link is minted by the access-checked playback route (`getBestRecordingUrl` in `lib/stream/recording-storage.ts`): a `READY` or `TRANSFERRING` recording plays from Stream's own signed link until it is copied, and after that every link is a short-lived presigned R2 link. No list or page payload carries an object key.
 
-**A full refund revokes a 1:1 replay.** `PaymentStatus` has no `REFUNDED` value, so a fully refunded payment still reads `SUCCEEDED`. `loadRecordingViews` nets the refunds (`isPaymentEntitled`) and passes `paymentRevoked` to `recordingViewerOf`: a 1:1 learner whose only succeeded payment for the booking is fully refunded is no longer a viewer, so neither the list nor playback signs a link. A partial refund keeps access, and a free 1:1 booking with no payment row keeps it. A replay the learner bought separately is unaffected. A credit-funded booking is revoked the same way: its payment row has amount 0 and a free-credit intent (`isFreeCreditIntent`), and it revokes once it has one `SUCCEEDED` or `PENDING` credit restoration (`isFullyRefundedPurchase` in `lib/payments/utils/refund-balance.ts`); a `FAILED` or `CANCELLED` restoration moved no value and revokes nothing. Group seats follow the seat/payment rule.
+**A full refund revokes a 1:1 replay.** `PaymentStatus` has no `REFUNDED` value, so a fully refunded payment still reads `SUCCEEDED`. `loadRecordingViews` nets the refunds (`isPaymentEntitled`) and passes `paymentRevoked` to `recordingViewerOf`: a 1:1 learner whose only succeeded payment for the booking is fully refunded is no longer a viewer, so neither the list nor playback signs a link. A partial refund keeps access, and a free 1:1 booking with no payment row keeps it. A credit-funded booking is revoked the same way: its payment row has amount 0 and a free-credit intent (`isFreeCreditIntent`), and it revokes once it has one `SUCCEEDED` or `PENDING` credit restoration (`isFullyRefundedPurchase` in `lib/payments/utils/refund-balance.ts`); a `FAILED` or `CANCELLED` restoration moved no value and revokes nothing. Group seats follow the seat/payment rule.
 
 ## The Recording details page
 
@@ -350,7 +346,7 @@ SESSION          RECORDING                              LENGTH
 
 - The title reads "<plan> · <expert>", with "Open booking" on the right.
 - The subline depends on the booking type: a class reads "Your batch <start> – <end> · n sessions" for a learner and "Batch <start> – <end> · n sessions" for a host, a subscription reads "Started <date> · n sessions", and a consultation, trial or webinar shows the session date (`timelineSubline`).
-- The header carries one retention line, phrased by type (`retentionText`): "Available until <date>", "Never expires", "Kept while your subscription is active, then 90 days" ("Kept while the subscription is active, then 90 days" for a host), or for a running class "Kept until 1 year after the last session".
+- The header carries one retention line, phrased by type (`retentionText`): "Available until <date>", "Kept while your subscription is active, then 90 days" ("Kept while the subscription is active, then 90 days" for a host), or for a running class "Kept until 1 year after the last session".
 - A row shows its own retention only when it differs from the header or ends within 30 days (`rowRetention`).
 
 **Rows.** There is one row per session of the viewer's own booking, in session order. The columns are Session (number and the viewer's own date), Recording (title plus a state badge), Length and Play. Parts expand under the same columns, and Play on the parent row starts part 1. A removed part appears as a "Part k of n · Removed by … on <date>" row among its siblings. When every part of a session is gone, the session row reads "Removed by <name> on <date>" for a single remover. When different people removed the parts, it names all of them without a date, for example "Removed by LearnPro Academy and Angela Anderson", and each part row keeps its own remover and date.
@@ -381,7 +377,6 @@ SESSION          RECORDING                              LENGTH
 | Subscription        | Many rows, one per session; the header says "Started <date>"                                                                   |
 | Webinar             | The run's session; a shared row from a pinned run; a catch-up row only when the plan shares recordings                         |
 | Class               | Shared rows from a pinned batch, catch-up rows always when the viewer's batch lacks the session, plus "Before you joined" rows |
-| Purchased replays   | Their own group at the end of the Library, marked "Never expires"                                                              |
 
 **Card order and display zone.** Cards are ordered by latest session, the booking whose sessions run latest first. Every time and date on the Library and the booking page, including date-only values such as retention dates, is formatted in the same display zone as the booking pages (`useZonedFormat`).
 
@@ -391,7 +386,7 @@ SESSION          RECORDING                              LENGTH
 
 **Hosts.** A host sees their own batch with no catch-up rows, and the pinned batch's shared rows with their marker. In the expert Library the per-row Manage is a link to the booking's Recordings page, shown only on a session that still has a part; the manage sheet itself (`RecordingManageSheet`) opens from the booking page.
 
-"Play" opens the player modal (`RecordingPlayerModal`), which mints the playback link on open and offers "Next part" within a session; there is no download action. The player offers Retry only for failures a retry can change (server, network, storage, vendor or rate-limit errors); access refusals and removals show no Retry. The Library paginates by booking, a "Purchased" group follows the bookings, and other batches never appear as groups.
+"Play" opens the player modal (`RecordingPlayerModal`), which mints the playback link on open and offers "Next part" within a session; there is no download action. The player offers Retry only for failures a retry can change (server, network, storage, vendor or rate-limit errors); access refusals and removals show no Retry. The Library paginates by booking, and other batches never appear as groups.
 
 ```ts
 type Slot = {
@@ -428,11 +423,8 @@ type Slot = {
     durationInMinutes: number;
     makeUp: boolean;
     keptUntil:
-      | { kind: "DATE"; until: string }
-      | { kind: "WHILE_ACTIVE" }
-      | { kind: "NEVER" }
-      | null;
-    listing: { status: string; hasBuyers: boolean } | null; // hosts only
+      { kind: "DATE"; until: string } | { kind: "WHILE_ACTIVE" } | null;
+    manageable: boolean; // hosts only: a part of the host's own run
   }[];
   removedParts: {
     partNo: number;
@@ -449,16 +441,16 @@ type Slot = {
 | `GET /api/appointments/:id/recordings`                            | `{ appointmentId, kind, title, batchLabel, viewerRole, audience, sharedAcrossRuns, instanceId, slots: Slot[] }`; `audience` is `one_to_one`, `run` or `batch`; `instanceId` is the Class or Webinar |
 | `GET /api/stream/recordings/:recordingId`                         | Playback URL minted per request under the slot rule; metadata also carries `removedAt` and `removalReason`                                                                                          |
 | `PATCH`, `DELETE /api/stream/recordings/:recordingId`             | Rename and delete follow the session-content rule (see below); `DELETE` writes `EXPERT_DELETED`, `ORG_ACTION` for an organisation, or `SUPPORT_ACTION` for an operator                              |
-| `GET /api/dashboard/{consultant,consultee}/:profileId/recordings` | `LibraryPage`: `{ groups: { session, files, timeline, summary? }[], purchased?, total, page, pageSize, facets? }`; see the library response below                                                   |
+| `GET /api/dashboard/{consultant,consultee}/:profileId/recordings` | `LibraryPage`: `{ groups: { session, files, timeline, summary? }[], total, page, pageSize, facets? }`; see the library response below                                                               |
 | `GET /api/organizations/:orgId/recordings?scope=mine\|everyone`   | The same `LibraryPage`; `everyone` needs `operations.read` and returns counts only                                                                                                                  |
 
-**The library response.** Each group is one booking. `session` carries the booking's identity, `sessionCount`, `expertName` and `counterpartName`, and `timeline` carries the header summary: `{ sessionCount, firstSessionAt, lastSessionAt, retention, moreUpcoming }`, where `retention` is a date, "never", "while active", or the running-subscription or running-class phrasing. `files` holds one `LibraryRecording` per session shown:
+**The library response.** Each group is one booking. `session` carries the booking's identity, `sessionCount`, `expertName` and `counterpartName`, and `timeline` carries the header summary: `{ sessionCount, firstSessionAt, lastSessionAt, retention, moreUpcoming }`, where `retention` is a date, "while active", or the running-subscription or running-class phrasing. `files` holds one `LibraryRecording` per session shown:
 
 ```ts
 type LibraryRecording = {
-  id: string; // "<appointmentId>:slot-<ordinal>", or the recording id for a purchased replay
+  id: string; // "<appointmentId>:slot-<ordinal>"
   title: string;
-  slotOrdinal: number | null; // null for a purchased replay
+  slotOrdinal: number | null;
   sessionAt: string; // the viewer's own session date
   state:
     | "recorded"
@@ -503,7 +495,7 @@ All six library routes (documents and recordings, for consultant, consultee and 
 
 When the URL carries no filters, each of the six library pages seeds page 1 on the server (`seedLibraryPage` in `lib/library/library-seed.ts`) so the list renders without a client round trip. A filtered URL, and an operator inspecting another profile, fetch on the client. The earlier plan-level and per-profile recording list routes no longer exist.
 
-The recording playback, manage, publish, preview, start, stop and sync routes, the recording lists and the public replay list answer failures with the shared `{ code, message }` body from `lib/documents/file-errors.ts` (for example `OWN_RECORDING_AVAILABLE`, `LATE_JOIN_HIDDEN`, `GONE`, `RATE_LIMITED`, `RECORDING_DECLINED` when a start is refused after a 1:1 decline, `RECORDING_IN_PROGRESS`, `RECORDING_NOT_IN_PROGRESS`, `RECORDING_NOT_ENABLED`, `RECORDING_HAS_BUYERS`, `RECORDING_CHANGED` and `SERVER_ERROR`), and in-call controls show the code's fixed copy rather than server text. The replay purchase route and the meeting recording-consent and recording-info routes keep their own error shapes. The codes are described in [documents/README](../documents/README.md#typed-error-model-and-copy).
+The recording playback, manage, start, stop and sync routes and the recording lists answer failures with the shared `{ code, message }` body from `lib/documents/file-errors.ts` (for example `OWN_RECORDING_AVAILABLE`, `LATE_JOIN_HIDDEN`, `GONE`, `RATE_LIMITED`, `RECORDING_DECLINED` when a start is refused after a 1:1 decline, `RECORDING_IN_PROGRESS`, `RECORDING_NOT_IN_PROGRESS`, `RECORDING_NOT_ENABLED`, `RECORDING_CHANGED` and `SERVER_ERROR`), and in-call controls show the code's fixed copy rather than server text. The meeting recording-consent and recording-info routes keep their own error shapes. The codes are described in [documents/README](../documents/README.md#typed-error-model-and-copy).
 
 **Player failures.** `MEDIA_UNPLAYABLE` is raised only by the browser. The shared player inside `RecordingPlayerModal` (`components/media/MediaPlayer.tsx`) reloads the video on each retry even when the URL is unchanged, treats a source that never reaches its metadata as a failure, and shows "This video can't be played" after one failed retry. File routes write one function-log line per unhandled error, because previews send Sentry only 10% of errors other than uncaught Next server errors. Signed-out API calls receive a coded 401 `{ code, message }` from the middleware.
 
@@ -518,9 +510,9 @@ The recording playback, manage, publish, preview, start, stop and sync routes, t
 
 `/dashboard/<tree>/recordings` (`recordings.read`, so `ADMIN` and `STAFF`) lists every recording, newest first, 50 to a page: the session (plan title, kind and date), the host, the status, where the bytes are (Stream or R2), the origin (live or uploaded), size, length, copy attempts with the last copy error, Stream's expiry while the file is not yet copied, the "Kept until" label from `recordingRetentionLabels`, and the removal reason. Filters are in the URL (`?status`, `?storage`, `?origin`, `?attention=1`). "Needs attention" (`needsAttentionWhere` in `lib/backoffice/recordings-read.ts`) is a `FAILED` row, a `READY` or `TRANSFERRING` row whose Stream copy expires within 3 days, or a not-yet-copied row with at least 10 of its 12 copy attempts used. A second table lists the upload sessions still open and any that changed in the last 7 days, with purpose, status, uploader, size, expiry and reject reason. The page plays nothing and shows no object key or link; stored errors have links and paths cut out. Each view writes one "read recording metadata" entry to the operator trail (`auditOperatorRecordingAccess`), and playback stays on the audited route.
 
-## Replay sales
+## Replays are included with the booking
 
-Replays are not sold at launch: recordings are included with the booking. Publishing is closed (there is no publish endpoint), so no recording is listed, `/explore/products` has no Replays tab, and the purchase route refuses every recording as not listed. The `RecordingPurchase` model and its settlement path remain, and a pending or succeeded purchase would still exempt a recording from retention. Replays return as a `ReplayListing` product that groups a webinar run's or a class batch's recordings (#2412); see [the marketplace doc](./recordings-marketplace.md).
+Nothing is sold per recording. A learner watches the recordings of the booking they hold, the host can pin a past batch or run of the same plan as a source ([shared-run access](#shared-run-and-multi-batch-access)), and every recording follows the retention schedule above with no exemption. No code reads or writes the listing, preview or purchase columns that `Recording` and `RecordingPurchase` still carry in the schema; `__tests__/stream/replay-sale-columns-unread.test.ts` fails if one is named again.
 
 ## Storage
 
@@ -543,7 +535,7 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 - **"Session N" labels from the still-joinable list.** Past recordings never matched a session, so labels were wrong or missing. Superseded by `AppointmentOccurrence.ordinal` and "Part k of n".
 - **Per-plan storage tiers and the manual transfer route, and Supabase as a recording destination.** Replaced by automatic R2 transfer and one platform retention schedule (see [13](./13-recording-webhooks.md)).
 - **Plan-level and per-profile recording lists.** `/api/consultants/:id/recordings`, `/api/consultees/:id/recordings` and `/api/plans/{classes,webinars}/:id/recordings` each applied their own cross-run rule. They are deleted along with `lib/stream/session-recordings.ts` and `lib/stream/recording-attendee-scope.ts`.
-- **A re-check after unpublishing.** The delete route used to re-read purchases once after unpublishing, which a purchase landing after that read still beat. The purchase predicate now sits in the `EXPIRED` claim.
+- **A re-check after unpublishing.** The delete route used to re-read purchases once after unpublishing, which a purchase landing after that read still beat. Superseded by a purchase predicate in the `EXPIRED` claim, which went with the replay sale.
 - **Recording objects surviving a hard delete.** The cascade removed rows but not R2 objects. Superseded by post-commit asset deletion.
 - **Erasure deleting a selected snapshot before expiring the row.** A concurrent transfer could publish a new pointer that erasure then cleared without deleting its object. Superseded by conditional expiration that returns the current pointers before vendor deletion.
 - **A 30-day limit on the expert-removal notice.** The notice used to turn into "Not recorded" 30 days after the delete, so a recorded session looked unrecorded. Superseded by the retention-date rule; delete any `TOMBSTONE_DAYS` constant.
@@ -552,7 +544,8 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 - **`RecordingTable` and per-row `catchUpFrom`, `notice` and `sessionLabel` fields.** The Library's flat session table and its text fields. Superseded by `RecordingTimeline` and the `LibraryRecording` state fields.
 - **Catch-up dated by the source batch's start.** Superseded by the source session's own recording date.
 - **A trial kept as long as its converted subscription.** Superseded by the 1:1 rule: 90 days after the session.
-- **Deleting only the R2 object and the preview clip.** The row was marked `EXPIRED` while Stream's copy stayed playable for up to 14 days and the thumbnail stayed public. Superseded by `lib/stream/recording-stream-delete.ts` and a purge that clears the thumbnail and transcript; the row keeps its Stream ids until the vendor confirms.
-- **A full refund leaving 1:1 replay access on.** Entitlement was matched by profile id alone. Superseded by `paymentRevoked`; a partially refunded booking keeps access. The recordings list (`lib/api/scope/list-recordings.ts`) applies the same `isFullyRefundedPurchase` predicate and returns no thumbnail or preview clip for such a booking. It now reads `paymentIntent` so the credit-funded case is caught too.
+- **Deleting only the R2 object and the preview clip.** The row was marked `EXPIRED` while Stream's copy stayed playable for up to 14 days and the thumbnail stayed public. Superseded by `lib/stream/recording-stream-delete.ts` and a purge that clears the thumbnail; the row keeps its Stream ids until the vendor confirms.
+- **A full refund leaving 1:1 replay access on.** Entitlement was matched by profile id alone. Superseded by `paymentRevoked`; a partially refunded booking keeps access. The recordings list (`lib/api/scope/list-recordings.ts`) applies the same `isFullyRefundedPurchase` predicate and returns no thumbnail for such a booking. It now reads `paymentIntent` so the credit-funded case is caught too.
 - **Expiring every lapsed `READY` row.** One blanket `updateMany` expired a row even when its Stream lookup had failed, and 200 lookups ran at once, which is what produced the 429s. Superseded by bounded lookups and expiry on a confirmed absence only.
 - **Leaving Stream's copy until its own 14-day expiry.** Superseded by the Stream-copy arm above.
+- **Per-recording replay sale.** A host could list one recording with a price, copy and preview clip; buyers paid through a `recording_purchase` Razorpay order, and a sold or published recording was exempt from retention and from its host's delete. Publishing closed first, then the purchase route, the public library, the capture rail and the exemptions were deleted: recordings are included with the booking and a host can share a past batch instead. A future webinar-run listing must keep the old invariants: list only a copy that is durably ours (`AVAILABLE` on `PLATFORM`, `isDurablyOurs`), checked at listing and again at settlement; list only webinar and class recordings, never a 1:1; write the host's consent attestation in the same update that lists; serve listing metadata only on public routes, with playback only from the access-checked route; and keep a sold listing from expiring. Its publish must be a conditional write on the validated storage pointer, listing status and preview fields that answers `409 RECORDING_CHANGED` when it loses, must refuse a preview clip without a text transcript, and must map a slug clash (`P2002`) to `SLUG_TAKEN`.

@@ -8,8 +8,6 @@ import {
   MultipartUploadStatus,
   OrgAuditCategory,
   Prisma,
-  RecordingListingStatus,
-  RecordingPurchaseStatus,
   RecordingStatus,
   RecordingStorageType,
 } from "@prisma/client";
@@ -85,15 +83,9 @@ const SETTLED_UPLOAD_STATUSES: MultipartUploadStatus[] = [
   MultipartUploadStatus.ABORTED,
 ];
 const R2_SKIP: ConfigSkip = "R2 recordings bucket not configured";
-const LIVE_PURCHASE_STATUSES: RecordingPurchaseStatus[] = [
-  RecordingPurchaseStatus.PENDING,
-  RecordingPurchaseStatus.SUCCEEDED,
-];
-/** Live, unpublished and unbought: the only rows retention may expire. */
+/** Live rows: the only rows retention may expire. */
 const retainableWhere = {
   status: { in: [RecordingStatus.READY, RecordingStatus.AVAILABLE] },
-  listingStatus: { not: RecordingListingStatus.PUBLISHED },
-  purchases: { none: { status: { in: LIVE_PURCHASE_STATUSES } } },
 } satisfies Prisma.RecordingWhereInput;
 
 /** What the recording's session was; end dates in the future mean "still running". */
@@ -109,9 +101,6 @@ export interface RetentionInput {
   recordedAt: Date;
   /** Null when the recording's appointment cannot be resolved. */
   session: RetentionSession | null;
-  published: boolean;
-  /** Any PENDING or SUCCEEDED replay purchase. */
-  hasLivePurchase: boolean;
   /** The org's cap; pass null for personal recordings. */
   orgRetentionDays: number | null;
 }
@@ -140,11 +129,10 @@ function platformDeadline(input: RetentionInput): Date | null {
 }
 
 /**
- * When a recording is deleted, or null for never. Published or bought replays
- * are exempt; an org cap can only shorten the platform schedule.
+ * When a recording is deleted, or null while its subscription or class still
+ * runs; an org cap can only shorten the platform schedule.
  */
 export function recordingRetentionDeadline(input: RetentionInput): Date | null {
-  if (input.published || input.hasLivePurchase) return null;
   const platform = platformDeadline(input);
   if (input.orgRetentionDays === null) return platform;
   const cap = addDays(input.recordedAt, input.orgRetentionDays);
@@ -322,15 +310,13 @@ export async function sessionRetentionDeadline(
     now,
     recordedAt: session.startsAt,
     session: await resolveSession(candidate, chainEnds, Infinity, db),
-    published: false,
-    hasLivePurchase: false,
     orgRetentionDays: session.organizationId ? session.orgRetentionDays : null,
   });
 }
 
 /** What a recording's "kept until" label says; computed by the same rule the sweep applies. */
 export type RecordingRetentionLabel =
-  { kind: "DATE"; until: Date } | { kind: "WHILE_ACTIVE" } | { kind: "NEVER" };
+  { kind: "DATE"; until: Date } | { kind: "WHILE_ACTIVE" };
 
 /** Retention labels for a page of recordings, keyed by recording id. */
 export async function recordingRetentionLabels(
@@ -341,30 +327,14 @@ export async function recordingRetentionLabels(
   if (recordingIds.length === 0) return labels;
   const rows = await prisma.recording.findMany({
     where: { id: { in: [...recordingIds] } },
-    select: {
-      ...candidateSelect,
-      listingStatus: true,
-      purchases: {
-        where: { status: { in: LIVE_PURCHASE_STATUSES } },
-        select: { id: true },
-        take: 1,
-      },
-    },
+    select: candidateSelect,
   });
   const chainEnds = new Map<string, Promise<Date>>();
   for (const row of rows) {
-    const published = row.listingStatus === RecordingListingStatus.PUBLISHED;
-    const hasLivePurchase = row.purchases.length > 0;
-    if (published || hasLivePurchase) {
-      labels.set(row.id, { kind: "NEVER" });
-      continue;
-    }
     const until = recordingRetentionDeadline({
       now,
       recordedAt: row.recordedAt,
       session: await resolveSession(row, chainEnds),
-      published,
-      hasLivePurchase,
       orgRetentionDays: row.organizationId
         ? (row.organization?.streamRecordingRetentionDays ?? null)
         : null,
@@ -581,13 +551,10 @@ async function isDue(
   now: Date,
   resolutionDeadline: number,
 ): Promise<boolean> {
-  // Published and purchased rows are already excluded by retainableWhere.
   const deadline = recordingRetentionDeadline({
     now,
     recordedAt: candidate.recordedAt,
     session: await resolveSession(candidate, undefined, resolutionDeadline),
-    published: false,
-    hasLivePurchase: false,
     orgRetentionDays: candidate.organizationId
       ? (candidate.organization?.streamRecordingRetentionDays ?? null)
       : null,
@@ -722,10 +689,6 @@ export async function purgeExpiredRecordingAssets(
       where: { id: row.id, status: RecordingStatus.EXPIRED },
       data: {
         storagePath: null,
-        previewClipUrl: null,
-        previewClipStoragePath: null,
-        previewClipDuration: null,
-        previewTranscript: null,
         thumbnailUrl: null,
         ...(streamCopy.success ? { streamRecordingId: null } : {}),
       },
@@ -758,7 +721,6 @@ async function cleanExpiredAssets(
       status: RecordingStatus.EXPIRED,
       OR: [
         { storagePath: { not: null } },
-        { previewClipStoragePath: { not: null } },
         { thumbnailUrl: { not: null } },
         { streamRecordingId: { not: null } },
       ],

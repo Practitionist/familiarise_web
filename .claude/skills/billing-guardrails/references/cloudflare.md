@@ -16,7 +16,7 @@ VERIFIED 2026-10-17 from [R2 pricing](https://developers.cloudflare.com/r2/prici
 
 ## 3. Exposure in this repo
 
-`lib/storage/r2-client.ts` uploads recordings in 10 MB parts (`R2_MULTIPART_PART_SIZE`), so a 1 GB recording is about 100 part uploads, a negligible Class A count against the 1 million free. The real exposure is storage growth from the retention policy in `docs/decisions/2026-10-09-recording-storage-retention-visibility.md`; with the free 10 GB-month covering about ten 1 GB recordings, expect to pay storage from the first busy month. At $0.015 per GB-month, 1 TB is $15 (about INR 1,350 at INR 90 to the dollar; INFERRED rate). Egress is free, so the replay marketplace does not add a bandwidth line.
+`lib/storage/r2-client.ts` uploads recordings in 10 MB parts (`R2_MULTIPART_PART_SIZE`), so a 1 GB recording is about 100 part uploads, a negligible Class A count against the 1 million free. The real exposure is storage growth from the retention policy in `docs/decisions/2026-10-09-recording-storage-retention-visibility.md`; with the free 10 GB-month covering about ten 1 GB recordings, expect to pay storage from the first busy month. At $0.015 per GB-month, 1 TB is $15 (about INR 1,350 at INR 90 to the dollar; INFERRED rate). Egress is free, so playback does not add a bandwidth line.
 
 ## 4. Guardrails to set
 

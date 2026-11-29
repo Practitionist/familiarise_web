@@ -10,7 +10,6 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recordingPurchase: { count: jest.fn(async () => 0) },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     consulteeProfile: { findUnique: jest.fn(async () => ({ id: "cp-l" })) },
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
@@ -120,8 +119,6 @@ function session(
         recordedAt: new Date(startsAt.getTime() + (r.minute ?? 0) * 60_000),
         removedAt: r.status === "EXPIRED" ? ago(1) : null,
         removalReason: r.status === "EXPIRED" ? "EXPERT_DELETED" : null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };

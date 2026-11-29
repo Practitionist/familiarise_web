@@ -30,9 +30,6 @@ jest.mock("@/lib/data/plan-details", () => ({
   getSubscriptionPlanDetail: (id: string) => mockReader(id),
   getConsultationPlanDetail: (id: string) => mockReader(id),
 }));
-jest.mock("@/lib/data/recordings-explore", () => ({
-  getPublicRecordingBySlug: (id: string) => mockReader(id),
-}));
 jest.mock("@/lib/data/consultant-detail", () => ({
   getConsultantDetail: (id: string) => mockReader(id),
 }));
@@ -59,7 +56,6 @@ const SEGMENTS = [
     found: { user: {} },
   },
   { dir: "app/explore/products/[slug]", param: "slug", found: { id: "p" } },
-  { dir: "app/explore/recordings/[slug]", param: "slug", found: { id: "r" } },
   {
     dir: "app/explore/enterprise/organisations/[orgSlug]",
     param: "orgSlug",

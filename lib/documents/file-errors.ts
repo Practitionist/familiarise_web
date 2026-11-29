@@ -46,9 +46,6 @@ export const FileErrorCode = z.enum([
   "SLUG_TAKEN",
   "STORAGE_POLICY",
   "PLAN_ARCHIVED",
-  "ORG_VISIBILITY",
-  "PREVIEW_TRANSCRIPT_REQUIRED",
-  "RECORDING_HAS_BUYERS",
   "RECORDING_CHANGED",
   "RECORDING_NOT_ENABLED",
   "RECORDING_DECLINED",
@@ -123,9 +120,6 @@ export const FILE_ERROR_STATUS: Record<
   SLUG_TAKEN: 409,
   STORAGE_POLICY: 400,
   PLAN_ARCHIVED: 403,
-  ORG_VISIBILITY: 403,
-  PREVIEW_TRANSCRIPT_REQUIRED: 422,
-  RECORDING_HAS_BUYERS: 409,
   RECORDING_CHANGED: 409,
   RECORDING_NOT_ENABLED: 400,
   RECORDING_DECLINED: 409,
@@ -361,21 +355,6 @@ export function friendlyFileError(
         "Plan archived",
         "This recording's plan is archived, so it can't be published.",
       );
-    case "ORG_VISIBILITY":
-      return copy(
-        "Not visible",
-        "This organization limits who can see its plans, so the recording can't be published.",
-      );
-    case "PREVIEW_TRANSCRIPT_REQUIRED":
-      return copy(
-        "Transcript needed",
-        "Add a transcript of the preview clip before publishing.",
-      );
-    case "RECORDING_HAS_BUYERS":
-      return copy(
-        "Replay has buyers",
-        "Someone bought this replay, so it can't be deleted.",
-      );
     case "RECORDING_CHANGED":
       return copy(
         "Recording changed",
@@ -564,9 +543,6 @@ export const FILE_ERROR_MESSAGE: Record<
   SLUG_TAKEN: "The slug is taken.",
   STORAGE_POLICY: "The recording is not in durable storage yet.",
   PLAN_ARCHIVED: "The plan is archived.",
-  ORG_VISIBILITY: "The organization limits visibility.",
-  PREVIEW_TRANSCRIPT_REQUIRED: "A preview transcript is required.",
-  RECORDING_HAS_BUYERS: "The recording has active or pending buyers.",
   RECORDING_CHANGED: "The recording changed concurrently.",
   RECORDING_NOT_ENABLED: "Recording is not enabled for this plan.",
   RECORDING_DECLINED: "A participant declined recording.",

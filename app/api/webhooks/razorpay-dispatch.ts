@@ -26,10 +26,6 @@ import {
   handleOverageMemberFailure,
 } from "@/lib/payments/webhooks/overage-handlers";
 import {
-  handleRecordingPurchaseSuccess,
-  handleRecordingPurchaseFailure,
-} from "@/lib/payments/webhooks/recording-purchase";
-import {
   handleDigitalProductPurchaseSuccess,
   handleDigitalProductPurchaseFailure,
 } from "@/lib/payments/webhooks/digital-product-purchase";
@@ -236,15 +232,6 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
       );
       return;
-    case "recording_purchase":
-      await handleRecordingPurchaseSuccess(
-        orderId,
-        gatewayPaymentId,
-        notes,
-        capturedPaise,
-        method,
-      );
-      return;
     case "digital_product_purchase":
       await handleDigitalProductPurchaseSuccess(
         orderId,
@@ -360,9 +347,6 @@ export async function processRazorpayWebhookEvent(
             break;
           case "overage":
             await handleOverageMemberFailure(failedOrderId);
-            break;
-          case "recording_purchase":
-            await handleRecordingPurchaseFailure(failedOrderId);
             break;
           case "digital_product_purchase":
             await handleDigitalProductPurchaseFailure(failedOrderId);

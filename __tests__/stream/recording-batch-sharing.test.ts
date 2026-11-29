@@ -48,7 +48,6 @@ jest.mock("../../lib/prisma", () => ({
     consulteeProfile: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
-    recordingPurchase: { count: jest.fn(async () => 0) },
     user: { findMany: jest.fn(async () => []) },
     organization: { findMany: jest.fn(async () => []) },
     membership: { findFirst: jest.fn(async () => null) },
@@ -135,8 +134,6 @@ function occurrence(run: Run, session: Session) {
         recordedAt: new Date(startsAt.getTime() + 60_000),
         removedAt: r.removalReason ? at(-1) : null,
         removalReason: r.removalReason ?? null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };

@@ -113,7 +113,7 @@ Two pages sit outside Sell and do not use `SellPageShell`:
 | Products       | Studio | `/dashboard/consultant/<id>/products`       | `DigitalProductList`, with one **New digital product** action        |
 | Collaborations | Inbox  | `/dashboard/consultant/<id>/collaborations` | `InvitationsPanel`: invitations to co-host and the plans you co-host |
 
-Replay sales are closed, so the dashboards carry no replay listing, tab or "Sell as replay" link. No recording is listed for sale: publishing is closed, and recordings stay with the booking.
+Recordings are not sold, so the dashboards carry no replay listing, tab or "Sell as replay" link: recordings stay with the booking, and a host can share a past batch.
 
 The **+ New** picker (`NewOfferingMenu`) offers 1:1 consultation, subscription, webinar, class and digital product. Each opens the existing editor at `offerings/<kind>/new`; editing stays at `offerings/<kind>/<id>/edit`. After a save the editors return to the page that lists that kind (`sellHomeHref()`): the Sell page and tab for a plan, `products` for a digital product. An editor's `offerings` and `<kind>` breadcrumbs open that list too (`sellHomePath()`); for a digital product the first crumb reads Products rather than Sell, so the trail is Products › Digital product › Edit.
 
@@ -172,7 +172,7 @@ The Catalog item used the `Library` icon, which collided with the learner's Libr
 
 The expert's temporary "My purchases" item (`/dashboard/consultant/<id>/purchases`), the learner's Library group with Session documents, Session recordings and Digital products (`documents`, `recordings` and `products`), and the organization's two Library items (`documents` and `recordings`, with `OrgLibraryPage` rendering each) were replaced by the one Library page per role. The old URLs were deleted, not redirected, and now answer 404; do not link to them or add pages under them.
 
-The public "Recordings Library" at `/explore/recordings` was removed along with the Replays tab of `/explore/products`, which only ever showed an empty state. The index page was deleted and answers 404; `/explore/recordings/<slug>` still serves a replay. Do not link to the old index or add a page back there. The avatar used to be a plain link to Settings with a separate Sign out button; do not restore it.
+The public "Recordings Library" at `/explore/recordings` was removed along with the Replays tab of `/explore/products`, which only ever showed an empty state. The index page and `/explore/recordings/<slug>` were deleted and answer 404. Do not link to them or add a page back there. The avatar used to be a plain link to Settings with a separate Sign out button; do not restore it.
 
 The consultant's single Offerings item (`offerings`, titled Offerings) held every kind behind a sub-tab bar (`OfferingsTabs`: My offerings, Digital products, Collaborations) and a type pill (All, 1:1, Subscriptions, Webinars, Classes). It was split into the Sell pages, Products and the Collaborations page, and its Business, Library, Grow and Operations groups became Inbox, Calendar, Sell, Studio, Reputation & growth and Settings & help. The Offerings list URLs (`offerings`, `offerings/products`, `offerings/collaborations`) and `planner` were deleted and answer 404; link to `sell/*`, `products` or `collaborations` instead.
 

@@ -189,9 +189,7 @@ export function rowRetention(
       RETENTION_WARNING_DAYS * DAY_MS;
   const sameAsHeader =
     header !== null &&
-    (header.kind === "DATE" ||
-      header.kind === "WHILE_ACTIVE" ||
-      header.kind === "NEVER") &&
+    (header.kind === "DATE" || header.kind === "WHILE_ACTIVE") &&
     sameLabel(label, header);
   const runningHeader =
     header?.kind === "SUBSCRIPTION_ACTIVE" || header?.kind === "CLASS_RUNNING";
