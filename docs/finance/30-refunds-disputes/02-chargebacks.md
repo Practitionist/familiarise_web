@@ -49,6 +49,7 @@ The webhook arrives as `payment.dispute.created`, then `.under_review`, `.action
 - **Cancels any not-yet-sent payout** that includes this payment's earnings (`cancelOpenPayoutsForPayment`), returning the other earnings in that batch to `READY`.
 - **Places an `EarningsHold` of reason `DISPUTE`** on the payment's unpaid consultant and organisation earnings, keyed to the dispute row.
 - **Notifies the payer** by bell and email.
+- **Freezes a plan the payment bought** (`freezePlanForDispute`, `lib/booking/dispute-freeze.ts`): an open reschedule proposal is closed at no cost to either side's cap, the sessions placed ahead go back to the plan, and the expert and the learner are each told once. A consultation keeps its session.
 
 While the dispute is live, two guards apply to the payment: a new refund is refused (`REFUND_BLOCKED_BY_DISPUTE`, also re-checked inside the refund reservation), and a payout is refused for the payment (`DISPUTE_GATED_PAYMENT_WHERE`, `lib/payments/payouts/shared-lifecycle.ts`). A cancel or reschedule of a 1:1 booking (a consultation or a plan) is blocked too, because the appointment is the evidence (`hasActiveDisputeForAppointment`, 409 `DISPUTE_ACTIVE`).
 
@@ -76,6 +77,10 @@ Both the webhook and `reconcile-disputes` call the same function, `settleDispute
 | `WON`, or `WARNING_CLOSED` | `settleWonDispute`: release only this dispute's `DISPUTE` holds. Other holds (moderation, operator, overage, support) and other open disputes keep their own rows                                                                                     |
 | `LOST`, `CHARGE_REFUNDED`  | `settleLostDispute` for `amount_deducted` when it is above 0, capped at the disputed amount, otherwise for the disputed amount; a reported figure that differs from the disputed amount records one `INFO` `SystemEvent` after the settlement commits |
 | `CLOSED`                   | A loss for `amount_deducted` when it is positive, capped at the disputed amount, otherwise a release                                                                                                                                                  |
+
+Each verdict writer records what the bank took in the same write that records the verdict: `Dispute.deductedAmountPaise`, the reported `amount_deducted` capped at the disputed amount, or null when none was reported (`recordedDeductionPaise`, `lib/payments/dispute-status.ts`). Everything that asks what was already returned to the payer counts a dispute by that figure: the recorded deduction, the disputed amount for a `LOST` or `CHARGE_REFUNDED` dispute with none, and a `CLOSED` dispute only when it carries one (`disputeReturnedPaise` and `RETURNED_DISPUTE_WHERE` in `lib/payments/refundable-balance.ts`, the SQL projection beside it, and the refund door's two checks). A refund after a dispute therefore never exceeds what the bank left.
+
+The booking follows the money, in the same transaction (`applyDisputeVerdictToBooking`). Settled in the platform's favour, a frozen plan resumes with its end moved out by the time the dispute was open. Settled against it, the plan's end is set to the verdict time, so the plan-end settlement ends it and refunds only what is undelivered and still held; a class or webinar seat ends with no refund from this path. Rules and worked example: [plans and classes when life changes](../../decisions/2026-11-25-plans-and-classes-when-life-changes.md), rule 1.
 
 `settleLostDispute` reverses `lost ÷ payment.amount` of every share, capped at 1, and then:
 
@@ -105,14 +110,16 @@ Charlotte Brown paid ₹1,180 (118,000 paise) for Hannah Anderson's session on M
 
 ## 7. Invariants
 
-| Rule                                                      | Enforcer                                                                                       | Test                                                     | Repair                       |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------- |
-| Only legal status transitions are recorded                | `isLegalDisputeTransition`; CAS on the prior status                                            | `__tests__/payments/dispute-status.test.ts`              | `reconcile-disputes`         |
-| A verdict settles once, by either path                    | CAS on status; `chargeback:<disputeId>` idempotency key; credit notes unique on the dispute id | `__tests__/payments/reconcile-disputes-cas.test.ts`      | None                         |
-| A live dispute blocks refunds and payouts                 | `REFUND_BLOCKED_BY_DISPUTE`; `DISPUTE_GATED_PAYMENT_WHERE`                                     | `__tests__/payments/dispute-payout-block.test.ts`        | Resolves with the verdict    |
-| Refunds plus lost chargebacks never exceed the payment    | `payment_refunds_within_amount` trigger; the cascade clamp                                     | `__tests__/payments/dispute-refund-correctness.test.ts`  | None; uncommittable          |
-| A loss reverses only its fraction and never over-reverses | `applyCappedEarningReversal` CAS                                                               | `__tests__/payments/dispute-earnings-hardening.test.ts`  | None                         |
-| A paid share lost to a chargeback is recorded as owed     | `Dr CONSULTANT_RECEIVABLE` posting with the page                                               | `__tests__/payments/dispute-consultant-clawback.test.ts` | Netting from the next payout |
+| Rule                                                       | Enforcer                                                                                       | Test                                                     | Repair                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------- |
+| Only legal status transitions are recorded                 | `isLegalDisputeTransition`; CAS on the prior status                                            | `__tests__/payments/dispute-status.test.ts`              | `reconcile-disputes`         |
+| A verdict settles once, by either path                     | CAS on status; `chargeback:<disputeId>` idempotency key; credit notes unique on the dispute id | `__tests__/payments/reconcile-disputes-cas.test.ts`      | None                         |
+| A live dispute blocks refunds and payouts                  | `REFUND_BLOCKED_BY_DISPUTE`; `DISPUTE_GATED_PAYMENT_WHERE`                                     | `__tests__/payments/dispute-payout-block.test.ts`        | Resolves with the verdict    |
+| Refunds plus lost chargebacks never exceed the payment     | `payment_refunds_within_amount` trigger; the cascade clamp                                     | `__tests__/payments/dispute-refund-correctness.test.ts`  | None; uncommittable          |
+| A loss reverses only its fraction and never over-reverses  | `applyCappedEarningReversal` CAS                                                               | `__tests__/payments/dispute-earnings-hardening.test.ts`  | None                         |
+| A refund never exceeds what the bank left after a dispute  | `disputeReturnedPaise`; the recorded `deductedAmountPaise`                                     | `__tests__/payments/dispute-deduction-balance.test.ts`   | None                         |
+| No session is placed on a 1:1 booking under a live dispute | `bookingIsFrozen` inside each placing transaction                                              | `__tests__/booking/plan-dispute-freeze.test.ts`          | Resolves with the verdict    |
+| A paid share lost to a chargeback is recorded as owed      | `Dr CONSULTANT_RECEIVABLE` posting with the page                                               | `__tests__/payments/dispute-consultant-clawback.test.ts` | Netting from the next payout |
 
 ## Where in code
 

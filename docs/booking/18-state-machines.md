@@ -150,6 +150,16 @@ A one-to-one session voided by a declared platform incident may be rebooked free
 
 `WindowBackupInterest.status` has four states. A row starts `WAITING` when a learner asks to hear about a held window. It moves to `NOTIFIED` when a release path frees an overlapping window (the CAS carries `status: WAITING`), to `BOOKED` when the same learner's capture confirms an overlapping booking (from `WAITING` or `NOTIFIED`), and to `EXPIRED` when the learner withdraws it or the stale-request sweep finds its window has passed. `BOOKED` and `EXPIRED` are terminal; re-registering the same window revives the row to `WAITING`.
 
+## A payment dispute on the booking
+
+A live dispute on one of a booking's payments freezes it; nothing stores the freeze (`bookingIsFrozen`, `lib/payments/dispute-guard.ts`). It moves three machines, each through its own guarded helper:
+
+- **Occurrences.** When the dispute opens on a plan, every `SCHEDULED` session in the future and every `RESCHEDULED` one an open proposal had released moves to `CANCELLED` with reason `PAYMENT_DISPUTE_OPENED`, so it returns to the entitlement. While the dispute is live no door places a session (409 `DISPUTE_ACTIVE`), and a reschedule that ends moves its released rows to `CANCELLED` instead of back to `SCHEDULED`.
+- **Reschedule requests.** An open proposal moves `PENDING_REVIEW` → `EXPIRED` with `resolutionNote` `PAYMENT_DISPUTE_OPENED`; `countedReleases` skips that note, so the close counts against neither cap.
+- **Participants.** A class or webinar seat whose dispute is settled against the platform moves to `CANCELLED` with seat-history reason `payment_dispute_lost`. Until the verdict the seat keeps its status and is refused at the room door.
+
+The subscription's own status does not move for a dispute. A verdict in the platform's favour moves `planEndsAt` out by the time the dispute was open; one against it sets `planEndsAt` to the verdict time, and the plan-end settlement then completes the plan as it does any ended plan. The plan-end settlement waits while the dispute is live.
+
 ## Participants (#1846)
 
 `ParticipantStatus` on `AppointmentParticipant`, guarded by `PARTICIPANT_ALLOWED_FROM` through `transitionParticipant` in `lib/booking/participants.ts`, which replaced `setParticipantStatus`. The map is keyed by target, like every map in `lib/booking/transitions.ts`, and it reads as follows in the code.
