@@ -133,6 +133,10 @@ function setupHappyClaim() {
     createdAt: new Date(),
     orgPayoutAccount: SNAPSHOT_ACCOUNT,
   });
+  // The batched earnings still owe what the payout was minted for.
+  mockedPrisma.organizationEarnings.aggregate.mockResolvedValue({
+    _sum: { orgSharePaise: 250000, refundedAmountPaise: 0 },
+  });
   // The claim succeeds.
   mockedPrisma.organizationPayout.updateMany.mockResolvedValue({ count: 1 });
   mockedPrisma.organizationPayout.findUniqueOrThrow.mockResolvedValue({

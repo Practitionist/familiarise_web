@@ -75,8 +75,10 @@ import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
   classifyGatewaySubmissionError,
+  classifyPayoutStatusRead,
   decidePayoutSend,
   type PayoutSendChecks,
+  type PayoutStatusRead,
   type StagedPayoutRetry,
   computeResidentPayoutTds,
   DISPUTE_GATED_PAYMENT_WHERE,
@@ -674,64 +676,17 @@ async function readOrgPayoutCurrentStatus(
   return current.status;
 }
 
-async function checkOrgPayoutDisputeOrRefundBlock(
+/** Fails a claimed payout whose earnings no longer cover it and returns them, before anything is sent. */
+async function failClaimedOrgPayoutOnShortfall(
   tx: Tx,
-  payoutId: string,
-): Promise<PayoutStatus | null> {
-  const disputedOrgEarning = await tx.organizationEarnings.findFirst({
-    where: {
-      orgPayoutId: payoutId,
-      payment: DISPUTE_GATED_PAYMENT_WHERE,
-    },
-    select: { id: true },
-  });
-  if (disputedOrgEarning) {
-    console.warn(
-      `[OrgPayoutService] payout ${payoutId} blocked — an earning's payment has a live dispute`,
-    );
-    return readOrgPayoutCurrentStatus(tx, payoutId);
-  }
-
-  const uncascadedRefundEarning = await tx.organizationEarnings.findFirst({
-    where: { orgPayoutId: payoutId, payment: REFUND_GATED_PAYMENT_WHERE },
-    select: { id: true },
-  });
-  if (uncascadedRefundEarning) {
-    console.warn(
-      `[OrgPayoutService] payout ${payoutId} blocked — an earning's payment has a refund in flight or owed`,
-    );
-    return readOrgPayoutCurrentStatus(tx, payoutId);
-  }
-  return null;
-}
-
-async function checkOrgPayoutShortfallBeforeDisbursement(
-  tx: Tx,
-  payout: {
-    id: string;
-    organizationId: string;
-    amountPaise: number;
-    netPayoutPaise: number | null;
-  },
-): Promise<boolean> {
-  if (typeof tx.organizationEarnings.aggregate !== "function") {
-    return false;
-  }
-  const owedAgg = await tx.organizationEarnings.aggregate({
-    where: { orgPayoutId: payout.id },
-    _sum: { orgSharePaise: true, refundedAmountPaise: true },
-  });
-  if (!owedAgg?._sum) {
-    return false;
-  }
-  const owedPaise =
-    sumPaise(owedAgg._sum.orgSharePaise) -
-    sumPaise(owedAgg._sum.refundedAmountPaise);
-  const expectedNet = payout.netPayoutPaise ?? payout.amountPaise;
-  if (owedPaise >= expectedNet) {
-    return false;
-  }
-  const shortfallReason = `SHORTFALL_BEFORE_DISBURSEMENT: earnings owe ${owedPaise}p < batched ${expectedNet}p`;
+  payout: { id: string; organizationId: string },
+  short: { owedPaise: number; expectedPaise: number; reason: string },
+): Promise<void> {
+  const {
+    owedPaise,
+    expectedPaise: expectedNet,
+    reason: shortfallReason,
+  } = short;
   await tx.organizationPayout.updateMany({
     where: { id: payout.id, status: "PROCESSING" },
     data: {
@@ -766,7 +721,6 @@ async function checkOrgPayoutShortfallBeforeDisbursement(
     level: "error",
     extra: { payoutId: payout.id, owedPaise, expectedNetPaise: expectedNet },
   });
-  return true;
 }
 
 export interface OrgPayoutProcessOutcome {
@@ -856,14 +810,30 @@ async function processOrgPayoutClaim(
             };
           }
 
-          // Read in the claim's own transaction, so a freeze, suspension or account change committed before it refuses the claim.
+          // The account is read in the claim's own transaction, so a freeze, suspension or account change committed before it refuses the claim.
           // Nothing has been sent yet, so a changed account refuses the payout like any other check.
-          const refusal = await orgPayoutAccountRefusal(tx, row);
-          if (refusal.kind !== "ok") {
+          let destination: OrgPayoutDestination | null = null;
+          const verdict = await decidePayoutSend({
+            livePayoutsEnabled: liveEnabled,
+            platformHeld: async () => row.platformHeldAt !== null,
+            destination: async () => {
+              const check = await orgPayoutAccountRefusal(tx, row);
+              if (check.kind !== "ok") {
+                return { kind: "refused", reason: check.reason };
+              }
+              destination = check.destination;
+              return { kind: "ok" };
+            },
+            ...orgMoneyChecks(tx, { id: payoutId, ...row }),
+          });
+          if (
+            verdict.kind === "fail" &&
+            verdict.cause === "DESTINATION_REFUSED"
+          ) {
             const failure = await failUnpaidOrgPayoutTx(
               tx,
               payoutId,
-              refusal.reason,
+              verdict.reason,
               "FAILED",
               "APPROVED_UNSENT",
             );
@@ -873,17 +843,15 @@ async function processOrgPayoutClaim(
               claimed: false,
               ...(failure.wasNoOp
                 ? {}
-                : { refused: { reason: refusal.reason, failure } }),
+                : { refused: { reason: verdict.reason, failure } }),
             };
           }
-
-          const blockedStatus = await checkOrgPayoutDisputeOrRefundBlock(
-            tx,
-            payoutId,
-          );
-          if (blockedStatus) {
+          if (verdict.kind === "hold") {
+            console.warn(
+              `[OrgPayoutService] payout ${payoutId} blocked — ${verdict.reason}`,
+            );
             return {
-              status: blockedStatus,
+              status: row.status,
               submittedToGateway: false,
               claimed: false,
             };
@@ -922,7 +890,12 @@ async function processOrgPayoutClaim(
             },
           });
 
-          if (await checkOrgPayoutShortfallBeforeDisbursement(tx, payout)) {
+          if (verdict.kind === "fail") {
+            await failClaimedOrgPayoutOnShortfall(tx, payout, {
+              owedPaise: verdict.owedPaise ?? 0,
+              expectedPaise: verdict.expectedPaise ?? 0,
+              reason: verdict.reason,
+            });
             return {
               status: "FAILED",
               submittedToGateway: false,
@@ -950,7 +923,7 @@ async function processOrgPayoutClaim(
             status: "PROCESSING",
             submittedToGateway: false,
             claimed: true,
-            destination: refusal.destination,
+            ...(destination ? { destination } : {}),
           };
         },
         {
@@ -1589,10 +1562,12 @@ async function redriveSingleOrgPayoutRow(
   }
 
   // A read that proves nothing holds the row: only the gateway's own terminal answer for this id moves it.
-  const remote = await getRazorpayPayoutStatus(gatewayPayoutId);
-  if (remote.kind !== "status") {
+  const read = classifyPayoutStatusRead(
+    await getRazorpayPayoutStatus(gatewayPayoutId),
+  );
+  if (read.kind === "HOLD") {
     result.errors.push(
-      `OrgPayout redrive ${p.id}: status read ${remote.kind} (${remote.detail})`,
+      `OrgPayout redrive ${p.id}: status read ${read.why} (${read.detail})`,
     );
     held.add(
       "org-payout.status-read-held",
@@ -1600,62 +1575,53 @@ async function redriveSingleOrgPayoutRow(
       {
         payoutId: p.id,
         gatewayPayoutId,
-        kind: remote.kind,
-        detail: remote.detail,
+        why: read.why,
+        detail: read.detail,
       },
       { level: "error" },
     );
     return;
   }
-  const moved = await applyOrgGatewayStatus(p.id, {
-    status: remote.status,
-    utr: remote.utr,
-    failureReason: remote.failureReason,
-  });
+  const moved = await applyOrgGatewayStatus(p.id, read);
   if (moved) result.advanced++;
 }
 
-export interface OrgGatewayStatus {
-  status: string;
-  utr?: string | null;
-  failureReason?: string | null;
-}
-
-/** Settles a PROCESSING org payout from the status RazorpayX reports; true when the row moved. */
+/** Settles a PROCESSING org payout from what a status read proves; true when the row moved. */
 export async function applyOrgGatewayStatus(
   payoutId: string,
-  remote: OrgGatewayStatus,
+  read: PayoutStatusRead,
 ): Promise<boolean> {
-  switch (remote.status) {
-    case "processed":
-      if (remote.utr) {
+  switch (read.kind) {
+    case "COMPLETED":
+      if (read.utr) {
         await prisma.organizationPayout.updateMany({
           where: { id: payoutId, gatewayUtr: null },
-          data: { gatewayUtr: remote.utr },
+          data: { gatewayUtr: read.utr },
         });
       }
       await markOrgPayoutCompleted(payoutId);
       return true;
-    case "failed":
+    case "FAILED":
       await markOrgPayoutFailed(
         payoutId,
-        remote.failureReason || "Gateway reports the payout failed",
+        read.gatewayReason ||
+          `Gateway reports the payout ${read.gatewayStatus}`,
       );
       return true;
-    case "cancelled":
-    case "rejected":
+    case "CANCELLED":
       await markOrgPayoutFailed(
         payoutId,
-        `Gateway reports the payout ${remote.status}`,
+        "Gateway reports the payout cancelled",
       );
       return true;
-    case "reversed":
+    case "REVERSED":
       await markOrgPayoutReversed(
         payoutId,
         "Gateway reports the payout reversed",
       );
       return true;
-    default:
+    case "IN_FLIGHT":
+    case "HOLD":
       return false;
   }
 }

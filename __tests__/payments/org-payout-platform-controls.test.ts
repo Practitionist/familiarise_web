@@ -95,8 +95,6 @@ const findByReference = jest.fn();
 jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   findRazorpayPayoutByReference: (...a: unknown[]) => findByReference(...a),
   getRazorpayPayoutStatus: jest.fn(),
-  mapGatewayStatus: jest.fn(),
-  WEBHOOK_STATUS_MAP: {},
 }));
 const retryStagedOrgPayout = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
@@ -130,6 +128,10 @@ const db = {
   organizationPayoutAccount: { findUnique: jest.fn() },
   organizationEarnings: {
     findFirst: jest.fn(async () => null),
+    // The batched earnings still owe exactly what the payout was minted for.
+    aggregate: jest.fn(async () => ({
+      _sum: { orgSharePaise: payout.amountPaise, refundedAmountPaise: 0 },
+    })),
     findMany: jest.fn(),
     groupBy: jest.fn(),
     updateMany: jest.fn(async (_a: { where: Where }) => ({ count: 1 })),

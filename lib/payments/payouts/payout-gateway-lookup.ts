@@ -1,13 +1,9 @@
 /**
- * Payout Gateway Lookup - shared core
- *
- * #1761 Sonar dedup — `scripts/payouts/reconcile-payout-status.ts` and
- * `scripts/payouts/handle-stuck-payouts.ts` carried byte-identical copies of
- * everything here. Both scripts keep their own row selection and O3
- * "retired" accounting; only the gateway query/mapping core moved.
+ * RazorpayX payout reads shared by both rails and every reconciling job: one
+ * payout by its gateway id, and the payouts held under a reference id. What an
+ * answer proves is decided by `classifyPayoutStatusRead` in shared-lifecycle.
  */
 
-import { PayoutStatus, PaymentGateway } from "@prisma/client";
 import {
   getRazorpayPayoutsService,
   RazorpayXHttpError,
@@ -26,21 +22,6 @@ export type PayoutLookup =
     }
   | { kind: "unknown_id"; detail: string }
   | { kind: "gateway_error"; detail: string };
-
-// #677 PM-15 — narrow PayoutStatus to the status union handlePayoutWebhook
-// accepts. mapGatewayStatus only ever returns these four, so the rest map to
-// undefined (treated as "no canonical transition" at the call site).
-export const WEBHOOK_STATUS_MAP: Partial<
-  Record<
-    PayoutStatus,
-    "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED"
-  >
-> = {
-  [PayoutStatus.COMPLETED]: "COMPLETED",
-  [PayoutStatus.PROCESSING]: "PROCESSING",
-  [PayoutStatus.FAILED]: "FAILED",
-  [PayoutStatus.CANCELLED]: "CANCELLED",
-};
 
 /**
  * Query RazorpayX for payout status
@@ -140,43 +121,4 @@ export async function findRazorpayPayoutByReference(
       detail: error instanceof Error ? error.message : String(error),
     };
   }
-}
-
-/**
- * Map gateway payout status to our PayoutStatus
- */
-export function mapGatewayStatus(
-  gateway: PaymentGateway,
-  status: string,
-): PayoutStatus | null {
-  if (gateway === PaymentGateway.RAZORPAY) {
-    switch (status.toLowerCase()) {
-      case "processed":
-        return PayoutStatus.COMPLETED;
-      case "processing":
-        return PayoutStatus.PROCESSING;
-      case "queued":
-        return PayoutStatus.PROCESSING;
-      case "pending":
-        return PayoutStatus.PROCESSING;
-      case "rejected":
-        return PayoutStatus.FAILED;
-      // #1407 — RazorpayX returns `failed` for a payout the bank refused after
-      // it was queued, and the arm had only `rejected`. That is precisely the
-      // cohort this sweep walks, so the payout fell through as an unknown
-      // status and was skipped: PENDING/PROCESSING forever, earnings still
-      // batched against money that never left. FAILED delegation un-batches
-      // the earnings and reverses TDS.
-      case "failed":
-        return PayoutStatus.FAILED;
-      case "reversed":
-        return PayoutStatus.FAILED;
-      case "cancelled":
-        return PayoutStatus.CANCELLED;
-      default:
-        return null;
-    }
-  }
-
-  return null;
 }

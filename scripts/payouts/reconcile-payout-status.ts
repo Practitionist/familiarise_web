@@ -25,10 +25,12 @@ import {
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
 import {
   type PayoutLookup,
-  WEBHOOK_STATUS_MAP,
   getRazorpayPayoutStatus,
-  mapGatewayStatus,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
+import {
+  CONSULTANT_STATUS_FOR_READ,
+  classifyPayoutStatusRead,
+} from "@/lib/payments/payouts/shared-lifecycle";
 import {
   DEFAULT_RECONCILE_LIMIT,
   LEAST_RECENTLY_RECONCILED,
@@ -235,9 +237,10 @@ async function reconcilePayoutStatusUnlocked(
       }
 
       // An id the gateway does not know proves nothing about the money: the row stays as it is.
-      if (lookup?.kind === "unknown_id") {
+      const read = lookup ? classifyPayoutStatusRead(lookup) : null;
+      if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
         console.warn(
-          `   Gateway does not know ${payout.providerPayoutId} (${lookup.detail}) - holding`,
+          `   Gateway does not know ${payout.providerPayoutId} (${read.detail}) - holding`,
         );
         held.push(payout.id);
         failures.add(
@@ -246,76 +249,46 @@ async function reconcilePayoutStatusUnlocked(
           {
             payoutId: payout.id,
             providerPayoutId: payout.providerPayoutId,
-            detail: lookup.detail,
+            detail: read.detail,
           },
           { level: "error" },
         );
         return;
       }
 
-      if (!lookup || lookup.kind === "gateway_error") {
-        console.log(`   Could not get status from gateway - skipping`);
-        const detailSuffix = lookup ? ` (${lookup.detail})` : "";
-        errors.push(
-          `Payout ${payout.id}: Could not query gateway status${detailSuffix}`,
-        );
+      if (!read || read.kind === "HOLD") {
+        console.log(`   The status read proved nothing - skipping`);
+        if (read?.why !== "UNKNOWN_STATUS") {
+          errors.push(
+            `Payout ${payout.id}: Could not query gateway status${read ? ` (${read.detail})` : ""}`,
+          );
+        }
         skippedCount++;
         return;
       }
 
-      const gatewayStatus = lookup;
-
-      console.log(`   Gateway status: ${gatewayStatus.status}`);
-
-      // Map gateway status to our status
-      const mappedStatus = mapGatewayStatus(
-        payout.provider,
-        gatewayStatus.status,
-      );
-
-      if (!mappedStatus) {
-        console.log(`   Unknown gateway status - skipping`);
-        skippedCount++;
-        return;
-      }
+      const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
+      console.log(`   Gateway status: ${read.gatewayStatus}`);
 
       // Update if status changed
       if (mappedStatus !== payout.status) {
-        const discrepancy = `Payout ${payout.id}: DB shows ${payout.status}, gateway shows ${gatewayStatus.status} (${mappedStatus})`;
+        const discrepancy = `Payout ${payout.id}: DB shows ${payout.status}, gateway shows ${read.gatewayStatus} (${mappedStatus})`;
         discrepancies.push(discrepancy);
         console.log(`   ⚠️ DISCREPANCY: ${discrepancy}`);
 
-        // #677 PM-15 — the old inline `status=COMPLETED` + `earnings PAID` flip
-        // bypassed the canonical webhook handler, so on this reconcile path TDS
-        // was never recorded, the payout ledger postings (revenue/payable
-        // counters) never ran, and the gateway UTR was dropped. Delegate the
-        // full money recording to handlePayoutWebhook, the same engine the live
-        // webhook uses. It claims `status notIn [COMPLETED, CANCELLED]`, so it is
-        // idempotent against a live webhook racing this reconcile — whichever
-        // fires first wins and the other no-ops.
-        const webhookStatus = WEBHOOK_STATUS_MAP[mappedStatus];
-        if (!webhookStatus) {
-          // mapGatewayStatus only yields COMPLETED/PROCESSING/FAILED/CANCELLED,
-          // so this is unreachable; keep it explicit rather than silently drop.
-          console.log(`   No webhook mapping for ${mappedStatus} - skipping`);
-          skippedCount++;
-          return;
+        // The webhook engine records the money for every transition and is idempotent against a live webhook.
+        let failureReason: string | undefined;
+        if (read.kind === "FAILED") {
+          failureReason = read.gatewayReason || read.gatewayStatus;
+        } else if (read.kind === "REVERSED") {
+          failureReason = `gateway reversed pre-completion (net-zero round trip): ${read.gatewayReason || read.gatewayStatus}`;
         }
-
         await handlePayoutWebhook(
           payout.provider,
           payout.providerPayoutId,
-          webhookStatus,
-          mappedStatus === PayoutStatus.FAILED
-            ? (gatewayStatus.status.toLowerCase() === "reversed"
-                ? "gateway reversed pre-completion (net-zero round trip): "
-                : "") +
-                (gatewayStatus.failureMessage ||
-                  gatewayStatus.failureReason ||
-                  gatewayStatus.status)
-            : undefined,
-          // UTR persists only on the COMPLETED branch inside the handler.
-          gatewayStatus.utr,
+          mappedStatus,
+          failureReason,
+          read.kind === "COMPLETED" ? read.utr : undefined,
         );
 
         console.log(
@@ -367,17 +340,13 @@ async function reconcilePayoutStatusUnlocked(
         return;
       }
       try {
-        const gatewayStatus = await getRazorpayPayoutStatus(
-          completed.providerPayoutId,
+        const read = classifyPayoutStatusRead(
+          await getRazorpayPayoutStatus(completed.providerPayoutId),
         );
-        if (
-          gatewayStatus.kind === "status" &&
-          gatewayStatus.status.toLowerCase() === "reversed"
-        ) {
+        if (read.kind === "REVERSED") {
           const rev = await markConsultantPayoutReversed(
             completed.providerPayoutId,
-            gatewayStatus.failureReason ||
-              gatewayStatus.failureMessage ||
+            read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",
           );
           if (!rev.wasNoOp) {
@@ -417,17 +386,13 @@ async function reconcilePayoutStatusUnlocked(
     async (orgCompleted) => {
       if (!orgCompleted.gatewayPayoutId) return;
       try {
-        const gatewayStatus = await getRazorpayPayoutStatus(
-          orgCompleted.gatewayPayoutId,
+        const read = classifyPayoutStatusRead(
+          await getRazorpayPayoutStatus(orgCompleted.gatewayPayoutId),
         );
-        if (
-          gatewayStatus.kind === "status" &&
-          gatewayStatus.status.toLowerCase() === "reversed"
-        ) {
+        if (read.kind === "REVERSED") {
           const rev = await markOrgPayoutReversed(
             orgCompleted.id,
-            gatewayStatus.failureReason ||
-              gatewayStatus.failureMessage ||
+            read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",
           );
           if (!rev.wasNoOp) {

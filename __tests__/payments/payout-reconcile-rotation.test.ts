@@ -32,13 +32,11 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
 }));
 jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
-  WEBHOOK_STATUS_MAP: {},
   getRazorpayPayoutStatus: jest.fn(async () => ({
     kind: "status",
     status: "processing",
   })),
   findRazorpayPayoutByReference: jest.fn(),
-  mapGatewayStatus: () => "PROCESSING",
 }));
 
 type Row = {

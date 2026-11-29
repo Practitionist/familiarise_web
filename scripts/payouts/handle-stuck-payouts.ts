@@ -35,6 +35,8 @@ import {
   retryStagedOrgPayout,
 } from "@/lib/payments/payouts";
 import {
+  CONSULTANT_STATUS_FOR_READ,
+  classifyPayoutStatusRead,
   retryCeilingReached,
   retryCeilingReason,
 } from "@/lib/payments/payouts/shared-lifecycle";
@@ -43,10 +45,8 @@ import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-pay
 import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
 import {
   type PayoutLookup,
-  WEBHOOK_STATUS_MAP,
   getRazorpayPayoutStatus,
   findRazorpayPayoutByReference,
-  mapGatewayStatus,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
 import {
   DEFAULT_RECONCILE_LIMIT,
@@ -401,76 +401,42 @@ async function handleStuckPayoutsUnlocked(
         lookup = await getRazorpayPayoutStatus(providerPayoutId);
       }
 
-      if (lookup?.kind === "unknown_id") {
+      const read = lookup ? classifyPayoutStatusRead(lookup) : null;
+      if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
         console.warn(
-          `   Gateway does not know ${providerPayoutId} (${lookup.detail}) - holding`,
+          `   Gateway does not know ${providerPayoutId} (${read.detail}) - holding`,
         );
         held.push(payout.id);
         failures.add(
           STATUS_READ_HELD,
           new Error("A payout's gateway id is unknown to the gateway; held"),
-          { payoutId: payout.id, providerPayoutId, detail: lookup.detail },
+          { payoutId: payout.id, providerPayoutId, detail: read.detail },
           { level: "error" },
         );
         return;
       }
-
-      if (!lookup || lookup.kind === "gateway_error") {
-        console.log(`   Could not get status from gateway - skipping`);
-        const detailSuffix = lookup ? ` (${lookup.detail})` : "";
+      if (!read || read.kind === "HOLD") {
+        console.log(`   The status read proved nothing - skipping`);
         errors.push(
-          `Payout ${payout.id}: Could not query gateway status${detailSuffix}`,
+          read?.why === "UNKNOWN_STATUS"
+            ? `Payout ${payout.id}: Unknown gateway status ${read.detail}`
+            : `Payout ${payout.id}: Could not query gateway status${read ? ` (${read.detail})` : ""}`,
         );
         return;
       }
 
-      const gatewayStatus = lookup;
-
-      console.log(`   Gateway status: ${gatewayStatus.status}`);
-
-      // Map gateway status to our status
-      const mappedStatus = mapGatewayStatus(
-        payout.provider,
-        gatewayStatus.status,
-      );
-
-      if (!mappedStatus) {
-        console.log(
-          `   Unknown gateway status: ${gatewayStatus.status} - skipping`,
-        );
-        errors.push(
-          `Payout ${payout.id}: Unknown gateway status ${gatewayStatus.status}`,
-        );
-        return;
-      }
-
-      // Update if status changed
+      // The webhook engine records the money for every transition and is idempotent against a live webhook.
+      const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
+      console.log(`   Gateway status: ${read.gatewayStatus}`);
       if (mappedStatus !== payout.status) {
-        // PM-15 — the old inline `status=COMPLETED` + `earnings PAID` flip
-        // bypassed the canonical webhook handler, so on this reconcile path TDS
-        // was never recorded, the payout ledger postings (the revenue/payable
-        // counters) never ran, and the gateway UTR was dropped. Delegate the
-        // full money recording to handlePayoutWebhook, the same engine the live
-        // webhook uses. It claims `status notIn [COMPLETED, CANCELLED]`, so it is
-        // idempotent against a live webhook racing this reconcile — whichever
-        // fires first wins and the other no-ops. The UTR persists only on the
-        // COMPLETED branch inside the handler.
-        const webhookStatus = WEBHOOK_STATUS_MAP[mappedStatus];
-        if (!webhookStatus) {
-          // mapGatewayStatus only yields COMPLETED/PROCESSING/FAILED/CANCELLED,
-          // so this is unreachable; keep it explicit rather than silently drop.
-          console.log(`   No webhook mapping for ${mappedStatus} - skipping`);
-          return;
-        }
-
         await handlePayoutWebhook(
           payout.provider,
           providerPayoutId,
-          webhookStatus,
-          mappedStatus === PayoutStatus.FAILED
-            ? gatewayStatus.failureMessage || gatewayStatus.failureReason
+          mappedStatus,
+          read.kind === "FAILED" || read.kind === "REVERSED"
+            ? read.gatewayReason
             : undefined,
-          gatewayStatus.utr,
+          read.kind === "COMPLETED" ? read.utr : undefined,
         );
 
         console.log(
@@ -646,27 +612,27 @@ async function reconcileStuckOrgPayout(
     gatewayPayoutId = ref.providerPayoutId;
   }
 
-  const lookup = await getRazorpayPayoutStatus(gatewayPayoutId);
-  if (lookup.kind === "unknown_id") {
+  const read = classifyPayoutStatusRead(
+    await getRazorpayPayoutStatus(gatewayPayoutId),
+  );
+  if (read.kind === "HOLD" && read.why === "UNKNOWN_ID") {
     run.held.push(payout.id);
     failures.add(
       STATUS_READ_HELD,
       new Error("A payout's gateway id is unknown to the gateway; held"),
-      { payoutId: payout.id, gatewayPayoutId, detail: lookup.detail },
+      { payoutId: payout.id, gatewayPayoutId, detail: read.detail },
       { level: "error" },
     );
     return;
   }
-  if (lookup.kind === "gateway_error") {
+  if (read.kind === "HOLD") {
     run.errors.push(
-      `OrgPayout ${payout.id}: Could not query gateway status (${lookup.detail})`,
+      read.why === "UNKNOWN_STATUS"
+        ? `OrgPayout ${payout.id}: Unknown gateway status ${read.detail}`
+        : `OrgPayout ${payout.id}: Could not query gateway status (${read.detail})`,
     );
     return;
   }
-  const moved = await applyOrgGatewayStatus(payout.id, {
-    status: lookup.status,
-    utr: lookup.utr,
-    failureReason: lookup.failureMessage || lookup.failureReason,
-  });
+  const moved = await applyOrgGatewayStatus(payout.id, read);
   if (moved) run.reconciled++;
 }

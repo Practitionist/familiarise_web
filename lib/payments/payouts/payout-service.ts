@@ -39,7 +39,6 @@ import {
 import { isUnimplementedGateway } from "@/lib/payments/constants";
 import {
   getRazorpayPayoutsService,
-  isDefinitiveGatewayRejection,
   isRazorpayPayoutsConfigured,
 } from "./razorpay-payouts";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
@@ -96,6 +95,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
+  classifyGatewaySubmissionError,
   decidePayoutSend,
   DISPUTE_GATED_PAYMENT_WHERE,
   PayoutMakerCheckerError,
@@ -1306,6 +1306,8 @@ type ClaimGateOutcome =
   | { kind: "dispute_blocked" }
   | { kind: "refund_blocked" }
   | { kind: "shortfall"; owedPaise: number; shortfallReason: string }
+  /** A gate other than a dispute or a refund holds the payout APPROVED. */
+  | { kind: "held"; reason: string }
   | { kind: "already_claimed" }
   | { kind: "claimed" };
 
@@ -1314,34 +1316,23 @@ async function runConsultantPayoutClaimGate(
   payoutId: string,
   amount: number,
 ): Promise<ClaimGateOutcome> {
-  const disputedEarning = await db.consultantEarnings.findFirst({
-    where: {
-      payoutId,
-      payment: DISPUTE_GATED_PAYMENT_WHERE,
-    },
-    select: { id: true },
+  // The first send reads its destination after the claim, where a refusal fails the claimed row.
+  const verdict = await decidePayoutSend({
+    livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
+    platformHeld: async () => false,
+    destination: async () => ({ kind: "ok" }),
+    ...consultantMoneyChecks(db, payoutId, amount),
   });
-  if (disputedEarning) {
-    return { kind: "dispute_blocked" };
+  if (verdict.kind === "hold") {
+    return verdict.hold === "DISPUTE"
+      ? { kind: "dispute_blocked" }
+      : verdict.hold === "REFUND"
+        ? { kind: "refund_blocked" }
+        : { kind: "held", reason: verdict.reason };
   }
-
-  const refundPendingEarning = await db.consultantEarnings.findFirst({
-    where: { payoutId, payment: REFUND_GATED_PAYMENT_WHERE },
-    select: { id: true },
-  });
-  if (refundPendingEarning) {
-    return { kind: "refund_blocked" };
-  }
-
-  const owedAgg = await db.consultantEarnings.aggregate({
-    where: { payoutId },
-    _sum: { consultantSharePaise: true, refundedShareAmount: true },
-  });
-  const owedPaise =
-    sumPaise(owedAgg._sum.consultantSharePaise) -
-    sumPaise(owedAgg._sum.refundedShareAmount);
-  if (owedPaise < amount) {
-    const shortfallReason = `SHORTFALL_BEFORE_DISBURSEMENT: earnings owe ${owedPaise}p < batched ${amount}p`;
+  if (verdict.kind === "fail") {
+    const owedPaise = verdict.owedPaise ?? 0;
+    const shortfallReason = verdict.reason;
     const failed = await db.consultantPayout.updateMany({
       where: { id: payoutId, status: PayoutStatus.APPROVED },
       data: {
@@ -1420,6 +1411,10 @@ async function claimConsultantPayoutForDisbursement(
       expected: true,
       extra: { payoutId },
     });
+    return { payoutId, success: false, skipped: true };
+  }
+  if (claimOutcome.kind === "held") {
+    console.warn(`[Payouts] Payout ${payoutId} held — ${claimOutcome.reason}`);
     return { payoutId, success: false, skipped: true };
   }
   if (claimOutcome.kind === "shortfall") {
@@ -1507,7 +1502,10 @@ async function handleProcessSinglePayoutError(
   }
 
   // If the request left and the error is not a definitive 4xx rejection, stay PROCESSING for reference-id reconciliation.
-  if (submittedToGateway && !isDefinitiveGatewayRejection(error)) {
+  if (
+    submittedToGateway &&
+    classifyGatewaySubmissionError(error) === "TRANSIENT_OR_UNKNOWN"
+  ) {
     try {
       await prisma.consultantPayout.updateMany({
         where: {

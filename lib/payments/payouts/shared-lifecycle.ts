@@ -14,6 +14,7 @@ import {
 } from "@/lib/payments/tax/tds-service";
 import { MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "./constants";
+import type { PayoutLookup } from "./payout-gateway-lookup";
 import { isDefinitiveGatewayRejection } from "./razorpay-payouts";
 
 /** Claim gate, both payout rails: an active dispute on an earning's payment blocks the payout. */
@@ -200,6 +201,70 @@ export function classifyGatewaySubmissionError(
     ? "PERMANENT_4XX"
     : "TRANSIENT_OR_UNKNOWN";
 }
+
+/** What one status read of a payout id proves, on either rail; `gatewayStatus` is the gateway's own word. */
+export type PayoutStatusRead =
+  | { kind: "COMPLETED"; gatewayStatus: string; utr?: string }
+  | { kind: "IN_FLIGHT"; gatewayStatus: string }
+  /** The gateway's own terminal refusal of this payout id: `failed` or `rejected`. */
+  | { kind: "FAILED"; gatewayStatus: string; gatewayReason?: string }
+  | { kind: "CANCELLED"; gatewayStatus: string }
+  | { kind: "REVERSED"; gatewayStatus: string; gatewayReason?: string }
+  /** Proves nothing about the money: the payout stays where it is. */
+  | {
+      kind: "HOLD";
+      why: "UNKNOWN_ID" | "READ_ERROR" | "UNKNOWN_STATUS";
+      detail: string;
+    };
+
+/**
+ * Classifies the gateway's answer to a status read. Only a terminal state the
+ * gateway reports for that payout id moves a payout; an unknown id, a failed
+ * read and a status this code does not know all hold it.
+ */
+export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
+  if (read.kind === "unknown_id") {
+    return { kind: "HOLD", why: "UNKNOWN_ID", detail: read.detail };
+  }
+  if (read.kind === "gateway_error") {
+    return { kind: "HOLD", why: "READ_ERROR", detail: read.detail };
+  }
+  const gatewayStatus = read.status.toLowerCase();
+  const gatewayReason = read.failureMessage || read.failureReason || undefined;
+  switch (gatewayStatus) {
+    case "processed":
+      return { kind: "COMPLETED", gatewayStatus, utr: read.utr };
+    case "queued":
+    case "pending":
+    case "processing":
+      return { kind: "IN_FLIGHT", gatewayStatus };
+    case "failed":
+    case "rejected":
+      return { kind: "FAILED", gatewayStatus, gatewayReason };
+    case "cancelled":
+      return { kind: "CANCELLED", gatewayStatus };
+    case "reversed":
+      return { kind: "REVERSED", gatewayStatus, gatewayReason };
+    default:
+      return { kind: "HOLD", why: "UNKNOWN_STATUS", detail: read.status };
+  }
+}
+
+/**
+ * The status the consultant rail's webhook engine is handed for each read. A
+ * reversal read on a payout not yet completed fails it; a completed payout's
+ * reversal goes through `markConsultantPayoutReversed`.
+ */
+export const CONSULTANT_STATUS_FOR_READ = {
+  COMPLETED: "COMPLETED",
+  IN_FLIGHT: "PROCESSING",
+  FAILED: "FAILED",
+  REVERSED: "FAILED",
+  CANCELLED: "CANCELLED",
+} as const satisfies Record<
+  Exclude<PayoutStatusRead["kind"], "HOLD">,
+  "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED"
+>;
 
 /** What a rail found when it read the account a payout would be sent to. */
 export type PayoutDestinationCheck =
