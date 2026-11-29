@@ -162,7 +162,7 @@ function ImageTargetUploader({
         hint={`JPEG, PNG or WebP, up to ${maxMb} MB.`}
         accept={imageAcceptAttr(target)}
         disabled={busy || removing}
-        onFile={(file) => void start(file)}
+        onFiles={([file]) => void start(file)}
       />
       {row && <UploadRow row={row} onRetry={retry} onRemove={clear} />}
       {current && (
@@ -265,7 +265,7 @@ function IntroVideoUploader({
         hint={`MP4 (H.264), up to ${INTRO_VIDEO_MAX_SECONDS / 60} minutes and ${INTRO_VIDEO_MAX_BYTES / MB} MB.`}
         accept={INTRO_VIDEO_CONTENT_TYPE}
         disabled={busy || removing}
-        onFile={(file) => void start(file)}
+        onFiles={([file]) => void start(file)}
       />
       {row && <UploadRow row={row} onRetry={retry} onRemove={clear} />}
       {current && (
