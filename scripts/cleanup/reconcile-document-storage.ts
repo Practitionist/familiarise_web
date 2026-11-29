@@ -180,26 +180,34 @@ async function findOrphanedFiles(
 const SOFT_DELETE_RETENTION_MS =
   DOCUMENT_DELETE_GRACE_DAYS * 24 * 60 * 60 * 1000;
 
-/** The documents bucket holds appointment documents, plan materials and verification documents. */
+/** The documents bucket holds appointment documents, plan materials, verification documents and certificate files. */
 async function documentsBucketPaths(): Promise<Set<string>> {
   const retentionCutoff = new Date(Date.now() - SOFT_DELETE_RETENTION_MS);
-  const [appointmentDocs, planMaterials, verificationDocs] = await Promise.all([
-    prisma.appointmentDocument.findMany({
-      where: {
-        OR: [{ deletedAt: null }, { deletedAt: { gte: retentionCutoff } }],
-      },
-      select: { storagePath: true },
-    }),
-    prisma.planMaterial.findMany({ select: { storagePath: true } }),
-    prisma.profileVerificationDocument.findMany({
-      select: { storagePath: true },
-    }),
-  ]);
-  return new Set(
-    [...appointmentDocs, ...planMaterials, ...verificationDocs].map(
+  const [appointmentDocs, planMaterials, verificationDocs, certificates] =
+    await Promise.all([
+      prisma.appointmentDocument.findMany({
+        where: {
+          OR: [{ deletedAt: null }, { deletedAt: { gte: retentionCutoff } }],
+        },
+        select: { storagePath: true },
+      }),
+      prisma.planMaterial.findMany({ select: { storagePath: true } }),
+      prisma.profileVerificationDocument.findMany({
+        select: { storagePath: true },
+      }),
+      prisma.certification.findMany({
+        where: { fileStoragePath: { not: null } },
+        select: { fileStoragePath: true },
+      }),
+    ]);
+  return new Set([
+    ...[...appointmentDocs, ...planMaterials, ...verificationDocs].map(
       (row) => row.storagePath,
     ),
-  );
+    ...certificates.flatMap((row) =>
+      row.fileStoragePath ? [row.fileStoragePath] : [],
+    ),
+  ]);
 }
 
 async function supportAttachmentPaths(): Promise<Set<string>> {
@@ -452,6 +460,17 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
       });
       return profiles.flatMap((p) =>
         [p.logo, p.bannerImage].filter((v): v is string => !!v),
+      );
+    }
+    case "profile-media": {
+      const profiles = await prisma.consultantProfile.findMany({
+        where: {
+          OR: [{ coverImagePath: notNull }, { videoIntroPath: notNull }],
+        },
+        select: { coverImagePath: true, videoIntroPath: true },
+      });
+      return profiles.flatMap((p) =>
+        [p.coverImagePath, p.videoIntroPath].filter((v): v is string => !!v),
       );
     }
   }

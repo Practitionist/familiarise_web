@@ -17,7 +17,7 @@ import {
 } from "@/lib/support/attachment-policy";
 
 const MB = 1024 * 1024;
-const IMAGE_TYPES = [
+export const IMAGE_TYPES = [
   "image/jpeg",
   "image/jpg",
   "image/png",
@@ -51,6 +51,12 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: 5 * MB,
     // No SVG: an SVG can carry script, and nothing here can sanitise one.
     allowedMimeTypes: [...IMAGE_TYPES],
+  },
+  // Consultant cover images and intro videos; both sit on cached public pages.
+  "profile-media": {
+    public: true,
+    fileSizeLimit: 50 * MB,
+    allowedMimeTypes: ["video/mp4", ...IMAGE_TYPES],
   },
   "recordings-previews": {
     public: true,

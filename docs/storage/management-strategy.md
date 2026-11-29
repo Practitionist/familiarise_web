@@ -171,9 +171,18 @@ documents/                                              # Private bucket (signed
 │   └── {consultation|subscription|webinar|class}-plans/
 │       └── {planId}/
 │           └── {timestamp}_{sanitized_filename}        # Plan materials (max 25 per plan)
-└── verification/
-    └── {consultantProfileId}/
-        └── {timestamp}_{sanitized_filename}            # Consultant profile verification documents
+├── verification/
+│   └── {consultantProfileId}/
+│       └── {timestamp}_{sanitized_filename}            # Consultant profile verification documents
+└── certifications/
+    └── {userId}/
+        └── {uuid}.{pdf|jpg|png|webp}                   # One certificate file per Certification row
+
+profile-media/                                          # Public bucket (cover images and intro videos)
+├── covers/
+│   └── {consultantProfileId}/{uuid}.{jpg|png|webp}     # ConsultantProfile.coverImagePath, at most 5 MB
+└── intro/
+    └── {consultantProfileId}/{uuid}.mp4                # ConsultantProfile.videoIntroPath, H.264, at most 50 MB and 120 s
 ```
 
 ### Naming Conventions
@@ -195,6 +204,7 @@ Every bucket the app provisions has one explicit policy in `lib/storage/bucket-p
 | `plan-images`         | public     | 5 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
 | `profile-images`      | public     | 2 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
 | `organization-images` | public     | 5 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
+| `profile-media`       | public     | 50 MB | MP4, JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                |
 | `recordings-previews` | public     | 50 MB | MP4, WebM, JPEG, PNG, WebP                                      |
 | `support-attachments` | private    | 20 MB | `lib/support/attachment-policy.ts`                              |
 
@@ -357,8 +367,8 @@ Every storage write, delete and signing call runs on the server-side client, nev
 - **Shared delete confirmation.** `removeObjects` in `lib/supabase-storage-core.ts` requires a deletion receipt or an explicit `NoSuchKey` metadata response for every requested key. The installed SDK's `exists()` turns HTTP 400/404 into `data: false` while hiding the underlying error code in a HEAD response. This deployment returns HTTP 400 with `NoSuchKey` for an absent object's metadata, so status alone cannot distinguish absence from an invalid request. Ambiguous responses, missing buckets and transport failures return `false`; callers retain their retry/error handling. Confirmation describes the vendor observation, while the caller still owns retention, authorisation and concurrent-writer fencing. [Supabase storage error codes](https://supabase.com/docs/guides/storage/debugging/error-codes).
 
 - **Rollbacks use the same path.** When a database insert fails after an upload, removal of the new object is attempted through the same helper. Failed removal remains an orphan-cleanup obligation.
-- **Private buckets hand out short-lived signed URLs only.** Support attachments, appointment documents, plan materials and the finance PDFs are never linked by a stored URL. The app route checks the caller's access, signs a URL (60 seconds for support attachments) and redirects with `Cache-Control: private, no-store`. Rows written before a bucket became private may still hold an old stored URL, so readers map the row to the app route rather than rendering the stored value.
-- **Public buckets stay public deliberately.** Avatars, organisation logos and landing assets are served from their public endpoint; they hold nothing that needs an access check.
+- **Private buckets hand out short-lived signed URLs only.** Support attachments, appointment documents, plan materials, certificate files and the finance PDFs are never linked by a stored URL. The app route checks the caller's access, signs a URL (60 seconds for support attachments) and redirects with `Cache-Control: private, no-store`. Rows written before a bucket became private may still hold an old stored URL, so readers map the row to the app route rather than rendering the stored value.
+- **Public buckets stay public deliberately.** Avatars, organisation logos, consultant covers, intro videos and landing assets are served from their public endpoint; they hold nothing that needs an access check, and they sit on cached public pages where an expiring link cannot live.
 - **Orphans are swept by reconciliation.** `scripts/cleanup/reconcile-document-storage.ts` treats every path referenced by a database row as live and removes unreferenced objects after a grace period, and it aborts on a listing error rather than deleting on partial information.
 
 See [support attachments](../support/04-evidence-and-attachments.md#attachments) for the support bucket, its checks and its signed downloads.
@@ -381,12 +391,12 @@ Files an expert sells as a digital product live in their own private R2 bucket, 
 
 The sweep lists each private bucket and compares the object paths with the rows that reference them. An object that no row references is deleted once it is older than the 7-day grace period.
 
-| Bucket                | Referencing rows                                                     |
-| --------------------- | -------------------------------------------------------------------- |
-| `documents`           | `AppointmentDocument`, `PlanMaterial`, `ProfileVerificationDocument` |
-| `support-attachments` | `SupportTicketAttachment`                                            |
+| Bucket                | Referencing rows                                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `documents`           | `AppointmentDocument`, `PlanMaterial`, `ProfileVerificationDocument`, `Certification.fileStoragePath` |
+| `support-attachments` | `SupportTicketAttachment`                                                                             |
 
-The public image buckets (`profile-images`, `plan-images`, `organization-images`) are swept the same way, with two guards: a bucket whose rows name none of its objects, or a run that would delete more than half of a bucket, deletes nothing there and is reported. Their referencing columns are `User.image`, `User.profileDisplayImage`, each plan's `imageUrl`, `DigitalProduct.coverImagePath` and `OrgBrandingProfile.logo|bannerImage`.
+The public buckets (`profile-images`, `plan-images`, `organization-images`, `profile-media`) are swept the same way, with two guards: a bucket whose rows name none of its objects, or a run that would delete more than half of a bucket, deletes nothing there and is reported. Their referencing columns are `User.image`, `User.profileDisplayImage`, each plan's `imageUrl`, `DigitalProduct.coverImagePath`, `OrgBrandingProfile.logo|bannerImage`, and `ConsultantProfile.coverImagePath|videoIntroPath`. A cover or intro video that was presigned but never committed is named by no row, so it goes after the 7-day grace period.
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 
