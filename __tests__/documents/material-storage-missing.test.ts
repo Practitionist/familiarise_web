@@ -42,6 +42,7 @@ jest.mock("../../lib/prisma", () => ({
     appointmentDocument: { findMany: jest.fn(), updateMany: jest.fn() },
     planMaterial: { findMany: jest.fn(), updateMany: jest.fn() },
     profileVerificationDocument: { findMany: jest.fn(async () => []) },
+    certification: { findMany: jest.fn(async () => []) },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
   },
 }));
