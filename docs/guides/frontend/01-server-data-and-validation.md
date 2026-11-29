@@ -43,6 +43,10 @@ the image pair in `lib/storage/image-upload.ts`):
   (or `verifyDirectUploadedObject`), which sniffs the actual bytes and requires
   the result to equal the declared type; a mismatch deletes the object. This is
   the OWASP File Upload Cheat Sheet's central point.
+- **Keep unchecked bytes private.** An image is uploaded to the private
+  `upload-staging` bucket under `<destination bucket>/<path>`; only a commit
+  whose check passes copies it into the public bucket, so nothing unchecked is
+  ever publicly readable.
 - **Note that `normalizeDeclaredMime` is not the check.** It only canonicalises
   the string `image/jpg` → `image/jpeg`; it inspects nothing. Reading it as
   "we normalised, therefore we verified" is the mistake to avoid.
