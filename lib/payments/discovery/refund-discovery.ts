@@ -53,9 +53,10 @@ const FIRST_LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
  * `since` is the end of the last window read to its last page. `window` is one
  * still being paged: its bounds stay fixed so `skip` keeps its meaning across
  * runs. `cutRuns` counts runs in a row that a bound ended. `deferred` are
- * refunds the handler deferred or whose hand-over threw, with when the gateway
- * created each and when it was last tried: the next window opens no later than
- * the oldest of them still being tried.
+ * refunds the handler deferred, whose hand-over threw, or that are `pending`
+ * at the gateway with no Refund row, with when the gateway created each and
+ * when it was last tried: the next window opens no later than the oldest of
+ * them still being tried.
  */
 const stateSchema = z.object({
   since: z.number().int().positive().nullable(),
@@ -72,6 +73,7 @@ const stateSchema = z.object({
       z.object({
         ...rememberedEntryShape,
         createdAt: z.number().int().positive(),
+        pending: z.boolean().optional(),
       }),
     )
     .max(MAX_REMEMBERED_DEFERRALS)
@@ -97,7 +99,7 @@ export interface RefundDiscoveryRun {
   alreadyKnown: number;
   /** Refunds the handler deferred in this run: no payment, top-up or invoice holds their payment, or its capture is not recorded. */
   unknownPayment: number;
-  /** Remembered and passed over with no hand-over: deferred by the handler within the retry time, or met after the run's bound on gateway reads was spent. */
+  /** Remembered and passed over with no hand-over: deferred by the handler or still pending within the retry time, or met after the run's bound on gateway reads was spent. */
   waiting: number;
   /** Refunds no longer retried: created over 7 days ago, a hand-over that threw its last allowed time, or met when no more could be remembered. */
   notHeld: number;
@@ -118,6 +120,7 @@ const NOT_HELD_GROUPS = {
   deferred: "Deferred by the handler",
   untried: "Never handed over",
   failed: "Hand-over kept failing",
+  pending: "Still pending at the gateway with no Refund row",
 } as const;
 type NotHeld = { id: string; kind: keyof typeof NOT_HELD_GROUPS };
 
@@ -257,6 +260,7 @@ export async function discoverGatewayRefunds(
   const untried: string[] = [];
   const notHeld: NotHeld[] = [];
   let gatewayReadDeferrals = 0;
+  let pendingWaits = 0;
   let skip = window.skip;
   let pagesHandled = 0;
   let windowDone = false;
@@ -321,8 +325,10 @@ export async function discoverGatewayRefunds(
           gatewayReadDeferrals,
         );
         if (turn !== "try") {
-          if (turn === "wait") waiting.push(listed.id);
-          else (turn === "later" ? overRunBound : untried).push(listed.id);
+          if (turn !== "wait") {
+            (turn === "later" ? overRunBound : untried).push(listed.id);
+          } else if (remembered.get(listed.id)?.pending) pendingWaits++;
+          else waiting.push(listed.id);
           continue;
         }
       }
@@ -333,9 +339,26 @@ export async function discoverGatewayRefunds(
       try {
         const outcome = await handOver(listed, localOrderId, run.errors);
         if (outcome !== "unknown-payment") {
-          remembered.delete(listed.id);
           if (outcome === "imported") run.imported++;
           else run.noRefundRow++;
+          // Nothing polls a refund that is pending with no Refund row, so it is listed again until the gateway settles it.
+          if (
+            outcome === "imported" ||
+            mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING
+          ) {
+            remembered.delete(listed.id);
+          } else if (
+            remembered.has(listed.id) ||
+            remembered.size < MAX_REMEMBERED_DEFERRALS
+          ) {
+            remembered.set(listed.id, {
+              createdAt: listed.created_at,
+              triedAt: nowSeconds,
+              pending: true,
+            });
+          } else {
+            notHeld.push({ id: listed.id, kind: "pending" });
+          }
           continue;
         }
         unknownPayment.push(listed.id);
@@ -383,12 +406,14 @@ export async function discoverGatewayRefunds(
           ? "failed"
           : entry.untried
             ? "untried"
-            : "deferred",
+            : entry.pending
+              ? "pending"
+              : "deferred",
       });
     }
   }
   run.unknownPayment = unknownPayment.length;
-  run.waiting = waiting.length + overRunBound.length;
+  run.waiting = waiting.length + overRunBound.length + pendingWaits;
   run.notHeld = notHeld.length + untried.length;
   const deferred = [...remembered].map(([id, entry]) => ({ id, ...entry }));
   const next: DiscoveryState = windowDone

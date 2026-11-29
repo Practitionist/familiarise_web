@@ -533,6 +533,81 @@ describe("a refund the handler defers", () => {
   });
 });
 
+describe("a refund still pending at the gateway that gets no Refund row", () => {
+  const CREATED = NOW_S - 2 * DAY_S;
+  const pendingTopUp = (status: string) =>
+    listed("rfnd_topup", { status, created_at: CREATED });
+  const resume = (run: { checkpoint?: string }) =>
+    mockReadCheckpoint.mockResolvedValue(run.checkpoint);
+
+  it("is listed again until it is processed, handed over then, and forgotten", async () => {
+    db.refund.findUnique.mockResolvedValue(null);
+    mockList.mockResolvedValue([pendingTopUp("pending")]);
+
+    const first = await discoverGatewayRefunds(never, NOW);
+
+    expect(first).toMatchObject({ noRefundRow: 1, unknownPayment: 0 });
+    expect(positionOf(first).deferred).toEqual([
+      { id: "rfnd_topup", createdAt: CREATED, triedAt: NOW_S, pending: true },
+    ]);
+    expect(mockStanding).not.toHaveBeenCalled();
+
+    mockList.mockResolvedValue([pendingTopUp("processed")]);
+    resume(first);
+    const second = await discoverGatewayRefunds(never, minutesLater(15));
+
+    expect(mockList).toHaveBeenLastCalledWith(
+      { from: CREATED - 1, to: NOW_S + 900 },
+      100,
+      0,
+    );
+    expect(mockHandleRefundCreated).toHaveBeenLastCalledWith(
+      "rfnd_topup",
+      "order_1",
+      20_000,
+      "INR",
+      "processed",
+      "pay_cap1",
+      {},
+      undefined,
+    );
+    expect(positionOf(second).deferred).toEqual([]);
+  });
+
+  it("is not reported as deferred while it waits out its retry time, and is reported as still pending when it expires", async () => {
+    noPaymentHeld();
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
+    db.refund.findUnique.mockResolvedValue(null);
+    const created = NOW_S - 7 * DAY_S + 1800;
+    mockList.mockResolvedValue([
+      listed("rfnd_topup", { status: "pending", created_at: created }),
+    ]);
+
+    const first = await discoverGatewayRefunds(never, NOW);
+    resume(first);
+    const soon = await discoverGatewayRefunds(never, minutesLater(15));
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(1);
+    expect(soon).toMatchObject({ waiting: 1, notHeld: 0 });
+    expect(mockStanding).not.toHaveBeenCalled();
+
+    resume(soon);
+    const expired = await discoverGatewayRefunds(never, minutesLater(45));
+
+    expect(expired).toMatchObject({ notHeld: 1 });
+    expect(mockStanding).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: "reconcile-pending-refunds:discovery-not-held",
+        ids: ["rfnd_topup"],
+        message: expect.stringContaining(
+          "Still pending at the gateway with no Refund row: rfnd_topup",
+        ),
+      }),
+    );
+    expect(positionOf(expired).deferred).toEqual([]);
+  });
+});
+
 describe("the window and its position", () => {
   it("looks back seven days on the first run and moves the position to the window's end", async () => {
     const run = await discoverGatewayRefunds(never, NOW);
