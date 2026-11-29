@@ -5499,14 +5499,14 @@ model PlanMaterial {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  // One session's material: its ordinal, optionally narrowed to one class or webinar. Reserved: nothing writes or reads them yet.
+  // One session's material: its ordinal, optionally narrowed to one class or webinar.
   sessionOrdinal Int?
   class          Class?   @relation(fields: [classId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classId        String?
   webinar        Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarId      String?
 
-  // The storage object is gone. Reserved: nothing writes or reads them yet.
+  // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
   missingDetectedAt DateTime?
 
