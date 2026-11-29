@@ -13,7 +13,8 @@
  * - System errors during upload/delete operations
  *
  * The public image buckets get an orphan sweep of their own, guarded so a
- * resolver fault can never empty a bucket (see `planImageBucketSweep`).
+ * resolver fault can never empty a bucket (see `planImageBucketSweep`), and
+ * the private `upload-staging` bucket is emptied of uploads older than a day.
  *
  * Registered as `reconcile-document-storage` in lib/cron/cleanup-registry.ts.
  */
@@ -23,6 +24,7 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { DOCUMENT_DELETE_GRACE_DAYS } from "@/lib/documents/document-dates";
 import { reportSentryMessage } from "@/lib/observability/report";
+import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import {
   IMAGE_BUCKETS,
   type ImageBucket,
@@ -33,6 +35,8 @@ import { removeObjects } from "@/lib/supabase-storage-core";
 // Grace period before deleting orphaned files (days)
 const ORPHAN_GRACE_PERIOD_DAYS = 7;
 const PENDING_ATTACHMENT_PROTECTION_MS = 86_400_000;
+const STAGING_MAX_AGE_MS = 86_400_000;
+const STAGING_DELETES_PER_RUN = 500;
 
 // Buckets to check
 const BUCKETS_TO_CHECK = ["documents", "support-attachments"];
@@ -44,8 +48,16 @@ export interface DocumentReconciliationResult {
   missingFilesFound: number;
   missingFilesMarked: number;
   imageBuckets: ImageBucketSweepResult[];
+  uploadStaging: StagingSweepResult;
   errors: string[];
   timestamp: string;
+}
+
+export interface StagingSweepResult {
+  listed: number;
+  deleted: number;
+  /** Why staged objects were left behind, when a failure stopped the arm. */
+  refused: string | null;
 }
 
 export interface ImageBucketSweepResult {
@@ -597,6 +609,74 @@ async function sweepImageBuckets(
   return results;
 }
 
+// ---------------------------------------------------------------------------
+// Upload staging
+// ---------------------------------------------------------------------------
+
+/** Staged objects older than a day, at most `cap`; nothing references a staged object. */
+export function planStagingSweep(
+  listed: readonly StorageFileEntry[],
+  now: Date,
+  cap: number,
+): string[] {
+  const cutoff = now.getTime() - STAGING_MAX_AGE_MS;
+  return listed
+    .filter(
+      (file) =>
+        file.createdAt !== undefined && file.createdAt.getTime() < cutoff,
+    )
+    .slice(0, cap)
+    .map((file) => file.path);
+}
+
+/** A listing error that means the bucket has not been created yet. */
+function bucketMissing(error: unknown): boolean {
+  return error instanceof Error && /bucket not found/i.test(error.message);
+}
+
+/** Deletes stale staged uploads; one Sentry event per run when any were left behind. */
+async function sweepUploadStaging(
+  supabase: SupabaseClient,
+  errors: string[],
+): Promise<StagingSweepResult> {
+  const result: StagingSweepResult = { listed: 0, deleted: 0, refused: null };
+  try {
+    const listed = await listAllFilesInBucket(supabase, UPLOAD_STAGING_BUCKET);
+    result.listed = listed.length;
+    const paths = planStagingSweep(listed, new Date(), STAGING_DELETES_PER_RUN);
+    let notRemoved = 0;
+    for (let i = 0; i < paths.length; i += 100) {
+      const batch = paths.slice(i, i + 100);
+      if (await removeObjects(UPLOAD_STAGING_BUCKET, batch)) {
+        result.deleted += batch.length;
+      } else {
+        notRemoved += batch.length;
+      }
+    }
+    if (notRemoved > 0) {
+      result.refused = `${UPLOAD_STAGING_BUCKET}: ${notRemoved} stale staged objects were not confirmed removed`;
+    }
+  } catch (error) {
+    // Nothing has been staged before the first upload creates the bucket.
+    if (bucketMissing(error)) return result;
+    result.refused = `${UPLOAD_STAGING_BUCKET}: sweep failed, nothing more deleted: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  console.log(
+    `   ${UPLOAD_STAGING_BUCKET}: ${result.listed} listed, ${result.deleted} deleted`,
+  );
+  if (result.refused) {
+    errors.push(result.refused);
+    reportSentryMessage("Upload staging sweep left stale objects behind", {
+      subsystem: "storage",
+      op: "reconcile-document-storage.staging",
+      level: "warning",
+      fingerprint: ["reconcile-document-storage", "upload-staging"],
+      extra: { staging: result },
+    });
+  }
+  return result;
+}
+
 /** Reconcile Supabase storage buckets against active and retention-protected DB rows under a single Postgres lease. */
 export async function reconcileDocumentStorage(): Promise<DocumentReconciliationResult> {
   return withCronLock(
@@ -613,6 +693,11 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   let missingFilesFound = 0;
   let missingFilesMarked = 0;
   let imageBuckets: ImageBucketSweepResult[] = [];
+  let uploadStaging: StagingSweepResult = {
+    listed: 0,
+    deleted: 0,
+    refused: null,
+  };
 
   console.log("📂 Starting document storage reconciliation...");
   console.log(`   Buckets to check: ${BUCKETS_TO_CHECK.join(", ")}`);
@@ -630,6 +715,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       missingFilesFound,
       missingFilesMarked,
       imageBuckets,
+      uploadStaging,
       errors,
       timestamp: new Date().toISOString(),
     };
@@ -651,6 +737,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
         missingFilesFound,
         missingFilesMarked,
         imageBuckets,
+        uploadStaging,
         errors,
         timestamp: new Date().toISOString(),
       };
@@ -667,6 +754,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       missingFilesFound,
       missingFilesMarked,
       imageBuckets,
+      uploadStaging,
       errors,
       timestamp: new Date().toISOString(),
     };
@@ -734,6 +822,9 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   console.log("\n🖼️ Sweeping public image buckets...");
   imageBuckets = await sweepImageBuckets(supabase, errors);
 
+  console.log("\n🧹 Sweeping upload staging...");
+  uploadStaging = await sweepUploadStaging(supabase, errors);
+
   // Summary
   console.log("\n📊 Document Storage Reconciliation Summary:");
   console.log(`   Orphaned files found: ${orphanedFilesFound}`);
@@ -753,6 +844,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     missingFilesFound,
     missingFilesMarked,
     imageBuckets,
+    uploadStaging,
     errors,
     timestamp: new Date().toISOString(),
   };

@@ -1640,6 +1640,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             (n, b) => n + b.unparseableReferences,
             0,
           ),
+          stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
         items: (r) => ({
