@@ -49,7 +49,8 @@ export const BUCKET_POLICIES = {
   "organization-images": {
     public: true,
     fileSizeLimit: 5 * MB,
-    allowedMimeTypes: [...IMAGE_TYPES, "image/svg+xml"],
+    // No SVG: an SVG can carry script, and nothing here can sanitise one.
+    allowedMimeTypes: [...IMAGE_TYPES],
   },
   "recordings-previews": {
     public: true,

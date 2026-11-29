@@ -51,8 +51,6 @@ export const FileErrorCode = z.enum([
   "RECORDING_IN_PROGRESS",
   "RECORDING_NOT_IN_PROGRESS",
   "VENDOR_UNAVAILABLE",
-  "PREVIEW_UPLOAD_FAILED",
-  "PARTIAL_UPLOAD",
   "OWN_RECORDING_AVAILABLE",
   "LATE_JOIN_HIDDEN",
   "SESSION_NOT_ENDED",
@@ -124,8 +122,6 @@ export const FILE_ERROR_STATUS: Record<
   RECORDING_IN_PROGRESS: 409,
   RECORDING_NOT_IN_PROGRESS: 409,
   VENDOR_UNAVAILABLE: 502,
-  PREVIEW_UPLOAD_FAILED: 400,
-  PARTIAL_UPLOAD: 400,
   OWN_RECORDING_AVAILABLE: 403,
   LATE_JOIN_HIDDEN: 403,
   SESSION_NOT_ENDED: 409,
@@ -379,16 +375,6 @@ export function friendlyFileError(
         "Video service unavailable",
         "The video service didn't respond. Try again in a moment.",
       );
-    case "PREVIEW_UPLOAD_FAILED":
-      return copy(
-        "Preview not uploaded",
-        "The preview couldn't be uploaded. Check the file type and size and try again.",
-      );
-    case "PARTIAL_UPLOAD":
-      return copy(
-        "Some previews not uploaded",
-        "Some previews were saved; upload the one that failed again.",
-      );
     case "OWN_RECORDING_AVAILABLE":
       return copy(
         "Your batch has this session",
@@ -541,8 +527,6 @@ export const FILE_ERROR_MESSAGE: Record<
   RECORDING_IN_PROGRESS: "A recording is already in progress.",
   RECORDING_NOT_IN_PROGRESS: "No recording is in progress.",
   VENDOR_UNAVAILABLE: "The video service is unavailable.",
-  PREVIEW_UPLOAD_FAILED: "The preview upload failed.",
-  PARTIAL_UPLOAD: "Some preview assets were saved; retry the failed one.",
   OWN_RECORDING_AVAILABLE: "The viewer's own recording is available.",
   LATE_JOIN_HIDDEN: "The session predates the viewer's seat.",
   SESSION_NOT_ENDED: "The session has not ended.",
