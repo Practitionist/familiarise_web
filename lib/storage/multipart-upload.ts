@@ -56,6 +56,28 @@ export type UploadSession = NonNullable<
   Awaited<ReturnType<typeof findOwnUpload>>
 >;
 
+/** A live recording upload past its expiry: presigns and complete already refuse it. */
+export function expiredLiveUploadWhere(now: Date) {
+  return {
+    purpose: MultipartUploadPurpose.SESSION_RECORDING,
+    status: { in: LIVE },
+    expiresAt: { lte: now },
+  } satisfies Prisma.MultipartUploadWhereInput;
+}
+
+/** Recording upload sessions matching `where`, least recently changed first. */
+export function findRecordingUploads(
+  where: Prisma.MultipartUploadWhereInput,
+  take: number,
+) {
+  return prisma.multipartUpload.findMany({
+    where: { ...where, purpose: MultipartUploadPurpose.SESSION_RECORDING },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take,
+    select: uploadSessionSelect,
+  });
+}
+
 /** The object key an uploaded recording keeps for life; `deleteRecordingAssets` lists `recordings/<id>/`. */
 export const recordingUploadKey = (recordingId: string, sessionId: string) =>
   `recordings/${recordingId}/upload-${sessionId}.mp4`;
@@ -342,6 +364,27 @@ export async function cancelUpload(
     select: { status: true },
   });
   return now?.status === MultipartUploadStatus.ABORTED ? "aborted" : "closed";
+}
+
+/** CAS a session matching `guard` to ABORTED, then release its R2 storage; a failed release leaves the row ABORTED. */
+export async function abortUploadWhere(
+  session: Pick<UploadSession, "id" | "storageKey" | "r2UploadId">,
+  guard: Prisma.MultipartUploadWhereInput,
+): Promise<{ aborted: boolean; failures: string[] }> {
+  const { count } = await prisma.multipartUpload.updateMany({
+    where: { ...guard, id: session.id },
+    data: { status: MultipartUploadStatus.ABORTED },
+  });
+  if (count !== 1) return { aborted: false, failures: [] };
+  return { aborted: true, failures: await releaseUploadStorage([session]) };
+}
+
+/** Reaps one expired live session; the open route and the sweep share it. */
+export function reapExpiredUpload(
+  session: Pick<UploadSession, "id" | "storageKey" | "r2UploadId">,
+  now: Date,
+) {
+  return abortUploadWhere(session, expiredLiveUploadWhere(now));
 }
 
 /** Aborts each R2 upload and deletes its object; one failure line per upload that did not confirm both. */
