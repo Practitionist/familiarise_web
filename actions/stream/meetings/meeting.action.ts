@@ -1,6 +1,5 @@
 "use server";
 
-import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import * as Sentry from "@sentry/nextjs";
@@ -23,6 +22,7 @@ import {
   type MeetingEndReason,
 } from "@/lib/meetings/end-reasons";
 import { getMaintenanceState } from "@/lib/maintenance";
+import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
 import { Meeting } from "@prisma/client";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
@@ -31,7 +31,7 @@ import {
   isStreamConfigured,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
-import { STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
+import { canonicalCallId, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import {
   fenceSeatGrants,
@@ -272,16 +272,19 @@ async function createDbMeeting(
       resolveAppointmentOrgId(authorized.appointment) ??
       (await readAppointmentOrganizationId(authorized.slot.appointmentId));
 
-    // Scalar keys, not `connect`: a second first visit then fails the plain
-    // unique on appointmentOccurrenceId, which the catch below answers.
-    const meeting = await prisma.meeting.create({
-      data: {
-        streamCallId: validatedStreamCallId,
-        platform: "STREAM",
-        appointmentOccurrenceId: slot.id,
-        organizationId: organizationId ?? null,
-      },
+    const { meeting, created } = await findOrCreateOccurrenceMeeting(prisma, {
+      streamCallId: validatedStreamCallId,
+      appointmentOccurrenceId: slot.id,
+      organizationId: organizationId ?? null,
     });
+
+    if (!created) {
+      streamLogger.info(
+        "Meeting session already exists (concurrent creation), returning existing",
+        { slotId: slot.id },
+      );
+      return meeting;
+    }
 
     streamLogger.info("Meeting session created", {
       sessionId: meeting.id,
@@ -291,17 +294,6 @@ async function createDbMeeting(
 
     return meeting;
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      streamLogger.info(
-        "Meeting session already exists (concurrent creation), returning existing",
-        { slotId: slot.id },
-      );
-      const existing = await prisma.meeting.findUnique({
-        where: { appointmentOccurrenceId: slot.id },
-      });
-      if (existing) return existing;
-    }
-
     if (error instanceof MeetingRefusal) {
       streamLogger.warn("Refused to create meeting session", {
         slotId: slot.id,
@@ -360,7 +352,7 @@ function resolveStreamCallId(
   if (rebuildEndedEarly) {
     return `occurrence-${slotId}-r${Date.now().toString(36)}`;
   }
-  return existingMeeting?.streamCallId ?? `occurrence-${slotId}`;
+  return existingMeeting?.streamCallId ?? canonicalCallId(slotId);
 }
 
 async function provisionRoom(

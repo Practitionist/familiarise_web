@@ -1,0 +1,191 @@
+/**
+ * @jest-environment node
+ */
+
+import {
+  openUpload,
+  sendMissingParts,
+  UploadRequestError,
+} from "@/lib/storage/multipart-client";
+import {
+  openUploadBodySchema,
+  presignPartsBodySchema,
+  type UploadSessionView,
+} from "@/lib/stream/recording-upload-contract";
+
+const session = (uploaded: number[] = []): UploadSessionView => ({
+  id: "s-1",
+  status: "OPEN",
+  originalName: "talk.mp4",
+  sizeBytes: 50,
+  partSizeBytes: 10,
+  partCount: 5,
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  uploadedPartNumbers: uploaded,
+  rejectReason: null,
+  recordingId: null,
+});
+const file = new Blob([new Uint8Array(50)]);
+
+interface Call {
+  url: string;
+  method: string;
+  body: unknown;
+}
+/** API and R2 in one fetch: presigns answer every asked part; PUTs answer from `putStatus`. */
+function fakeFetch(putStatus: (partNumber: number, attempt: number) => number) {
+  const calls: Call[] = [];
+  const attempts = new Map<number, number>();
+  const fetchMock = jest.fn(async (url: string, init: RequestInit) => {
+    const method = init.method ?? "GET";
+    const body =
+      typeof init.body === "string" ? JSON.parse(init.body) : init.body;
+    calls.push({ url, method, body });
+    if (url.endsWith("/parts")) {
+      const { partNumbers } = presignPartsBodySchema.parse(body);
+      return Response.json({
+        parts: partNumbers.map((n) => ({
+          partNumber: n,
+          url: `https://r2/part/${n}`,
+        })),
+      });
+    }
+    const part = Number(url.split("/").pop());
+    const attempt = (attempts.get(part) ?? 0) + 1;
+    attempts.set(part, attempt);
+    return new Response(null, { status: putStatus(part, attempt) });
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return { calls, puts: () => calls.filter((c) => c.method === "PUT") };
+}
+
+const originalFetch = global.fetch;
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+describe("sendMissingParts", () => {
+  it("on resume sends only the parts R2 does not hold, and counts the held bytes first", async () => {
+    const api = fakeFetch(() => 200);
+    const progress: number[] = [];
+    await sendMissingParts(session([1, 3]), file, {
+      signal: new AbortController().signal,
+      onProgress: (b) => progress.push(b),
+    });
+    expect(
+      api
+        .puts()
+        .map((c) => c.url)
+        .sort(),
+    ).toEqual(["https://r2/part/2", "https://r2/part/4", "https://r2/part/5"]);
+    expect(progress[0]).toBe(20);
+    expect(progress.at(-1)).toBe(50);
+  });
+
+  it("retries a failed part with backoff and then succeeds", async () => {
+    const api = fakeFetch((part, attempt) =>
+      part === 2 && attempt < 3 ? 503 : 200,
+    );
+    await sendMissingParts(session(), file, {
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+      backoffMs: 1,
+    });
+    expect(api.puts().filter((c) => c.url.endsWith("/2"))).toHaveLength(3);
+  });
+
+  it("signs a part again after R2 refuses its URL", async () => {
+    const api = fakeFetch((part, attempt) =>
+      part === 1 && attempt === 1 ? 403 : 200,
+    );
+    await sendMissingParts(session([2, 3, 4, 5]), file, {
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+      backoffMs: 1,
+    });
+    expect(api.calls.filter((c) => c.url.endsWith("/parts"))).toHaveLength(2);
+  });
+
+  it("gives up on a part R2 refuses for good", async () => {
+    fakeFetch((part) => (part === 1 ? 400 : 200));
+    await expect(
+      sendMissingParts(session(), file, {
+        signal: new AbortController().signal,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      }),
+    ).rejects.toThrow(/refused/);
+  });
+
+  it("pausing aborts the in-flight PUTs and sends nothing that would close the session", async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      calls.push(`${init.method} ${url}`);
+      if (url.endsWith("/parts")) {
+        const { partNumbers } = presignPartsBodySchema.parse(
+          JSON.parse(String(init.body)),
+        );
+        return Response.json({
+          parts: partNumbers.map((n) => ({
+            partNumber: n,
+            url: `https://r2/part/${n}`,
+          })),
+        });
+      }
+      controller.abort(new Error("paused"));
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () =>
+          reject(init.signal?.reason),
+        );
+        if (init.signal?.aborted) reject(init.signal.reason);
+      });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      sendMissingParts(session(), file, {
+        signal: controller.signal,
+        onProgress: () => undefined,
+      }),
+    ).rejects.toThrow("paused");
+    expect(calls.some((c) => /DELETE|complete|verify/.test(c))).toBe(false);
+  });
+});
+
+describe("contract", () => {
+  it("the open request parses under the route's schema", async () => {
+    const sent: unknown[] = [];
+    global.fetch = jest.fn(async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json(
+        { code: "UPLOAD_IN_PROGRESS", uploadId: "s-9" },
+        { status: 409 },
+      );
+    }) as unknown as typeof fetch;
+    const error = await openUpload({
+      occurrenceId: "occ-1",
+      originalName: "talk.mp4",
+      sizeBytes: 50,
+      attested: true,
+    }).catch((e: unknown) => e);
+    expect(openUploadBodySchema.safeParse(sent[0]).success).toBe(true);
+    expect(error).toBeInstanceOf(UploadRequestError);
+    expect(error).toMatchObject({
+      code: "UPLOAD_IN_PROGRESS",
+      fields: { uploadId: "s-9" },
+    });
+  });
+
+  it("every presign request parses under the route's schema, at most 20 parts each", async () => {
+    const api = fakeFetch(() => 200);
+    const big = { ...session(), sizeBytes: 450, partCount: 45 };
+    await sendMissingParts(big, new Blob([new Uint8Array(450)]), {
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+    });
+    const presigns = api.calls.filter((c) => c.url.endsWith("/parts"));
+    expect(presigns.length).toBeGreaterThan(1);
+    for (const p of presigns)
+      expect(presignPartsBodySchema.safeParse(p.body).success).toBe(true);
+  });
+});

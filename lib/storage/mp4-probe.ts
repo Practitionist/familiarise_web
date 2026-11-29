@@ -1,0 +1,301 @@
+/**
+ * A bounded ISO-BMFF (MP4) box walker: finds `moov` wherever it sits, reads
+ * each track's sample entry and says whether the file is H.264 video with AAC
+ * or no audio. Pure and runtime-neutral; it runs in the browser over a `File`
+ * and on the server over ranged object reads.
+ */
+
+/** Reads bytes [start, endInclusive] of the file. */
+type ByteRangeReader = (
+  start: number,
+  endInclusive: number,
+) => Promise<Uint8Array>;
+
+export const MP4_PROBE_REASONS = [
+  "NOT_MP4",
+  "NO_VIDEO_TRACK",
+  "UNSUPPORTED_VIDEO_CODEC",
+  "UNSUPPORTED_AUDIO_CODEC",
+  "ENCRYPTED",
+  "MOOV_TOO_LARGE",
+  "TRUNCATED",
+] as const;
+type Mp4ProbeReason = (typeof MP4_PROBE_REASONS)[number];
+
+export type Mp4Probe =
+  | {
+      ok: true;
+      videoCodec: string;
+      audioCodec: string | null;
+      durationSeconds: number;
+      width: number;
+      height: number;
+      fragmented: boolean;
+    }
+  | {
+      ok: false;
+      reason: Mp4ProbeReason;
+      /** The sample entry that was refused, such as `hvc1`. */
+      codec?: string;
+    };
+
+export const MOOV_MAX_BYTES = 32 * 1024 * 1024;
+/** The first read covers `ftyp` and, for a fast-start file, `moov` too. */
+const HEAD_BYTES = 64 * 1024;
+const MAX_READS = 8;
+const BOX_HEADER = 8;
+const LARGE_BOX_HEADER = 16;
+
+const VIDEO_CODECS = new Set(["avc1", "avc3"]);
+const AUDIO_CODECS = new Set(["mp4a"]);
+const ENCRYPTED_ENTRIES = new Set(["encv", "enca"]);
+/** Brands of a QuickTime movie rather than an MP4. */
+const QUICKTIME_BRAND = "qt  ";
+
+class Truncated extends Error {}
+
+interface Box {
+  type: string;
+  /** Offset of the box's first header byte. */
+  start: number;
+  /** Offset of the first payload byte. */
+  body: number;
+  /** Offset one past the box's last byte. */
+  end: number;
+}
+
+const fourcc = (bytes: Uint8Array, at: number) =>
+  String.fromCharCode(
+    bytes[at]!,
+    bytes[at + 1]!,
+    bytes[at + 2]!,
+    bytes[at + 3]!,
+  );
+
+const u16 = (bytes: Uint8Array, at: number) =>
+  (bytes[at]! << 8) | bytes[at + 1]!;
+
+const u32 = (bytes: Uint8Array, at: number) =>
+  ((bytes[at]! << 24) >>> 0) +
+  ((bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!);
+
+/** A 64-bit field as a number; past 2^53 it is no real file, so it reads as truncated. */
+function u64(bytes: Uint8Array, at: number): number {
+  const value = u32(bytes, at) * 2 ** 32 + u32(bytes, at + 4);
+  if (!Number.isSafeInteger(value)) throw new Truncated();
+  return value;
+}
+
+/**
+ * The box whose header starts at `at` inside `bytes` (absolute offset `base`),
+ * within a parent ending at `limit`. Size 1 reads the 64-bit size; size 0 runs
+ * to the parent's end; a size smaller than its own header never advances and is truncated.
+ */
+function readBox(
+  bytes: Uint8Array,
+  at: number,
+  base: number,
+  limit: number,
+): Box {
+  if (at + BOX_HEADER > bytes.length) throw new Truncated();
+  const start = base + at;
+  const size32 = u32(bytes, at);
+  const type = fourcc(bytes, at + 4);
+  let header = BOX_HEADER;
+  let size: number;
+  if (size32 === 1) {
+    if (at + LARGE_BOX_HEADER > bytes.length) throw new Truncated();
+    header = LARGE_BOX_HEADER;
+    size = u64(bytes, at + 8);
+  } else if (size32 === 0) {
+    size = limit - start;
+  } else {
+    size = size32;
+  }
+  if (size < header || start + size > limit) throw new Truncated();
+  return { type, start, body: start + header, end: start + size };
+}
+
+/** The children of a box whose whole payload is in `bytes` (`base` is its absolute offset). */
+function children(
+  bytes: Uint8Array,
+  base: number,
+  from: number,
+  to: number,
+): Box[] {
+  const boxes: Box[] = [];
+  let at = from;
+  while (at < to) {
+    const box = readBox(bytes, at - base, base, to);
+    boxes.push(box);
+    at = box.end;
+  }
+  return boxes;
+}
+
+const child = (boxes: Box[], type: string) =>
+  boxes.find((b) => b.type === type);
+
+interface TrackFacts {
+  handler: string;
+  entry: string | null;
+  width: number;
+  height: number;
+}
+
+function readTrack(moov: Uint8Array, base: number, trak: Box): TrackFacts {
+  const trakKids = children(moov, base, trak.body, trak.end);
+  const mdia = child(trakKids, "mdia");
+  if (!mdia) return { handler: "", entry: null, width: 0, height: 0 };
+  const mdiaKids = children(moov, base, mdia.body, mdia.end);
+  const hdlr = child(mdiaKids, "hdlr");
+  // FullBox: version/flags (4), pre_defined (4), handler_type (4).
+  if (hdlr && hdlr.end - hdlr.body < 12) throw new Truncated();
+  const handler = hdlr ? fourcc(moov, hdlr.body - base + 8) : "";
+  const minf = child(mdiaKids, "minf");
+  const stbl = minf
+    ? child(children(moov, base, minf.body, minf.end), "stbl")
+    : undefined;
+  const stsd = stbl
+    ? child(children(moov, base, stbl.body, stbl.end), "stsd")
+    : undefined;
+  if (!stsd) return { handler, entry: null, width: 0, height: 0 };
+  // FullBox (4) then entry_count (4); the first entry decides the track's codec.
+  if (stsd.end - stsd.body < 8) throw new Truncated();
+  if (u32(moov, stsd.body - base + 4) === 0) {
+    return { handler, entry: null, width: 0, height: 0 };
+  }
+  const entry = readBox(moov, stsd.body - base + 8, base, stsd.end);
+  // VisualSampleEntry: 8 header, 6 reserved, 2 index, 16 pre-defined, then width and height.
+  const visual = entry.body - base + 24;
+  const sized = handler === "vide" && visual + 4 <= entry.end - base;
+  return {
+    handler,
+    entry: entry.type,
+    width: sized ? u16(moov, visual) : 0,
+    height: sized ? u16(moov, visual + 2) : 0,
+  };
+}
+
+/** Movie duration in seconds from `mvhd`, or from `mehd` when a fragmented file leaves `mvhd` at zero. */
+function readDuration(moov: Uint8Array, base: number, kids: Box[]): number {
+  const mvhd = child(kids, "mvhd");
+  if (!mvhd) return 0;
+  const at = mvhd.body - base;
+  const version = moov[at];
+  const need = version === 1 ? 32 : 20;
+  if (mvhd.end - mvhd.body < need) throw new Truncated();
+  const timescale = version === 1 ? u32(moov, at + 20) : u32(moov, at + 12);
+  let duration = version === 1 ? u64(moov, at + 24) : u32(moov, at + 16);
+  const mvex = child(kids, "mvex");
+  if (duration === 0 && mvex) {
+    const mehd = child(children(moov, base, mvex.body, mvex.end), "mehd");
+    if (mehd) {
+      const m = mehd.body - base;
+      if (mehd.end - mehd.body < (moov[m] === 1 ? 12 : 8))
+        throw new Truncated();
+      duration = moov[m] === 1 ? u64(moov, m + 4) : u32(moov, m + 4);
+    }
+  }
+  return timescale > 0 ? duration / timescale : 0;
+}
+
+function judgeMoov(moov: Uint8Array, box: Box): Mp4Probe {
+  const base = box.start;
+  const kids = children(moov, base, box.body, box.end);
+  const tracks = kids
+    .filter((b) => b.type === "trak")
+    .map((trak) => readTrack(moov, base, trak));
+  const entries = tracks.flatMap((t) => (t.entry ? [t.entry] : []));
+  const encrypted = entries.find((e) => ENCRYPTED_ENTRIES.has(e));
+  if (encrypted) return { ok: false, reason: "ENCRYPTED", codec: encrypted };
+  const video = tracks.filter((t) => t.handler === "vide" && t.entry);
+  if (video.length === 0) return { ok: false, reason: "NO_VIDEO_TRACK" };
+  const badVideo = video.find((t) => !VIDEO_CODECS.has(t.entry!));
+  if (badVideo) {
+    return {
+      ok: false,
+      reason: "UNSUPPORTED_VIDEO_CODEC",
+      codec: badVideo.entry!,
+    };
+  }
+  const audio = tracks.filter((t) => t.handler === "soun" && t.entry);
+  const badAudio = audio.find((t) => !AUDIO_CODECS.has(t.entry!));
+  if (badAudio) {
+    return {
+      ok: false,
+      reason: "UNSUPPORTED_AUDIO_CODEC",
+      codec: badAudio.entry!,
+    };
+  }
+  const first = video[0]!;
+  return {
+    ok: true,
+    videoCodec: first.entry!,
+    audioCodec: audio[0]?.entry ?? null,
+    durationSeconds: readDuration(moov, base, kids),
+    width: first.width,
+    height: first.height,
+    fragmented: Boolean(child(kids, "mvex")),
+  };
+}
+
+function isMp4Brand(bytes: Uint8Array, ftyp: Box): boolean {
+  // major_brand (4), minor_version (4), compatible_brands (4 each).
+  if (ftyp.end - ftyp.body < 8) return false;
+  const brands = [fourcc(bytes, ftyp.body)];
+  for (let at = ftyp.body + 8; at + 4 <= ftyp.end; at += 4) {
+    brands.push(fourcc(bytes, at));
+  }
+  return brands.some((brand) => brand !== QUICKTIME_BRAND);
+}
+
+/** Probes an MP4 of `size` bytes in at most eight ranged reads. */
+export async function probeMp4(opts: {
+  size: number;
+  read: ByteRangeReader;
+}): Promise<Mp4Probe> {
+  const { size } = opts;
+  let reads = 0;
+  const read = async (start: number, endInclusive: number) => {
+    if (reads >= MAX_READS) throw new Truncated();
+    reads += 1;
+    const bytes = await opts.read(start, endInclusive);
+    if (bytes.length < endInclusive - start + 1) throw new Truncated();
+    return bytes;
+  };
+
+  try {
+    if (size < BOX_HEADER) return { ok: false, reason: "NOT_MP4" };
+    const head = await read(0, Math.min(size, HEAD_BYTES) - 1);
+    if (fourcc(head, 4) !== "ftyp") return { ok: false, reason: "NOT_MP4" };
+    const ftyp = readBox(head, 0, 0, size);
+    if (ftyp.end > head.length || !isMp4Brand(head, ftyp)) {
+      return { ok: false, reason: "NOT_MP4" };
+    }
+
+    let at = ftyp.end;
+    while (at < size) {
+      const inHead = at + LARGE_BOX_HEADER <= head.length;
+      const header = inHead
+        ? head.subarray(at, at + LARGE_BOX_HEADER)
+        : await read(at, Math.min(size, at + LARGE_BOX_HEADER) - 1);
+      const box = readBox(header, 0, at, size);
+      if (box.type === "moov") {
+        if (box.end - box.start > MOOV_MAX_BYTES) {
+          return { ok: false, reason: "MOOV_TOO_LARGE" };
+        }
+        const moov =
+          box.end <= head.length
+            ? head.subarray(box.start, box.end)
+            : await read(box.start, box.end - 1);
+        return judgeMoov(moov, box);
+      }
+      at = box.end;
+    }
+    return { ok: false, reason: "TRUNCATED" };
+  } catch (error) {
+    if (error instanceof Truncated) return { ok: false, reason: "TRUNCATED" };
+    throw error;
+  }
+}

@@ -1,0 +1,436 @@
+/**
+ * @jest-environment node
+ */
+
+const session = {
+  current: { user: { id: "host-1", consultantProfileId: "cp-1" } } as unknown,
+};
+jest.mock("@/lib/auth-server", () => ({
+  __esModule: true,
+  getSession: async () => session.current,
+}));
+jest.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: async () => null,
+  streamApiLimiter: {},
+}));
+const r2 = {
+  createR2MultipartUpload: jest.fn(async () => "u-1"),
+  abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
+};
+jest.mock("@/lib/storage/r2-client", () => ({
+  ...jest.requireActual("@/lib/storage/r2-client"),
+  createR2MultipartUpload: (...a: unknown[]) =>
+    r2.createR2MultipartUpload(...(a as [])),
+  abortR2MultipartUpload: (...a: unknown[]) =>
+    r2.abortR2MultipartUpload(...(a as [])),
+}));
+jest.mock("@/lib/stream/recording-handlers", () => ({
+  stageAndSendRecordingReadyNotifications: jest.fn(),
+}));
+jest.mock("@/lib/documents/upload-pipeline", () => ({
+  lockAppointment: jest.fn(),
+}));
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+
+const db = {
+  rows: [] as unknown[],
+  create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+    ...data,
+    rejectReason: null,
+    createdAt: new Date(),
+  })),
+};
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    appointmentOccurrence: { findMany: async () => db.rows },
+    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    subscription: { findUnique: async () => null },
+    multipartUpload: { create: (a: never) => db.create(a) },
+  },
+}));
+
+import { NextRequest } from "next/server";
+
+import { POST } from "@/app/api/stream/recordings/uploads/route";
+import { openUploadBodySchema } from "@/lib/stream/recording-upload-contract";
+
+const DAY = 24 * 60 * 60 * 1000;
+const ago = (ms: number) => new Date(Date.now() - ms);
+const plan = (over: Record<string, unknown> = {}) => ({
+  consultantProfileId: "cp-1",
+  recordingEnabled: true,
+  title: "Career talk",
+  organizationId: null,
+  consultantProfile: { user: { name: "Host" } },
+  ...over,
+});
+
+type Row = ReturnType<typeof oneToOne>;
+function oneToOne(over: Record<string, unknown> = {}) {
+  return {
+    id: "occ-1",
+    ordinal: 1,
+    appointmentId: "apt-1",
+    startsAt: ago(2 * 60 * 60 * 1000),
+    endsAt: ago(60 * 60 * 1000),
+    isTentative: false,
+    deletedAt: null as Date | null,
+    hostCancelledAt: null as Date | null,
+    completionStatus: "COMPLETED",
+    outcome: "HELD" as string | null,
+    consultantProfileId: null,
+    meeting: {
+      id: "m-1",
+      isRecording: false,
+      endedAt: ago(60 * 60 * 1000),
+      recordings: [],
+      _count: { recordings: 0 },
+      recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+    } as Record<string, unknown> | null,
+    multipartUploads: [] as { id: string; uploadedById: string | null }[],
+    appointment: {
+      id: "apt-1",
+      organizationId: null,
+      deletedAt: null,
+      organization: null,
+      consultationId: "c-1",
+      webinarId: null as string | null,
+      classId: null,
+      subscription: null,
+      trial: null,
+      occurrences: [],
+      webinar: null as Record<string, unknown> | null,
+      class: null,
+      consultation: { consultationPlan: plan() } as Record<
+        string,
+        unknown
+      > | null,
+      participants: [{ userId: "learner-1" }],
+    },
+    ...over,
+  };
+}
+function webinar(over: Partial<Row> = {}): Row {
+  const base = oneToOne();
+  return {
+    ...base,
+    appointment: {
+      ...base.appointment,
+      consultationId: null as unknown as string,
+      consultation: null,
+      webinarId: "w-1",
+      webinar: { id: "w-1", webinarPlan: { ...plan(), collaborators: [] } },
+    },
+    meeting: { ...base.meeting, recordingConsents: [] },
+    ...over,
+  };
+}
+const withMeeting = (row: Row, meeting: Record<string, unknown>) => ({
+  ...row,
+  meeting: { ...row.meeting, ...meeting },
+});
+
+const body = (over: Record<string, unknown> = {}) => ({
+  occurrenceId: "occ-1",
+  originalName: "session.mp4",
+  sizeBytes: 40 * 1024 * 1024,
+  attested: false,
+  ...over,
+});
+const open = async (row: unknown, payload = body()) => {
+  db.rows = row ? [row] : [];
+  const res = await POST(
+    new NextRequest("http://localhost/api/stream/recordings/uploads", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  );
+  return { status: res.status, json: await res.json() };
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  session.current = { user: { id: "host-1", consultantProfileId: "cp-1" } };
+});
+
+describe("POST /api/stream/recordings/uploads gates", () => {
+  const consultation = (planOver: Record<string, unknown>) => {
+    const row = oneToOne();
+    return {
+      ...row,
+      appointment: {
+        ...row.appointment,
+        consultation: { consultationPlan: plan(planOver) },
+      },
+    };
+  };
+  it.each<[string, () => unknown, number, string]>([
+    [
+      "caller is not the host",
+      () => consultation({ consultantProfileId: "cp-other" }),
+      403,
+      "FORBIDDEN",
+    ],
+    [
+      "recording is off",
+      () => consultation({ recordingEnabled: false }),
+      400,
+      "RECORDING_NOT_ENABLED",
+    ],
+    [
+      "session has not ended",
+      () => oneToOne({ endsAt: new Date(Date.now() + 60_000) }),
+      409,
+      "SESSION_NOT_ENDED",
+    ],
+    [
+      "session was cancelled",
+      () => oneToOne({ completionStatus: "CANCELLED" }),
+      409,
+      "SESSION_NOT_HELD",
+    ],
+    [
+      "session was deleted",
+      () => oneToOne({ deletedAt: ago(1000) }),
+      409,
+      "SESSION_NOT_HELD",
+    ],
+    [
+      "host cancelled the session",
+      () => oneToOne({ hostCancelledAt: ago(1000) }),
+      409,
+      "SESSION_NOT_HELD",
+    ],
+    [
+      "learner was a no-show",
+      () => oneToOne({ outcome: "LEARNER_ABSENT" }),
+      409,
+      "SESSION_NOT_HELD",
+    ],
+    [
+      "host was a no-show",
+      () => oneToOne({ outcome: "HOST_ABSENT" }),
+      409,
+      "SESSION_NOT_HELD",
+    ],
+    [
+      "nobody joined",
+      () => oneToOne({ outcome: "NOBODY_JOINED" }),
+      409,
+      "SESSION_NOT_HELD",
+    ],
+    [
+      "a live recording runs",
+      () => withMeeting(oneToOne(), { isRecording: true }),
+      409,
+      "RECORDING_IN_PROGRESS",
+    ],
+    [
+      "the session holds five uploads",
+      () => withMeeting(oneToOne(), { _count: { recordings: 5 } }),
+      409,
+      "RECORDING_UPLOAD_LIMIT",
+    ],
+    [
+      "another host's upload is live",
+      () =>
+        oneToOne({ multipartUploads: [{ id: "s-9", uploadedById: "cohost" }] }),
+      409,
+      "UPLOAD_IN_PROGRESS",
+    ],
+    [
+      "retention has passed (1:1, 90 days)",
+      () =>
+        oneToOne({
+          startsAt: ago(101 * DAY),
+          endsAt: ago(100 * DAY),
+          meeting: { ...oneToOne().meeting, endedAt: ago(100 * DAY) },
+        }),
+      409,
+      "RECORDING_RETENTION_PASSED",
+    ],
+    [
+      "a group upload is not attested",
+      () => webinar(),
+      400,
+      "RECORDING_ATTESTATION_REQUIRED",
+    ],
+    [
+      "a roomless group session is not classified yet",
+      () =>
+        webinar({
+          meeting: null,
+          outcome: null,
+          completionStatus: "SCHEDULED",
+        }),
+      409,
+      "SESSION_OUTCOME_PENDING",
+    ],
+    ["the session does not exist", () => null, 404, "NOT_FOUND"],
+  ])("refuses when %s", async (_gate, row, status, code) => {
+    const payload = body({
+      attested: code !== "RECORDING_ATTESTATION_REQUIRED",
+    });
+    const res = await open(row(), payload);
+    expect(openUploadBodySchema.safeParse(payload).success).toBe(true);
+    expect(res).toEqual({ status, json: expect.objectContaining({ code }) });
+    expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+    expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it("answers the caller's own live upload with its id, to resume", async () => {
+    const res = await open(
+      oneToOne({
+        multipartUploads: [{ id: "s-mine", uploadedById: "host-1" }],
+      }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-mine",
+      }),
+    });
+  });
+
+  it.each([
+    ["an unauthenticated caller", null, 401],
+    [
+      "a caller with no consultant profile",
+      { user: { id: "u-2", consultantProfileId: null } },
+      403,
+    ],
+  ])("refuses %s", async (_label, who, status) => {
+    session.current = who;
+    expect((await open(oneToOne())).status).toBe(status);
+  });
+
+  it.each([
+    ["a file over 2 GiB", body({ sizeBytes: 2 * 1024 ** 3 + 1 })],
+    ["an empty file", body({ sizeBytes: 0 })],
+    [
+      "no attested flag",
+      { occurrenceId: "occ-1", originalName: "a.mp4", sizeBytes: 10 },
+    ],
+  ])("refuses %s as invalid input", async (_label, payload) => {
+    expect(await open(oneToOne(), payload as ReturnType<typeof body>)).toEqual({
+      status: 400,
+      json: expect.objectContaining({ code: "INVALID_INPUT" }),
+    });
+  });
+
+  it("opens: one R2 upload under the recording's key, then an OPEN session expiring in 24 h", async () => {
+    const res = await open(oneToOne());
+    expect(res.status).toBe(201);
+    const [{ data }] = db.create.mock.calls[0] as [
+      { data: Record<string, unknown> },
+    ];
+    expect(data).toMatchObject({
+      purpose: "SESSION_RECORDING",
+      status: "OPEN",
+      occurrenceId: "occ-1",
+      uploadedById: "host-1",
+      sizeBytes: 40 * 1024 * 1024,
+      partSizeBytes: 16 * 1024 * 1024,
+      r2UploadId: "u-1",
+    });
+    expect(data.storageKey).toBe(
+      `recordings/${data.recordingId}/upload-${data.id}.mp4`,
+    );
+    expect((data.expiresAt as Date).getTime() - Date.now()).toBeGreaterThan(
+      23.9 * 60 * 60 * 1000,
+    );
+    expect(res.json).toMatchObject({
+      status: "OPEN",
+      partCount: 3,
+      uploadedPartNumbers: [],
+    });
+  });
+
+  it("a lost race for the session's one live slot answers 409 and aborts the R2 upload it created", async () => {
+    db.create.mockRejectedValueOnce(
+      Object.assign(new Error("dup"), { code: "P2002" }),
+    );
+    const res = await open(oneToOne());
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "UPLOAD_IN_PROGRESS" }),
+    });
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ uploadId: "u-1" }),
+    );
+  });
+});
+
+describe("1:1 consent matrix", () => {
+  const consents = (
+    rows: { userId: string; decision: string }[],
+    learners = ["learner-1"],
+  ) => {
+    const row = withMeeting(oneToOne(), { recordingConsents: rows });
+    return {
+      ...row,
+      appointment: {
+        ...row.appointment,
+        participants: learners.map((userId) => ({ userId })),
+      },
+    };
+  };
+  it.each<[string, unknown, number, string | null]>([
+    [
+      "no Meeting row",
+      oneToOne({
+        meeting: null,
+        outcome: "OFFLINE",
+        completionStatus: "UNVERIFIED",
+      }),
+      409,
+      "RECORDING_CONSENT_MISSING",
+    ],
+    ["no consent row", consents([]), 409, "RECORDING_CONSENT_MISSING"],
+    [
+      "GRANTED",
+      consents([{ userId: "learner-1", decision: "GRANTED" }]),
+      201,
+      null,
+    ],
+    [
+      "DECLINED",
+      consents([{ userId: "learner-1", decision: "DECLINED" }]),
+      409,
+      "RECORDING_DECLINED",
+    ],
+    [
+      "one learner granted, one undecided",
+      consents([{ userId: "a", decision: "GRANTED" }], ["a", "b"]),
+      409,
+      "RECORDING_CONSENT_MISSING",
+    ],
+    [
+      "one granted, one declined",
+      consents(
+        [
+          { userId: "a", decision: "GRANTED" },
+          { userId: "b", decision: "DECLINED" },
+        ],
+        ["a", "b"],
+      ),
+      409,
+      "RECORDING_DECLINED",
+    ],
+  ])("%s", async (_label, row, status, code) => {
+    const res = await open(row);
+    expect(res.status).toBe(status);
+    expect(res.json.code).toBe(code ?? undefined);
+    // The reason names nobody.
+    expect(JSON.stringify(res.json)).not.toMatch(/learner-1|"a"|"b"/);
+  });
+});
+
+describe("group attestation", () => {
+  it("opens a group upload once the host attests", async () => {
+    const res = await open(webinar(), body({ attested: true }));
+    expect(res.status).toBe(201);
+  });
+});

@@ -55,6 +55,17 @@ export const FileErrorCode = z.enum([
   "PARTIAL_UPLOAD",
   "OWN_RECORDING_AVAILABLE",
   "LATE_JOIN_HIDDEN",
+  "SESSION_NOT_ENDED",
+  "SESSION_NOT_HELD",
+  "SESSION_OUTCOME_PENDING",
+  "RECORDING_RETENTION_PASSED",
+  "RECORDING_UPLOAD_LIMIT",
+  "RECORDING_CONSENT_MISSING",
+  "RECORDING_ATTESTATION_REQUIRED",
+  "UPLOAD_IN_PROGRESS",
+  "UPLOAD_CLOSED",
+  "UPLOAD_EXPIRED",
+  "UPLOAD_INCOMPLETE",
   "RATE_LIMITED",
   "NETWORK",
   "MEDIA_UNPLAYABLE",
@@ -117,6 +128,17 @@ export const FILE_ERROR_STATUS: Record<
   PARTIAL_UPLOAD: 400,
   OWN_RECORDING_AVAILABLE: 403,
   LATE_JOIN_HIDDEN: 403,
+  SESSION_NOT_ENDED: 409,
+  SESSION_NOT_HELD: 409,
+  SESSION_OUTCOME_PENDING: 409,
+  RECORDING_RETENTION_PASSED: 409,
+  RECORDING_UPLOAD_LIMIT: 409,
+  RECORDING_CONSENT_MISSING: 409,
+  RECORDING_ATTESTATION_REQUIRED: 400,
+  UPLOAD_IN_PROGRESS: 409,
+  UPLOAD_CLOSED: 409,
+  UPLOAD_EXPIRED: 410,
+  UPLOAD_INCOMPLETE: 409,
   RATE_LIMITED: 429,
   SERVER_ERROR: 500,
 };
@@ -377,6 +399,61 @@ export function friendlyFileError(
         "Before you joined",
         "This session took place before you joined.",
       );
+    case "SESSION_NOT_ENDED":
+      return copy(
+        "Session not over yet",
+        "You can upload a recording once the session has ended.",
+      );
+    case "SESSION_NOT_HELD":
+      return copy(
+        "Session didn't take place",
+        "This session was cancelled or nobody attended, so there's nothing to record.",
+      );
+    case "SESSION_OUTCOME_PENDING":
+      return copy(
+        "Session still being checked",
+        "We're still confirming this session took place. Try again in a few hours.",
+      );
+    case "RECORDING_RETENTION_PASSED":
+      return copy(
+        "Too late to upload",
+        "Recordings of this session are no longer kept, so a new one can't be added.",
+      );
+    case "RECORDING_UPLOAD_LIMIT":
+      return copy(
+        "Upload limit reached",
+        "This session already has the most uploaded recordings it can hold. Remove one first.",
+      );
+    case "RECORDING_CONSENT_MISSING":
+      return copy(
+        "Learner consent needed",
+        "You can upload a recording only when the learner agreed to recording in the session lobby.",
+      );
+    case "RECORDING_ATTESTATION_REQUIRED":
+      return copy(
+        "Confirmation needed",
+        "Confirm that everyone on the recording was told it was being recorded.",
+      );
+    case "UPLOAD_IN_PROGRESS":
+      return copy(
+        "Upload already running",
+        "A recording upload for this session is already in progress.",
+      );
+    case "UPLOAD_CLOSED":
+      return copy(
+        "Upload ended",
+        "This upload was cancelled or has already finished. Refresh to see it.",
+      );
+    case "UPLOAD_EXPIRED":
+      return copy(
+        "Upload expired",
+        "This upload was left unfinished for too long. Start it again.",
+      );
+    case "UPLOAD_INCOMPLETE":
+      return copy(
+        "Upload incomplete",
+        "Some parts of the file haven't arrived yet. Resume the upload.",
+      );
     case "RATE_LIMITED":
       return copy(
         "Too many requests",
@@ -468,6 +545,18 @@ export const FILE_ERROR_MESSAGE: Record<
   PARTIAL_UPLOAD: "Some preview assets were saved; retry the failed one.",
   OWN_RECORDING_AVAILABLE: "The viewer's own recording is available.",
   LATE_JOIN_HIDDEN: "The session predates the viewer's seat.",
+  SESSION_NOT_ENDED: "The session has not ended.",
+  SESSION_NOT_HELD: "The session did not take place.",
+  SESSION_OUTCOME_PENDING: "The session's outcome is not decided yet.",
+  RECORDING_RETENTION_PASSED: "The session's recording retention has passed.",
+  RECORDING_UPLOAD_LIMIT: "The session's uploaded recording limit is reached.",
+  RECORDING_CONSENT_MISSING: "The learner has not consented to recording.",
+  RECORDING_ATTESTATION_REQUIRED:
+    "The host's recording attestation is required.",
+  UPLOAD_IN_PROGRESS: "An upload for this session is already in progress.",
+  UPLOAD_CLOSED: "The upload session is closed.",
+  UPLOAD_EXPIRED: "The upload session expired.",
+  UPLOAD_INCOMPLETE: "The upload's parts are incomplete.",
   RATE_LIMITED: "Too many requests.",
   SERVER_ERROR: "Something went wrong.",
 };

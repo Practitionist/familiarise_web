@@ -1,0 +1,201 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
+import {
+  openUploadBodySchema,
+  presignPartsBodySchema,
+  type UploadSlot,
+} from "@/lib/stream/recording-upload-contract";
+
+import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
+
+const slot = (over: Partial<UploadSlot> = {}): UploadSlot => ({
+  ordinal: 1,
+  occurrenceId: "occ-1",
+  regime: "ACKNOWLEDGE",
+  refusal: null,
+  hasRecording: false,
+  liveUploadId: null,
+  ...over,
+});
+
+const sessionJson = (status: string, uploaded: number[] = []) => ({
+  id: "s-1",
+  status,
+  originalName: "talk.mp4",
+  sizeBytes: 0,
+  partSizeBytes: 16 * 1024 * 1024,
+  partCount: 1,
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  uploadedPartNumbers: uploaded,
+  rejectReason: null,
+  recordingId: null,
+});
+
+interface Sent {
+  method: string;
+  url: string;
+  body: unknown;
+}
+const sent: Sent[] = [];
+const json = (body: unknown, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+});
+
+function mockApi(fileSize: number) {
+  sent.length = 0;
+  global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
+    sent.push({ method, url, body });
+    const session = { ...sessionJson("OPEN"), sizeBytes: fileSize };
+    if (method === "PUT") return json(null);
+    if (url.endsWith("/uploads")) return json(session, 201);
+    if (url.endsWith("/parts")) {
+      return json({ parts: [{ partNumber: 1, url: "https://r2/part/1" }] });
+    }
+    if (url.endsWith("/complete")) return json({ status: "ASSEMBLED" });
+    if (url.endsWith("/verify"))
+      return json({ status: "DONE", recordingId: "r-1" });
+    if (method === "DELETE") return json({ status: "ABORTED" });
+    return json({ ...sessionJson("OPEN", []), sizeBytes: fileSize });
+  }) as unknown as typeof fetch;
+}
+
+const renderControl = (s: UploadSlot) =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecordingUploadControl appointmentId="apt-1" slot={s} />
+    </QueryClientProvider>,
+  );
+
+const mp4 = () =>
+  new File([concat(ftyp(), moov(video(), audio()))], "talk.mp4", {
+    type: "video/mp4",
+  });
+
+describe("RecordingUploadControl", () => {
+  it("a group upload needs the attestation, and what it sends parses under each route's schema", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    renderControl(slot());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    const picker = screen.getByLabelText(/choose or drop the mp4/i);
+    expect(picker).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(picker).not.toBeDisabled();
+    fireEvent.change(picker, { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    const open = sent.find((s) => s.url.endsWith("/uploads"));
+    expect(openUploadBodySchema.parse(open?.body)).toEqual({
+      occurrenceId: "occ-1",
+      originalName: "talk.mp4",
+      sizeBytes: file.size,
+      attested: true,
+    });
+    for (const p of sent.filter((s) => s.url.endsWith("/parts"))) {
+      expect(presignPartsBodySchema.safeParse(p.body).success).toBe(true);
+    }
+    expect(
+      sent.map((s) => s.method + " " + s.url.replace(/^.*uploads/, "")),
+    ).toEqual([
+      "POST ",
+      "POST /s-1/parts",
+      "PUT https://r2/part/1",
+      "POST /s-1/complete",
+      "POST /s-1/verify",
+    ]);
+  });
+
+  it("refuses an HEVC file in the browser before opening an upload", async () => {
+    mockApi(0);
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    const hevc = new File([concat(ftyp(), moov(video("hvc1")))], "phone.mp4", {
+      type: "video/mp4",
+    });
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [hevc] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This file is HEVC (H.265). Export it as H.264 MP4.",
+      ),
+    );
+    expect(sent).toHaveLength(0);
+  });
+
+  it("shows a live upload as resumable after a reload, and Cancel sends a bodiless DELETE", async () => {
+    mockApi(40);
+    renderControl(slot({ liveUploadId: "s-1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+    expect(
+      screen.getByRole("progressbar", {
+        name: /upload progress for talk\.mp4/i,
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.method === "DELETE")).toBe(true),
+    );
+    expect(sent.find((s) => s.method === "DELETE")?.body).toBeNull();
+  });
+
+  it("resumes the host's own live upload on open, and gives an expired one back with a DELETE", async () => {
+    const file = mp4();
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/uploads")) {
+        return json({ code: "UPLOAD_IN_PROGRESS", uploadId: "s-1" }, 409);
+      }
+      if (url.endsWith("/parts")) return json({ code: "UPLOAD_EXPIRED" }, 410);
+      if (method === "DELETE") return json({ status: "ABORTED" });
+      return json({ ...sessionJson("OPEN"), sizeBytes: file.size });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /left unfinished for too long/,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        sent.map((s) => `${s.method} ${s.url.replace(/^.*uploads/, "")}`),
+      ).toEqual(["POST ", "GET /s-1", "POST /s-1/parts", "DELETE /s-1"]),
+    );
+  });
+
+  it("replaces the button with a reason that names nobody when the learner has not consented", () => {
+    mockApi(0);
+    renderControl(
+      slot({ regime: "OPT_OUT", refusal: "RECORDING_CONSENT_MISSING" }),
+    );
+    expect(
+      screen.queryByRole("button", { name: /upload a recording/i }),
+    ).toBeNull();
+    expect(
+      screen.getByText(/agreed to recording in the session lobby/i),
+    ).toBeInTheDocument();
+  });
+});

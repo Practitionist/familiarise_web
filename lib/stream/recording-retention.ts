@@ -11,7 +11,7 @@ import {
   RecordingStatus,
   RecordingStorageType,
 } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import { z } from "zod";
 import {
   createRunFailureReporter,
@@ -137,12 +137,13 @@ const endOf = (sub: SubscriptionEnd): Date => {
 async function subscriptionChainEnd(
   start: SubscriptionEnd,
   deadline = Infinity,
+  db: PrismaLike = prisma,
 ): Promise<Date> {
   let current = start;
   for (let hop = 0; hop < 60; hop++) {
     if (Date.now() >= deadline)
       throw new Error("Retention resolution time budget exhausted");
-    const next = await prisma.subscription.findUnique({
+    const next = await db.subscription.findUnique({
       where: { renewedFromSubscriptionId: current.id },
       select: subscriptionEndSelect,
     });
@@ -201,10 +202,11 @@ function cachedChainEnd(
   start: SubscriptionEnd,
   cache: Map<string, Promise<Date>>,
   deadline = Infinity,
+  db: PrismaLike = prisma,
 ): Promise<Date> {
   const hit = cache.get(start.id);
   if (hit) return hit;
-  const end = subscriptionChainEnd(start, deadline);
+  const end = subscriptionChainEnd(start, deadline, db);
   cache.set(start.id, end);
   return end;
 }
@@ -213,6 +215,7 @@ async function resolveSession(
   candidate: Candidate,
   chainEnds = new Map<string, Promise<Date>>(),
   deadline = Infinity,
+  db: PrismaLike = prisma,
 ): Promise<RetentionSession | null> {
   const occurrence = candidate.meeting.occurrence;
   const appointment = occurrence.appointment;
@@ -231,6 +234,7 @@ async function resolveSession(
         appointment.subscription,
         chainEnds,
         deadline,
+        db,
       ),
     };
   }
@@ -240,6 +244,50 @@ async function resolveSession(
     return { kind: "CONSULTATION", sessionEndedAt };
   }
   return null;
+}
+
+/** The occurrence fields the retention rule reads, for a session that has no recording yet. */
+export const retentionOccurrenceSelect =
+  candidateSelect.meeting.select.occurrence.select;
+
+type RetentionOccurrence = Prisma.AppointmentOccurrenceGetPayload<{
+  select: typeof retentionOccurrenceSelect;
+}>;
+
+/**
+ * When a recording of this session, recorded at its start, would be deleted
+ * (null: not while the subscription or class runs). Reads the renewal chain on `db`.
+ */
+export async function sessionRetentionDeadline(
+  db: PrismaLike,
+  session: {
+    startsAt: Date;
+    meetingEndedAt: Date | null;
+    occurrence: RetentionOccurrence;
+    organizationId: string | null;
+    orgRetentionDays: number | null;
+  },
+  now: Date,
+  chainEnds = new Map<string, Promise<Date>>(),
+): Promise<Date | null> {
+  const candidate: Candidate = {
+    id: "",
+    recordedAt: session.startsAt,
+    organizationId: session.organizationId,
+    organization: { streamRecordingRetentionDays: session.orgRetentionDays },
+    meeting: {
+      endedAt: session.meetingEndedAt,
+      occurrence: session.occurrence,
+    },
+  };
+  return recordingRetentionDeadline({
+    now,
+    recordedAt: session.startsAt,
+    session: await resolveSession(candidate, chainEnds, Infinity, db),
+    published: false,
+    hasLivePurchase: false,
+    orgRetentionDays: session.organizationId ? session.orgRetentionDays : null,
+  });
 }
 
 /** What a recording's "kept until" label says; computed by the same rule the sweep applies. */
