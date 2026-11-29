@@ -261,6 +261,8 @@ export async function discoverGatewayRefunds(
   const notHeld: NotHeld[] = [];
   let gatewayReadDeferrals = 0;
   let pendingWaits = 0;
+  /** Remembered pending refunds listed as settled that this run had no turn for; they outlive the window's end. */
+  const settledUnattempted = new Set<string>();
   let skip = window.skip;
   let pagesHandled = 0;
   let windowDone = false;
@@ -313,6 +315,20 @@ export async function discoverGatewayRefunds(
       }
       const localOrderId = localOrders.get(listed.payment_id);
       if (localOrderId === undefined) {
+        // A remembered pending refund the list now shows settled is due at once: its booking does not wait out the retry time.
+        const prior = remembered.get(listed.id);
+        const settledNow =
+          prior?.pending === true &&
+          mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING;
+        if (settledNow) {
+          remembered.set(listed.id, {
+            ...prior,
+            triedAt: Math.min(
+              prior.triedAt,
+              nowSeconds - DEFERRED_RETRY_SECONDS,
+            ),
+          });
+        }
         const turn = gatewayReadTurn(
           remembered,
           listed.id,
@@ -325,6 +341,7 @@ export async function discoverGatewayRefunds(
           gatewayReadDeferrals,
         );
         if (turn !== "try") {
+          if (settledNow) settledUnattempted.add(listed.id);
           if (turn !== "wait") {
             (turn === "later" ? overRunBound : untried).push(listed.id);
           } else if (remembered.get(listed.id)?.pending) pendingWaits++;
@@ -398,6 +415,7 @@ export async function discoverGatewayRefunds(
     // An entry this old is forgotten: the webhook sweep gives up at the same age. One given up on was reported then.
     for (const [id, entry] of remembered) {
       if (entry.createdAt > window.to - DEFERRED_KEEP_SECONDS) continue;
+      if (settledUnattempted.has(id)) continue;
       remembered.delete(id);
       if (givenUp(entry)) continue;
       notHeld.push({

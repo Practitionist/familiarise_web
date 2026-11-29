@@ -608,6 +608,57 @@ describe("a refund still pending at the gateway that gets no Refund row", () => 
   });
 });
 
+describe("a remembered pending refund the list now shows processed", () => {
+  const rememberedPending = (createdAt: number) =>
+    storedState({
+      since: NOW_S - 900,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        { id: "rfnd_topup", createdAt, triedAt: NOW_S - 900, pending: true },
+      ],
+    });
+
+  it("is handed over at once, without waiting out the retry time", async () => {
+    noPaymentHeld();
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
+    db.refund.findUnique.mockResolvedValue(null);
+    rememberedPending(NOW_S - 2 * DAY_S);
+    mockList.mockResolvedValue([
+      listed("rfnd_topup", { created_at: NOW_S - 2 * DAY_S }),
+    ]);
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(1);
+    expect(mockHandleRefundCreated.mock.calls[0][4]).toBe("processed");
+    expect(run).toMatchObject({ noRefundRow: 1, waiting: 0 });
+    expect(positionOf(run).deferred).toEqual([]);
+  });
+
+  it("is kept, not expired as pending, when the run has no turn left for it at 7 days", async () => {
+    noPaymentHeld();
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
+    const created = NOW_S - 7 * DAY_S;
+    rememberedPending(created);
+    mockList.mockResolvedValue([
+      ...Array.from({ length: 5 }, (_, i) => listed(`rfnd_orphan_${i}`)),
+      listed("rfnd_topup", { created_at: created }),
+    ]);
+    mockHandleRefundCreated.mockResolvedValue(deferral());
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(5);
+    expect(run).toMatchObject({ notHeld: 0 });
+    expect(positionOf(run).deferred.map((entry) => entry.id)).toContain(
+      "rfnd_topup",
+    );
+    const keys = mockStanding.mock.calls.map(([finding]) => finding.key);
+    expect(keys).not.toContain("reconcile-pending-refunds:discovery-not-held");
+  });
+});
+
 describe("the window and its position", () => {
   it("looks back seven days on the first run and moves the position to the window's end", async () => {
     const run = await discoverGatewayRefunds(never, NOW);
