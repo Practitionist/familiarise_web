@@ -1,6 +1,6 @@
 # 01 — Threaded Document Review & Storage Architecture
 
-This page holds the invariants behind the upload pipeline and the review thread. The product overview, API contract and retention rules are in the [documents README](./README.md).
+This page holds the invariants behind the upload pipeline and the review thread. The product overview, API contract and retention rules are in the [documents README](./README.md). The wider picture of file storage is in the [Files and media high-level design](../start-here/11-files-and-media-hld.md), and the bucket map and sweeps are in [storage map and buckets](../storage/01-storage-map-and-buckets.md).
 
 ## 1. Data Model & Threading Invariants
 

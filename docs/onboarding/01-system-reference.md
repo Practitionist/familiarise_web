@@ -730,6 +730,8 @@ Then in persistence:
 
 ### Certificate files and profile media
 
+The stores and keys are mapped in [storage map and buckets](../storage/01-storage-map-and-buckets.md), and the whole picture, with a worked example of a certificate scan, is in the [Files and media high-level design](../start-here/11-files-and-media-hld.md).
+
 All four save on their own routes, outside the settings `PUT`, and every write is a compare-and-swap on the previous value with the owner in the same `where`.
 
 | Asset            | Routes                                                                                                                  | Store                                                            | Checks at commit                                                                                                  |

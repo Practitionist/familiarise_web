@@ -21,6 +21,7 @@ VERIFIED 2026-10-17 from [Supabase pricing](https://supabase.com/pricing) and [b
 - Background jobs (`app/api/cleanup/[job]/route.ts`, `scripts/reconcile/reconcile-ledgers.ts`) must use set-based SQL and bounded `LIMIT` batches under `withCronLock`; no N+1 loops. Prisma round trips cost about 95 ms each, so statement count is latency and compute.
 - Dev, preview and production share the database, so a preview load test spends production compute.
 - Uploads over 4 MB use `createSignedUploadUrl` so bytes bypass functions and egress through them.
+- Storage holds the private `documents` bucket (10 MB objects), the public image buckets, and the public `profile-media` bucket: an intro video is an MP4 of up to 50 MB per consultant, served to anyone on a cached public page, so it counts as egress. Replacing a file deletes the previous object after the write; the daily `reconcile-document-storage` job deletes unreferenced objects after 7 days. Whether the project's own upload limit allows a 50 MB object is an owner step that cannot be read from code.
 
 ## 4. Guardrails to set
 

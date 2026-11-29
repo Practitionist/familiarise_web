@@ -10,7 +10,7 @@ last-reviewed: 2026-11-29
 
 A digital product is a file sale: an expert, or an organisation that hosts experts, uploads e-books, templates, ZIP bundles, images, audio or videos, sets one price, and a buyer pays once (or claims it for free) and keeps access for life: downloads for files, playback in the app for videos (and downloads too when the expert allows it). A video product is a flat, ordered list of MP4 files; it has no modules, lessons, progress tracking, drip release, quizzes or certificates, and the server keeps no playback position. There is no calendar, appointment or plan behind it. Files that are part of a consultation, subscription, webinar or class stay plan materials (`PlanMaterial`); a digital product is its own offering type with its own tables, routes and money rail.
 
-Its rail is the only standalone sale: recordings are included with the booking and are not sold. The capture plumbing is `lib/payments/webhooks/standalone-sale-capture.ts`. Everything on this page is merged on `dev` except where it says **(planned)**.
+Its rail is the only standalone sale: recordings are included with the booking and are not sold. The capture plumbing is `lib/payments/webhooks/standalone-sale-capture.ts`. Everything on this page is built. Where files live and how large ones go up is in the [Files and media high-level design](../start-here/11-files-and-media-hld.md), [storage map and buckets](../storage/01-storage-map-and-buckets.md) and [browser multipart upload](../storage/02-browser-multipart-upload.md); what to do when a buyer cannot play a video is in [file runbooks](../storage/03-file-runbooks.md#a-buyer-cannot-play-a-video).
 
 ## 1. Worked example
 
@@ -233,7 +233,7 @@ The capture is routed by `routeCapturedPayment()` (`app/api/webhooks/razorpay-di
 - under the same lock, the owner may not sell now: an organisation that is not `ACTIVE` or does not host, or hosting organisations are off (`NOT_SELLING`, one Sentry warning);
 - the buyer already owns the product through another purchase.
 
-Earnings use the `DIGITAL_PRODUCT` type with a 168-hour hold (`lib/payments/payouts/constants.ts`). The invoice SAC comes from `DIGITAL_PRODUCT_SAC_CODES`: 998431 for Document and Template, 998439 for Archive, Image and Audio. These codes await chartered accountant sign-off.
+Earnings use the `DIGITAL_PRODUCT` type with a 168-hour hold (`lib/payments/payouts/constants.ts`). The invoice SAC comes from `DIGITAL_PRODUCT_SAC_CODES`: 998431 for Document and Template, 998439 for Archive, Image, Audio and Video. These codes await chartered accountant sign-off.
 
 ### 5.1 An organisation's sale
 
