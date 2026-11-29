@@ -202,24 +202,51 @@ No curriculum-position column is needed: `AppointmentOccurrence.ordinal` is the 
 
 ## Shared-run and multi-batch access
 
-A class plan runs batches B1, B2 and B3, each with sessions 1 to N, and any session may have several recordings. A learner holds a seat in B2 only. The rule is: **your own batch, plus what your batch is missing.**
+A class plan runs batches B1, B2 and B3, each with sessions 1 to N, and any session may have several recordings. A learner holds a seat in B2 only. The rule is: **your own batch, plus what your batch is missing, from the batch your host pinned or else by catch-up.**
 
 1. **Own batch by slot.** The learner's recordings are organised by their own batch's sessions in `AppointmentOccurrence.ordinal` order, as "Session 1 · <ClassContent title> · 3 Oct" through "Session N". Other batches never appear as separate cards, and there is no "Other batches" browser.
 2. **Several recordings of one session** are ordered by the occurrence's `startsAt`, then by `recordedAt` ascending, and labelled "Part 1 of 3", "Part 2 of 3". A single recording gets no part label. When a slot's parts come from a voided session and its make-up, the make-up parts carry a "Make-up · 10 Oct" marker. The player offers "Next part".
-3. **Catch-up.** A slot whose own occurrence has ended (or was cancelled or voided) with **no playable recording** shows the same-ordinal recording from the most recent other batch, labelled "From the batch that started 3 Oct".
+3. **The pinned source.** A host can pin another batch or run of the same plan as the recording source of a batch (`Class.sharedRecordingsFromId`) or run (`Webinar.sharedRecordingsFromId`). A slot with nothing playable of its own then shows the pinned run's recordings of the same `ordinal`, labelled "From the batch that started 3 Oct", **including before the learner's own session has taken place**. It is the `shared` state.
+   - Only a recording copied to our own storage is shared (`AVAILABLE` on `PLATFORM`, uploads included); a copy still on Stream's storage, an expired or removed recording, or a pinned run that has none at that ordinal leaves the slot to catch-up and then its own state.
+   - Only the directly pinned run is read: a pin on the pinned run is never followed.
+   - Late-join rules apply as they do to catch-up: a slot before the learner's late-join floor stays "Before you joined" unless the plan sets `lateJoinersGetPastRecordings`.
+   - The pin is read by the slot rule only; retention never reads it, so a shared recording expires on its own schedule and the slot falls back.
+   - A host of the pinning batch sees the same shared slots, marked "Shared with this batch · from the batch that started 3 Oct".
+4. **Catch-up.** A slot whose own occurrence has ended (or was cancelled or voided) with **no playable recording** shows the same-ordinal recording from the most recent other batch, labelled "From the batch that started 3 Oct".
    - Classes: always. Webinars: only when `shareRecordingsWithAllAttendees` is on.
    - Never for an upcoming slot, so a later batch cannot watch ahead of its own cohort.
    - Never before the learner's late-join floor unless the plan sets `lateJoinersGetPastRecordings`.
    - Missing one's own live session is not a reason for catch-up: if the learner's batch recorded it, they watch that recording.
    - The candidate batch is the one whose same-ordinal session ended most recently and has a playable recording; ties break on batch id so the choice is deterministic.
-4. **One server rule** decides both what the list shows and what playback signs, so whatever the list offers plays. Catch-up playback takes precedence over the late-join refusal: a learner whose seat on the source batch came late can still play the catch-up that their other batch offers, and the source batch's late-join rule applies only when no catch-up covers the session. Catch-up playback is exact: it plays only the recordings the catch-up slot lists, which are every playable part of the chosen source session.
-5. **"Session details" always opens the learner's own booking**, focused on the slot (`.../appointments/<ownAppointmentId>/recordings?slot=<k>`). A purchased replay with no own appointment links to the public listing when published, otherwise has no link. Hosts and co-hosts open their batch's appointment.
+5. **One server rule** decides both what the list shows and what playback signs, so whatever the list offers plays. Catch-up and shared playback take precedence over the late-join refusal: a learner whose seat on the source batch came late can still play the catch-up that their other batch offers, and the source batch's late-join rule applies only when no catch-up covers the session. Catch-up and shared playback are exact: they play only the recordings the viewer's catch-up or shared slot lists, and the viewer's seat on their own run is re-checked on every request.
+6. **"Session details" always opens the learner's own booking**, focused on the slot (`.../appointments/<ownAppointmentId>/recordings?slot=<k>`). A purchased replay with no own appointment links to the public listing when published, otherwise has no link. Hosts and co-hosts open their batch's appointment.
+
+### Source resolution for one slot
+
+```mermaid
+flowchart TD
+  S[A session slot of the viewer's own run] --> F{Learner, before the late-join floor, plan hides past recordings?}
+  F -- yes --> BJ[before_you_joined]
+  F -- no --> O{Own playable recording?}
+  O -- yes --> REC[recorded: own parts]
+  O -- no --> P{Run has a pin, and the pinned run's same ordinal has an AVAILABLE PLATFORM recording?}
+  P -- yes --> SH[shared: the pinned run's parts, held or not]
+  P -- no --> E{Own session ended?}
+  E -- no --> UP[upcoming]
+  E -- yes --> C{Learner, plan allows catch-up, another run's same ordinal ended with a playable recording?}
+  C -- yes --> CU[catch_up: the most recently ended such run]
+  C -- no --> OWN[processing, not_recorded, declined, removed, expired or cancelled]
+```
+
+`sharedOrdinals` and `pickSharedSources` pick the shared slots; `readSharedRows` reads the pinned runs' sessions for a whole page in one query, issued only when a booking on the page has a pin, and filters their recordings to `AVAILABLE` on `PLATFORM` in the query itself.
+
+**Setting the pin.** `PATCH /api/bookings/classes/:classId/recording-source` and `PATCH /api/bookings/webinars/:webinarId/recording-source` take `{ sourceId: string | null }` (`recordingSourceBodySchema` in `lib/stream/recording-sharing-contract.ts`); `GET` on the same path returns `{ sourceId, options }`, each option labelled by its start date with the number of sessions it would share. `setRecordingSource` (`lib/stream/recording-sharing.ts`) runs in one transaction on `tx`: it reads the target under the plan predicate of the batch and run update routes (the plan owner, or `ADMIN`/`STAFF`; anyone else gets `404`), takes the plan row lock (`SELECT … FOR UPDATE` on `ClassPlan` or `WebinarPlan`), and writes with `updateMany` whose `where` carries the same plan predicate and requires the source to be another live run of the same plan with a session that has started and was not cancelled or moved; it requires `count === 1`. A refusal answers `SHARE_SOURCE_SELF`, `SHARE_SOURCE_OTHER_PLAN` or `SHARE_SOURCE_NOT_STARTED` (all `409`). The `class_shared_recordings_not_self` and `webinar_shared_recordings_not_self` CHECKs in `prisma/sql/check-constraints.sql` back the self rule. A chain may be set but is never followed. The host's picker, "Share recordings from", sits on the batch's or run's Recordings page (`RecordingSourcePicker`) and is shown only when the plan has another run that has held a session.
 
 The rule lives in `lib/stream/recording-slots.ts` as one pure core and one batched loader:
 
-- **Pure core.** `recordingViewerOf` decides the viewer's role (hosts and 1:1 learners are matched by profile id), `catchUpOrdinals` and `pickCatchUpSources` choose which sessions need a catch-up and from which run, and `buildRecordingView` turns the loaded rows into slots. None of them touch the database.
-- **Batched loader.** `loadRecordingViews` reads identity, bookings with their sessions, late-join floors, catch-up candidates and retention labels once per request for any number of bookings.
-- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`catchUpPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `catch_up`, `upcoming`, `processing`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` slot keeps the reason its own session has nothing to play.
+- **Pure core.** `recordingViewerOf` decides the viewer's role (hosts and 1:1 learners are matched by profile id), `sharedOrdinals` and `pickSharedSources` choose which sessions the pinned run fills, `catchUpOrdinals` and `pickCatchUpSources` which need a catch-up and from which run, and `buildRecordingView` turns the loaded rows into slots. None of them touch the database.
+- **Batched loader.** `loadRecordingViews` reads identity, bookings with their sessions, late-join floors, pinned-run sessions, catch-up candidates and retention labels once per request for any number of bookings.
+- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `processing`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
 
 ### Who may rename or delete
 
@@ -245,16 +272,16 @@ flowchart TD
   LJ -- no --> OK
   P -- no --> BUY{Succeeded replay purchase?}
   BUY -- yes --> OK
-  BUY -- no --> SH{Plan allows cross-run? class always, webinar with share flag}
-  SH -- no --> NO2[403 FORBIDDEN]
-  SH -- yes --> SEAT{Viewer holds an entitled seat on another run of the same plan?}
-  SEAT -- no --> NO2
-  SEAT -- yes --> SLOT{Viewer run's session with the same ordinal has ended and has no playable recording?}
-  SLOT -- no --> NO3[403 OWN_RECORDING_AVAILABLE]
-  SLOT -- yes --> LJ2{Slot before the viewer's late-join floor and plan hides past recordings?}
+  BUY -- no --> SEAT{Viewer holds an entitled seat on another run of the same plan that may list it? any run when the plan allows catch-up, else a run that pinned this one}
+  SEAT -- no --> NO2[403 FORBIDDEN]
+  SEAT -- yes --> SLOT{That run's same-ordinal slot is catch_up or shared and lists this recording?}
+  SLOT -- yes --> OK
+  SLOT -- no --> LJ2{Slot before the viewer's late-join floor?}
   LJ2 -- yes --> NO
-  LJ2 -- no --> OK
+  LJ2 -- no --> NO3[403 OWN_RECORDING_AVAILABLE]
 ```
+
+**The shared access rule.** A recording of the pinned run plays for a viewer only while the viewer holds an entitled seat on the pinning run (a confirmed or attended seat, or a succeeded payment not fully refunded, the same predicate catch-up uses), read again on every request, and only when that run's slot of the recording's own `ordinal` is `shared` and lists the recording. Nothing else of the pinned run is admitted: another session's recording, a recording on Stream's storage, or any recording once the slot falls back. Organisation and staff roles still get metadata only.
 
 The slot query is one indexed walk: plan, then the viewer's seat appointments on that plan, then the live occurrence with the same `ordinal` (served by the partial unique index), then its meeting's playable recordings. It runs on the global client outside any transaction, so the single-connection pool rule is not involved.
 
@@ -285,11 +312,11 @@ sequenceDiagram
 
 ### Who may play, by session type
 
-| Session type                          | Who may play                                                                                                      |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 1:1 consultation, subscription, trial | Only that appointment's participants. Never plan-wide, never sellable.                                            |
-| Webinar                               | Attendees (paid or seated) of that run; catch-up from another run only when the plan shares recordings.           |
-| Class                                 | Enrolled members of the batch; catch-up from another batch for sessions their batch lacks; late-join rules apply. |
+| Session type                          | Who may play                                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1:1 consultation, subscription, trial | Only that appointment's participants. Never plan-wide, never sellable.                                                                           |
+| Webinar                               | Attendees (paid or seated) of that run; the pinned run's recordings; catch-up from another run only when the plan shares recordings.             |
+| Class                                 | Enrolled members of the batch; the pinned batch's recordings; catch-up from another batch for sessions their batch lacks; late-join rules apply. |
 
 The owner and accepted co-presenters always have access, a platform `ADMIN` has full access (audited), `STAFF` and organisation roles see metadata only, and buyers of a published replay may play it. Clients never receive a raw storage URL in a payload.
 
@@ -333,6 +360,7 @@ SESSION          RECORDING                              LENGTH
 | State             | Badge                                                                                                                                                                                                                                                                       |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Recorded          | None                                                                                                                                                                                                                                                                        |
+| Shared            | "From the batch that started <date>"; a host reads "Shared with this batch · from the batch that started <date>" ("run" for a webinar)                                                                                                                                      |
 | Catch-up          | "Catch-up · recorded <source session date> with another batch" (or "run"), with a tooltip explaining that the viewer's own session wasn't recorded                                                                                                                          |
 | Removed           | "Removed by <expert name> on <date>", "Removed by <organisation name> on <date>" for `ORG_ACTION`, or "Removed by Familiarise support on <date>" for `SUPPORT_ACTION`; several removers are listed by name with no date ("Removed by LearnPro Academy and Angela Anderson") |
 | Cancelled         | "Cancelled" (every session of that ordinal was cancelled or moved and nothing was recorded); the row is muted                                                                                                                                                               |
@@ -347,13 +375,13 @@ SESSION          RECORDING                              LENGTH
 
 **By booking type.**
 
-| Booking type        | Rows                                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| Consultation, trial | One row                                                                                       |
-| Subscription        | Many rows, one per session; the header says "Started <date>"                                  |
-| Webinar             | The run's session; a catch-up row only when the plan shares recordings                        |
-| Class               | Catch-up rows always when the viewer's batch lacks the session, plus "Before you joined" rows |
-| Purchased replays   | Their own group at the end of the Library, marked "Never expires"                             |
+| Booking type        | Rows                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Consultation, trial | One row                                                                                                                        |
+| Subscription        | Many rows, one per session; the header says "Started <date>"                                                                   |
+| Webinar             | The run's session; a shared row from a pinned run; a catch-up row only when the plan shares recordings                         |
+| Class               | Shared rows from a pinned batch, catch-up rows always when the viewer's batch lacks the session, plus "Before you joined" rows |
+| Purchased replays   | Their own group at the end of the Library, marked "Never expires"                                                              |
 
 **Card order and display zone.** Cards are ordered by latest session, the booking whose sessions run latest first. Every time and date on the Library and the booking page, including date-only values such as retention dates, is formatted in the same display zone as the booking pages (`useZonedFormat`).
 
@@ -361,7 +389,7 @@ SESSION          RECORDING                              LENGTH
 
 **Catch-up dates.** A catch-up is dated by the source session's own recording (`slot.source.recordedAt`), not by the start of the source batch or run.
 
-**Hosts.** A host sees their own batch with no catch-up rows. In the expert Library the per-row Manage is a link to the booking's Recordings page, shown only on a session that still has a part; the manage sheet itself (`RecordingManageSheet`) opens from the booking page.
+**Hosts.** A host sees their own batch with no catch-up rows, and the pinned batch's shared rows with their marker. In the expert Library the per-row Manage is a link to the booking's Recordings page, shown only on a session that still has a part; the manage sheet itself (`RecordingManageSheet`) opens from the booking page.
 
 "Play" opens the player modal (`RecordingPlayerModal`), which mints the playback link on open and offers "Next part" within a session; there is no download action. The player offers Retry only for failures a retry can change (server, network, storage, vendor or rate-limit errors); access refusals and removals show no Retry. The Library paginates by booking, a "Purchased" group follows the bookings, and other batches never appear as groups.
 
@@ -372,6 +400,7 @@ type Slot = {
   startsAt: string;
   state:
     | "recorded"
+    | "shared"
     | "catch_up"
     | "upcoming"
     | "processing"
@@ -388,7 +417,7 @@ type Slot = {
   declinedBy: string | null; // 1:1 only
   source:
     | { kind: "own" }
-    | { kind: "catch_up"; batchLabel: string; recordedAt: string } // recordedAt: the source session's recording
+    | { kind: "catch_up" | "shared"; batchLabel: string; recordedAt: string } // recordedAt: the source session's recording
     | null;
   parts: {
     recordingId: string;
@@ -415,13 +444,13 @@ type Slot = {
 };
 ```
 
-| Method and path                                                   | Response                                                                                                                                                               |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/appointments/:id/recordings`                            | `{ appointmentId, kind, title, batchLabel, viewerRole, audience, sharedAcrossRuns, slots: Slot[] }`; `audience` is `one_to_one`, `run` or `batch`                      |
-| `GET /api/stream/recordings/:recordingId`                         | Playback URL minted per request under the slot rule; metadata also carries `removedAt` and `removalReason`                                                             |
-| `PATCH`, `DELETE /api/stream/recordings/:recordingId`             | Rename and delete follow the session-content rule (see below); `DELETE` writes `EXPERT_DELETED`, `ORG_ACTION` for an organisation, or `SUPPORT_ACTION` for an operator |
-| `GET /api/dashboard/{consultant,consultee}/:profileId/recordings` | `LibraryPage`: `{ groups: { session, files, timeline, summary? }[], purchased?, total, page, pageSize, facets? }`; see the library response below                      |
-| `GET /api/organizations/:orgId/recordings?scope=mine\|everyone`   | The same `LibraryPage`; `everyone` needs `operations.read` and returns counts only                                                                                     |
+| Method and path                                                   | Response                                                                                                                                                                                            |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/appointments/:id/recordings`                            | `{ appointmentId, kind, title, batchLabel, viewerRole, audience, sharedAcrossRuns, instanceId, slots: Slot[] }`; `audience` is `one_to_one`, `run` or `batch`; `instanceId` is the Class or Webinar |
+| `GET /api/stream/recordings/:recordingId`                         | Playback URL minted per request under the slot rule; metadata also carries `removedAt` and `removalReason`                                                                                          |
+| `PATCH`, `DELETE /api/stream/recordings/:recordingId`             | Rename and delete follow the session-content rule (see below); `DELETE` writes `EXPERT_DELETED`, `ORG_ACTION` for an organisation, or `SUPPORT_ACTION` for an operator                              |
+| `GET /api/dashboard/{consultant,consultee}/:profileId/recordings` | `LibraryPage`: `{ groups: { session, files, timeline, summary? }[], purchased?, total, page, pageSize, facets? }`; see the library response below                                                   |
+| `GET /api/organizations/:orgId/recordings?scope=mine\|everyone`   | The same `LibraryPage`; `everyone` needs `operations.read` and returns counts only                                                                                                                  |
 
 **The library response.** Each group is one booking. `session` carries the booking's identity, `sessionCount`, `expertName` and `counterpartName`, and `timeline` carries the header summary: `{ sessionCount, firstSessionAt, lastSessionAt, retention, moreUpcoming }`, where `retention` is a date, "never", "while active", or the running-subscription or running-class phrasing. `files` holds one `LibraryRecording` per session shown:
 
@@ -433,6 +462,7 @@ type LibraryRecording = {
   sessionAt: string; // the viewer's own session date
   state:
     | "recorded"
+    | "shared"
     | "catch_up"
     | "removed"
     | "declined"
@@ -444,6 +474,7 @@ type LibraryRecording = {
     | "cancelled";
   durationInMinutes: number;
   catchUp: { from: "batch" | "run"; recordedAt: string } | null;
+  shared: { from: string; unit: "batch" | "run"; host: boolean } | null; // from: "the batch that started 3 Oct"
   removed: { at: string | null; by: string[] } | null; // every distinct remover, by name
   declinedBy: string | null;
   keptUntil: RetentionLabel | null;

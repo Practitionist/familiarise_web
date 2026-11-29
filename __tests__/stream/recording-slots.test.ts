@@ -41,7 +41,7 @@ import {
   viewerPlaybackAccess,
   recordingViewerOf,
   type BookingRow,
-  type CatchUpRow,
+  type RunRow,
   type RecordingBookingView,
   type SessionRow,
 } from "@/lib/stream/recording-slots";
@@ -65,6 +65,7 @@ function classBooking(id: string, planId = "plan-1"): BookingRow {
     class: {
       id: `class-${id}`,
       schedulingPeriodStartsAt: ago(30),
+      sharedRecordingsFromId: null,
       classPlan: {
         id: planId,
         title: "Beginner Class",
@@ -130,13 +131,17 @@ function otherRun(
   appointmentId: string,
   base: SessionRow,
   planId = "plan-1",
-): CatchUpRow {
+): RunRow {
   return {
     ...base,
     appointmentId,
     appointment: {
       webinar: null,
-      class: { classPlanId: planId, schedulingPeriodStartsAt: ago(60) },
+      class: {
+        id: `class-${appointmentId}`,
+        classPlanId: planId,
+        schedulingPeriodStartsAt: ago(60),
+      },
       occurrences: [],
     },
   };
@@ -146,7 +151,7 @@ function view(
   sessions: SessionRow[],
   opts: {
     floor?: Date | null;
-    rows?: CatchUpRow[];
+    rows?: RunRow[];
     labels?: Map<string, RecordingRetentionLabel>;
   } = {},
 ): RecordingBookingView {
@@ -447,6 +452,7 @@ describe("co-host playback scope", () => {
       class: null,
       webinar: {
         id: "web-1",
+        sharedRecordingsFromId: null,
         webinarPlan: {
           id: "plan-web",
           title: "Webinar",

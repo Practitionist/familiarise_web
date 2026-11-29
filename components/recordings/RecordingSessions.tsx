@@ -34,6 +34,7 @@ import { useZonedFormat } from "@/lib/time/zoned-format";
 import type { UploadSlot } from "@/lib/stream/recording-upload-contract";
 import { RecordingManageSheet } from "./RecordingManageSheet";
 import { RecordingPlayerModal } from "./RecordingPlayerModal";
+import { RecordingSourcePicker } from "./RecordingSourcePicker";
 import { RecordingUploadControl, uploadSlotVisible } from "./RecordingUpload";
 import { RecordingTimelineCard } from "./RecordingTimeline";
 
@@ -176,6 +177,14 @@ export function RecordingSessions({
           {whoCanWatchText(data.audience)}.
         </p>
       </div>
+
+      {host && data.instanceId && data.audience !== "one_to_one" && (
+        <RecordingSourcePicker
+          appointmentId={appointmentId}
+          kind={data.audience === "batch" ? "class" : "webinar"}
+          instanceId={data.instanceId}
+        />
+      )}
 
       {data.slots.length === 0 ? (
         <EmptyState
