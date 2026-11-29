@@ -124,6 +124,18 @@ const NOT_HELD_GROUPS = {
 } as const;
 type NotHeld = { id: string; kind: keyof typeof NOT_HELD_GROUPS };
 
+/** The heading an expired remembered refund is reported under. */
+function expiredKind(entry: {
+  failures?: number;
+  untried?: boolean;
+  pending?: boolean;
+}): NotHeld["kind"] {
+  if (entry.failures) return "failed";
+  if (entry.untried) return "untried";
+  if (entry.pending) return "pending";
+  return "deferred";
+}
+
 /**
  * Hands one listed refund to the webhook's handler with what its event would
  * have carried. `localOrderId` is the order of the payment row that holds the
@@ -418,16 +430,7 @@ export async function discoverGatewayRefunds(
       if (settledUnattempted.has(id)) continue;
       remembered.delete(id);
       if (givenUp(entry)) continue;
-      notHeld.push({
-        id,
-        kind: entry.failures
-          ? "failed"
-          : entry.untried
-            ? "untried"
-            : entry.pending
-              ? "pending"
-              : "deferred",
-      });
+      notHeld.push({ id, kind: expiredKind(entry) });
     }
   }
   run.unknownPayment = unknownPayment.length;
