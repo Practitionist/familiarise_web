@@ -96,12 +96,16 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
+  decidePayoutSend,
   DISPUTE_GATED_PAYMENT_WHERE,
   PayoutMakerCheckerError,
   REFUND_GATED_PAYMENT_WHERE,
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
+  type PayoutDestinationCheck,
+  type PayoutSendChecks,
 } from "./shared-lifecycle";
+import { findRazorpayPayoutByReference } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 
 export { PayoutMakerCheckerError };
@@ -921,6 +925,7 @@ type PayoutDestination = {
   isVerified: boolean;
   payoutsAllowedAfter: Date | null;
   payoutsFrozenAt: Date | null;
+  updatedAt?: Date;
 };
 
 /**
@@ -1364,10 +1369,10 @@ async function runConsultantPayoutClaimGate(
     return { kind: "shortfall", owedPaise, shortfallReason };
   }
 
-  // A retried payout re-enters the live catch-up index unstamped; staging restamps it.
+  // Only a payout with nothing staged is ever APPROVED, so the claim finds no TDS stamp to clear.
   const claimed = await db.consultantPayout.updateMany({
     where: { id: payoutId, status: PayoutStatus.APPROVED },
-    data: { status: PayoutStatus.PROCESSING, tdsCatchUpFy: null },
+    data: { status: PayoutStatus.PROCESSING },
   });
   if (claimed.count === 0) {
     casMiss();
@@ -1601,6 +1606,7 @@ async function processSinglePayout(payout: {
   currency: string;
   method: PayoutMethod;
   idempotencyKey: string | null;
+  retryCount?: number;
   payoutAccount: PayoutDestination | null;
   consultantProfile: {
     payoutAccounts?: PayoutDestination[];
@@ -1620,6 +1626,11 @@ async function processSinglePayout(payout: {
   };
   const financialYear = getIndianFinancialYear();
   try {
+    // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
+    if ((payout.retryCount ?? 0) > 0) {
+      const held = await holdRetriedPayoutTheGatewayHolds(payout.id);
+      if (held) return held;
+    }
     const blockedResult = await claimConsultantPayoutForDisbursement(
       payout.id,
       payout.amount,
@@ -1779,6 +1790,306 @@ async function processSinglePayout(payout: {
       providerPayoutId,
       submittedToGateway,
     );
+  }
+}
+
+/**
+ * A payout claimed before may have reached the gateway. Found there, it is
+ * bound and handed to reconciliation unsent; any answer but "none" leaves it
+ * where it is. Null when the gateway confirms it holds nothing.
+ */
+async function holdRetriedPayoutTheGatewayHolds(
+  payoutId: string,
+): Promise<PayoutResult | null> {
+  const ref = await findRazorpayPayoutByReference(payoutId);
+  if (ref.kind === "none") return null;
+  if (ref.kind === "found") {
+    await prisma.consultantPayout.updateMany({
+      where: {
+        id: payoutId,
+        status: PayoutStatus.APPROVED,
+        providerPayoutId: null,
+      },
+      data: {
+        status: PayoutStatus.PROCESSING,
+        providerPayoutId: ref.providerPayoutId,
+      },
+    });
+    return {
+      payoutId,
+      success: false,
+      skipped: true,
+      providerPayoutId: ref.providerPayoutId,
+    };
+  }
+  return {
+    payoutId,
+    success: false,
+    skipped: true,
+    error: `reference lookup ${ref.kind}: ${ref.detail}`,
+  };
+}
+
+/** A staged payout that never left withheld nothing. */
+const NOTHING_WITHHELD = {
+  tdsDeducted: 0,
+  netAmount: null,
+  tdsRateAppliedBps: null,
+  tdsFinancialYear: null,
+  tdsCatchUpFy: null,
+  tdsCarryPaise: 0,
+  tdsCreditPaise: 0,
+} satisfies Prisma.ConsultantPayoutUpdateManyMutationInput;
+
+/** A payout the gateway holds nothing for: still PROCESSING, no gateway payout bound. */
+const PROCESSING_UNSENT = {
+  status: PayoutStatus.PROCESSING,
+  providerPayoutId: null,
+} satisfies Prisma.ConsultantPayoutWhereInput;
+
+/**
+ * Fails a payout nothing was sent for, returns its earnings to READY and
+ * stages the payee's notice, in the caller's transaction. Null on a lost CAS.
+ */
+async function failUnsentConsultantPayoutTx(
+  tx: Tx,
+  payoutId: string,
+  from: Prisma.ConsultantPayoutWhereInput,
+  reason: string,
+): Promise<{ notice: StagedConsultantPayoutNotice | null } | null> {
+  const failed = await tx.consultantPayout.updateMany({
+    where: { id: payoutId, ...from },
+    data: {
+      status: PayoutStatus.FAILED,
+      failureReason: reason.slice(0, 500),
+      ...NOTHING_WITHHELD,
+    },
+  });
+  if (failed.count === 0) return null;
+  await tx.consultantEarnings.updateMany({
+    where: { payoutId, status: EarningStatus.BATCHED },
+    data: {
+      payoutId: null,
+      status: EarningStatus.READY,
+      releasedFromPayoutId: payoutId,
+    },
+  });
+  await releaseClawbackRecovery(tx, payoutId);
+  const row = await tx.consultantPayout.findUnique({
+    where: { id: payoutId },
+    select: {
+      amount: true,
+      currency: true,
+      method: true,
+      consultantProfileId: true,
+    },
+  });
+  if (!row) return { notice: null };
+  return {
+    notice: await stageConsultantPayoutNotice(tx, {
+      consultantProfileId: row.consultantProfileId,
+      payoutId,
+      status: "FAILED",
+      amountPaise: Number(row.amount),
+      currency: row.currency,
+      method: row.method,
+      reason: reason.slice(0, 500),
+    }),
+  };
+}
+
+/** The money checks of the send gate over one payout's batched earnings. */
+function consultantMoneyChecks(
+  db: PrismaLike,
+  payoutId: string,
+  amount: number,
+): Pick<
+  PayoutSendChecks,
+  "activeDispute" | "refundInFlightOrOwed" | "shortfall"
+> {
+  const gated = async (payment: Prisma.PaymentWhereInput) =>
+    (await db.consultantEarnings.findFirst({
+      where: { payoutId, payment },
+      select: { id: true },
+    })) !== null;
+  return {
+    activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
+    refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
+    shortfall: async () => {
+      const owedAgg = await db.consultantEarnings.aggregate({
+        where: { payoutId },
+        _sum: { consultantSharePaise: true, refundedShareAmount: true },
+      });
+      const owedPaise =
+        sumPaise(owedAgg._sum.consultantSharePaise) -
+        sumPaise(owedAgg._sum.refundedShareAmount);
+      return owedPaise < amount ? { owedPaise, expectedPaise: amount } : null;
+    },
+  };
+}
+
+/**
+ * The destination of a staged retry. The staged body took its fund account and
+ * mode from the account row, so a row written since the first submission
+ * (`updatedAt` after `tdsDeductedAt`) may no longer give the same body.
+ */
+function stagedRetryDestination(payout: {
+  tdsDeductedAt: Date | null;
+  payoutAccount: PayoutDestination | null;
+  consultantProfile: { payoutAccounts?: PayoutDestination[] };
+}): PayoutDestinationCheck {
+  const account = payableDestination(payout);
+  if (!account?.razorpayFundAccId) {
+    return {
+      kind: "refused",
+      reason:
+        "The payout's account is missing, unverified, frozen or cooling off",
+    };
+  }
+  if (
+    !payout.tdsDeductedAt ||
+    (account.updatedAt && account.updatedAt > payout.tdsDeductedAt)
+  ) {
+    return {
+      kind: "changed",
+      reason:
+        "PAYOUT_ACCOUNT_CHANGED_SINCE_FIRST_SEND: the payout account was written after this payout was first submitted",
+    };
+  }
+  return { kind: "ok" };
+}
+
+export type StagedPayoutRetry =
+  | { kind: "sent"; providerPayoutId: string }
+  /** A staged amount of zero moves no cash and completes here. */
+  | { kind: "completed" }
+  /** Nothing moved and nothing was released; `hold` names a gate, absent for a lost claim or an unknown send outcome. */
+  | { kind: "held"; reason: string; hold?: string }
+  /** Failed with its earnings returned to READY. */
+  | { kind: "failed"; reason: string };
+
+/**
+ * Sends a staged payout again, in place: the caller holds the gateway's fresh
+ * "no payout under this reference". The row stays PROCESSING throughout; the
+ * send gate runs in the transaction that records the attempt by a
+ * compare-and-set on `retryCount`; the body is the staged amount under the
+ * first send's key. No error from the re-send fails the row.
+ */
+export async function retryStagedConsultantPayout(
+  payoutId: string,
+): Promise<StagedPayoutRetry> {
+  let notice: StagedConsultantPayoutNotice | null = null;
+  const decision = await withSerializableRetry(() => {
+    notice = null;
+    return prisma.$transaction(
+      async (tx) => {
+        const row = await tx.consultantPayout.findUnique({
+          where: { id: payoutId },
+          include: APPROVED_PAYOUT_INCLUDE,
+        });
+        if (
+          row?.status !== PayoutStatus.PROCESSING ||
+          row.providerPayoutId ||
+          row.netAmount === null ||
+          row.provider !== PaymentGateway.RAZORPAY
+        ) {
+          return {
+            kind: "held" as const,
+            reason: "the payout moved before its retry",
+          };
+        }
+        const verdict = await decidePayoutSend({
+          livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
+          platformHeld: async () => false,
+          destination: async () => stagedRetryDestination(row),
+          ...consultantMoneyChecks(tx, payoutId, row.amount),
+        });
+        if (verdict.kind === "hold") {
+          return {
+            kind: "held" as const,
+            reason: verdict.reason,
+            hold: verdict.hold,
+          };
+        }
+        if (verdict.kind === "fail") {
+          const failed = await failUnsentConsultantPayoutTx(
+            tx,
+            payoutId,
+            PROCESSING_UNSENT,
+            verdict.reason,
+          );
+          if (!failed) {
+            return {
+              kind: "held" as const,
+              reason: "the payout moved before its retry",
+            };
+          }
+          notice = failed.notice;
+          return { kind: "failed" as const, reason: verdict.reason };
+        }
+        const attempt = await tx.consultantPayout.updateMany({
+          where: {
+            id: payoutId,
+            ...PROCESSING_UNSENT,
+            retryCount: row.retryCount,
+          },
+          data: { retryCount: { increment: 1 } },
+        });
+        if (attempt.count === 0) {
+          return {
+            kind: "held" as const,
+            reason: "another run took this attempt",
+          };
+        }
+        return { kind: "send" as const, row, netAmount: row.netAmount };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  });
+  await flushConsultantPayoutNotice(notice);
+  if (decision.kind !== "send") return decision;
+
+  const { row, netAmount } = decision;
+  if (netAmount === 0) {
+    await completeZeroCashConsultantPayout(payoutId);
+    return { kind: "completed" };
+  }
+  let providerPayoutId: string | undefined;
+  try {
+    const account = payableDestination(row);
+    if (!account) throw new Error("The payout's account is no longer payable");
+    providerPayoutId = await processRazorpayPayout(
+      { ...row, amount: netAmount },
+      account,
+      () => {},
+    );
+    await prisma.consultantPayout.updateMany({
+      where: { id: payoutId, providerPayoutId: null },
+      data: { providerPayoutId },
+    });
+    return { kind: "sent", providerPayoutId };
+  } catch (error) {
+    if (providerPayoutId) {
+      await handleProcessSinglePayoutError(
+        payoutId,
+        error,
+        providerPayoutId,
+        true,
+      );
+      return { kind: "sent", providerPayoutId };
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    await prisma.consultantPayout.updateMany({
+      where: { id: payoutId, ...PROCESSING_UNSENT },
+      data: {
+        failureReason:
+          `Retry outcome unknown; awaiting reconcile by reference id: ${message}`.slice(
+            0,
+            500,
+          ),
+      },
+    });
+    return { kind: "held", reason: `retry outcome unknown: ${message}` };
   }
 }
 

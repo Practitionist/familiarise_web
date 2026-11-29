@@ -54,6 +54,8 @@ const STUCK_PAYOUT: Row = {
   currency: "INR",
   status: "PROCESSING",
   retryCount: 0,
+  // Claimed but never staged: the stuck job re-arms such a row.
+  netAmount: null,
   updatedAt: new Date(0),
   consultantProfile: { user: { name: "Asha", email: "asha@x.com" } },
 };

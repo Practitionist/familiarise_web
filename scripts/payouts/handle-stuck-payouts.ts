@@ -32,6 +32,7 @@ import {
   applyOrgGatewayStatus,
   handlePayoutWebhook,
 } from "@/lib/payments/payouts";
+import { retryStagedConsultantPayout } from "@/lib/payments/payouts/payout-service";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
 import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
@@ -324,14 +325,36 @@ async function handleStuckPayoutsUnlocked(
               `   Marked as permanently FAILED (max retries reached); released ${cas.released} earning(s)`,
             );
           }
+        } else if (payout.netAmount !== null) {
+          // A staged payout is sent again in place, through the send gate; it never returns to APPROVED.
+          const retry = await retryStagedConsultantPayout(payout.id);
+          console.log(`   Retry in place: ${retry.kind}`);
+          if (retry.kind === "sent" || retry.kind === "completed") {
+            retriedCount++;
+          } else if (retry.kind === "failed") {
+            failedCount++;
+          } else {
+            skippedCount++;
+            // A gate hold lifts on its own; a changed account or an unknown send outcome needs a person.
+            const gateLifts =
+              retry.hold !== undefined && retry.hold !== "DESTINATION_CHANGED";
+            if (!gateLifts) {
+              failures.add(
+                "payout.retry-held",
+                new Error("A staged payout's retry was held"),
+                {
+                  payoutId: payout.id,
+                  retryCount: payout.retryCount,
+                  reason: retry.reason,
+                },
+                { level: "error" },
+              );
+            }
+          }
         } else {
-          // #1407 — CAS the retry reset, like every sibling write in this loop.
-          // The interleaving: the cohort is read once, then each payout costs a
-          // gateway HTTP round-trip; while this job is out on an earlier
-          // element, a concurrent process-payouts run or a payout webhook can
-          // move a LATER one. The bare `update` carried no guard, so it stamped
-          // that row back to APPROVED from whatever it had become and the next
-          // batch paid it twice.
+          // Claimed but never staged, so nothing was ever sent: back to APPROVED for
+          // the disbursement run. A CAS, because a concurrent run or a webhook can
+          // move the row while this job is out on the gateway.
           const reset = await prisma.consultantPayout.updateMany({
             where: {
               id: payout.id,

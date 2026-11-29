@@ -425,7 +425,7 @@ describe("processOrgPayout — live submission gating", () => {
     });
     expect(mockedPrisma.organizationPayout.updateMany).toHaveBeenCalledWith({
       where: { id: PAYOUT_ID, status: payable, platformHeldAt: null },
-      data: { status: "PROCESSING" },
+      data: { status: "PROCESSING", tdsDeductedAt: expect.any(Date) },
     });
     expect(run.advanced).toBe(1);
     expect(createPayout).toHaveBeenCalledTimes(1);

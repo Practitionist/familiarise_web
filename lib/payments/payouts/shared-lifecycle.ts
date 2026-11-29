@@ -199,3 +199,92 @@ export function classifyGatewaySubmissionError(
     ? "PERMANENT_4XX"
     : "TRANSIENT_OR_UNKNOWN";
 }
+
+/** What a rail found when it read the account a payout would be sent to. */
+export type PayoutDestinationCheck =
+  | { kind: "ok" }
+  /** Missing, unverified or frozen: the payout cannot go there. */
+  | { kind: "refused"; reason: string }
+  /** Written since the first submission: the body a retry would send may differ from the one staged. */
+  | { kind: "changed"; reason: string };
+
+/** The facts a send is decided on, read by the rail inside the transaction that records the attempt. */
+export interface PayoutSendChecks {
+  livePayoutsEnabled: boolean;
+  platformHeld: () => Promise<boolean>;
+  destination: () => Promise<PayoutDestinationCheck>;
+  activeDispute: () => Promise<boolean>;
+  refundInFlightOrOwed: () => Promise<boolean>;
+  /** What the batched earnings still owe, when that is less than the payout was built for. */
+  shortfall: () => Promise<{ owedPaise: number; expectedPaise: number } | null>;
+}
+
+export type PayoutSendHold =
+  | "LIVE_PAYOUTS_OFF"
+  | "PLATFORM_HOLD"
+  | "DESTINATION_CHANGED"
+  | "DISPUTE"
+  | "REFUND";
+
+export type PayoutSendVerdict =
+  | { kind: "send" }
+  /** The payout stays where it is; a later pass decides again. */
+  | { kind: "hold"; hold: PayoutSendHold; reason: string }
+  /** The payout cannot be paid as built: fail it and return its earnings. */
+  | {
+      kind: "fail";
+      cause: "DESTINATION_REFUSED" | "SHORTFALL";
+      reason: string;
+      owedPaise?: number;
+      expectedPaise?: number;
+    };
+
+/**
+ * The one gate every send passes, first or retried, on both rails. The order is
+ * fixed and each check is read only when the ones before it pass.
+ */
+export async function decidePayoutSend(
+  checks: PayoutSendChecks,
+): Promise<PayoutSendVerdict> {
+  const hold = (h: PayoutSendHold, reason: string): PayoutSendVerdict => ({
+    kind: "hold",
+    hold: h,
+    reason,
+  });
+  if (!checks.livePayoutsEnabled) {
+    return hold("LIVE_PAYOUTS_OFF", "live payouts are switched off");
+  }
+  if (await checks.platformHeld()) {
+    return hold("PLATFORM_HOLD", "the platform holds this payout");
+  }
+  const destination = await checks.destination();
+  if (destination.kind === "refused") {
+    return {
+      kind: "fail",
+      cause: "DESTINATION_REFUSED",
+      reason: destination.reason,
+    };
+  }
+  if (destination.kind === "changed") {
+    return hold("DESTINATION_CHANGED", destination.reason);
+  }
+  if (await checks.activeDispute()) {
+    return hold("DISPUTE", "an earning's payment has a live dispute");
+  }
+  if (await checks.refundInFlightOrOwed()) {
+    return hold(
+      "REFUND",
+      "an earning's payment has a refund in flight or owed",
+    );
+  }
+  const short = await checks.shortfall();
+  if (short) {
+    return {
+      kind: "fail",
+      cause: "SHORTFALL",
+      reason: `SHORTFALL_BEFORE_DISBURSEMENT: earnings owe ${short.owedPaise}p < batched ${short.expectedPaise}p`,
+      ...short,
+    };
+  }
+  return { kind: "send" };
+}

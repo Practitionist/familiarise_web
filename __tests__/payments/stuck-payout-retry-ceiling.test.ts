@@ -3,12 +3,19 @@
  */
 
 /**
- * The consultant retry ceiling: a payout the gateway confirms it never received
- * is re-armed until PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS, then fails and returns
- * its earnings to READY. Any answer short of a confirmed "none" leaves it parked
- * PROCESSING with its earnings linked. The real stuck-payout job and the real
- * disbursement run share one in-memory row; RazorpayX is the faked transport.
+ * Consultant retry in place: a staged payout the gateway confirms it never
+ * received is sent again from PROCESSING with the body it was staged with,
+ * through the send gate, until PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS; then it
+ * fails and returns its earnings to READY. It never goes back to APPROVED. Any
+ * answer short of a confirmed "none" leaves it PROCESSING with its earnings
+ * linked. The real stuck-payout job and the real disbursement run share one
+ * in-memory row; RazorpayX is the faked transport.
  */
+
+import {
+  DISPUTE_GATED_PAYMENT_WHERE,
+  REFUND_GATED_PAYMENT_WHERE,
+} from "../../lib/payments/payouts/shared-lifecycle";
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
@@ -53,23 +60,39 @@ function strict<T extends object>(name: string, target: T): T {
 let mockPayout: Row;
 let mockEarnings: Row[];
 let mockOrgPayouts: Row[];
+let mockLive: boolean;
+let mockGated: "dispute" | "refund" | null;
+/** Every status the consultant payout has held, in order. */
+let mockTrail: string[];
+const mockPlanTds = jest.fn();
 
 const mockDb = strict("prisma", {
   consultantPayout: strict("prisma.consultantPayout", {
     findMany: jest.fn(async ({ where }: { where: Where }) =>
       [mockPayout].filter((r) => matches(r, where)),
     ),
+    findUnique: jest.fn(async ({ where }: { where: Where }) =>
+      matches(mockPayout, where) ? { ...mockPayout } : null,
+    ),
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Row }) => {
         if (!matches(mockPayout, where)) return { count: 0 };
         apply(mockPayout, data);
+        if (typeof data.status === "string") mockTrail.push(data.status);
         return { count: 1 };
       },
     ),
   }),
   consultantEarnings: strict("prisma.consultantEarnings", {
-    // No live dispute and no uncascaded refund on these payments.
-    findFirst: jest.fn(async () => null),
+    findFirst: jest.fn(async ({ where }: { where: { payment: unknown } }) => {
+      const gate =
+        where.payment === DISPUTE_GATED_PAYMENT_WHERE
+          ? "dispute"
+          : where.payment === REFUND_GATED_PAYMENT_WHERE
+            ? "refund"
+            : null;
+      return gate !== null && gate === mockGated ? { id: "ce_1" } : null;
+    }),
     aggregate: jest.fn(async ({ where }: { where: Where }) => {
       const rows = mockEarnings.filter((e) => matches(e, where));
       const sum = (k: string) => rows.reduce((s, e) => s + (e[k] as number), 0);
@@ -91,6 +114,13 @@ const mockDb = strict("prisma", {
   consultantTaxInfo: strict("prisma.consultantTaxInfo", {
     findUnique: jest.fn(async () => ({ isIndianResident: true })),
   }),
+  // The failed-payout notice resolves the payee; no bell or email table is modelled.
+  consultantProfile: strict("prisma.consultantProfile", {
+    findUnique: jest.fn(async () => ({ userId: "user_1" })),
+  }),
+  notificationOutbox: {},
+  user: {},
+  failedEmail: {},
   organizationPayout: strict("prisma.organizationPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(async ({ where }: { where: Where }) =>
@@ -118,7 +148,9 @@ jest.mock("../../lib/prisma", () => ({
 }));
 jest.mock("../../lib/feature-flags", () => ({
   ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
+  get ENABLE_LIVE_PAYOUTS() {
+    return mockLive;
+  },
 }));
 jest.mock("../../lib/redis", () => ({
   acquireLock: jest.fn(async () => "tok"),
@@ -163,16 +195,19 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 jest.mock("../../lib/payments/payouts/consultant-tds", () => ({
   earningsGrossPaise: async (_db: unknown, _w: unknown, fallback: number) =>
     fallback,
-  planConsultantPayoutTds: async () => ({
-    withholdPaise: 0,
-    creditPaise: 0,
-    carryPaise: 0,
-    catchUpFy: null,
-    rateAppliedBps: 0,
-    taxablePaise: 0,
-    tdsSection: "194O",
-    reason: "below threshold",
-  }),
+  planConsultantPayoutTds: async (...a: unknown[]) => {
+    mockPlanTds(...a);
+    return {
+      withholdPaise: 0,
+      creditPaise: 0,
+      carryPaise: 0,
+      catchUpFy: null,
+      rateAppliedBps: 0,
+      taxablePaise: 0,
+      tdsSection: "194O",
+      reason: "below threshold",
+    };
+  },
 }));
 jest.mock("../../lib/compliance/tds", () => ({
   ...jest.requireActual("../../lib/compliance/tds"),
@@ -207,20 +242,30 @@ const age = () => {
   mockPayout.updatedAt = new Date(0);
 };
 
+const SUBMITTED_AT = new Date("2026-11-02T20:30:00.000Z");
+
 beforeEach(() => {
-  // ₹12,000 batched on Monday; the first send's reply was lost.
+  jest.clearAllMocks();
+  mockLive = true;
+  mockGated = null;
+  mockTrail = ["PROCESSING"];
+  // ₹12,000 batched on Monday and staged with ₹100 withheld; the first send's reply was lost.
   mockPayout = {
     id: "po_1",
     consultantProfileId: "cprof_1",
     provider: "RAZORPAY",
     providerPayoutId: null,
     amount: 1_200_000,
+    netAmount: 1_190_000,
+    tdsDeducted: 10_000,
+    tdsDeductedAt: SUBMITTED_AT,
     currency: "INR",
     method: "BANK_TRANSFER",
     idempotencyKey: "batch_po_1",
     status: "PROCESSING",
     retryCount: 0,
     approvedBy: "admin_1",
+    failureReason: null,
     updatedAt: new Date(0),
     payoutAccount: {
       razorpayFundAccId: "fa_1",
@@ -228,6 +273,7 @@ beforeEach(() => {
       isVerified: true,
       payoutsAllowedAfter: null,
       payoutsFrozenAt: null,
+      updatedAt: new Date(SUBMITTED_AT.getTime() - 86_400_000),
     },
     consultantProfile: { payoutAccounts: [], user: { name: "Asha" } },
   };
@@ -251,21 +297,150 @@ beforeEach(() => {
   );
 });
 
-it("fails the payout and returns its earnings at the ceiling instead of parking it APPROVED", async () => {
+const linked = () => mockEarnings.map((e) => [e.status, e.payoutId]);
+const STILL_LINKED = [
+  ["BATCHED", "po_1"],
+  ["BATCHED", "po_1"],
+];
+const RELEASED = [
+  ["READY", null],
+  ["READY", null],
+];
+
+it("re-sends the staged body from PROCESSING until the ceiling, then fails and returns the earnings", async () => {
   let last;
   for (let day = 0; day < 3; day++) {
     age();
     last = await handleStuckPayouts();
-    await processApprovedPayouts();
+    // Nothing is ever APPROVED again, so the disbursement run finds nothing.
+    expect(await processApprovedPayouts()).toEqual([]);
   }
 
+  // Two retries, each the staged amount under the first send's key; TDS is never planned again.
   expect(createPayout).toHaveBeenCalledTimes(2);
+  for (const [body] of createPayout.mock.calls) {
+    expect(body).toMatchObject({
+      amount: 1_190_000,
+      fundAccountId: "fa_1",
+      referenceId: "po_1",
+      idempotencyKey: "batch_po_1",
+    });
+  }
+  expect(mockPlanTds).not.toHaveBeenCalled();
+  expect(mockTrail).toEqual(["PROCESSING", "FAILED"]);
   expect(mockPayout).toMatchObject({ status: "FAILED", retryCount: 2 });
-  expect(mockEarnings).toEqual([
-    expect.objectContaining({ status: "READY", payoutId: null }),
-    expect.objectContaining({ status: "READY", payoutId: null }),
-  ]);
+  expect(linked()).toEqual(RELEASED);
   expect(last).toMatchObject({ failedCount: 1, retriedCount: 0 });
+});
+
+it("a retry the gateway accepts binds its payout id and stays PROCESSING", async () => {
+  createPayout.mockResolvedValue({ id: "pout_retry" });
+
+  const run = await handleStuckPayouts();
+
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_retry",
+    retryCount: 1,
+    netAmount: 1_190_000,
+  });
+  expect(run.retriedCount).toBe(1);
+});
+
+describe("the retry passes the send gate", () => {
+  it.each<[string, () => void]>([
+    ["live payouts switched off", () => (mockLive = false)],
+    ["an open dispute on one of its payments", () => (mockGated = "dispute")],
+    ["a refund in flight or owed", () => (mockGated = "refund")],
+    [
+      "an account written since the first submission",
+      () => {
+        (mockPayout.payoutAccount as Row).updatedAt = new Date(
+          SUBMITTED_AT.getTime() + 1,
+        );
+      },
+    ],
+  ])(
+    "%s holds it PROCESSING: nothing sent, no attempt spent",
+    async (_l, arrange) => {
+      arrange();
+
+      await handleStuckPayouts();
+
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(mockPayout).toMatchObject({ status: "PROCESSING", retryCount: 0 });
+      expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
+
+  it.each<[string, () => void]>([
+    [
+      "a refund that left the batch short",
+      () => (mockEarnings[0].refundedShareAmount = 50_000),
+    ],
+    [
+      "a frozen account",
+      () => ((mockPayout.payoutAccount as Row).payoutsFrozenAt = new Date()),
+    ],
+  ])(
+    "%s fails it on the fresh none and returns the earnings",
+    async (_l, arrange) => {
+      arrange();
+
+      const run = await handleStuckPayouts();
+
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(mockPayout).toMatchObject({ status: "FAILED", netAmount: null });
+      expect(linked()).toEqual(RELEASED);
+      expect(run.failedCount).toBe(1);
+    },
+  );
+
+  it("a 4xx on the re-send holds the row: it is never proof that nothing was sent", async () => {
+    createPayout.mockRejectedValue(
+      new RazorpayXHttpError("BAD_REQUEST", "BAD_REQUEST_ERROR", 400),
+    );
+
+    await handleStuckPayouts();
+
+    expect(mockPayout).toMatchObject({ status: "PROCESSING", retryCount: 1 });
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+});
+
+it("a row claimed but never staged is re-armed and sent by the disbursement run", async () => {
+  Object.assign(mockPayout, { netAmount: null, tdsDeductedAt: null });
+  createPayout.mockResolvedValue({ id: "pout_first" });
+
+  await handleStuckPayouts();
+  expect(mockPayout).toMatchObject({ status: "APPROVED", retryCount: 1 });
+
+  await processApprovedPayouts();
+  expect(mockPlanTds).toHaveBeenCalledTimes(1);
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_first",
+  });
+});
+
+it("a retried row the gateway turns out to hold is never sent again by the disbursement run", async () => {
+  Object.assign(mockPayout, {
+    status: "APPROVED",
+    retryCount: 1,
+    netAmount: null,
+  });
+  listPayouts.mockResolvedValue({
+    items: [{ id: "pout_found", reference_id: "po_1" }],
+  });
+
+  await processApprovedPayouts();
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_found",
+  });
+  expect(linked()).toEqual(STILL_LINKED);
 });
 
 describe("at the ceiling, an answer that is not a confirmed none", () => {
@@ -301,10 +476,7 @@ describe("at the ceiling, an answer that is not a confirmed none", () => {
       await handleStuckPayouts();
 
       expect(mockPayout.status).toBe("PROCESSING");
-      expect(mockEarnings.map((e) => [e.status, e.payoutId])).toEqual([
-        ["BATCHED", "po_1"],
-        ["BATCHED", "po_1"],
-      ]);
+      expect(linked()).toEqual(STILL_LINKED);
     },
   );
 });
