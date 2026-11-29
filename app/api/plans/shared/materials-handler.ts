@@ -473,6 +473,14 @@ async function assertScopeOnPlan(
   }
 }
 
+/** A batch of another plan fails the composite batch key (P2003); the answer stays the typed scope refusal. */
+function scopeKeyRefusal(error: unknown): unknown {
+  return error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2003"
+    ? new FileRouteError("MATERIAL_SCOPE_INVALID")
+    : error;
+}
+
 function limitReached(scope: MaterialScope | null): FileRouteError {
   return new FileRouteError(
     scope ? "SESSION_MATERIAL_LIMIT_REACHED" : "MATERIAL_LIMIT_REACHED",
@@ -825,7 +833,8 @@ export function handleUploadMaterial(
         { data: outcome.row },
         { status: outcome.created ? 201 : 200 },
       );
-    } catch (error) {
+    } catch (caught) {
+      const error = scopeKeyRefusal(caught);
       // A storage timeout does not prove the object is bad; keep it for a retry.
       const storageUnavailable =
         error instanceof FileRouteError && error.code === "STORAGE_UNAVAILABLE";
@@ -966,41 +975,45 @@ export function handleUpdateMaterial(
     const access = await requireMaterialManager(userId, materialId);
     const body = await parseJsonBody(request, MaterialUpdateSchema);
     const { planIdField } = PLAN_MODEL[access.planType];
-    const updated = await prisma.$transaction(async (tx) => {
-      const moved =
-        body.scope === undefined
-          ? {}
-          : await scopeMove(tx, access, materialId, body.scope);
-      const data: Prisma.PlanMaterialUncheckedUpdateManyInput = {
-        ...(body.originalName !== undefined && {
-          originalName: body.originalName,
-        }),
-        ...(body.description !== undefined && {
-          description: body.description || null,
-        }),
-        ...moved,
-      };
-      // A move to the scope the file already has changes nothing.
-      if (Object.keys(data).length > 0) {
-        const result = await tx.planMaterial.updateMany({
-          where: { id: materialId, [planIdField]: access.planId },
-          data,
+    const updated = await prisma
+      .$transaction(async (tx) => {
+        const moved =
+          body.scope === undefined
+            ? {}
+            : await scopeMove(tx, access, materialId, body.scope);
+        const data: Prisma.PlanMaterialUncheckedUpdateManyInput = {
+          ...(body.originalName !== undefined && {
+            originalName: body.originalName,
+          }),
+          ...(body.description !== undefined && {
+            description: body.description || null,
+          }),
+          ...moved,
+        };
+        // A move to the scope the file already has changes nothing.
+        if (Object.keys(data).length > 0) {
+          const result = await tx.planMaterial.updateMany({
+            where: { id: materialId, [planIdField]: access.planId },
+            data,
+          });
+          if (result.count !== 1) throw new FileRouteError("NOT_FOUND");
+        }
+        const row = await tx.planMaterial.findUniqueOrThrow({
+          where: { id: materialId },
+          select: MATERIAL_PUBLIC_SELECT,
         });
-        if (result.count !== 1) throw new FileRouteError("NOT_FOUND");
-      }
-      const row = await tx.planMaterial.findUniqueOrThrow({
-        where: { id: materialId },
-        select: MATERIAL_PUBLIC_SELECT,
+        if (access.orgActor) {
+          await auditOrgMaterialChange(tx, access.orgActor, {
+            action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
+            materialId,
+            fileName: row.originalName,
+          });
+        }
+        return row;
+      })
+      .catch((error: unknown) => {
+        throw scopeKeyRefusal(error);
       });
-      if (access.orgActor) {
-        await auditOrgMaterialChange(tx, access.orgActor, {
-          action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
-          materialId,
-          fileName: row.originalName,
-        });
-      }
-      return row;
-    });
     return NextResponse.json({ data: updated });
   }, "plans");
 }

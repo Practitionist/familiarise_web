@@ -12,6 +12,7 @@ import {
   handleUploadMaterial,
   type PlanMaterialsConfig,
 } from "../../app/api/plans/shared/materials-handler";
+import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { verifyDirectUploadedObject } from "../../lib/documents/storage-verify";
 import { deletePlanMaterial } from "../../lib/supabase";
@@ -331,6 +332,18 @@ describe("a class commit with a scope", () => {
     });
   });
 
+  it("answers a batch the foreign key refuses with the typed scope refusal, not a 500", async () => {
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async () => {
+      throw new Prisma.PrismaClientKnownRequestError("fk", {
+        code: "P2003",
+        clientVersion: "test",
+      });
+    });
+    const res = await commit({ sessionOrdinal: 2, classId: "batch-a" });
+    expect(res.status).toBe(400);
+    expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
+  });
+
   it("keeps the whole-offering cap at 25", async () => {
     mockScopeCount = 24;
     expect((await commit(undefined)).status).toBe(201);
@@ -398,6 +411,20 @@ describe("moving a file between scopes", () => {
     });
     expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
     expect(calls()).not.toContain("tx.updateMany");
+  });
+
+  it("answers a batch the foreign key refuses with the typed scope refusal, not a 500", async () => {
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async () => {
+      throw new Prisma.PrismaClientKnownRequestError("fk", {
+        code: "P2003",
+        clientVersion: "test",
+      });
+    });
+    const res = await patch({
+      scope: { sessionOrdinal: 2, classId: "batch-a" },
+    });
+    expect(res.status).toBe(400);
+    expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
   });
 
   it("does nothing to the scope when it is unchanged", async () => {
