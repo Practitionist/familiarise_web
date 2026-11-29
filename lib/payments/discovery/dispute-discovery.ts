@@ -192,6 +192,143 @@ async function readPageRows(page: RazorpayListedDispute[]) {
   return { stored, heldCaptures };
 }
 
+type RememberedDispute = Omit<DiscoveryState["deferred"][number], "id">;
+
+/** What one run gathers across its pages. */
+interface DisputePass {
+  run: DisputeDiscoveryRun;
+  nowSeconds: number;
+  remembered: Map<string, RememberedDispute>;
+  unknownPayment: string[];
+  waiting: string[];
+  notAttempted: NotAttempted;
+  failing: { givenUp: string[]; unremembered: string[] };
+  gatewayReadDeferrals: number;
+}
+
+/** One listed dispute with what the page's rows say about it. */
+interface ListedDispute {
+  listed: RazorpayListedDispute;
+  /** The stored status; undefined when the dispute has no row. */
+  status: DisputeStatus | undefined;
+  mapped: DisputeStatus | null;
+  /** True when the handler would read the gateway for its payment. */
+  needsGatewayRead: boolean;
+}
+
+/** True when the dispute needs no hand-over in this run; counts and remembers why. */
+function passOverDispute(pass: DisputePass, item: ListedDispute): boolean {
+  const { run, remembered } = pass;
+  const { listed, status, mapped } = item;
+  const prior = remembered.get(listed.id);
+  // A deferral ends once the dispute has a row; a thrown hand-over is kept until one succeeds.
+  if (status !== undefined && !prior?.failures) {
+    remembered.delete(listed.id);
+  }
+  if (
+    status !== undefined &&
+    status === mapped &&
+    !isTerminalDisputeChange(status, mapped, listed.phase)
+  ) {
+    remembered.delete(listed.id);
+    run.alreadyKnown++;
+    return true;
+  }
+  // A re-open is adopted from its webhook or the poll of stored disputes, which reads that dispute fresh.
+  if (status === "UNDER_REVIEW" && mapped === "NEEDS_RESPONSE") {
+    remembered.delete(listed.id);
+    run.listedBehind++;
+    return true;
+  }
+  if (givenUp(prior)) {
+    pass.failing.givenUp.push(listed.id);
+    return true;
+  }
+  if (!item.needsGatewayRead) return false;
+  const turn = gatewayReadTurn(
+    remembered,
+    listed.id,
+    { triedAt: pass.nowSeconds - DEFERRED_RETRY_SECONDS, untried: true },
+    pass.nowSeconds,
+    pass.gatewayReadDeferrals,
+  );
+  if (turn === "try") return false;
+  if (turn === "wait") pass.waiting.push(listed.id);
+  else if (turn === "untried") pass.notAttempted.untried.push(listed.id);
+  else if (turn === "later") pass.notAttempted.overRunBound.push(listed.id);
+  else pass.notAttempted.outranked.push(listed.id);
+  return true;
+}
+
+/** Hands one dispute to the webhook's handlers and counts the outcome; a throw is remembered, never rethrown. */
+async function handOverDispute(
+  pass: DisputePass,
+  item: ListedDispute,
+): Promise<void> {
+  const { run, remembered, nowSeconds } = pass;
+  const { listed, status, mapped } = item;
+  try {
+    if (status !== undefined) {
+      if (await updateDispute(listed, status, mapped)) run.updated++;
+      else run.notAdopted++;
+    } else if ((await importDispute(listed)) === "imported") {
+      run.imported++;
+    } else {
+      pass.unknownPayment.push(listed.id);
+      if (item.needsGatewayRead) {
+        pass.gatewayReadDeferrals++;
+        remembered.set(listed.id, { triedAt: nowSeconds });
+      }
+      return;
+    }
+    remembered.delete(listed.id);
+  } catch (error) {
+    run.errors.push(`Dispute ${listed.id}: ${errorMessageOf(error)}`);
+    const kept = rememberFailure(
+      remembered,
+      listed.id,
+      { triedAt: nowSeconds },
+      nowSeconds,
+    );
+    if (kept === "given-up") pass.failing.givenUp.push(listed.id);
+    else if (kept === "no-room") pass.failing.unremembered.push(listed.id);
+  }
+}
+
+/**
+ * One listed page: "handled" when every dispute on it was handed over or
+ * passed over, "cut" when the run's deadline stopped it first, "unread" when
+ * its rows could not be read (the error is in the run's result).
+ */
+async function handleDisputePage(
+  pass: DisputePass,
+  page: RazorpayListedDispute[],
+  outOfTime: () => boolean,
+): Promise<"handled" | "cut" | "unread"> {
+  let rows: Awaited<ReturnType<typeof readPageRows>>;
+  try {
+    rows = await readPageRows(page);
+  } catch (error) {
+    pass.run.errors.push(`Dispute lookup: ${errorMessageOf(error)}`);
+    return "unread";
+  }
+  const { stored, heldCaptures } = rows;
+  for (const listed of page) {
+    const status = stored.get(listed.id);
+    const item: ListedDispute = {
+      listed,
+      status,
+      mapped: mapDisputeStatus(listed.status),
+      needsGatewayRead:
+        status === undefined && !heldCaptures.has(listed.payment_id),
+    };
+    if (passOverDispute(pass, item)) continue;
+    if (outOfTime()) return "cut";
+    await handOverDispute(pass, item);
+  }
+  return "handled";
+}
+
 /**
  * One bounded pass. The position moves past a page when every dispute on it
  * was handed over or passed over as remembered; a hand-over that throws is
@@ -229,17 +366,16 @@ export async function discoverGatewayDisputes(
   )) ?? { skip: 0, cutRuns: 0, deferred: [] };
 
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const remembered = new Map(
-    state.deferred.map(({ id, ...entry }) => [id, entry]),
-  );
-  const failing: string[] = [];
-  const unremembered: string[] = [];
-  const unknownPayment: string[] = [];
-  const waiting: string[] = [];
-  const overRunBound: string[] = [];
-  const outranked: string[] = [];
-  const untried: string[] = [];
-  let gatewayReadDeferrals = 0;
+  const pass: DisputePass = {
+    run,
+    nowSeconds,
+    remembered: new Map(state.deferred.map(({ id, ...entry }) => [id, entry])),
+    unknownPayment: [],
+    waiting: [],
+    notAttempted: { overRunBound: [], outranked: [], untried: [] },
+    failing: { givenUp: [], unremembered: [] },
+    gatewayReadDeferrals: 0,
+  };
   let skip = state.skip;
   let pagesHandled = 0;
   let listDone = false;
@@ -262,91 +398,9 @@ export async function discoverGatewayDisputes(
     }
     run.listed += page.length;
 
-    let rows: Awaited<ReturnType<typeof readPageRows>>;
-    try {
-      rows = await readPageRows(page);
-    } catch (error) {
-      run.errors.push(`Dispute lookup: ${errorMessageOf(error)}`);
-      break;
-    }
-    const { stored, heldCaptures } = rows;
-    let cutInPage = false;
-    for (const listed of page) {
-      const status = stored.get(listed.id);
-      const mapped = mapDisputeStatus(listed.status);
-      const prior = remembered.get(listed.id);
-      // A deferral ends once the dispute has a row; a thrown hand-over is kept until one succeeds.
-      if (status !== undefined && !prior?.failures) {
-        remembered.delete(listed.id);
-      }
-      if (
-        status !== undefined &&
-        status === mapped &&
-        !isTerminalDisputeChange(status, mapped, listed.phase)
-      ) {
-        remembered.delete(listed.id);
-        run.alreadyKnown++;
-        continue;
-      }
-      // A re-open is adopted from its webhook or the poll of stored disputes, which reads that dispute fresh.
-      if (status === "UNDER_REVIEW" && mapped === "NEEDS_RESPONSE") {
-        remembered.delete(listed.id);
-        run.listedBehind++;
-        continue;
-      }
-      if (givenUp(prior)) {
-        failing.push(listed.id);
-        continue;
-      }
-      const needsGatewayRead =
-        status === undefined && !heldCaptures.has(listed.payment_id);
-      if (needsGatewayRead) {
-        const turn = gatewayReadTurn(
-          remembered,
-          listed.id,
-          { triedAt: nowSeconds - DEFERRED_RETRY_SECONDS, untried: true },
-          nowSeconds,
-          gatewayReadDeferrals,
-        );
-        if (turn !== "try") {
-          if (turn === "wait") waiting.push(listed.id);
-          else if (turn === "untried") untried.push(listed.id);
-          else (turn === "later" ? overRunBound : outranked).push(listed.id);
-          continue;
-        }
-      }
-      if (outOfTime()) {
-        cutInPage = true;
-        break;
-      }
-      try {
-        if (status !== undefined) {
-          if (await updateDispute(listed, status, mapped)) run.updated++;
-          else run.notAdopted++;
-        } else if ((await importDispute(listed)) === "imported") {
-          run.imported++;
-        } else {
-          unknownPayment.push(listed.id);
-          if (needsGatewayRead) {
-            gatewayReadDeferrals++;
-            remembered.set(listed.id, { triedAt: nowSeconds });
-          }
-          continue;
-        }
-        remembered.delete(listed.id);
-      } catch (error) {
-        run.errors.push(`Dispute ${listed.id}: ${errorMessageOf(error)}`);
-        const kept = rememberFailure(
-          remembered,
-          listed.id,
-          { triedAt: nowSeconds },
-          nowSeconds,
-        );
-        if (kept === "given-up") failing.push(listed.id);
-        else if (kept === "no-room") unremembered.push(listed.id);
-      }
-    }
-    if (cutInPage) {
+    const outcome = await handleDisputePage(pass, page, outOfTime);
+    if (outcome === "unread") break;
+    if (outcome === "cut") {
       run.stoppedShort = { bound: "deadline", pagesHandled };
       break;
     }
@@ -355,12 +409,16 @@ export async function discoverGatewayDisputes(
     listDone = page.length < PAGE_SIZE;
   }
 
+  const { unknownPayment, waiting, notAttempted, failing } = pass;
   run.unknownPayment = unknownPayment.length;
-  run.waiting = waiting.length + overRunBound.length + outranked.length;
-  run.untried = untried.length;
-  run.failing = failing.length + unremembered.length;
+  run.waiting =
+    waiting.length +
+    notAttempted.overRunBound.length +
+    notAttempted.outranked.length;
+  run.untried = notAttempted.untried.length;
+  run.failing = failing.givenUp.length + failing.unremembered.length;
   // An entry not tried again for this long is forgotten, and its dispute starts afresh.
-  const deferred = [...remembered]
+  const deferred = [...pass.remembered]
     .filter(([, entry]) => entry.triedAt >= nowSeconds - DEFERRED_KEEP_SECONDS)
     .map(([id, entry]) => ({ id, ...entry }));
   const next: DiscoveryState = listDone
@@ -376,8 +434,8 @@ export async function discoverGatewayDisputes(
   try {
     await reportDiscoveryFindings(
       [...unknownPayment, ...waiting],
-      { overRunBound, outranked, untried },
-      { givenUp: failing, unremembered },
+      notAttempted,
+      failing,
       run.stoppedShort,
       next,
     );
