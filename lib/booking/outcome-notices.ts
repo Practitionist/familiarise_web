@@ -104,7 +104,13 @@ const PARTIES_SELECT = {
   },
   participants: {
     where: liveLearnerSeat(),
-    select: { userId: true, status: true, createdAt: true, paymentId: true },
+    select: {
+      userId: true,
+      organizationId: true,
+      status: true,
+      createdAt: true,
+      paymentId: true,
+    },
   },
   payment: {
     where: { paymentStatus: "SUCCEEDED", deletedAt: null },
@@ -223,6 +229,8 @@ interface Party {
   side: NoticeSide;
   consultantProfileId: string | null;
   consulteeProfileId: string | null;
+  /** The scope the notice belongs to: a class or webinar seat's own organisation, otherwise the booking's. */
+  organizationId: string | null;
   /** A learner's refund, if their seat's verdict voids it. */
   refund: SeatRefund | null;
   /** A learner whose seat this session was already refunded for, under settlement's own key. */
@@ -250,6 +258,7 @@ async function readParties(
   });
   const byId = new Map(users.map((u) => [u.id, u]));
   const seats = new Map(heldSeats.map((p) => [p.userId, p]));
+  const isGroup = shape.booking === "class" || shape.booking === "webinar";
   const parties: Party[] = ids.map((userId) => {
     const seat = hosts.includes(userId) ? undefined : seats.get(userId);
     const owed = seat
@@ -260,6 +269,8 @@ async function readParties(
       side: seat ? "learner" : "host",
       consultantProfileId: byId.get(userId)?.consultantProfileId ?? null,
       consulteeProfileId: byId.get(userId)?.consulteeProfileId ?? null,
+      organizationId:
+        seat && isGroup ? seat.organizationId : row.organizationId,
       ...owed,
     };
   });
@@ -371,7 +382,7 @@ export async function prepareProposedOutcomeNotices(
 ): Promise<PreparedOutcomeNotices | null> {
   const read = await readParties(session.appointmentId, session);
   if (!read || read.parties.length === 0) return null;
-  const { row, booking, plan, parties } = read;
+  const { booking, plan, parties } = read;
   const closesAt = windowClosesAt(session.outcomeAt);
   const hasRecording =
     session.outcome === "LEARNER_ABSENT" &&
@@ -405,7 +416,7 @@ export async function prepareProposedOutcomeNotices(
       `session-outcome-proposed:${session.occurrenceId}:${session.outcomeAt.getTime()}:${userId}`,
     build,
     payload: (party, zone, { copy, href }) => ({
-      ...notificationScope(row.organizationId),
+      ...notificationScope(party.organizationId),
       appointmentId: session.appointmentId,
       occurrenceId: session.occurrenceId,
       outcome: session.outcome,
@@ -430,7 +441,7 @@ export async function prepareReviewedOutcomeNotices(
 ): Promise<PreparedOutcomeNotices | null> {
   const read = await readParties(session.appointmentId, session);
   if (!read || read.parties.length === 0) return null;
-  const { row, plan, parties } = read;
+  const { plan, parties } = read;
   const href = `${getAppUrl()}${goHref("auto", `appointments/${session.appointmentId}`)}`;
   const build = (party: Party, zone: string): Built => ({
     copy: reviewedNoticeCopy({
@@ -450,7 +461,7 @@ export async function prepareReviewedOutcomeNotices(
       `session-outcome-reviewed:${session.occurrenceId}:${session.reviewedAt.getTime()}:${userId}`,
     build,
     payload: (party, zone, { copy }) => ({
-      ...notificationScope(row.organizationId),
+      ...notificationScope(party.organizationId),
       appointmentId: session.appointmentId,
       occurrenceId: session.occurrenceId,
       outcome: session.outcome,

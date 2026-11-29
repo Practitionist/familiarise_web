@@ -77,9 +77,14 @@ const consultation: OutcomePartiesRow = {
 };
 
 /** A live learner seat as `PARTIES_SELECT` reads it, funded by `pay-<user>`. */
-function seat(userId: string, createdAt = BOOKED) {
+function seat(
+  userId: string,
+  createdAt = BOOKED,
+  organizationId: string | null = null,
+) {
   return {
     userId,
+    organizationId,
     status: "CONFIRMED" as const,
     createdAt,
     paymentId: `pay-${userId}`,
@@ -379,6 +384,72 @@ it("promises nothing more to a seat already refunded for this session, and still
   );
   expect(bell("refunded")).not.toContain("or we'll");
   expect(bell("partial")).toContain("or we'll refund it automatically.");
+});
+
+it("scopes each group seat's notice to that seat's own organisation, and the host's to the booking's", async () => {
+  // An organisation's class with a seat another organisation sponsors and a self-paid seat.
+  findAppointment.mockResolvedValue({
+    ...consultation,
+    organizationId: "org-host",
+    consultation: null,
+    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    participants: [
+      seat("sponsored", BOOKED, "org-sponsor"),
+      seat("personal", BOOKED, null),
+    ],
+    payment: [
+      cardPayment("sponsored", 50_000),
+      cardPayment("personal", 50_000),
+    ],
+  } satisfies OutcomePartiesRow);
+  findUsers.mockResolvedValue([]);
+  ZONES.sponsored = "Asia/Kolkata";
+  ZONES.personal = "Asia/Kolkata";
+
+  const scopes = (bells: { recipients: string[]; payload: unknown }[]) =>
+    Object.fromEntries(
+      bells.map((b) => [
+        b.recipients[0],
+        (b.payload as { organizationId: string | null }).organizationId,
+      ]),
+    );
+  const expected = {
+    host: "org-host",
+    sponsored: "org-sponsor",
+    personal: null,
+  };
+
+  const proposed = await prepareProposedOutcomeNotices({
+    ...SESSION,
+    outcome: "HOST_ABSENT",
+    outcomeAt: OUTCOME_AT,
+  });
+  expect(scopes(proposed!.bells)).toEqual(expected);
+  const reviewed = await prepareReviewedOutcomeNotices({
+    ...SESSION,
+    outcome: "HELD",
+    reviewedAt: OUTCOME_AT,
+  });
+  expect(scopes(reviewed!.bells)).toEqual(expected);
+});
+
+it("keeps a 1:1 booking's organisation on the learner's notice", async () => {
+  findAppointment.mockResolvedValue({
+    ...consultation,
+    organizationId: "org-payer",
+  } satisfies OutcomePartiesRow);
+
+  const prepared = await prepareProposedOutcomeNotices({
+    ...SESSION,
+    outcome: "HOST_ABSENT",
+    outcomeAt: OUTCOME_AT,
+  });
+
+  expect(
+    prepared!.bells.map(
+      (b) => (b.payload as { organizationId: string | null }).organizationId,
+    ),
+  ).toEqual(["org-payer", "org-payer"]);
 });
 
 it("tells the hosts the session had: a co-host removed since still hears of it, and one who joined the team afterwards does not", async () => {
