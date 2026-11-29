@@ -666,7 +666,7 @@ const deleteFromSupabase = (
 // Recording marketplace preview assets (#366)
 // Preview clips + thumbnails are PUBLIC marketing assets: explore cards are
 // ISR-cached and anonymous, so they can never depend on signed URLs. Full
-// recordings stay in the private R2 recordings bucket.
+// recordings stay in the private `recordings` bucket.
 // ============================================================================
 
 const RECORDING_PREVIEWS_BUCKET = "recordings-previews";
