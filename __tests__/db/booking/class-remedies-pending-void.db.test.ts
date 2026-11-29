@@ -8,6 +8,12 @@
  */
 import "./harness-cancel-route";
 
+// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
+jest.mock("../../../lib/booking/outcome-notices", () => ({
+  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+  prepareReviewedOutcomeNotices: async () => null,
+}));
+
 /** Delays the skip's next seat-ledger read, once: the last read before it judges the make-up's start. */
 const mockSlowLedger = { ms: 0 };
 jest.mock("../../../lib/booking/class-series", () => {
