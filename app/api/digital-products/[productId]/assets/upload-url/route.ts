@@ -1,6 +1,7 @@
 /**
  * POST /api/digital-products/[productId]/assets/upload-url — reserve a PENDING
- * file and presign the browser's PUT to R2; the commit route verifies it.
+ * file and presign the browser's PUT to R2, or open a multipart session for a
+ * file over 100 MB; the commit route verifies it.
  */
 import { NextResponse } from "next/server";
 import { applyRateLimit, digitalProductUploadLimiter } from "@/lib/rate-limit";
@@ -32,6 +33,7 @@ export async function POST(request: Request, { params }: RouteParams) {
 
   const reserved = await reservePendingAsset({
     product: owned.product,
+    uploadedById: owned.userId,
     fileName: body.data.fileName,
     mimeType: body.data.mimeType,
     sizeBytes: body.data.sizeBytes,

@@ -5958,7 +5958,7 @@ model DigitalProduct {
   status              DigitalProductStatus   @default(DRAFT)
   coverImagePath      String?
   previewAssetId      String?
-  // Whether a buyer may download a video file as well as stream it. Reserved: nothing writes or reads it yet.
+  // Whether a buyer may download a video file as well as stream it.
   allowVideoDownload  Boolean                @default(false)
   takenDownAt         DateTime?              @db.Timestamptz
   takedownReason      String?
@@ -5988,7 +5988,7 @@ model DigitalProductAsset {
   originalName    String
   mimeType        String
   sizeBytes       BigInt
-  // A video file's length in seconds. Reserved: nothing writes or reads it yet.
+  // A video file's length in seconds.
   durationSeconds Int?
   order           Int                       @default(0)
   version         Int                       @default(1)
@@ -6047,7 +6047,7 @@ model DigitalProductDownload {
   purchaseId String
   asset      DigitalProductAsset    @relation(fields: [assetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   assetId    String
-  // A playback grant rather than a file download. Reserved: nothing writes or reads it yet.
+  // A playback grant rather than a file download.
   streamed   Boolean                @default(false)
   createdAt  DateTime               @default(now()) @db.Timestamptz
 
@@ -6089,7 +6089,7 @@ model Recording {
   // Object key in our recordings bucket once copied.
   storagePath String?
 
-  // Where the file came from and who uploaded it. Reserved: nothing writes or reads them yet.
+  // Where the file came from and who uploaded it.
   origin           RecordingOrigin @default(STREAM)
   uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
   uploadedById     String?
@@ -6177,7 +6177,7 @@ enum RecordingRemovalReason {
   ORG_ACTION
 }
 
-// A browser upload to R2 in parts; a short-lived session, never the system of record. Reserved: nothing writes or reads it yet.
+// A browser upload to R2 in parts; a short-lived session, never the system of record.
 model MultipartUpload {
   id             String                 @id @default(cuid())
   purpose        MultipartUploadPurpose

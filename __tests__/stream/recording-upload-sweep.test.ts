@@ -1,0 +1,605 @@
+/**
+ * @jest-environment node
+ */
+
+/** The expire-recordings storage arms: abandoned upload sessions and one page of the recordings bucket. */
+
+type Where = Record<string, unknown> & {
+  status?: unknown;
+  storageKey?: { in: string[] };
+  storagePath?: { in?: string[] };
+};
+type Row = Record<string, unknown>;
+
+const store = {
+  expired: [] as Row[],
+  unverified: [] as Row[],
+  settled: [] as Row[],
+  liveKeys: [] as string[],
+  recordingPaths: [] as string[],
+  transferring: [] as { id: string; transferAttempts: number }[],
+  namedLookupError: null as Error | null,
+};
+const casCount = { value: 1 };
+
+const mockUploads = {
+  findMany: jest.fn(async ({ where }: { where: Where }) => {
+    if (where.storageKey) {
+      return store.liveKeys
+        .filter((k) => where.storageKey?.in.includes(k))
+        .map((storageKey) => ({ storageKey }));
+    }
+    if (where.status === "ASSEMBLED") return store.unverified;
+    const statuses = (where.status as { in: string[] }).in;
+    return statuses.includes("DONE") ? store.settled : store.expired;
+  }),
+  updateMany: jest.fn(async (_args: unknown) => ({ count: casCount.value })),
+  deleteMany: jest.fn(
+    async ({ where }: { where: { id: { in: string[] } } }) => ({
+      count: where.id.in.length,
+    }),
+  ),
+};
+const mockRecordings = {
+  findMany: jest.fn(async ({ where }: { where: Where }) => {
+    const paths = where.storagePath?.in;
+    if (paths) {
+      if (store.namedLookupError) throw store.namedLookupError;
+      return store.recordingPaths
+        .filter((p) => paths.includes(p))
+        .map((storagePath) => ({ storagePath }));
+    }
+    if (where.status === "TRANSFERRING") return store.transferring;
+    return [];
+  }),
+  updateMany: jest.fn(async (_args: unknown) => ({ count: 0 })),
+};
+jest.mock("@/lib/prisma", () => {
+  const client = {
+    organization: { findMany: async () => [] },
+    recording: {
+      findMany: (a: never) => mockRecordings.findMany(a),
+      updateMany: (a: never) => mockRecordings.updateMany(a),
+    },
+    multipartUpload: {
+      findMany: (a: never) => mockUploads.findMany(a),
+      updateMany: (a: never) => mockUploads.updateMany(a),
+      deleteMany: (a: never) => mockUploads.deleteMany(a),
+    },
+    $transaction: (fn: (tx: unknown) => unknown) => fn(client),
+  };
+  return { __esModule: true, default: client };
+});
+
+const checkpoint = { saved: null as string | null };
+jest.mock("@/lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: async () => checkpoint.saved,
+  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+}));
+jest.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: jest.fn(),
+  reportSentryError: jest.fn(),
+}));
+jest.mock("@/lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: jest.fn(),
+}));
+jest.mock("@/lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
+}));
+const mockVerify = jest.fn();
+jest.mock("@/lib/stream/recording-upload", () => ({
+  verifyRecordingUpload: (...a: unknown[]) => mockVerify(...a),
+}));
+
+const r2 = {
+  page: {
+    keys: [] as string[],
+    truncated: false,
+    objects: [] as { key: string; lastModified: Date | null }[],
+  },
+  listError: null as Error | null,
+  abort: jest.fn(async (): Promise<{ success: boolean; error?: string }> => ({
+    success: true,
+  })),
+  delete: jest.fn(
+    async (_o: {
+      key: string;
+    }): Promise<{ success: boolean; error?: string }> => ({ success: true }),
+  ),
+  list: jest.fn(),
+};
+jest.mock("@/lib/storage/r2-client", () => ({
+  ...jest.requireActual("@/lib/storage/r2-client"),
+  abortR2MultipartUpload: (...a: unknown[]) => r2.abort(...(a as [])),
+  deleteR2Object: (o: { key: string }) => r2.delete(o),
+  listR2Keys: async (o: unknown) => {
+    r2.list(o);
+    if (r2.listError) throw r2.listError;
+    return r2.page;
+  },
+}));
+
+import { reportSentryMessage } from "@/lib/observability/report";
+import { CLEANUP_JOB_BUILDERS } from "@/lib/cron/cleanup-registry";
+import { expireRecordings } from "@/lib/stream/recording-retention";
+
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const ago = (ms: number) => new Date(Date.now() - ms);
+const R2_ENV = {
+  R2_S3_ENDPOINT: "https://r2.example.test",
+  R2_BUCKET: "recordings",
+  R2_ACCESS_KEY_ID: "id",
+  R2_SECRET_ACCESS_KEY: "secret",
+};
+
+const session = (id: string, over: Row = {}): Row => ({
+  id,
+  status: "OPEN",
+  storageKey: `recordings/r-${id}/upload-${id}.mp4`,
+  r2UploadId: `u-${id}`,
+  sizeBytes: 100,
+  partSizeBytes: 16 * 1024 * 1024,
+  originalName: "s.mp4",
+  occurrenceId: "occ-1",
+  recordingId: `r-${id}`,
+  uploadedById: "host-1",
+  rejectReason: null,
+  expiresAt: ago(MIN),
+  createdAt: ago(DAY),
+  ...over,
+});
+const obj = (key: string, age: number | null) => ({
+  key,
+  lastModified: age === null ? null : ago(age),
+});
+const listPage = (objects: { key: string; lastModified: Date | null }[]) => {
+  r2.page = { keys: objects.map((o) => o.key), truncated: false, objects };
+};
+const deletedKeys = () => r2.delete.mock.calls.map(([o]) => o.key);
+const failureReports = () =>
+  (reportSentryMessage as jest.Mock).mock.calls.filter(([, ctx]) =>
+    (ctx as { fingerprint: string[] }).fingerprint.includes("failures"),
+  );
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  Object.assign(process.env, R2_ENV);
+  Object.assign(store, {
+    expired: [],
+    unverified: [],
+    settled: [],
+    liveKeys: [],
+    recordingPaths: [],
+    transferring: [],
+    namedLookupError: null,
+  });
+  casCount.value = 1;
+  checkpoint.saved = null;
+  r2.listError = null;
+  listPage([]);
+  r2.abort.mockResolvedValue({ success: true });
+  r2.delete.mockResolvedValue({ success: true });
+});
+afterAll(() => {
+  for (const name of Object.keys(R2_ENV)) delete process.env[name];
+});
+
+describe("expired upload sessions", () => {
+  it("selects OPEN or ASSEMBLED recording uploads past expiresAt and CAS-aborts each before releasing R2", async () => {
+    store.expired = [session("s1"), session("s2", { status: "ASSEMBLED" })];
+
+    const result = await expireRecordings();
+
+    const where = mockUploads.findMany.mock.calls[0][0].where;
+    expect(where).toEqual({
+      purpose: "SESSION_RECORDING",
+      status: { in: ["OPEN", "ASSEMBLED"] },
+      expiresAt: { lte: expect.any(Date) },
+    });
+    expect(mockUploads.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "s1",
+        purpose: "SESSION_RECORDING",
+        status: { in: ["OPEN", "ASSEMBLED"] },
+        expiresAt: { lte: expect.any(Date) },
+      },
+      data: { status: "ABORTED" },
+    });
+    expect(r2.abort).toHaveBeenCalledWith({
+      key: "recordings/r-s1/upload-s1.mp4",
+      uploadId: "u-s1",
+    });
+    expect(deletedKeys()).toEqual([
+      "recordings/r-s1/upload-s1.mp4",
+      "recordings/r-s2/upload-s2.mp4",
+    ]);
+    expect(result).toMatchObject({ uploadsAborted: 2, failed: 0 });
+  });
+
+  it("touches no storage when the CAS loses to a verify or a cancel", async () => {
+    store.expired = [session("s1")];
+    casCount.value = 0;
+
+    const result = await expireRecordings();
+
+    expect(r2.abort).not.toHaveBeenCalled();
+    expect(result.uploadsAborted).toBe(0);
+  });
+
+  it("a failed R2 abort leaves the row ABORTED; a later run's settled arm retries it and deletes the row only once R2 confirms", async () => {
+    store.expired = [session("s1")];
+    r2.abort.mockResolvedValueOnce({ success: false, error: "HTTP 503" });
+
+    const first = await expireRecordings();
+
+    // One CAS, no write back to OPEN and no row delete.
+    expect(mockUploads.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockUploads.deleteMany).not.toHaveBeenCalled();
+    expect(first).toMatchObject({ uploadsAborted: 1, failed: 1 });
+
+    jest.clearAllMocks();
+    store.expired = [];
+    store.settled = [session("s1", { status: "ABORTED" })];
+
+    const second = await expireRecordings();
+
+    expect(r2.abort).toHaveBeenCalledWith({
+      key: "recordings/r-s1/upload-s1.mp4",
+      uploadId: "u-s1",
+    });
+    expect(mockUploads.deleteMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["s1"] },
+        status: { in: ["DONE", "REJECTED", "ABORTED"] },
+      },
+    });
+    expect(second).toMatchObject({ uploadRowsDeleted: 1, failed: 0 });
+  });
+});
+
+describe("assembled uploads no browser verified", () => {
+  it("selects ASSEMBLED, unexpired sessions unchanged for 10 minutes and verifies each as its uploader", async () => {
+    const s = session("s1", {
+      status: "ASSEMBLED",
+      expiresAt: new Date(Date.now() + DAY),
+    });
+    store.unverified = [s];
+    mockVerify.mockResolvedValue({ kind: "done", recordingId: "r-s1" });
+
+    const result = await expireRecordings();
+
+    const call = mockUploads.findMany.mock.calls.find(
+      ([a]) => (a as { where: Where }).where.status === "ASSEMBLED",
+    );
+    const where = (
+      call?.[0] as { where: Record<string, { gt?: Date; lt?: Date }> }
+    ).where;
+    expect(where.purpose).toBe("SESSION_RECORDING");
+    expect(where.expiresAt.gt?.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(
+      Date.now() - (where.updatedAt.lt?.getTime() ?? 0),
+    ).toBeGreaterThanOrEqual(10 * MIN);
+    expect(mockVerify).toHaveBeenCalledWith(s, "host-1", expect.any(Date));
+    expect(result).toMatchObject({ uploadsVerified: 1, failed: 0 });
+  });
+
+  it("aborts an upload whose uploader is gone instead of verifying it", async () => {
+    store.unverified = [
+      session("s1", {
+        status: "ASSEMBLED",
+        uploadedById: null,
+        expiresAt: new Date(Date.now() + DAY),
+      }),
+    ];
+
+    const result = await expireRecordings();
+
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockUploads.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", status: "ASSEMBLED", uploadedById: null },
+      data: { status: "ABORTED" },
+    });
+    expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
+    expect(result.uploadsAborted).toBe(1);
+  });
+
+  it("counts no failure when the route's verify took the recording first", async () => {
+    store.unverified = [
+      session("s1", {
+        status: "ASSEMBLED",
+        expiresAt: new Date(Date.now() + DAY),
+      }),
+    ];
+    mockVerify.mockRejectedValue(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+
+    const result = await expireRecordings();
+
+    expect(result).toMatchObject({
+      uploadsVerified: 0,
+      failed: 0,
+      success: true,
+    });
+  });
+
+  it.each([
+    [
+      "rejected",
+      { kind: "rejected", reason: "NOT_MP4" },
+      { uploadsRejected: 1 },
+    ],
+    [
+      "refused by a gate",
+      { kind: "refused", code: "FORBIDDEN" },
+      { uploadsAborted: 1 },
+    ],
+    ["closed", { kind: "closed" }, { uploadsVerified: 0, uploadsAborted: 0 }],
+  ])("tallies a verify that %s", async (_label, outcome, tally) => {
+    store.unverified = [
+      session("s1", {
+        status: "ASSEMBLED",
+        expiresAt: new Date(Date.now() + DAY),
+      }),
+    ];
+    mockVerify.mockResolvedValue(outcome);
+
+    const result = await expireRecordings();
+
+    expect(result).toMatchObject({ ...tally, failed: 0 });
+  });
+});
+
+describe("settled upload rows", () => {
+  it("deletes DONE rows without R2 and keeps an ABORTED or REJECTED row whose storage is not confirmed gone", async () => {
+    store.settled = [
+      session("done", { status: "DONE" }),
+      session("gone", { status: "REJECTED" }),
+      session("stuck", { status: "ABORTED" }),
+    ];
+    r2.delete.mockImplementation(async ({ key }) =>
+      key.includes("stuck")
+        ? { success: false, error: "HTTP 500" }
+        : { success: true },
+    );
+
+    const result = await expireRecordings();
+
+    const where = mockUploads.findMany.mock.calls.find(([a]) =>
+      ((a as { where: Where }).where.status as { in?: string[] }).in?.includes(
+        "DONE",
+      ),
+    )?.[0] as { where: { updatedAt: { lt: Date } } };
+    expect(
+      Date.now() - where.where.updatedAt.lt.getTime(),
+    ).toBeGreaterThanOrEqual(DAY);
+    expect(r2.abort).toHaveBeenCalledTimes(2);
+    expect(mockUploads.deleteMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["done", "gone"] },
+        status: { in: ["DONE", "REJECTED", "ABORTED"] },
+      },
+    });
+    // The kept row is requeued behind the rest.
+    expect(mockUploads.updateMany).toHaveBeenCalledWith({
+      where: { id: "stuck", status: "ABORTED" },
+      data: { updatedAt: expect.any(Date) },
+    });
+    expect(result).toMatchObject({ uploadRowsDeleted: 2, failed: 1 });
+  });
+});
+
+describe("recordings bucket orphan page", () => {
+  const OLD = 3 * DAY;
+  const YOUNG = DAY;
+
+  it("keeps every named or young object, and deletes only old unnamed ones", async () => {
+    listPage([
+      obj("recordings/a/attempt-1.mp4", OLD),
+      obj("recordings/b/upload-s.mp4", OLD),
+      obj("recordings/c/attempt-2.mp4", OLD),
+      obj("recordings/c/attempt-3.mp4", OLD),
+      obj("recordings/d/attempt-1.mp4", YOUNG),
+      obj("recordings/e/attempt-1.mp4", OLD),
+      obj("recordings/f/attempt-1.mp4", null),
+      obj("recordings/g/attempt-4.mp4", OLD),
+    ]);
+    store.recordingPaths = [
+      "recordings/a/attempt-1.mp4",
+      "recordings/g/attempt-4.mp4",
+    ];
+    store.liveKeys = ["recordings/b/upload-s.mp4"];
+    store.transferring = [{ id: "c", transferAttempts: 3 }];
+
+    const result = await expireRecordings();
+
+    expect(r2.list).toHaveBeenCalledWith(
+      expect.objectContaining({ prefix: "recordings/", maxKeys: 200 }),
+    );
+    // The TRANSFERRING lookup is by the ids the attempt keys carry.
+    expect(mockRecordings.findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["a", "c", "d", "e", "f", "g"] },
+        status: "TRANSFERRING",
+      },
+      select: { id: true, transferAttempts: true },
+    });
+    expect(deletedKeys()).toEqual([
+      "recordings/c/attempt-2.mp4",
+      "recordings/e/attempt-1.mp4",
+    ]);
+    expect(result).toMatchObject({
+      orphanKeysListed: 8,
+      orphansDeleted: 2,
+      orphanPageRefused: null,
+      success: true,
+    });
+  });
+
+  it("refuses the page when no row names any of its keys, and reports it once", async () => {
+    listPage([
+      obj("recordings/x/attempt-1.mp4", OLD),
+      obj("recordings/y/attempt-1.mp4", YOUNG),
+    ]);
+
+    const result = await expireRecordings();
+
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(result.orphanPageRefused).toMatch(/no row names any/);
+    expect(result.success).toBe(false);
+    expect(failureReports()).toHaveLength(1);
+    expect(failureReports()[0][1].extra.orphanPageRefused).toBe(
+      result.orphanPageRefused,
+    );
+  });
+
+  it("refuses the page when more than half of its keys would be deleted", async () => {
+    listPage([
+      obj("recordings/a/attempt-1.mp4", OLD),
+      obj("recordings/x/attempt-1.mp4", OLD),
+      obj("recordings/y/attempt-1.mp4", OLD),
+    ]);
+    store.recordingPaths = ["recordings/a/attempt-1.mp4"];
+
+    const result = await expireRecordings();
+
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(result.orphanPageRefused).toBe(
+      "2 of the page's 3 keys would be deleted",
+    );
+    expect(failureReports()).toHaveLength(1);
+  });
+
+  it("deletes nothing and keeps its checkpoint when the database lookup fails", async () => {
+    checkpoint.saved = JSON.stringify({
+      due: null,
+      lapsed: null,
+      copies: null,
+      orphans: "recordings/m/attempt-1.mp4",
+    });
+    listPage([
+      obj("recordings/a/attempt-1.mp4", OLD),
+      obj("recordings/x/attempt-1.mp4", OLD),
+    ]);
+    r2.page.truncated = true;
+    store.namedLookupError = new Error("connection reset");
+
+    const result = await expireRecordings();
+
+    expect(r2.list).toHaveBeenCalledWith(
+      expect.objectContaining({ startAfter: "recordings/m/attempt-1.mp4" }),
+    );
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(JSON.parse(result.checkpoint ?? "{}").orphans).toBe(
+      "recordings/m/attempt-1.mp4",
+    );
+    expect(result.errors).toContain("bucket page: connection reset");
+    expect(result.success).toBe(false);
+  });
+
+  it("resumes after the page's last key while the listing is truncated, and wraps once it is not", async () => {
+    listPage([obj("recordings/a/attempt-1.mp4", OLD)]);
+    store.recordingPaths = ["recordings/a/attempt-1.mp4"];
+    r2.page.truncated = true;
+
+    const first = await expireRecordings();
+    expect(JSON.parse(first.checkpoint ?? "{}").orphans).toBe(
+      "recordings/a/attempt-1.mp4",
+    );
+
+    r2.page.truncated = false;
+    checkpoint.saved = first.checkpoint;
+    const second = await expireRecordings();
+    expect(JSON.parse(second.checkpoint ?? "{}").orphans).toBeNull();
+  });
+
+  it("reads a checkpoint saved before the bucket page existed", async () => {
+    checkpoint.saved = JSON.stringify({
+      due: null,
+      lapsed: null,
+      copies: null,
+    });
+
+    const result = await expireRecordings();
+
+    expect(r2.list.mock.calls[0][0]).not.toHaveProperty("startAfter");
+    expect(result.success).toBe(true);
+  });
+});
+
+describe("one run", () => {
+  it("sends one Sentry event for several upload and bucket failures", async () => {
+    store.expired = [session("s1"), session("s2")];
+    store.unverified = [
+      session("s3", {
+        status: "ASSEMBLED",
+        expiresAt: new Date(Date.now() + DAY),
+      }),
+    ];
+    mockVerify.mockResolvedValue({ kind: "unavailable" });
+    r2.abort.mockResolvedValue({ success: false, error: "HTTP 503" });
+    listPage([
+      obj("recordings/a/attempt-1.mp4", 3 * DAY),
+      obj("recordings/b/attempt-1.mp4", 3 * DAY),
+      obj("recordings/c/attempt-1.mp4", 3 * DAY),
+    ]);
+    store.recordingPaths = [
+      "recordings/a/attempt-1.mp4",
+      "recordings/b/attempt-1.mp4",
+    ];
+    r2.delete.mockImplementation(async ({ key }) =>
+      key.startsWith("recordings/c/")
+        ? { success: false, error: "HTTP 500" }
+        : { success: true },
+    );
+
+    const result = await expireRecordings();
+
+    expect(result.failed).toBe(4);
+    expect(reportSentryMessage).toHaveBeenCalledTimes(1);
+    expect(failureReports()[0][0]).toBe(
+      "expire-recordings left 4 upload or bucket object(s) unfinished",
+    );
+  });
+
+  it("starts no storage work once the run is out of time", async () => {
+    store.expired = [session("s1")];
+    listPage([obj("recordings/x/attempt-1.mp4", 3 * DAY)]);
+    const t0 = Date.now();
+    // The run reads its deadline first; every later clock read is past it.
+    const clock = jest
+      .spyOn(Date, "now")
+      .mockImplementationOnce(() => t0)
+      .mockImplementation(() => t0 + 11 * MIN);
+
+    await expireRecordings();
+
+    clock.mockRestore();
+    expect(mockUploads.updateMany).not.toHaveBeenCalled();
+    expect(r2.list).not.toHaveBeenCalled();
+  });
+
+  it("skips the storage arms without R2 and still runs retention", async () => {
+    for (const name of Object.keys(R2_ENV)) delete process.env[name];
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await expireRecordings();
+
+    expect(result.storageSkipped).toBe("R2 recordings bucket not configured");
+    expect(result.success).toBe(true);
+    expect(mockUploads.findMany).not.toHaveBeenCalled();
+    expect(r2.list).not.toHaveBeenCalled();
+    expect(mockRecordings.findMany).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("cron.config-skip"),
+    );
+    warn.mockRestore();
+  });
+
+  it("is never idle on the ticker: the bucket page is vendor state no probe can see", () => {
+    expect(CLEANUP_JOB_BUILDERS["expire-recordings"].idle).toEqual({
+      alwaysRun: expect.stringContaining("recordings bucket"),
+    });
+  });
+});

@@ -14,6 +14,33 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
+// Every r2-client call is a jest.fn: the signer and the R2 requests run as in production over the
+// mocked global fetch and the fake endpoint set below, and the multipart calls are stubbed.
+const mockR2Calls = {
+  createMultipart: jest.fn(async () => "up_1"),
+  abortMultipart: jest.fn(async () => ({ success: true })),
+};
+jest.mock("../../lib/storage/r2-client", () => {
+  const actual = jest.requireActual("../../lib/storage/r2-client");
+  return {
+    ...actual,
+    createR2PresignedPutUrl: jest.fn(actual.createR2PresignedPutUrl),
+    headR2Object: jest.fn(actual.headR2Object),
+    getR2ObjectRange: jest.fn(actual.getR2ObjectRange),
+    deleteR2Object: jest.fn(actual.deleteR2Object),
+    createR2MultipartUpload: () => mockR2Calls.createMultipart(),
+    abortR2MultipartUpload: () => mockR2Calls.abortMultipart(),
+    createR2PresignedUploadPartUrl: jest.fn(() => "https://r2/part"),
+    listR2MultipartParts: jest.fn(async () => []),
+    completeR2MultipartUpload: jest.fn(async () => undefined),
+    listR2Keys: jest.fn(async () => ({
+      keys: [],
+      truncated: false,
+      objects: [],
+    })),
+  };
+});
+
 interface Asset {
   id: string;
   productId: string;
@@ -133,9 +160,20 @@ jest.mock("../../lib/prisma", () => {
     findUnique: async () => mockProduct,
   };
   let queue: Promise<unknown> = Promise.resolve();
+  const multipartUpload = {
+    create: async ({ data }: { data: Record<string, unknown> }) => ({
+      ...data,
+      id: "mu_1",
+      rejectReason: null,
+      recordingId: null,
+      createdAt: new Date(),
+    }),
+    updateMany: async () => ({ count: 0 }),
+  };
   const tx = {
     digitalProductAsset: asset,
     digitalProduct,
+    multipartUpload,
     // Unsold, so removing a draft's last file is allowed.
     digitalProductPurchase: { findFirst: async () => null },
     $executeRaw: async (sql: TemplateStringsArray, id: string) => {
@@ -148,6 +186,7 @@ jest.mock("../../lib/prisma", () => {
     default: {
       digitalProductAsset: asset,
       digitalProduct,
+      multipartUpload,
       // One product row lock: transactions on it run one after another.
       $transaction: (cb: (t: typeof tx) => Promise<unknown>) => {
         const run = queue.then(() => cb(tx));
@@ -239,11 +278,14 @@ it("signs the PUT create-only so a verified object can never be overwritten", as
 
   const reserved = await reservePendingAsset({
     product,
+    uploadedById: "u_1",
     fileName: "a.pdf",
     mimeType: "application/pdf",
     sizeBytes: 10,
   });
-  expect(reserved.ok && reserved.upload.headers).toEqual({
+  expect(
+    reserved.ok && reserved.upload.kind === "single" && reserved.upload.headers,
+  ).toEqual({
     "Content-Type": "application/pdf",
     "If-None-Match": "*",
   });
@@ -283,6 +325,7 @@ it("versions concurrent different-MIME replacements per lineage, retries past a 
   const [pdf, txt] = await Promise.all([
     reservePendingAsset({
       product,
+      uploadedById: "u_1",
       fileName: "v2.pdf",
       mimeType: "application/pdf",
       sizeBytes: 10,
@@ -290,6 +333,7 @@ it("versions concurrent different-MIME replacements per lineage, retries past a 
     }),
     reservePendingAsset({
       product,
+      uploadedById: "u_1",
       fileName: "v2.txt",
       mimeType: "text/plain",
       sizeBytes: 10,
@@ -315,6 +359,7 @@ it("versions concurrent different-MIME replacements per lineage, retries past a 
   // A rejected version never blocks the next replacement: it takes v4.
   const retry = await reservePendingAsset({
     product,
+    uploadedById: "u_1",
     fileName: "v4.pdf",
     mimeType: "application/pdf",
     sizeBytes: 10,
@@ -363,6 +408,7 @@ it("holds the final file slot and the final bytes under the product lock", async
   }
   const file = {
     product,
+    uploadedById: "u_1",
     fileName: "x.pdf",
     mimeType: "application/pdf" as const,
     sizeBytes: MB,
@@ -400,6 +446,7 @@ it("checks the category read under the lock, not the caller's earlier read", asy
   mockProduct.category = "AUDIO";
   const refused = await reservePendingAsset({
     product,
+    uploadedById: "u_1",
     fileName: "a.pdf",
     mimeType: "application/pdf",
     sizeBytes: 10,
@@ -417,6 +464,7 @@ it("never promotes a replacement once its lineage's current file is deleted", as
   mockR2();
   await reservePendingAsset({
     product,
+    uploadedById: "u_1",
     fileName: "v2.pdf",
     mimeType: "application/pdf",
     sizeBytes: 10,

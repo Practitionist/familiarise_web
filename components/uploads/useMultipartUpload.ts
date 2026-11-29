@@ -7,18 +7,13 @@ import {
   bytesOf,
   cancelUpload,
   completeUpload,
-  openUpload,
-  probeLocalFile,
   readUpload,
   sendMissingParts,
+  UploadRejectedError,
   UploadRequestError,
-  verifyUpload,
+  type OpenedUpload,
 } from "@/lib/storage/multipart-client";
-import {
-  UPLOAD_MAX_BYTES,
-  uploadRejectCopy,
-  type UploadSessionView,
-} from "@/lib/stream/recording-upload-contract";
+import type { UploadSessionView } from "@/lib/storage/multipart-contract";
 
 /** The one row state set every uploader shows. */
 type UploadRowState =
@@ -43,6 +38,10 @@ export interface UploadRowModel {
   retryable: boolean;
 }
 
+/** The server's verdict on an assembled file. */
+export type UploadVerdict =
+  { status: "done" } | { status: "rejected"; message: string };
+
 const RETRYABLE = new Set([
   "NETWORK",
   "SERVER_ERROR",
@@ -65,24 +64,29 @@ const sameFile = (file: File, session: UploadSessionView) =>
   file.size === session.sizeBytes && file.name === session.originalName;
 
 /**
- * Drives one session-recording upload through its row states. The session is
- * server-side, so a reload finds it again (`liveUploadId`) and shows it resumable.
+ * Drives one multipart upload through its row states. The session is
+ * server-side, so a reload finds it again (`livePath`) and shows it resumable.
+ * Each consumer supplies how a session opens (`start`) and how the server
+ * judges the assembled file (`verify`).
  */
 export function useMultipartUpload(opts: {
-  occurrenceId: string;
-  liveUploadId: string | null;
-  onDone: (recordingId: string) => void;
+  /** The session routes of the uploader's own live upload, if any. */
+  livePath: string | null;
+  verify: (path: string) => Promise<UploadVerdict>;
+  onDone: () => void;
 }) {
-  const { occurrenceId, liveUploadId, onDone } = opts;
+  const { livePath, verify, onDone } = opts;
   const [row, setRow] = useState<UploadRowModel | null>(null);
-  const sessionRef = useRef<UploadSessionView | null>(null);
+  const openedRef = useRef<OpenedUpload | null>(null);
   const fileRef = useRef<File | null>(null);
   const [hasFile, setHasFile] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const onDoneRef = useRef(onDone);
+  const verifyRef = useRef(verify);
   useEffect(() => {
     onDoneRef.current = onDone;
-  }, [onDone]);
+    verifyRef.current = verify;
+  }, [onDone, verify]);
 
   const patch = useCallback(
     (next: Partial<UploadRowModel>) =>
@@ -92,36 +96,40 @@ export function useMultipartUpload(opts: {
 
   const fail = useCallback(
     (error: unknown) => {
+      if (error instanceof UploadRejectedError) {
+        patch({ state: "rejected", message: error.message, retryable: false });
+        return;
+      }
       patch({ state: "failed", ...failureOf(error) });
-      // An expired session still holds the session's one live slot: give it back so a new upload can start.
-      const session = sessionRef.current;
+      // An expired session still holds its live slot: give it back so a new upload can start.
+      const opened = openedRef.current;
       if (
-        session &&
+        opened &&
         error instanceof UploadRequestError &&
         error.code === "UPLOAD_EXPIRED"
       ) {
-        sessionRef.current = null;
-        void cancelUpload(session.id).catch(() => undefined);
+        openedRef.current = null;
+        void cancelUpload(opened.path).catch(() => undefined);
       }
     },
     [patch],
   );
 
   const finish = useCallback(
-    async (session: UploadSessionView) => {
+    async ({ path, session }: OpenedUpload) => {
       patch({ state: "assembling", uploadedBytes: session.sizeBytes });
-      if (session.status === "OPEN") await completeUpload(session.id);
+      if (session.status === "OPEN") await completeUpload(path);
       patch({ state: "verifying" });
       for (let attempt = 1; ; attempt++) {
         try {
-          const result = await verifyUpload(session.id);
-          if (result.status === "DONE") {
+          const verdict = await verifyRef.current(path);
+          if (verdict.status === "done") {
             patch({ state: "done", message: null });
-            onDoneRef.current(result.recordingId);
+            onDoneRef.current();
           } else {
             patch({
               state: "rejected",
-              message: uploadRejectCopy(result.reason),
+              message: verdict.message,
               retryable: false,
             });
           }
@@ -140,23 +148,24 @@ export function useMultipartUpload(opts: {
   );
 
   const drive = useCallback(
-    async (session: UploadSessionView, file: File) => {
-      sessionRef.current = session;
+    async (opened: OpenedUpload, file: File) => {
+      openedRef.current = opened;
       fileRef.current = file;
       setHasFile(true);
       const controller = new AbortController();
       controllerRef.current = controller;
+      const { session } = opened;
       patch({
         state: "uploading",
         message: null,
         uploadedBytes: bytesOf(session, session.uploadedPartNumbers),
       });
       try {
-        await sendMissingParts(session, file, {
+        await sendMissingParts(opened.path, session, file, {
           signal: controller.signal,
           onProgress: (uploadedBytes) => patch({ uploadedBytes }),
         });
-        await finish(session);
+        await finish(opened);
       } catch (error) {
         // A pause or cancel already set the row.
         if (controller.signal.aborted) return;
@@ -167,12 +176,12 @@ export function useMultipartUpload(opts: {
   );
 
   useEffect(() => {
-    if (!liveUploadId) return;
+    if (!livePath) return;
     let cancelled = false;
-    void readUpload(liveUploadId)
+    void readUpload(livePath)
       .then(async (session) => {
         if (cancelled) return;
-        sessionRef.current = session;
+        openedRef.current = { path: livePath, session };
         const base = {
           name: session.originalName,
           sizeBytes: session.sizeBytes,
@@ -184,17 +193,18 @@ export function useMultipartUpload(opts: {
           setRow({ ...base, state: "resumable" });
         } else if (session.status === "ASSEMBLED") {
           setRow({ ...base, state: "verifying" });
-          await finish(session).catch(fail);
+          await finish({ path: livePath, session }).catch(fail);
         }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [liveUploadId, finish, fail]);
+  }, [livePath, finish, fail]);
 
+  /** Checks and opens through `open` (which may throw `UploadRejectedError`), then sends the parts. */
   const start = useCallback(
-    async (file: File, attested: boolean) => {
+    async (file: File, open: (file: File) => Promise<OpenedUpload>) => {
       setRow({
         state: "checking",
         name: file.name,
@@ -203,78 +213,41 @@ export function useMultipartUpload(opts: {
         message: null,
         retryable: false,
       });
-      if (file.size > UPLOAD_MAX_BYTES) {
-        patch({
-          state: "rejected",
-          message:
-            "This file is over 2 GB. Export a shorter or smaller H.264 MP4.",
-        });
-        return;
-      }
-      const probe = await probeLocalFile(file).catch(() => null);
-      if (probe && !probe.ok) {
-        patch({
-          state: "rejected",
-          message: uploadRejectCopy(probe.reason, probe.codec),
-        });
-        return;
-      }
-      let session: UploadSessionView;
+      let opened: OpenedUpload;
       try {
-        session = await openUpload({
-          occurrenceId,
-          originalName: file.name,
-          sizeBytes: file.size,
-          attested,
-        });
+        opened = await open(file);
       } catch (error) {
-        const own =
-          error instanceof UploadRequestError &&
-          error.code === "UPLOAD_IN_PROGRESS" &&
-          typeof error.fields.uploadId === "string"
-            ? error.fields.uploadId
-            : null;
-        if (!own) {
-          fail(error);
-          return;
-        }
-        try {
-          session = await readUpload(own);
-        } catch (readError) {
-          fail(readError);
-          return;
-        }
-        if (!sameFile(file, session)) {
-          fail(error);
-          return;
-        }
+        fail(error);
+        return;
       }
-      await drive(session, file);
+      await drive(opened, file);
     },
-    [drive, fail, occurrenceId, patch],
+    [drive, fail],
   );
 
-  /** Resumes from R2's part list; after a reload the host picks the same file again. */
+  /** Resumes from R2's part list; after a reload the uploader picks the same file again. */
   const resume = useCallback(
     async (picked?: File) => {
-      const known = sessionRef.current;
+      const known = openedRef.current;
       const file = picked ?? fileRef.current;
       if (!known || !file) return;
-      if (!sameFile(file, known)) {
+      if (!sameFile(file, known.session)) {
         patch({
           state: "failed",
-          message: `Choose ${known.originalName} to resume this upload.`,
+          message: `Choose ${known.session.originalName} to resume this upload.`,
           retryable: true,
         });
         return;
       }
       try {
-        const session = await readUpload(known.id);
+        const session = await readUpload(known.path);
+        const opened = { path: known.path, session };
         if (session.status === "ASSEMBLED") {
-          await finish(session);
+          openedRef.current = opened;
+          await finish(opened);
           return;
         }
-        await drive(session, file);
+        await drive(opened, file);
       } catch (error) {
         fail(error);
       }
@@ -289,16 +262,16 @@ export function useMultipartUpload(opts: {
 
   const cancel = useCallback(async () => {
     controllerRef.current?.abort();
-    const session = sessionRef.current;
-    if (session) await cancelUpload(session.id).catch(() => undefined);
-    sessionRef.current = null;
+    const opened = openedRef.current;
+    if (opened) await cancelUpload(opened.path).catch(() => undefined);
+    openedRef.current = null;
     fileRef.current = null;
     setHasFile(false);
     setRow(null);
   }, []);
 
   const remove = useCallback(() => {
-    sessionRef.current = null;
+    openedRef.current = null;
     fileRef.current = null;
     setHasFile(false);
     setRow(null);
@@ -306,13 +279,13 @@ export function useMultipartUpload(opts: {
 
   /** A failed row resumes its session; one that never opened starts over. */
   const retry = useCallback(async () => {
-    if (sessionRef.current) await resume();
+    if (openedRef.current) await resume();
     else remove();
   }, [remove, resume]);
 
   return {
     row,
-    /** Whether Resume can go on without the host choosing the file again. */
+    /** Whether Resume can go on without the uploader choosing the file again. */
     hasFile,
     start,
     resume,
