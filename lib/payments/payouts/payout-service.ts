@@ -1676,10 +1676,13 @@ async function processSinglePayout(payout: {
       payout.amount - recoveredPaise - p.withholdPaise + p.creditPaise;
 
     // Stage TDS fields before gateway submission so an immediate completion webhook posts the net cash leg.
+    // The deduction date is this first submission, whenever the bank confirms it.
+    const tdsDeductedAt = new Date();
     const stage = (p: ConsultantTdsPlan) =>
       prisma.consultantPayout.updateMany({
         where: { id: payout.id, status: PayoutStatus.PROCESSING },
         data: {
+          tdsDeductedAt,
           tdsDeducted: p.withholdPaise,
           netAmount: netAfter(p),
           tdsRateAppliedBps: p.rateAppliedBps,
@@ -1953,10 +1956,13 @@ async function completeConsultantPayoutInTx(
     tdsDeducted: number;
     tdsRateAppliedBps: number | null;
     tdsCreditPaise?: number;
+    tdsDeductedAt?: Date | null;
     earnings?: unknown;
   },
 ): Promise<void> {
-  const { financialYear, quarter, start, end } = resolveCompletionTdsWindow();
+  const { financialYear, quarter, start, end } = resolveCompletionTdsWindow(
+    matched.tdsDeductedAt ?? undefined,
+  );
   const creditPaise = matched.tdsCreditPaise ?? 0;
   const previousCompletedPayouts = await tx.consultantPayout.aggregate({
     where: {

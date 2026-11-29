@@ -886,13 +886,14 @@ async function processOrgPayoutClaim(
           }
 
           // A platform hold parks the payout; release lets the next pass claim it.
+          // The claim is the first submission: its instant is the TDS deduction date.
           const claim = await tx.organizationPayout.updateMany({
             where: {
               id: payoutId,
               status: { in: PAYOUT_ALLOWED_FROM.PROCESSING },
               platformHeldAt: null,
             },
-            data: { status: "PROCESSING" },
+            data: { status: "PROCESSING", tdsDeductedAt: new Date() },
           });
           if (claim.count === 0) {
             const status = await readOrgPayoutCurrentStatus(tx, payoutId);
@@ -1593,6 +1594,7 @@ async function recordOrgPayoutCompletionTdsInTx(
     organizationId: string;
     netPayoutPaise: number;
     tdsSectionApplied: string | null;
+    tdsDeductedAt?: Date | null;
   },
   orgTds: number,
   orgTdsRateBps: number,
@@ -1602,7 +1604,9 @@ async function recordOrgPayoutCompletionTdsInTx(
     where: { orgPayoutId: payout.id, isReversal: false },
   });
 
-  const { financialYear, quarter, start, end } = resolveCompletionTdsWindow();
+  const { financialYear, quarter, start, end } = resolveCompletionTdsWindow(
+    payout.tdsDeductedAt ?? undefined,
+  );
   const priorCompleted = await tx.organizationPayout.aggregate({
     where: {
       organizationId: payout.organizationId,
@@ -1794,6 +1798,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             tdsAmountPaise: true,
             tdsRateAppliedBps: true,
             tdsSectionApplied: true,
+            tdsDeductedAt: true,
             currency: true,
             gatewayUtr: true,
             organization: { select: { name: true } },

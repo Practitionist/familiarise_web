@@ -103,9 +103,9 @@ export interface CompletionTdsWindow {
 }
 
 /**
- * Resolves the statutory Indian financial year and quarter at the completion
- * timestamp so Form 26Q attribution uses the actual settlement date rather
- * than the batch creation date.
+ * The Indian financial year and quarter a payout's TDS record files under: the
+ * payout's deduction date (`tdsDeductedAt`, its first submission), or the
+ * completion instant for a payout that carries no stamp.
  */
 export function resolveCompletionTdsWindow(
   completedAt: Date = new Date(),

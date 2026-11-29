@@ -218,6 +218,17 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
     expect(cp.update).not.toHaveBeenCalled();
   });
 
+  it("stamps the TDS deduction date with the staged body, before the request leaves", async () => {
+    cp.findMany.mockResolvedValue([APPROVED]);
+
+    await processApprovedPayouts();
+
+    const staged = cp.updateMany.mock.calls
+      .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
+      .find((data) => "netAmount" in data);
+    expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
+  });
+
   it("#776 — CAS claim lost (count 0) → skipped:true and the gateway is NEVER called", async () => {
     cp.findMany.mockResolvedValue([APPROVED]);
     cp.updateMany.mockResolvedValue({ count: 0 }); // concurrent run won the claim

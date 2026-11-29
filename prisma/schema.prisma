@@ -2320,7 +2320,8 @@ model OrganizationPayout {
   tdsRateAppliedBps Int?
   tdsFinancialYear  String?
   tdsAmountPaise    BigInt?
-  /// When this payout's TDS was fixed, at its first submission. Reserved: nothing writes or reads it yet.
+  /// The TDS deduction date: stamped by the claim that first submits the payout, never moved by a
+  /// retry. The completion files the TDS record under this date's financial year and quarter.
   tdsDeductedAt     DateTime?           @db.Timestamptz
   mustPayByDate     DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
@@ -6670,7 +6671,8 @@ model ConsultantPayout {
   netAmount         BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
   tdsRateAppliedBps Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
   tdsFinancialYear  String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
-  /// When this payout's TDS was fixed, at its first submission. Reserved: nothing writes or reads it yet.
+  /// The TDS deduction date: stamped with the staged body at the first submission, never moved by
+  /// a retry. The completion files the TDS record under this date's financial year and quarter.
   tdsDeductedAt     DateTime? @db.Timestamptz
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
   // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
