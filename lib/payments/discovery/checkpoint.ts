@@ -92,10 +92,11 @@ export function gatewayReadTurn<T extends Remembered>(
   for (const [otherId, other] of remembered) {
     if (otherId === id || givenUp(other)) continue;
     if (nowSeconds - other.triedAt < DEFERRED_RETRY_SECONDS) continue;
+    const otherUntried = Boolean(other.untried);
     const sooner =
-      !other.untried === !mine.untried
+      otherUntried === Boolean(mine.untried)
         ? other.triedAt < mine.triedAt
-        : !!other.untried;
+        : otherUntried;
     if (sooner) ahead++;
   }
   if (ahead < GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun) return "try";
