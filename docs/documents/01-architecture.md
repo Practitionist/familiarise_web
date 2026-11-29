@@ -56,7 +56,7 @@ sequenceDiagram
     Browser->>API: 3. POST /documents { storagePath, originalName, mimeType, fileSize, description, parentDocumentId }
     API->>SB: verifyDirectUploadedObject (4 KB range magic-byte header check)
     API->>DB: BEGIN + SELECT 1 FROM "Appointment" WHERE id = $1 FOR UPDATE
-    API->>DB: Replay lookup by storagePath; re-resolve party on tx, repeat the checks, allocate the slot + INSERT
+    API->>DB: Replay lookup by storagePath, then re-resolve party on tx, repeat the checks, allocate the slot + INSERT
     API->>DB: COMMIT
     API-->>Browser: 201 Created (200 when the replay found the first attempt's row)
 ```
