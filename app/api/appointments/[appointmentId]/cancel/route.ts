@@ -93,7 +93,10 @@ import {
   creditCancelRefundReason,
   wholeEventCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
-import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
+import {
+  hasActiveDisputeForAppointment,
+  REFUND_WAITS_FOR_DISPUTE_TEXT,
+} from "@/lib/payments/dispute-guard";
 import {
   quoteBookingRefund,
   type BookingRefundQuote,
@@ -591,11 +594,14 @@ function attendeeEmailGroups(
   a: AttendeesByRail,
   isClass: boolean,
   failedPaymentIds: readonly string[],
+  disputedPaymentIds: readonly string[],
 ) {
-  const failed = new Set(
-    failedPaymentIds.flatMap((id) => a.payerOf.get(id) ?? []),
-  );
-  const ok = (ids: string[]) => uniq(ids).filter((id) => !failed.has(id));
+  const payers = (paymentIds: readonly string[]) =>
+    new Set(paymentIds.flatMap((id) => a.payerOf.get(id) ?? []));
+  const failed = payers(failedPaymentIds);
+  const disputed = payers(disputedPaymentIds);
+  const ok = (ids: string[]) =>
+    uniq(ids).filter((id) => !failed.has(id) && !disputed.has(id));
   const cash = isClass
     ? "Your refund for the sessions not yet held has started and usually reaches you in 5–7 working days."
     : "Your full refund for this event has started and usually reaches you in 5–7 working days.";
@@ -613,6 +619,10 @@ function attendeeEmailGroups(
     {
       userIds: Array.from(failed),
       refundText: "Your refund is being processed.",
+    },
+    {
+      userIds: Array.from(disputed),
+      refundText: REFUND_WAITS_FOR_DISPUTE_TEXT,
     },
     { userIds: uniq(a.free), refundText: undefined },
   ].filter((g) => g.userIds.length > 0);
@@ -1529,7 +1539,12 @@ export async function POST(
           ? attendeeEmailGroups(
               attendees,
               !!appointment.class,
-              eventRefund.failures.map((f) => f.paymentId),
+              eventRefund.failures
+                .filter((f) => !f.waitsForDispute)
+                .map((f) => f.paymentId),
+              eventRefund.failures
+                .filter((f) => f.waitsForDispute)
+                .map((f) => f.paymentId),
             )
           : [];
       const [bellResults, ...stagedEmailBatches] = await Promise.all([

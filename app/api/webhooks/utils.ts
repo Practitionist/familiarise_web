@@ -1,5 +1,5 @@
 import {
-  applyDisputeVerdictToPlan,
+  applyDisputeVerdictToBooking,
   flushFreezeNotices,
   freezePlanForDispute,
   type StagedFreezeNotices,
@@ -2019,7 +2019,7 @@ export async function settleDisputeVerdict(
 ): Promise<DisputeVerdictSettlement> {
   // The plan the payment bought follows the money, in this same transaction.
   const plan = (settledAs: "won" | "lost") =>
-    applyDisputeVerdictToPlan(tx, {
+    applyDisputeVerdictToBooking(tx, {
       paymentId: dispute.paymentId,
       openedAt: dispute.createdAt,
       settledAs,

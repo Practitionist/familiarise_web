@@ -12,6 +12,7 @@ const STEP_WORDS: Record<SeatHistoryReason, string> = {
   block_lifted: "allowed back",
   rejoined: "rejoined",
   refunded: "refunded",
+  payment_dispute_lost: "ended after a lost payment dispute",
 };
 
 /** Steps a trail line shows before it counts the earlier ones. */

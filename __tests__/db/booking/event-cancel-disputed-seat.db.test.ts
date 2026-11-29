@@ -129,4 +129,25 @@ describe("a class cancel with one seat under a payment dispute", () => {
       refundOwedAttempts: 0,
     });
   });
+
+  it.each([
+    [
+      "with the whole payment deducted: nothing more is paid and the marker clears",
+      SHAPE.price,
+      0,
+    ],
+    ["with nothing deducted: the stamped refund goes out", null, UNDELIVERED],
+  ])("dispute closed %s", async (_label, deductedAmountPaise, refunded) => {
+    const { disputed, dispute } = await cancelWithDisputedSeat();
+    await prisma.dispute.update({
+      where: { id: dispute.id },
+      data: { status: "CLOSED", deductedAmountPaise },
+    });
+    await pastGrace(disputed.paymentId);
+
+    await retryAutoRefunds({ limit: 50 });
+
+    expect(await refundedPaise(disputed.paymentId)).toBe(refunded);
+    expect((await markerOf(disputed.paymentId)).refundOwedKey).toBeNull();
+  });
 });

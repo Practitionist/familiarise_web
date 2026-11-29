@@ -20,7 +20,11 @@ import {
 } from "@/lib/booking/backup-interest";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
-import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
+import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
+import { releaseParticipant } from "@/lib/booking/participants";
+import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
+import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
+import { NOVU_WORKFLOWS, type AnnouncementPayload } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import {
@@ -32,11 +36,11 @@ import { notificationHref } from "@/lib/novu/resolve-href";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 
-/** The `BookingStatusHistory.reason` of a session or proposal the freeze released. */
-export const DISPUTE_FREEZE_REASON = "PAYMENT_DISPUTE_OPENED";
-
-const FREEZE_NOTICE_REASON =
+const FREEZE_EMAIL_REASON =
   "a payment dispute was opened on this plan, so its upcoming sessions went back to the plan and none can be booked until the bank decides";
+
+const formatCount = (n: number) =>
+  n === 1 ? "1 upcoming session" : `${n} upcoming sessions`;
 
 const FROZEN_PLAN_SELECT = {
   id: true,
@@ -96,12 +100,12 @@ export async function freezePlanForDispute(
     },
   });
   if (proposal) {
-    // `restoredAt` is what the reschedule caps read: this close costs nobody a move.
+    // The note is what the reschedule caps read: this close costs nobody a move.
     await transitionRescheduleRequest(tx, {
       where: { id: proposal.id },
       to: "EXPIRED",
       reason: DISPUTE_FREEZE_REASON,
-      data: { restoredAt: args.now },
+      data: { resolutionNote: DISPUTE_FREEZE_REASON },
     });
     await settleParentAfterReschedule(tx, proposal, {
       actorUserId: null,
@@ -178,41 +182,51 @@ export async function freezePlanForDispute(
     (id): id is string => typeof id === "string",
   );
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
-  // The notice is dated by the first session released, or by the freeze itself.
-  const noticeAt = released[0]?.startsAt ?? args.now;
-  const zones = await resolveRecipientTimezones(userIds, tx);
+  const title = sub.subscriptionPlan.title;
+  const bells = await stagePlanBells(tx, userIds, {
+    key: `dispute-freeze:${args.disputeRowId}`,
+    payload: {
+      title: "Plan paused by a payment dispute",
+      content:
+        released.length > 0
+          ? `A payment dispute was opened on ${title}. Its ${formatCount(released.length)} went back to the plan, and no session can be booked until the bank decides.`
+          : `A payment dispute was opened on ${title}. No session can be booked on it until the bank decides.`,
+      linkUrl: dashboardUrl,
+    },
+  });
+  // An email names a session only when one was cancelled.
+  const emails =
+    released.length > 0
+      ? await stageAppointmentCancelledEmail(tx, {
+          appointmentId: wrapper.id,
+          userIds,
+          startsAt: released[0].startsAt,
+          cancelledBy: "Familiarise",
+          reason: FREEZE_EMAIL_REASON,
+          dashboardUrl,
+        })
+      : [];
+  return { bells, emails, waiters };
+}
+
+/** One bell per recipient under the general notice, keyed per recipient. */
+async function stagePlanBells(
+  tx: Tx,
+  userIds: readonly string[],
+  notice: { key: string; payload: AnnouncementPayload },
+): Promise<(StagedTrigger | null)[]> {
   const bells: (StagedTrigger | null)[] = [];
   for (const userId of userIds) {
     bells.push(
       await stageBell(tx, {
-        workflowId: NOVU_WORKFLOWS.APPOINTMENT_CANCELLED,
+        workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
         recipients: [userId],
-        payload: {
-          appointmentType: "subscription session",
-          planTitle: sub.subscriptionPlan.title,
-          consultantName: expert?.name ?? "Consultant",
-          consulteeName: learner?.name ?? "Client",
-          cancelledBy: "Familiarise",
-          reason: FREEZE_NOTICE_REASON,
-          dateTime: formatNotificationDateTime(
-            noticeAt,
-            zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
-          ),
-          dashboardUrl,
-        },
-        dedupeKey: `dispute-freeze:${args.disputeRowId}:${userId}`,
+        payload: notice.payload,
+        dedupeKey: `${notice.key}:${userId}`,
       }),
     );
   }
-  const emails = await stageAppointmentCancelledEmail(tx, {
-    appointmentId: wrapper.id,
-    userIds,
-    startsAt: noticeAt,
-    cancelledBy: "Familiarise",
-    reason: FREEZE_NOTICE_REASON,
-    dashboardUrl,
-  });
-  return { bells, emails, waiters };
+  return bells;
 }
 
 /** The attempt after the freeze committed. Never throws: the outbox relays deliver a miss. */
@@ -229,58 +243,150 @@ export async function flushFreezeNotices(
   await flushBackupInterestNotices(staged.waiters);
 }
 
-const PLAN_END_SELECT = {
-  id: true,
-  status: true,
-  planEndsAt: true,
-  schedulingPeriodStartsAt: true,
-  schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
-
-async function livePlanOf(tx: Tx, paymentId: string) {
-  const payment = await tx.payment.findUnique({
-    where: { id: paymentId },
+const VERDICT_SELECT = {
+  userId: true,
+  appointment: {
     select: {
-      appointment: { select: { subscription: { select: PLAN_END_SELECT } } },
+      id: true,
+      organizationId: true,
+      classId: true,
+      webinarId: true,
+      subscription: {
+        select: {
+          id: true,
+          status: true,
+          planEndsAt: true,
+          schedulingPeriodStartsAt: true,
+          schedulingTimezone: true,
+          requestedBy: { select: { user: { select: { id: true } } } },
+          subscriptionPlan: {
+            select: {
+              durationInMonths: true,
+              title: true,
+              consultantProfile: { select: { user: { select: { id: true } } } },
+            },
+          },
+        },
+      },
     },
+  },
+} satisfies Prisma.PaymentSelect;
+
+type VerdictArgs = {
+  paymentId: string;
+  /** When the dispute opened: a plan it froze resumes later by the time since. */
+  openedAt: Date;
+  settledAs: "won" | "lost";
+  now: Date;
+};
+type DisputedBooking = NonNullable<
+  Prisma.PaymentGetPayload<{ select: typeof VERDICT_SELECT }>["appointment"]
+>;
+
+/**
+ * The booking's half of a dispute verdict. Callers run it once, in the
+ * transaction whose compare-and-set records the verdict.
+ */
+export async function applyDisputeVerdictToBooking(
+  tx: Tx,
+  args: VerdictArgs,
+): Promise<void> {
+  const payment = await tx.payment.findUnique({
+    where: { id: args.paymentId },
+    select: VERDICT_SELECT,
   });
-  const sub = payment?.appointment?.subscription;
-  return sub && LIVE_SUBSCRIPTION_STATUSES.includes(sub.status) ? sub : null;
+  const booking = payment?.appointment;
+  if (!payment || !booking) return;
+  if (booking.subscription) {
+    await applyVerdictToPlan(tx, booking, booking.subscription, args);
+  } else if (
+    (booking.classId || booking.webinarId) &&
+    args.settledAs === "lost"
+  ) {
+    await endDisputedSeat(tx, booking.id, payment.userId, args.now);
+  }
 }
 
 /**
- * The plan's half of a dispute verdict. Callers run it once, in the
- * transaction whose compare-and-set records the verdict.
- *
  * Settled in the platform's favour: the plan's end moves out by the time the
- * dispute was open. Settled against it: the plan ends now, and the plan-end
- * pass pays only what is undelivered and still held, which is nothing when the
- * whole payment was lost. The rule for a partly lost dispute is this branch.
+ * dispute was open, and both sides are told. Settled against it: the plan
+ * ends now, and the plan-end pass pays only what is undelivered and still
+ * held, which is nothing when the whole payment was lost. The rule for a
+ * partly lost dispute is this branch.
  */
-export async function applyDisputeVerdictToPlan(
+async function applyVerdictToPlan(
   tx: Tx,
-  args: {
-    paymentId: string;
-    openedAt: Date;
-    settledAs: "won" | "lost";
-    now: Date;
-  },
+  booking: DisputedBooking,
+  sub: NonNullable<DisputedBooking["subscription"]>,
+  args: VerdictArgs,
 ): Promise<void> {
-  const sub = await livePlanOf(tx, args.paymentId);
-  if (!sub) return;
+  if (!LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) return;
   const endsAt = subscriptionPlanEnd(sub);
   if (args.settledAs === "lost" && endsAt.getTime() <= args.now.getTime()) {
     return;
   }
   const frozenMs = Math.max(0, args.now.getTime() - args.openedAt.getTime());
-  await tx.subscription.updateMany({
+  const newEnd =
+    args.settledAs === "won" ? new Date(endsAt.getTime() + frozenMs) : args.now;
+  const moved = await tx.subscription.updateMany({
     where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
-    data: {
-      planEndsAt:
-        args.settledAs === "won"
-          ? new Date(endsAt.getTime() + frozenMs)
-          : args.now,
-    },
+    data: { planEndsAt: newEnd },
   });
+  if (moved.count === 0 || args.settledAs === "lost") return;
+
+  // Staged with the verdict; the outbox relay delivers it.
+  const userIds = [
+    sub.subscriptionPlan.consultantProfile?.user.id,
+    sub.requestedBy?.user.id,
+  ].filter((id): id is string => typeof id === "string");
+  const zones = await resolveRecipientTimezones(userIds, tx);
+  for (const userId of userIds) {
+    await stageBell(tx, {
+      workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
+      recipients: [userId],
+      payload: {
+        title: "Plan resumed",
+        content: `The payment dispute on ${sub.subscriptionPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
+          newEnd,
+          zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
+        )}.`,
+        linkUrl: notificationHref(booking.organizationId, "appointments"),
+      } satisfies AnnouncementPayload,
+      dedupeKey: `dispute-resumed:${sub.id}:${newEnd.getTime()}:${userId}`,
+    });
+  }
+}
+
+/**
+ * A class or webinar seat whose dispute was lost ends with no refund: the seat
+ * is released, its room access is revoked, and the place it held opens to the
+ * waitlist. The event runs on for every other seat.
+ */
+async function endDisputedSeat(
+  tx: Tx,
+  appointmentId: string,
+  userId: string,
+  now: Date,
+): Promise<void> {
+  const seat = await tx.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      userId,
+      role: "CONSULTEE",
+      status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+    },
+    select: { id: true, status: true },
+  });
+  if (!seat) return;
+  const released = await releaseParticipant(
+    tx,
+    { id: seat.id, role: "CONSULTEE" },
+    {
+      fromIn: [seat.status],
+      history: { reason: "payment_dispute_lost", actorUserId: null },
+    },
+  );
+  if (released === 0) return;
+  await persistSeatRevocationInTx(tx, appointmentId, [userId]);
+  await stageSeatOpenedNotices(tx, appointmentId, now);
 }

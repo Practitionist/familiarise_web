@@ -69,7 +69,8 @@ export type WholeEventRefundSummary = {
   refundsIssued: number;
   refundedPaise: number;
   childRefundIds: string[];
-  failures: { paymentId: string; error: string }[];
+  /** `waitsForDispute`: the seat's refund is owed and waits for its payment dispute. */
+  failures: { paymentId: string; error: string; waitsForDispute?: true }[];
   /** Seats whose balance was already fully refunded — a re-run, not an error. */
   skippedAlreadyRefunded: number;
   /** Seats stamped owed but left for the retry sweep once the inline bite was spent. */
@@ -481,6 +482,7 @@ export async function refundWholeEventPayments(
       summary.failures.push({
         paymentId: marker.paymentId,
         error: `Payment ${marker.paymentId} has an open dispute (${dispute}); resolve it before refunding`,
+        waitsForDispute: true,
       });
       continue;
     }
@@ -504,6 +506,7 @@ export async function refundWholeEventPayments(
         summary.failures.push({
           paymentId: marker.paymentId,
           error: `Payment ${marker.paymentId} has an open dispute; resolve it before refunding`,
+          waitsForDispute: true,
         });
         break;
       case "failed":

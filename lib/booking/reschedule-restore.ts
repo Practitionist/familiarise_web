@@ -1,3 +1,4 @@
+import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import type { Tx } from "@/lib/prisma";
 import { AppointmentStatus } from "@prisma/client";
@@ -283,8 +284,8 @@ export async function restoreRescheduledBooking(
     });
     await settleParentAfterReschedule(tx, request, meta);
     await tx.rescheduleRequest.updateMany({
-      where: { id: request.id },
-      data: { restoredAt: new Date() },
+      where: { id: request.id, resolutionNote: null },
+      data: { resolutionNote: DISPUTE_FREEZE_REASON },
     });
     return 0;
   }

@@ -37,6 +37,18 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
+const freezePlanForDispute = jest.fn(async (..._a: unknown[]) => ({
+  bells: [],
+  emails: [],
+  waiters: { bells: [], emails: [] },
+}));
+const flushFreezeNotices = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  freezePlanForDispute: (...a: unknown[]) => freezePlanForDispute(...a),
+  flushFreezeNotices: (...a: unknown[]) => flushFreezeNotices(...a),
+  applyDisputeVerdictToBooking: jest.fn(),
+}));
+
 jest.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   razorpayClient: {
@@ -274,6 +286,54 @@ describe("PM-4 — handleDisputeCreated pages when it can't link the dispute", (
 
     expect(recordSystemError).not.toHaveBeenCalled();
     expect(store.disputes).toHaveLength(1);
+  });
+});
+
+describe("a dispute freezes the booking its payment bought", () => {
+  const open = (disputeId: string, status = "open") =>
+    handleDisputeCreated(
+      disputeId,
+      "pay_charge_f",
+      5000,
+      "INR",
+      "fraudulent",
+      status,
+      null,
+      true,
+    );
+  beforeEach(() => {
+    razorpayPaymentsFetch.mockResolvedValue({ order_id: "order_f" });
+    store.payments.set("pay_db_f", {
+      id: "pay_db_f",
+      paymentIntent: "order_f",
+      userId: "user_1",
+    });
+  });
+
+  it("freezes inside the transaction that records it, tells both sides after the commit, and a replayed webhook does nothing more", async () => {
+    await open("disp_f");
+
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(1);
+    expect(freezePlanForDispute.mock.calls[0][1]).toMatchObject({
+      paymentId: "pay_db_f",
+    });
+    expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+    expect(flushFreezeNotices.mock.invocationCallOrder[0]).toBeGreaterThan(
+      freezePlanForDispute.mock.invocationCallOrder[0],
+    );
+
+    await open("disp_f");
+
+    expect(store.disputes).toHaveLength(1);
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(1);
+    expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+  });
+
+  it("a dispute that arrives already decided freezes nothing", async () => {
+    await open("disp_won", "won");
+
+    expect(store.disputes).toHaveLength(1);
+    expect(freezePlanForDispute).not.toHaveBeenCalled();
   });
 });
 

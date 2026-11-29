@@ -12,6 +12,7 @@ export const SEAT_HISTORY_REASONS = [
   "block_lifted",
   "rejoined",
   "refunded",
+  "payment_dispute_lost",
 ] as const;
 
 export const SeatHistoryReasonSchema = z.enum(SEAT_HISTORY_REASONS);

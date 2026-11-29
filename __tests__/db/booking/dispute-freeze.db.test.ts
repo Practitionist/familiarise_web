@@ -29,7 +29,7 @@ import {
   handleDisputeUpdated,
 } from "../../../app/api/webhooks/utils";
 import { guardAllocationInTx } from "../../../lib/booking/allocation/guards";
-import { DISPUTE_FREEZE_REASON } from "../../../lib/booking/dispute-freeze";
+import { DISPUTE_FREEZE_REASON } from "../../../lib/booking/released-sessions";
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;

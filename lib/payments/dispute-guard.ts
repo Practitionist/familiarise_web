@@ -2,6 +2,10 @@ import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { DISPUTE_INACTIVE_FOR_GATING } from "./dispute-status";
 
+/** What a learner reads when their seat's refund is held behind their own payment dispute. */
+export const REFUND_WAITS_FOR_DISPUTE_TEXT =
+  "Your payment for this event is under a bank dispute, so your refund waits for the bank's decision.";
+
 export const DISPUTE_FREEZE_REFUSAL =
   "This booking has an open payment dispute, so no session can be placed on it until the bank decides.";
 

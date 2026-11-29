@@ -64,6 +64,7 @@ interface DisputeRow {
   isChargeRefundable: boolean;
   paymentId: string;
   payment: PaymentRow | null;
+  createdAt?: Date;
 }
 
 interface EarningRow {
@@ -243,6 +244,34 @@ describe("razorpay dispute reconcile", () => {
     expect(second.reconciledCount).toBe(0);
     expect(mockSettleLostDispute).toHaveBeenCalledTimes(1);
     expect(second.errors).toEqual([]);
+  });
+
+  it("a LOST via poll records what the bank took in the status write and says when the dispute opened", async () => {
+    const openedAt = new Date("2027-03-01T00:00:00.000Z");
+    seedLinkedDispute({ createdAt: openedAt });
+    mockGetDispute.mockResolvedValue({
+      disputeId: "disp_1",
+      status: "lost",
+      evidence: {},
+      isChargeRefundable: false,
+      dueBy: undefined,
+      paymentId: "pay_rzp_1",
+      amountDeductedPaise: 14_000,
+    });
+
+    await reconcileDisputes();
+
+    expect(mockDisputeUpdateMany.mock.calls[0][0]).toMatchObject({
+      where: { disputeId: "disp_1", status: "NEEDS_RESPONSE" },
+      // Capped at the 10,000 disputed.
+      data: { status: "LOST", deductedAmountPaise: 10_000 },
+    });
+    expect(mockSettleLostDispute).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ disputeId: "disp_1", createdAt: openedAt }),
+      "LOST",
+      14_000,
+    );
   });
 
   it("an id-less row resolves through the order join", async () => {
