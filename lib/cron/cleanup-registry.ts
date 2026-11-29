@@ -2251,7 +2251,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       alwaysRun:
-        "Compares Supabase Storage objects with product file rows; vendor state.",
+        "Compares R2 product-bucket objects with product file rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
