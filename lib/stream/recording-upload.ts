@@ -434,12 +434,18 @@ export async function verifyRecordingUpload(
   }
 
   let probe: Awaited<ReturnType<typeof probeMp4>>;
+  // One deadline covers the HEAD and every range read of the probe.
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new Error("The upload probe timed out")),
+    PROBE_TIMEOUT_MS,
+  );
+  const { signal } = deadline;
   try {
-    const head = await headR2Object({ key: session.storageKey });
+    const head = await headR2Object({ key: session.storageKey, signal });
     if (!head || head.contentLength !== session.sizeBytes) {
       return rejected(session, "SIZE_MISMATCH");
     }
-    const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
     probe = await probeMp4({
       size: session.sizeBytes,
       read: async (start, endInclusive) => {
@@ -460,6 +466,8 @@ export async function verifyRecordingUpload(
       error: error instanceof Error ? error.message : String(error),
     });
     return { kind: "unavailable" };
+  } finally {
+    clearTimeout(timer);
   }
   if (!probe.ok) return rejected(session, probe.reason);
   const video = probe;
