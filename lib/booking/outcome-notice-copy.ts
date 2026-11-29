@@ -21,6 +21,9 @@ export interface SeatRefund {
   destination: RefundDestination;
 }
 
+/** A refund already recorded for the recipient's seat for this session: succeeded, or still being processed. */
+export type PriorRefund = "refunded" | "processing";
+
 export interface NoticeCopy {
   subject: string;
   lines: string[];
@@ -38,8 +41,8 @@ export interface ProposedNoticeInput {
   windowClosesWhen: string;
   /** The recipient seat's refund; null for a host, or a seat nothing was paid for. */
   refund: SeatRefund | null;
-  /** The recipient seat was already refunded for this session, so nothing more is promised. */
-  alreadyRefunded: boolean;
+  /** The recipient seat's refund for this session already exists, so nothing more is promised. */
+  priorRefund: PriorRefund | null;
   hasRecording: boolean;
 }
 
@@ -86,6 +89,13 @@ function refundClause(refund: SeatRefund, tail: string): string {
   }
 }
 
+const PRIOR_REFUND: Record<PriorRefund, string> = {
+  refunded:
+    "it counts as a missed session, and this session has already been refunded",
+  processing:
+    "it counts as a missed session, and a refund for this session is already being processed",
+};
+
 /** A void's 14 days run from its verdict's confirmation, which no notice can date in advance. */
 const LATER = `${MAKEUP_WINDOW_DAYS} days later`;
 
@@ -108,8 +118,8 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
       if (input.refund) {
         return `it counts as a missed session, and we'll ${refundClause(input.refund, `automatically ${LATER}`)}`;
       }
-      return input.alreadyRefunded
-        ? "it counts as a missed session, and this session has already been refunded"
+      return input.priorRefund
+        ? PRIOR_REFUND[input.priorRefund]
         : "it counts as a missed session";
     case "class":
       if (side === "host") {
@@ -118,8 +128,8 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
       if (input.refund) {
         return `it counts as a missed session: the expert then has ${MAKEUP_WINDOW_DAYS} days to hold a make-up, or we'll ${refundClause(input.refund, "automatically")}`;
       }
-      return input.alreadyRefunded
-        ? "it counts as a missed session, and this session has already been refunded"
+      return input.priorRefund
+        ? PRIOR_REFUND[input.priorRefund]
         : `it counts as a missed session: the expert then has ${MAKEUP_WINDOW_DAYS} days to hold a make-up`;
   }
 }

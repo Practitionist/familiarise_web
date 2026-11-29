@@ -108,7 +108,7 @@ function cardPayment(
     currency: "INR" as const,
     refunds: [] as {
       amountPaise: number;
-      status: "SUCCEEDED" | "FAILED";
+      status: "SUCCEEDED" | "FAILED" | "PENDING";
       dedupeKey: string | null;
     }[],
     disputes: [],
@@ -384,6 +384,45 @@ it("promises nothing more to a seat already refunded for this session, and still
   );
   expect(bell("refunded")).not.toContain("or we'll");
   expect(bell("partial")).toContain("or we'll refund it automatically.");
+});
+
+it("tells a seat whose refund for this session is still in progress that it is being processed, not that it was refunded", async () => {
+  const moving = {
+    ...cardPayment("moving", 80_000),
+    refunds: [
+      {
+        amountPaise: 20_000,
+        status: "PENDING" as const,
+        dedupeKey: "occ:occ-1:pay:pay-moving",
+      },
+    ],
+  };
+  findAppointment.mockResolvedValue({
+    ...consultation,
+    consultation: null,
+    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    participants: [seat("moving")],
+    payment: [moving],
+  } satisfies OutcomePartiesRow);
+  findUsers.mockResolvedValue([]);
+  ZONES.moving = "Asia/Kolkata";
+
+  const prepared = await prepareProposedOutcomeNotices({
+    ...SESSION,
+    outcome: "CUT_SHORT",
+    outcomeAt: OUTCOME_AT,
+  });
+  const message = (
+    prepared!.bells.find((b) => b.recipients[0] === "moving")!.payload as {
+      message: string;
+    }
+  ).message;
+
+  expect(message).toContain(
+    "it counts as a missed session, and a refund for this session is already being processed.",
+  );
+  expect(message).not.toContain("already been refunded");
+  expect(message).not.toContain("or we'll");
 });
 
 it("scopes each group seat's notice to that seat's own organisation, and the host's to the booking's", async () => {

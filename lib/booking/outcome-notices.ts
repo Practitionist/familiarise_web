@@ -43,6 +43,7 @@ import {
   type NoticeBooking,
   type NoticeCopy,
   type NoticeSide,
+  type PriorRefund,
   type RefundDestination,
   type SeatRefund,
 } from "./outcome-notice-copy";
@@ -185,13 +186,13 @@ function seatRefundOf(
   booking: NoticeBooking,
   seat: Seat,
   session: { occurrenceId: string; startsAt: Date },
-): { refund: SeatRefund | null; alreadyRefunded: boolean } {
+): { refund: SeatRefund | null; priorRefund: PriorRefund | null } {
   if (
     booking !== "consultation" &&
     booking !== "class" &&
     booking !== "webinar"
   ) {
-    return { refund: null, alreadyRefunded: false };
+    return { refund: null, priorRefund: null };
   }
   const claimed = row.payment.filter(
     (p) =>
@@ -199,19 +200,22 @@ function seatRefundOf(
       (seat.paymentId === null || seat.paymentId === p.id) &&
       seatSessionClaim(session, seat, p) === "refund",
   );
-  const spent = (p: (typeof claimed)[number]) =>
-    sessionRefundSpent(
-      p.refunds,
-      occurrenceRefundKey(session.occurrenceId, p.id),
-    );
-  const owed = claimed.filter((p) => !spent(p));
-  const alreadyRefunded = owed.length < claimed.length;
+  const keyOf = (p: (typeof claimed)[number]) =>
+    occurrenceRefundKey(session.occurrenceId, p.id);
+  const spent = claimed.filter((p) => sessionRefundSpent(p.refunds, keyOf(p)));
+  const owed = claimed.filter((p) => !spent.includes(p));
+  // Only a refund that has succeeded is called refunded; one still PENDING is being processed.
+  const moving = spent.some((p) =>
+    p.refunds.some((r) => r.dedupeKey === keyOf(p) && r.status === "PENDING"),
+  );
+  let priorRefund: PriorRefund | null = null;
+  if (spent.length > 0) priorRefund = moving ? "processing" : "refunded";
   const paise = owed.reduce(
     (sum, p) => sum + refundableBalancePaise(Number(p.amount), p),
     0,
   );
   const currency = owed[0]?.currency;
-  if (paise <= 0 || !currency) return { refund: null, alreadyRefunded };
+  if (paise <= 0 || !currency) return { refund: null, priorRefund };
   return {
     refund: {
       amountText:
@@ -220,7 +224,7 @@ function seatRefundOf(
           : null,
       destination: refundDestinationOf(owed),
     },
-    alreadyRefunded: false,
+    priorRefund: null,
   };
 }
 
@@ -233,8 +237,8 @@ interface Party {
   organizationId: string | null;
   /** A learner's refund, if their seat's verdict voids it. */
   refund: SeatRefund | null;
-  /** A learner whose seat this session was already refunded for, under settlement's own key. */
-  alreadyRefunded: boolean;
+  /** A learner's refund for this session already made, or still being processed, under settlement's own key. */
+  priorRefund: PriorRefund | null;
 }
 
 /** The hosts the session had, and the learner seats that held it: a seat taken after it started was never in it. */
@@ -263,7 +267,7 @@ async function readParties(
     const seat = hosts.includes(userId) ? undefined : seats.get(userId);
     const owed = seat
       ? seatRefundOf(row, shape.booking, seat, session)
-      : { refund: null, alreadyRefunded: false };
+      : { refund: null, priorRefund: null };
     return {
       userId,
       side: seat ? "learner" : "host",
@@ -402,7 +406,7 @@ export async function prepareProposedOutcomeNotices(
       sessionWhen: when(session.startsAt, zone),
       windowClosesWhen: when(closesAt, zone),
       refund: party.refund,
-      alreadyRefunded: party.alreadyRefunded,
+      priorRefund: party.priorRefund,
       hasRecording,
     }),
     href: reportHref(party, session.appointmentId, session.occurrenceId),

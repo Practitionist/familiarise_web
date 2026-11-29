@@ -17,7 +17,7 @@ const base: ProposedNoticeInput = {
   sessionWhen: "Mon, 23 Nov 2026 · 3:30 PM IST",
   windowClosesWhen: CLOSE,
   refund: { amountText: "₹1,500.00", destination: "you" },
-  alreadyRefunded: false,
+  priorRefund: null,
   hasRecording: false,
 };
 const silence = (over: Partial<ProposedNoticeInput>) =>
