@@ -5924,7 +5924,7 @@ enum DigitalProductCategory {
   ARCHIVE
   IMAGE
   AUDIO
-  VIDEO // Not accepted by the create or update schema yet
+  VIDEO // MP4 only; a product is files or videos, never both
 }
 
 enum DigitalProductAssetStatus {
