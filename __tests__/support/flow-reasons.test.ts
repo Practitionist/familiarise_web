@@ -29,6 +29,7 @@ function noShowReasons(isProvider: boolean): string[] {
     appointmentType: "CONSULTATION",
     isOrgContext: false,
     isProvider,
+    reportsAsHost: isProvider,
     isOrgOperator: false,
     stage: "COMPLETED",
     startsAt: null,

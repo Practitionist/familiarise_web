@@ -32,6 +32,7 @@ function ctx(overrides: Partial<SupportContext> = {}): SupportContext {
     appointmentType: "CONSULTATION" as SupportContext["appointmentType"],
     isOrgContext: false,
     isProvider: false,
+    reportsAsHost: false,
     isOrgOperator: false,
     stage: "UPCOMING",
     startsAt: new Date("2026-08-01T10:00:00Z"),
