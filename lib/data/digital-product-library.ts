@@ -55,7 +55,9 @@ export async function readDigitalProductLibrary(
     },
   });
   const views = await readBuyerFiles(purchases);
-  return purchases.map(({ id, createdAt, amountPaise, product }) => {
+  // A product with no consultant owner has no seller to show, so it is left out.
+  return purchases.flatMap(({ id, createdAt, amountPaise, product }) => {
+    if (!product.consultantProfile) return [];
     const { files, removed } = views.get(id) ?? { files: [], removed: [] };
     return {
       purchaseId: id,

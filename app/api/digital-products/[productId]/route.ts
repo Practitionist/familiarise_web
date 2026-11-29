@@ -101,7 +101,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
-  if (viewerProfileId === product.consultantProfileId) {
+  if (viewerProfileId && viewerProfileId === product.consultantProfileId) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),
       prisma.digitalProductPurchase.groupBy({

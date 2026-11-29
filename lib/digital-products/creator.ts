@@ -96,13 +96,17 @@ export async function requireOwnedProduct(
         },
       })
     : null;
-  if (!product) {
+  if (!product || !consultantProfileId) {
     return {
       ok: false,
       error: jsonError(404, "NOT_FOUND", "Product not found"),
     };
   }
-  return { ok: true, product, userId: auth.session.user.id };
+  return {
+    ok: true,
+    product: { ...product, consultantProfileId },
+    userId: auth.session.user.id,
+  };
 }
 
 /** A URL slug from the title plus a random suffix, so two titles never collide. */
