@@ -12,6 +12,8 @@ This document explains how an org and its plans surface on the public marketplac
 
 The enterprise layer's public-facing footprint is just two things. The first is per-type org-owned plans that opt into the marketplace via `OrgPlanVisibility`; the org's "catalog" is now simply its visible plans rather than a separate model. The second is public org pages for HOST and HYBRID orgs that opt into discovery by setting `Organization.isPublic = true`.
 
+A hosting org can also own and sell digital products (`DigitalProduct.organizationId`, always `PUBLIC`). They are discoverable through `digitalProductDiscoverableWhere()` only while `ENABLE_HOST_ORGS` is on and the org is `ACTIVE` and `canHost`, are listed in the org page's main column and on `/explore/products` with the org named as the seller, and are never listed on an expert's page. See [Digital products](../../digital-products/01-architecture.md), "Ownership".
+
 The standalone `OrganizationPlan` model and the `/catalog` route set were both removed in the #778 elegance pass, because a separate "org catalog" table duplicated the bookable shape of the four per-type plans. The catalog an org exposes is now exactly its `ConsultationPlan`, `SubscriptionPlan`, `WebinarPlan`, and `ClassPlan` rows (those with `organizationId` set) whose `visibility` is public. Do not reintroduce `OrganizationPlan`.
 
 ## Plan visibility (`OrgPlanVisibility`)

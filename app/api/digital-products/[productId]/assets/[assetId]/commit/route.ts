@@ -5,14 +5,17 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, digitalProductUploadLimiter } from "@/lib/rate-limit";
-import { jsonError, requireOwnedProduct } from "@/lib/digital-products/creator";
+import {
+  jsonError,
+  requireProductManager,
+} from "@/lib/digital-products/creator";
 import { verifyDigitalProductAsset } from "@/lib/digital-products/verify-asset";
 
 type RouteParams = { params: Promise<{ productId: string; assetId: string }> };
 
 export async function POST(_request: Request, { params }: RouteParams) {
   const { productId, assetId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const limited = await applyRateLimit(
     digitalProductUploadLimiter,

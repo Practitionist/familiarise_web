@@ -1,5 +1,9 @@
 import type { DigitalProductStatus, OrgPlanVisibility } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import {
+  isOrgCatalogManager,
+  organizationCanSell,
+} from "@/lib/digital-products/seller";
 
 export interface ProductForSale {
   id: string;
@@ -28,7 +32,7 @@ export async function checkProductForSale(
 ): Promise<
   { ok: true; product: ProductForSale } | { ok: false; code: SaleRefusal }
 > {
-  const product = await prisma.digitalProduct.findUnique({
+  const row = await prisma.digitalProduct.findUnique({
     where: { id: productId },
     select: {
       id: true,
@@ -38,20 +42,28 @@ export async function checkProductForSale(
       status: true,
       takenDownAt: true,
       pricePaise: true,
+      organization: { select: { status: true, canHost: true } },
     },
   });
-  if (!product) return { ok: false, code: "NOT_FOUND" };
-  // A product with no consultant owner is not for sale.
-  if (
-    product.status !== "PUBLISHED" ||
-    product.takenDownAt ||
-    !product.consultantProfileId
-  ) {
+  if (!row) return { ok: false, code: "NOT_FOUND" };
+  const { organization, ...product } = row;
+  // An organisation's product is on sale only while the organisation may sell.
+  const sellerCanSell = product.consultantProfileId
+    ? true
+    : product.organizationId !== null && organizationCanSell(organization);
+  if (product.status !== "PUBLISHED" || product.takenDownAt || !sellerCanSell) {
     return { ok: false, code: "NOT_FOR_SALE" };
   }
   if (
     buyer.consultantProfileId &&
     buyer.consultantProfileId === product.consultantProfileId
+  ) {
+    return { ok: false, code: "OWN_PRODUCT" };
+  }
+  if (
+    !product.consultantProfileId &&
+    product.organizationId &&
+    (await isOrgCatalogManager(prisma, buyer.id, product.organizationId))
   ) {
     return { ok: false, code: "OWN_PRODUCT" };
   }

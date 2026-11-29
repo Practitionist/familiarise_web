@@ -63,7 +63,7 @@ function EditDigitalProduct({
     <DashboardContent className="content-flush-bottom flex flex-1 flex-col">
       <DashboardErrorBoundary>
         <DigitalProductEditorContainer
-          consultantId={consultantId}
+          home={{ kind: "consultant", consultantId }}
           product={product.data}
         />
       </DashboardErrorBoundary>

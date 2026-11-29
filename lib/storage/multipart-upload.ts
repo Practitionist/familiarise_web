@@ -197,7 +197,15 @@ export function insertProductAssetUploadTx(
 /** A product file's session; the product and its owner ride in the same read, so another product's id reads as none. */
 export function findProductAssetUpload(
   db: Pick<PrismaLike, "multipartUpload">,
-  where: { assetId: string; productId: string; consultantProfileId: string },
+  where: {
+    assetId: string;
+    productId: string;
+    /** The product's owner pair, exactly as stored: one consultant or one organisation. */
+    owner: {
+      consultantProfileId: string | null;
+      organizationId: string | null;
+    };
+  },
 ) {
   return db.multipartUpload.findFirst({
     where: {
@@ -205,7 +213,10 @@ export function findProductAssetUpload(
       productAsset: {
         id: where.assetId,
         productId: where.productId,
-        product: { consultantProfileId: where.consultantProfileId },
+        product: {
+          consultantProfileId: where.owner.consultantProfileId,
+          organizationId: where.owner.organizationId,
+        },
       },
     },
     select: uploadSessionSelect,

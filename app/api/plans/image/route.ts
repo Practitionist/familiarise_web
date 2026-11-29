@@ -8,6 +8,7 @@ import {
 } from "@/lib/supabase";
 import { apiError } from "@/lib/errors";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
+import { managesOrgProducts } from "@/lib/digital-products/creator";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api/parse";
 
@@ -179,6 +180,7 @@ async function writePlanImageUrl(
           slug: true,
           status: true,
           takenDownAt: true,
+          organization: { select: { slug: true } },
         },
       });
       if (product.status === "PUBLISHED" && !product.takenDownAt) {
@@ -220,8 +222,20 @@ async function verifyPlanOwnership(
       return plan?.consultantProfile?.userId === userId;
     }
     case "digital-products": {
-      const product = await prisma.digitalProduct.findUnique(ownerSelect);
-      return product?.consultantProfile?.userId === userId;
+      const product = await prisma.digitalProduct.findUnique({
+        where: { id: planId },
+        select: {
+          organizationId: true,
+          consultantProfile: { select: { userId: true } },
+        },
+      });
+      if (product?.consultantProfile) {
+        return product.consultantProfile.userId === userId;
+      }
+      // An organisation's product: a catalog manager, as every other product write.
+      return product?.organizationId
+        ? managesOrgProducts(product.organizationId, "write")
+        : false;
     }
   }
 }

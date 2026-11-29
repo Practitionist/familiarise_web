@@ -75,10 +75,9 @@ export async function POST(_request: Request, { params }: RouteParams) {
     });
     const claimed = await lockDigitalProductPurchase(productId, buyerId, () =>
       prisma.$transaction(async (tx) => {
-        // Product lock before the purchase row: a racing last-file removal or takedown is seen here.
-        if (!(await lockDeliverableDigitalProduct(tx, productId))) {
-          return "NO_DELIVERABLE" as const;
-        }
+        // Product lock before the purchase row: a racing last-file removal, takedown or seller change is seen here.
+        const deliverable = await lockDeliverableDigitalProduct(tx, productId);
+        if (deliverable !== "DELIVERABLE") return deliverable;
         const owned = await tx.digitalProductPurchase.findFirst({
           where: { productId, buyerId, status: "SUCCEEDED" },
           select: { id: true },
@@ -99,6 +98,12 @@ export async function POST(_request: Request, { params }: RouteParams) {
       }),
     );
     if (!claimed) return alreadyOwned();
+    if (claimed === "NOT_SELLING") {
+      return NextResponse.json(
+        { error: "This product is not available", code: "NOT_FOR_SALE" },
+        { status: SALE_REFUSAL_STATUS.NOT_FOR_SALE },
+      );
+    }
     if (claimed === "NO_DELIVERABLE") {
       return NextResponse.json(
         {

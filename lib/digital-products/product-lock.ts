@@ -1,4 +1,5 @@
 import type { Tx } from "@/lib/prisma";
+import { sellingOwnerWhere } from "@/lib/digital-products/seller";
 
 /** Serialises every file-set change of one product: reservations, verifications and removals. */
 export async function lockDigitalProductRow(
@@ -8,11 +9,16 @@ export async function lockDigitalProductRow(
   await tx.$executeRaw`SELECT 1 FROM "DigitalProduct" WHERE id = ${productId} FOR UPDATE`;
 }
 
-/** Locks the product row, then answers whether a buyer could download it: not taken down, a VERIFIED file. */
+export type DeliverableCheck = "DELIVERABLE" | "NO_DELIVERABLE" | "NOT_SELLING";
+
+/**
+ * Locks the product row, then answers whether a buyer could get it now: not
+ * taken down with a VERIFIED file, and an owner who may sell (`sellingOwnerWhere`).
+ */
 export async function lockDeliverableDigitalProduct(
   tx: Tx,
   productId: string,
-): Promise<boolean> {
+): Promise<DeliverableCheck> {
   await lockDigitalProductRow(tx, productId);
   const deliverable = await tx.digitalProduct.findFirst({
     where: {
@@ -22,5 +28,10 @@ export async function lockDeliverableDigitalProduct(
     },
     select: { id: true },
   });
-  return deliverable !== null;
+  if (!deliverable) return "NO_DELIVERABLE";
+  const selling = await tx.digitalProduct.findFirst({
+    where: { id: productId, ...sellingOwnerWhere() },
+    select: { id: true },
+  });
+  return selling ? "DELIVERABLE" : "NOT_SELLING";
 }

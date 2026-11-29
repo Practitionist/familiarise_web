@@ -60,3 +60,40 @@ it("archives the creator's products, drops the buyer's unpaid rows and purges fi
     data: { purgedAt: now },
   });
 });
+
+it("never reaches an organisation's products: every product filter is on the consultant owner", async () => {
+  process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
+  jest.clearAllMocks();
+  const now = new Date();
+  await scrubDigitalProductsTx(db as unknown as Tx, "u_member", now);
+  await purgeErasedCreatorFiles(db as unknown as Db, "u_member", now);
+
+  // An organisation's product has no consultantProfile, so no filter below can match it.
+  const ownProducts = { consultantProfile: { userId: "u_member" } };
+  expect(db.digitalProduct.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { ...ownProducts, status: { not: "ARCHIVED" } },
+    }),
+  );
+  expect(updateMany).toHaveBeenCalledWith({
+    where: { ...ownProducts, status: { not: "ARCHIVED" } },
+    data: { status: "ARCHIVED", archivedAt: now },
+  });
+  expect(updateMany).toHaveBeenCalledWith({
+    where: {
+      product: ownProducts,
+      status: { in: ["PENDING", "VERIFIED"] },
+    },
+    data: { status: "SUPERSEDED", supersededAt: now },
+  });
+  expect(db.digitalProductAsset.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { product: ownProducts, purgedAt: null },
+    }),
+  );
+  const productFilters = [
+    ...db.digitalProduct.findMany.mock.calls,
+    ...db.digitalProductAsset.findMany.mock.calls,
+  ].map((call) => JSON.stringify(call));
+  expect(productFilters.some((f) => f.includes("organization"))).toBe(false);
+});

@@ -12,7 +12,8 @@ import { updateDigitalProductSchema } from "@/schemas/digital-products";
 import {
   jsonError,
   parseBody,
-  requireOwnedProduct,
+  requireProductManager,
+  viewerManagesProduct,
 } from "@/lib/digital-products/creator";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
@@ -82,6 +83,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
     select: {
       id: true,
       consultantProfileId: true,
+      organizationId: true,
       title: true,
       subtitle: true,
       slug: true,
@@ -101,7 +103,13 @@ export async function GET(_request: Request, { params }: RouteParams) {
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
-  if (viewerProfileId && viewerProfileId === product.consultantProfileId) {
+  const manages =
+    !auth.error &&
+    (await viewerManagesProduct(
+      { consultantProfileId: viewerProfileId },
+      product,
+    ));
+  if (manages) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),
       prisma.digitalProductPurchase.groupBy({
@@ -164,7 +172,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
 
 export async function PATCH(request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const { product } = owned;
   if (product.takenDownAt) {
@@ -255,7 +263,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
 export async function DELETE(_request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
 
   // Product lock first, as the settle takes it before the purchase CAS.

@@ -1,0 +1,387 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * Who manages an organisation's product, through the real routes and the real
+ * `requireOrgAccess`: a catalog manager of the owning organisation reaches every
+ * owner door; a member without `catalog.manage`, a manager of another
+ * organisation, a consultant who is not a member and a platform operator do
+ * not (operators keep only their own doors, here the download bypass). The
+ * organisation routes create a PUBLIC draft only while hosting organisations are
+ * enabled and refuse a visibility in the body.
+ */
+
+type Actor = {
+  id: string;
+  role: "USER" | "ADMIN";
+  consultantProfileId: string | null;
+};
+const ACTORS: Record<string, Actor> = {
+  manager: { id: "u_mgr", role: "USER", consultantProfileId: null },
+  member: { id: "u_member", role: "USER", consultantProfileId: null },
+  otherOrg: { id: "u_other", role: "USER", consultantProfileId: null },
+  consultant: { id: "u_cp", role: "USER", consultantProfileId: "cp_x" },
+  operator: { id: "u_admin", role: "ADMIN", consultantProfileId: null },
+};
+let mockActor: Actor = ACTORS.manager;
+
+jest.mock("../../lib/auth-session-lookup", () => ({
+  __esModule: true,
+  lookupSession: async () => ({
+    kind: "found",
+    session: { user: { ...mockActor, twoFactorEnabled: true } },
+  }),
+}));
+jest.mock("next/cache", () => ({
+  revalidatePath: jest.fn(),
+  revalidateTag: jest.fn(),
+  unstable_cache: <T>(fn: T) => fn,
+}));
+jest.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: async () => null,
+  digitalProductDownloadLimiter: {},
+  digitalProductUploadLimiter: {},
+}));
+jest.mock("../../lib/storage/r2-client", () => ({
+  createR2PresignedGetUrl: () => "https://r2/signed",
+}));
+const mockAccess = { entitled: false, mimeType: "application/pdf" };
+jest.mock("server-only", () => ({}));
+jest.mock("../../lib/digital-products/delivery", () => ({
+  ...jest.requireActual("../../lib/digital-products/delivery"),
+  recordBuyerAccess: async () => mockAccess.entitled,
+}));
+
+const orgs: Record<string, { status: string; canHost: boolean }> = {
+  org_a: { status: "ACTIVE", canHost: true },
+  org_b: { status: "ACTIVE", canHost: true },
+};
+const memberships: Record<string, { status: string; role: string }> = {
+  "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
+  "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
+  "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
+};
+const mockProduct = {
+  id: "dp_org",
+  consultantProfileId: null,
+  organizationId: "org_a",
+  organization: { slug: "org-a" },
+  slug: "org-guide",
+  title: "Org guide",
+  subtitle: null,
+  description: "A guide the organisation sells.",
+  category: "DOCUMENT",
+  pricePaise: 50_000,
+  status: "DRAFT",
+  visibility: "PUBLIC",
+  coverImagePath: null,
+  previewAssetId: null,
+  allowVideoDownload: false,
+  takenDownAt: null,
+  takedownReason: null,
+  publishedAt: null,
+  archivedAt: null,
+};
+const mockCreated: Array<Record<string, unknown>> = [];
+const mockWrites: string[] = [];
+
+jest.mock("../../lib/prisma", () => {
+  const product = {
+    findUnique: async () => ({ ...mockProduct }),
+    // Honours the owner predicate: a consultant id never matches an organisation's product.
+    findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+      typeof where.consultantProfileId === "string" ? null : { ...mockProduct },
+    findMany: async () => [],
+    update: async () => {
+      mockWrites.push("update");
+      return { id: "dp_org", status: "DRAFT", updatedAt: new Date() };
+    },
+    updateMany: async () => {
+      mockWrites.push("updateMany");
+      return { count: 1 };
+    },
+    delete: async () => {
+      mockWrites.push("delete");
+      return mockProduct;
+    },
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      mockCreated.push(data);
+      return { id: "dp_new", slug: String(data.slug), status: "DRAFT" };
+    },
+  };
+  const db = {
+    organization: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        orgs[where.id]
+          ? {
+              id: where.id,
+              canSponsor: false,
+              billingAccount: null,
+              ...orgs[where.id],
+            }
+          : null,
+    },
+    membership: {
+      findUnique: async ({
+        where,
+      }: {
+        where: {
+          userId_organizationId: { userId: string; organizationId: string };
+        };
+      }) => {
+        const { userId, organizationId } = where.userId_organizationId;
+        const m = memberships[`${userId}|${organizationId}`];
+        return m ? { id: `m_${userId}`, userId, organizationId, ...m } : null;
+      },
+    },
+    digitalProduct: product,
+    digitalProductAsset: {
+      findMany: async () => [],
+      findFirst: async () => ({
+        id: "as_1",
+        lineageId: "as_1",
+        version: 1,
+        status: "VERIFIED",
+        storageKey: "products/dp_org/as_1/as_1.pdf",
+        originalName: "guide.pdf",
+        mimeType: mockAccess.mimeType,
+        durationSeconds: 600,
+        product: {
+          consultantProfileId: null,
+          organizationId: "org_a",
+          takenDownAt: null,
+          allowVideoDownload: false,
+        },
+      }),
+    },
+    digitalProductPurchase: {
+      groupBy: async () => [],
+      findFirst: async () => null,
+    },
+  };
+  const tx = { ...db, $executeRaw: async () => 1 };
+  return {
+    __esModule: true,
+    default: {
+      ...db,
+      $transaction: (cb: (t: typeof tx) => unknown) => cb(tx),
+    },
+  };
+});
+
+import {
+  GET as getProduct,
+  PATCH,
+  DELETE,
+} from "../../app/api/digital-products/[productId]/route";
+import { POST as publish } from "../../app/api/digital-products/[productId]/publish/route";
+import { POST as archive } from "../../app/api/digital-products/[productId]/archive/route";
+import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
+import { GET as play } from "../../app/api/digital-products/[productId]/assets/[assetId]/play/route";
+import {
+  GET as listOrgProducts,
+  POST as createOrgProduct,
+} from "../../app/api/organizations/[orgId]/digital-products/route";
+import { managesOrgProducts } from "../../lib/digital-products/creator";
+
+const params = { params: Promise.resolve({ productId: "dp_org" }) };
+const fileParams = {
+  params: Promise.resolve({ productId: "dp_org", assetId: "as_1" }),
+};
+const orgParams = { params: Promise.resolve({ orgId: "org_a" }) };
+const json = (body: unknown) =>
+  new Request("http://x", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json" },
+  });
+
+const OWNER_DOORS: Array<[string, () => Promise<Response>]> = [
+  ["PATCH", () => PATCH(json({ title: "A new title" }), params)],
+  ["DELETE", () => DELETE(new Request("http://x"), params)],
+  ["publish", () => publish(new Request("http://x"), params)],
+  ["archive", () => archive(new Request("http://x"), params)],
+];
+
+beforeEach(() => {
+  process.env.ENABLE_HOST_ORGS = "true";
+  process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
+  mockCreated.length = 0;
+  mockWrites.length = 0;
+  mockAccess.entitled = false;
+  mockAccess.mimeType = "application/pdf";
+  orgs.org_a = { status: "ACTIVE", canHost: true };
+});
+
+describe("the owner doors of an organisation's product", () => {
+  it.each(OWNER_DOORS)("a catalog manager passes %s", async (_name, call) => {
+    mockActor = ACTORS.manager;
+    const res = await call();
+    expect(res.status).toBeLessThan(300);
+  });
+
+  it.each(
+    ["member", "otherOrg", "consultant", "operator"].flatMap((who) =>
+      OWNER_DOORS.map(([name, call]) => [who, name, call] as const),
+    ),
+  )("%s is refused %s with 404 and nothing written", async (who, _n, call) => {
+    mockActor = ACTORS[who];
+    const res = await call();
+    expect(res.status).toBe(404);
+    expect(mockWrites).toEqual([]);
+  });
+
+  it("refuses a manager of an organisation that is no longer ACTIVE", async () => {
+    mockActor = ACTORS.manager;
+    orgs.org_a = { status: "SUSPENDED", canHost: true };
+    expect((await publish(new Request("http://x"), params)).status).toBe(404);
+    expect(mockWrites).toEqual([]);
+  });
+
+  it("refuses publishing while hosting organisations are off", async () => {
+    mockActor = ACTORS.manager;
+    delete process.env.ENABLE_HOST_ORGS;
+    const res = await publish(new Request("http://x"), params);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("HOST_ORGS_DISABLED");
+    expect(mockWrites).toEqual([]);
+  });
+});
+
+describe("the owner view and the owner arm of download", () => {
+  it("a catalog manager gets the owner view; the others get the public one", async () => {
+    mockActor = ACTORS.manager;
+    const owner = await (
+      await getProduct(new Request("http://x"), params)
+    ).json();
+    expect(owner.data.buyerCount).toBe(0);
+    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+      mockActor = ACTORS[who];
+      const res = await getProduct(new Request("http://x"), params);
+      // A draft is not public, so anyone but its manager is told it is not found.
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("a catalog manager and an operator download without a purchase; others need one", async () => {
+    for (const who of ["manager", "operator"]) {
+      mockActor = ACTORS[who];
+      expect((await download(new Request("http://x"), fileParams)).status).toBe(
+        302,
+      );
+    }
+    for (const who of ["member", "otherOrg", "consultant"]) {
+      mockActor = ACTORS[who];
+      const res = await download(new Request("http://x"), fileParams);
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("NOT_ENTITLED");
+    }
+  });
+
+  it("keeps a buyer's download and play after the organisation is deactivated", async () => {
+    orgs.org_a = { status: "DEACTIVATED", canHost: true };
+    mockActor = ACTORS.member;
+    mockAccess.entitled = true;
+    expect((await download(new Request("http://x"), fileParams)).status).toBe(
+      302,
+    );
+    mockAccess.mimeType = "video/mp4";
+    const played = await play(new Request("http://x"), fileParams);
+    expect(played.status).toBe(200);
+    expect((await played.json()).url).toBe("https://r2/signed");
+  });
+
+  it("the cover authoriser's check admits only a catalog manager", async () => {
+    mockActor = ACTORS.manager;
+    await expect(managesOrgProducts("org_a", "write")).resolves.toBe(true);
+    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+      mockActor = ACTORS[who];
+      await expect(managesOrgProducts("org_a", "write")).resolves.toBe(false);
+    }
+  });
+});
+
+describe("/api/organizations/[orgId]/digital-products", () => {
+  it("creates a PUBLIC draft the organisation owns, for a catalog manager", async () => {
+    mockActor = ACTORS.manager;
+    const res = await createOrgProduct(
+      json({
+        title: "Org guide",
+        description: "A guide the organisation sells.",
+        category: "DOCUMENT",
+        pricePaise: 50_000,
+      }),
+      orgParams,
+    );
+    expect(res.status).toBe(201);
+    expect(mockCreated).toEqual([
+      expect.objectContaining({
+        organizationId: "org_a",
+        status: "DRAFT",
+        pricePaise: 50_000,
+      }),
+    ]);
+    expect(mockCreated[0]).not.toHaveProperty("consultantProfileId");
+    expect(mockCreated[0]).not.toHaveProperty("visibility");
+  });
+
+  it("refuses a visibility in the body", async () => {
+    mockActor = ACTORS.manager;
+    const res = await createOrgProduct(
+      json({
+        title: "Org guide",
+        description: "A guide the organisation sells.",
+        category: "DOCUMENT",
+        pricePaise: 50_000,
+        visibility: "ORG_ONLY",
+      }),
+      orgParams,
+    );
+    expect(res.status).toBe(400);
+    expect(mockCreated).toEqual([]);
+  });
+
+  it("refuses creation while hosting organisations are off", async () => {
+    mockActor = ACTORS.manager;
+    delete process.env.ENABLE_HOST_ORGS;
+    const res = await createOrgProduct(
+      json({
+        title: "Org guide",
+        description: "A guide the organisation sells.",
+        category: "DOCUMENT",
+        pricePaise: 50_000,
+      }),
+      orgParams,
+    );
+    expect(res.status).toBe(409);
+    expect(mockCreated).toEqual([]);
+  });
+
+  it("refuses everyone but a catalog manager, and the operator may only list", async () => {
+    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+      mockActor = ACTORS[who];
+      const res = await createOrgProduct(
+        json({
+          title: "Org guide",
+          description: "A guide the organisation sells.",
+          category: "DOCUMENT",
+          pricePaise: 50_000,
+        }),
+        orgParams,
+      );
+      expect(res.status).toBe(403);
+    }
+    expect(mockCreated).toEqual([]);
+    for (const who of ["member", "otherOrg", "consultant"]) {
+      mockActor = ACTORS[who];
+      expect(
+        (await listOrgProducts(new Request("http://x"), orgParams)).status,
+      ).toBe(403);
+    }
+    mockActor = ACTORS.operator;
+    expect(
+      (await listOrgProducts(new Request("http://x"), orgParams)).status,
+    ).toBe(200);
+  });
+});

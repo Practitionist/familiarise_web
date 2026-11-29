@@ -446,6 +446,8 @@ const savedProductSchema = z.object({ data: z.object({ id: z.string() }) });
 export async function saveDigitalProduct(
   values: DigitalProductFormValues,
   productId?: string,
+  /** Where a new product is created: the expert's own route, or an organisation's. */
+  createUrl = "/api/digital-products",
 ): Promise<string> {
   const listing = {
     title: values.title,
@@ -457,7 +459,7 @@ export async function saveDigitalProduct(
   const body = await productRequest(
     productId
       ? `/api/digital-products/${encodeURIComponent(productId)}`
-      : "/api/digital-products",
+      : createUrl,
     { method: productId ? "PATCH" : "POST", body: JSON.stringify(listing) },
     "Couldn't save the product",
   );

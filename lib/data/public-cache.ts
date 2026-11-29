@@ -88,13 +88,16 @@ export function purgeOrgSurfaces(
   }
 }
 
-/** A digital product went on or off sale or its live listing changed: its page and the creator's profile section. */
+/** A digital product went on or off sale or its live listing changed: its page and its seller's page. */
 export function purgeDigitalProductSurfaces(product: {
   consultantProfileId: string | null;
   slug: string;
+  organization?: { slug: string } | null;
 }): void {
   if (product.consultantProfileId) {
     revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  } else if (product.organization) {
+    revalidatePath(`${ORGANISATIONS_DIRECTORY}/${product.organization.slug}`);
   }
   revalidatePath(`/explore/products/${product.slug}`);
   revalidateTag(PUBLIC_PRODUCTS_TAG);

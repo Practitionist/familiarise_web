@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
+import { viewerManagesProduct } from "@/lib/digital-products/creator";
 import {
   applyRateLimit,
   digitalProductDownloadLimiter,
@@ -74,9 +75,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     );
   }
 
-  const isOwner =
-    Boolean(user.consultantProfileId) &&
-    user.consultantProfileId === asset.product.consultantProfileId;
+  const isOwner = await viewerManagesProduct(user, asset.product);
   if (!isOwner && !operator) {
     const recorded = await recordBuyerAccess({
       productId,

@@ -210,7 +210,7 @@ it("orders a settle and a last-file removal on the product row lock", async () =
   const settling = prisma.$transaction(async (tx) => {
     const ok = await lockDeliverableDigitalProduct(tx, "dp_1");
     await new Promise<void>((r) => (commit = r));
-    state.sold = ok;
+    state.sold = ok === "DELIVERABLE";
   });
   await new Promise((r) => setImmediate(r));
   const removing = removeFile(req(), file);
@@ -227,7 +227,7 @@ it("orders a settle and a last-file removal on the product row lock", async () =
   expect((await removeFile(req(), file)).status).toBe(200);
   await expect(
     prisma.$transaction((tx) => lockDeliverableDigitalProduct(tx, "dp_1")),
-  ).resolves.toBe(false);
+  ).resolves.toBe("NO_DELIVERABLE");
 });
 
 it("refuses a draft category change its files do not fit", async () => {

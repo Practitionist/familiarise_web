@@ -16,6 +16,9 @@ const mockTx = {
   recordingPurchase: { updateMany: jest.fn() },
   payment: { findUnique: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
   user: { findUnique: jest.fn() },
+  consultantEarnings: { findFirst: jest.fn() },
+  organizationEarnings: { findFirst: jest.fn() },
+  ledgerTransaction: { findUnique: jest.fn() },
 };
 const mockSettleMarker = jest.fn();
 const mockRefund = jest.fn();
@@ -119,6 +122,7 @@ jest.mock("../../lib/observability/report", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureMessage: jest.fn() }));
 
 import {
+  UnbookedProductSaleError,
   handleDigitalProductPurchaseFailure,
   handleDigitalProductPurchaseSuccess,
 } from "../../lib/payments/webhooks/digital-product-purchase";
@@ -146,7 +150,7 @@ function purchase(status: string, gatewayPaymentId: string | null = null) {
     product: {
       id: "dp-1",
       consultantProfileId: "cp-1" as string | null,
-      organizationId: null,
+      organizationId: null as string | null,
       visibility: "PUBLIC",
       status: "PUBLISHED",
       takenDownAt: null,
@@ -167,6 +171,9 @@ beforeEach(() => {
     Promise.resolve({ id: `pay-${data.paymentIntent}`, ...data }),
   );
   mockRefund.mockResolvedValue({ refundId: "rf-1" });
+  mockTx.consultantEarnings.findFirst.mockResolvedValue({ id: "earn-1" });
+  mockTx.organizationEarnings.findFirst.mockResolvedValue(null);
+  mockTx.ledgerTransaction.findUnique.mockResolvedValue({ id: "ltxn-1" });
 });
 
 it("settles a capture atomically and refunds mismatched and duplicate captures", async () => {
@@ -304,6 +311,96 @@ it("refunds a capture on a product with no owner and never grants it", async () 
       dedupeKey: "digital-product-capture:pay-order_1",
     }),
   );
+});
+
+function orgPurchase() {
+  const row = purchase("PENDING");
+  row.product = {
+    ...row.product,
+    consultantProfileId: null,
+    organizationId: "org_a",
+  };
+  return row;
+}
+
+it("settles an organisation's product to the organisation, with no consultant on the shim", async () => {
+  mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
+  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.organizationEarnings.findFirst.mockResolvedValue({ id: "org-earn-1" });
+  await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+
+  expect(mockCreateEarnings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      appointmentType: "DIGITAL_PRODUCT",
+      tx: mockTx,
+      payment: expect.objectContaining({
+        appointment: {
+          consultantProfile: null,
+          organizationId: "org_a",
+          webinar: null,
+          class: null,
+        },
+      }),
+    }),
+  );
+  // A public product's Payment names no organisation: not a B2B sale.
+  const created = mockTx.payment.create.mock.calls[0][0].data;
+  expect(created.organizationId).toBeNull();
+  expect(created).not.toHaveProperty("hostOrganizationId");
+  expect(mockStageReceipt).toHaveBeenCalled();
+  expect(mockMintInvoice).toHaveBeenCalledWith({ paymentId: "pay-order_1" });
+  expect(mockRefund).not.toHaveBeenCalled();
+});
+
+it("refunds a capture whose organisation can no longer sell, under the product lock", async () => {
+  mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
+  // Deliverable, but the seller check under the same lock fails.
+  mockTx.digitalProduct.findFirst
+    .mockResolvedValueOnce({ id: "dp-1" })
+    .mockResolvedValueOnce(null);
+  await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+
+  expect(mockTx.digitalProductPurchase.updateMany).not.toHaveBeenCalled();
+  expect(mockTx.payment.create.mock.calls[0][0].data.description).toMatch(
+    /^Auto-refund pending: NOT_SELLING .*Digital product NOT granted\.$/,
+  );
+  expect(mockCreateEarnings).not.toHaveBeenCalled();
+  expect(mockStageReceipt).not.toHaveBeenCalled();
+  expect(mockRefund).toHaveBeenCalledWith(
+    expect.objectContaining({
+      dedupeKey: "digital-product-capture:pay-order_1",
+    }),
+  );
+});
+
+it("rolls the settle back when earnings creation wrote nothing", async () => {
+  mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
+  mockCreateEarnings.mockResolvedValueOnce(null);
+  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.organizationEarnings.findFirst.mockResolvedValue(null);
+  mockTx.ledgerTransaction.findUnique.mockResolvedValue(null);
+
+  await expect(
+    handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000),
+  ).rejects.toThrow(UnbookedProductSaleError);
+  // The throw leaves the transaction callback, so nothing it wrote commits.
+  expect(mockMintInvoice).not.toHaveBeenCalled();
+  expect(mockFlushReceipt).not.toHaveBeenCalled();
+  expect(mockRefund).not.toHaveBeenCalled();
+});
+
+it("commits a sale whose whole price is the platform fee on its booking journal alone", async () => {
+  mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
+  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.organizationEarnings.findFirst.mockResolvedValue(null);
+  mockTx.ledgerTransaction.findUnique.mockResolvedValue({ id: "ltxn-1" });
+  await expect(
+    handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000),
+  ).resolves.toBeUndefined();
+  expect(mockTx.ledgerTransaction.findUnique).toHaveBeenCalledWith({
+    where: { idempotencyKey: "booking:pay-order_1" },
+    select: { id: true },
+  });
 });
 
 it("revokes the digital entitlement by its purchase link, and only then falls back to the replay", async () => {

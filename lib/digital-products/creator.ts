@@ -7,7 +7,7 @@ import type {
 } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
-import { requireApiAuth } from "@/lib/auth-helpers";
+import { requireApiAuth, requireOrgAccess } from "@/lib/auth-helpers";
 import {
   abortR2MultipartUpload,
   createR2MultipartUpload,
@@ -33,7 +33,10 @@ import { digitalProductsBucket } from "@/lib/digital-products/storage";
 
 export interface OwnedProduct {
   id: string;
-  consultantProfileId: string;
+  /** Exactly one of these is set: the consultant or the organisation that owns it. */
+  consultantProfileId: string | null;
+  organizationId: string | null;
+  organization: { slug: string } | null;
   slug: string;
   status: DigitalProductStatus;
   category: DigitalProductCategory;
@@ -73,8 +76,60 @@ export async function parseBody<S extends z.ZodTypeAny>(
   return { ok: true, data: parsed.data };
 }
 
-/** The signed-in consultant and their own product; anyone else gets 404. */
-export async function requireOwnedProduct(
+const OWNED_PRODUCT_SELECT = {
+  id: true,
+  consultantProfileId: true,
+  organizationId: true,
+  organization: { select: { slug: true } },
+  slug: true,
+  status: true,
+  category: true,
+  takenDownAt: true,
+} as const;
+
+/** The organisation catalog's gates: writes as its write routes, reads as its list. */
+const ORG_PRODUCT_GATES = {
+  write: { permission: "catalog.manage", canHost: true, requireActive: true },
+  read: { permission: "catalog.manage", canHost: true, readOnly: true },
+} as const;
+
+/**
+ * Whether the signed-in user manages the organisation's products: an ACTIVE
+ * member with `catalog.manage` through `requireOrgAccess`. A platform operator
+ * is not admitted here; operators keep their own doors.
+ */
+export async function managesOrgProducts(
+  organizationId: string,
+  mode: "read" | "write",
+): Promise<boolean> {
+  const access = await requireOrgAccess(
+    organizationId,
+    ORG_PRODUCT_GATES[mode],
+  );
+  return !access.error && access.session.user.role !== "ADMIN";
+}
+
+/** Whether the signed-in user manages the product, for its read-only owner views (owner GET, download, play). */
+export async function viewerManagesProduct(
+  viewer: { consultantProfileId?: string | null },
+  product: {
+    consultantProfileId: string | null;
+    organizationId: string | null;
+  },
+): Promise<boolean> {
+  if (product.consultantProfileId) {
+    return viewer.consultantProfileId === product.consultantProfileId;
+  }
+  return product.organizationId
+    ? managesOrgProducts(product.organizationId, "read")
+    : false;
+}
+
+/**
+ * The product, when the signed-in user manages it: its consultant, or a
+ * catalog manager of its organisation (checked on every request). Anyone else gets 404.
+ */
+export async function requireProductManager(
   productId: string,
 ): Promise<
   | { ok: true; product: OwnedProduct; userId: string }
@@ -82,30 +137,32 @@ export async function requireOwnedProduct(
 > {
   const auth = await requireApiAuth();
   if (auth.error) return { ok: false, error: auth.error };
+  const userId = auth.session.user.id;
   const consultantProfileId = auth.session.user.consultantProfileId;
-  const product = consultantProfileId
+  const own = consultantProfileId
     ? await prisma.digitalProduct.findFirst({
         where: { id: productId, consultantProfileId },
-        select: {
-          id: true,
-          consultantProfileId: true,
-          slug: true,
-          status: true,
-          category: true,
-          takenDownAt: true,
-        },
+        select: OWNED_PRODUCT_SELECT,
       })
     : null;
-  if (!product || !consultantProfileId) {
-    return {
-      ok: false,
-      error: jsonError(404, "NOT_FOUND", "Product not found"),
-    };
+  if (own) return { ok: true, product: own, userId };
+  const orgProduct = await prisma.digitalProduct.findFirst({
+    where: {
+      id: productId,
+      consultantProfileId: null,
+      organizationId: { not: null },
+    },
+    select: OWNED_PRODUCT_SELECT,
+  });
+  if (
+    orgProduct?.organizationId &&
+    (await managesOrgProducts(orgProduct.organizationId, "write"))
+  ) {
+    return { ok: true, product: orgProduct, userId };
   }
   return {
-    ok: true,
-    product: { ...product, consultantProfileId },
-    userId: auth.session.user.id,
+    ok: false,
+    error: jsonError(404, "NOT_FOUND", "Product not found"),
   };
 }
 
