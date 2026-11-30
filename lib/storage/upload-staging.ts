@@ -64,7 +64,7 @@ export function isGrantKey(folder: string, path: string): boolean {
 }
 
 /** The grant uuid a key starts with, in its grant or its published shape; null otherwise. */
-export function grantIdOf(path: string): string | null {
+function grantIdOf(path: string): string | null {
   const name = path.slice(path.lastIndexOf("/") + 1);
   return new RegExp(`^(${UUID})\\.`).exec(name)?.[1] ?? null;
 }
