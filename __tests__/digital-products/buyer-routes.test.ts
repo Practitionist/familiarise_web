@@ -161,6 +161,8 @@ const tx = {
           }
         : null,
     updateMany: jest.fn(async () => ({ count: 1 })),
+    // The claim's re-read under the lock.
+    findUnique: async () => ({ ...product }),
   },
   // The seller swap under the product lock: no row once the organisation stops selling.
   organization: {

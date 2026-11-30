@@ -9,7 +9,9 @@
  * first (or while the claim waited on the row) makes the swap miss, and the
  * claim is refused with no purchase row and no receipt. The pre-transaction
  * reads here say the organisation may sell, as a snapshot taken before the
- * deactivation would.
+ * deactivation would. The claim then re-reads, under the same lock, that the
+ * product is PUBLISHED and free and that an organisation-only product's
+ * claimer is still a member.
  */
 
 jest.mock("@sentry/nextjs", () => ({
@@ -59,6 +61,10 @@ const mockState = {
   org: { status: "ACTIVE", canHost: true },
   /** Rows the organisation swap matches: 0 when a deactivation committed first. */
   orgSwapCount: 1,
+  /** What a write that won the product lock changed, as the claim's transaction reads it. */
+  locked: {} as Partial<Product>,
+  /** Whether the claimer is still an ACTIVE member when read under the lock. */
+  lockedMember: true,
   purchases: [] as Array<Record<string, unknown>>,
 };
 
@@ -70,12 +76,19 @@ const mockTx = {
       consultantProfileId: mockState.product.consultantProfileId,
       organizationId: mockState.product.organizationId,
     })),
-    findUnique: jest.fn(async () => ({ ...mockState.product })),
+    findUnique: jest.fn(async () => ({
+      ...mockState.product,
+      ...mockState.locked,
+    })),
   },
   organization: {
     updateMany: jest.fn(async () => ({ count: mockState.orgSwapCount })),
   },
-  membership: { findFirst: jest.fn(async () => ({ id: "mem_1" })) },
+  membership: {
+    findFirst: jest.fn(async () =>
+      mockState.lockedMember ? { id: "mem_1" } : null,
+    ),
+  },
   digitalProductPurchase: {
     findFirst: jest.fn(async () => null),
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -126,6 +139,8 @@ beforeEach(() => {
   mockState.org = { status: "ACTIVE", canHost: true };
   mockState.orgSwapCount = 1;
   mockState.purchases = [];
+  mockState.locked = {};
+  mockState.lockedMember = true;
 });
 
 describe("a free claim of an organisation's product", () => {
@@ -172,5 +187,54 @@ describe("a free claim of a consultant's product", () => {
 
     expect(res.status).toBe(201);
     expect(mockTx.organization.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("a free claim re-checked under the product lock", () => {
+  it("is refused with PRICE_CHANGED when a price edit won the lock", async () => {
+    mockState.locked = { pricePaise: 50_000 };
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("PRICE_CHANGED");
+    expect(mockState.purchases).toHaveLength(0);
+    expect(mockStageReceipt).not.toHaveBeenCalled();
+  });
+
+  it("is refused as not for sale when an archive won the lock", async () => {
+    mockState.locked = { status: "ARCHIVED" };
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("NOT_FOR_SALE");
+    expect(mockState.purchases).toHaveLength(0);
+  });
+
+  it("refuses an organisation-only product once the claimer's membership was removed", async () => {
+    mockState.product = { ...orgProduct(), visibility: "ORG_ONLY" };
+    mockState.lockedMember = false;
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_MEMBERSHIP_REQUIRED");
+    expect(mockState.purchases).toHaveLength(0);
+    expect(mockTx.membership.findFirst).toHaveBeenCalledWith({
+      where: { userId: "buyer_1", organizationId: "org_a", status: "ACTIVE" },
+      select: { id: true },
+    });
+  });
+
+  it("claims as before when nothing changed, for a member of an organisation-only product", async () => {
+    mockState.product = { ...orgProduct(), visibility: "ORG_ONLY" };
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(201);
+    expect(mockState.purchases).toEqual([
+      expect.objectContaining({ amountPaise: 0, status: "SUCCEEDED" }),
+    ]);
   });
 });
