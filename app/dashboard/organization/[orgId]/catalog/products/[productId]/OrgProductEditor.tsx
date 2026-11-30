@@ -9,7 +9,11 @@ import {
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { PlannerSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { DigitalProductEditorContainer } from "@/components/offerings/editor/DigitalProductEditorContainer";
-import { useDigitalProduct } from "@/components/offerings/editor/load-offering";
+import { Button } from "@/components/ui/button";
+import {
+  productEditorMustThrow,
+  useDigitalProduct,
+} from "@/components/offerings/editor/load-offering";
 
 /** Loads the product's owner view (files, sales, status) and opens the shared editor. */
 export function OrgProductEditor({
@@ -27,10 +31,26 @@ export function OrgProductEditor({
       </>
     );
   }
-  if (product.isError) throw product.error;
+  if (productEditorMustThrow(product)) throw product.error;
   if (!product.data) notFound();
   return (
     <DashboardContent className="content-flush-bottom flex flex-1 flex-col">
+      {product.isRefetchError && (
+        <p
+          role="alert"
+          className="mb-3 flex flex-wrap items-center gap-2 text-sm text-amber-700"
+        >
+          Couldn&apos;t refresh this product; showing the last loaded version.
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={product.isFetching}
+            onClick={() => void product.refetch()}
+          >
+            Retry
+          </Button>
+        </p>
+      )}
       <DashboardErrorBoundary>
         <DigitalProductEditorContainer
           home={{ kind: "organization", orgId }}
