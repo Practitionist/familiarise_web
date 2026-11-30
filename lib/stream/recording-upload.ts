@@ -28,6 +28,7 @@ import {
   insertRecordingUpload,
   isExpiredLiveUpload,
   reapExpiredUpload,
+  reconcileExpiredOpenUpload,
   recordingUploadKey,
   rejectReasonOf,
   rejectUpload,
@@ -149,6 +150,8 @@ const uploadGateSelect = {
       updatedAt: true,
       storageKey: true,
       r2UploadId: true,
+      sizeBytes: true,
+      partSizeBytes: true,
     },
   },
   appointment: {
@@ -317,12 +320,27 @@ async function callerProfileId(userId: string): Promise<string | null> {
   return profile?.id ?? null;
 }
 
-/** A release R2 refused leaves the row ABORTED; the expire-recordings sweep retries it. */
+/**
+ * Reaps the expired sessions; false, reaping nothing more, when R2 completed an OPEN one
+ * or could not say. A release R2 refused leaves the row ABORTED; the expire-recordings sweep retries it.
+ */
 async function reapExpiredUploads(
   sessions: UploadGateRow["multipartUploads"],
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   for (const session of sessions) {
+    if (session.status === MultipartUploadStatus.OPEN) {
+      const check = await reconcileExpiredOpenUpload(session);
+      if (check.kind === "inconclusive") {
+        streamLogger.warn("Expired recording upload could not be read back", {
+          uploadId: session.id,
+          error: check.failure,
+        });
+      }
+      if (check.kind === "inconclusive" || check.kind === "completed") {
+        return false;
+      }
+    }
     const { failures } = await reapExpiredUpload(session, now);
     if (failures.length > 0) {
       streamLogger.warn("Expired recording upload's R2 storage not released", {
@@ -331,6 +349,7 @@ async function reapExpiredUploads(
       });
     }
   }
+  return true;
 }
 
 type OpenOutcome =
@@ -361,7 +380,9 @@ export async function openRecordingUpload(
     row.multipartUploads.every((u) => isExpiredLiveUpload(u, now))
   ) {
     refusal = uploadGateRefusal({ ...row, multipartUploads: [] }, gateInput);
-    if (!refusal) await reapExpiredUploads(row.multipartUploads, now);
+    if (!refusal && !(await reapExpiredUploads(row.multipartUploads, now))) {
+      refusal = "UPLOAD_IN_PROGRESS";
+    }
   }
   if (refusal === "UPLOAD_IN_PROGRESS") {
     const own = row.multipartUploads.find((u) => u.uploadedById === userId);

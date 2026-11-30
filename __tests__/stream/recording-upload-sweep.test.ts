@@ -34,6 +34,7 @@ const mockUploads = {
     return statuses.includes("DONE") ? store.settled : store.expired;
   }),
   updateMany: jest.fn(async (_args: unknown) => ({ count: casCount.value })),
+  findUnique: jest.fn(async (_args: unknown) => null as Row | null),
   deleteMany: jest.fn(
     async ({ where }: { where: { id: { in: string[] } } }) => ({
       count: where.id.in.length,
@@ -64,6 +65,7 @@ jest.mock("@/lib/prisma", () => {
     multipartUpload: {
       findMany: (a: never) => mockUploads.findMany(a),
       updateMany: (a: never) => mockUploads.updateMany(a),
+      findUnique: (a: never) => mockUploads.findUnique(a),
       deleteMany: (a: never) => mockUploads.deleteMany(a),
     },
     $transaction: (fn: (tx: unknown) => unknown) => fn(client),
@@ -108,9 +110,26 @@ const r2 = {
     }): Promise<{ success: boolean; error?: string }> => ({ success: true }),
   ),
   list: jest.fn(),
+  listParts: jest.fn(
+    async (_o: {
+      key: string;
+      signal?: AbortSignal;
+    }): Promise<
+      Array<{ partNumber: number; size: number; etag: string }>
+    > => [],
+  ),
+  head: jest.fn(
+    async (_o: {
+      key: string;
+      signal?: AbortSignal;
+    }): Promise<{ contentLength: number } | null> => null,
+  ),
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
+  listR2MultipartParts: (o: { key: string; signal?: AbortSignal }) =>
+    r2.listParts(o),
+  headR2Object: (o: { key: string; signal?: AbortSignal }) => r2.head(o),
   abortR2MultipartUpload: (...a: unknown[]) => r2.abort(...(a as [])),
   deleteR2Object: (o: { key: string; signal?: AbortSignal }) => r2.delete(o),
   listR2Keys: async (o: unknown) => {
@@ -122,6 +141,7 @@ jest.mock("@/lib/storage/r2-client", () => ({
 
 import { reportSentryMessage } from "@/lib/observability/report";
 import { CLEANUP_JOB_BUILDERS } from "@/lib/cron/cleanup-registry";
+import { R2NoSuchUploadError } from "@/lib/storage/r2-client";
 import { expireRecordings } from "@/lib/stream/recording-retention";
 
 const MIN = 60_000;
@@ -181,6 +201,8 @@ beforeEach(() => {
   listPage([]);
   r2.abort.mockResolvedValue({ success: true });
   r2.delete.mockResolvedValue({ success: true });
+  r2.listParts.mockResolvedValue([]);
+  r2.head.mockResolvedValue(null);
 });
 afterAll(() => {
   for (const name of Object.keys(R2_ENV)) delete process.env[name];
@@ -220,6 +242,13 @@ describe("expired upload sessions", () => {
       "recordings/r-s1/upload-s1.mp4",
       "recordings/r-s2/upload-s2.mp4",
     ]);
+    // Only the OPEN session is read back from R2 first; an expired ASSEMBLED one is reaped as it stands.
+    expect(r2.listParts).toHaveBeenCalledTimes(1);
+    expect(r2.listParts).toHaveBeenCalledWith({
+      key: "recordings/r-s1/upload-s1.mp4",
+      uploadId: "u-s1",
+      signal: expect.any(AbortSignal),
+    });
     expect(result).toMatchObject({ uploadsAborted: 2, failed: 0 });
   });
 
@@ -263,6 +292,130 @@ describe("expired upload sessions", () => {
     });
     expect(second).toMatchObject({ uploadRowsDeleted: 1, failed: 0 });
   });
+});
+
+describe("an expired OPEN upload is read back from R2 before it is reaped", () => {
+  const promoteCas = {
+    where: { id: "s1", status: "OPEN" },
+    data: { status: "ASSEMBLED" },
+  };
+  const abortedCas = () =>
+    mockUploads.updateMany.mock.calls.filter(
+      ([a]) => (a as { data: { status?: string } }).data.status === "ABORTED",
+    );
+
+  it("R2 completed it and the invocation stopped before the CAS: the sweep promotes the row, deletes nothing, and a later run verifies it", async () => {
+    store.expired = [session("s1")];
+    r2.listParts.mockRejectedValue(new R2NoSuchUploadError("s1"));
+    r2.head.mockResolvedValue({ contentLength: 100 });
+
+    const first = await expireRecordings();
+
+    expect(r2.head).toHaveBeenCalledWith({
+      key: "recordings/r-s1/upload-s1.mp4",
+      signal: expect.any(AbortSignal),
+    });
+    expect(mockUploads.updateMany).toHaveBeenCalledWith(promoteCas);
+    expect(abortedCas()).toEqual([]);
+    expect(r2.abort).not.toHaveBeenCalled();
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(first).toMatchObject({ uploadsAborted: 0, failed: 0 });
+
+    jest.clearAllMocks();
+    store.expired = [];
+    store.unverified = [
+      session("s1", { status: "ASSEMBLED", updatedAt: ago(11 * MIN) }),
+    ];
+    mockVerify.mockResolvedValue({ kind: "done", recordingId: "r-s1" });
+
+    const second = await expireRecordings();
+
+    expect(mockVerify).toHaveBeenCalledTimes(1);
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(second).toMatchObject({ uploadsVerified: 1, failed: 0 });
+  });
+
+  it("an unfinished upload, whose parts R2 still lists, is reaped as before", async () => {
+    store.expired = [session("s1")];
+    r2.listParts.mockResolvedValue([{ partNumber: 1, size: 100, etag: "e" }]);
+
+    const result = await expireRecordings();
+
+    expect(r2.head).not.toHaveBeenCalled();
+    expect(abortedCas()).toHaveLength(1);
+    expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
+    expect(result).toMatchObject({ uploadsAborted: 1, failed: 0 });
+  });
+
+  it.each([
+    ["no object", null],
+    ["an object of another size", { contentLength: 99 }],
+  ])(
+    "a vanished upload with %s is reaped through the expiry CAS",
+    async (_label, head) => {
+      store.expired = [session("s1")];
+      r2.listParts.mockRejectedValue(new R2NoSuchUploadError("s1"));
+      r2.head.mockResolvedValue(head);
+
+      const result = await expireRecordings();
+
+      expect(mockUploads.updateMany).not.toHaveBeenCalledWith(promoteCas);
+      expect(abortedCas()).toEqual([
+        [
+          {
+            where: expect.objectContaining({ id: "s1", OR: expect.any(Array) }),
+            data: { status: "ABORTED" },
+          },
+        ],
+      ]);
+      expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
+      expect(result).toMatchObject({ uploadsAborted: 1, failed: 0 });
+    },
+  );
+
+  it.each([
+    [
+      "ListParts answers 500",
+      () => {
+        r2.listParts.mockRejectedValueOnce(
+          new Error("R2 ListParts failed (500 Internal Server Error)"),
+        );
+      },
+      "upload s1: R2 ListParts failed (500 Internal Server Error)",
+    ],
+    [
+      "HEAD answers 500",
+      () => {
+        r2.listParts.mockRejectedValueOnce(new R2NoSuchUploadError("s1"));
+        r2.head.mockRejectedValueOnce(
+          new Error("R2 HEAD failed (500 Internal Server Error)"),
+        );
+      },
+      "upload s1: R2 HEAD failed (500 Internal Server Error)",
+    ],
+  ])(
+    "when %s it reaps nothing, counts one failure, and the next run decides",
+    async (_label, arrange, line) => {
+      store.expired = [session("s1")];
+      arrange();
+
+      const first = await expireRecordings();
+
+      expect(mockUploads.updateMany).not.toHaveBeenCalled();
+      expect(r2.abort).not.toHaveBeenCalled();
+      expect(r2.delete).not.toHaveBeenCalled();
+      expect(first.errors).toEqual([line]);
+      expect(first).toMatchObject({ uploadsAborted: 0, failed: 1 });
+      expect(failureReports()).toHaveLength(1);
+
+      jest.clearAllMocks();
+
+      const second = await expireRecordings();
+
+      expect(abortedCas()).toHaveLength(1);
+      expect(second).toMatchObject({ uploadsAborted: 1, failed: 0 });
+    },
+  );
 });
 
 describe("assembled uploads no browser verified", () => {
@@ -636,14 +789,15 @@ describe("bounded storage release", () => {
   afterEach(() => {
     jest.useRealTimers();
   });
-  /** An R2 DELETE that never answers; only its signal ends it. */
-  const hang = ({ signal }: { signal?: AbortSignal }) =>
+  /** An R2 call that never answers; only its signal ends it. */
+  const hang = (
+    { signal }: { signal?: AbortSignal },
+    message = "R2 DELETE timed out",
+  ) =>
     new Promise<{ success: boolean; error?: string }>((_resolve, reject) => {
-      signal?.addEventListener(
-        "abort",
-        () => reject(new Error("R2 DELETE timed out")),
-        { once: true },
-      );
+      signal?.addEventListener("abort", () => reject(new Error(message)), {
+        once: true,
+      });
     });
   /** Advances the fake clock in half-second steps until the run settles, for at most a minute. */
   async function runOnFakeClock() {
@@ -678,6 +832,26 @@ describe("bounded storage release", () => {
       "upload s1: R2 DELETE timed out",
     ]);
     expect(result).toMatchObject({ uploadsAborted: 2, failed: 1 });
+  });
+
+  it("a ListParts that never answers is inconclusive within the per-call cap, and the next expired upload is still reaped", async () => {
+    jest.useFakeTimers();
+    store.expired = [session("s1"), session("s2")];
+    r2.listParts.mockImplementation(async (o) =>
+      o.key.includes("upload-s1")
+        ? hang(o, "R2 ListParts timed out").then(() => [])
+        : [{ partNumber: 1, size: 100, etag: "e" }],
+    );
+    const t0 = Date.now();
+
+    const { settledAt, run } = await runOnFakeClock();
+
+    expect(settledAt).not.toBeNull();
+    const result = await run;
+    expect((settledAt ?? Infinity) - t0).toBeLessThanOrEqual(16_000);
+    expect(deletedKeys()).toEqual(["recordings/r-s2/upload-s2.mp4"]);
+    expect(result.errors).toEqual(["upload s1: R2 ListParts timed out"]);
+    expect(result).toMatchObject({ uploadsAborted: 1, failed: 1 });
   });
 
   it("caps a release at what is left of the run's budget, then starts no further upload", async () => {
