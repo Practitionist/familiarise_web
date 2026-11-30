@@ -50,7 +50,7 @@ async function verifyRecording(path: string): Promise<UploadVerdict> {
     : { status: "rejected", message: uploadRejectCopy(result.reason) };
 }
 
-/** Opens the session's upload; the host's own upload of the same file already running is resumed instead. */
+/** Opens the session's upload, or answers the host's own live one; the hook resumes that only for the same file. */
 async function openRecording(
   occurrenceId: string,
   file: File,
@@ -76,11 +76,7 @@ async function openRecording(
         : null;
     if (!own) throw error;
     const path = recordingUploadPath(own);
-    const session = await readUpload(path);
-    if (file.size !== session.sizeBytes || file.name !== session.originalName) {
-      throw error;
-    }
-    return { path, session };
+    return { path, session: await readUpload(path) };
   }
 }
 

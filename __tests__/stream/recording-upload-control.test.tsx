@@ -326,6 +326,47 @@ describe("RecordingUploadControl", () => {
     );
   });
 
+  it("resumes the host's own live upload for the same bytes under another name", async () => {
+    const file = mp4();
+    const renamed = new File([file], "talk-final.mp4", { type: "video/mp4" });
+    const fingerprint = await fingerprintOf(file);
+    mockApi(file.size);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (url.endsWith("/uploads")) {
+        sent.push({ method, url, body: null });
+        return json({ code: "UPLOAD_IN_PROGRESS", uploadId: "s-1" }, 409);
+      }
+      if (method === "GET") {
+        sent.push({ method, url, body: null });
+        return json({
+          ...sessionJson("OPEN", [], fingerprint),
+          sizeBytes: file.size,
+        });
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [renamed] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(calls()).toEqual([
+      "POST ",
+      "GET /s-1",
+      "POST /s-1/parts",
+      "PUT https://r2/part/1",
+      "POST /s-1/complete",
+      "POST /s-1/verify",
+    ]);
+  });
+
   it("does not reuse the host's own live upload for a different file, and Cancel gives it back", async () => {
     const original = await fingerprintOf(mp4());
     const other = reExported();
