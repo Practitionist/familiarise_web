@@ -15,6 +15,10 @@ import { HOUR_MS } from "./harness";
 import { gatewayReads } from "./harness-edges";
 import { handleDisputeCreated } from "../../../app/api/webhooks/utils";
 import { discoverGatewayDisputes } from "../../../lib/payments/discovery/dispute-discovery";
+import {
+  createEarningsFromPayment,
+  resolvePaymentForEarnings,
+} from "../../../lib/payments/payouts";
 
 /** A paid consultation with one unpaid earning for a dispute to hold. */
 async function paidConsultation() {
@@ -32,6 +36,26 @@ async function paidConsultation() {
   });
   return { payment, gatewayPaymentId, earningId: earning.id };
 }
+
+/** A paid consultation whose earning and `booking:<paymentId>` journal the production earnings path wrote. */
+async function bookedConsultation() {
+  const { payment, gatewayPaymentId } = await seedCapturedConsultation();
+  const resolved = await resolvePaymentForEarnings(
+    { id: payment.id },
+    "CONSULTATION",
+  );
+  if (!resolved) throw new Error("the seeded payment resolves no earnings");
+  const earningId = await createEarningsFromPayment({
+    payment: resolved.paymentForEarnings,
+    appointmentType: resolved.earningsAppointmentType,
+    teamAt: payment.createdAt,
+  });
+  if (!earningId) throw new Error("the seeded payment accrued no earning");
+  return { payment, gatewayPaymentId, earningId };
+}
+
+const journalsKeyed = (idempotencyKey: string) =>
+  prisma.ledgerTransaction.count({ where: { idempotencyKey } });
 
 const listedDispute = (
   id: string,
@@ -167,8 +191,9 @@ it("records a dispute first listed as won in one step: the row is WON and no hol
   expect(await earningStatus(earningId)).toBe("PENDING");
 });
 
-it("records a dispute first listed as lost in one step: the share is reversed once, its hold is released, and a replay changes nothing", async () => {
-  const { payment, gatewayPaymentId, earningId } = await paidConsultation();
+it("records a dispute first listed as lost in one step: the share and the booking journal are reversed once, its hold is released, and a replay changes nothing", async () => {
+  const { payment, gatewayPaymentId, earningId } = await bookedConsultation();
+  expect(await journalsKeyed(`booking:${payment.id}`)).toBe(1);
   const disputeId = `disp_dbtier_${randomUUID()}`;
   const lost = listedDispute(disputeId, gatewayPaymentId, {
     status: "lost",
@@ -186,17 +211,42 @@ it("records a dispute first listed as lost in one step: the share is reversed on
   expect(await openHoldsOf(rows[0].id)).toBe(0);
   const reversed = await reversalOf(earningId);
   expect(reversed.status).toBe("REFUNDED");
+  expect(await journalsKeyed(`chargeback:${disputeId}`)).toBe(1);
 
   const second = await discoverGatewayDisputes(never);
 
   expect(second).toMatchObject({ alreadyKnown: 1, imported: 0, errors: [] });
   expect(await disputesOf(payment.id)).toHaveLength(1);
   expect(await holdsEverOf(rows[0].id)).toBe(1);
+  expect(await journalsKeyed(`chargeback:${disputeId}`)).toBe(1);
   // The expected side is a plain literal: a row Prisma returned never matches another by structure.
   expect(await reversalOf(earningId)).toMatchObject({
     status: "REFUNDED",
     refundedShareAmount: reversed.refundedShareAmount,
   });
+});
+
+it("defers a dispute first listed as lost while its payment has no booking journal: no row, no hold, and the earning untouched", async () => {
+  const { payment, gatewayPaymentId, earningId } = await paidConsultation();
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  gatewayReads.listDisputes.mockResolvedValue([
+    listedDispute(disputeId, gatewayPaymentId, {
+      status: "lost",
+      amount_deducted: PRICE_PAISE,
+    }),
+  ]);
+
+  const run = await discoverGatewayDisputes(never);
+
+  expect(run).toMatchObject({ unknownPayment: 1, imported: 0, errors: [] });
+  expect(await disputesOf(payment.id)).toHaveLength(0);
+  expect(
+    await prisma.earningsHold.count({
+      where: { consultantEarningsId: earningId },
+    }),
+  ).toBe(0);
+  expect(await earningStatus(earningId)).toBe("PENDING");
+  expect(await journalsKeyed(`chargeback:${disputeId}`)).toBe(0);
 });
 
 it("keeps a won dispute WON when the list shows it open in a later phase, and records that once across two runs", async () => {
