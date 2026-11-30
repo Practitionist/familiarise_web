@@ -183,7 +183,10 @@ refuses a non-OWNER with `MEMBER_HAS_OBLIGATIONS` while the member has upcoming
 org sessions, live program seats or money still moving at this organization,
 and lets an OWNER force the removal. Removing a member mid-cycle is what cascades
 the member's `ACTIVE` program assignments to `CANCELLED` (see the
-`AssignmentStatus` section below).
+`AssignmentStatus` section below). A free claim of an organisation-only digital
+product holds the claimer's `ACTIVE` membership row until it commits, so a removal
+either refuses the claim (`403 ORG_MEMBERSHIP_REQUIRED`) or waits for it and
+leaves its entitlement; the removal's Serializable retry absorbs that wait.
 
 `REMOVED` is not terminal. The row is kept for the audit trail, and accepting a
 new invitation reactivates the same row to `ACTIVE` with the invited role, which
