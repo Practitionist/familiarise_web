@@ -835,10 +835,13 @@ export function handleUploadMaterial(
       );
     } catch (caught) {
       const error = scopeKeyRefusal(caught);
-      // A storage timeout does not prove the object is bad; keep it for a retry.
-      const storageUnavailable =
-        error instanceof FileRouteError && error.code === "STORAGE_UNAVAILABLE";
-      if (!storageUnavailable) {
+      // A storage timeout or a scope refusal does not prove the object bad: a retry
+      // may commit it, and the orphan sweep removes it if none does.
+      const keepUpload =
+        error instanceof FileRouteError &&
+        (error.code === "STORAGE_UNAVAILABLE" ||
+          error.code === "MATERIAL_SCOPE_INVALID");
+      if (!keepUpload) {
         await discardRefusedMaterial(config.planType, planId, body.storagePath);
       }
       throw error;

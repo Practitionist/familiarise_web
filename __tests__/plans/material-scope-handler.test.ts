@@ -270,8 +270,8 @@ describe("a class commit with a scope", () => {
       },
     ]);
     expect(calls()).not.toContain("tx.create");
-    // A refused commit discards its own uploaded object.
-    expect(deletePlanMaterial).toHaveBeenCalledWith(file(CLASS).storagePath);
+    // A corrected retry may commit the same upload; the orphan sweep removes it if none does.
+    expect(deletePlanMaterial).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -342,6 +342,7 @@ describe("a class commit with a scope", () => {
     const res = await commit({ sessionOrdinal: 2, classId: "batch-a" });
     expect(res.status).toBe(400);
     expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
+    expect(deletePlanMaterial).not.toHaveBeenCalled();
   });
 
   it("keeps the whole-offering cap at 25", async () => {
