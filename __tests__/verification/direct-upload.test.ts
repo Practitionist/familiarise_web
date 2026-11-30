@@ -48,14 +48,18 @@ jest.mock("@/lib/documents/storage-verify", () => ({
 }));
 
 const MB = 1024 * 1024;
-const counters = { ownedBytes: 0, outstanding: 0 };
+const counters = { ownedBytes: 0, outstanding: 0, referencing: 0 };
 const db = {
   consultantProfile: { findUnique: jest.fn() },
   profileVerificationDocument: {
     aggregate: jest.fn(async () => ({
       _sum: { fileSize: counters.ownedBytes },
     })),
-    count: jest.fn(async () => counters.outstanding),
+    count: jest.fn(async (args: { where: { storagePath?: string } }) =>
+      args.where.storagePath === undefined
+        ? counters.outstanding
+        : counters.referencing,
+    ),
     findFirst: jest.fn(),
     findUnique: jest.fn(),
     create: jest.fn(async (args: { data: object }) => ({
@@ -73,6 +77,8 @@ const db = {
       ...args.data,
     })),
   },
+  // The owner's share lock reads no row once erasure has stamped the user.
+  $queryRaw: jest.fn(async (..._a: unknown[]) => [{ id: "u1" }]),
   $transaction: jest.fn(),
 };
 db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) =>
@@ -108,6 +114,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   counters.ownedBytes = 0;
   counters.outstanding = 0;
+  counters.referencing = 0;
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
   });
@@ -215,6 +222,14 @@ describe("POST /api/verification/documents/commit", () => {
     expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
   });
 
+  it("writes no row for an owner erased while the commit was in flight, and deletes the object", async () => {
+    db.$queryRaw.mockResolvedValueOnce([]);
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(403);
+    expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
+    expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
+  });
+
   it("answers a replay with the row already committed", async () => {
     db.profileVerificationDocument.findFirst.mockResolvedValue({
       id: "doc_0",
@@ -229,6 +244,54 @@ describe("POST /api/verification/documents/commit", () => {
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect((await res.json()).data.id).toBe("doc_0");
     expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  it("keeps an object another row references when the commit's transaction fails", async () => {
+    counters.referencing = 1;
+    db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(500);
+    expect(db.profileVerificationDocument.count).toHaveBeenCalledWith({
+      where: { storagePath: PATH },
+    });
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("deletes an unreferenced object when the commit's transaction fails", async () => {
+    db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(500);
+    expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
+  });
+
+  it("keeps the object when the reference count itself fails", async () => {
+    db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
+    db.profileVerificationDocument.count.mockRejectedValueOnce(
+      new Error("connection reset"),
+    );
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(500);
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("answers with the row an overlapping commit wrote, re-checked inside the transaction", async () => {
+    db.profileVerificationDocument.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: "doc_0",
+        fileName: "f.pdf",
+        originalName: "degree.pdf",
+        fileSize: MB,
+        mimeType: "application/pdf",
+        fileUrl: "/api/verification/documents/doc_0/download",
+        storagePath: PATH,
+        description: null,
+      });
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.id).toBe("doc_0");
+    expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
   });
 
   it("is no longer a multipart POST on the collection route", () => {

@@ -9,7 +9,9 @@ import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { PlannerSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { OfferingEditorContainer } from "@/components/offerings/editor/OfferingEditorContainer";
 import { DigitalProductEditorContainer } from "@/components/offerings/editor/DigitalProductEditorContainer";
+import { Button } from "@/components/ui/button";
 import {
+  productEditorMustThrow,
   useDigitalProduct,
   useOfferingEvent,
 } from "@/components/offerings/editor/load-offering";
@@ -57,10 +59,26 @@ function EditDigitalProduct({
 }: Readonly<{ consultantId: string; productId: string }>) {
   const product = useDigitalProduct(productId);
   if (product.isLoading) return <EditorSkeleton />;
-  if (product.isError) throw product.error;
+  if (productEditorMustThrow(product)) throw product.error;
   if (!product.data) notFound();
   return (
     <DashboardContent className="content-flush-bottom flex flex-1 flex-col">
+      {product.isRefetchError && (
+        <p
+          role="alert"
+          className="mb-3 flex flex-wrap items-center gap-2 text-sm text-amber-700"
+        >
+          Couldn&apos;t refresh this product; showing the last loaded version.
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={product.isFetching}
+            onClick={() => void product.refetch()}
+          >
+            Retry
+          </Button>
+        </p>
+      )}
       <DashboardErrorBoundary>
         <DigitalProductEditorContainer
           home={{ kind: "consultant", consultantId }}

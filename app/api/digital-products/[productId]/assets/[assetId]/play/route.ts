@@ -52,6 +52,20 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
 
   const now = new Date();
+  // Signed before access is recorded, so a signing failure leaves the refund window open.
+  const ttlSeconds = playbackUrlTtlSeconds(
+    asset.durationSeconds === null ? null : asset.durationSeconds / 60,
+  );
+  const body: AssetPlayback = {
+    url: createR2PresignedGetUrl({
+      key: asset.storageKey,
+      bucket: digitalProductsBucket(),
+      expiresInSeconds: ttlSeconds,
+      now,
+      responseContentDisposition: "inline",
+    }),
+    expiresAt: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
+  };
   const isOwner = await viewerManagesProduct(user, asset.product);
   if (!isOwner && !operator) {
     const recorded = await recordBuyerAccess({
@@ -68,19 +82,5 @@ export async function GET(request: Request, { params }: RouteParams) {
       );
     }
   }
-
-  const ttlSeconds = playbackUrlTtlSeconds(
-    asset.durationSeconds === null ? null : asset.durationSeconds / 60,
-  );
-  const body: AssetPlayback = {
-    url: createR2PresignedGetUrl({
-      key: asset.storageKey,
-      bucket: digitalProductsBucket(),
-      expiresInSeconds: ttlSeconds,
-      now,
-      responseContentDisposition: "inline",
-    }),
-    expiresAt: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
-  };
   return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
 }

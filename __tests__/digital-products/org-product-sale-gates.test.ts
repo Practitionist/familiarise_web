@@ -82,7 +82,27 @@ jest.mock("../../lib/prisma", () => {
         : null,
     }),
     findFirst: async ({ where }: { where: Record<string, unknown> }) =>
-      mockMatches(mockRow, where) ? { id: mockRow.id } : null,
+      mockMatches(mockRow, where)
+        ? {
+            id: mockRow.id,
+            consultantProfileId: mockRow.consultantProfileId,
+            organizationId: mockRow.organizationId,
+          }
+        : null,
+  };
+  // The seller swap under the product lock matches by the same organisation where.
+  const organization = {
+    updateMany: async ({
+      where: { id, ...want },
+    }: {
+      where: { id: string } & Partial<Org>;
+    }) => {
+      const org = mockOrgs[id];
+      const hit =
+        !!org &&
+        Object.entries(want).every(([k, v]) => org[k as keyof Org] === v);
+      return { count: hit ? 1 : 0 };
+    },
   };
   const membership = {
     findUnique: async ({
@@ -97,7 +117,12 @@ jest.mock("../../lib/prisma", () => {
     },
     findFirst: async () => null,
   };
-  const db = { digitalProduct, membership, $executeRaw: async () => 1 };
+  const db = {
+    digitalProduct,
+    membership,
+    organization,
+    $executeRaw: async () => 1,
+  };
   return {
     __esModule: true,
     default: {

@@ -59,6 +59,14 @@ export async function POST(_request: Request, { params }: RouteParams) {
       "The upload has not finished yet",
     );
   }
+  // Cancelled or aborted before it could be published; the storage sweep clears the PENDING row.
+  if (result.status === "CLOSED") {
+    return jsonError(
+      409,
+      "UPLOAD_CLOSED",
+      "This upload was cancelled before it could be checked. Add the file again.",
+    );
+  }
   if (result.status === "CHANGED") {
     return jsonError(
       409,

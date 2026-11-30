@@ -152,10 +152,21 @@ const tx = {
   $queryRaw: (...a: unknown[]) => lockPurchase(...a),
   $executeRaw: async () => 1,
   digitalProduct: {
-    // The deliverable check names the files; the seller check under the same lock does not.
-    findFirst: async ({ where }: { where: Record<string, unknown> }) =>
-      ("assets" in where ? deliverable.ok : selling.ok) ? { id: "dp_1" } : null,
+    findFirst: async () =>
+      deliverable.ok
+        ? {
+            id: "dp_1",
+            consultantProfileId: product.consultantProfileId,
+            organizationId: product.organizationId,
+          }
+        : null,
     updateMany: jest.fn(async () => ({ count: 1 })),
+    // The claim's re-read under the lock.
+    findUnique: async () => ({ ...product }),
+  },
+  // The seller swap under the product lock: no row once the organisation stops selling.
+  organization: {
+    updateMany: async () => ({ count: selling.ok ? 1 : 0 }),
   },
   digitalProductPurchase: { ...purchaseModel, updateMany: stamp },
   digitalProductDownload: { create: downloadCreate },
@@ -313,7 +324,7 @@ it("locks the live purchase in the download transaction: revoked first, download
   const revoked = await downloadOnce();
   expect(revoked.status).toBe(403);
   expect(downloadCreate).not.toHaveBeenCalled();
-  expect(presign).not.toHaveBeenCalled();
+  expect(revoked.headers.get("location")).toBeNull();
   const [sql, ...values] = lockPurchase.mock.calls[0] as [
     TemplateStringsArray,
     ...unknown[],

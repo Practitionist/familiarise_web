@@ -8,7 +8,8 @@
  * refunded buyer and a stranger do not. A stale link resolves to the current
  * version, the first play stamps the refund-window end once, and a streamed
  * row is written at most once per purchase and file in 24 hours. Download of
- * a video waits on the expert's allowVideoDownload.
+ * a video waits on the expert's allowVideoDownload. The link is signed before
+ * access is recorded, so a signing failure never closes the refund window.
  */
 jest.mock("server-only", () => ({}));
 type Viewer = { id: string; consultantProfileId: string | null; role: string };
@@ -307,7 +308,7 @@ describe("play", () => {
   });
 
   it("orders a refund racing a play by the purchase lock", async () => {
-    // The refund locks the purchase first: the play finds nothing to lock and signs nothing.
+    // The refund locks the purchase first: the play finds nothing to lock and returns no link.
     mockPurchases.push(buyer());
     const refund = (tx: {
       digitalProductPurchase: { updateMany: (a: object) => Promise<unknown> };
@@ -319,8 +320,9 @@ describe("play", () => {
     const refundFirst = prisma.$transaction(refund as never);
     const lost = call(play);
     await refundFirst;
-    expect((await lost).status).toBe(403);
-    expect(presign).not.toHaveBeenCalled();
+    const refused = await lost;
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).not.toHaveProperty("url");
     expect(mockDownloads).toHaveLength(0);
 
     // The play locks first: it is recorded, and the refund commits after it.
@@ -371,5 +373,53 @@ describe("download of a video", () => {
         responseContentDisposition: expect.stringMatching(/^attachment;/),
       }),
     );
+  });
+});
+
+describe("a signing failure on first access", () => {
+  const unsigned = () => {
+    expect(mockPurchases[0].firstDownloadedAt).toBeNull();
+    expect(mockDownloads).toHaveLength(0);
+    expect(mockTx.count).toBe(0);
+  };
+  beforeEach(() => {
+    mockPurchases.push(buyer());
+    mockTx.count = 0;
+  });
+
+  it("leaves the play unrecorded when the signer throws or the products bucket is not configured", async () => {
+    presign.mockImplementationOnce(() => {
+      throw new Error("R2 is not configured");
+    });
+    await expect(call(play)).rejects.toThrow("R2 is not configured");
+    unsigned();
+
+    delete process.env.R2_DIGITAL_PRODUCTS_BUCKET;
+    await expect(call(play)).rejects.toThrow(
+      "R2_DIGITAL_PRODUCTS_BUCKET is not configured",
+    );
+    unsigned();
+  });
+
+  it("leaves the download unrecorded when the signer throws or the products bucket is not configured", async () => {
+    mockAssets[1].mimeType = "application/pdf";
+    presign.mockImplementationOnce(() => {
+      throw new Error("R2 is not configured");
+    });
+    await expect(call(download)).rejects.toThrow("R2 is not configured");
+    unsigned();
+
+    delete process.env.R2_DIGITAL_PRODUCTS_BUCKET;
+    await expect(call(download)).rejects.toThrow(
+      "R2_DIGITAL_PRODUCTS_BUCKET is not configured",
+    );
+    unsigned();
+
+    // Once signing works, the first download is recorded as before.
+    process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
+    const res = await call(download);
+    expect(res.status).toBe(302);
+    expect(mockPurchases[0].firstDownloadedAt).toEqual(mockClock);
+    expect(mockDownloads).toHaveLength(1);
   });
 });

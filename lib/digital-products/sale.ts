@@ -1,5 +1,5 @@
 import type { DigitalProductStatus, OrgPlanVisibility } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
   isOrgCatalogManager,
   organizationCanSell,
@@ -67,18 +67,52 @@ export async function checkProductForSale(
   ) {
     return { ok: false, code: "OWN_PRODUCT" };
   }
-  if (product.visibility === "ORG_ONLY") {
-    const member = product.organizationId
-      ? await prisma.membership.findFirst({
-          where: {
-            userId: buyer.id,
-            organizationId: product.organizationId,
-            status: "ACTIVE",
-          },
-          select: { id: true },
-        })
-      : null;
-    if (!member) return { ok: false, code: "ORG_MEMBERSHIP_REQUIRED" };
+  if (!(await meetsVisibility(prisma, buyer.id, product))) {
+    return { ok: false, code: "ORG_MEMBERSHIP_REQUIRED" };
   }
   return { ok: true, product };
+}
+
+/** An ORG_ONLY product sells only to an ACTIVE member of its organisation. */
+async function meetsVisibility(
+  db: Pick<PrismaLike, "membership">,
+  buyerId: string,
+  product: { visibility: OrgPlanVisibility; organizationId: string | null },
+): Promise<boolean> {
+  if (product.visibility !== "ORG_ONLY") return true;
+  if (!product.organizationId) return false;
+  const member = await db.membership.findFirst({
+    where: {
+      userId: buyerId,
+      organizationId: product.organizationId,
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+  return member !== null;
+}
+
+export type FreeClaimRecheck =
+  "OPEN" | "NOT_FOR_SALE" | "PRICE_CHANGED" | "ORG_MEMBERSHIP_REQUIRED";
+
+/** Under the product lock: still PUBLISHED, still free, and an ORG_ONLY claimer still a member. */
+export async function recheckFreeClaimTx(
+  tx: Tx,
+  productId: string,
+  buyerId: string,
+): Promise<FreeClaimRecheck> {
+  const product = await tx.digitalProduct.findUnique({
+    where: { id: productId },
+    select: {
+      status: true,
+      pricePaise: true,
+      visibility: true,
+      organizationId: true,
+    },
+  });
+  if (product?.status !== "PUBLISHED") return "NOT_FOR_SALE";
+  if (product.pricePaise !== 0) return "PRICE_CHANGED";
+  return (await meetsVisibility(tx, buyerId, product))
+    ? "OPEN"
+    : "ORG_MEMBERSHIP_REQUIRED";
 }
