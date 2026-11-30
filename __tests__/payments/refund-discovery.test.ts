@@ -109,7 +109,12 @@ const positionOf = (run: { checkpoint?: string }) =>
     since: number | null;
     window: { from: number; to: number; skip: number } | null;
     cutRuns: number;
-    deferred: { id: string; createdAt: number; triedAt: number }[];
+    deferred: {
+      id: string;
+      createdAt: number;
+      triedAt: number;
+      settled?: boolean;
+    }[];
   };
 
 beforeEach(() => {
@@ -651,11 +656,74 @@ describe("a remembered pending refund the list now shows processed", () => {
 
     expect(mockHandleRefundCreated).toHaveBeenCalledTimes(5);
     expect(run).toMatchObject({ notHeld: 0 });
-    expect(positionOf(run).deferred.map((entry) => entry.id)).toContain(
-      "rfnd_topup",
+    expect(positionOf(run).deferred).toContainEqual(
+      expect.objectContaining({ id: "rfnd_topup", settled: true }),
     );
     const keys = mockStanding.mock.calls.map(([finding]) => finding.key);
     expect(keys).not.toContain("reconcile-pending-refunds:discovery-not-held");
+  });
+
+  it("is still kept when a later run resumes the window past its page and ends it", async () => {
+    const created = NOW_S - 7 * DAY_S;
+    storedState({
+      since: NOW_S - 900,
+      window: { from: created - 1, to: NOW_S, skip: 300 },
+      cutRuns: 1,
+      deferred: [
+        {
+          id: "rfnd_topup",
+          createdAt: created,
+          triedAt: NOW_S - 7 * HOUR_S,
+          pending: true,
+          settled: true,
+        },
+      ],
+    });
+    mockList.mockResolvedValue([]);
+
+    const run = await discoverGatewayRefunds(never, minutesLater(15));
+
+    expect(mockList).toHaveBeenCalledWith(
+      { from: created - 1, to: NOW_S },
+      100,
+      300,
+    );
+    expect(run).toMatchObject({ notHeld: 0 });
+    expect(positionOf(run)).toMatchObject({ since: NOW_S, window: null });
+    expect(positionOf(run).deferred).toContainEqual(
+      expect.objectContaining({ id: "rfnd_topup", settled: true }),
+    );
+    expect(mockStanding).not.toHaveBeenCalled();
+  });
+
+  it("loses the mark when a later listing shows it pending again", async () => {
+    noPaymentHeld();
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
+    db.refund.findUnique.mockResolvedValue(null);
+    const created = NOW_S - 2 * DAY_S;
+    storedState({
+      since: NOW_S - 900,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        {
+          id: "rfnd_topup",
+          createdAt: created,
+          triedAt: NOW_S - 7 * HOUR_S,
+          pending: true,
+          settled: true,
+        },
+      ],
+    });
+    mockList.mockResolvedValue([
+      listed("rfnd_topup", { status: "pending", created_at: created }),
+    ]);
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(positionOf(run).deferred).toEqual([
+      { id: "rfnd_topup", createdAt: created, triedAt: NOW_S, pending: true },
+    ]);
   });
 });
 

@@ -75,6 +75,8 @@ const stateSchema = z.object({
         ...rememberedEntryShape,
         createdAt: z.number().int().positive(),
         pending: z.boolean().optional(),
+        /** A pending entry the list has since shown settled, still to be handed over. */
+        settled: z.boolean().optional(),
       }),
     )
     .max(MAX_REMEMBERED_DEFERRALS)
@@ -225,8 +227,6 @@ interface RefundPass {
   notHeld: NotHeld[];
   gatewayReadDeferrals: number;
   pendingWaits: number;
-  /** Remembered pending refunds listed as settled that this run had no turn for; they outlive the window's end. */
-  settledUnattempted: Set<string>;
 }
 
 /** Remembers `entry` when the id is already remembered or room is left; false otherwise. */
@@ -249,16 +249,26 @@ function withoutGatewayReadTurn(
   listed: RazorpayListedRefund,
 ): boolean {
   const { remembered, nowSeconds } = pass;
-  // A remembered pending refund the list now shows settled is due at once: its booking does not wait out the retry time.
+  // A remembered pending refund the list now shows settled is due at once: its booking does not
+  // wait out the retry time, and the mark is kept until the handler has taken it.
   const prior = remembered.get(listed.id);
-  const settledNow =
-    prior?.pending === true &&
-    mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING;
-  if (settledNow) {
-    remembered.set(listed.id, {
-      ...prior,
-      triedAt: Math.min(prior.triedAt, nowSeconds - DEFERRED_RETRY_SECONDS),
-    });
+  if (prior?.pending) {
+    const { settled: _wasSettled, ...unmarked } = prior;
+    const settledNow =
+      mapGatewayRefundStatus(listed.status) !== RefundStatus.PENDING;
+    remembered.set(
+      listed.id,
+      settledNow
+        ? {
+            ...unmarked,
+            triedAt: Math.min(
+              prior.triedAt,
+              nowSeconds - DEFERRED_RETRY_SECONDS,
+            ),
+            settled: true,
+          }
+        : unmarked,
+    );
   }
   const turn = gatewayReadTurn(
     remembered,
@@ -272,7 +282,6 @@ function withoutGatewayReadTurn(
     pass.gatewayReadDeferrals,
   );
   if (turn === "try") return false;
-  if (settledNow) pass.settledUnattempted.add(listed.id);
   if (turn === "untried") pass.notAttempted.untried.push(listed.id);
   else if (turn === "later") pass.notAttempted.overRunBound.push(listed.id);
   else if (turn === "outranked") pass.notAttempted.outranked.push(listed.id);
@@ -376,7 +385,7 @@ function expireRemembered(pass: RefundPass, windowTo: number): void {
   // The webhook sweep gives up at the same age. One given up on was reported then.
   for (const [id, entry] of pass.remembered) {
     if (entry.createdAt > windowTo - DEFERRED_KEEP_SECONDS) continue;
-    if (pass.settledUnattempted.has(id)) continue;
+    if (entry.settled) continue;
     pass.remembered.delete(id);
     if (givenUp(entry)) continue;
     pass.notHeld.push({ id, kind: expiredKind(entry) });
@@ -445,7 +454,6 @@ export async function discoverGatewayRefunds(
     notHeld: [],
     gatewayReadDeferrals: 0,
     pendingWaits: 0,
-    settledUnattempted: new Set(),
   };
   let skip = window.skip;
   let pagesHandled = 0;
