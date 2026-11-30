@@ -62,6 +62,10 @@ jest.mock("@/lib/observability/report", () => ({
 const MB = 1024 * 1024;
 const counters = { ownedBytes: 0, outstanding: 0 };
 const db = {
+  // The uploader as the commit first reads it; a live user unless a test says otherwise.
+  user: {
+    findUnique: jest.fn(async () => ({ erasedAt: null as Date | null })),
+  },
   consultantProfile: { findUnique: jest.fn() },
   profileVerificationDocument: {
     aggregate: jest.fn(async () => ({
@@ -261,6 +265,20 @@ describe("POST /api/verification/documents/commit", () => {
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect((await res.json()).data.id).toBe("doc_0");
     expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  it("refuses a replay for an uploader already erased before the replay lookup, and deletes only the staged object", async () => {
+    db.user.findUnique.mockResolvedValueOnce({ erasedAt: new Date(0) });
+    db.profileVerificationDocument.findFirst.mockResolvedValue({
+      id: "doc_0",
+      storagePath: PATH,
+    });
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(403);
+    expect(db.profileVerificationDocument.findFirst).not.toHaveBeenCalled();
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockCopy).not.toHaveBeenCalled();
+    expect(mockDeleteAsset.mock.calls).toEqual([["upload-staging", STAGED]]);
   });
 
   it("deletes only its fresh copy and keeps the staged object when the commit's transaction fails", async () => {

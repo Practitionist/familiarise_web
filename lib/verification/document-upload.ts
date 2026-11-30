@@ -5,7 +5,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
 import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
@@ -169,6 +172,10 @@ export async function commitVerificationUpload(
       ok: false,
       response: verificationRefusal(refusal.status, refusal.error),
     };
+  }
+  if (!(await isUnerasedUser(userId))) {
+    await discardStaged("documents", input.storagePath);
+    return { ok: false, response: verificationRefusal(403, NOT_AN_EXPERT) };
   }
   const ofGrant = {
     uploadedByUserId: userId,

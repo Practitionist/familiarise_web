@@ -112,6 +112,7 @@ jest.mock("../../lib/prisma", () => {
         })),
         count: jest.fn(async () => 0),
       },
+      user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
       $transaction: jest.fn(async (run: (client: typeof tx) => unknown) =>
         run(tx),
       ),

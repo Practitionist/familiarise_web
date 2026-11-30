@@ -76,6 +76,7 @@ jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
     profileVerificationDocument: table,
+    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
     // The uploader's share lock finds a live user.
     $queryRaw: jest.fn(async () => [{ id: "u1" }]),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {

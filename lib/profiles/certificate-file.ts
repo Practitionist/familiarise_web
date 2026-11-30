@@ -1,7 +1,10 @@
 import "server-only";
 
 import prisma from "@/lib/prisma";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { FileRouteError } from "@/lib/documents/api-error";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
@@ -129,12 +132,19 @@ export async function commitCertificateFile(
     row && isKeyOfGrant(row.fileStoragePath, input.storagePath)
       ? certificateFileView(row)
       : null;
+  const folder = certificationUploadFolder(userId, certificationId);
+  // Erasure purges the owner's certificate folders; an erased owner gets no replay answer and keeps no staged object.
+  if (!(await isUnerasedUser(userId))) {
+    if (isGrantKey(folder, input.storagePath)) {
+      await discardStaged(BUCKET, input.storagePath);
+    }
+    throw new FileRouteError("NOT_FOUND");
+  }
   const current = await ownCertification(userId, certificationId);
   if (!current) throw new FileRouteError("NOT_FOUND");
   const replay = replayOf(current);
   if (replay) return replay;
 
-  const folder = certificationUploadFolder(userId, certificationId);
   if (!isGrantKey(folder, input.storagePath)) {
     throw new FileRouteError("INVALID_INPUT");
   }

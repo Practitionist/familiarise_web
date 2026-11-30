@@ -59,6 +59,7 @@ const byPath = (storagePath: unknown) =>
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
     planMaterial: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
         const found = byId(where.id);

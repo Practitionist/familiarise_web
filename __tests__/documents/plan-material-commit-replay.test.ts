@@ -58,6 +58,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
+      user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
       consultationPlan: plan,
       subscriptionPlan: plan,
       webinarPlan: plan,

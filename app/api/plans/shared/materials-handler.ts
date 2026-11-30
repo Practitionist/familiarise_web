@@ -56,7 +56,10 @@ import {
   type SessionPlanKind,
 } from "@/lib/plans/material-scope";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -744,10 +747,20 @@ export function handleMaterialUploadUrl(
 }
 
 /**
- * First in a commit's transaction: a personal plan's only manager is its owner,
- * and erasure deletes that plan's materials, so an erased committer writes nothing.
+ * A personal plan's only manager is its owner, and erasure deletes that plan's
+ * materials, so an erased committer writes nothing and its staged object goes.
  */
-async function refuseErasedCommitter(tx: Tx, userId: string): Promise<void> {
+async function refuseErasedCommitter(
+  userId: string,
+  stagedPath: string,
+): Promise<void> {
+  if (await isUnerasedUser(userId)) return;
+  await discardStaged("documents", stagedPath);
+  throw new FileRouteError("FORBIDDEN");
+}
+
+/** First in a commit's transaction: the write lands only while the committer is not erased. */
+async function lockUnerasedCommitterTx(tx: Tx, userId: string): Promise<void> {
   if (!(await lockUnerasedUserTx(tx, userId))) {
     throw new FileRouteError("FORBIDDEN");
   }
@@ -775,6 +788,7 @@ export function handleUploadMaterial(
     const scope = body.scope ?? null;
     refuseScopeOnSessionlessPlan(config.planModel, scope);
     requireGrantKey(config.planType, planId, body.storagePath);
+    await refuseErasedCommitter(userId, body.storagePath);
     const ofGrant: Prisma.PlanMaterialWhereInput = {
       ...whereClause,
       storagePath: { startsWith: grantKeyPrefix(body.storagePath) },
@@ -790,7 +804,7 @@ export function handleUploadMaterial(
     let outcome;
     try {
       outcome = await prisma.$transaction(async (tx) => {
-        await refuseErasedCommitter(tx, userId);
+        await lockUnerasedCommitterTx(tx, userId);
         await lockPlanRowForUpdate(tx, config.planModel, planId);
         // A replay of a commit whose response was lost returns the row the
         // first attempt wrote, instead of a duplicate.
@@ -1043,6 +1057,7 @@ export function handleReplaceMaterial(
       body.scope,
     );
     requireGrantKey(access.planType, access.planId, body.storagePath);
+    await refuseErasedCommitter(userId, body.storagePath);
     const publicRow = () =>
       prisma.planMaterial.findUniqueOrThrow({
         where: { id: materialId },
@@ -1061,7 +1076,7 @@ export function handleReplaceMaterial(
     let swapped: boolean;
     try {
       swapped = await prisma.$transaction(async (tx) => {
-        await refuseErasedCommitter(tx, userId);
+        await lockUnerasedCommitterTx(tx, userId);
         const moved =
           body.scope === undefined
             ? {}

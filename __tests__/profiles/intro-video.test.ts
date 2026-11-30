@@ -160,7 +160,8 @@ const mockUpdateMany = jest.fn(
   },
 );
 // The owner's row as erasure leaves it; the share lock reads no row once it is erased.
-const mockOwner = { erased: false };
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
 jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
@@ -170,6 +171,11 @@ jest.mock("@/lib/prisma", () => {
 });
 function mockModels() {
   return {
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+      })),
+    },
     consultantProfile: {
       findFirst: jest.fn(
         async (args: { where: { id: string; userId: string } }) =>
@@ -263,6 +269,7 @@ beforeEach(() => {
   sizes.clear();
   mintedKey = KEY_A;
   mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
   heldDelete = null;
   Object.assign(row, {
     videoIntroPath: null,
@@ -395,6 +402,21 @@ describe("commitIntroVideo", () => {
     expect(calls).toEqual([]);
     expect(mockHead).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an owner already erased before the replay lookup and any storage read, and deletes only the staged object", async () => {
+    await committed(KEY_A, 30);
+    const url = row.videoIntroPath;
+    stage(KEY_A, mp4({ seconds: 30 }));
+    mockOwner.erasedAtStart = true;
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(calls).toEqual([`delete:${stagedOf(KEY_A)}`]);
+    expect(mockHead).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(row.videoIntroPath).toBe(url);
   });
 
   it("refuses a published key as a commit path, before any storage call", async () => {

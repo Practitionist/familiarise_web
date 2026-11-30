@@ -154,7 +154,8 @@ const pick = (r: CertRow) => ({
   fileSize: r.fileSize,
 });
 // The owner's row as erasure leaves it; the share lock reads no row once it is erased.
-const mockOwner = { erased: false };
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
 jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
@@ -164,6 +165,11 @@ jest.mock("@/lib/prisma", () => {
 });
 function mockModels() {
   return {
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+      })),
+    },
     certification: {
       findFirst: jest.fn(async (args: { where: Partial<CertRow> }) => {
         const r = certs.find((c) =>
@@ -257,6 +263,7 @@ beforeEach(() => {
   gates.clear();
   certs.length = 0;
   mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
   certs.push(
     {
       id: "c1",
@@ -513,6 +520,24 @@ describe("commit", () => {
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
     expect(info).not.toHaveBeenCalled();
+    expect(pointed(certs[0])).toBe(committed);
+  });
+
+  it("refuses an owner already erased before the replay lookup and any storage read, and deletes only the staged object", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    await commit(post(commitBody(grant)), params("c1"));
+    const committed = pointed(certs[0]);
+    calls.length = 0;
+    info.mockClear();
+    copy.mockClear();
+    stage(grant, PDF);
+    mockOwner.erasedAtStart = true;
+    const res = await commit(post(commitBody(grant)), params("c1"));
+    expect(res.status).toBe(404);
+    expect(calls).toEqual([`delete:${stagedOf(grant)}`]);
+    expect(info).not.toHaveBeenCalled();
+    expect(copy).not.toHaveBeenCalled();
     expect(pointed(certs[0])).toBe(committed);
   });
 

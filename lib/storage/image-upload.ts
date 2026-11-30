@@ -1,7 +1,10 @@
 import "server-only";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   purgeDigitalProductSurfaces,
@@ -380,6 +383,11 @@ export async function commitImageUpload(
   const declared = declaredMimeOf(owner, path);
   if (!declared) return { ok: false, code: "IMAGE_PATH_INVALID" };
 
+  // Erasure purges a user's image folders; an erased owner gets no replay answer and keeps no staged object.
+  if ("userId" in owner && !(await isUnerasedUser(owner.userId))) {
+    await discardStaged(bucket, path);
+    return { ok: false, code: "FORBIDDEN" };
+  }
   const holdsGrant = (stored: string | null) =>
     isKeyOfGrant(ownedPathOf(owner, stored), path);
   const previous = await readColumn(owner);

@@ -1,7 +1,10 @@
 import "server-only";
 
 import prisma from "@/lib/prisma";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
@@ -157,6 +160,11 @@ export async function commitIntroVideo(
           durationSeconds: row.videoIntroDurationSeconds ?? 0,
         }
       : null;
+  // Erasure purges the intro folder; an erased owner gets no replay answer and keeps no staged object.
+  if (!(await isUnerasedUser(owner.userId))) {
+    await discardStaged(BUCKET, path);
+    return { ok: false, code: "NOT_FOUND" };
+  }
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
   const replay = replayOf(current);

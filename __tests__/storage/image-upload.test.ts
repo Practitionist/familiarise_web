@@ -103,6 +103,7 @@ const column: { image: string | null } = { image: null };
 const readUser = async () => ({
   image: column.image,
   profileDisplayImage: null,
+  erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
 });
 const mockUserFindUnique = jest.fn(async (..._a: unknown[]) => readUser());
 const mockUserUpdateMany = jest.fn(
@@ -117,7 +118,8 @@ const mockUserUpdateMany = jest.fn(
   },
 );
 // The owner's row as erasure leaves it; the share lock reads no row once it is erased.
-const mockOwner = { erased: false };
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
 const mockTx = {
   $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
   user: { updateMany: (args: never) => mockUserUpdateMany(args) },
@@ -206,6 +208,7 @@ beforeEach(() => {
   held.key = null;
   column.image = null;
   mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
 });
 
 describe("the upload-staging bucket", () => {
@@ -532,6 +535,8 @@ describe("commitImageUpload", () => {
     });
     let retry: unknown;
     mockUserFindUnique
+      // A's erased-owner check, then A's read of the column.
+      .mockImplementationOnce(readUser)
       .mockImplementationOnce(readUser)
       // A re-reads Y; retry B of the same grant then swaps Y to X before A finishes.
       .mockImplementationOnce(async () => {
@@ -555,6 +560,22 @@ describe("commitImageUpload", () => {
     expect(
       calls.filter((c) => c === `delete:upload-staging/${staged()}`),
     ).toHaveLength(1);
+  });
+
+  it("refuses an owner already erased before the replay lookup and any copy, and deletes only the staged object", async () => {
+    stored(PNG);
+    await commitImageUpload(avatar, path());
+    calls.length = 0;
+    jest.clearAllMocks();
+    // A replay of the committed grant after erasure gets no success answer.
+    mockOwner.erasedAtStart = true;
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(mockHead).not.toHaveBeenCalled();
+    expect(mockCopy).not.toHaveBeenCalled();
+    expect(calls).toEqual([`delete:upload-staging/${staged()}`]);
   });
 
   it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
