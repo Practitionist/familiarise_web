@@ -49,11 +49,14 @@ jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
   scrubUser: () => mockScrub(),
 }));
 
-const live = { consultations: 0, plans: 0, trials: 0, seats: 0 };
+const live = { consultations: 0, plans: 0, trials: 0, seats: 0, seatOrders: 0 };
 /** What the user hosts as an expert; no expert profile unless `profile` is set. */
 const hosted = { profile: false, trials: 0, underWay: 0 };
 type CountArgs = { where: Record<string, unknown> };
 const mockSeatCount = jest.fn(async (_args: { where: unknown }) => live.seats);
+const mockSeatOrderCount = jest.fn(
+  async (_args: { where: unknown }) => live.seatOrders,
+);
 type Bound = Partial<Record<"lt" | "lte" | "gt" | "gte", Date>>;
 type UnderWayWhere = { startsAt?: Bound; OR?: { startsAt: Bound }[] };
 type OccurrencesSome = { occurrences: { some: { startsAt: Bound } } };
@@ -116,8 +119,12 @@ jest.mock("../../lib/prisma", () => {
         count: (args: { where: CollaboratorWhere }) =>
           mockCollaboratorCount(args),
       },
+      // The paid-seat count names the event's sessions; the seat-order count does not.
       appointment: {
-        count: (args: { where: unknown }) => mockSeatCount(args),
+        count: (args: CountArgs) =>
+          "occurrences" in args.where
+            ? mockSeatCount(args)
+            : mockSeatOrderCount(args),
       },
       appointmentOccurrence: {
         count: (args: { where: UnderWayWhere }) => mockUnderWayCount(args),
@@ -142,7 +149,13 @@ const process = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  Object.assign(live, { consultations: 0, plans: 0, trials: 0, seats: 0 });
+  Object.assign(live, {
+    consultations: 0,
+    plans: 0,
+    trials: 0,
+    seats: 0,
+    seatOrders: 0,
+  });
   Object.assign(hosted, { profile: false, trials: 0, underWay: 0 });
 });
 
@@ -269,6 +282,7 @@ it("refuses a learner with a live plan, names it and the cancel door, and never 
     activeSubscriptions: 1,
     activeTrials: 0,
     activeEventSeats: 0,
+    openSeatOrders: 0,
   });
   expect(body.error).toContain("1 plan");
   expect(body.error).toMatch(/cancel/i);
@@ -303,6 +317,43 @@ it("refuses a learner who still holds a seat on a class or webinar until its las
         },
       },
     }),
+  });
+});
+
+it("refuses a learner whose class or webinar seat checkout is still awaiting payment", async () => {
+  live.seatOrders = 1;
+
+  const res = await process();
+
+  expect(res.status).toBe(409);
+  const body = await res.json();
+  expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
+  expect(body.counts).toMatchObject({ activeEventSeats: 0, openSeatOrders: 1 });
+  expect(body.error).toContain("1 class or webinar seat awaiting payment");
+  expect(body.error).toContain("clears on its own");
+  expect(mockScrub).not.toHaveBeenCalled();
+  // A learner seat still HELD by a checkout whose order is unpaid and inside its window.
+  expect(mockSeatOrderCount).toHaveBeenCalledWith({
+    where: {
+      deletedAt: null,
+      OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
+      participants: {
+        some: {
+          userId: "learner-1",
+          role: "CONSULTEE",
+          status: "HELD",
+          payment: {
+            is: {
+              paymentStatus: "PENDING",
+              OR: [
+                { expiresAt: null },
+                { expiresAt: { gte: expect.any(Date) } },
+              ],
+            },
+          },
+        },
+      },
+    },
   });
 });
 
