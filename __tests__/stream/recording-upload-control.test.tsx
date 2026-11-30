@@ -471,6 +471,15 @@ describe("RecordingUploadControl", () => {
   });
 });
 
+/** A promise a test answers later, for holding one request open. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 /** Starts a 1:1 upload of `file` from the dialog. */
 function startUpload(file: File) {
   fireEvent.click(screen.getByRole("button", { name: /upload a recording/i }));
@@ -504,5 +513,32 @@ describe("upload row ownership", () => {
     await settle();
     expect(calls()).not.toContain("DELETE /s-1");
     expect(calls()).not.toContain("POST /s-1/complete");
+  });
+
+  it("a late reload answer does not turn an upload this tab is sending into Resume", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const reload = deferred<void>();
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (method === "GET") {
+        await reload.promise;
+        return json({ ...sessionJson("OPEN"), sizeBytes: file.size });
+      }
+      if (method === "PUT") return new Promise<Response>(() => undefined);
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
+    );
+    reload.resolve();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/^0% · /);
+    expect(
+      screen.queryByRole("button", { name: /resume talk\.mp4/i }),
+    ).toBeNull();
   });
 });

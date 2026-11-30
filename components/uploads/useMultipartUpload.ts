@@ -211,7 +211,9 @@ export function useMultipartUpload(opts: {
     let cancelled = false;
     void readUpload(liveUploadId)
       .then(async (session) => {
-        if (cancelled) return;
+        // A run this tab started meanwhile owns the row.
+        const active = controllerRef.current;
+        if (cancelled || (active && !active.signal.aborted)) return;
         sessionRef.current = session;
         const base = {
           name: session.originalName,
