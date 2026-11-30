@@ -74,6 +74,15 @@ export async function GET(request: Request, { params }: RouteParams) {
     );
   }
 
+  // Saved under the name buyers see: the first version's stem, this version's extension.
+  const nameOf = await lineageDisplayNames(prisma, [asset]);
+  // Signed before access is recorded, so a signing failure leaves the refund window open.
+  const url = createR2PresignedGetUrl({
+    key: asset.storageKey,
+    bucket: digitalProductsBucket(),
+    expiresInSeconds: DIGITAL_PRODUCT_DOWNLOAD_URL_TTL_SECONDS,
+    responseContentDisposition: attachmentDisposition(nameOf(asset)),
+  });
   const isOwner =
     Boolean(user.consultantProfileId) &&
     user.consultantProfileId === asset.product.consultantProfileId;
@@ -92,15 +101,6 @@ export async function GET(request: Request, { params }: RouteParams) {
       );
     }
   }
-
-  // Saved under the name buyers see: the first version's stem, this version's extension.
-  const nameOf = await lineageDisplayNames(prisma, [asset]);
-  const url = createR2PresignedGetUrl({
-    key: asset.storageKey,
-    bucket: digitalProductsBucket(),
-    expiresInSeconds: DIGITAL_PRODUCT_DOWNLOAD_URL_TTL_SECONDS,
-    responseContentDisposition: attachmentDisposition(nameOf(asset)),
-  });
   const response = NextResponse.redirect(url, 302);
   response.headers.set("Cache-Control", "no-store");
   return response;
