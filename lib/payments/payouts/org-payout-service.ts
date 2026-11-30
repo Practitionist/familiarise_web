@@ -713,6 +713,8 @@ export interface OrgPayoutProcessOutcome {
   accountRefusal?: string;
   /** Set when the claimed payout failed because its earnings no longer cover it; reported once per run. */
   shortfall?: string;
+  /** Set when money became owed after the claim: nothing was sent and the payout stays claimed. */
+  heldAtSend?: string;
 }
 
 type OrgPayoutDestination = {
@@ -965,41 +967,66 @@ async function processOrgPayoutClaim(
     };
   }
 
-  // A freeze or change can commit after the claim transaction's read and still serialise after it, so read again just before the send.
-  const fresh = await orgPayoutAccountRefusal(
-    prisma,
-    await readOrgPayoutDestinationRow(prisma, payoutId),
-  );
-  if (fresh.kind !== "ok") {
+  // The send boundary. A freeze, a change, a refund or a dispute can commit after the claim transaction's
+  // read and still serialise after it, so the whole gate is read again just before the send.
+  const freshRow = await readOrgPayoutDestinationRow(prisma, payoutId);
+  let freshDestination: OrgPayoutDestination | null = null;
+  const atSend = await decidePayoutSend({
+    livePayoutsEnabled: liveEnabled,
+    platformHeld: async () => freshRow.platformHeldAt !== null,
+    destination: async () => {
+      const check = await orgPayoutAccountRefusal(prisma, freshRow);
+      if (check.kind !== "ok") return { kind: "refused", reason: check.reason };
+      freshDestination = check.destination;
+      return { kind: "ok" };
+    },
+    ...orgMoneyChecks(prisma, { id: payoutId, ...freshRow }),
+  });
+  if (atSend.kind === "hold") {
+    // Nothing is sent. The payout stays claimed; the stuck-payout job sends it through the gate once the hold lifts.
+    console.warn(
+      `[OrgPayoutService] payout ${payoutId} held at the send — ${atSend.reason}`,
+    );
+    return {
+      status: "PROCESSING",
+      submittedToGateway: false,
+      claimed: true,
+      heldAtSend: atSend.reason,
+    };
+  }
+  if (atSend.kind === "fail" || !freshDestination) {
+    const reason =
+      atSend.kind === "fail"
+        ? atSend.reason
+        : "The payout account could not be read at the send";
     const failure = await withSerializableRetry(() =>
       prisma.$transaction(
         (tx) =>
           failUnpaidOrgPayoutTx(
             tx,
             payoutId,
-            fresh.reason,
+            reason,
             "FAILED",
             "PROCESSING_UNSENT",
           ),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     );
-    await deliverOrgPayoutFailureNotices(
-      failure,
-      payoutId,
-      "FAILED",
-      fresh.reason,
-    );
+    await deliverOrgPayoutFailureNotices(failure, payoutId, "FAILED", reason);
+    const which =
+      atSend.kind === "fail" && atSend.cause === "SHORTFALL"
+        ? { shortfall: reason }
+        : { accountRefusal: reason };
     return {
       status: failure.status,
       submittedToGateway: false,
       claimed: true,
-      ...(failure.wasNoOp ? {} : { accountRefusal: fresh.reason }),
+      ...(failure.wasNoOp ? {} : which),
     };
   }
 
   try {
-    await submitOrgPayoutToGateway(payoutId, fresh.destination);
+    await submitOrgPayoutToGateway(payoutId, freshDestination);
     return {
       status: "PROCESSING",
       submittedToGateway: true,
@@ -1222,7 +1249,7 @@ async function submitOrgPayoutToGateway(
 
 /** The money checks of the send gate over one organisation payout's batched earnings. */
 function orgMoneyChecks(
-  tx: Tx,
+  tx: PrismaLike,
   payout: { id: string; amountPaise: number; netPayoutPaise: number | null },
 ): Pick<
   PayoutSendChecks,
@@ -1637,6 +1664,16 @@ export async function processPendingOrgPayouts(
     try {
       const out = await processOrgPayoutClaim(p.id);
       if (out.claimed || out.accountRefusal) result.advanced++;
+      if (out.heldAtSend) {
+        refusals.add(
+          "org-payout.held-at-send",
+          new Error(
+            "Organisation payout held at the send boundary: money became owed after its claim",
+          ),
+          { payoutId: p.id, reason: out.heldAtSend },
+          { expected: true },
+        );
+      }
       if (out.shortfall) {
         refusals.add(
           "org-payout.shortfall-before-send",

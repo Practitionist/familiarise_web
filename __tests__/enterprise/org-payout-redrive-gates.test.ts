@@ -523,6 +523,53 @@ describe("a stale payout the gateway never received", () => {
   });
 });
 
+describe("money that becomes owed after the claim, before the send", () => {
+  it.each<[string, () => void]>([
+    ["an owed refund", () => mockOwedRefundPayments.add("op_1_pay_2")],
+    ["an open dispute", () => mockDisputedPayments.add("op_1_pay_2")],
+  ])(
+    "%s committed between the claim and the send stops it: zero gateway calls, the payout held",
+    async (_label, commit) => {
+      const payout = addPayout("op_1");
+      // The audit row is the claim transaction's last write.
+      mockAuditCreate.mockImplementationOnce(async () => {
+        commit();
+        return {};
+      });
+
+      const out = await processOrgPayout("op_1");
+
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(out).toMatchObject({
+        status: "PROCESSING",
+        submittedToGateway: false,
+      });
+      expect(payout).toMatchObject({
+        status: "PROCESSING",
+        gatewayPayoutId: null,
+      });
+      expect(earningsOf("op_1").map((e) => e.status)).toEqual([
+        "BATCHED",
+        "BATCHED",
+      ]);
+    },
+  );
+
+  it("a refund cascaded after the claim that leaves the batch short fails the payout before anything is sent", async () => {
+    const payout = addPayout("op_1");
+    mockAuditCreate.mockImplementationOnce(async () => {
+      mockEarnings[0].refundedAmountPaise = 500_000;
+      return {};
+    });
+
+    await processOrgPayout("op_1");
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(payout.status).toBe("FAILED");
+    expect(earningsOf("op_1").map((e) => e.status)).toEqual(["READY", "READY"]);
+  });
+});
+
 describe("an operator resolves a parked organisation payout", () => {
   const parked = async () => {
     const payout = addPayout("op_1", {
