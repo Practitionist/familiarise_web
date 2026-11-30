@@ -172,4 +172,45 @@ describe("multipart calls", () => {
       abortR2MultipartUpload({ key: "k.mp4", uploadId: "u" }),
     ).resolves.toMatchObject({ success: false });
   });
+
+  it("abort sends the caller's signal, and its own deadline when given none", async () => {
+    const fetchMock = jest.fn().mockResolvedValue(xml(204, ""));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const caller = new AbortController();
+
+    await abortR2MultipartUpload({
+      key: "k.mp4",
+      uploadId: "u",
+      signal: caller.signal,
+    });
+    await abortR2MultipartUpload({ key: "k.mp4", uploadId: "u" });
+
+    const signals = fetchMock.mock.calls.map(
+      ([, init]) => (init as RequestInit).signal,
+    );
+    expect(signals[0]).toBe(caller.signal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).not.toBe(caller.signal);
+  });
+
+  it("abort answers an aborted signal as a failure, not a throw", async () => {
+    global.fetch = jest.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new Error("aborted")),
+          );
+        }),
+    ) as unknown as typeof fetch;
+    const caller = new AbortController();
+
+    const pending = abortR2MultipartUpload({
+      key: "k.mp4",
+      uploadId: "u",
+      signal: caller.signal,
+    });
+    caller.abort();
+
+    await expect(pending).resolves.toMatchObject({ success: false });
+  });
 });

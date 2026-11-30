@@ -311,9 +311,16 @@ export async function reservePendingAsset(params: {
   fileName: string;
   mimeType: DigitalProductMimeType;
   sizeBytes: number;
+  /** Required above the multipart threshold: the session signs parts only for this file. */
+  contentFingerprint?: string;
   replacesAssetId?: string;
 }): Promise<{ ok: true; upload: ReservedUpload } | UploadRefusalResult> {
   const { product, mimeType, sizeBytes, replacesAssetId } = params;
+  const multipart = sizeBytes > DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES;
+  const contentFingerprint = params.contentFingerprint ?? null;
+  if (multipart && contentFingerprint === null) {
+    throw new Error("A multipart product file needs its content fingerprint");
+  }
   const assetId = randomUUID();
   const lineageId = await lineageFor(product.id, assetId, replacesAssetId);
   if (!lineageId) return { ok: false, refusal: "NOT_FOUND" };
@@ -324,7 +331,6 @@ export async function reservePendingAsset(params: {
     mimeType,
   });
   const bucket = digitalProductsBucket();
-  const multipart = sizeBytes > DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES;
   let r2UploadId: string | null = null;
   if (multipart) {
     try {
@@ -410,12 +416,15 @@ export async function reservePendingAsset(params: {
             status: "PENDING",
           },
         });
-        if (!r2UploadId) return { session: null };
+        if (!r2UploadId || contentFingerprint === null) {
+          return { session: null };
+        }
         const session = await insertProductAssetUploadTx(tx, {
           productAssetId: assetId,
           uploadedById: params.uploadedById,
           originalName: params.fileName,
           sizeBytes,
+          contentFingerprint,
           storageKey,
           r2UploadId,
           now,

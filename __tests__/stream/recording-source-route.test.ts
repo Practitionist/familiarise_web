@@ -49,7 +49,10 @@ import {
   GET as getClassSource,
   PATCH as patchClass,
 } from "../../app/api/bookings/classes/[classId]/recording-source/route";
-import { PATCH as patchWebinar } from "../../app/api/bookings/webinars/[webinarId]/recording-source/route";
+import {
+  GET as getWebinarSource,
+  PATCH as patchWebinar,
+} from "../../app/api/bookings/webinars/[webinarId]/recording-source/route";
 import {
   recordingSourceBody,
   recordingSourceBodySchema,
@@ -267,12 +270,12 @@ describe("GET recording-source", () => {
       options: [
         {
           id: "inst-Z",
-          label: "Batch that started 1 Nov",
+          label: "Batch that started 1 Nov 2026, 10:00 am",
           recordedSessions: 0,
         },
         {
           id: "inst-A",
-          label: "Batch that started 3 Oct",
+          label: "Batch that started 3 Oct 2026, 10:00 am",
           recordedSessions: 2,
         },
       ],
@@ -285,6 +288,85 @@ describe("GET recording-source", () => {
     });
     // The current pin stays listed so it can be cleared.
     expect(where.OR).toContainEqual({ id: "inst-A" });
+  });
+
+  const startedAt = (iso: string) => ({
+    occurrences: [{ ordinal: 1, startsAt: new Date(iso), meeting: null }],
+  });
+
+  it("tells apart two batches that started on the same day at different times", async () => {
+    (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+      classPlanId: "plan-1",
+      sharedRecordingsFromId: null,
+    });
+    (prisma.class.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "inst-morning",
+        schedulingPeriodStartsAt: new Date("2026-10-03T04:30:00Z"),
+        appointment: startedAt("2026-10-03T04:30:00Z"),
+      },
+      {
+        id: "inst-evening",
+        schedulingPeriodStartsAt: new Date("2026-10-03T12:00:00Z"),
+        appointment: startedAt("2026-10-03T12:00:00Z"),
+      },
+    ]);
+    const res = await getClassSource(new Request("http://localhost/x"), {
+      params: Promise.resolve({ classId: "inst-B" }),
+    });
+    const { options } = await res.json();
+    expect(options).toEqual([
+      {
+        id: "inst-evening",
+        label: "Batch that started 3 Oct 2026, 5:30 pm",
+        recordedSessions: 0,
+      },
+      {
+        id: "inst-morning",
+        label: "Batch that started 3 Oct 2026, 10:00 am",
+        recordedSessions: 0,
+      },
+    ]);
+  });
+
+  it("names a webinar's option a run, with its year and start time", async () => {
+    (prisma.webinar.findFirst as jest.Mock).mockResolvedValue({
+      webinarPlanId: "wplan-1",
+      sharedRecordingsFromId: null,
+    });
+    (prisma.webinar.findMany as jest.Mock).mockResolvedValue([
+      { id: "run-A", appointment: startedAt("2025-10-03T04:30:00Z") },
+    ]);
+    const res = await getWebinarSource(new Request("http://localhost/x"), {
+      params: Promise.resolve({ webinarId: "run-B" }),
+    });
+    expect((await res.json()).options).toEqual([
+      {
+        id: "run-A",
+        label: "Run that started 3 Oct 2025, 10:00 am",
+        recordedSessions: 0,
+      },
+    ]);
+  });
+
+  it("keeps runs that started at the same minute in a stable order", async () => {
+    (prisma.webinar.findFirst as jest.Mock).mockResolvedValue({
+      webinarPlanId: "wplan-1",
+      sharedRecordingsFromId: null,
+    });
+    const rows = ["run-C", "run-A"].map((id) => ({
+      id,
+      appointment: startedAt("2026-10-03T04:30:00Z"),
+    }));
+    const ids = async (found: typeof rows) => {
+      (prisma.webinar.findMany as jest.Mock).mockResolvedValue(found);
+      const res = await getWebinarSource(new Request("http://localhost/x"), {
+        params: Promise.resolve({ webinarId: "run-B" }),
+      });
+      return (await res.json()).options.map((o: { id: string }) => o.id);
+    };
+    expect(await ids(rows)).toEqual(["run-A", "run-C"]);
+    expect(await ids([...rows].reverse())).toEqual(["run-A", "run-C"]);
   });
 
   it("answers not found to a caller who does not own the plan", async () => {

@@ -2,7 +2,14 @@ import "server-only";
 
 import prisma from "@/lib/prisma";
 import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
-import { materialReaderWhere } from "@/lib/plans/material-access";
+import {
+  hostMaterialWhere,
+  materialReaderWhere,
+} from "@/lib/plans/material-access";
+import {
+  WEBINAR_SESSION_COUNT,
+  sessionNoLongerScheduled,
+} from "@/lib/plans/material-scope";
 import { resolveDocumentParty } from "./document-party";
 import { createSignedStorageUrl } from "./storage-verify";
 import { isPreviewableMimeType } from "./urls";
@@ -113,10 +120,11 @@ const materialFileSelect = {
   mimeType: true,
   isStorageMissing: true,
   organizationId: true,
+  sessionOrdinal: true,
   consultationPlan: { select: planOwnerSelect },
   subscriptionPlan: { select: planOwnerSelect },
   webinarPlan: { select: planOwnerSelect },
-  classPlan: { select: planOwnerSelect },
+  classPlan: { select: { ...planOwnerSelect, totalSessions: true } },
 } as const;
 
 type MaterialFileRow = {
@@ -186,6 +194,28 @@ export async function authorizePlanMaterial(
     material.webinarPlan?.consultantProfile?.userId ??
     material.classPlan?.consultantProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;
+  const sessionCount = material.classPlan
+    ? material.classPlan.totalSessions
+    : material.webinarPlan
+      ? WEBINAR_SESSION_COUNT
+      : 0;
+  // A session the plan no longer has opens only for its hosts and org material managers.
+  if (
+    sessionNoLongerScheduled(material.sessionOrdinal, sessionCount) &&
+    !viewerIsUploader &&
+    readable !== null &&
+    (await prisma.planMaterial.count({
+      where: { AND: [{ id: materialId }, hostMaterialWhere(userId)] },
+    })) === 0 &&
+    !(await managesOrgMaterials(materialOrganizationId(material), userId))
+  ) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
   // Only a reader learns the object is gone; anyone else reads not found above.
   if (material.isStorageMissing) {
     return {

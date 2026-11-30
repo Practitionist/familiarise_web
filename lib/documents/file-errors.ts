@@ -65,6 +65,7 @@ export const FileErrorCode = z.enum([
   "UPLOAD_CLOSED",
   "UPLOAD_EXPIRED",
   "UPLOAD_INCOMPLETE",
+  "UPLOAD_FILE_MISMATCH",
   "SHARE_SOURCE_SELF",
   "SHARE_SOURCE_OTHER_PLAN",
   "SHARE_SOURCE_NOT_STARTED",
@@ -139,6 +140,7 @@ export const FILE_ERROR_STATUS: Record<
   UPLOAD_CLOSED: 409,
   UPLOAD_EXPIRED: 410,
   UPLOAD_INCOMPLETE: 409,
+  UPLOAD_FILE_MISMATCH: 409,
   SHARE_SOURCE_SELF: 409,
   SHARE_SOURCE_OTHER_PLAN: 409,
   SHARE_SOURCE_NOT_STARTED: 409,
@@ -447,6 +449,11 @@ export function friendlyFileError(
         "Upload incomplete",
         "Some parts of the file haven't arrived yet. Resume the upload.",
       );
+    case "UPLOAD_FILE_MISMATCH":
+      return copy(
+        "Different file",
+        "This file is different from the one this upload was started with. Choose the original file, or cancel and start again.",
+      );
     case "SHARE_SOURCE_SELF":
       return copy(
         "Pick another batch",
@@ -563,6 +570,7 @@ export const FILE_ERROR_MESSAGE: Record<
   UPLOAD_CLOSED: "The upload session is closed.",
   UPLOAD_EXPIRED: "The upload session expired.",
   UPLOAD_INCOMPLETE: "The upload's parts are incomplete.",
+  UPLOAD_FILE_MISMATCH: "The file does not match the upload session.",
   SHARE_SOURCE_SELF: "A run cannot share its own recordings.",
   SHARE_SOURCE_OTHER_PLAN: "The source is not another run of the same plan.",
   SHARE_SOURCE_NOT_STARTED: "The source has not held a session.",

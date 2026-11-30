@@ -102,6 +102,19 @@ interface Run {
   pinned: string | null;
   sessions: Session[];
   seats: Record<string, { status: ParticipantStatus; createdAt: Date }>;
+  /** Payment rows on the run, each in its payer's name, with their refunds. */
+  payments?: Payment[];
+}
+
+interface Payment {
+  userId: string;
+  amount: number;
+  paymentIntent: string;
+  refunds: {
+    amountPaise: number;
+    status: "SUCCEEDED" | "PENDING";
+    metadata: { source: string } | null;
+  }[];
 }
 
 interface World {
@@ -230,7 +243,10 @@ interface BookingArgs {
     webinar?: RunWhere;
     OR?: { participants?: { some: { userId: string } } }[];
   };
-  select?: { participants?: { where: { userId: string } } };
+  select?: {
+    participants?: { where: { userId: string } };
+    payment?: { where: { userId: string } };
+  };
 }
 
 interface OccurrenceArgs {
@@ -282,7 +298,9 @@ function answerQueries() {
             {
               ...bookingRow(run),
               participants: seat ? [{ ...seat, payment: null }] : [],
-              payment: [],
+              payment: (run.payments ?? []).filter(
+                (p) => p.userId === args.select?.payment?.where.userId,
+              ),
               occurrences: run.sessions.map((s) => occurrence(run, s)),
             },
           ];
@@ -591,6 +609,26 @@ describe("slot resolution through the real view", () => {
     );
   });
 
+  it("names a webinar's source a run, for the learner and the host", async () => {
+    world = plan("WEBINAR", "not_held", "available");
+    const started = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "Asia/Kolkata",
+    }).format(new Date(firstStart(world.runs[0]!)));
+    const badge = async (viewer: Viewer) => {
+      const { userId, appointmentId } = VIEWERS[viewer];
+      const view = await loadRecordingView(appointmentId, userId, NOW);
+      return rowBadge(timelineRows(view!)[0]!, (iso) => iso);
+    };
+    expect(await badge("learner_b")).toBe(
+      `From the run that started ${started}`,
+    );
+    expect(await badge("host")).toBe(
+      `Shared with this run · from the run that started ${started}`,
+    );
+  });
+
   it("reads only the directly pinned batch, never the pin of its pin", async () => {
     world = plan("CLASS", "not_held", "absent");
     world.runs[0]!.pinned = "inst-D";
@@ -712,6 +750,111 @@ describe("playback admits exactly what a shared slot lists", () => {
     await expect(play("learner_b", "rec-a2")).resolves.toMatchObject({
       status: 403,
       code: "FORBIDDEN",
+    });
+  });
+});
+
+describe("a refund decides a group learner's playback as it does a 1:1 learner's", () => {
+  const refund = (
+    amountPaise: number,
+    source: string | null = null,
+  ): Payment["refunds"][number] => ({
+    amountPaise,
+    status: "SUCCEEDED",
+    metadata: source ? { source } : null,
+  });
+  const paid = (
+    refunds: Payment["refunds"],
+    over: Partial<Payment> = {},
+  ): Payment => ({
+    userId: "u-b",
+    amount: 50_000,
+    paymentIntent: "order_1",
+    refunds,
+    ...over,
+  });
+  const credits = (refunds: Payment["refunds"]) =>
+    paid(refunds, { amount: 0, paymentIntent: "free_1" });
+
+  const CASES: [string, Payment[], boolean][] = [
+    ["a full refund", [paid([refund(50_000)])], false],
+    ["a partial refund", [paid([refund(10_000)])], true],
+    ["a free seat with no payment", [], true],
+    [
+      "a sponsored seat paid in another user's name",
+      [paid([], { userId: "u-sponsor" })],
+      true,
+    ],
+    [
+      "a repurchase after a full refund",
+      [paid([refund(50_000)]), paid([])],
+      true,
+    ],
+    [
+      "a credit-funded seat with a partial session-credit return",
+      [credits([refund(0, "free-credit-partial")])],
+      true,
+    ],
+    [
+      "a credit-funded seat whose credits came back whole",
+      [credits([refund(0, "free-credit")])],
+      false,
+    ],
+    [
+      "an organisation-paid seat reversed in full",
+      [paid([refund(50_000)], { paymentIntent: "org_wallet_1" })],
+      false,
+    ],
+  ];
+
+  /** B's slot 1 plays its own recording, a catch-up from A, or A's pinned recording. */
+  const SURFACES = [
+    ["own batch", "held_playable", "available", "rec-b1", "recorded"],
+    ["catch-up", "held_none", "stream_copy", "rec-a1", "catch_up"],
+    ["shared", "not_held", "available", "rec-a1", "shared"],
+  ] as const;
+
+  it.each(CASES)("a confirmed seat with %s", async (_case, payments, keeps) => {
+    for (const [surface, own, source, recordingId, state] of SURFACES) {
+      world = plan("CLASS", own, source);
+      world.runs[1]!.payments = payments;
+      const view = await loadRecordingView("B", "u-b", NOW);
+      const played = await play("learner_b", recordingId);
+      const slot = view?.slots[0];
+      expect({
+        surface,
+        listed: slot ? { state: slot.state, parts: parts(slot) } : null,
+        status: played.status,
+        code: played.code,
+      }).toEqual({
+        surface,
+        listed: keeps ? { state, parts: [recordingId] } : null,
+        status: keeps ? 200 : 403,
+        code: keeps ? undefined : "FORBIDDEN",
+      });
+    }
+  });
+
+  it("reads only the viewer's own payments on the booking", async () => {
+    world = plan("CLASS", "held_playable", "available");
+    world.runs[1]!.payments = [paid([refund(50_000)], { userId: "u-other" })];
+    expect(await slotOne("learner_b")).toMatchObject({ state: "recorded" });
+    const bookingRead = (
+      prisma.appointment.findMany as jest.Mock
+    ).mock.calls.find(([args]) => args.select?.payment);
+    expect(bookingRead?.[0].select.payment.where).toMatchObject({
+      userId: "u-b",
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+    });
+  });
+
+  it("keeps the host's playback whatever the learners' refunds", async () => {
+    world = plan("CLASS", "held_playable", "available");
+    world.runs[1]!.payments = [paid([refund(50_000)])];
+    expect((await slotOne("host"))?.state).toBe("recorded");
+    await expect(play("host", "rec-b1")).resolves.toMatchObject({
+      status: 200,
     });
   });
 });

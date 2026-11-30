@@ -344,9 +344,38 @@ export class R2PreconditionFailedError extends Error {
   }
 }
 
+/** Reads at most `limit` bytes of `body`; a body that holds more is cancelled and refused. */
+async function readBoundedBody(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+  key: string,
+): Promise<Uint8Array> {
+  const bytes = new Uint8Array(limit);
+  if (!body) return bytes.subarray(0, 0);
+  const reader = body.getReader();
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, received);
+      if (received + value.length > limit) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(
+          `R2 ranged GET of ${key} sent more than the ${limit} bytes asked for`,
+        );
+      }
+      bytes.set(value, received);
+      received += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /**
  * Bytes [start, endInclusive] of an object through one Range GET; null when the
  * key does not exist. With `ifMatch`, a changed object throws `R2PreconditionFailedError`.
+ * Only a 206 of at most the asked length is read; anything else is refused unread.
  */
 export async function getR2ObjectRange(opts: {
   key: string;
@@ -378,11 +407,20 @@ export async function getR2ObjectRange(opts: {
       `R2 ranged GET failed (${response.status} ${response.statusText})${detail}`,
     );
   }
-  const body = new Uint8Array(await response.arrayBuffer());
-  // A 200 means R2 ignored the range and sent the whole object.
-  return response.status === 206
-    ? body
-    : body.subarray(opts.start, opts.endInclusive + 1);
+  const limit = opts.endInclusive - opts.start + 1;
+  const declared = response.headers.get("content-length");
+  if (
+    response.status !== 206 ||
+    (declared !== null && Number(declared) > limit)
+  ) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(
+      response.status === 206
+        ? `R2 ranged GET of ${opts.key} sent more than the ${limit} bytes asked for`
+        : `R2 ranged GET of ${opts.key} ignored the range (${response.status})`,
+    );
+  }
+  return readBoundedBody(response.body, limit, opts.key);
 }
 
 async function putR2Object(opts: {
@@ -652,13 +690,15 @@ export async function completeR2MultipartUpload(opts: {
 }
 
 /**
- * Discards the upload and its parts under its own deadline, since it often
- * runs after the caller's signal fired. An upload R2 no longer holds is success.
+ * Discards the upload and its parts under `signal`, or under its own deadline
+ * when given none, since it often runs after the caller's signal fired. An
+ * upload R2 no longer holds is success.
  */
 export async function abortR2MultipartUpload(opts: {
   key: string;
   uploadId: string;
   bucket?: string;
+  signal?: AbortSignal;
 }): Promise<{ success: boolean; notFound?: boolean; error?: string }> {
   try {
     const signed = signR2Request({
@@ -670,7 +710,7 @@ export async function abortR2MultipartUpload(opts: {
     const response = await fetch(signed.url, {
       method: "DELETE",
       headers: signed.headers,
-      signal: AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
+      signal: opts.signal ?? AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
     });
     if (response.status === 404) return { success: true, notFound: true };
     if (!response.ok) {

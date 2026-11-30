@@ -8,6 +8,7 @@ import {
   WEBINAR_SESSION_COUNT,
   curriculumTitle,
   sessionLabel,
+  sessionNoLongerScheduled,
 } from "./material-scope";
 
 export interface BookingMaterial {
@@ -137,8 +138,8 @@ export async function readBookingMaterials(
   const contents = appointment.class?.classPlan.classContents ?? [];
   const sessionRows = rows.filter((m) => m.sessionOrdinal !== null);
   // Hosts see host-arm rows for every row of the plan, so one lookup decides it.
-  const unscheduled = sessionRows.some(
-    (m) => (m.sessionOrdinal ?? 0) > sessionCount,
+  const unscheduled = sessionRows.some((m) =>
+    sessionNoLongerScheduled(m.sessionOrdinal, sessionCount),
   );
   const viewerIsHost =
     unscheduled &&
@@ -149,7 +150,7 @@ export async function readBookingMaterials(
   const groups = new Map<number, BookingSessionMaterials>();
   for (const m of sessionRows) {
     const ordinal = m.sessionOrdinal ?? 0;
-    const scheduled = ordinal <= sessionCount;
+    const scheduled = !sessionNoLongerScheduled(ordinal, sessionCount);
     if (!scheduled && !viewerIsHost) continue;
     let group = groups.get(ordinal);
     if (!group) {

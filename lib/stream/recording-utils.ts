@@ -9,6 +9,7 @@ import {
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import type { CollaboratorRole } from "@prisma/client";
 
 /**
@@ -179,8 +180,8 @@ export function generateRecordingTitle(
 }
 
 /**
- * Every live seat holder of the meeting's booking (#1554): the event's whole
- * roster for a webinar or class, the two sides for a 1:1.
+ * Every live seat holder of the meeting's booking not refunded out of it in
+ * full: the event's roster for a webinar or class, the two sides for a 1:1.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -202,10 +203,37 @@ export async function getEventAttendeeIds(
 
   const seats = await prisma.appointmentParticipant.findMany({
     where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-    select: { userId: true },
+    select: { userId: true, appointmentId: true },
   });
+  if (seats.length === 0) return [];
 
-  return Array.from(new Set(seats.map((seat) => seat.userId)));
+  // A seat whose holder was refunded out of its booking in full no longer plays its recordings.
+  const userIds = Array.from(new Set(seats.map((seat) => seat.userId)));
+  const payments = await prisma.payment.findMany({
+    where: {
+      ...scope,
+      userId: { in: userIds },
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+    },
+    select: {
+      userId: true,
+      appointmentId: true,
+      amount: true,
+      paymentIntent: true,
+      refunds: { select: { amountPaise: true, status: true, metadata: true } },
+    },
+  });
+  const entitled = seats.filter(
+    (seat) =>
+      !isFullyRefundedPurchase(
+        payments.filter(
+          (p) =>
+            p.userId === seat.userId && p.appointmentId === seat.appointmentId,
+        ),
+      ),
+  );
+  return Array.from(new Set(entitled.map((seat) => seat.userId)));
 }
 
 export function getMeetingOwnershipInfo(

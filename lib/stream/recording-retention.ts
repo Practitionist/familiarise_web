@@ -17,11 +17,13 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
-const retentionProgressSchema = z.object({
+export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
   copies: z.string().nullable(),
   orphans: z.string().nullable().default(null),
+  /** The `startAfter` of each bucket page the guards refused ("" for the first page), oldest first, for staff review. */
+  refusedOrphanPages: z.array(z.string()).default([]),
 });
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
@@ -70,12 +72,14 @@ const UNVERIFIED_UPLOAD_GRACE_MS = 10 * 60 * 1000;
 /** A settled upload row is kept this long for a resuming browser to read. */
 const SETTLED_UPLOAD_KEEP_MS = DAY_MS;
 /** An unnamed object younger than this may belong to a write whose row is not committed yet. */
-const ORPHAN_MIN_AGE_MS = 2 * DAY_MS;
+export const ORPHAN_MIN_AGE_MS = 2 * DAY_MS;
 /** One ListObjectsV2 page per run; the checkpoint resumes after its last key. */
-const ORPHAN_PAGE_KEYS = 200;
+export const ORPHAN_PAGE_KEYS = 200;
+/** The checkpoint keeps the newest this many refused-page cursors. */
+const REFUSED_ORPHAN_PAGES_KEPT = 20;
 const ORPHAN_DELETE_CONCURRENCY = 10;
 const R2_CALL_TIMEOUT_MS = 15_000;
-const RECORDINGS_PREFIX = "recordings/";
+export const RECORDINGS_PREFIX = "recordings/";
 const ATTEMPT_KEY = /^recordings\/([^/]+)\/attempt-(\d+)\.mp4$/;
 const SETTLED_UPLOAD_STATUSES: MultipartUploadStatus[] = [
   MultipartUploadStatus.DONE,
@@ -825,20 +829,20 @@ async function deleteTransferredStreamCopies(
   });
 }
 
-/** What the storage arms share in one run: the row bound, the time bound and the run's failure lines. */
+/** What the storage arms share in one run: the row bound, the time bound (epoch ms) and the run's failure lines. */
 interface StorageRun {
   now: Date;
   limit: number;
+  deadline: number;
   outOfTime: () => boolean;
   result: ExpireRecordingsResult;
   failures: string[];
 }
 
-/** An assembled upload whose browser went away after complete, still inside its session. */
+/** An assembled upload whose browser went away after complete; the reap arm ends it once its window passes. */
 function unverifiedUploadWhere(now: Date) {
   return {
     status: MultipartUploadStatus.ASSEMBLED,
-    expiresAt: { gt: now },
     updatedAt: { lt: new Date(now.getTime() - UNVERIFIED_UPLOAD_GRACE_MS) },
   } satisfies Prisma.MultipartUploadWhereInput;
 }
@@ -859,7 +863,11 @@ async function reapExpiredUploads(run: StorageRun): Promise<void> {
   );
   for (const session of sessions) {
     if (run.outOfTime()) return;
-    const { aborted, failures } = await reapExpiredUpload(session, run.now);
+    const { aborted, failures } = await reapExpiredUpload(
+      session,
+      run.now,
+      run.deadline,
+    );
     if (aborted) run.result.uploadsAborted++;
     run.failures.push(...failures);
   }
@@ -878,10 +886,11 @@ async function verifyAbandonedUploads(run: StorageRun): Promise<void> {
   for (const session of sessions) {
     if (run.outOfTime()) return;
     if (!session.uploadedById) {
-      const { aborted, failures } = await abortUploadWhere(session, {
-        status: MultipartUploadStatus.ASSEMBLED,
-        uploadedById: null,
-      });
+      const { aborted, failures } = await abortUploadWhere(
+        session,
+        { status: MultipartUploadStatus.ASSEMBLED, uploadedById: null },
+        run.deadline,
+      );
       if (aborted) run.result.uploadsAborted++;
       run.failures.push(...failures);
       continue;
@@ -922,7 +931,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
       continue;
     }
     if (run.outOfTime()) break;
-    const failures = await releaseUploadStorage([row]);
+    const failures = await releaseUploadStorage([row], {
+      deadline: run.deadline,
+    });
     if (failures.length === 0) {
       ids.push(row.id);
       continue;
@@ -944,7 +955,7 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  * Keys on the page some row names: a recording's object, a live upload's
  * object, or a TRANSFERRING recording's current attempt. A database error throws.
  */
-async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
+export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
     ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
   ];
@@ -1004,17 +1015,30 @@ async function deleteOrphanKeys(keys: string[], failures: string[]) {
   return deleted;
 }
 
+/** Records or clears one page's cursor in the refused list, newest last. */
+function markOrphanPage(
+  progress: RetentionProgress,
+  cursor: string,
+  refused: boolean,
+): void {
+  const others = progress.refusedOrphanPages.filter((c) => c !== cursor);
+  progress.refusedOrphanPages = refused
+    ? [...others, cursor].slice(-REFUSED_ORPHAN_PAGES_KEPT)
+    : others;
+}
+
 /**
  * One checkpointed page of `recordings/`: deletes objects older than two days
  * that no row names. Deletes nothing when no row names any key on the page or
- * when more than half the page would go; a listing or database error leaves the
- * checkpoint where it was.
+ * when more than half the page would go, and keeps that page's cursor for staff
+ * review; a listing or database error leaves the checkpoint where it was.
  */
 async function deleteRecordingOrphanPage(
   run: StorageRun,
   progress: RetentionProgress,
 ): Promise<void> {
   if (run.outOfTime()) return;
+  const cursor = progress.orphans ?? "";
   const page = await listR2Keys({
     prefix: RECORDINGS_PREFIX,
     maxKeys: ORPHAN_PAGE_KEYS,
@@ -1025,6 +1049,7 @@ async function deleteRecordingOrphanPage(
   run.result.orphanKeysListed = page.objects.length;
   if (page.objects.length === 0) {
     progress.orphans = next;
+    markOrphanPage(progress, cursor, false);
     return;
   }
   const named = await namedRecordingKeys(page.objects.map((o) => o.key));
@@ -1037,15 +1062,13 @@ async function deleteRecordingOrphanPage(
     )
     .map((o) => o.key);
   progress.orphans = next;
-  if (orphans.length === 0) return;
-  if (named.size === 0) {
+  if (orphans.length > 0 && named.size === 0) {
     run.result.orphanPageRefused = `no row names any of the page's ${page.objects.length} keys`;
-    return;
-  }
-  if (orphans.length * 2 > page.objects.length) {
+  } else if (orphans.length * 2 > page.objects.length) {
     run.result.orphanPageRefused = `${orphans.length} of the page's ${page.objects.length} keys would be deleted`;
-    return;
   }
+  markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
+  if (orphans.length === 0 || run.result.orphanPageRefused) return;
   run.result.orphansDeleted = await deleteOrphanKeys(orphans, run.failures);
 }
 
@@ -1100,7 +1123,13 @@ async function expireRecordingsUnlocked(
   const saved = await readJobCheckpoint("expire-recordings");
   const progress: RetentionProgress = saved
     ? retentionProgressSchema.parse(JSON.parse(saved))
-    : { due: null, lapsed: null, copies: null, orphans: null };
+    : {
+        due: null,
+        lapsed: null,
+        copies: null,
+        orphans: null,
+        refusedOrphanPages: [],
+      };
   const failedIds: string[] = [];
 
   await expireLapsedCopies(now, result, failedIds, limit, progress);
@@ -1136,6 +1165,7 @@ async function expireRecordingsUnlocked(
     {
       now,
       limit,
+      deadline: runDeadline,
       outOfTime: () => Date.now() >= runDeadline,
       result,
       failures: storageFailures,

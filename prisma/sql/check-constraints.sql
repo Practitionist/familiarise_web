@@ -1815,7 +1815,7 @@ ALTER TABLE "MultipartUpload" ADD CONSTRAINT "multipart_upload_target_check"
     AND "partSizeBytes" >= 5242880
     AND (
       ("purpose" = 'SESSION_RECORDING' AND "occurrenceId" IS NOT NULL AND "recordingId" IS NOT NULL AND "productAssetId" IS NULL)
-      OR ("purpose" = 'PRODUCT_ASSET' AND "productAssetId" IS NOT NULL AND "occurrenceId" IS NULL)
+      OR ("purpose" = 'PRODUCT_ASSET' AND "productAssetId" IS NOT NULL AND "occurrenceId" IS NULL AND "recordingId" IS NULL)
     ));
 -- SPLIT
 -- One open or assembling upload per session; a settled one frees the session for the next.

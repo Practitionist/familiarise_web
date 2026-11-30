@@ -3,8 +3,8 @@
  * the objects of versions superseded over 30 days ago or older than their
  * lineage's two newest (stamping purgedAt), retires and clears REJECTED and
  * abandoned PENDING uploads older than a day (aborting a multipart upload
- * first), and pages through the bucket deleting objects older than a day
- * that no row or live upload session names.
+ * first), aborts an erased creator's in-flight uploads, and pages through the
+ * bucket deleting objects older than a day that no row or live upload session names.
  */
 import prisma from "@/lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
@@ -15,7 +15,10 @@ import {
   deleteR2Object,
   listR2Keys,
 } from "@/lib/storage/r2-client";
-import { abortProductAssetUploads } from "@/lib/storage/multipart-upload";
+import {
+  abortProductAssetUploads,
+  assembledInWindowWhere,
+} from "@/lib/storage/multipart-upload";
 import { DIGITAL_PRODUCT_KEY_PREFIX } from "@/lib/digital-products/constants";
 
 const JOB = "reconcile-digital-product-storage";
@@ -163,7 +166,10 @@ async function abortDeadMultipart(
  * Abort an abandoned upload's R2 multipart upload, then retire PENDING rows to
  * REJECTED by CAS before any object delete, so a racing commit can no longer
  * verify them; a REJECTED row keeps naming its key (and its session) until R2
- * confirms both the abort and the delete, and only then is removed.
+ * confirms both the abort and the delete, and only then is removed. A PENDING
+ * file R2 assembled waits its own window from assembly for the seller's verify.
+ * An erased creator's SUPERSEDED file with an unfinished session loses only the
+ * session, once R2 confirms the abort; its object is the erasure purge's.
  */
 async function clearDeadUploads(
   bucket: string,
@@ -174,8 +180,18 @@ async function clearDeadUploads(
   const cutoff = new Date(now.getTime() - DAY_MS);
   const rows = await prisma.digitalProductAsset.findMany({
     where: {
-      status: { in: ["REJECTED", "PENDING"] },
       createdAt: { lt: cutoff },
+      OR: [
+        { status: "REJECTED" },
+        {
+          status: "PENDING",
+          NOT: { multipartUpload: { is: assembledInWindowWhere(now) } },
+        },
+        {
+          status: "SUPERSEDED",
+          multipartUpload: { is: { status: { in: [...UNFINISHED_UPLOAD] } } },
+        },
+      ],
     },
     orderBy: { createdAt: "asc" },
     take: limit,
@@ -210,11 +226,26 @@ async function clearDeadUploads(
   const ids = retired
     .filter((r) => deleted.has(r.storageKey) && !unaborted.has(r.id))
     .map((r) => r.id);
-  if (ids.length === 0) return 0;
-  const res = await prisma.digitalProductAsset.deleteMany({
-    where: { id: { in: ids }, status: "REJECTED" },
-  });
-  return res.count;
+  const erased = rows
+    .filter((r) => r.status === "SUPERSEDED" && !unaborted.has(r.id))
+    .map((r) => r.id);
+  const [assets, sessions] = await Promise.all([
+    ids.length === 0
+      ? { count: 0 }
+      : prisma.digitalProductAsset.deleteMany({
+          where: { id: { in: ids }, status: "REJECTED" },
+        }),
+    erased.length === 0
+      ? { count: 0 }
+      : prisma.multipartUpload.deleteMany({
+          where: {
+            purpose: "PRODUCT_ASSET",
+            productAssetId: { in: erased },
+            status: "ABORTED",
+          },
+        }),
+  ]);
+  return assets.count + sessions.count;
 }
 
 async function deleteOrphanPage(

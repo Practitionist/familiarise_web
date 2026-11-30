@@ -6,19 +6,21 @@ import {
   purgeDigitalProductSurfaces,
   purgeExpertSurfaces,
 } from "@/lib/data/public-cache";
-import {
-  reportSentryError,
-  reportSentryMessage,
-} from "@/lib/observability/report";
+import { reportSentryMessage } from "@/lib/observability/report";
 import { readStoredObjectHead } from "@/lib/documents/storage-verify";
 import {
   deleteAsset,
-  ensureBucketExists,
   generateStorageFileName,
-  supabaseAdmin,
 } from "@/lib/supabase-storage-core";
+import { UPLOAD_STAGING_BUCKET } from "./bucket-policies";
 import { declaredMimeMatchesBytes } from "./sniff-mime";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
+import {
+  discardStaged,
+  publishStaged,
+  signStagedUpload,
+  stagingKey,
+} from "./upload-staging";
 import {
   IMAGE_TARGET_POLICY,
   normalizeImageMime,
@@ -29,10 +31,10 @@ import {
 } from "./image-upload-policy";
 
 /**
- * Presigned image upload and its commit. The browser PUTs bytes straight to
- * the target's public bucket under a fresh key; the commit checks the stored
- * bytes and size, then swaps the column by compare-and-swap on its previous
- * value and deletes the previous object only after that write.
+ * Presigned image upload and its commit. The browser PUTs bytes to the private
+ * staging bucket under a fresh key; the commit checks the staged bytes and
+ * size, copies them to the target's public bucket, then swaps the column by
+ * compare-and-swap and deletes the staged and previous objects only after a won write.
  */
 
 /** An authorised image subject; every storage path is derived from it. */
@@ -292,7 +294,7 @@ async function swapOrgBranding(
 // The three operations the routes expose.
 // ---------------------------------------------------------------------------
 
-/** Mints a single-use signed upload URL for a fresh key in the subject's folder. */
+/** Mints a single-use signed upload URL into staging; `path` is the key the object is published at. */
 export async function createImageUpload(
   owner: ImageOwner,
   file: { mimeType: string; sizeBytes: number },
@@ -312,32 +314,15 @@ export async function createImageUpload(
   if (file.sizeBytes > policy.maxBytes) {
     return { ok: false, code: "IMAGE_TOO_LARGE" };
   }
-  if (!supabaseAdmin || !(await ensureBucketExists(policy.bucket))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   const mimeType = normalizeImageMime(file.mimeType);
   const path = `${imageFolder(owner)}/${generateStorageFileName(mimeType)}`;
-  const { data, error } = await supabaseAdmin.storage
-    .from(policy.bucket)
-    .createSignedUploadUrl(path, { upsert: false });
-  if (error || !data?.signedUrl) {
-    reportSentryError(error ?? new Error("No signed upload URL"), {
-      subsystem: "storage",
-      op: "createImageUpload",
-    });
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
-  return {
-    ok: true,
+  const signed = await signStagedUpload(
+    policy.bucket,
     path,
-    signedUrl: data.signedUrl,
-    token: data.token,
-    mimeType,
-  };
-}
-
-async function discard(bucket: ImageBucket, path: string): Promise<void> {
-  await deleteAsset(bucket, path).catch(() => false);
+    "createImageUpload",
+  );
+  if (!signed) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  return { ok: true, path, ...signed, mimeType };
 }
 
 /** A previous object that could not be removed stays for the orphan sweep; reported once. */
@@ -353,9 +338,9 @@ async function removePrevious(owner: ImageOwner, path: string): Promise<void> {
 }
 
 /**
- * Commits an uploaded object: it must be a key this module minted in the
+ * Commits a staged object: it must be a key this module minted in the
  * subject's folder, its first bytes must match its type and its size the cap.
- * Any refused object in the folder is deleted; a committed one never is.
+ * A refused staged object is deleted; a published one is never deleted here.
  */
 export async function commitImageUpload(
   owner: ImageOwner,
@@ -370,7 +355,10 @@ export async function commitImageUpload(
   const previous = await readColumn(owner);
   if (previous === url) return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
 
-  const stored = await readStoredObjectHead(bucket, path);
+  const stored = await readStoredObjectHead(
+    UPLOAD_STAGING_BUCKET,
+    stagingKey(bucket, path),
+  );
   if (!stored.ok) {
     // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
     return {
@@ -382,23 +370,30 @@ export async function commitImageUpload(
     };
   }
   if (stored.size <= 0 || stored.size > policy.maxBytes) {
-    await discard(bucket, path);
+    await discardStaged(bucket, path);
     return { ok: false, code: "IMAGE_TOO_LARGE" };
   }
   if (!declaredMimeMatchesBytes(declared, stored.head)) {
-    await discard(bucket, path);
+    await discardStaged(bucket, path);
     return { ok: false, code: "IMAGE_CONTENT_MISMATCH" };
+  }
+  // A failed copy keeps the staged object so a retry can publish it.
+  if (!(await publishStaged(bucket, path, "commitImageUpload"))) {
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
 
   if (!(await swapColumn(owner, previous, url, path))) {
-    // The same key committed by a concurrent request is live; anything else lost the race.
-    if ((await readColumn(owner)) === url) {
-      return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
-    }
-    await discard(bucket, path);
-    return { ok: false, code: "IMAGE_CHANGED" };
+    // A loser deletes nothing: a retry of this key may have just won. The sweeps own both copies.
+    return {
+      ok: false,
+      code:
+        (await readColumn(owner)) === url
+          ? "IMAGE_ALREADY_COMMITTED"
+          : "IMAGE_CHANGED",
+    };
   }
 
+  await discardStaged(bucket, path);
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath) await removePrevious(owner, previousPath);
   return { ok: true, url };

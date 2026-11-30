@@ -7,13 +7,15 @@ import {
   bytesOf,
   cancelUpload,
   completeUpload,
+  fingerprintLocalFile,
   readUpload,
+  sameUploadFile,
   sendMissingParts,
   UploadRejectedError,
   UploadRequestError,
   type OpenedUpload,
 } from "@/lib/storage/multipart-client";
-import type { UploadSessionView } from "@/lib/storage/multipart-contract";
+import { UPLOAD_PART_SIZE_BYTES } from "@/lib/storage/multipart-contract";
 
 /** The one row state set every uploader shows. */
 type UploadRowState =
@@ -60,8 +62,7 @@ function failureOf(error: unknown): { message: string; retryable: boolean } {
   };
 }
 
-const sameFile = (file: File, session: UploadSessionView) =>
-  file.size === session.sizeBytes && file.name === session.originalName;
+const OTHER_FILE = friendlyFileError("UPLOAD_FILE_MISMATCH").description;
 
 /**
  * Drives one multipart upload through its row states. The session is
@@ -79,6 +80,11 @@ export function useMultipartUpload(opts: {
   const [row, setRow] = useState<UploadRowModel | null>(null);
   const openedRef = useRef<OpenedUpload | null>(null);
   const fileRef = useRef<File | null>(null);
+  const fingerprintRef = useRef<{
+    file: File;
+    partSizeBytes: number;
+    value: string;
+  } | null>(null);
   const [hasFile, setHasFile] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const onDoneRef = useRef(onDone);
@@ -93,6 +99,34 @@ export function useMultipartUpload(opts: {
       setRow((prev) => (prev ? { ...prev, ...next } : prev)),
     [],
   );
+
+  /** Each picked file is fingerprinted once per part size. */
+  const fingerprintOf = useCallback(
+    async (file: File, partSizeBytes: number) => {
+      const known = fingerprintRef.current;
+      if (known?.file === file && known.partSizeBytes === partSizeBytes) {
+        return known.value;
+      }
+      const value = await fingerprintLocalFile(file, partSizeBytes);
+      fingerprintRef.current = { file, partSizeBytes, value };
+      return value;
+    },
+    [],
+  );
+
+  /** Another file than the session's: it stays resumable with the original, and Cancel aborts it and its parts. */
+  const refuseOtherFile = useCallback((opened: OpenedUpload) => {
+    openedRef.current = opened;
+    const { session } = opened;
+    setRow({
+      state: "resumable",
+      name: session.originalName,
+      sizeBytes: session.sizeBytes,
+      uploadedBytes: bytesOf(session, session.uploadedPartNumbers),
+      message: OTHER_FILE,
+      retryable: true,
+    });
+  }, []);
 
   const fail = useCallback(
     (error: unknown) => {
@@ -148,7 +182,7 @@ export function useMultipartUpload(opts: {
   );
 
   const drive = useCallback(
-    async (opened: OpenedUpload, file: File) => {
+    async (opened: OpenedUpload, file: File, fingerprint: string) => {
       openedRef.current = opened;
       fileRef.current = file;
       setHasFile(true);
@@ -163,6 +197,7 @@ export function useMultipartUpload(opts: {
       try {
         await sendMissingParts(opened.path, session, file, {
           signal: controller.signal,
+          contentFingerprint: fingerprint,
           onProgress: (uploadedBytes) => patch({ uploadedBytes }),
         });
         await finish(opened);
@@ -202,9 +237,15 @@ export function useMultipartUpload(opts: {
     };
   }, [livePath, finish, fail]);
 
-  /** Checks and opens through `open` (which may throw `UploadRejectedError`), then sends the parts. */
+  /**
+   * Fingerprints the file and opens through `open` (which may throw `UploadRejectedError`),
+   * then sends the parts; a session `open` found for another file is refused, not resumed.
+   */
   const start = useCallback(
-    async (file: File, open: (file: File) => Promise<OpenedUpload>) => {
+    async (
+      file: File,
+      open: (file: File, contentFingerprint: string) => Promise<OpenedUpload>,
+    ) => {
       setRow({
         state: "checking",
         name: file.name,
@@ -213,16 +254,30 @@ export function useMultipartUpload(opts: {
         message: null,
         retryable: false,
       });
+      let fingerprint: string;
       let opened: OpenedUpload;
       try {
-        opened = await open(file);
+        fingerprint = await fingerprintOf(file, UPLOAD_PART_SIZE_BYTES);
+        opened = await open(file, fingerprint);
       } catch (error) {
         fail(error);
         return;
       }
-      await drive(opened, file);
+      if (!sameUploadFile(fingerprint, opened.session)) {
+        refuseOtherFile(opened);
+        return;
+      }
+      // R2 already holds the whole file: only verify is left.
+      if (opened.session.status === "ASSEMBLED") {
+        openedRef.current = opened;
+        fileRef.current = file;
+        setHasFile(true);
+        await finish(opened).catch(fail);
+        return;
+      }
+      await drive(opened, file, fingerprint);
     },
-    [drive, fail],
+    [drive, fail, finish, fingerprintOf, refuseOtherFile],
   );
 
   /** Resumes from R2's part list; after a reload the uploader picks the same file again. */
@@ -231,15 +286,15 @@ export function useMultipartUpload(opts: {
       const known = openedRef.current;
       const file = picked ?? fileRef.current;
       if (!known || !file) return;
-      if (!sameFile(file, known.session)) {
-        patch({
-          state: "failed",
-          message: `Choose ${known.session.originalName} to resume this upload.`,
-          retryable: true,
-        });
-        return;
-      }
       try {
+        const fingerprint = await fingerprintOf(
+          file,
+          known.session.partSizeBytes,
+        );
+        if (!sameUploadFile(fingerprint, known.session)) {
+          refuseOtherFile(known);
+          return;
+        }
         const session = await readUpload(known.path);
         const opened = { path: known.path, session };
         if (session.status === "ASSEMBLED") {
@@ -247,12 +302,12 @@ export function useMultipartUpload(opts: {
           await finish(opened);
           return;
         }
-        await drive(opened, file);
+        await drive(opened, file, fingerprint);
       } catch (error) {
         fail(error);
       }
     },
-    [drive, fail, finish, patch],
+    [drive, fail, finish, fingerprintOf, refuseOtherFile],
   );
 
   const pause = useCallback(() => {

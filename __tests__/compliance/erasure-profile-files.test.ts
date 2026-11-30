@@ -420,6 +420,28 @@ describe("scrubUser and the files a profile names", () => {
       ),
     ).toHaveLength(1);
   });
+
+  it("deletes the owner's staged uploads under each public folder it purges, and no one else's", async () => {
+    const staged = [
+      `profile-images/avatars/${USER}/s1.webp`,
+      `profile-images/display/${USER}/s2.webp`,
+      `profile-media/covers/${PROFILE}/s3.jpg`,
+      `profile-media/intro/${PROFILE}/s4.mp4`,
+    ];
+    const others = [
+      `profile-images/avatars/u2/s5.webp`,
+      `plan-images/x/s6.jpg`,
+    ];
+    store.set("upload-staging", new Set([...staged, ...others]));
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("upload-staging").sort()).toEqual([...staged].sort());
+    expect([...(store.get("upload-staging") ?? [])].sort()).toEqual(
+      [...others].sort(),
+    );
+  });
 });
 
 describe("the erasure retry", () => {
@@ -452,5 +474,26 @@ describe("the erasure retry", () => {
 
     expect(again.vendorFailures).toEqual([]);
     expect(storage.remove).not.toHaveBeenCalled();
+  });
+  it("deletes the owner's staged uploads on a retry after a first pass that could not", async () => {
+    const staged = `profile-media/intro/${PROFILE}/s4.mp4`;
+    store.set("upload-staging", new Set([staged]));
+    storage.failRemove = true;
+    const first = await scrubUser(db as never, USER);
+    expect(first.vendorFailures).toContain(
+      "profile_files:upload-staging: objects not confirmed deleted — re-run required",
+    );
+
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    storage.failRemove = false;
+    storage.remove.mockClear();
+
+    const retry = await scrubUser(db as never, USER);
+
+    expect(retry.vendorFailures).toEqual([]);
+    expect(removed("upload-staging")).toEqual([staged]);
+    expect(store.get("upload-staging")?.size).toBe(0);
   });
 });

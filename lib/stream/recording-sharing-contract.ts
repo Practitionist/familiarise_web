@@ -16,7 +16,7 @@ export type RecordingSourceBody = z.infer<typeof recordingSourceBodySchema>;
 
 export const recordingSourceOptionSchema = z.object({
   id: z.string(),
-  /** "Batch that started 3 Oct". */
+  /** "Batch that started 3 Oct 2026, 10:00 am" for a class, "Run that started …" for a webinar. */
   label: z.string(),
   /** Sessions with a recording a pin would share. */
   recordedSessions: z.number().int().nonnegative(),

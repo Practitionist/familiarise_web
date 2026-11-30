@@ -7,7 +7,7 @@
  */
 
 import prisma from "@/lib/prisma";
-import type { AppointmentsType, Prisma, RecordingStatus } from "@prisma/client";
+import type { Prisma, RecordingStatus } from "@prisma/client";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import {
   liveParticipant,
@@ -229,29 +229,21 @@ export async function listRecordingsScoped(
   };
 }
 
-const GROUP_TYPES = new Set<AppointmentsType>(["WEBINAR", "CLASS"]);
-
 /**
- * 1:1 appointments the caller bought and was refunded out of in full: the same
- * predicate `loadRecordingViews` applies, so the list shows no preview the
- * player would refuse.
+ * Appointments, 1:1 or group, the caller bought and was refunded out of in full:
+ * the predicate `loadRecordingViews` applies, so no preview shows that the player would refuse.
  */
 async function refundRevokedAppointmentIds(
   items: ScopedRecording[],
   userId: string,
 ): Promise<Set<string>> {
-  const oneToOneIds = [
-    ...new Set(
-      items
-        .map((item) => item.meeting.occurrence.appointment)
-        .filter((a) => !GROUP_TYPES.has(a.appointmentType))
-        .map((a) => a.id),
-    ),
+  const appointmentIds = [
+    ...new Set(items.map((item) => item.meeting.occurrence.appointment.id)),
   ];
-  if (oneToOneIds.length === 0) return new Set();
+  if (appointmentIds.length === 0) return new Set();
   const payments = await prisma.payment.findMany({
     where: {
-      appointmentId: { in: oneToOneIds },
+      appointmentId: { in: appointmentIds },
       userId,
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
@@ -260,12 +252,12 @@ async function refundRevokedAppointmentIds(
       appointmentId: true,
       amount: true,
       paymentIntent: true,
-      refunds: { select: { amountPaise: true, status: true } },
+      refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },
   });
   const byAppointment = Map.groupBy(payments, (p) => p.appointmentId);
   return new Set(
-    oneToOneIds.filter((id) =>
+    appointmentIds.filter((id) =>
       isFullyRefundedPurchase(byAppointment.get(id) ?? []),
     ),
   );

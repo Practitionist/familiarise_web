@@ -25,6 +25,14 @@ export const MaterialScopeSchema = z
   });
 export type MaterialScope = z.infer<typeof MaterialScopeSchema>;
 
+/** A session file past its plan's session count: hosts see it as no longer scheduled, learners do not see it. */
+export function sessionNoLongerScheduled(
+  sessionOrdinal: number | null,
+  sessionCount: number,
+): boolean {
+  return sessionOrdinal !== null && sessionOrdinal > sessionCount;
+}
+
 /** The scope columns as a row carries them. */
 interface MaterialScopeFields {
   sessionOrdinal: number | null;
@@ -209,7 +217,10 @@ export function groupMaterialsByScope<
             : null,
         }),
         limit: SESSION_MATERIAL_LIMIT,
-        scheduled: scope.sessionOrdinal <= names.sessionCount,
+        scheduled: !sessionNoLongerScheduled(
+          scope.sessionOrdinal,
+          names.sessionCount,
+        ),
         rows: [],
       };
       groups.set(key, group);
