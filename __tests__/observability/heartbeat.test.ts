@@ -34,8 +34,8 @@ describe("pingBetterStackHeartbeat", () => {
     });
   });
 
-  it("pings /fail on a failure, without doubling a trailing slash", async () => {
-    await expect(pingBetterStackHeartbeat(`${URL_}/`, false)).resolves.toBe(
+  it("pings /fail on a failure, without keeping any trailing slash", async () => {
+    await expect(pingBetterStackHeartbeat(`${URL_}///`, false)).resolves.toBe(
       "pinged-fail",
     );
     expect(fetchMock).toHaveBeenCalledWith(`${URL_}/fail`, expect.anything());

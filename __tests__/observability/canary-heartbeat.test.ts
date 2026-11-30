@@ -4,24 +4,16 @@
  * The ingest canary pings its own Better Stack heartbeat, so a rejecting
  * verdict pages without Resend; a skipped or held run stays silent.
  */
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import type { IngestCheck } from "@/lib/observability/ingest-canary";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn().mockResolvedValue(true),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  CronLockHeldError: class CronLockHeldError extends Error {},
-  CronLockUnavailableError: class CronLockUnavailableError extends Error {},
+  ...jest.requireActual("../../lib/cron/with-cron-lock"),
   withCronLock: jest.fn(),
 }));
 jest.mock("../../lib/maintenance-cron", () => ({
+  ...jest.requireActual("../../lib/maintenance-cron"),
   assertNotInMaintenance: jest.fn(),
-  MaintenanceActiveError: class MaintenanceActiveError extends Error {},
-  MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
 }));
 jest.mock("../../lib/cron/run-record", () => ({
   ...jest.requireActual("../../lib/cron/run-record"),
@@ -61,10 +53,12 @@ const check = (verdict: IngestCheck["verdict"]): IngestCheck => ({
 async function runCanary() {
   const handlers = getCleanupJobHandlers("sentry-ingest-canary");
   if (!handlers) throw new Error("no cleanup twin for sentry-ingest-canary");
-  const res = await handlers.POST({
-    headers: new Headers({ authorization: `Bearer ${SECRET}` }),
-    nextUrl: new URL("https://example.test/api/cleanup/sentry-ingest-canary"),
-  } as unknown as NextRequest);
+  const res = await handlers.POST(
+    new NextRequest("https://example.test/api/cleanup/sentry-ingest-canary", {
+      method: "POST",
+      headers: { authorization: `Bearer ${SECRET}` },
+    }),
+  );
   return { status: res.status, body: await res.json() };
 }
 
@@ -75,11 +69,11 @@ beforeEach(() => {
   process.env.BETTERSTACK_CANARY_HEARTBEAT_URL = HEARTBEAT;
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));
   global.fetch = fetchMock;
-  jest
-    .mocked(withCronLock)
-    .mockImplementation(async (_job, _opts, fn) => fn() as never);
+  jest.mocked(withCronLock).mockImplementation(async (_job, _opts, fn) => fn());
   jest.mocked(sendSentryIngestAlert).mockResolvedValue(true);
-  jest.mocked(checkSentryQuota).mockResolvedValue({ status: "ok" } as never);
+  jest
+    .mocked(checkSentryQuota)
+    .mockResolvedValue({ status: "skipped", reason: "no-data" });
 });
 
 afterAll(() => {
@@ -126,7 +120,7 @@ describe("sentry-ingest-canary heartbeat", () => {
     jest
       .mocked(withCronLock)
       .mockRejectedValue(new CronLockHeldError("sentry-ingest-canary"));
-    await runCanary();
+    await expect(runCanary()).resolves.toMatchObject({ status: 409 });
     expect(checkSentryIngest).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
