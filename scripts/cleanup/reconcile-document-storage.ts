@@ -13,7 +13,8 @@
  * - System errors during upload/delete operations
  *
  * The public image buckets get an orphan sweep of their own, guarded so a
- * resolver fault can never empty a bucket (see `planImageBucketSweep`), and
+ * resolver fault can never empty a bucket (see `planImageBucketSweep`); an
+ * erased owner's unreferenced objects there go without the grace period, and
  * the private `upload-staging` bucket is emptied of uploads older than a day.
  *
  * Registered as `reconcile-document-storage` in lib/cron/cleanup-registry.ts.
@@ -29,6 +30,7 @@ import {
   IMAGE_BUCKETS,
   type ImageBucket,
 } from "@/lib/storage/image-upload-policy";
+import { profileFolderOwner } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { removeObjects } from "@/lib/supabase-storage-core";
 
@@ -67,6 +69,8 @@ export interface ImageBucketSweepResult {
   /** Stored values that name no object in this bucket (an external URL, say); they protect nothing. */
   unparseableReferences: number;
   deleted: number;
+  /** Of `deleted`, the objects in an erased owner's folder, deleted at any age. */
+  erasedOwnerDeleted: number;
   /** Why nothing was deleted in this bucket, when a guard or a failure stopped it. */
   refused: string | null;
 }
@@ -545,45 +549,112 @@ export function resolveImageReferences(
 }
 
 export type ImageSweepPlan =
-  { kind: "delete"; paths: string[] } | { kind: "refused"; reason: string };
+  | { kind: "delete"; paths: string[]; erasedOwnerDeletions: number }
+  | { kind: "refused"; reason: string };
+
+function pastGrace(file: StorageFileEntry, now: Date): boolean {
+  const cutoff = now.getTime() - ORPHAN_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
+  return file.createdAt !== undefined && file.createdAt.getTime() < cutoff;
+}
+
+/** Unreferenced objects the grace period still keeps: young or undated. */
+function graceHeldOrphans(
+  listed: readonly StorageFileEntry[],
+  referenced: ReadonlySet<string>,
+  now: Date,
+): string[] {
+  return listed
+    .filter((file) => !referenced.has(file.path) && !pastGrace(file, now))
+    .map((file) => file.path);
+}
+
+/**
+ * The paths among `orphans` whose folder names an erased owner, resolved in
+ * one read for the bucket. A folder whose owner has no row counts as live.
+ */
+async function erasedOwnerPaths(
+  bucket: ImageBucket,
+  orphans: readonly string[],
+): Promise<Set<string>> {
+  // A bucket's folders name one kind of owner, so at most one of these is read.
+  const byOwner = {
+    user: new Map<string, string[]>(),
+    consultantProfile: new Map<string, string[]>(),
+  };
+  for (const path of orphans) {
+    const owner = profileFolderOwner(bucket, path);
+    if (!owner) continue;
+    const paths = byOwner[owner.kind];
+    paths.set(owner.id, [...(paths.get(owner.id) ?? []), path]);
+  }
+  const erasedUsers =
+    byOwner.user.size > 0
+      ? await prisma.user.findMany({
+          where: {
+            id: { in: [...byOwner.user.keys()] },
+            erasedAt: { not: null },
+          },
+          select: { id: true },
+        })
+      : [];
+  const erasedProfiles =
+    byOwner.consultantProfile.size > 0
+      ? await prisma.consultantProfile.findMany({
+          where: {
+            id: { in: [...byOwner.consultantProfile.keys()] },
+            user: { erasedAt: { not: null } },
+          },
+          select: { id: true },
+        })
+      : [];
+  return new Set([
+    ...erasedUsers.flatMap(({ id }) => byOwner.user.get(id) ?? []),
+    ...erasedProfiles.flatMap(
+      ({ id }) => byOwner.consultantProfile.get(id) ?? [],
+    ),
+  ]);
+}
 
 /**
  * Deletes an object only when no row names it and it is older than the grace
- * period. Fails safe: a bucket whose references resolve to nothing while it
- * holds objects, or a run that would delete more than half of what it listed,
- * deletes nothing in that bucket.
+ * period, or at any age when it is in `erasedOwnerPaths`. Fails safe: a bucket
+ * whose references resolve to nothing while it holds objects, or a run that
+ * would delete more than half of what it listed, deletes nothing in that bucket.
  */
 export function planImageBucketSweep(args: {
   bucket: ImageBucket;
   listed: readonly StorageFileEntry[];
   referenced: ReadonlySet<string>;
+  erasedOwnerPaths: ReadonlySet<string>;
   now: Date;
 }): ImageSweepPlan {
-  const { bucket, listed, referenced } = args;
-  if (listed.length === 0) return { kind: "delete", paths: [] };
+  const { bucket, listed, referenced, erasedOwnerPaths: erased } = args;
+  if (listed.length === 0) {
+    return { kind: "delete", paths: [], erasedOwnerDeletions: 0 };
+  }
   if (referenced.size === 0) {
     return {
       kind: "refused",
       reason: `${bucket}: no row names any of its ${listed.length} objects, so nothing was deleted`,
     };
   }
-  const graceCutoff =
-    args.now.getTime() - ORPHAN_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
-  const paths = listed
-    .filter(
-      (file) =>
-        !referenced.has(file.path) &&
-        file.createdAt !== undefined &&
-        file.createdAt.getTime() < graceCutoff,
-    )
-    .map((file) => file.path);
+  let erasedOwnerDeletions = 0;
+  const paths: string[] = [];
+  for (const file of listed) {
+    if (referenced.has(file.path)) continue;
+    if (pastGrace(file, args.now)) paths.push(file.path);
+    else if (erased.has(file.path)) {
+      paths.push(file.path);
+      erasedOwnerDeletions++;
+    }
+  }
   if (paths.length * 2 > listed.length) {
     return {
       kind: "refused",
       reason: `${bucket}: ${paths.length} of ${listed.length} objects look orphaned, more than half, so nothing was deleted`,
     };
   }
-  return { kind: "delete", paths };
+  return { kind: "delete", paths, erasedOwnerDeletions };
 }
 
 async function sweepImageBucket(
@@ -596,6 +667,7 @@ async function sweepImageBucket(
     referenced: 0,
     unparseableReferences: 0,
     deleted: 0,
+    erasedOwnerDeleted: 0,
     refused: null,
   };
   try {
@@ -610,11 +682,17 @@ async function sweepImageBucket(
     result.referenced = refs.paths.size;
     result.unparseableReferences = refs.unparseable;
 
+    const now = new Date();
+    const erased = await erasedOwnerPaths(
+      bucket,
+      graceHeldOrphans(listed, refs.paths, now),
+    );
     const plan = planImageBucketSweep({
       bucket,
       listed,
       referenced: refs.paths,
-      now: new Date(),
+      erasedOwnerPaths: erased,
+      now,
     });
     if (plan.kind === "refused") {
       result.refused = plan.reason;
@@ -623,8 +701,10 @@ async function sweepImageBucket(
     let notRemoved = 0;
     for (let i = 0; i < plan.paths.length; i += 100) {
       const batch = plan.paths.slice(i, i + 100);
-      if (await removeObjects(bucket, batch)) result.deleted += batch.length;
-      else notRemoved += batch.length;
+      if (await removeObjects(bucket, batch)) {
+        result.deleted += batch.length;
+        result.erasedOwnerDeleted += batch.filter((p) => erased.has(p)).length;
+      } else notRemoved += batch.length;
     }
     if (notRemoved > 0) {
       result.refused = `${bucket}: ${notRemoved} orphaned objects were not confirmed removed`;
@@ -644,7 +724,7 @@ async function sweepImageBuckets(
   for (const bucket of IMAGE_BUCKETS) {
     const result = await sweepImageBucket(supabase, bucket);
     console.log(
-      `   ${bucket}: ${result.listed} listed, ${result.referenced} referenced, ${result.unparseableReferences} unparseable references, ${result.deleted} deleted`,
+      `   ${bucket}: ${result.listed} listed, ${result.referenced} referenced, ${result.unparseableReferences} unparseable references, ${result.deleted} deleted (${result.erasedOwnerDeleted} of erased owners)`,
     );
     if (result.refused) errors.push(result.refused);
     results.push(result);
