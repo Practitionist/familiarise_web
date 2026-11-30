@@ -1,7 +1,5 @@
 import "server-only";
 
-import { z } from "zod";
-
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
@@ -31,8 +29,9 @@ import {
 /**
  * Presigned image upload and its commit. The browser PUTs bytes to the private
  * staging bucket under a fresh key; the commit checks the staged bytes and
- * size, copies them to the target's public bucket, then swaps the column by
- * compare-and-swap and deletes the staged and previous objects only after a won write.
+ * size, copies them to a public key no earlier commit used, then swaps the
+ * column by compare-and-swap and deletes the staged and previous objects only
+ * after a won write. A retired public key therefore never becomes current again.
  */
 
 /** An authorised image subject; every storage path is derived from it. */
@@ -98,6 +97,18 @@ function declaredMimeOf(owner: ImageOwner, path: string): string | null {
   const folder = imageFolder(owner).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`^${folder}/${UUID}\\.(jpg|png|webp)$`).exec(path);
   return match ? (EXT_TO_MIME[match[1]] ?? null) : null;
+}
+
+/** The grant uuid a key starts with, in its grant or its published shape; null otherwise. */
+function grantIdOf(path: string): string | null {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return new RegExp(`^(${UUID})\\.`).exec(name)?.[1] ?? null;
+}
+
+/** `<folder>/<grantUuid>.<commitUuid>.<ext>`: a public key minted per commit, never reused. */
+function publishedKeyFor(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return `${path.slice(0, dot)}.${globalThis.crypto.randomUUID()}${path.slice(dot)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,23 +335,17 @@ async function discard(bucket: string, path: string): Promise<void> {
   await deleteAsset(bucket, path).catch(() => false);
 }
 
-// Storage answers 409 ResourceAlreadyExists when a copy's destination key is taken.
-const destinationExistsSchema = z.union([
-  z.object({ status: z.literal(409) }),
-  z.object({ statusCode: z.literal("409") }),
-  z.object({ code: z.literal("ResourceAlreadyExists") }),
-]);
-
-/** Copies a checked staged object to its public key; a key an earlier attempt already copied counts. */
+/** Copies a checked staged object to a fresh public key; any error, a taken key included, fails. */
 async function publishStaged(
   bucket: ImageBucket,
   path: string,
+  publicKey: string,
 ): Promise<boolean> {
   if (!supabaseAdmin) return false;
   const { error } = await supabaseAdmin.storage
     .from(UPLOAD_STAGING_BUCKET)
-    .copy(stagingKey(bucket, path), path, { destinationBucket: bucket });
-  if (!error || destinationExistsSchema.safeParse(error).success) return true;
+    .copy(stagingKey(bucket, path), publicKey, { destinationBucket: bucket });
+  if (!error) return true;
   reportSentryError(error, {
     subsystem: "storage",
     op: "commitImageUpload.copy",
@@ -349,11 +354,15 @@ async function publishStaged(
 }
 
 /** A previous object that could not be removed stays for the orphan sweep; reported once. */
-async function removePrevious(owner: ImageOwner, path: string): Promise<void> {
+async function removePrevious(
+  owner: ImageOwner,
+  path: string,
+  op: "commitImageUpload" | "removeImage",
+): Promise<void> {
   if (await deleteAsset(bucketOf(owner), path)) return;
   reportSentryMessage("Previous image object was not removed", {
     subsystem: "storage",
-    op: "commitImageUpload",
+    op,
     level: "warning",
     tags: { target: owner.target },
     extra: { bucket: bucketOf(owner), path },
@@ -363,7 +372,8 @@ async function removePrevious(owner: ImageOwner, path: string): Promise<void> {
 /**
  * Commits a staged object: it must be a key this module minted in the
  * subject's folder, its first bytes must match its type and its size the cap.
- * A refused staged object is deleted; a published one is never deleted here.
+ * A refused staged object is deleted; only a losing commit deletes a public
+ * copy, and only the one it made.
  */
 export async function commitImageUpload(
   owner: ImageOwner,
@@ -374,9 +384,15 @@ export async function commitImageUpload(
   const declared = declaredMimeOf(owner, path);
   if (!declared) return { ok: false, code: "IMAGE_PATH_INVALID" };
 
-  const url = publicImageUrl(bucket, path);
+  const grantId = grantIdOf(path);
+  const holdsGrant = (stored: string | null) => {
+    const current = ownedPathOf(owner, stored);
+    return current !== null && grantIdOf(current) === grantId;
+  };
   const previous = await readColumn(owner);
-  if (previous === url) return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
+  if (holdsGrant(previous)) {
+    return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
+  }
 
   const staged = stagingKey(bucket, path);
   const stored = await readStoredObjectHead(UPLOAD_STAGING_BUCKET, staged);
@@ -399,42 +415,48 @@ export async function commitImageUpload(
     return { ok: false, code: "IMAGE_CONTENT_MISMATCH" };
   }
   // A failed copy keeps the staged object so a retry can publish it.
-  if (!(await publishStaged(bucket, path))) {
+  const publicKey = publishedKeyFor(path);
+  if (!(await publishStaged(bucket, path, publicKey))) {
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
 
-  if (!(await swapColumn(owner, previous, url, path))) {
-    // A loser deletes nothing: a retry of this key may have just won. The sweeps own both copies.
+  const url = publicImageUrl(bucket, publicKey);
+  if (!(await swapColumn(owner, previous, url, publicKey))) {
+    // Only this commit knows its public copy; the staged object stays for a retry.
+    await discard(bucket, publicKey);
     return {
       ok: false,
-      code:
-        (await readColumn(owner)) === url
-          ? "IMAGE_ALREADY_COMMITTED"
-          : "IMAGE_CHANGED",
+      code: holdsGrant(await readColumn(owner))
+        ? "IMAGE_ALREADY_COMMITTED"
+        : "IMAGE_CHANGED",
     };
   }
 
   await discard(UPLOAD_STAGING_BUCKET, staged);
   const previousPath = ownedPathOf(owner, previous);
-  if (previousPath) await removePrevious(owner, previousPath);
+  if (previousPath) {
+    await removePrevious(owner, previousPath, "commitImageUpload");
+  }
   return { ok: true, url };
 }
 
 /**
- * Deletes the object the column names, then clears the column by
- * compare-and-swap. A failed object delete keeps the column so it can be retried.
+ * Clears the column by compare-and-swap, then deletes the object it named.
+ * IMAGE_CHANGED: the column moved since it was read and nothing was deleted.
+ * A failed object delete is reported once and left to the orphan sweep.
  */
 export async function removeImage(
   owner: ImageOwner,
-): Promise<ImageResult<{ removed: boolean }> | ImageRefusal> {
+): Promise<
+  | ImageResult<{ removed: boolean }>
+  | { ok: false; code: Extract<ImageUploadErrorCode, "IMAGE_CHANGED"> }
+> {
   const current = await readColumn(owner);
   if (!current) return { ok: true, removed: false };
-  const path = ownedPathOf(owner, current);
-  if (path && !(await deleteAsset(bucketOf(owner), path))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   if (!(await swapColumn(owner, current, null, null))) {
     return { ok: false, code: "IMAGE_CHANGED" };
   }
+  const path = ownedPathOf(owner, current);
+  if (path) await removePrevious(owner, path, "removeImage");
   return { ok: true, removed: true };
 }

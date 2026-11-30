@@ -46,7 +46,11 @@ the image pair in `lib/storage/image-upload.ts`):
 - **Keep unchecked bytes private.** An image is uploaded to the private
   `upload-staging` bucket under `<destination bucket>/<path>`; only a commit
   whose check passes copies it into the public bucket, so nothing unchecked is
-  ever publicly readable.
+  ever publicly readable. Each commit publishes under a name no earlier commit
+  used (`<folder>/<upload uuid>.<commit uuid>.<ext>`), so a replaced image's
+  name never becomes current again and deleting it can never remove the image
+  the row now shows. Removing an image clears the column by compare-and-swap
+  first and deletes the object after; a failed delete is left to the orphan sweep.
 - **Note that `normalizeDeclaredMime` is not the check.** It only canonicalises
   the string `image/jpg` → `image/jpeg`; it inspects nothing. Reading it as
   "we normalised, therefore we verified" is the mistake to avoid.
