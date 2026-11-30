@@ -1,6 +1,6 @@
 /**
  * GET  /api/admin/recordings/refused-orphan-pages — the refused recordings-bucket pages' unnamed old objects.
- * POST /api/admin/recordings/refused-orphan-pages — admin deletes the selected ones after a re-check; one OpsActionLog row.
+ * POST /api/admin/recordings/refused-orphan-pages — admin deletes the selected ones after a re-check; one OpsActionLog row, REQUESTED before the first delete and settled after.
  */
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -42,8 +42,8 @@ export const POST = withOpsAction(
       kind: "RecordingsBucketPage",
       id: body.cursor || RECORDINGS_PREFIX,
     }),
-    run: async ({ body }) => {
-      const result = await deleteReviewedOrphans(body);
+    run: async ({ body }, recordIntent) => {
+      const result = await deleteReviewedOrphans(body, recordIntent);
       // At most one page of keys, so the audit row names every one.
       const outcome = {
         deleted: result.deleted.length,

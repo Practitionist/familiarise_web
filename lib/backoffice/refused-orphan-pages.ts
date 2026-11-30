@@ -152,10 +152,12 @@ export async function listRefusedOrphanPages(
 /**
  * Callers hold {@link ORPHAN_DELETE_SURFACE}. Deletes the selected keys of one refused page that still pass, at delete
  * time, every test the sweep applies: under `recordings/`, on the page's
- * listing now, older than the minimum age and named by no row.
+ * listing now, older than the minimum age and named by no row. The passing keys
+ * go to `recordIntent` before the first delete, and a failed record deletes nothing.
  */
 export async function deleteReviewedOrphans(
   { cursor, keys }: { cursor: string; keys: string[] },
+  recordIntent: (detail: { requestedKeys: string[] }) => Promise<void>,
   now = new Date(),
 ): Promise<ReviewedDeleteResult> {
   const deadline = Date.now() + DELETE_BUDGET_MS;
@@ -213,6 +215,7 @@ export async function deleteReviewedOrphans(
     skip(key, "NAMED");
     return false;
   });
+  if (unowned.length > 0) await recordIntent({ requestedKeys: unowned });
 
   const outcomes = await mapBounded(
     unowned,

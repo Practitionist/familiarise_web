@@ -467,6 +467,7 @@ const uploadRow = (over: Partial<UploadRow> = {}): UploadRow => {
     updatedAt: at(-1),
     uploadedBy: person,
     occurrence: null,
+    productAsset: null,
     ...over,
   };
 };
@@ -605,5 +606,29 @@ describe("readUploadSessions", () => {
       expect.objectContaining({ id: "up-y", organizationId: null }),
     ]);
     expect(JSON.stringify(settled)).not.toContain("uploads/");
+  });
+
+  it("names a product file's organisation from its product, and none for a consultant's own product", async () => {
+    uploadTable.push(
+      uploadRow({
+        id: "up-org",
+        purpose: "PRODUCT_ASSET",
+        productAsset: { product: { organizationId: "org-p" } },
+      }),
+      uploadRow({
+        id: "up-own",
+        purpose: "PRODUCT_ASSET",
+        productAsset: { product: { organizationId: null } },
+      }),
+      uploadRow({ id: "up-gone", purpose: "PRODUCT_ASSET" }),
+    );
+    const { live } = await readUploadSessions(params(), NOW);
+    expect(mockUploadFindMany.mock.calls[0][0].select.productAsset).toEqual({
+      select: { product: { select: { organizationId: true } } },
+    });
+    expect(
+      Object.fromEntries(live.rows.map((r) => [r.id, r.organizationId])),
+    ).toEqual({ "up-org": "org-p", "up-own": null, "up-gone": null });
+    expect(JSON.stringify(live.rows)).not.toContain("productAsset");
   });
 });
