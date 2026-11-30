@@ -6,6 +6,7 @@ import {
   R2PreconditionFailedError,
 } from "@/lib/storage/r2-client";
 import {
+  DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES,
   isDigitalProductMime,
   isDigitalProductVideo,
   maxFileBytesFor,
@@ -45,6 +46,7 @@ interface PendingAsset {
   version: number;
   storageKey: string;
   mimeType: string;
+  /** The row's stored size, fixed at reservation; above the multipart threshold the file has a session. */
   sizeBytes: number;
 }
 
@@ -258,16 +260,10 @@ function promote(
       });
       if (claimed.count === 0)
         return { outcome: { status: "SETTLED" }, stale: [] };
-      // A multipart file is published only by winning its session's claim; a single-PUT file has no session.
-      const done = await settleProductAssetUploadTx(tx, asset.id, "DONE");
-      if (
-        done.count !== 1 &&
-        (await tx.multipartUpload.findUnique({
-          where: { productAssetId: asset.id },
-          select: { id: true },
-        }))
-      ) {
-        throw new UploadSettledElsewhere();
+      // The stored size fixes the upload mode: a multipart file is published only by winning its session's claim, even when the row is gone.
+      if (asset.sizeBytes > DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES) {
+        const done = await settleProductAssetUploadTx(tx, asset.id, "DONE");
+        if (done.count !== 1) throw new UploadSettledElsewhere();
       }
       await tx.digitalProductAsset.updateMany({
         where: {

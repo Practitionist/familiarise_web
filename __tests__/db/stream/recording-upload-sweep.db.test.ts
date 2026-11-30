@@ -2,7 +2,8 @@
  * Upload sessions on real Postgres: the one-live-per-session index arbitrates
  * two opens racing an expired session's reap, the appointment lock with the
  * pre-allocated recording id lets the sweep's verify lose cleanly to the route's,
- * and an assembled upload lives by its own window, not its session TTL.
+ * an assembled upload lives by its own window, not its session TTL, and an
+ * expired OPEN upload R2 already completed is promoted rather than reaped.
  */
 import { randomUUID } from "node:crypto";
 import { audio, concat, ftyp, moov, video } from "../../fixtures/mp4";
@@ -18,6 +19,9 @@ const r2State = {
   /** The sweep's HEAD of this key parks until the test opens the gate. */
   parkKey: null as string | null,
   park: null as ReturnType<typeof gate> | null,
+  /** Uploads R2 completed before the session's CAS ran: ListParts says no such upload. */
+  completedKeys: new Set<string>(),
+  deletedKeys: [] as string[],
 };
 
 jest.mock("../../../lib/storage/r2-client", () => ({
@@ -32,7 +36,17 @@ jest.mock("../../../lib/storage/r2-client", () => ({
     return `r2-upload-${randomUUID()}`;
   },
   abortR2MultipartUpload: async () => ({ success: true }),
-  deleteR2Object: async () => ({ success: true }),
+  deleteR2Object: async ({ key }: { key: string }) => {
+    r2State.deletedKeys.push(key);
+    return { success: true };
+  },
+  listR2MultipartParts: async ({ key }: { key: string }) => {
+    if (!r2State.completedKeys.has(key)) return [];
+    const { R2NoSuchUploadError } = jest.requireActual<
+      typeof import("../../../lib/storage/r2-client")
+    >("../../../lib/storage/r2-client");
+    throw new R2NoSuchUploadError(key);
+  },
   listR2Keys: async () => ({ keys: [], truncated: false, objects: [] }),
   headR2Object: async ({ key }: { key: string }) => {
     if (key === r2State.parkKey && r2State.park) {
@@ -301,5 +315,31 @@ describe("an assembled upload past its session TTL", () => {
     await expireRecordings();
 
     expect(await statusOf(upload.id)).toBe("ABORTED");
+  });
+});
+
+describe("an OPEN upload R2 completed before the invocation stopped", () => {
+  it("is promoted by the sweep, not deleted, and verified by a later run", async () => {
+    const room = await seedUploadableSession();
+    const upload = await seedUpload(room.occurrenceId, room.hostId, {
+      status: "OPEN",
+      expiresAt: new Date(Date.now() - MIN),
+    });
+    r2State.completedKeys.add(upload.storageKey);
+
+    await expireRecordings();
+
+    expect(await statusOf(upload.id)).toBe("ASSEMBLED");
+    expect(r2State.deletedKeys).not.toContain(upload.storageKey);
+
+    // The next run, past the 10-minute rule.
+    await assembledAgo(upload.id, 20 * MIN);
+    await expireRecordings();
+
+    expect(await statusOf(upload.id)).toBe("DONE");
+    expect(
+      await prisma.recording.count({ where: { id: upload.recordingId ?? "" } }),
+    ).toBe(1);
+    expect(r2State.deletedKeys).not.toContain(upload.storageKey);
   });
 });
