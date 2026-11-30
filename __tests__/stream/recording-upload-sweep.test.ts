@@ -532,6 +532,103 @@ describe("recordings bucket orphan page", () => {
 
     expect(r2.list.mock.calls[0][0]).not.toHaveProperty("startAfter");
     expect(result.success).toBe(true);
+    expect(JSON.parse(result.checkpoint ?? "{}").refusedOrphanPages).toEqual(
+      [],
+    );
+  });
+});
+
+describe("refused bucket pages kept for staff review", () => {
+  const OLD = 3 * DAY;
+  const saved = (orphans: string | null, refusedOrphanPages?: string[]) => {
+    checkpoint.saved = JSON.stringify({
+      due: null,
+      lapsed: null,
+      copies: null,
+      orphans,
+      ...(refusedOrphanPages ? { refusedOrphanPages } : {}),
+    });
+  };
+  const refusedPages = (result: { checkpoint: string | null }) =>
+    JSON.parse(result.checkpoint ?? "{}").refusedOrphanPages as string[];
+  const refusablePage = () =>
+    listPage([
+      obj("recordings/x/attempt-1.mp4", OLD),
+      obj("recordings/y/attempt-1.mp4", OLD),
+    ]);
+
+  it("records a refused page by the cursor it was listed after, and the first page as an empty string", async () => {
+    saved("recordings/m/attempt-1.mp4");
+    refusablePage();
+    const later = await expireRecordings();
+    expect(later.orphanPageRefused).toMatch(/no row names any/);
+    expect(refusedPages(later)).toEqual(["recordings/m/attempt-1.mp4"]);
+
+    saved(null);
+    const first = await expireRecordings();
+    expect(refusedPages(first)).toEqual([""]);
+  });
+
+  it("does not duplicate a page refused again, and moves it to the newest place", async () => {
+    saved("recordings/m/attempt-1.mp4", [
+      "recordings/m/attempt-1.mp4",
+      "recordings/q/attempt-1.mp4",
+    ]);
+    refusablePage();
+
+    const result = await expireRecordings();
+
+    expect(result.orphanPageRefused).not.toBeNull();
+    expect(refusedPages(result)).toEqual([
+      "recordings/q/attempt-1.mp4",
+      "recordings/m/attempt-1.mp4",
+    ]);
+  });
+
+  it("removes a page's cursor once a pass over it is not refused", async () => {
+    saved("recordings/m/attempt-1.mp4", ["", "recordings/m/attempt-1.mp4"]);
+    listPage([obj("recordings/a/attempt-1.mp4", OLD)]);
+    store.recordingPaths = ["recordings/a/attempt-1.mp4"];
+
+    const result = await expireRecordings();
+
+    expect(result.orphanPageRefused).toBeNull();
+    expect(refusedPages(result)).toEqual([""]);
+  });
+
+  it("removes a page's cursor once the page lists nothing", async () => {
+    saved("recordings/m/attempt-1.mp4", ["recordings/m/attempt-1.mp4"]);
+    listPage([]);
+
+    const result = await expireRecordings();
+
+    expect(refusedPages(result)).toEqual([]);
+  });
+
+  it("keeps a page's cursor when the database lookup fails", async () => {
+    saved("recordings/m/attempt-1.mp4", ["recordings/m/attempt-1.mp4"]);
+    refusablePage();
+    store.namedLookupError = new Error("connection reset");
+
+    const result = await expireRecordings();
+
+    expect(refusedPages(result)).toEqual(["recordings/m/attempt-1.mp4"]);
+  });
+
+  it("keeps only the newest 20 cursors", async () => {
+    const twenty = Array.from(
+      { length: 20 },
+      (_, i) => `recordings/c${i}/a.mp4`,
+    );
+    saved("recordings/new/attempt-1.mp4", twenty);
+    refusablePage();
+
+    const result = await expireRecordings();
+
+    expect(refusedPages(result)).toEqual([
+      ...twenty.slice(1),
+      "recordings/new/attempt-1.mp4",
+    ]);
   });
 });
 
