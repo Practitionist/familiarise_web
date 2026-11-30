@@ -19,6 +19,7 @@ import { UploadDropzone } from "@/components/uploads/UploadDropzone";
 import { UploadRow } from "@/components/uploads/UploadRow";
 import {
   useMultipartUpload,
+  type StartedUpload,
   type UploadVerdict,
 } from "@/components/uploads/useMultipartUpload";
 import { friendlyFileError } from "@/lib/documents/file-errors";
@@ -30,7 +31,6 @@ import {
   recordingUploadPath,
   UploadRequestError,
   verifyUpload,
-  type OpenedUpload,
 } from "@/lib/storage/multipart-client";
 import { uploadRejectCopy } from "@/lib/storage/multipart-contract";
 import type { UploadSlot } from "@/lib/stream/recording-upload-contract";
@@ -56,7 +56,7 @@ async function openRecording(
   file: File,
   attested: boolean,
   contentFingerprint: string,
-): Promise<OpenedUpload> {
+): Promise<StartedUpload> {
   await checkLocalVideo(file);
   try {
     const session = await openUpload({
@@ -66,7 +66,7 @@ async function openRecording(
       attested,
       contentFingerprint,
     });
-    return { path: recordingUploadPath(session.id), session };
+    return { path: recordingUploadPath(session.id), session, joined: false };
   } catch (error) {
     const own =
       error instanceof UploadRequestError &&
@@ -76,7 +76,7 @@ async function openRecording(
         : null;
     if (!own) throw error;
     const path = recordingUploadPath(own);
-    return { path, session: await readUpload(path) };
+    return { path, session: await readUpload(path), joined: true };
   }
 }
 

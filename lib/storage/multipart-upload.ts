@@ -34,7 +34,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = DAY_MS;
 /** An ASSEMBLED session lives this long from assembly: several runs of expire-recordings, which is due only in a nightly window. */
 const ASSEMBLED_TTL_MS = 3 * DAY_MS;
-/** Each R2 call of a storage release is cut at this, or sooner at the caller's deadline. */
+/** Each R2 call of a storage release or an expired session's read-back is cut at this, or sooner at the caller's deadline. */
 const RELEASE_CALL_TIMEOUT_MS = 15_000;
 const PART_URL_TTL_SECONDS = 60 * 60;
 const LIVE: MultipartUploadStatus[] = [
@@ -276,13 +276,20 @@ export function presignUploadParts(
   }));
 }
 
-/** Part numbers R2 holds at the declared size; an upload R2 no longer holds has none. */
-async function heldParts(session: UploadSession) {
+/** The fields an R2 read-back of a session needs. */
+type UploadStorageRef = Pick<
+  UploadSession,
+  "id" | "purpose" | "storageKey" | "r2UploadId" | "sizeBytes" | "partSizeBytes"
+>;
+
+/** Part numbers R2 holds at the declared size; throws `R2NoSuchUploadError` once R2 no longer holds the upload. */
+async function heldParts(session: UploadStorageRef, signal?: AbortSignal) {
   const count = partCountOf(session);
   const parts = await listR2MultipartParts({
     key: session.storageKey,
     uploadId: session.r2UploadId,
     bucket: bucketOf(session),
+    signal,
   });
   return parts.filter(
     (p) =>
@@ -364,7 +371,9 @@ type CompleteOutcome =
   | { kind: "closed" };
 
 /** CAS OPEN → ASSEMBLED; a lost race is fine when the winner also assembled. */
-async function markAssembled(session: UploadSession): Promise<CompleteOutcome> {
+async function markAssembled(
+  session: Pick<UploadSession, "id">,
+): Promise<CompleteOutcome> {
   const { count } = await prisma.multipartUpload.updateMany({
     where: { id: session.id, status: MultipartUploadStatus.OPEN },
     data: { status: MultipartUploadStatus.ASSEMBLED },
@@ -379,15 +388,24 @@ async function markAssembled(session: UploadSession): Promise<CompleteOutcome> {
     : { kind: "closed" };
 }
 
+/** R2 no longer holds the upload: it was completed when the object is there at the declared size. */
+async function vanishedUploadCompleted(
+  session: Pick<UploadSession, "purpose" | "storageKey" | "sizeBytes">,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const head = await headR2Object({
+    key: session.storageKey,
+    bucket: bucketOf(session),
+    signal,
+  });
+  return head?.contentLength === session.sizeBytes;
+}
+
 /** R2 no longer holds the upload: a replayed complete when the object is there at the declared size. */
 async function settleVanishedUpload(
   session: UploadSession,
 ): Promise<CompleteOutcome> {
-  const head = await headR2Object({
-    key: session.storageKey,
-    bucket: bucketOf(session),
-  });
-  if (head?.contentLength === session.sizeBytes) return markAssembled(session);
+  if (await vanishedUploadCompleted(session)) return markAssembled(session);
   await prisma.multipartUpload.updateMany({
     where: { id: session.id, status: MultipartUploadStatus.OPEN },
     data: { status: MultipartUploadStatus.ABORTED },
@@ -544,7 +562,7 @@ async function withReleaseSignal<T>(
       : Math.max(0, Math.min(RELEASE_CALL_TIMEOUT_MS, deadline - Date.now()));
   const controller = new AbortController();
   const timer = setTimeout(
-    () => controller.abort(new Error("R2 storage release timed out")),
+    () => controller.abort(new Error("R2 storage call timed out")),
     cap,
   );
   try {
@@ -552,6 +570,47 @@ async function withReleaseSignal<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** What R2 says of an expired OPEN session; only "unfinished" and "gone" may be reaped. */
+export type ExpiredOpenCheck =
+  | { kind: "completed" }
+  | { kind: "unfinished" }
+  | { kind: "gone" }
+  | { kind: "inconclusive"; failure: string };
+
+/**
+ * Reads an expired OPEN session back from R2 before a reap: a completed object of the
+ * declared size promotes it to ASSEMBLED; any other vendor answer or a timeout is inconclusive.
+ */
+export async function reconcileExpiredOpenUpload(
+  session: UploadStorageRef,
+  deadline?: number,
+): Promise<ExpiredOpenCheck> {
+  const inconclusive = (error: unknown): ExpiredOpenCheck => ({
+    kind: "inconclusive",
+    failure: `upload ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
+  });
+  try {
+    await withReleaseSignal(deadline, (signal) => heldParts(session, signal));
+    return { kind: "unfinished" };
+  } catch (error) {
+    if (!(error instanceof R2NoSuchUploadError)) return inconclusive(error);
+  }
+  let completed: boolean;
+  try {
+    completed = await withReleaseSignal(deadline, (signal) =>
+      vanishedUploadCompleted(session, signal),
+    );
+  } catch (error) {
+    return inconclusive(error);
+  }
+  if (!completed) return { kind: "gone" };
+  // A lost race leaves the row closed; the reap's own CAS then finds nothing to take.
+  const outcome = await markAssembled(session);
+  return outcome.kind === "assembled"
+    ? { kind: "completed" }
+    : { kind: "gone" };
 }
 
 /**

@@ -21,9 +21,27 @@ const r2 = {
     }),
   ),
   deleteR2Object: jest.fn(async () => ({ success: true })),
+  listR2MultipartParts: jest.fn(
+    async (_o: {
+      key: string;
+      signal?: AbortSignal;
+    }): Promise<
+      Array<{ partNumber: number; size: number; etag: string }>
+    > => [],
+  ),
+  headR2Object: jest.fn(
+    async (_o: {
+      key: string;
+      signal?: AbortSignal;
+    }): Promise<{ contentLength: number } | null> => null,
+  ),
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
+  listR2MultipartParts: (o: { key: string; signal?: AbortSignal }) =>
+    r2.listR2MultipartParts(o),
+  headR2Object: (o: { key: string; signal?: AbortSignal }) =>
+    r2.headR2Object(o),
   createR2MultipartUpload: (...a: unknown[]) =>
     r2.createR2MultipartUpload(...(a as [])),
   abortR2MultipartUpload: (...a: unknown[]) =>
@@ -63,6 +81,7 @@ jest.mock("@/lib/prisma", () => ({
 import { NextRequest } from "next/server";
 
 import { POST } from "@/app/api/stream/recordings/uploads/route";
+import { R2NoSuchUploadError } from "@/lib/storage/r2-client";
 import { openUploadBodySchema } from "@/lib/stream/recording-upload-contract";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -106,6 +125,8 @@ function oneToOne(over: Record<string, unknown> = {}) {
       expiresAt?: Date;
       storageKey?: string;
       r2UploadId?: string;
+      sizeBytes?: number;
+      partSizeBytes?: number;
     }>,
     appointment: {
       id: "apt-1",
@@ -171,6 +192,8 @@ const open = async (row: unknown, payload = body()) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  r2.listR2MultipartParts.mockResolvedValue([]);
+  r2.headR2Object.mockResolvedValue(null);
   session.current = { user: { id: "host-1", consultantProfileId: "cp-1" } };
 });
 
@@ -490,6 +513,8 @@ describe("an expired live upload at open", () => {
     expiresAt,
     storageKey: "recordings/r-old/upload-s-old.mp4",
     r2UploadId: "u-old",
+    sizeBytes: 100,
+    partSizeBytes: 16 * 1024 * 1024,
     ...over,
   });
   const expiredWhere = {
@@ -504,6 +529,8 @@ describe("an expired live upload at open", () => {
   it("no longer blocks: it is CAS-aborted and released, then the new session opens", async () => {
     const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
     expect(res.status).toBe(201);
+    // R2 still lists the upload, so it never completed.
+    expect(r2.listR2MultipartParts).toHaveBeenCalledTimes(1);
     expect(db.updateMany).toHaveBeenCalledWith({
       where: expiredWhere,
       data: { status: "ABORTED" },
@@ -599,7 +626,77 @@ describe("an expired live upload at open", () => {
       json: expect.objectContaining({ code: "RECORDING_UPLOAD_LIMIT" }),
     });
     expect(db.updateMany).not.toHaveBeenCalled();
+    expect(r2.listR2MultipartParts).not.toHaveBeenCalled();
   });
+
+  it("an expired OPEN upload R2 completed answers UPLOAD_IN_PROGRESS with its id, promoted and not deleted", async () => {
+    r2.listR2MultipartParts.mockRejectedValue(new R2NoSuchUploadError("s-old"));
+    r2.headR2Object.mockResolvedValue({ contentLength: 100 });
+    const res = await open(
+      oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-old",
+      }),
+    });
+    expect(r2.listR2MultipartParts).toHaveBeenCalledWith({
+      key: "recordings/r-old/upload-s-old.mp4",
+      uploadId: "u-old",
+      signal: expect.any(AbortSignal),
+    });
+    expect(db.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.updateMany).toHaveBeenCalledWith({
+      where: { id: "s-old", status: "OPEN" },
+      data: { status: "ASSEMBLED" },
+    });
+    expect(r2.abortR2MultipartUpload).not.toHaveBeenCalled();
+    expect(r2.deleteR2Object).not.toHaveBeenCalled();
+    expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "ListParts answers 500",
+      () => {
+        r2.listR2MultipartParts.mockRejectedValue(
+          new Error("R2 ListParts failed (500 Internal Server Error)"),
+        );
+      },
+    ],
+    [
+      "HEAD answers 500",
+      () => {
+        r2.listR2MultipartParts.mockRejectedValue(
+          new R2NoSuchUploadError("s-old"),
+        );
+        r2.headR2Object.mockRejectedValue(
+          new Error("R2 HEAD failed (500 Internal Server Error)"),
+        );
+      },
+    ],
+  ])(
+    "when %s for an expired OPEN upload, deletes nothing and answers UPLOAD_IN_PROGRESS",
+    async (_label, arrange) => {
+      arrange();
+      const res = await open(
+        oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
+      );
+      expect(res).toEqual({
+        status: 409,
+        json: expect.objectContaining({
+          code: "UPLOAD_IN_PROGRESS",
+          uploadId: "s-old",
+        }),
+      });
+      expect(db.updateMany).not.toHaveBeenCalled();
+      expect(r2.abortR2MultipartUpload).not.toHaveBeenCalled();
+      expect(r2.deleteR2Object).not.toHaveBeenCalled();
+      expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+    },
+  );
 
   it("two opens racing the reap: one CAS wins, one insert wins, the other answers 409", async () => {
     db.updateMany

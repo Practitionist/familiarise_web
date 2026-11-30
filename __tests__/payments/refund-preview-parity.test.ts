@@ -89,6 +89,8 @@ const txStub = {
   bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
   // No session of the subscription was refunded on its own.
   refund: { findMany: jest.fn().mockResolvedValue([]) },
+  // The cancel notices read each recipient's timezone on the transaction; none is stored here.
+  user: { findMany: jest.fn().mockResolvedValue([]) },
   // An expert-side cancel of a paid booking writes a reliability strike.
   systemEvent: { create: jest.fn().mockResolvedValue({}) },
   streamRevocationRetry: createMockRevocationRetryTable(),
