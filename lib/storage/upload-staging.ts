@@ -82,10 +82,12 @@ export function isKeyOfGrant(
   stored: string | null,
   grantPath: string,
 ): boolean {
+  const grantId = grantIdOf(grantPath);
   return (
+    grantId !== null &&
     stored !== null &&
     stored.startsWith(grantKeyPrefix(grantPath)) &&
-    grantIdOf(stored) === grantIdOf(grantPath)
+    grantIdOf(stored) === grantId
   );
 }
 
