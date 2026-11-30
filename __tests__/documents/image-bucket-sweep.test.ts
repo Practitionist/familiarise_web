@@ -84,7 +84,12 @@ jest.mock("../../lib/prisma", () => {
       planMaterial: none,
       profileVerificationDocument: none,
       supportCaseAttachment: none,
-      user: { findMany: jest.fn(async () => users) },
+      // The image owners; no user was erased in the re-purge window.
+      user: {
+        findMany: jest.fn(async (args: { where?: { erasedAt?: unknown } }) =>
+          args.where?.erasedAt ? [] : users,
+        ),
+      },
       classPlan: none,
       webinarPlan: none,
       consultationPlan: none,

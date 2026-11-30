@@ -101,7 +101,11 @@ const mockUserUpdateMany = jest.fn(
     return { count: 1 };
   },
 );
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+const mockOwner = { erased: false };
 const mockTx = {
+  $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+  user: { updateMany: (args: never) => mockUserUpdateMany(args) },
   orgBrandingProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
   orgAuditLog: { create: jest.fn(async () => ({})) },
 };
@@ -170,6 +174,7 @@ beforeEach(() => {
   calls.length = 0;
   published.clear();
   column.image = null;
+  mockOwner.erased = false;
 });
 
 describe("the upload-staging bucket", () => {
@@ -429,6 +434,34 @@ describe("commitImageUpload", () => {
       calls.filter((c) => c === `delete:upload-staging/${staged()}`),
     ).toHaveLength(1);
     expect(calls.at(-2)).toBe(`delete:upload-staging/${staged()}`);
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stored(PNG);
+    // The scrub committed after this commit read the column: still null, owner now erased.
+    mockOwner.erased = true;
+
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(column.image).toBeNull();
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      `copy:upload-staging/${staged()}->profile-images/${path()}`,
+      `delete:profile-images/${path()}`,
+      `delete:upload-staging/${staged()}`,
+    ]);
+  });
+
+  it("swaps a live owner's column under the owner's share lock, with the not-erased predicate in the swap", async () => {
+    stored(PNG);
+    expect(await commitImageUpload(avatar, path())).toMatchObject({ ok: true });
+    expect(mockTx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(mockUserUpdateMany).toHaveBeenCalledWith({
+      where: { id: "u1", image: null, erasedAt: null },
+      data: { image: publicImageUrl("profile-images", path()) },
+    });
   });
 
   it("copies to the destination, swaps the column, then deletes the staged object and the previous image", async () => {

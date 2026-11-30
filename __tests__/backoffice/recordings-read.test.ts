@@ -1,12 +1,14 @@
 /** @jest-environment node */
 
 // The back-office Recordings loaders: URL filters map to the `where`, "needs
-// attention" is exactly its three cases, pages are bounded, and no object key,
-// path or link reaches the output.
+// attention" is exactly its three cases, pages are bounded, live uploads list
+// oldest first apart from settled ones, and no object key, path or link
+// reaches the output.
 
 const mockRecordingFindMany = jest.fn();
 const mockRecordingCount = jest.fn();
 const mockUploadFindMany = jest.fn();
+const mockUploadCount = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -16,6 +18,7 @@ jest.mock("@/lib/prisma", () => ({
     },
     multipartUpload: {
       findMany: (...args: unknown[]) => mockUploadFindMany(...args),
+      count: (...args: unknown[]) => mockUploadCount(...args),
     },
   },
 }));
@@ -34,7 +37,7 @@ import {
   COPY_EXPIRY_WARNING_MS,
   NEAR_ATTEMPT_CAP,
   RECORDINGS_PAGE_SIZE,
-  UPLOAD_SESSIONS_LIMIT,
+  UPLOAD_SESSIONS_PAGE_SIZE,
   needsAttentionWhere,
   readRecordings,
   readUploadSessions,
@@ -42,6 +45,7 @@ import {
   recordingFiltersSchema,
   recordingsWhere,
   redactLocations,
+  uploadListParamsSchema,
 } from "@/lib/backoffice/recordings-read";
 
 const NOW = new Date("2026-11-29T06:00:00Z");
@@ -77,8 +81,12 @@ const dbRow = (over: Record<string, unknown>) => ({
   transferredAt: null,
   removedAt: null,
   removalReason: null,
+  organizationId: null,
   organization: null,
-  meeting: { occurrence: { startsAt: at(-2), appointment: booking } },
+  meeting: {
+    organizationId: null,
+    occurrence: { startsAt: at(-2), appointment: booking },
+  },
   ...over,
 });
 
@@ -250,6 +258,7 @@ describe("readRecordings", () => {
       session: { id: "appt-1", type: "CONSULTATION", title: "Career review" },
       sessionAt: at(-2),
       host: person,
+      organizationId: null,
       organizationName: null,
       status: "FAILED",
       storageType: "STREAM_S3",
@@ -297,11 +306,17 @@ describe("readRecordings", () => {
     };
     mockRecordingFindMany.mockResolvedValue([
       dbRow({
-        meeting: { occurrence: { startsAt: at(-1), appointment: webinar } },
+        meeting: {
+          organizationId: null,
+          occurrence: { startsAt: at(-1), appointment: webinar },
+        },
       }),
       dbRow({
         id: "rec-3",
-        meeting: { occurrence: { startsAt: at(-1), appointment: trial } },
+        meeting: {
+          organizationId: null,
+          occurrence: { startsAt: at(-1), appointment: trial },
+        },
       }),
     ]);
     const { rows } = await readRecordings(
@@ -311,6 +326,34 @@ describe("readRecordings", () => {
     expect(rows.map((r) => [r.session?.title, r.host?.id])).toEqual([
       ["Systems", "u-w"],
       ["Coaching", "u-t"],
+    ]);
+  });
+
+  it("names each row's organisation from the recording, else from its session", async () => {
+    mockRecordingCount.mockResolvedValue(3);
+    mockRecordingFindMany.mockResolvedValue([
+      dbRow({ organizationId: "org-a", organization: { name: "Acme" } }),
+      dbRow({
+        id: "rec-2",
+        meeting: {
+          organizationId: "org-b",
+          occurrence: { startsAt: at(-2), appointment: booking },
+        },
+      }),
+      dbRow({ id: "rec-3" }),
+    ]);
+    const { rows } = await readRecordings(
+      { filters: recordingFiltersSchema.parse({}), page: 1 },
+      NOW,
+    );
+    expect(mockRecordingFindMany.mock.calls[0][0].select).toMatchObject({
+      organizationId: true,
+      meeting: { select: { organizationId: true } },
+    });
+    expect(rows.map((r) => [r.organizationId, r.organizationName])).toEqual([
+      ["org-a", "Acme"],
+      ["org-b", null],
+      [null, null],
     ]);
   });
 
@@ -352,48 +395,215 @@ describe("redactLocations", () => {
   });
 });
 
+// A stand-in for the table that applies the `where`, order and page it is given.
+type UploadRow = Record<string, unknown> & { id: string };
+let uploadTable: UploadRow[] = [];
+type Cond = { in?: unknown[]; notIn?: unknown[]; gte?: Date };
+const matches = (row: UploadRow, where: Record<string, unknown>): boolean =>
+  Object.entries(where).every(([key, cond]) => {
+    if (key === "AND") {
+      return (cond as Record<string, unknown>[]).every((w) => matches(row, w));
+    }
+    const value = row[key];
+    if (cond && typeof cond === "object" && !(cond instanceof Date)) {
+      const { in: inList, notIn, gte, ...rest } = cond as Cond;
+      if (Object.keys(rest).length > 0) throw new Error(`fake: ${key}`);
+      if (inList && !inList.includes(value)) return false;
+      if (notIn?.includes(value)) return false;
+      if (gte && !((value as Date).getTime() >= gte.getTime())) return false;
+      return true;
+    }
+    return value === cond;
+  });
+type Args = {
+  where: Record<string, unknown>;
+  orderBy: Record<string, "asc" | "desc">[];
+  skip?: number;
+  take?: number;
+  select: Record<string, unknown>;
+};
+const compare =
+  (orderBy: Args["orderBy"]) =>
+  (a: UploadRow, b: UploadRow): number => {
+    for (const term of orderBy) {
+      const [key, dir] = Object.entries(term)[0];
+      const x = a[key] instanceof Date ? (a[key] as Date).getTime() : a[key];
+      const y = b[key] instanceof Date ? (b[key] as Date).getTime() : b[key];
+      if (x === y) continue;
+      const lower = (x as number | string) < (y as number | string);
+      return (lower ? -1 : 1) * (dir === "asc" ? 1 : -1);
+    }
+    return 0;
+  };
+function fakeUploads() {
+  mockUploadCount.mockImplementation(
+    async ({ where }: Pick<Args, "where">) =>
+      uploadTable.filter((r) => matches(r, where)).length,
+  );
+  mockUploadFindMany.mockImplementation(async (args: Args) =>
+    uploadTable
+      .filter((r) => matches(r, args.where))
+      .sort(compare(args.orderBy))
+      .slice(args.skip ?? 0, (args.skip ?? 0) + (args.take ?? Infinity))
+      .map((r) =>
+        Object.fromEntries(Object.keys(args.select).map((k) => [k, r[k]])),
+      ),
+  );
+}
+let seq = 0;
+const uploadRow = (over: Partial<UploadRow> = {}): UploadRow => {
+  seq += 1;
+  return {
+    id: `up-${String(seq).padStart(3, "0")}`,
+    purpose: "SESSION_RECORDING",
+    status: "OPEN",
+    storageKey: `uploads/rec-${seq}/file.mp4`,
+    r2UploadId: `r2-${seq}`,
+    sizeBytes: 900_000_000,
+    originalName: `session-${seq}.mp4`,
+    rejectReason: null,
+    expiresAt: at(1),
+    createdAt: at(-1),
+    updatedAt: at(-1),
+    uploadedBy: person,
+    occurrence: null,
+    ...over,
+  };
+};
+const params = (sp: Record<string, string> = {}) =>
+  uploadListParamsSchema.parse(sp);
+
+describe("uploadListParamsSchema", () => {
+  it("reads the purpose and both page numbers, dropping a bad value instead of failing", () => {
+    expect(
+      params({ purpose: "PRODUCT_ASSET", livePage: "3", settledPage: "2" }),
+    ).toEqual({ purpose: "PRODUCT_ASSET", livePage: 3, settledPage: 2 });
+    expect(
+      uploadListParamsSchema.parse({
+        purpose: "all",
+        livePage: "-1",
+        settledPage: ["4", "5"],
+      }),
+    ).toEqual({ purpose: undefined, livePage: 1, settledPage: 4 });
+  });
+});
+
 describe("readUploadSessions", () => {
-  it("reads live sessions and those changed in the last 7 days, bounded, without the object key or the provider upload id", async () => {
-    mockUploadFindMany.mockResolvedValue([
-      {
-        id: "up-1",
-        purpose: "SESSION_RECORDING",
-        status: "REJECTED",
-        sizeBytes: 900_000_000,
-        originalName: "session.mp4",
-        rejectReason: "Not H.264: uploads/rec-9/file.mp4",
-        expiresAt: at(1),
-        createdAt: at(-1),
-        uploadedBy: person,
-      },
-    ]);
-    const rows = await readUploadSessions(NOW);
-    const args = mockUploadFindMany.mock.calls[0][0];
-    expect(args).toMatchObject({
-      where: {
-        OR: [
-          { status: { in: ["OPEN", "ASSEMBLED"] } },
-          { updatedAt: { gte: at(-7) } },
-        ],
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: UPLOAD_SESSIONS_LIMIT,
+  beforeEach(() => {
+    uploadTable = [];
+    seq = 0;
+    fakeUploads();
+  });
+
+  it("puts an old live upload on the first page of the live list, however many newer sessions there are", async () => {
+    const old = uploadRow({
+      status: "ASSEMBLED",
+      createdAt: at(-20),
+      updatedAt: at(-20),
     });
+    uploadTable.push(old);
+    for (let i = 0; i < 30; i += 1) {
+      uploadTable.push(uploadRow({ createdAt: at(-1 + i / 1000) }));
+      uploadTable.push(
+        uploadRow({ status: "DONE", createdAt: at(-1 + i / 1000) }),
+      );
+    }
+    const { live, settled } = await readUploadSessions(params(), NOW);
+    expect(live.page).toBe(1);
+    expect(live.total).toBe(31);
+    expect(live.rows[0].id).toBe(old.id);
+    expect(
+      live.rows.every((r) => ["OPEN", "ASSEMBLED"].includes(r.status)),
+    ).toBe(true);
+    expect(settled.total).toBe(30);
+    expect(settled.rows.every((r) => r.status === "DONE")).toBe(true);
+  });
+
+  it("pages the settled list newest first, and leaves out sessions settled more than 7 days ago", async () => {
+    for (let i = 0; i < UPLOAD_SESSIONS_PAGE_SIZE + 5; i += 1) {
+      uploadTable.push(
+        uploadRow({
+          status: i % 2 ? "ABORTED" : "REJECTED",
+          createdAt: at(-6 + i / 1000),
+          updatedAt: at(-6 + i / 1000),
+        }),
+      );
+    }
+    const stale = uploadRow({ status: "DONE", updatedAt: at(-8) });
+    uploadTable.push(stale);
+
+    const first = await readUploadSessions(params(), NOW);
+    expect(first.settled.total).toBe(UPLOAD_SESSIONS_PAGE_SIZE + 5);
+    expect(first.settled.rows).toHaveLength(UPLOAD_SESSIONS_PAGE_SIZE);
+    expect(first.settled.rows[0].id).toBe(
+      `up-${String(UPLOAD_SESSIONS_PAGE_SIZE + 5).padStart(3, "0")}`,
+    );
+    const second = await readUploadSessions(params({ settledPage: "2" }), NOW);
+    expect(second.settled.page).toBe(2);
+    expect(second.settled.rows.map((r) => r.id)).toEqual([
+      "up-005",
+      "up-004",
+      "up-003",
+      "up-002",
+      "up-001",
+    ]);
+    expect(JSON.stringify([first, second])).not.toContain(stale.id);
+    expect(UPLOAD_SESSIONS_PAGE_SIZE).toBeLessThanOrEqual(100);
+  });
+
+  it("narrows both lists to the purpose asked for", async () => {
+    uploadTable.push(
+      uploadRow({ id: "live-rec" }),
+      uploadRow({ id: "live-file", purpose: "PRODUCT_ASSET" }),
+      uploadRow({ id: "done-rec", status: "DONE" }),
+      uploadRow({ id: "done-file", status: "DONE", purpose: "PRODUCT_ASSET" }),
+    );
+    const files = await readUploadSessions(
+      params({ purpose: "PRODUCT_ASSET" }),
+      NOW,
+    );
+    expect(files.live.rows.map((r) => r.id)).toEqual(["live-file"]);
+    expect(files.settled.rows.map((r) => r.id)).toEqual(["done-file"]);
+    const all = await readUploadSessions(params(), NOW);
+    expect(all.live.total + all.settled.total).toBe(4);
+  });
+
+  it("reads no object key or provider upload id, redacts the reject reason and names a recording's organisation", async () => {
+    uploadTable.push(
+      uploadRow({
+        id: "up-x",
+        status: "REJECTED",
+        rejectReason: "Not H.264: uploads/rec-9/file.mp4",
+        occurrence: { appointment: { organizationId: "org-a" } },
+      }),
+      uploadRow({
+        id: "up-y",
+        status: "DONE",
+        purpose: "PRODUCT_ASSET",
+        createdAt: at(-2),
+      }),
+    );
+    const { settled } = await readUploadSessions(params(), NOW);
+    const args = mockUploadFindMany.mock.calls[0][0];
     expect(args.select).not.toHaveProperty("storageKey");
     expect(args.select).not.toHaveProperty("r2UploadId");
-    expect(rows).toEqual([
+    expect(args.select).not.toHaveProperty("updatedAt");
+    expect(args.relationLoadStrategy).toBe("join");
+    expect(settled.rows).toEqual([
       {
-        id: "up-1",
+        id: "up-x",
         purpose: "SESSION_RECORDING",
         status: "REJECTED",
         sizeBytes: 900_000_000,
-        originalName: "session.mp4",
+        originalName: "session-1.mp4",
         rejectReason: "Not H.264: [path]",
         expiresAt: at(1),
         createdAt: at(-1),
         uploader: person,
+        organizationId: "org-a",
       },
+      expect.objectContaining({ id: "up-y", organizationId: null }),
     ]);
-    expect(JSON.stringify(rows)).not.toContain("uploads/");
+    expect(JSON.stringify(settled)).not.toContain("uploads/");
   });
 });

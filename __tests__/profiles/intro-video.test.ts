@@ -150,9 +150,17 @@ const mockUpdateMany = jest.fn(
     return { count: 1 };
   },
 );
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+const mockOwner = { erased: false };
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
+    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: Object.assign(db, mockModels()) };
+});
+function mockModels() {
+  return {
     consultantProfile: {
       findFirst: jest.fn(
         async (args: { where: { id: string; userId: string } }) =>
@@ -165,8 +173,8 @@ jest.mock("@/lib/prisma", () => ({
       ),
       updateMany: (args: never) => mockUpdateMany(args),
     },
-  },
-}));
+  };
+}
 
 /** Serves ranged GETs of the stored objects behind the signed links. */
 const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -235,6 +243,7 @@ beforeEach(() => {
   objects.clear();
   sizes.clear();
   mintedKey = KEY_A;
+  mockOwner.erased = false;
   Object.assign(row, {
     videoIntroPath: null,
     videoIntroDurationSeconds: null,
@@ -300,6 +309,7 @@ describe("commitIntroVideo", () => {
       id: "cp1",
       userId: "u1",
       videoIntroPath: null,
+      user: { erasedAt: null },
     });
     expect(calls).toEqual([
       `copy:${stagedOf(KEY_A)}->${publishedOf(KEY_A)}`,
@@ -397,6 +407,23 @@ describe("commitIntroVideo", () => {
     ]);
     expect(mockDeleteAsset).not.toHaveBeenCalled();
     expect(row.videoIntroPath).toBe(winner);
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stage(KEY_A, mp4());
+    mockOwner.erased = true;
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(row.videoIntroPath).toBeNull();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      `copy:${stagedOf(KEY_A)}->${publishedOf(KEY_A)}`,
+      `delete:${publishedOf(KEY_A)}`,
+      `delete:${stagedOf(KEY_A)}`,
+    ]);
+    expect(mockPurge).not.toHaveBeenCalled();
   });
 
   it("two tabs racing: one video is live and the loser deletes nothing", async () => {

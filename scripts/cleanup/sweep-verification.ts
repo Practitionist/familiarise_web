@@ -1,10 +1,10 @@
 /**
  * Verification housekeeping. Four sweeps in one daily job, each idempotent:
  *
- *   1. Unlinked uploads older than UNLINKED_UPLOAD_TTL_DAYS — the object and
- *      the row go; an upload nobody submitted is storage cost, not evidence.
+ *   1. Unlinked uploads older than UNLINKED_UPLOAD_TTL_DAYS — the row and
+ *      the object go; an upload nobody submitted is storage cost, not evidence.
  *   2. Documents of a verification decided (APPROVED or REJECTED) more than
- *      DECIDED_DOCUMENT_RETENTION_DAYS ago — the object and the row go.
+ *      DECIDED_DOCUMENT_RETENTION_DAYS ago — the row and the object go.
  *   3. NEEDS_INFO requests unanswered for 7 days — one reminder email, stamped
  *      on `reminderSentAt` so it never repeats.
  *   4. NEEDS_INFO requests unanswered for 14 days — closed as REJECTED with a
@@ -43,6 +43,8 @@ export const NO_RESPONSE_REASON =
 export interface SweepVerificationResult {
   unlinkedDeleted: number;
   decidedDeleted: number;
+  /** Rows deleted whose object storage did not confirm gone; the storage reconciler's orphan sweep removes it. */
+  objectsNotDeleted: number;
   remindersSent: number;
   staleClosed: number;
   errors: string[];
@@ -87,17 +89,18 @@ export function decidedDocumentWhere(
 }
 
 /**
- * Deletes the documents matching `where`, object first through
- * `removeObjects` (via `deleteAsset`), then the row guarded by the same
- * `where`; an object storage did not confirm gone keeps its row for the next run.
+ * Deletes the documents matching `where`: the row first, guarded by the same
+ * `where`, so a submit or carry-over that links it meanwhile keeps row and
+ * object; then the object, only when that row went and no other row names it.
  */
 async function deleteDocumentsWhere(
   arm: "unlinked" | "decided",
   where: Prisma.ProfileVerificationDocumentWhereInput,
   errors: string[],
   failures: RunFailureReporter,
-): Promise<number> {
+): Promise<{ deleted: number; objectsNotDeleted: number }> {
   let deleted = 0;
+  let objectsNotDeleted = 0;
   let after: string | undefined;
   for (let page = 0; page < DOCUMENT_PAGES; page += 1) {
     const rows = await prisma.profileVerificationDocument.findMany({
@@ -108,13 +111,19 @@ async function deleteDocumentsWhere(
     });
     for (const row of rows) {
       try {
-        if (!(await deleteAsset(DOCUMENT_BUCKET, row.storagePath))) {
-          throw new Error("Storage did not confirm the object is gone");
-        }
         const gone = await prisma.profileVerificationDocument.deleteMany({
           where: { AND: [where, { id: row.id }] },
         });
-        deleted += gone.count;
+        if (gone.count !== 1) continue;
+        deleted += 1;
+        const named = await prisma.profileVerificationDocument.count({
+          where: { storagePath: row.storagePath },
+        });
+        if (named > 0) continue;
+        if (!(await deleteAsset(DOCUMENT_BUCKET, row.storagePath))) {
+          objectsNotDeleted += 1;
+          throw new Error("Storage did not confirm the object is gone");
+        }
       } catch (error) {
         errors.push(`${arm} ${row.id}: ${String(error)}`);
         failures.add("sweepVerification.deleteDocuments", error, {
@@ -126,7 +135,7 @@ async function deleteDocumentsWhere(
     if (rows.length < DOCUMENT_PAGE) break;
     after = rows[rows.length - 1]?.id;
   }
-  return deleted;
+  return { deleted, objectsNotDeleted };
 }
 
 async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
@@ -276,13 +285,13 @@ export async function sweepVerification(
     const errors: string[] = [];
     // One reporter for both document arms: at most one Sentry event a run.
     const failures = createRunFailureReporter("verification");
-    const unlinkedDeleted = await deleteDocumentsWhere(
+    const unlinked = await deleteDocumentsWhere(
       "unlinked",
       unlinkedUploadWhere(now),
       errors,
       failures,
     );
-    const decidedDeleted = await deleteDocumentsWhere(
+    const decided = await deleteDocumentsWhere(
       "decided",
       decidedDocumentWhere(now),
       errors,
@@ -292,8 +301,9 @@ export async function sweepVerification(
     const remindersSent = await remindUnanswered(now, errors);
     const staleClosed = await closeStale(now, errors);
     return {
-      unlinkedDeleted,
-      decidedDeleted,
+      unlinkedDeleted: unlinked.deleted,
+      decidedDeleted: decided.deleted,
+      objectsNotDeleted: unlinked.objectsNotDeleted + decided.objectsNotDeleted,
       remindersSent,
       staleClosed,
       errors,

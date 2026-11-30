@@ -34,6 +34,9 @@ import {
   readUploadSessions,
   recordingFiltersSchema,
   RECORDINGS_PAGE_SIZE,
+  UPLOAD_SESSIONS_PAGE_SIZE,
+  uploadListParamsSchema,
+  type BackofficeUploadSession,
   type RecordingAttention,
 } from "@/lib/backoffice/recordings-read";
 import { can } from "@/lib/backoffice/capability";
@@ -105,6 +108,60 @@ const STATUS_OPTIONS = Object.entries(STATUS).map(([value, s]) => ({
 const day = (iso: string) => formatOperatorInstant(iso, "date");
 const size = (bytes: number | null) =>
   bytes && bytes > 0 ? formatFileSize(bytes) : "—";
+const pageText = (page: number) => (page > 1 ? String(page) : undefined);
+
+function UploadTable({
+  rows,
+  empty,
+}: Readonly<{ rows: BackofficeUploadSession[]; empty: string }>) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>File</TableHead>
+          <TableHead>For</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Uploader</TableHead>
+          <TableHead>Size</TableHead>
+          <TableHead>Started</TableHead>
+          <TableHead>Expires</TableHead>
+          <TableHead>Reject reason</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.length === 0 ? (
+          <TableRow>
+            <TableCell colSpan={8} className="text-muted-foreground">
+              {empty}
+            </TableCell>
+          </TableRow>
+        ) : null}
+        {rows.map((u) => (
+          <TableRow key={u.id}>
+            <TableCell className="[overflow-wrap:anywhere]">
+              {u.originalName}
+            </TableCell>
+            <TableCell>{PURPOSE[u.purpose]}</TableCell>
+            <TableCell>
+              <StatusBadge {...UPLOAD_STATUS[u.status]} />
+            </TableCell>
+            <TableCell>
+              <PersonCell person={u.uploader} />
+            </TableCell>
+            <TableCell>{size(u.sizeBytes)}</TableCell>
+            <TableCell>
+              <OperatorTimeStack value={u.createdAt} />
+            </TableCell>
+            <TableCell>
+              <OperatorTimeStack value={u.expiresAt} />
+            </TableCell>
+            <TableCell>{u.rejectReason ?? "—"}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
 
 /** The state of every recording and upload session, read-only, and the refused bucket pages' review; playback stays on the audited route. */
 export default async function BackofficeRecordingsPage({
@@ -123,24 +180,39 @@ export default async function BackofficeRecordingsPage({
   const page = pageNumberSchema.parse(
     Array.isArray(sp.page) ? sp.page[0] : sp.page,
   );
-  // An operator's read of recording metadata leaves the platform trail before it is served.
+  const uploadParams = uploadListParamsSchema.parse(sp);
+  const now = new Date();
+  const { rows, total } = await readRecordings({ filters, page }, now);
+  const uploads = await readUploadSessions(uploadParams, now);
+  // Every tenant with a row in view sees the read, and the platform trail records it, before anything renders.
   await auditOperatorRecordingAccess({
     actorUserId: session.user.id,
     actorRole: String(cap.role),
     surface: "backoffice.recordings",
     played: false,
+    organizationIds: [
+      ...rows,
+      ...uploads.live.rows,
+      ...uploads.settled.rows,
+    ].flatMap((r) => (r.organizationId ? [r.organizationId] : [])),
   });
-  const now = new Date();
-  const { rows, total } = await readRecordings({ filters, page }, now);
-  const uploads = await readUploadSessions(now);
   const refusedPages = await refusedOrphanCursors();
   const here = `${cap.basePath}/recordings`;
-  const query = {
+  // Every list's filters and page, so paging one list keeps the others where they are.
+  const state = {
     status: filters.status,
     storage: filters.storage,
     origin: filters.origin,
     attention: filters.attention ? "1" : undefined,
+    purpose: uploadParams.purpose,
+    page: pageText(page),
+    livePage: pageText(uploadParams.livePage),
+    settledPage: pageText(uploadParams.settledPage),
   };
+  const queryWithout = (param: keyof typeof state) => ({
+    ...state,
+    [param]: undefined,
+  });
 
   return (
     <>
@@ -262,7 +334,7 @@ export default async function BackofficeRecordingsPage({
         </Table>
         <ListPager
           base={here}
-          query={query}
+          query={queryWithout("page")}
           page={page}
           total={total}
           pageSize={RECORDINGS_PAGE_SIZE}
@@ -270,54 +342,53 @@ export default async function BackofficeRecordingsPage({
 
         <Section
           title="Upload sessions"
-          description="Uploads still in progress, and any that changed in the last 7 days."
+          description="Live uploads, oldest first, and the uploads that settled in the last 7 days, newest first."
           className="mt-8"
         >
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>File</TableHead>
-                <TableHead>For</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Uploader</TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>Started</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead>Reject reason</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {uploads.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-muted-foreground">
-                    No upload sessions in the last 7 days.
-                  </TableCell>
-                </TableRow>
-              ) : null}
-              {uploads.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell className="[overflow-wrap:anywhere]">
-                    {u.originalName}
-                  </TableCell>
-                  <TableCell>{PURPOSE[u.purpose]}</TableCell>
-                  <TableCell>
-                    <StatusBadge {...UPLOAD_STATUS[u.status]} />
-                  </TableCell>
-                  <TableCell>
-                    <PersonCell person={u.uploader} />
-                  </TableCell>
-                  <TableCell>{size(u.sizeBytes)}</TableCell>
-                  <TableCell>
-                    <OperatorTimeStack value={u.createdAt} />
-                  </TableCell>
-                  <TableCell>
-                    <OperatorTimeStack value={u.expiresAt} />
-                  </TableCell>
-                  <TableCell>{u.rejectReason ?? "—"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <ListFilterForm
+            action={here}
+            selects={[
+              {
+                name: "purpose",
+                label: "For",
+                value: uploadParams.purpose,
+                options: options(PURPOSE),
+              },
+            ]}
+            flags={[]}
+          />
+          <Section
+            title="Live uploads"
+            description="Still uploading or being checked."
+          >
+            <UploadTable rows={uploads.live.rows} empty="No live uploads." />
+            <ListPager
+              base={here}
+              query={queryWithout("livePage")}
+              page={uploads.live.page}
+              total={uploads.live.total}
+              pageSize={UPLOAD_SESSIONS_PAGE_SIZE}
+              param="livePage"
+            />
+          </Section>
+          <Section
+            title="Recently settled"
+            description="Done, rejected or aborted in the last 7 days."
+            className="mt-6"
+          >
+            <UploadTable
+              rows={uploads.settled.rows}
+              empty="No uploads settled in the last 7 days."
+            />
+            <ListPager
+              base={here}
+              query={queryWithout("settledPage")}
+              page={uploads.settled.page}
+              total={uploads.settled.total}
+              pageSize={UPLOAD_SESSIONS_PAGE_SIZE}
+              param="settledPage"
+            />
+          </Section>
         </Section>
       </DashboardContent>
     </>

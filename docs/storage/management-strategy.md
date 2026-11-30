@@ -388,6 +388,8 @@ The sweep lists each private bucket and compares the object paths with the rows 
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 
+The same run purges the profile folders of every user erased in the last 48 hours again (`repurgeRecentlyErased`, at most 25 users), because a signed upload link issued before erasure can still land an object after erasure's own purge; 48 hours is one daily run interval plus the link's 2-hour life with margin, so at least one run starts after the links have expired; `erasedUsersRepurged` and `erasedUsersRepurgeFailed` are in the run's summary.
+
 ### 2. Empty Folders
 
 Supabase Storage folders are virtual prefixes, so an empty folder costs nothing and is not swept. The former daily `cleanup-empty-folders` job was removed as cosmetic.
