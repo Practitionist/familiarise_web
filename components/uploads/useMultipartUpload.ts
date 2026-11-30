@@ -93,6 +93,8 @@ export function useMultipartUpload(opts: {
   useEffect(() => {
     onDoneRef.current = onDone;
   }, [onDone]);
+  // Leaving the page stops this tab's run; the server session stays for a later resume.
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   const patch = useCallback(
     (next: Partial<UploadRowModel>) =>

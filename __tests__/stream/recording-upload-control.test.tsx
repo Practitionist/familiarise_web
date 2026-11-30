@@ -470,3 +470,39 @@ describe("RecordingUploadControl", () => {
     ).toBeInTheDocument();
   });
 });
+
+/** Starts a 1:1 upload of `file` from the dialog. */
+function startUpload(file: File) {
+  fireEvent.click(screen.getByRole("button", { name: /upload a recording/i }));
+  fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+    target: { files: [file] },
+  });
+}
+
+describe("upload row ownership", () => {
+  it("aborts the part upload when the control unmounts, and leaves the session to resume", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    let putSignal: AbortSignal | undefined;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === "PUT") {
+        putSignal = init.signal ?? undefined;
+        return new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          ),
+        );
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    const view = renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() => expect(putSignal).toBeDefined());
+    view.unmount();
+    expect(putSignal?.aborted).toBe(true);
+    await settle();
+    expect(calls()).not.toContain("DELETE /s-1");
+    expect(calls()).not.toContain("POST /s-1/complete");
+  });
+});
