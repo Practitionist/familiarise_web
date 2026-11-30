@@ -43,8 +43,14 @@ jest.mock("../../lib/documents/storage-verify", () => ({
     mimeType: "application/pdf",
   })),
 }));
-jest.mock("../../lib/supabase", () => ({
-  deletePlanMaterial: jest.fn(async () => true),
+// A commit copies the staged object to a fresh key per call; storage itself is never reached.
+jest.mock("../../lib/storage/upload-staging", () => ({
+  ...jest.requireActual("../../lib/storage/upload-staging"),
+  publishStaged: jest.fn(async (_bucket: string, path: string) =>
+    path.replace(/\.pdf$/, `.${globalThis.crypto.randomUUID()}.pdf`),
+  ),
+  discardPublished: jest.fn(async () => undefined),
+  discardStaged: jest.fn(async () => undefined),
 }));
 
 const CLASS_CONFIG: PlanMaterialsConfig = {
