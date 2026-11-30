@@ -14,9 +14,8 @@ import type { PlanType } from "@/lib/supabase";
  * Erasure of the files a user's profile names: avatar and display image,
  * consultant cover and intro video, certificate files, verification documents,
  * and the materials of plans that leave with the user, with any staged upload
- * under the same public folders. Every key carries its owner's id, so the
- * after-commit purge lists the owner's folders and needs no column the scrub
- * has already nulled.
+ * for the same folders. Every key carries its owner's id, so the after-commit
+ * purge lists the owner's folders and needs no column the scrub has already nulled.
  */
 
 const PROFILE_IMAGES = "profile-images";
@@ -262,7 +261,7 @@ async function listFolder(
 
 const certificateFolder = (userId: string) => `certifications/${userId}`;
 
-/** The owner's folders in each bucket, from the ids that name them; a public folder's staged uploads too. */
+/** The owner's folders in each bucket, from the ids that name them, and the staged copy of every one. */
 async function erasedFolders(
   db: Db,
   userId: string,
@@ -277,18 +276,20 @@ async function erasedFolders(
   );
   const images = [`avatars/${userId}`, `display/${userId}`];
   const media = profile ? [`covers/${profile.id}`, `intro/${profile.id}`] : [];
+  const documents = [
+    certificateFolder(userId),
+    `verification/${userId}`,
+    ...planFolders,
+  ];
   return {
     [PROFILE_IMAGES]: images,
     [PROFILE_MEDIA]: media,
     [UPLOAD_STAGING_BUCKET]: [
       ...images.map((folder) => stagingKey(PROFILE_IMAGES, folder)),
       ...media.map((folder) => stagingKey(PROFILE_MEDIA, folder)),
+      ...documents.map((folder) => stagingKey(DOCUMENTS, folder)),
     ],
-    [DOCUMENTS]: [
-      certificateFolder(userId),
-      `verification/${userId}`,
-      ...planFolders,
-    ],
+    [DOCUMENTS]: documents,
   };
 }
 
@@ -345,7 +346,9 @@ export async function purgeProfileFolders(
     let listed = true;
     for (const folder of folders[bucket]) {
       const nested =
-        bucket === DOCUMENTS && folder === certificateFolder(userId);
+        (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
+        (bucket === UPLOAD_STAGING_BUCKET &&
+          folder === stagingKey(DOCUMENTS, certificateFolder(userId)));
       try {
         for (const path of await listFolder(bucket, folder, nested))
           paths.add(path);

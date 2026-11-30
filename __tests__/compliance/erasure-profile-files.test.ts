@@ -459,6 +459,35 @@ describe("scrubUser and the files a profile names", () => {
       [...others].sort(),
     );
   });
+
+  it("deletes the owner's staged documents, certificate sub-folders included, and no one else's", async () => {
+    const G = "11111111-2222-4333-8444-555555555555";
+    const staged = [
+      `documents/certifications/${USER}/cert-9/${G}.pdf`,
+      `documents/certifications/${USER}/${G}.png`,
+      `documents/verification/${USER}/${G}.pdf`,
+      `documents/plans/consultation-plans/plan-1/${G}.pdf`,
+    ];
+    const others = [
+      `documents/certifications/u2/cert-1/${G}.pdf`,
+      `documents/verification/u2/${G}.pdf`,
+      `documents/plans/consultation-plans/plan-2/${G}.pdf`,
+      `documents/appointments/apt-1/${G}.pdf`,
+    ];
+    store.set("upload-staging", new Set([...staged, ...others]));
+    // A committed key carries the grant and the commit uuids.
+    const committed = `certifications/${USER}/cert-9/${G}.${G}.pdf`;
+    store.get("documents")?.add(committed);
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("upload-staging").sort()).toEqual([...staged].sort());
+    expect([...(store.get("upload-staging") ?? [])].sort()).toEqual(
+      [...others].sort(),
+    );
+    expect(removed("documents")).toContain(committed);
+  });
 });
 
 describe("the erasure retry", () => {
