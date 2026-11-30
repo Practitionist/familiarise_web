@@ -285,6 +285,7 @@ const UPLOAD_SELECT = {
   createdAt: true,
   uploadedBy: { select: PERSON },
   occurrence: { select: { appointment: { select: { organizationId: true } } } },
+  productAsset: { select: { product: { select: { organizationId: true } } } },
 } satisfies Prisma.MultipartUploadSelect;
 
 const pageParam = z.preprocess(first, pageNumberSchema);
@@ -308,7 +309,7 @@ export interface BackofficeUploadSession {
   expiresAt: Date;
   createdAt: Date;
   uploader: PersonLike | null;
-  /** The tenant whose session a recording upload is for; null for a product file. */
+  /** The tenant whose session or product the upload is for; null for a consultant's own. */
   organizationId: string | null;
 }
 
@@ -336,11 +337,14 @@ async function readUploadPage(
     }),
   ]);
   const rows = found.map(
-    ({ uploadedBy, rejectReason, occurrence, ...row }) => ({
+    ({ uploadedBy, rejectReason, occurrence, productAsset, ...row }) => ({
       ...row,
       rejectReason: rejectReason ? redactLocations(rejectReason) : null,
       uploader: uploadedBy,
-      organizationId: occurrence?.appointment.organizationId ?? null,
+      organizationId:
+        occurrence?.appointment.organizationId ??
+        productAsset?.product.organizationId ??
+        null,
     }),
   );
   return { rows, total, page };
