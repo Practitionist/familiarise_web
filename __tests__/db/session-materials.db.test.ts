@@ -159,7 +159,7 @@ async function seedMatrix() {
       collaboratorType: "CLASS",
       classPlanId: plan.id,
       role: "CO_INSTRUCTOR",
-      tier: "CREW",
+      tier: "PRESENTER",
       revenueShareBps: 1000,
     },
   });
