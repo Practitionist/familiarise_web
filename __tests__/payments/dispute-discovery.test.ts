@@ -391,30 +391,41 @@ describe("a dispute on a payment the database does not hold", () => {
     expect(second).toMatchObject({ unknownPayment: 2, waiting: 5 });
   });
 
-  it("reports a thrown hand-over it could not remember apart, as tried again whenever the walk next reaches it", async () => {
+  it("reports a thrown hand-over it could not remember under its own finding key, apart from one it gave up on", async () => {
     mockReadCheckpoint.mockResolvedValue(
       JSON.stringify({
         skip: 0,
         cutRuns: 0,
-        deferred: Array.from({ length: 100 }, (_, i) => ({
-          id: `disp_old_${i}`,
-          triedAt: NOW_S,
-        })),
+        deferred: [
+          ...Array.from({ length: 99 }, (_, i) => ({
+            id: `disp_old_${i}`,
+            triedAt: NOW_S,
+          })),
+          { id: "disp_given_up", triedAt: NOW_S, failures: 3 },
+        ],
       }),
     );
-    mockList.mockResolvedValue([listed("disp_bad")]);
+    mockList.mockResolvedValue([listed("disp_bad"), listed("disp_given_up")]);
     mockHandleDisputeCreated.mockRejectedValue(new Error("ledger refused"));
 
     const run = await discoverGatewayDisputes(never, hoursLater(1));
 
-    expect(run).toMatchObject({ failing: 1 });
-    expect(mockStanding).toHaveBeenLastCalledWith(
+    expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(1);
+    expect(run).toMatchObject({ failing: 2 });
+    expect(mockStanding).toHaveBeenCalledWith(
       expect.objectContaining({
-        key: "reconcile-disputes:discovery-failing",
+        key: "reconcile-disputes:discovery-failing-unremembered",
         ids: ["disp_bad"],
         message: expect.stringContaining(
-          "Threw while 100 ids were already remembered: disp_bad; each is tried whenever the walk next reaches it",
+          "threw while 100 ids were already remembered, so the failures are not counted and each is handed over again whenever the walk next reaches it",
         ),
+      }),
+    );
+    expect(mockStanding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "reconcile-disputes:discovery-failing",
+        ids: ["disp_given_up"],
+        message: expect.stringContaining("threw 3 times, and each"),
       }),
     );
   });
@@ -651,7 +662,7 @@ describe("the place in the list", () => {
         key: "reconcile-disputes:discovery-failing",
         ids: ["disp_review"],
         message: expect.stringContaining(
-          "Hand-over threw 3 times: disp_review; each is handed over again by the first walk that reaches it 162 hours or more after its last throw",
+          "threw 3 times, and each is handed over again only by the first walk that reaches it 162 hours or more after its last throw",
         ),
       }),
     );

@@ -470,32 +470,23 @@ async function reportDiscoveryFindings(
       ...notHandedOver,
     });
   }
-  const failingIds = [...failing.givenUp, ...failing.unremembered];
-  if (failingIds.length > 0) {
+  // Two keys: a standing finding is told apart by its ids alone, so one report must not stand in for the other.
+  const rowsAsLeft = `(each error is in its run's result); their rows are as the last successful write left them`;
+  if (failing.givenUp.length > 0) {
     // A throw is stored as tried one retry time earlier, so its entry outlives the throw by the keep time less the retry time.
     const retriedAfterHours =
       (DEFERRED_KEEP_SECONDS - DEFERRED_RETRY_SECONDS) / 3600;
-    const groups = [
-      failing.givenUp.length > 0 &&
-        `Hand-over threw ${MAX_HANDOVER_FAILURES} times: ${failing.givenUp.join(", ")}; each is handed over again by the first walk that reaches it ${retriedAfterHours} hours or more after its last throw`,
-      failing.unremembered.length > 0 &&
-        `Threw while ${MAX_REMEMBERED_DEFERRALS} ids were already remembered: ${failing.unremembered.join(", ")}; each is tried whenever the walk next reaches it`,
-    ].filter(Boolean);
-    const message = `Dispute discovery: the hand-over of ${failingIds.length} gateway dispute(s) keeps throwing (each error is in its run's result); their rows are as the last successful write left them. ${groups.join(". ")}`;
-    await reportStandingFinding(
-      {
-        key: `${DISPUTE_DISCOVERY_JOB}:discovery-failing`,
-        ids: failingIds,
-        message,
-      },
-      () =>
-        reportSentryMessage(message, {
-          subsystem: "payments",
-          op: "dispute-discovery.failing",
-          level: "error",
-          tags: { provider: "razorpay" },
-          extra: { gatewayDisputeIds: failingIds },
-        }),
+    await reportFailingHandOvers(
+      "failing",
+      failing.givenUp,
+      `Dispute discovery: the hand-over of ${failing.givenUp.length} gateway dispute(s) threw ${MAX_HANDOVER_FAILURES} times, and each is handed over again only by the first walk that reaches it ${retriedAfterHours} hours or more after its last throw ${rowsAsLeft}: ${failing.givenUp.join(", ")}`,
+    );
+  }
+  if (failing.unremembered.length > 0) {
+    await reportFailingHandOvers(
+      "failing-unremembered",
+      failing.unremembered,
+      `Dispute discovery: the hand-over of ${failing.unremembered.length} gateway dispute(s) threw while ${MAX_REMEMBERED_DEFERRALS} ids were already remembered, so the failures are not counted and each is handed over again whenever the walk next reaches it ${rowsAsLeft}: ${failing.unremembered.join(", ")}`,
     );
   }
   if (stoppedShort && next.cutRuns >= CUT_RUNS_BEFORE_FINDING) {
@@ -505,4 +496,23 @@ async function reportDiscoveryFindings(
       message: `Dispute discovery was cut by its ${stoppedShort.bound} bound on ${next.cutRuns} runs in a row; the dispute list is read ${MAX_PAGES_PER_RUN * PAGE_SIZE} at a time and the next run resumes at ${next.skip}`,
     });
   }
+}
+
+/** One standing finding, with its Sentry error, for hand-overs that keep throwing. */
+async function reportFailingHandOvers(
+  kind: "failing" | "failing-unremembered",
+  ids: string[],
+  message: string,
+): Promise<void> {
+  await reportStandingFinding(
+    { key: `${DISPUTE_DISCOVERY_JOB}:discovery-${kind}`, ids, message },
+    () =>
+      reportSentryMessage(message, {
+        subsystem: "payments",
+        op: `dispute-discovery.${kind}`,
+        level: "error",
+        tags: { provider: "razorpay" },
+        extra: { gatewayDisputeIds: ids },
+      }),
+  );
 }
