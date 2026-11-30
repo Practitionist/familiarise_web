@@ -100,14 +100,14 @@ export function useMultipartUpload(opts: {
     [],
   );
 
-  /** Each picked file is fingerprinted once per part size. */
+  /** Each picked file is read whole once per part size; `signal` stops the read. */
   const fingerprintOf = useCallback(
-    async (file: File, partSizeBytes: number) => {
+    async (file: File, partSizeBytes: number, signal: AbortSignal) => {
       const known = fingerprintRef.current;
       if (known?.file === file && known.partSizeBytes === partSizeBytes) {
         return known.value;
       }
-      const value = await fingerprintLocalFile(file, partSizeBytes);
+      const value = await fingerprintLocalFile(file, partSizeBytes, signal);
       fingerprintRef.current = { file, partSizeBytes, value };
       return value;
     },
@@ -233,6 +233,10 @@ export function useMultipartUpload(opts: {
 
   const start = useCallback(
     async (file: File, attested: boolean) => {
+      // Cancel aborts the check; a session opened after it is given back.
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const { signal } = controller;
       setRow({
         state: "checking",
         name: file.name,
@@ -250,6 +254,7 @@ export function useMultipartUpload(opts: {
         return;
       }
       const probe = await probeLocalFile(file).catch(() => null);
+      if (signal.aborted) return;
       if (probe && !probe.ok) {
         patch({
           state: "rejected",
@@ -259,11 +264,12 @@ export function useMultipartUpload(opts: {
       }
       let fingerprint: string;
       try {
-        fingerprint = await fingerprintOf(file, UPLOAD_PART_SIZE_BYTES);
+        fingerprint = await fingerprintOf(file, UPLOAD_PART_SIZE_BYTES, signal);
       } catch (error) {
-        fail(error);
+        if (!signal.aborted) fail(error);
         return;
       }
+      if (signal.aborted) return;
       let session: UploadSessionView;
       try {
         session = await openUpload({
@@ -273,7 +279,12 @@ export function useMultipartUpload(opts: {
           attested,
           contentFingerprint: fingerprint,
         });
+        if (signal.aborted) {
+          void cancelUpload(session.id).catch(() => undefined);
+          return;
+        }
       } catch (error) {
+        if (signal.aborted) return;
         const own =
           error instanceof UploadRequestError &&
           error.code === "UPLOAD_IN_PROGRESS" &&
@@ -287,9 +298,10 @@ export function useMultipartUpload(opts: {
         try {
           session = await readUpload(own);
         } catch (readError) {
-          fail(readError);
+          if (!signal.aborted) fail(readError);
           return;
         }
+        if (signal.aborted) return;
         if (!sameFile(fingerprint, session)) {
           refuseOtherFile(session);
           return;
@@ -314,23 +326,34 @@ export function useMultipartUpload(opts: {
       const known = sessionRef.current;
       const file = picked ?? fileRef.current;
       if (!known || !file) return;
+      // Cancel aborts the check and gives the session back itself.
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const { signal } = controller;
+      patch({ state: "checking", message: null });
       try {
-        const fingerprint = await fingerprintOf(file, known.partSizeBytes);
+        const fingerprint = await fingerprintOf(
+          file,
+          known.partSizeBytes,
+          signal,
+        );
+        if (signal.aborted) return;
         if (!sameFile(fingerprint, known)) {
           refuseOtherFile(known);
           return;
         }
         const session = await readUpload(known.id);
+        if (signal.aborted) return;
         if (session.status === "ASSEMBLED") {
           await finish(session);
           return;
         }
         await drive(session, file, fingerprint);
       } catch (error) {
-        fail(error);
+        if (!signal.aborted) fail(error);
       }
     },
-    [drive, fail, finish, fingerprintOf, refuseOtherFile],
+    [drive, fail, finish, fingerprintOf, patch, refuseOtherFile],
   );
 
   const pause = useCallback(() => {
