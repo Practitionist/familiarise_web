@@ -209,7 +209,7 @@ Organisation plans keep their materials, because the organisation owns them. Org
 
 Edge case: the process stops between the commit and the first vendor call. Expected: once a retry succeeds (a re-run of the erasure, or the next reconciler run that is not refused), every file is deleted from the durable owners in the table above. While a guard refuses or the job fleet is paused, each file keeps a named cleanup owner (the folder, the `ABORTED` upload row, the `EXPIRED` recording row, or the refused-page cursor in the reconciler's report) and nothing is silently dropped.
 
-Edge case: a signed upload link was issued before the erasure and is still usable, so an object can land after the purge. The design answers it in two ways: the commit step refuses a file for an erased owner, and a scheduled job purges the folders of recently erased owners again.
+Edge case: a signed upload link was issued before the erasure and is still usable, so an object can land after the purge. The design answers it in three ways: every upload lands in a private staging area that no row references, the commit step refuses a file for an erased owner, and the storage reconciler deletes staged files once they pass its age threshold.
 
 ## Invariants in plain English
 
