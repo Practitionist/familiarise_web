@@ -50,6 +50,19 @@ export async function signStagedUpload(
   return { signedUrl: data.signedUrl, token: data.token };
 }
 
+/** A signed link that reads the staged object by range for `seconds`; null when storage is unavailable. */
+export async function signStagedRead(
+  bucket: string,
+  path: string,
+  seconds: number,
+): Promise<string | null> {
+  if (!supabaseAdmin) return null;
+  const { data, error } = await supabaseAdmin.storage
+    .from(UPLOAD_STAGING_BUCKET)
+    .createSignedUrl(stagingKey(bucket, path), seconds);
+  return error || !data?.signedUrl ? null : data.signedUrl;
+}
+
 /** The staged object's size and first 4 KiB, read by range. */
 export function readStagedObject(bucket: string, path: string) {
   return readStoredObjectHead(UPLOAD_STAGING_BUCKET, stagingKey(bucket, path));
