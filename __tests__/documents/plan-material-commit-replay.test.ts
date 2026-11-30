@@ -344,9 +344,16 @@ it.each([
 
 it("keeps verifying first attachments before entering a transaction", async () => {
   expect((await commit()).status).toBe(503);
+  expect(mockCopy).toHaveBeenCalledWith(
+    `documents/${storagePath()}`,
+    expect.stringMatching(
+      new RegExp(`^documents/${grantPrefix()}claim-[0-9a-f-]{36}\\.pdf$`),
+    ),
+    { destinationBucket: "upload-staging" },
+  );
   expect(verifyDirectUploadedObject).toHaveBeenCalledWith({
     bucket: "upload-staging",
-    storagePath: `documents/${storagePath()}`,
+    storagePath: mockCopy.mock.calls[0]![1],
     requiredPrefix: "documents/plans/consultation-plans/plan-1/",
     claimedMimeType: "application/pdf",
   });
@@ -364,7 +371,7 @@ it("creates a first attachment with verified storage metadata", async () => {
   expect(mockCreate).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
-        storagePath: mockCopy.mock.calls[0]![1],
+        storagePath: mockCopy.mock.calls[1]![1],
         consultationPlanId: "plan-1",
         fileSize: 99,
       }),

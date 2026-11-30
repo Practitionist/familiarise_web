@@ -21,7 +21,10 @@ interface CopyHooks {
   /** Runs before a remove; a test interleaves another commit here. */
   beforeRemove:
     ((bucket: string, paths: string[]) => Promise<void> | void) | null;
-  failCopy: boolean;
+  /** Fails every copy, or only those whose destination `bucket/path` it accepts. */
+  failCopy: boolean | ((destination: string) => boolean);
+  /** Runs after a signed read is served; a test replaces the object it read here. */
+  afterRead: ((object: string) => void) | null;
 }
 
 const objects = new Map<string, Uint8Array>();
@@ -29,6 +32,7 @@ const hooks: CopyHooks = {
   beforeCopy: null,
   beforeRemove: null,
   failCopy: false,
+  afterRead: null,
 };
 const calls: string[] = [];
 
@@ -72,7 +76,10 @@ function bucketApi(bucket: string) {
       await hooks.beforeCopy?.(from);
       const destination = `${opts.destinationBucket}/${to}`;
       calls.push(`copy:${bucket}/${from}->${destination}`);
-      if (hooks.failCopy) {
+      if (
+        hooks.failCopy === true ||
+        (typeof hooks.failCopy === "function" && hooks.failCopy(destination))
+      ) {
         return {
           data: null,
           error: { status: 500, statusCode: "500", message: "copy failed" },
@@ -129,6 +136,7 @@ export const fakeStorage = {
     hooks.beforeCopy = null;
     hooks.beforeRemove = null;
     hooks.failCopy = false;
+    hooks.afterRead = null;
   },
   /** Serves a signed read of a held object; anything else is a network call the test did not expect. */
   fetch: async (input: string | URL | Request): Promise<Response> => {
@@ -139,10 +147,12 @@ export const fakeStorage = {
           ? input.href
           : input.url;
     if (!url.startsWith(SIGNED)) throw new Error(`Unexpected fetch: ${url}`);
-    const bytes = objects.get(decodeURIComponent(url.slice(SIGNED.length)));
-    return bytes
-      ? new Response(new Uint8Array(bytes))
-      : new Response(null, { status: 404 });
+    const object = decodeURIComponent(url.slice(SIGNED.length));
+    const bytes = objects.get(object);
+    if (!bytes) return new Response(null, { status: 404 });
+    const response = new Response(new Uint8Array(bytes));
+    hooks.afterRead?.(object);
+    return response;
   },
 };
 
@@ -165,6 +175,23 @@ export const fakeStorageCore = {
 export const PDF_BYTES = new Uint8Array([
   0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37,
 ]);
+/** A Windows executable header: bytes no upload check accepts. */
+export const EXE_BYTES = new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]);
+
+/** Copies into the staging bucket: the claims commits made, as `upload-staging/<key>`. */
+export function claimCopies(): string[] {
+  return calls
+    .filter((c) => c.startsWith("copy:") && c.includes("->upload-staging/"))
+    .map((c) => c.slice(c.indexOf("->") + 2));
+}
+
+/** Staging keys other than staged grant objects: claims a commit left behind. */
+export function claimsLeft(): string[] {
+  return [...objects.keys()].filter(
+    (k) => k.startsWith("upload-staging/") && k.includes(".claim-"),
+  );
+}
+
 export const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
 ]);

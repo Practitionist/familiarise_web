@@ -179,8 +179,24 @@ const UUID_RE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 /** The public key of the grant `stem`: its uuid stem plus a per-commit uuid. */
 const publishedShape = (stem = KEY, ext = "png", folder = "avatars/u1") =>
   new RegExp(`(?:^|/)${folder}/${stem}\\.${UUID_RE}\\.${ext}$`);
-/** The public key each copy so far wrote, in order. */
-const copiedKeys = () => mockCopy.mock.calls.map((c) => c[2]);
+/** The public key each publish so far wrote, in order; claims stay in staging. */
+const copiedKeys = () =>
+  mockCopy.mock.calls
+    .filter((c) => c[3].destinationBucket !== "upload-staging")
+    .map((c) => c[2]);
+/** The claim each commit so far checked, as its staging key. */
+const claimKeys = () =>
+  mockCopy.mock.calls
+    .filter((c) => c[3].destinationBucket === "upload-staging")
+    .map((c) => c[2]);
+/** Deletes other than of a commit's own claim. */
+const deletes = () =>
+  mockDeleteAsset.mock.calls.filter(([, p]) => !p.includes(".claim-"));
+/** A claim key of grant `p`: its uuid stem plus `claim-` and a per-attempt uuid. */
+const claimShape = (p = path()) =>
+  new RegExp(
+    `^${staged(p).slice(0, staged(p).lastIndexOf("."))}\\.claim-${UUID_RE}\\.${p.slice(p.lastIndexOf(".") + 1)}$`,
+  );
 /** The object path the avatar column names. */
 const columnPath = () => column.image?.slice(PUBLIC.length) ?? null;
 
@@ -274,7 +290,7 @@ describe("the upload-staging bucket", () => {
       "upload-staging",
       `plan-images/${grant}`,
     );
-    expect(mockCopy).not.toHaveBeenCalled();
+    expect(copiedKeys()).toEqual([]);
   });
 });
 
@@ -362,8 +378,11 @@ describe("commitImageUpload", () => {
     expect(columnPath()).toMatch(publishedShape(KEY, ext));
     expect(result).toEqual({ ok: true, url: column.image });
     expect(published.has(`profile-images/${columnPath()}`)).toBe(true);
-    expect(mockHead).toHaveBeenCalledWith("upload-staging", staged(path(ext)));
-    expect(mockDeleteAsset).toHaveBeenCalledTimes(1);
+    const [claim] = claimKeys();
+    expect(claim).toMatch(claimShape(path(ext)));
+    expect(mockHead).toHaveBeenCalledWith("upload-staging", claim);
+    expect(mockDeleteAsset).toHaveBeenCalledWith("upload-staging", claim);
+    expect(deletes()).toHaveLength(1);
     expect(mockDeleteAsset).toHaveBeenCalledWith(
       "upload-staging",
       staged(path(ext)),
@@ -376,9 +395,9 @@ describe("commitImageUpload", () => {
       ok: false,
       code: "IMAGE_CONTENT_MISMATCH",
     });
-    expect(mockDeleteAsset).toHaveBeenCalledTimes(1);
+    expect(deletes()).toHaveLength(1);
     expect(mockDeleteAsset).toHaveBeenCalledWith("upload-staging", staged());
-    expect(mockCopy).not.toHaveBeenCalled();
+    expect(copiedKeys()).toEqual([]);
     expect(column.image).toBeNull();
   });
 
@@ -395,9 +414,9 @@ describe("commitImageUpload", () => {
       ok: false,
       code: "IMAGE_TOO_LARGE",
     });
-    expect(mockDeleteAsset).toHaveBeenCalledTimes(1);
+    expect(deletes()).toHaveLength(1);
     expect(mockDeleteAsset).toHaveBeenCalledWith("upload-staging", staged());
-    expect(mockCopy).not.toHaveBeenCalled();
+    expect(copiedKeys()).toEqual([]);
   });
 
   it.each([
@@ -425,7 +444,7 @@ describe("commitImageUpload", () => {
       code: "IMAGE_ALREADY_COMMITTED",
     });
     expect(mockDeleteAsset).not.toHaveBeenCalled();
-    expect(mockCopy).toHaveBeenCalledTimes(1);
+    expect(copiedKeys()).toHaveLength(1);
   });
 
   it("refuses a replay of the grant the column holds before any storage call", async () => {
@@ -459,8 +478,8 @@ describe("commitImageUpload", () => {
 
   it("keeps the current image when a replayed grant wins while an older cleanup of it is pending", async () => {
     stored(PNG);
-    // X commits, but its staged copy survives the discard.
-    mockDeleteAsset.mockResolvedValueOnce(false);
+    // X commits, but its staged copy survives the discard after its claim's.
+    mockDeleteAsset.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await commitImageUpload(avatar, path());
     const x1 = columnPath();
     // Y replaces X; Y's delete of X's public object is held in flight.
@@ -489,7 +508,7 @@ describe("commitImageUpload", () => {
     expect(await commitImageUpload(avatar, path())).toMatchObject({
       code: "STORAGE_UNAVAILABLE",
     });
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(deletes()).toEqual([]);
   });
 
   it("loses the column swap to a concurrent commit and deletes only its own public copy", async () => {
@@ -510,8 +529,7 @@ describe("commitImageUpload", () => {
     expect(column.image).toBe(winner);
     const [own] = copiedKeys();
     expect(own).toMatch(publishedShape());
-    expect(mockDeleteAsset).toHaveBeenCalledTimes(1);
-    expect(mockDeleteAsset).toHaveBeenCalledWith("profile-images", own);
+    expect(deletes()).toEqual([["profile-images", own]]);
     expect(published.has(`profile-images/${own}`)).toBe(false);
     expect(published.has(`profile-images/${previousPath}`)).toBe(true);
   });
@@ -558,9 +576,12 @@ describe("commitImageUpload", () => {
     stored(PNG);
     expect(await commitImageUpload(avatar, path())).toMatchObject({ ok: true });
     const [own] = copiedKeys();
+    const [claim] = claimKeys();
     expect(own).toMatch(publishedShape());
     expect(calls).toEqual([
-      `copy:upload-staging/${staged()}->profile-images/${own}`,
+      `copy:upload-staging/${staged()}->upload-staging/${claim}`,
+      `copy:upload-staging/${claim}->profile-images/${own}`,
+      `delete:upload-staging/${claim}`,
       "write",
       `delete:upload-staging/${staged()}`,
       `delete:profile-images/${previousPath}`,
@@ -569,15 +590,17 @@ describe("commitImageUpload", () => {
 
   it("answers storage unavailable on a failed copy, keeps the staged object, and a retry succeeds", async () => {
     stored(PNG);
-    mockCopy.mockResolvedValueOnce({
-      data: null,
-      error: { status: 500, statusCode: "500", message: "Internal" },
-    });
+    mockCopy
+      .mockImplementationOnce(mockCopy.getMockImplementation()!)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { status: 500, statusCode: "500", message: "Internal" },
+      });
     expect(await commitImageUpload(avatar, path())).toEqual({
       ok: false,
       code: "STORAGE_UNAVAILABLE",
     });
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(deletes()).toEqual([]);
     expect(column.image).toBeNull();
 
     expect(await commitImageUpload(avatar, path())).toEqual({
@@ -589,6 +612,7 @@ describe("commitImageUpload", () => {
 
   it("answers storage unavailable on a copy that finds its destination taken, and keeps the staged object", async () => {
     stored(PNG);
+    mockCopy.mockImplementationOnce(mockCopy.getMockImplementation()!);
     mockCopy.mockResolvedValueOnce({
       data: null,
       error: {
@@ -602,7 +626,7 @@ describe("commitImageUpload", () => {
       ok: false,
       code: "STORAGE_UNAVAILABLE",
     });
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(deletes()).toEqual([]);
     expect(mockUserUpdateMany).not.toHaveBeenCalled();
     expect(column.image).toBeNull();
   });
@@ -611,15 +635,17 @@ describe("commitImageUpload", () => {
     column.image = "https://lh3.googleusercontent.com/a/photo";
     stored(PNG);
     expect(await commitImageUpload(avatar, path())).toMatchObject({ ok: true });
-    expect(mockDeleteAsset).toHaveBeenCalledTimes(1);
-    expect(mockDeleteAsset).toHaveBeenCalledWith("upload-staging", staged());
+    expect(deletes()).toEqual([["upload-staging", staged()]]);
   });
 
   it("reports a failed previous-object delete once and keeps the new image", async () => {
     column.image = publicImageUrl("profile-images", "avatars/u1/old.png");
     stored(PNG);
-    // The staged object goes first; the previous image's delete fails.
-    mockDeleteAsset.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    // The claim and the staged object go first; the previous image's delete fails.
+    mockDeleteAsset
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
     const result = await commitImageUpload(avatar, path());
     expect(result).toMatchObject({ ok: true });
     expect(mockReportMessage).toHaveBeenCalledTimes(1);

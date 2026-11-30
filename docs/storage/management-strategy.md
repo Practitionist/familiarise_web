@@ -240,11 +240,12 @@ const ensureFolderExists = async (
 
 ### 3. Upload Process
 
-**Stage, then publish to a fresh key.** Every browser upload of a verification document, plan material, booking document or image follows three rules, implemented once in `lib/storage/upload-staging.ts`:
+**Stage, then publish to a fresh key.** Every browser upload of a verification document, plan material, booking document or image follows four rules, implemented once in `lib/storage/upload-staging.ts`:
 
-1. **Upload keys are staging.** The signed upload URL points into the private `upload-staging` bucket at `<destination bucket>/<grant path>`. No row ever names a staged object, so anyone may delete one: a refused commit deletes its own, and the daily reconcile deletes any older than 24 hours.
-2. **A commit publishes to a fresh key.** After the staged bytes pass the size and magic-byte checks, the commit copies them into the destination bucket under a key minted at commit time, `<folder>/<grantUuid>.<commitUuid>.<ext>`, and the row names only that key. A failed write deletes that copy (nobody else knows its name) and keeps the staged object for a retry; a failed copy keeps the staged object too.
-3. **A retired key is never named again.** When a row is deleted or its pointer replaced, its key is deleted; commits only accept grant keys, so no commit can name it. A commit whose grant uuid is the stem of a key the target already holds is a replay and answers the earlier result before any storage call; old single-uuid keys match exactly.
+1. **Upload keys are staging.** The signed upload URL points into the private `upload-staging` bucket at `<destination bucket>/<grant path>`. The link cannot replace an existing object, but it lives about two hours, so once its object is deleted it can upload different bytes to the same key. No row ever names a staged object, so anyone may delete one: a refused commit deletes its own, and the daily reconcile deletes any older than 24 hours.
+2. **A commit checks a private claim and publishes from it.** `withStagedClaim` first copies the staged object to a claim, `<destination bucket>/<folder>/<grantUuid>.claim-<attemptUuid>.<ext>` in the staging bucket: a key minted per attempt that no upload link was ever signed for and that `isGrantKey` refuses as a commit path. The size and magic-byte checks read only the claim, and `publish()` copies the claim into the destination bucket under a key minted at commit time, `<folder>/<grantUuid>.<commitUuid>.<ext>`; the row names only that key. The published bytes are therefore the checked bytes even if the staged key is deleted and uploaded again meanwhile. The claim is deleted when the attempt ends, whatever the outcome; one left by a crash is removed by the 24-hour staging sweep, and it sits in the grant's staged folder under the grant's prefix, so whatever removes that folder or that grant's keys removes it too. A claim copy that fails answers as a missing or unreadable staged object would.
+3. **A copy is deleted only when its write is known not to have happened.** `settlePublishedWrite` runs the write and decides: a refusal the commit's own code threw inside its transaction, a compare-and-swap that matched no row, or a replay that found another row holding the grant deletes the fresh copy (nobody else knows its name). Any other error (a driver or connection error, a timeout, a lost commit acknowledgement) leaves the outcome unknown, so the copy and the staged object both stay: a retry of the grant finds the row if it was written, and otherwise publishes a new copy and leaves the earlier one to the bucket's orphan sweep. A failed copy keeps the staged object too.
+4. **A retired key is never named again.** When a row is deleted or its pointer replaced, its key is deleted; commits only accept grant keys, so no commit can name it. A commit whose grant uuid is the stem of a key the target already holds is a replay and answers the earlier result before any storage call; old single-uuid keys match exactly.
 
 The staging bucket's limits are the largest staged target's cap and the union of their types; each target's own cap and types are still enforced at grant and at commit.
 
@@ -270,11 +271,16 @@ sequenceDiagram
         UI->>SB: PUT file straight to the signed URL
         UI->>API: POST /api/appointments/{id}/documents (commit)
         API->>DB: Replay lookup by grant uuid
-        API->>SB: Verify the staged object (magic bytes, declared type)
-        API->>SB: Copy it to documents under a fresh key
+        API->>SB: Copy the staged object to a private claim
+        API->>SB: Verify the claim (magic bytes, declared type)
+        API->>SB: Copy the claim to documents under a fresh key, then delete the claim
         API->>DB: Lock appointment, repeat the checks, insert the row with the fresh key
-        alt Commit fails
-            API->>SB: Delete the fresh copy (and the staged object on a refusal)
+        alt Commit refused
+            API->>SB: Delete the fresh copy and the staged object
+            API-->>UI: Typed error
+            UI->>U: Show the fixed copy for the code
+        else Write outcome unknown
+            Note over API,SB: The fresh copy and the staged object stay for the retry or the orphan sweep
             API-->>UI: Typed error
             UI->>U: Show the fixed copy for the code
         else Commit succeeds
@@ -292,7 +298,7 @@ const uploadBookingDocument = async (params) => {
   1. validateUploadFile (shared file policy)
   2. POST upload-url        -> { uploadUrl, storagePath }
   3. PUT the file to uploadUrl, reporting progress
-  4. POST commit            -> staged object checked, copied to a fresh key, row written under the booking lock
+  4. POST commit            -> a private claim of the staged object checked and copied to a fresh key, row written under the booking lock
 }
 ```
 
@@ -397,7 +403,7 @@ The sweep lists each private bucket and compares the object paths with the rows 
 | `documents`           | `AppointmentDocument`, `PlanMaterial`, `ProfileVerificationDocument` |
 | `support-attachments` | `SupportTicketAttachment`                                            |
 
-The private `upload-staging` bucket is walked through every folder, `documents/...` included, and any staged object older than 24 hours is deleted (at most 500 a run) with no reference lookup, because no row names a staged object.
+The private `upload-staging` bucket is walked through every folder, `documents/...` included, and any staged object or claim older than 24 hours is deleted (at most 500 a run) with no reference lookup, because no row names a staged object or a claim.
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 

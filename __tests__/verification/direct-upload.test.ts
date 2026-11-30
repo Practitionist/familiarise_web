@@ -104,8 +104,14 @@ import * as documentsRoute from "@/app/api/verification/documents/route";
 
 const PATH = "verification/u1/11111111-2222-4333-8444-555555555555.pdf";
 const STAGED = `documents/${PATH}`;
-/** The fresh key the commit copied to. */
-const publishedKey = () => mockCopy.mock.calls[0]![1];
+/** The fresh key the commit copied to in `documents`. */
+const publishedKey = () =>
+  mockCopy.mock.calls.find((c) => c[2].destinationBucket === "documents")![1];
+/** The private claim the commit checked, in the staging bucket. */
+const claimKey = () =>
+  mockCopy.mock.calls.find(
+    (c) => c[2].destinationBucket === "upload-staging",
+  )![1];
 const post = (handler: (r: Request) => Promise<Response>, body: unknown) =>
   handler(
     new Request("http://x.test/api/verification/documents", {
@@ -187,12 +193,18 @@ describe("POST /api/verification/documents/upload-url", () => {
 });
 
 describe("POST /api/verification/documents/commit", () => {
-  it("checks the staged bytes under the caller's own prefix and writes the row from the stored size", async () => {
+  it("checks a claim copy of the staged bytes under the caller's own prefix and writes the row from the stored size", async () => {
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect(res.status).toBe(200);
+    expect(mockCopy).toHaveBeenCalledWith(STAGED, claimKey(), {
+      destinationBucket: "upload-staging",
+    });
+    expect(claimKey()).toMatch(
+      /^documents\/verification\/u1\/11111111-2222-4333-8444-555555555555\.claim-[0-9a-f-]{36}\.pdf$/,
+    );
     expect(mockVerify).toHaveBeenCalledWith({
       bucket: "upload-staging",
-      storagePath: STAGED,
+      storagePath: claimKey(),
       requiredPrefix: "documents/verification/u1/",
       claimedMimeType: "application/pdf",
     });
@@ -229,6 +241,7 @@ describe("POST /api/verification/documents/commit", () => {
       isolationLevel: "Serializable",
     });
     expect(mockDeleteAsset.mock.calls).toEqual([
+      ["upload-staging", claimKey()],
       ["documents", publishedKey()],
       ["upload-staging", STAGED],
     ]);
@@ -250,11 +263,13 @@ describe("POST /api/verification/documents/commit", () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it("deletes only its fresh copy and keeps the staged object when the commit's transaction fails", async () => {
+  it("keeps its fresh copy and the staged object when the commit's transaction fails with an unknown outcome", async () => {
     db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect(res.status).toBe(500);
-    expect(mockDeleteAsset.mock.calls).toEqual([["documents", publishedKey()]]);
+    expect(mockDeleteAsset.mock.calls).toEqual([
+      ["upload-staging", claimKey()],
+    ]);
     expect(db.profileVerificationDocument.count).not.toHaveBeenCalledWith({
       where: { storagePath: PATH },
     });
@@ -279,6 +294,7 @@ describe("POST /api/verification/documents/commit", () => {
     expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
     // Its own copy is unreferenced; the other commit's row names the other copy.
     expect(mockDeleteAsset.mock.calls).toEqual([
+      ["upload-staging", claimKey()],
       ["documents", publishedKey()],
       ["upload-staging", STAGED],
     ]);

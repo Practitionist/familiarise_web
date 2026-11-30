@@ -13,12 +13,12 @@ import {
 } from "@/lib/supabase-storage-core";
 import { declaredMimeMatchesBytes } from "./sniff-mime";
 import {
-  discardPublished,
   discardStaged,
   isKeyOfGrant,
-  publishStaged,
-  readStagedObject,
+  settlePublishedWrite,
   signStagedUpload,
+  withStagedClaim,
+  type PublishedCopy,
 } from "./upload-staging";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
 import {
@@ -32,8 +32,8 @@ import {
 
 /**
  * Presigned image upload and its commit. The browser PUTs bytes to the private
- * staging bucket under a fresh key; the commit checks the staged bytes and
- * size, copies them to a public key no earlier commit used, then swaps the
+ * staging bucket under a fresh key; the commit checks a private claim copy's
+ * bytes and size, copies the claim to a public key no earlier commit used, then swaps the
  * column by compare-and-swap and deletes the staged and previous objects only
  * after a won write. A retired public key therefore never becomes current again.
  */
@@ -294,7 +294,7 @@ async function swapOrgBranding(
 // The three operations the routes expose.
 // ---------------------------------------------------------------------------
 
-/** Mints a single-use signed upload URL into staging; `path` is the key the object is published at. */
+/** Mints a signed upload URL into staging; `path` is the key the object is published at. */
 export async function createImageUpload(
   owner: ImageOwner,
   file: { mimeType: string; sizeBytes: number },
@@ -343,7 +343,7 @@ async function removePrevious(
 
 /**
  * Commits a staged object: it must be a key this module minted in the
- * subject's folder, its first bytes must match its type and its size the cap.
+ * subject's folder, and its claim's first bytes must match its type and its size the cap.
  * A refused staged object is deleted; only a losing commit deletes a public
  * copy, and only the one it made.
  */
@@ -363,33 +363,47 @@ export async function commitImageUpload(
     return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
   }
 
-  const stored = await readStagedObject(bucket, path);
-  if (!stored.ok) {
-    // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
-    return {
-      ok: false,
-      code:
-        stored.code === "STORAGE_MISSING"
-          ? "IMAGE_NOT_UPLOADED"
-          : "STORAGE_UNAVAILABLE",
-    };
-  }
-  if (stored.size <= 0 || stored.size > policy.maxBytes) {
-    await discardStaged(bucket, path);
-    return { ok: false, code: "IMAGE_TOO_LARGE" };
-  }
-  if (!declaredMimeMatchesBytes(declared, stored.head)) {
-    await discardStaged(bucket, path);
-    return { ok: false, code: "IMAGE_CONTENT_MISMATCH" };
-  }
-  // A failed copy keeps the staged object so a retry can publish it.
-  const publicKey = await publishStaged(bucket, path, "commitImageUpload");
-  if (!publicKey) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  const published = await withStagedClaim(
+    bucket,
+    path,
+    "commitImageUpload",
+    async (claim): Promise<{ copy: PublishedCopy } | ImageRefusal> => {
+      const stored = await claim.readHead();
+      if (!stored.ok) {
+        // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
+        return {
+          ok: false,
+          code:
+            stored.code === "STORAGE_MISSING"
+              ? "IMAGE_NOT_UPLOADED"
+              : "STORAGE_UNAVAILABLE",
+        };
+      }
+      if (stored.size <= 0 || stored.size > policy.maxBytes) {
+        await discardStaged(bucket, path);
+        return { ok: false, code: "IMAGE_TOO_LARGE" };
+      }
+      if (!declaredMimeMatchesBytes(declared, stored.head)) {
+        await discardStaged(bucket, path);
+        return { ok: false, code: "IMAGE_CONTENT_MISMATCH" };
+      }
+      // A failed copy keeps the staged object so a retry can publish it.
+      const copy = await claim.publish();
+      return copy ? { copy } : { ok: false, code: "STORAGE_UNAVAILABLE" };
+    },
+  );
+  if (!("copy" in published)) return published;
+  const { copy } = published;
 
-  const url = publicImageUrl(bucket, publicKey);
-  if (!(await swapColumn(owner, previous, url, publicKey))) {
-    // Only this commit knows its public copy; the staged object stays for a retry.
-    await discardPublished(bucket, publicKey);
+  const url = publicImageUrl(bucket, copy.key);
+  // A lost swap deletes only this commit's public copy; the staged object stays for a retry.
+  const swapped = await settlePublishedWrite(
+    copy,
+    [],
+    () => swapColumn(owner, previous, url, copy.key),
+    (won) => (won ? "written" : "lost"),
+  );
+  if (!swapped) {
     return {
       ok: false,
       code: holdsGrant(await readColumn(owner))
@@ -398,7 +412,6 @@ export async function commitImageUpload(
     };
   }
 
-  await discardStaged(bucket, path);
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath) {
     await removePrevious(owner, previousPath, "commitImageUpload");
