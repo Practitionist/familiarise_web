@@ -116,6 +116,8 @@ stateDiagram-v2
 
 The creator works in the offering editor (`/dashboard/consultant/<id>/offerings/digital-product/<productId>/edit`). `ProductFilesManager` (`components/offerings/editor/ProductFilesManager.tsx`) queues the picked files and uploads them one at a time through the upload kit (`components/uploads/`), each as one `UploadRow` (`ProductUploadItem.tsx`). A file of 100 MB or less goes up in three steps.
 
+The editors (the creator's and the organisation's `OrgProductEditor`) keep the form and its unsaved edits when a background refresh fails: only a failed first load, or a 403 (access lost) on a refresh, makes them leave the form (`productEditorMustThrow` in `components/offerings/editor/load-offering.ts`; a 404 loads as no product). Any other refresh failure shows a notice with a Retry button and leaves what the person typed untouched.
+
 ```mermaid
 sequenceDiagram
   autonumber

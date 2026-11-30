@@ -43,7 +43,7 @@ accepts `action: VERIFY | REJECT | SUSPEND | REACTIVATE | DEACTIVATE`, where a
 missing action or an empty `{}` body defaults to `VERIFY` so legacy callers keep
 their old behaviour. The route enforces the allowed-action table below; read each
 row as the set of actions permitted from a given starting status, and note that
-`DEACTIVATED` is terminal and admits none.
+`DEACTIVATED` is terminal and admits none. The route runs at the default READ COMMITTED isolation (it does not opt in to Serializable); what keeps two admins from clobbering each other is the compare-and-swap `WHERE` on the organisation's current status, so a concurrent action matches zero rows and answers 409. A deactivation that lands before an organisation-owned digital product sale takes its product lock means that sale gets no entitlement ([Digital products](../../digital-products/01-architecture.md)).
 
 | From                   | Allowed actions                  |
 | ---------------------- | -------------------------------- |
@@ -219,7 +219,8 @@ is owner-only and runs in one Serializable transaction with three outcomes:
   digital product.
 
 A serialization conflict that outlasts the retries answers `503` with
-code `P2034`. This is not a compliance rule — it's an audit-trail
+code `P2034`; the organisation `PATCH` route does the same (it retries a
+serialization failure, then answers `503`). This is not a compliance rule — it's an audit-trail
 guarantee.
 
 ## Organization creation
