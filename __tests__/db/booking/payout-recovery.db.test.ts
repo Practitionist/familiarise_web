@@ -1,7 +1,7 @@
 /**
  * Payout recovery on real Postgres. A staged consultant payout the gateway
- * never received is sent again in place and fails with its earnings returned
- * at the ceiling; a status read that proves nothing leaves the row and its
+ * never received is sent again in place and is parked for an operator at the
+ * ceiling, who fails it or binds the gateway's payout id; a status read that proves nothing leaves the row and its
  * earnings where they are; an organisation payout follows the same retry and
  * ceiling; a payout the bank returns after it completed pauses the account it
  * was sent to and the next batch pays the expert's other account; and a
@@ -51,10 +51,12 @@ import { RazorpayXHttpError } from "../../../lib/payments/payouts/razorpay-payou
 import {
   createPayoutBatch,
   markConsultantPayoutReversed,
+  resolveParkedConsultantPayout,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   getOrgPayoutEligibility,
   markOrgPayoutReversed,
+  resolveParkedOrgPayout,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../../scripts/payouts/handle-stuck-payouts";
 
@@ -193,7 +195,7 @@ it("a staged payout the gateway never received is sent again in place, with the 
   });
 });
 
-it("at the ceiling a confirmed none fails the payout, returns its earnings and keeps what the last attempt recorded", async () => {
+it("at the ceiling a confirmed none parks the payout for a person: nothing fails, nothing is released", async () => {
   const { host, buyer } = await seedPayee();
   const earning = await seedReadyEarning(
     host.consultantProfileId,
@@ -202,12 +204,29 @@ it("at the ceiling a confirmed none fails the payout, returns its earnings and k
   const payout = await batch(host.consultantProfileId);
   await stageStuck(payout.id, { retryCount: 2 });
 
-  await handleStuckPayouts({ limit: 500 });
+  const run = await handleStuckPayouts({ limit: 500 });
 
   expect(createPayout).not.toHaveBeenCalled();
-  const failed = await payoutOf(payout.id);
-  expect(failed).toMatchObject({ status: "FAILED", netAmount: null });
-  expect(failed.failureReason).toMatch(/HTTP 503.*3 attempts/);
+  expect(run.parked).toContain(payout.id);
+  const parked = await payoutOf(payout.id);
+  expect(parked).toMatchObject({ status: "PROCESSING", netAmount: SHARE });
+  expect(parked.failureReason).toMatch(
+    /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
+  );
+  expect(await earningOf(earning.earningId)).toMatchObject({
+    status: "BATCHED",
+    payoutId: payout.id,
+  });
+
+  // An operator who confirms nothing was paid fails it and returns the earnings.
+  await resolveParkedConsultantPayout(payout.id, "admin_dbtier", {
+    outcome: "NOT_PAID",
+    reason: "RazorpayX statement shows no debit for this reference",
+  });
+  expect(await payoutOf(payout.id)).toMatchObject({
+    status: "FAILED",
+    netAmount: null,
+  });
   expect(await earningOf(earning.earningId)).toMatchObject({
     status: "READY",
     payoutId: null,
@@ -422,21 +441,39 @@ describe("the organisation rail", () => {
     });
   });
 
-  it("at the ceiling a confirmed none fails the payout and returns its earnings", async () => {
+  it("at the ceiling a confirmed none parks the payout; an operator who confirms it was paid binds the gateway id", async () => {
     const { payout, earningId } = await seedOrgPayout({
       status: "PROCESSING",
       retryCount: 2,
     });
 
-    await handleStuckPayouts({ limit: 500 });
+    const run = await handleStuckPayouts({ limit: 500 });
 
     expect(createPayout).not.toHaveBeenCalled();
-    const failed = await orgPayoutOf(payout.id);
-    expect(failed.status).toBe("FAILED");
-    expect(failed.failureReason).toMatch(/HTTP 503.*3 attempts/);
+    expect(run.parked).toContain(payout.id);
+    const parked = await orgPayoutOf(payout.id);
+    expect(parked.status).toBe("PROCESSING");
+    expect(parked.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
+    );
     expect(await orgEarningOf(earningId)).toMatchObject({
-      status: "READY",
-      orgPayoutId: null,
+      status: "BATCHED",
+      orgPayoutId: payout.id,
+    });
+
+    const gatewayPayoutId = `pout_${randomUUID()}`;
+    await resolveParkedOrgPayout(payout.id, "admin_dbtier", {
+      outcome: "PAID",
+      gatewayPayoutId,
+      reason: "RazorpayX statement shows the transfer under this id",
+    });
+    expect(await orgPayoutOf(payout.id)).toMatchObject({
+      status: "PROCESSING",
+      gatewayPayoutId,
+    });
+    expect(await orgEarningOf(earningId)).toMatchObject({
+      status: "BATCHED",
+      orgPayoutId: payout.id,
     });
   });
 

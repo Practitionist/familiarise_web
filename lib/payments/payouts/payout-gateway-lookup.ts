@@ -100,13 +100,28 @@ export async function findRazorpayPayoutByReference(
       referenceId,
       count: 10,
     });
+    // Only a well-formed collection answers the question: a body with no item list proves nothing.
+    const rawItems: unknown = (page as { items?: unknown } | null)?.items;
+    if (!Array.isArray(rawItems)) {
+      return {
+        kind: "gateway_error",
+        detail: `RazorpayX answered the payout list for reference ${referenceId} without an item list`,
+      };
+    }
     // The client does not re-case the body, so items keep RazorpayX's
     // snake_case fields.
-    const items = (page.items ?? []) as unknown as Array<{
+    const items = rawItems as Array<{
       id: string;
       reference_id?: string | null;
     }>;
     const matches = items.filter((item) => item.reference_id === referenceId);
+    // Payouts under other references mean the filter was not applied, so their absence proves nothing.
+    if (matches.length === 0 && items.length > 0) {
+      return {
+        kind: "gateway_error",
+        detail: `RazorpayX returned ${items.length} payout(s), none under reference ${referenceId}: the reference filter was not applied`,
+      };
+    }
     if (matches.length === 0) return { kind: "none" };
     if (matches.length > 1) {
       return {

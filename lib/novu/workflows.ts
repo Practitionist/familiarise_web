@@ -542,6 +542,8 @@ export type PayoutPayload = {
   reason?: string;
   /** The returned payout's account is paused until someone clears it. */
   accountPaused?: boolean;
+  /** Nothing failed: the payout is delayed while a person checks it with the bank. */
+  delayed?: boolean;
   dashboardUrl: string;
 };
 
@@ -888,6 +890,8 @@ export type OrgPayoutFailedPayload = OrgNotificationScope & {
   currency: string;
   reason: string;
   kind: "FAILED" | "REVERSED";
+  /** Nothing failed: the payout is delayed while a person checks it with the bank. */
+  delayed?: boolean;
   dashboardUrl: string;
 };
 

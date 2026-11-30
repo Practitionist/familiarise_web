@@ -355,17 +355,129 @@ export async function decidePayoutSend(
   return { kind: "send" };
 }
 
+/** The longest failure reason a payout row keeps. */
+const FAILURE_REASON_MAX = 500;
+
+/** Why a payout that may have been sent waits for a person instead of being sent again or failed. */
+export type PayoutParkCause =
+  | "RETRY_CEILING"
+  | "KEY_WINDOW_PASSED"
+  | "NO_FIRST_SUBMISSION_DATE"
+  | "DESTINATION_CHANGED"
+  | "DESTINATION_REFUSED"
+  | "SHORTFALL";
+
 /** What one retry in place of a staged payout did. */
 export type StagedPayoutRetry =
   | { kind: "sent"; providerPayoutId: string }
   /** A staged amount of zero moves no cash and completes locally. */
   | { kind: "completed" }
-  /** Nothing moved and nothing was released; `hold` names a gate, absent for a lost claim or an unknown send outcome. */
+  /** Nothing moved and nothing was released; `hold` names a gate that lifts on its own, absent for an unknown send outcome. */
   | { kind: "held"; reason: string; hold?: PayoutSendHold }
-  /** Failed with its earnings returned to READY. */
-  | { kind: "failed"; reason: string }
+  /** Left PROCESSING with its earnings linked for a person to resolve; `first` only on the pass that parked it. */
+  | { kind: "parked"; first: boolean; cause?: PayoutParkCause }
   /** No longer an unsent PROCESSING payout, or another run took this attempt: nothing was done. */
   | { kind: "moved" };
+
+/**
+ * RazorpayX keeps an idempotency key for seven days. No retry in place is sent
+ * later than six days after the first submission, so a re-send can never
+ * create a second payout under a key the gateway has forgotten.
+ */
+export const RETRY_IN_PLACE_WINDOW_MS = 6 * 24 * 60 * 60 * 1000;
+
+/** Leads `failureReason` on a PROCESSING payout that waits for a person. */
+export const NEEDS_RECONCILIATION = "NEEDS_RECONCILIATION";
+
+/** The payouts parked for a person, on either rail: no job sends, fails or releases them. */
+export const PARKED_PAYOUT_WHERE = {
+  status: "PROCESSING",
+  failureReason: { startsWith: NEEDS_RECONCILIATION },
+} as const;
+
+export function isParkedPayout(failureReason: string | null): boolean {
+  return failureReason?.startsWith(NEEDS_RECONCILIATION) ?? false;
+}
+
+/** The parked payout's `failureReason`: the marker and cause, then what the last attempt recorded. */
+export function parkedPayoutReason(
+  cause: PayoutParkCause,
+  detail: string,
+  lastReason: string | null,
+): string {
+  const head = `${NEEDS_RECONCILIATION} ${cause}: ${detail}`;
+  return (lastReason ? `${head} | ${lastReason}` : head).slice(
+    0,
+    FAILURE_REASON_MAX,
+  );
+}
+
+/**
+ * Why a staged payout must be parked before any gate is read, or null when it
+ * may still be sent again: it has no first-submission date, the gateway's key
+ * window has passed, or it has used its sends.
+ */
+export function stagedRetryParkCause(
+  payout: { retryCount: number; tdsDeductedAt: Date | null },
+  now: number = Date.now(),
+): { cause: PayoutParkCause; detail: string } | null {
+  if (!payout.tdsDeductedAt) {
+    return {
+      cause: "NO_FIRST_SUBMISSION_DATE",
+      detail: "the payout carries no first-submission date to bound a retry by",
+    };
+  }
+  if (now - payout.tdsDeductedAt.getTime() > RETRY_IN_PLACE_WINDOW_MS) {
+    return {
+      cause: "KEY_WINDOW_PASSED",
+      detail: `first submitted ${payout.tdsDeductedAt.toISOString()}, more than six days ago`,
+    };
+  }
+  if (retryCeilingReached(payout.retryCount)) {
+    return {
+      cause: "RETRY_CEILING",
+      detail: `the gateway held nothing for it after ${PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS} sends`,
+    };
+  }
+  return null;
+}
+
+/** What an operator found for a parked payout, with the reason the audit row keeps. */
+export type ParkedPayoutResolution =
+  | { outcome: "NOT_PAID"; reason: string }
+  | { outcome: "PAID"; gatewayPayoutId: string; reason: string };
+
+/** The payout is not parked for a person (never was, or another writer moved it first). */
+export class PayoutNotParkedError extends Error {
+  readonly code = "PAYOUT_NOT_PARKED";
+  constructor(message = "This payout is not waiting for reconciliation.") {
+    super(message);
+    this.name = "PayoutNotParkedError";
+  }
+}
+
+/** The gateway payout id an operator gave is already bound to another payout. */
+export class GatewayPayoutAlreadyBoundError extends Error {
+  readonly code = "GATEWAY_PAYOUT_ALREADY_BOUND";
+  constructor() {
+    super("That gateway payout id is already bound to another payout.");
+    this.name = "GatewayPayoutAlreadyBoundError";
+  }
+}
+
+/** Maker-checker for resolving a parked payout, as for approving one: not by the admin who created it, while another admin exists. */
+export async function assertParkedPayoutResolver(input: {
+  createdBy: string | null;
+  actorUserId: string;
+  countAdmins: () => Promise<number>;
+}): Promise<void> {
+  if (!input.createdBy || input.createdBy !== input.actorUserId) return;
+  if ((await input.countAdmins()) > 1) {
+    throw new PayoutMakerCheckerError(
+      "Maker-checker violation: a parked payout cannot be resolved by the same admin who created it.",
+    );
+  }
+}
 
 /**
  * True when a payout with this many retries behind it has used its sends
@@ -375,9 +487,6 @@ export type StagedPayoutRetry =
 export function retryCeilingReached(retryCount: number): boolean {
   return retryCount + 1 >= PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS;
 }
-
-/** The longest failure reason a payout row keeps. */
-const FAILURE_REASON_MAX = 500;
 
 /**
  * Why a payout failed at the retry ceiling: what the last attempt recorded,

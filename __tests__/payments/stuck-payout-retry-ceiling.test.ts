@@ -5,10 +5,12 @@
 /**
  * Consultant retry in place: a staged payout the gateway confirms it never
  * received is sent again from PROCESSING with the body it was staged with,
- * through the send gate, until PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS; then it
- * fails and returns its earnings to READY. It never goes back to APPROVED. Any
- * answer short of a confirmed "none" leaves it PROCESSING with its earnings
- * linked. The real stuck-payout job and the real disbursement run share one
+ * through the send gate, until PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS or six days
+ * after its first submission. Past either it is parked for a person: still
+ * PROCESSING with its earnings linked, marked NEEDS_RECONCILIATION, reported
+ * and the expert told once. A job never fails a payout that may have been sent,
+ * and it never goes back to APPROVED. Any answer short of a confirmed "none"
+ * leaves it PROCESSING with its earnings linked. The real stuck-payout job and the real disbursement run share one
  * in-memory row; RazorpayX is the faked transport.
  */
 
@@ -26,7 +28,14 @@ function matches(row: Row, where: Where): boolean {
     if (v === null) return (row[k] ?? null) === null;
     if (v instanceof Date) return (row[k] as Date)?.getTime() === v.getTime();
     if (v && typeof v === "object") {
-      const op = v as { in?: unknown[]; lt?: number | Date };
+      const op = v as {
+        in?: unknown[];
+        lt?: number | Date;
+        startsWith?: string;
+      };
+      if (op.startsWith !== undefined) {
+        return String(row[k] ?? "").startsWith(op.startsWith);
+      }
       if (op.in) return op.in.includes(row[k]);
       if (op.lt !== undefined) return (row[k] as number) < (op.lt as number);
       throw new Error(`matches: unsupported filter on ${k}`);
@@ -119,7 +128,8 @@ const mockDb = strict("prisma", {
     findUnique: jest.fn(async () => ({ userId: "user_1" })),
   }),
   notificationOutbox: {},
-  user: {},
+  // Two administrators, so maker-checker applies.
+  user: { count: jest.fn(async () => 2) },
   failedEmail: {},
   organizationPayout: strict("prisma.organizationPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
@@ -180,12 +190,10 @@ jest.mock("../../lib/novu/service", () => ({
 }));
 // The stuck job reaches the webhook handlers only for a payout the gateway holds.
 const mockRetryOrg = jest.fn();
-const mockFailOrg = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
   applyOrgGatewayStatus: jest.fn(),
   handlePayoutWebhook: jest.fn(),
   retryStagedOrgPayout: (...a: unknown[]) => mockRetryOrg(...a),
-  failOrgPayoutNeverSent: (...a: unknown[]) => mockFailOrg(...a),
 }));
 jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
@@ -237,7 +245,14 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 }));
 
 import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
-import { processApprovedPayouts } from "../../lib/payments/payouts/payout-service";
+import {
+  processApprovedPayouts,
+  resolveParkedConsultantPayout,
+} from "../../lib/payments/payouts/payout-service";
+import {
+  PayoutMakerCheckerError,
+  PayoutNotParkedError,
+} from "../../lib/payments/payouts/shared-lifecycle";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
 
 /** A day passes, so the job sees the row as stuck. */
@@ -245,7 +260,8 @@ const age = () => {
   mockPayout.updatedAt = new Date(0);
 };
 
-const SUBMITTED_AT = new Date("2026-11-02T20:30:00.000Z");
+/** First submitted two days ago: inside the six days a retry in place may be sent. */
+const SUBMITTED_AT = new Date(Date.now() - 2 * 86_400_000);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -310,11 +326,27 @@ const RELEASED = [
   ["READY", null],
 ];
 
-it("re-sends the staged body from PROCESSING until the ceiling, then fails and returns the earnings", async () => {
-  let last;
-  for (let day = 0; day < 3; day++) {
+const systemEvents = jest.requireMock("../../lib/enterprise/system-events") as {
+  recordSystemEventSafe: jest.Mock;
+};
+const novu = jest.requireMock("../../lib/novu/service") as {
+  notifyPayoutFailed: jest.Mock;
+};
+/** Parked for a person: nothing failed, nothing released, marked once. */
+const expectParked = (cause: string) => {
+  expect(mockTrail).toEqual(["PROCESSING"]);
+  expect(mockPayout.status).toBe("PROCESSING");
+  expect(mockPayout.netAmount).toBe(1_190_000);
+  expect(mockPayout.failureReason).toMatch(
+    new RegExp(`^NEEDS_RECONCILIATION ${cause}`),
+  );
+  expect(linked()).toEqual(STILL_LINKED);
+};
+
+it("re-sends the staged body until the ceiling, then parks the payout for a person and says so once", async () => {
+  for (let day = 0; day < 5; day++) {
     age();
-    last = await handleStuckPayouts();
+    await handleStuckPayouts();
     // Nothing is ever APPROVED again, so the disbursement run finds nothing.
     expect(await processApprovedPayouts()).toEqual([]);
   }
@@ -330,10 +362,54 @@ it("re-sends the staged body from PROCESSING until the ceiling, then fails and r
     });
   }
   expect(mockPlanTds).not.toHaveBeenCalled();
-  expect(mockTrail).toEqual(["PROCESSING", "FAILED"]);
-  expect(mockPayout).toMatchObject({ status: "FAILED", retryCount: 2 });
-  expect(linked()).toEqual(RELEASED);
-  expect(last).toMatchObject({ failedCount: 1, retriedCount: 0 });
+  expectParked("RETRY_CEILING");
+  expect(mockPayout.retryCount).toBe(2);
+  // The last attempt's words are kept behind the marker.
+  expect(mockPayout.failureReason).toContain("HTTP 503");
+  // Three more runs met the parked row: one finding and one notice in all.
+  expect(systemEvents.recordSystemEventSafe).toHaveBeenCalledTimes(1);
+  expect(systemEvents.recordSystemEventSafe.mock.calls[0][0]).toMatchObject({
+    category: "PAYOUT",
+    severity: "ERROR",
+    context: expect.objectContaining({ payoutId: "po_1" }),
+  });
+  expect(novu.notifyPayoutFailed).toHaveBeenCalledTimes(1);
+  expect(novu.notifyPayoutFailed).toHaveBeenCalledWith(
+    "user_1",
+    expect.objectContaining({ payoutId: "po_1", delayed: true }),
+    expect.objectContaining({ entityRef: "consultantPayout:po_1:DELAYED" }),
+  );
+});
+
+it("sends nothing later than six days after the first submission: the gateway's key may have lapsed", async () => {
+  mockPayout.tdsDeductedAt = new Date(Date.now() - 6 * 86_400_000 - 60_000);
+  (mockPayout.payoutAccount as Row).updatedAt = new Date(0);
+
+  const run = await handleStuckPayouts();
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expectParked("KEY_WINDOW_PASSED");
+  expect(mockPayout.retryCount).toBe(0);
+  expect(run).toMatchObject({ failedCount: 0, retriedCount: 0 });
+  expect(run.parked).toEqual(["po_1"]);
+});
+
+it("a parked payout the gateway turns out to hold is still bound and left for its status", async () => {
+  mockPayout.retryCount = 2;
+  await handleStuckPayouts();
+  expectParked("RETRY_CEILING");
+
+  age();
+  listPayouts.mockResolvedValue({
+    entity: "collection",
+    items: [{ id: "pout_found", reference_id: "po_1" }],
+  });
+  await handleStuckPayouts();
+
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_found",
+  });
 });
 
 it("a retry the gateway accepts binds its payout id and stays PROCESSING", async () => {
@@ -355,14 +431,6 @@ describe("the retry passes the send gate", () => {
     ["live payouts switched off", () => (mockLive = false)],
     ["an open dispute on one of its payments", () => (mockGated = "dispute")],
     ["a refund in flight or owed", () => (mockGated = "refund")],
-    [
-      "an account written since the first submission",
-      () => {
-        (mockPayout.payoutAccount as Row).updatedAt = new Date(
-          SUBMITTED_AT.getTime() + 1,
-        );
-      },
-    ],
   ])(
     "%s holds it PROCESSING: nothing sent, no attempt spent",
     async (_l, arrange) => {
@@ -385,17 +453,24 @@ describe("the retry passes the send gate", () => {
       "a frozen account",
       () => ((mockPayout.payoutAccount as Row).payoutsFrozenAt = new Date()),
     ],
+    [
+      "an account written since the first submission",
+      () => {
+        (mockPayout.payoutAccount as Row).updatedAt = new Date(
+          SUBMITTED_AT.getTime() + 1,
+        );
+      },
+    ],
   ])(
-    "%s fails it on the fresh none and returns the earnings",
+    "%s parks it: a none never releases the earnings of a payout that may have been sent",
     async (_l, arrange) => {
       arrange();
 
       const run = await handleStuckPayouts();
 
       expect(createPayout).not.toHaveBeenCalled();
-      expect(mockPayout).toMatchObject({ status: "FAILED", netAmount: null });
-      expect(linked()).toEqual(RELEASED);
-      expect(run.failedCount).toBe(1);
+      expectParked("(SHORTFALL|DESTINATION_REFUSED|DESTINATION_CHANGED)");
+      expect(run.failedCount).toBe(0);
     },
   );
 
@@ -445,6 +520,29 @@ it("a retried row the gateway turns out to hold is never sent again by the disbu
   });
   expect(linked()).toEqual(STILL_LINKED);
 });
+
+it.each<[string, unknown]>([
+  ["a body with no item list", {}],
+  [
+    "payouts under other references, so the filter was not applied",
+    { entity: "collection", items: [{ id: "pout_x", reference_id: "po_9" }] },
+  ],
+])(
+  "a list answer that is %s proves nothing: nothing is sent and nothing is parked",
+  async (_l, page) => {
+    listPayouts.mockResolvedValue(page);
+
+    const run = await handleStuckPayouts();
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      retryCount: 0,
+      failureReason: null,
+    });
+    expect(run.errors).toHaveLength(1);
+  },
+);
 
 describe("at the ceiling, an answer that is not a confirmed none", () => {
   beforeEach(() => {
@@ -502,25 +600,25 @@ describe("an organisation payout the gateway never received shares the ceiling",
 
     const run = await handleStuckPayouts();
 
-    expect(mockRetryOrg).toHaveBeenCalledWith("op_1");
-    expect(mockFailOrg).not.toHaveBeenCalled();
+    expect(mockRetryOrg).toHaveBeenCalledWith("op_1", expect.anything());
     expect(mockOrgPayouts[0].status).toBe("PROCESSING");
     expect(run).toMatchObject({ retriedCount: 1, failedCount: 0 });
   });
 
-  it("at the ceiling it fails on the fresh none, keeping what the last attempt recorded, and is not sent again", async () => {
+  it("at the ceiling the job never fails it: the retry parks it and the run lists it", async () => {
     stuckOrg(2);
-    mockOrgPayouts[0].failureReason = "Retry outcome unknown: bank offline";
-    mockFailOrg.mockResolvedValue({ wasNoOp: false, status: "FAILED" });
+    mockRetryOrg.mockResolvedValue({
+      kind: "parked",
+      cause: "RETRY_CEILING",
+      first: true,
+    });
 
     const run = await handleStuckPayouts();
 
-    expect(mockRetryOrg).not.toHaveBeenCalled();
-    expect(mockFailOrg).toHaveBeenCalledWith(
-      "op_1",
-      expect.stringMatching(/bank offline.*3 attempts/),
-    );
-    expect(run).toMatchObject({ retriedCount: 0, failedCount: 1 });
+    expect(mockRetryOrg).toHaveBeenCalledWith("op_1", expect.anything());
+    expect(mockOrgPayouts[0].status).toBe("PROCESSING");
+    expect(run).toMatchObject({ retriedCount: 0, failedCount: 0 });
+    expect(run.parked).toEqual(["op_1"]);
   });
 });
 
@@ -563,9 +661,11 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       tdsDeductedAt: null,
     });
 
-  it("at the ceiling the reason keeps the last attempt's words and adds the ceiling", async () => {
+  it("a payout claimed but never staged was never sent: at the ceiling it fails, keeping the last attempt's words", async () => {
     Object.assign(mockPayout, {
       retryCount: 2,
+      netAmount: null,
+      tdsDeductedAt: null,
       failureReason:
         "Retry outcome unknown; awaiting reconcile by reference id: RazorpayX API error (HTTP 503)",
     });
@@ -619,5 +719,82 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       expected: true,
       extra: { count: 1, sample: [{ payoutId: "po_1" }] },
     });
+  });
+});
+
+describe("an operator resolves a parked payout", () => {
+  const park = async () => {
+    mockPayout.retryCount = 2;
+    await handleStuckPayouts();
+    expectParked("RETRY_CEILING");
+    novu.notifyPayoutFailed.mockClear();
+  };
+
+  it("not paid: the payout fails, its earnings return and the expert is told", async () => {
+    await park();
+    const outbox = mockDb.notificationOutbox as Row;
+    outbox.upsert = jest.fn();
+
+    const out = await resolveParkedConsultantPayout("po_1", "admin_2", {
+      outcome: "NOT_PAID",
+      reason: "no debit under this reference",
+    });
+    delete outbox.upsert;
+
+    expect(out.status).toBe("FAILED");
+    expect(mockPayout).toMatchObject({ status: "FAILED", netAmount: null });
+    expect(mockPayout.failureReason).toMatch(
+      /^Operator confirmed not paid: no debit under this reference/,
+    );
+    expect(linked()).toEqual(RELEASED);
+    expect(novu.notifyPayoutFailed).toHaveBeenCalledWith(
+      "user_1",
+      expect.objectContaining({ payoutId: "po_1", kind: "FAILED" }),
+      expect.anything(),
+    );
+  });
+
+  it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
+    await park();
+
+    const out = await resolveParkedConsultantPayout("po_1", "admin_2", {
+      outcome: "PAID",
+      gatewayPayoutId: "pout_real",
+      reason: "statement shows the transfer",
+    });
+
+    expect(out.status).toBe("PROCESSING");
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: "pout_real",
+      netAmount: 1_190_000,
+    });
+    expect(mockPayout.failureReason).toMatch(/^Operator bound gateway payout/);
+    expect(linked()).toEqual(STILL_LINKED);
+    await expect(
+      resolveParkedConsultantPayout("po_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "second thoughts",
+      }),
+    ).rejects.toBeInstanceOf(PayoutNotParkedError);
+  });
+
+  it("refuses a payout that is not parked, and the admin who created it", async () => {
+    await expect(
+      resolveParkedConsultantPayout("po_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "not parked yet",
+      }),
+    ).rejects.toBeInstanceOf(PayoutNotParkedError);
+
+    await park();
+    mockPayout.createdBy = "admin_2";
+    await expect(
+      resolveParkedConsultantPayout("po_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "my own payout",
+      }),
+    ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
+    expect(mockPayout.status).toBe("PROCESSING");
   });
 });

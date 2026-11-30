@@ -18,6 +18,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -84,6 +85,15 @@ import {
   classifyGatewaySubmissionError,
   classifyPayoutStatusRead,
   decidePayoutSend,
+  assertParkedPayoutResolver,
+  GatewayPayoutAlreadyBoundError,
+  isParkedPayout,
+  NEEDS_RECONCILIATION,
+  parkedPayoutReason,
+  PayoutNotParkedError,
+  stagedRetryParkCause,
+  type ParkedPayoutResolution,
+  type PayoutParkCause,
   type PayoutSendChecks,
   type PayoutStatusRead,
   type StagedPayoutRetry,
@@ -220,6 +230,18 @@ export interface CreateOrgPayoutBatchOptions {
 }
 
 const PAYOUT_LOCK_TTL_MS = 60_000;
+
+/** The longest an organisation payout transaction may run: the room a run has between its last start and its abort. */
+const ORG_PAYOUT_TX_TIMEOUT_MS = 8_000;
+
+/** A transaction timeout that ends by `deadlineAt`, never above the rail's own bound. */
+function orgTxTimeout(deadlineAt?: number): number {
+  if (deadlineAt === undefined) return ORG_PAYOUT_TX_TIMEOUT_MS;
+  return Math.max(
+    1_000,
+    Math.min(ORG_PAYOUT_TX_TIMEOUT_MS, deadlineAt - Date.now()),
+  );
+}
 
 export async function getOrgPayoutEligibility(
   orgId: string,
@@ -558,7 +580,7 @@ export async function createOrgPayoutBatch(
           },
           {
             isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-            timeout: 25_000,
+            timeout: ORG_PAYOUT_TX_TIMEOUT_MS,
           },
         ),
       1,
@@ -895,7 +917,7 @@ async function processOrgPayoutClaim(
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-          timeout: 25_000,
+          timeout: ORG_PAYOUT_TX_TIMEOUT_MS,
         },
       ),
     1,
@@ -1040,6 +1062,8 @@ type OrgPayoutDestinationRow = {
   netPayoutPaise: number;
   retryCount: number;
   tdsDeductedAt: Date | null;
+  failureReason: string | null;
+  organization: { name: string };
   orgPayoutAccount: {
     status: string;
     razorpayFundAccountId: string | null;
@@ -1067,6 +1091,8 @@ async function readOrgPayoutDestinationRow(
       netPayoutPaise: true,
       retryCount: true,
       tdsDeductedAt: true,
+      failureReason: true,
+      organization: { select: { name: true } },
       orgPayoutAccount: {
         select: {
           status: true,
@@ -1164,6 +1190,7 @@ async function orgPayoutAccountRefusal(
 async function submitOrgPayoutToGateway(
   payoutId: string,
   destination: OrgPayoutDestination,
+  deadlineAt?: number,
 ): Promise<string> {
   const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
   const sdk = getRazorpayPayoutsService();
@@ -1180,6 +1207,7 @@ async function submitOrgPayoutToGateway(
     narration: "Familiarise org payout",
     queueIfLowBalance: true,
     idempotencyKey,
+    ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
 
   await prisma.organizationPayout.update({
@@ -1229,15 +1257,85 @@ const ORG_PROCESSING_UNSENT = {
 } satisfies Prisma.OrganizationPayoutWhereInput;
 
 /**
+ * Parks a claimed payout that may have been sent: it stays PROCESSING with its
+ * earnings linked and waits for a person. The pass that parks it marks the row,
+ * records one finding and stages one notice to the organisation; a later pass
+ * changes nothing.
+ */
+async function parkOrgPayoutTx(
+  tx: Tx,
+  payoutId: string,
+  row: OrgPayoutDestinationRow,
+  cause: PayoutParkCause,
+  detail: string,
+): Promise<{
+  kind: "parked" | "moved";
+  cause?: PayoutParkCause;
+  first: boolean;
+  bells: StagedTrigger[];
+}> {
+  if (isParkedPayout(row.failureReason)) {
+    return { kind: "parked", first: false, bells: [] };
+  }
+  const marked = await tx.organizationPayout.updateMany({
+    where: {
+      id: payoutId,
+      ...ORG_PROCESSING_UNSENT,
+      retryCount: row.retryCount,
+      failureReason: row.failureReason,
+    },
+    data: {
+      failureReason: parkedPayoutReason(cause, detail, row.failureReason),
+    },
+  });
+  if (marked.count === 0) return { kind: "moved", first: false, bells: [] };
+  await recordSystemEventSafe({
+    db: tx,
+    organizationId: row.organizationId,
+    category: "PAYOUT",
+    severity: "ERROR",
+    message: `PAYOUT_NEEDS_RECONCILIATION: organisation payout ${payoutId} may have been sent and waits for an operator to resolve it (${cause})`,
+    context: {
+      payoutId,
+      organizationId: row.organizationId,
+      cause,
+      detail,
+      retryCount: row.retryCount,
+    },
+  });
+  const bells = await notifyOrgPayoutFailed(
+    row.organizationId,
+    {
+      orgName: row.organization.name,
+      payoutId,
+      amountPaise: row.amountPaise,
+      netPayoutPaise: row.netPayoutPaise,
+      tdsAmountPaise: 0,
+      currency: row.currency,
+      reason: "",
+      kind: "FAILED",
+      delayed: true,
+      dashboardUrl: `${getAppUrl()}/dashboard/organization/${row.organizationId}/payouts`,
+    },
+    { tx, entityRef: `orgPayout:${payoutId}:DELAYED` },
+  );
+  return { kind: "parked", cause, first: true, bells };
+}
+
+/**
  * Sends a claimed organisation payout again, in place: the caller holds the
  * gateway's fresh "no payout under this reference". The row stays PROCESSING;
  * the send gate runs in the transaction that records the attempt by a
  * compare-and-set on `retryCount`; the body is the minted amount under the
- * payout's own key. An account row written since the first submission holds
- * the retry, and no error from the re-send fails the row.
+ * payout's own key. No error from the re-send fails the row, and nothing here
+ * fails or releases it: past the ceiling or the gateway's key window, or when
+ * it can no longer be paid as minted, it is parked for a person. `deadlineAt`
+ * is when the calling run must be done; the transaction and the gateway call
+ * end by it.
  */
 export async function retryStagedOrgPayout(
   payoutId: string,
+  opts: { deadlineAt?: number } = {},
 ): Promise<StagedPayoutRetry> {
   const livePayoutsEnabled = process.env.ENABLE_LIVE_PAYOUTS === "true";
   const moved = { kind: "moved" as const };
@@ -1247,6 +1345,13 @@ export async function retryStagedOrgPayout(
         async (tx) => {
           const row = await readOrgPayoutDestinationRow(tx, payoutId);
           if (row.status !== "PROCESSING" || row.gatewayPayoutId) return moved;
+          const park = (cause: PayoutParkCause, detail: string) =>
+            parkOrgPayoutTx(tx, payoutId, row, cause, detail);
+          // Once parked, only a person moves it: no later pass reads the gate again.
+          const parkCause = isParkedPayout(row.failureReason)
+            ? { cause: "RETRY_CEILING" as const, detail: "" }
+            : stagedRetryParkCause(row);
+          if (parkCause) return park(parkCause.cause, parkCause.detail);
           let destination: OrgPayoutDestination | null = null;
           const verdict = await decidePayoutSend({
             livePayoutsEnabled,
@@ -1270,26 +1375,18 @@ export async function retryStagedOrgPayout(
             ...orgMoneyChecks(tx, { id: payoutId, ...row }),
           });
           if (verdict.kind === "hold") {
+            if (verdict.hold === "DESTINATION_CHANGED") {
+              return park("DESTINATION_CHANGED", verdict.reason);
+            }
             return {
               kind: "held" as const,
               reason: verdict.reason,
               hold: verdict.hold,
             };
           }
+          // A "none" may justify sending the same body again; it never releases the earnings of a payout that may have been sent.
           if (verdict.kind === "fail") {
-            const failure = await failUnpaidOrgPayoutTx(
-              tx,
-              payoutId,
-              verdict.reason,
-              "FAILED",
-              "PROCESSING_UNSENT",
-            );
-            if (failure.wasNoOp) return moved;
-            return {
-              kind: "failed" as const,
-              reason: verdict.reason,
-              failure,
-            };
+            return park(verdict.cause, verdict.reason);
           }
           const attempt = await tx.organizationPayout.updateMany({
             where: {
@@ -1299,33 +1396,29 @@ export async function retryStagedOrgPayout(
             },
             data: { retryCount: { increment: 1 } },
           });
-          if (attempt.count === 0 || !destination) {
-            return { kind: "moved" as const };
-          }
+          if (attempt.count === 0 || !destination) return moved;
           return { kind: "send" as const, destination };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-          timeout: 25_000,
+          timeout: orgTxTimeout(opts.deadlineAt),
         },
       ),
     1,
   );
-  if (decision.kind === "failed") {
-    await deliverOrgPayoutFailureNotices(
-      decision.failure,
-      payoutId,
-      "FAILED",
-      decision.reason,
-    );
-    return { kind: "failed", reason: decision.reason };
+  if (decision.kind === "parked") {
+    if ("bells" in decision) await attemptStagedBells(decision.bells, "FAILED");
+    return { kind: "parked", cause: decision.cause, first: decision.first };
   }
-  if (decision.kind !== "send") return decision;
+  if (decision.kind !== "send") {
+    return decision.kind === "moved" ? moved : decision;
+  }
 
   try {
     const providerPayoutId = await submitOrgPayoutToGateway(
       payoutId,
       decision.destination,
+      opts.deadlineAt,
     );
     return { kind: "sent", providerPayoutId };
   } catch (error) {
@@ -1344,26 +1437,83 @@ export async function retryStagedOrgPayout(
   }
 }
 
-/** Fails a payout the gateway confirms it never received and returns its earnings; a lost CAS is a no-op. */
-export async function failOrgPayoutNeverSent(
+/**
+ * An operator resolves a payout parked for a person, by compare-and-set on the
+ * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
+ * organisation. PAID binds the gateway's payout id, after which the status
+ * jobs and webhooks settle it like any payout the gateway holds.
+ */
+export async function resolveParkedOrgPayout(
   payoutId: string,
-  reason: string,
-): Promise<{ wasNoOp: boolean; status: PayoutStatus }> {
-  const result = await withSerializableRetry(() =>
-    prisma.$transaction(
-      (tx) =>
-        failUnpaidOrgPayoutTx(
-          tx,
-          payoutId,
-          reason,
-          "FAILED",
-          "PROCESSING_UNSENT",
-        ),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-  await deliverOrgPayoutFailureNotices(result, payoutId, "FAILED", reason);
-  return { wasNoOp: result.wasNoOp, status: result.status };
+  actorUserId: string,
+  resolution: ParkedPayoutResolution,
+): Promise<{ status: PayoutStatus; amountPaise: number }> {
+  const row = await prisma.organizationPayout.findUnique({
+    where: { id: payoutId },
+    select: {
+      status: true,
+      createdBy: true,
+      failureReason: true,
+      gatewayPayoutId: true,
+      amountPaise: true,
+    },
+  });
+  if (
+    row?.status !== "PROCESSING" ||
+    row.gatewayPayoutId ||
+    !isParkedPayout(row.failureReason)
+  ) {
+    throw new PayoutNotParkedError();
+  }
+  await assertParkedPayoutResolver({
+    createdBy: row.createdBy,
+    actorUserId,
+    countAdmins: () => prisma.user.count({ where: { role: "ADMIN" } }),
+  });
+  const amountPaise = row.amountPaise;
+
+  if (resolution.outcome === "NOT_PAID") {
+    const reason =
+      `Operator confirmed not paid: ${resolution.reason} | ${row.failureReason}`.slice(
+        0,
+        500,
+      );
+    const result = await withSerializableRetry(() =>
+      prisma.$transaction(
+        (tx) =>
+          failUnpaidOrgPayoutTx(
+            tx,
+            payoutId,
+            reason,
+            "FAILED",
+            "PARKED_UNSENT",
+          ),
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
+    if (result.wasNoOp) throw new PayoutNotParkedError();
+    await deliverOrgPayoutFailureNotices(result, payoutId, "FAILED", reason);
+    return { status: "FAILED", amountPaise };
+  }
+
+  try {
+    const bound = await prisma.organizationPayout.updateMany({
+      where: { id: payoutId, ...UNPAID_FAILURE_FROM.PARKED_UNSENT },
+      data: {
+        gatewayPayoutId: resolution.gatewayPayoutId,
+        failureReason:
+          `Operator bound gateway payout ${resolution.gatewayPayoutId}: ${resolution.reason}`.slice(
+            0,
+            500,
+          ),
+      },
+    });
+    if (bound.count === 0) throw new PayoutNotParkedError();
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new GatewayPayoutAlreadyBoundError();
+    throw err;
+  }
+  return { status: "PROCESSING", amountPaise };
 }
 
 async function markPayoutFailedFromSubmission(
@@ -2278,6 +2428,11 @@ type UnpaidOrgPayoutFailure =
 const UNPAID_FAILURE_FROM = {
   PROCESSING: { status: "PROCESSING" },
   PROCESSING_UNSENT: { status: "PROCESSING", gatewayPayoutId: null },
+  PARKED_UNSENT: {
+    status: "PROCESSING",
+    gatewayPayoutId: null,
+    failureReason: { startsWith: NEEDS_RECONCILIATION },
+  },
   APPROVED_UNSENT: {
     status: "APPROVED",
     platformHeldAt: null,

@@ -102,7 +102,6 @@ jest.mock("../../lib/payments/payouts", () => ({
   handlePayoutWebhook: jest.fn(),
   markOrgPayoutFailed: jest.fn(),
   retryStagedOrgPayout: (...a: unknown[]) => retryStagedOrgPayout(...a),
-  failOrgPayoutNeverSent: jest.fn(),
 }));
 
 const db = {
@@ -367,7 +366,7 @@ it("retries a stuck org payout in place only when the gateway confirms it holds 
 
   findByReference.mockResolvedValueOnce({ kind: "none" });
   const second = await handleStuckPayouts();
-  expect(retryStagedOrgPayout).toHaveBeenCalledWith("op_s");
+  expect(retryStagedOrgPayout).toHaveBeenCalledWith("op_s", expect.anything());
   expect(payout.status).toBe("PROCESSING");
   expect(second.retriedCount).toBe(1);
 });

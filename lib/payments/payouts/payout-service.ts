@@ -108,7 +108,16 @@ import {
   REFUND_GATED_PAYMENT_WHERE,
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
+  assertParkedPayoutResolver,
+  GatewayPayoutAlreadyBoundError,
+  isParkedPayout,
+  NEEDS_RECONCILIATION,
+  parkedPayoutReason,
+  PayoutNotParkedError,
+  stagedRetryParkCause,
+  type ParkedPayoutResolution,
   type PayoutDestinationCheck,
+  type PayoutParkCause,
   type PayoutSendChecks,
   type StagedPayoutRetry,
 } from "./shared-lifecycle";
@@ -1962,6 +1971,80 @@ export async function failConsultantPayoutNeverSent(
   return true;
 }
 
+/**
+ * An operator resolves a payout parked for a person, by compare-and-set on the
+ * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
+ * expert. PAID binds the gateway's payout id, after which the status jobs and
+ * webhooks settle it like any payout the gateway holds.
+ */
+export async function resolveParkedConsultantPayout(
+  payoutId: string,
+  actorUserId: string,
+  resolution: ParkedPayoutResolution,
+): Promise<{ status: PayoutStatus; amountPaise: number }> {
+  const row = await prisma.consultantPayout.findUnique({
+    where: { id: payoutId },
+    select: {
+      status: true,
+      createdBy: true,
+      failureReason: true,
+      providerPayoutId: true,
+      amount: true,
+    },
+  });
+  if (
+    row?.status !== PayoutStatus.PROCESSING ||
+    row.providerPayoutId ||
+    !isParkedPayout(row.failureReason)
+  ) {
+    throw new PayoutNotParkedError();
+  }
+  await assertParkedPayoutResolver({
+    createdBy: row.createdBy,
+    actorUserId,
+    countAdmins: () => prisma.user.count({ where: { role: "ADMIN" } }),
+  });
+  const parkedUnsent = {
+    ...PROCESSING_UNSENT,
+    failureReason: { startsWith: NEEDS_RECONCILIATION },
+  } satisfies Prisma.ConsultantPayoutWhereInput;
+  const amountPaise = Number(row.amount);
+
+  if (resolution.outcome === "NOT_PAID") {
+    const reason =
+      `Operator confirmed not paid: ${resolution.reason} | ${row.failureReason}`.slice(
+        0,
+        500,
+      );
+    const failed = await prisma.$transaction(
+      (tx) => failUnsentConsultantPayoutTx(tx, payoutId, parkedUnsent, reason),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    if (!failed) throw new PayoutNotParkedError();
+    await flushConsultantPayoutNotice(failed.notice);
+    return { status: PayoutStatus.FAILED, amountPaise };
+  }
+
+  try {
+    const bound = await prisma.consultantPayout.updateMany({
+      where: { id: payoutId, ...parkedUnsent },
+      data: {
+        providerPayoutId: resolution.gatewayPayoutId,
+        failureReason:
+          `Operator bound gateway payout ${resolution.gatewayPayoutId}: ${resolution.reason}`.slice(
+            0,
+            500,
+          ),
+      },
+    });
+    if (bound.count === 0) throw new PayoutNotParkedError();
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new GatewayPayoutAlreadyBoundError();
+    throw err;
+  }
+  return { status: PayoutStatus.PROCESSING, amountPaise };
+}
+
 /** The money checks of the send gate over one payout's batched earnings. */
 function consultantMoneyChecks(
   db: PrismaLike,
@@ -2024,20 +2107,97 @@ function stagedRetryDestination(payout: {
 }
 
 /**
+ * Parks a staged payout that may have been sent: it stays PROCESSING with its
+ * earnings linked and waits for a person. The pass that parks it marks the row,
+ * records one finding and stages one notice to the expert; a later pass changes
+ * nothing.
+ */
+async function parkConsultantPayoutTx(
+  tx: Tx,
+  row: {
+    id: string;
+    consultantProfileId: string;
+    amount: number;
+    currency: string;
+    retryCount: number;
+    failureReason: string | null;
+  },
+  cause: PayoutParkCause,
+  detail: string,
+): Promise<{
+  kind: "parked" | "moved";
+  cause?: PayoutParkCause;
+  first: boolean;
+  bell: StagedTrigger | null;
+}> {
+  if (isParkedPayout(row.failureReason)) {
+    return { kind: "parked", first: false, bell: null };
+  }
+  const marked = await tx.consultantPayout.updateMany({
+    where: {
+      id: row.id,
+      ...PROCESSING_UNSENT,
+      retryCount: row.retryCount,
+      failureReason: row.failureReason,
+    },
+    data: {
+      failureReason: parkedPayoutReason(cause, detail, row.failureReason),
+    },
+  });
+  if (marked.count === 0) return { kind: "moved", first: false, bell: null };
+  await recordSystemEventSafe({
+    db: tx,
+    category: "PAYOUT",
+    severity: "ERROR",
+    message: `PAYOUT_NEEDS_RECONCILIATION: consultant payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
+    context: {
+      payoutId: row.id,
+      consultantProfileId: row.consultantProfileId,
+      cause,
+      detail,
+      retryCount: row.retryCount,
+    },
+  });
+  const profile = await tx.consultantProfile.findUnique({
+    where: { id: row.consultantProfileId },
+    select: { userId: true },
+  });
+  const triggered = profile
+    ? await notifyPayoutFailed(
+        profile.userId,
+        {
+          amount: Number(row.amount),
+          currency: row.currency,
+          payoutId: row.id,
+          delayed: true,
+          dashboardUrl: `${getAppUrl()}${goHref("expert", "earnings")}`,
+        },
+        { tx, entityRef: `consultantPayout:${row.id}:DELAYED` },
+      )
+    : null;
+  return {
+    kind: "parked",
+    cause,
+    first: true,
+    bell: triggered?.staged ?? null,
+  };
+}
+
+/**
  * Sends a staged payout again, in place: the caller holds the gateway's fresh
  * "no payout under this reference". The row stays PROCESSING throughout; the
  * send gate runs in the transaction that records the attempt by a
  * compare-and-set on `retryCount`; the body is the staged amount under the
- * first send's key. No error from the re-send fails the row.
+ * first send's key. No error from the re-send fails the row, and nothing here
+ * fails or releases it: past the ceiling or the gateway's key window, or when
+ * it can no longer be paid as staged, it is parked for a person.
  */
 export async function retryStagedConsultantPayout(
   payoutId: string,
   failures: RunFailureReporter,
 ): Promise<StagedPayoutRetry> {
-  let notice: StagedConsultantPayoutNotice | null = null;
-  const decision = await withSerializableRetry(() => {
-    notice = null;
-    return prisma.$transaction(
+  const decision = await withSerializableRetry(() =>
+    prisma.$transaction(
       async (tx) => {
         const row = await tx.consultantPayout.findUnique({
           where: { id: payoutId },
@@ -2051,6 +2211,13 @@ export async function retryStagedConsultantPayout(
         ) {
           return { kind: "moved" as const };
         }
+        const park = (cause: PayoutParkCause, detail: string) =>
+          parkConsultantPayoutTx(tx, row, cause, detail);
+        // Once parked, only a person moves it: no later pass reads the gate again.
+        const parkCause = isParkedPayout(row.failureReason)
+          ? { cause: "RETRY_CEILING" as const, detail: "" }
+          : stagedRetryParkCause(row);
+        if (parkCause) return park(parkCause.cause, parkCause.detail);
         const verdict = await decidePayoutSend({
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
           platformHeld: async () => false,
@@ -2058,24 +2225,18 @@ export async function retryStagedConsultantPayout(
           ...consultantMoneyChecks(tx, payoutId, row.amount),
         });
         if (verdict.kind === "hold") {
+          if (verdict.hold === "DESTINATION_CHANGED") {
+            return park("DESTINATION_CHANGED", verdict.reason);
+          }
           return {
             kind: "held" as const,
             reason: verdict.reason,
             hold: verdict.hold,
           };
         }
+        // A "none" may justify sending the same body again; it never releases the earnings of a payout that may have been sent.
         if (verdict.kind === "fail") {
-          const failed = await failUnsentConsultantPayoutTx(
-            tx,
-            payoutId,
-            PROCESSING_UNSENT,
-            verdict.reason,
-          );
-          if (!failed) {
-            return { kind: "moved" as const };
-          }
-          notice = failed.notice;
-          return { kind: "failed" as const, reason: verdict.reason };
+          return park(verdict.cause, verdict.reason);
         }
         const attempt = await tx.consultantPayout.updateMany({
           where: {
@@ -2091,9 +2252,18 @@ export async function retryStagedConsultantPayout(
         return { kind: "send" as const, row, netAmount: row.netAmount };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
-  });
-  await flushConsultantPayoutNotice(notice);
+    ),
+  );
+  if (decision.kind === "parked" || decision.kind === "moved") {
+    if ("bell" in decision && decision.bell) {
+      await attemptTrigger(decision.bell).catch((err: unknown) =>
+        failures.add("payout.delayed-notice-failed", err, { payoutId }),
+      );
+    }
+    return decision.kind === "moved"
+      ? { kind: "moved" }
+      : { kind: "parked", cause: decision.cause, first: decision.first };
+  }
   if (decision.kind !== "send") return decision;
 
   const { row, netAmount } = decision;

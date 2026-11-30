@@ -28,7 +28,15 @@ function matches(row: Row, where: Where): boolean {
     if (v === null) return (row[k] ?? null) === null;
     if (v instanceof Date) return (row[k] as Date)?.getTime() === v.getTime();
     if (v && typeof v === "object") {
-      const op = v as { in?: unknown[]; lt?: Date; not?: unknown };
+      const op = v as {
+        in?: unknown[];
+        lt?: Date;
+        not?: unknown;
+        startsWith?: string;
+      };
+      if (op.startsWith !== undefined) {
+        return String(row[k] ?? "").startsWith(op.startsWith);
+      }
       if (op.in) return op.in.includes(row[k]);
       if ("not" in op) return (row[k] ?? null) !== op.not;
       if (op.lt) return (row[k] as Date) < op.lt;
@@ -181,7 +189,8 @@ const mockDb = strict("prisma", {
   membership: strict("prisma.membership", {
     findMany: jest.fn(async () => []),
   }),
-  user: strict("prisma.user", {}),
+  // Two administrators, so maker-checker applies.
+  user: strict("prisma.user", { count: jest.fn(async () => 2) }),
   failedEmail: strict("prisma.failedEmail", {}),
   orgAuditLog: strict("prisma.orgAuditLog", {
     create: (a: { data: Row }) => mockAuditCreate(a),
@@ -207,9 +216,10 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: jest.fn(),
 }));
 const recordSystemErrorSafe = jest.fn(async (..._a: unknown[]) => undefined);
+const recordSystemEventSafe = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) => recordSystemErrorSafe(...a),
-  recordSystemEventSafe: jest.fn(async () => undefined),
+  recordSystemEventSafe: (...a: unknown[]) => recordSystemEventSafe(...a),
 }));
 jest.mock("../../lib/novu/org-workflows", () => ({
   VISIBILITY_ROLES: ["OWNER", "ADMIN"],
@@ -247,8 +257,13 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 import {
   processOrgPayout,
   processPendingOrgPayouts,
+  resolveParkedOrgPayout,
   retryStagedOrgPayout,
 } from "../../lib/payments/payouts/org-payout-service";
+import {
+  PayoutMakerCheckerError,
+  PayoutNotParkedError,
+} from "../../lib/payments/payouts/shared-lifecycle";
 import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
 
 const HOUR = 60 * 60 * 1000;
@@ -390,12 +405,6 @@ describe("a stale payout the gateway never received", () => {
         p.platformHeldAt = new Date();
       },
     ],
-    [
-      "an account written since the first submission",
-      (p) => {
-        (p.orgPayoutAccount as Row).updatedAt = new Date();
-      },
-    ],
   ])(
     "%s holds the retry: nothing sent, no attempt spent",
     async (_label, arrange) => {
@@ -424,21 +433,79 @@ describe("a stale payout the gateway never received", () => {
         (p.orgPayoutAccount as Row).payoutsFrozenAt = new Date();
       },
     ],
+    [
+      "an account written since the first submission",
+      (p) => {
+        (p.orgPayoutAccount as Row).updatedAt = new Date();
+      },
+    ],
   ])(
-    "%s fails it on the fresh none and returns the earnings",
+    "%s parks it for a person: a none never releases a payout that may have been sent",
     async (_label, arrange) => {
       const payout = stale();
       arrange(payout);
 
       const out = await retryStagedOrgPayout("op_1");
 
-      expect(out.kind).toBe("failed");
+      expect(out).toMatchObject({ kind: "parked", first: true });
       expect(createPayout).not.toHaveBeenCalled();
-      expect(payout.status).toBe("FAILED");
-      expect(linked()).toEqual([
-        ["READY", null],
-        ["READY", null],
-      ]);
+      expect(payout).toMatchObject({ status: "PROCESSING", retryCount: 0 });
+      expect(payout.failureReason).toMatch(/^NEEDS_RECONCILIATION /);
+      expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
+
+  it.each<[string, string, (p: Row) => void]>([
+    [
+      "at the retry ceiling",
+      "RETRY_CEILING",
+      (p) => {
+        p.retryCount = 2;
+      },
+    ],
+    [
+      "six days after its first submission",
+      "KEY_WINDOW_PASSED",
+      (p) => {
+        p.tdsDeductedAt = new Date(Date.now() - 6 * 24 * HOUR - 60_000);
+      },
+    ],
+    [
+      "with no first-submission date",
+      "NO_FIRST_SUBMISSION_DATE",
+      (p) => {
+        p.tdsDeductedAt = null;
+      },
+    ],
+  ])(
+    "%s it is parked once: still PROCESSING, earnings linked, one finding, the organisation told once",
+    async (_label, cause, arrange) => {
+      const payout = stale();
+      arrange(payout);
+      const { notifyOrgPayoutFailed } = jest.requireMock(
+        "../../lib/novu/org-workflows",
+      ) as { notifyOrgPayoutFailed: jest.Mock };
+      notifyOrgPayoutFailed.mockClear();
+      recordSystemEventSafe.mockClear();
+
+      const first = await retryStagedOrgPayout("op_1");
+      const again = await retryStagedOrgPayout("op_1");
+
+      expect(first).toMatchObject({ kind: "parked", cause, first: true });
+      expect(again).toMatchObject({ kind: "parked", first: false });
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(mockStatusTrail.op_1).toEqual(["PROCESSING"]);
+      expect(payout.failureReason).toMatch(
+        new RegExp(`^NEEDS_RECONCILIATION ${cause}`),
+      );
+      expect(linked()).toEqual(STILL_LINKED);
+      expect(recordSystemEventSafe).toHaveBeenCalledTimes(1);
+      expect(notifyOrgPayoutFailed).toHaveBeenCalledTimes(1);
+      expect(notifyOrgPayoutFailed).toHaveBeenCalledWith(
+        "org_1",
+        expect.objectContaining({ payoutId: "op_1", delayed: true }),
+        expect.objectContaining({ entityRef: "orgPayout:op_1:DELAYED" }),
+      );
     },
   );
 
@@ -453,6 +520,82 @@ describe("a stale payout the gateway never received", () => {
     expect(out.kind).toBe("held");
     expect(payout).toMatchObject({ status: "PROCESSING", retryCount: 1 });
     expect(linked()).toEqual(STILL_LINKED);
+  });
+});
+
+describe("an operator resolves a parked organisation payout", () => {
+  const parked = async () => {
+    const payout = addPayout("op_1", {
+      status: "PROCESSING",
+      retryCount: 2,
+      tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
+    });
+    await retryStagedOrgPayout("op_1");
+    expect(payout.failureReason).toMatch(/^NEEDS_RECONCILIATION /);
+    return payout;
+  };
+  const linked = () => earningsOf("op_1").map((e) => [e.status, e.orgPayoutId]);
+
+  it("not paid: the payout fails and its earnings return", async () => {
+    const payout = await parked();
+
+    const out = await resolveParkedOrgPayout("op_1", "admin_2", {
+      outcome: "NOT_PAID",
+      reason: "no debit under this reference",
+    });
+
+    expect(out.status).toBe("FAILED");
+    expect(payout.status).toBe("FAILED");
+    expect(payout.failureReason).toMatch(/^Operator confirmed not paid/);
+    expect(linked()).toEqual([
+      ["READY", null],
+      ["READY", null],
+    ]);
+  });
+
+  it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
+    const payout = await parked();
+
+    await resolveParkedOrgPayout("op_1", "admin_2", {
+      outcome: "PAID",
+      gatewayPayoutId: "pout_real",
+      reason: "statement shows the transfer",
+    });
+
+    expect(payout).toMatchObject({
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_real",
+    });
+    expect(linked()).toEqual([
+      ["BATCHED", "op_1"],
+      ["BATCHED", "op_1"],
+    ]);
+    await expect(
+      resolveParkedOrgPayout("op_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "second thoughts",
+      }),
+    ).rejects.toBeInstanceOf(PayoutNotParkedError);
+  });
+
+  it("refuses a payout that is not parked, and the admin who created it", async () => {
+    addPayout("op_2", { status: "PROCESSING" });
+    await expect(
+      resolveParkedOrgPayout("op_2", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "not parked",
+      }),
+    ).rejects.toBeInstanceOf(PayoutNotParkedError);
+
+    const payout = await parked();
+    payout.createdBy = "admin_2";
+    await expect(
+      resolveParkedOrgPayout("op_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "my own payout",
+      }),
+    ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
+    expect(payout.status).toBe("PROCESSING");
   });
 });
 

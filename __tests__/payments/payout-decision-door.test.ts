@@ -4,7 +4,9 @@
 
 /**
  * #1771 K-4 — approving a payout needs a reason like rejecting one does, and
- * a decision writes one OpsActionLog row naming the decision.
+ * a decision writes one OpsActionLog row naming the decision. The same door
+ * settles a payout parked for reconciliation: not paid, or paid under a
+ * gateway payout id.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -17,7 +19,17 @@ jest.mock("../../lib/auth-helpers", () => ({
   })),
 }));
 const approvePayout = jest.fn(async () => {});
+const resolveParked = jest.fn(async (..._a: unknown[]) => ({
+  status: "PROCESSING",
+  amountPaise: 900000,
+}));
 jest.mock("../../lib/payments/payouts", () => {
+  class PayoutNotParkedError extends Error {
+    readonly code = "PAYOUT_NOT_PARKED" as const;
+  }
+  class GatewayPayoutAlreadyBoundError extends Error {
+    readonly code = "GATEWAY_PAYOUT_ALREADY_BOUND" as const;
+  }
   class PayoutMakerCheckerError extends Error {
     readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION" as const;
     readonly httpStatus = 403 as const;
@@ -30,6 +42,9 @@ jest.mock("../../lib/payments/payouts", () => {
   }
   return {
     approvePayout: (...a: unknown[]) => approvePayout(...(a as [])),
+    resolveParkedConsultantPayout: (...a: unknown[]) => resolveParked(...a),
+    PayoutNotParkedError,
+    GatewayPayoutAlreadyBoundError,
     PayoutMakerCheckerError,
     rejectPayout: jest.fn(),
     getPayoutById: jest.fn(),
@@ -52,7 +67,11 @@ jest.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/payouts/[id]/route";
-import { PayoutMakerCheckerError } from "../../lib/payments/payouts";
+import { payoutListWhere } from "../../lib/api/operators/payouts";
+import {
+  PayoutMakerCheckerError,
+  PayoutNotParkedError,
+} from "../../lib/payments/payouts";
 
 const post = (body: unknown) =>
   POST(
@@ -96,5 +115,68 @@ it("maps PayoutMakerCheckerError to 403 PAYOUT_MAKER_CHECKER_VIOLATION and logs 
       targetId: "po_1",
       actorRole: "ADMIN",
     },
+  });
+});
+
+describe("settling a payout parked for reconciliation", () => {
+  it("binds the gateway payout id the operator gives and logs payout.resolve-paid once", async () => {
+    const res = await post({
+      action: "resolve-paid",
+      gatewayPayoutId: "pout_Nabc123XYZ",
+      reason: "RazorpayX statement shows this transfer",
+    });
+
+    expect(res.status).toBe(200);
+    expect(resolveParked).toHaveBeenCalledWith("po_1", "admin_1", {
+      outcome: "PAID",
+      gatewayPayoutId: "pout_Nabc123XYZ",
+      reason: "RazorpayX statement shows this transfer",
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).toMatchObject({
+      data: { action: "payout.resolve-paid", targetId: "po_1" },
+    });
+  });
+
+  it.each([
+    ["no gateway payout id", { action: "resolve-paid" }],
+    [
+      "an id that is not a RazorpayX payout id",
+      { action: "resolve-paid", gatewayPayoutId: "po_1" },
+    ],
+    ["no reason", { action: "resolve-not-paid", reason: "" }],
+  ])("refuses %s before touching the payout", async (_label, body) => {
+    const res = await post({ reason: "checked the statement", ...body });
+
+    expect(res.status).toBe(400);
+    expect(resolveParked).not.toHaveBeenCalled();
+  });
+
+  it("fails and releases on not-paid, and answers 409 when the payout is not parked", async () => {
+    const ok = await post({
+      action: "resolve-not-paid",
+      reason: "no debit under this reference",
+    });
+    expect(ok.status).toBe(200);
+    expect(resolveParked).toHaveBeenLastCalledWith("po_1", "admin_1", {
+      outcome: "NOT_PAID",
+      reason: "no debit under this reference",
+    });
+
+    resolveParked.mockRejectedValueOnce(new PayoutNotParkedError("not parked"));
+    const refused = await post({
+      action: "resolve-not-paid",
+      reason: "no debit under this reference",
+    });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "PAYOUT_NOT_PARKED" });
+    expect(approvePayout).not.toHaveBeenCalled();
+  });
+});
+
+it("the operator list can show only the payouts parked for reconciliation", () => {
+  expect(payoutListWhere({ needsReconciliation: true })).toEqual({
+    status: "PROCESSING",
+    failureReason: { startsWith: "NEEDS_RECONCILIATION" },
   });
 });

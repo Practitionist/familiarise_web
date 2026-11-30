@@ -25,11 +25,11 @@ import {
 } from "@/lib/enterprise/system-events";
 import {
   applyOrgGatewayStatus,
-  failOrgPayoutNeverSent,
   handlePayoutWebhook,
   retryStagedOrgPayout,
 } from "@/lib/payments/payouts";
 import {
+  type StagedPayoutRetry,
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
   retryCeilingReached,
@@ -77,8 +77,48 @@ export interface StuckPayoutsResult {
   skippedCount: number;
   /** Payouts left PROCESSING because the gateway does not know their id. */
   held: string[];
+  /** Payouts that may have been sent and wait for an operator; this job neither sends nor fails them. */
+  parked: string[];
   errors: string[];
   timestamp: string;
+}
+
+/** Tallies one retry in place; the pass that parks a payout reports it, once. */
+function noteRetry(
+  retry: StagedPayoutRetry,
+  payout: { id: string; retryCount: number },
+  failures: RunFailureReporter,
+): "retried" | "skipped" | "parked" {
+  if (retry.kind === "sent" || retry.kind === "completed") return "retried";
+  if (retry.kind === "parked") {
+    if (retry.first) {
+      failures.add(
+        "payout.needs-reconciliation",
+        new Error("A payout that may have been sent is parked for an operator"),
+        {
+          payoutId: payout.id,
+          retryCount: payout.retryCount,
+          cause: retry.cause,
+        },
+        { level: "error" },
+      );
+    }
+    return "parked";
+  }
+  // A gate hold lifts on its own; an unknown send outcome is asked about again on the next run.
+  if (retry.kind === "held" && retry.hold === undefined) {
+    failures.add(
+      "payout.retry-held",
+      new Error("A staged payout's retry left its outcome unknown"),
+      {
+        payoutId: payout.id,
+        retryCount: payout.retryCount,
+        reason: retry.reason,
+      },
+      { level: "error" },
+    );
+  }
+  return "skipped";
 }
 
 /** PROCESSING past the stuck threshold; the same predicate on both payout tables. */
@@ -165,6 +205,7 @@ async function handleStuckPayoutsUnlocked(
   let failedCount = 0;
   let skippedCount = 0;
   const held: string[] = [];
+  const parked: string[] = [];
   const failures = createRunFailureReporter("payments");
 
   const stuckThreshold = new Date(
@@ -276,9 +317,16 @@ async function handleStuckPayoutsUnlocked(
       if (!providerPayoutId) {
         console.log(`   Gateway holds no payout for this reference`);
 
-        // At the ceiling the payout fails on this fresh "none", keeping what its last attempt recorded; the expert is told.
-        if (retryCeilingReached(payout.retryCount)) {
-          // Only the confirmed "none" releases earnings: a gateway id bound meanwhile means a payout exists.
+        if (payout.netAmount !== null) {
+          // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
+          const retry = await retryStagedConsultantPayout(payout.id, failures);
+          console.log(`   Retry in place: ${retry.kind}`);
+          const outcome = noteRetry(retry, payout, failures);
+          if (outcome === "retried") retriedCount++;
+          else if (outcome === "parked") parked.push(payout.id);
+          else skippedCount++;
+        } else if (retryCeilingReached(payout.retryCount)) {
+          // Claimed but never staged, so nothing was ever sent: at the ceiling it fails and the expert is told.
           const failed = await failConsultantPayoutNeverSent(
             payout.id,
             retryCeilingReason(payout.failureReason),
@@ -293,34 +341,6 @@ async function handleStuckPayoutsUnlocked(
             console.log(
               `   Marked as permanently FAILED (max retries reached); earnings released`,
             );
-          }
-        } else if (payout.netAmount !== null) {
-          // A staged payout is sent again in place, through the send gate; it never returns to APPROVED.
-          const retry = await retryStagedConsultantPayout(payout.id, failures);
-          console.log(`   Retry in place: ${retry.kind}`);
-          if (retry.kind === "sent" || retry.kind === "completed") {
-            retriedCount++;
-          } else if (retry.kind === "failed") {
-            failedCount++;
-          } else if (retry.kind === "moved") {
-            skippedCount++;
-          } else {
-            skippedCount++;
-            // A gate hold lifts on its own; a changed account or an unknown send outcome needs a person.
-            const gateLifts =
-              retry.hold !== undefined && retry.hold !== "DESTINATION_CHANGED";
-            if (!gateLifts) {
-              failures.add(
-                "payout.retry-held",
-                new Error("A staged payout's retry was held"),
-                {
-                  payoutId: payout.id,
-                  retryCount: payout.retryCount,
-                  reason: retry.reason,
-                },
-                { level: "error" },
-              );
-            }
           }
         } else {
           // Claimed but never staged, so nothing was ever sent: back to APPROVED for
@@ -422,9 +442,9 @@ async function handleStuckPayoutsUnlocked(
   );
   reconciledCount += org.reconciled;
   retriedCount += org.retried;
-  failedCount += org.failed;
   skippedCount += org.skipped;
   held.push(...org.held);
+  parked.push(...org.parked);
   errors.push(...org.errors);
   const totalProcessed = consultantStarted + org.processed;
 
@@ -437,6 +457,7 @@ async function handleStuckPayoutsUnlocked(
   console.log(`   Skipped: ${skippedCount}`);
 
   console.log(`   Held (gateway does not know the id): ${held.length}`);
+  console.log(`   Parked for an operator: ${parked.length}`);
 
   failures.flush();
 
@@ -448,6 +469,7 @@ async function handleStuckPayoutsUnlocked(
     failedCount,
     skippedCount,
     held,
+    parked,
     errors,
     timestamp: new Date().toISOString(),
   };
@@ -457,16 +479,16 @@ interface StuckOrgPayoutsRun {
   processed: number;
   reconciled: number;
   retried: number;
-  failed: number;
   skipped: number;
   held: string[];
+  parked: string[];
   errors: string[];
 }
 
 /**
  * The same rules for OrganizationPayout: a row with no gateway id is looked up
  * by reference id, and only a confirmed "gateway has none" retries it in place
- * through the send gate, or fails it at the retry ceiling.
+ * through the send gate, or parks it for a person. This job never fails one.
  */
 async function handleStuckOrgPayouts(
   stuckThreshold: Date,
@@ -479,9 +501,9 @@ async function handleStuckOrgPayouts(
     processed: 0,
     reconciled: 0,
     retried: 0,
-    failed: 0,
     skipped: 0,
     held: [],
+    parked: [],
     errors: [],
   };
   const stuck = await prisma.organizationPayout.findMany({
@@ -490,7 +512,6 @@ async function handleStuckOrgPayouts(
       id: true,
       gatewayPayoutId: true,
       retryCount: true,
-      failureReason: true,
     },
     orderBy: [LEAST_RECENTLY_RECONCILED, { updatedAt: "asc" }],
     take: limit,
@@ -527,7 +548,6 @@ async function reconcileStuckOrgPayout(
     id: string;
     gatewayPayoutId: string | null;
     retryCount: number;
-    failureReason: string | null;
   },
   run: StuckOrgPayoutsRun,
   failures: RunFailureReporter,
@@ -542,41 +562,12 @@ async function reconcileStuckOrgPayout(
       return;
     }
     if (ref.kind === "none") {
-      // The same ceiling and the same retry in place as the consultant rail.
-      if (retryCeilingReached(payout.retryCount)) {
-        const failed = await failOrgPayoutNeverSent(
-          payout.id,
-          retryCeilingReason(payout.failureReason),
-        );
-        if (failed.wasNoOp) run.skipped++;
-        else run.failed++;
-        return;
-      }
-      const retry = await retryStagedOrgPayout(payout.id);
-      if (retry.kind === "sent" || retry.kind === "completed") {
-        run.retried++;
-      } else if (retry.kind === "failed") {
-        run.failed++;
-      } else if (retry.kind === "moved") {
-        run.skipped++;
-      } else {
-        run.skipped++;
-        // A gate hold lifts on its own; a changed account or an unknown send outcome needs a person.
-        const gateLifts =
-          retry.hold !== undefined && retry.hold !== "DESTINATION_CHANGED";
-        if (!gateLifts) {
-          failures.add(
-            "payout.retry-held",
-            new Error("A staged payout's retry was held"),
-            {
-              payoutId: payout.id,
-              retryCount: payout.retryCount,
-              reason: retry.reason,
-            },
-            { level: "error" },
-          );
-        }
-      }
+      // The same retry in place, ceiling and key window as the consultant rail.
+      const retry = await retryStagedOrgPayout(payout.id, {});
+      const outcome = noteRetry(retry, payout, failures);
+      if (outcome === "retried") run.retried++;
+      else if (outcome === "parked") run.parked.push(payout.id);
+      else run.skipped++;
       return;
     }
     await prisma.organizationPayout.updateMany({

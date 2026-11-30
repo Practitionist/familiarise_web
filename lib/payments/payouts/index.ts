@@ -22,6 +22,7 @@ export {
   checkPayoutEligibility,
   createPayoutBatch,
   approvePayout,
+  resolveParkedConsultantPayout,
   rejectPayout,
   processApprovedPayouts,
   REQUEST_PAYOUT_RUN_BOUNDS,
@@ -43,11 +44,15 @@ export {
   markOrgPayoutCompleted,
   markOrgPayoutFailed,
   retryStagedOrgPayout,
-  failOrgPayoutNeverSent,
+  resolveParkedOrgPayout,
   markOrgPayoutReversed,
 } from "./org-payout-service";
 export type { OrgProcessingResult, OrgBatchResult } from "./org-payout-service";
-export { PayoutMakerCheckerError } from "./shared-lifecycle";
+export {
+  GatewayPayoutAlreadyBoundError,
+  PayoutMakerCheckerError,
+  PayoutNotParkedError,
+} from "./shared-lifecycle";
 
 // Earnings Service
 export {
