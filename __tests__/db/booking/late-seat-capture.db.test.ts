@@ -3,13 +3,25 @@
  * this buyer: a session still ahead, enrolment open for a class, and no other
  * live booking of the buyer's at that time. A seat paid for while its hold was
  * live skips the enrolment rule. Otherwise the seat is released and the
- * capture takes the refund path.
+ * capture takes the refund path. A buyer whose account was erased is never
+ * seated, and an erasure that starts mid-capture waits and finds the paid seat.
  */
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import prisma from "../../../lib/prisma";
+import prisma, { type PrismaLike } from "../../../lib/prisma";
+import {
+  erasureBookingBlock,
+  ErasureBlockedByBookingsError,
+} from "../../../lib/compliance/erasure/scrub-user";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import {
+  gate,
+  HOUR_MS,
+  seedConsultee,
+  seedHost,
+  seedOneToOne,
+  untilLockWaiter,
+} from "./harness";
 import { CLASS_UNDER_WAY, seedClassUnderWay } from "./harness-class-series";
 import { seedWebinar } from "./harness-seats";
 
@@ -42,8 +54,18 @@ async function heldSeatOn(startsAt?: Date) {
       paymentId: payment.id,
     },
   });
-  return { webinar, buyer, seatId: seat.id };
+  return { webinar, buyer, seatId: seat.id, paymentId: payment.id };
 }
+
+/** The first write of an erasure: the buyer's unique email is replaced and the account stamped erased. */
+const eraseUserRow = (db: PrismaLike, userId: string) =>
+  db.user.update({
+    where: { id: userId },
+    data: {
+      email: `erased-${randomUUID()}@erased.invalid`,
+      erasedAt: new Date(),
+    },
+  });
 
 const capture = (
   appointmentId: string,
@@ -219,5 +241,83 @@ describe("a capture on a HELD class seat after enrolment has closed", () => {
 
     expect(result).toEqual({ capturedAfterTerminal: true, seatReleased: true });
     expect(await seatStatus(seatId)).toBe("CANCELLED");
+  });
+});
+
+describe("a capture on a HELD seat and the buyer's erasure", () => {
+  it("releases the seat when the buyer was erased before the capture landed", async () => {
+    const { webinar, buyer, seatId } = await heldSeatOn();
+    await eraseUserRow(prisma, buyer.userId);
+
+    const result = await capture(webinar.appointmentId, buyer.userId);
+
+    expect(result).toEqual({ capturedAfterTerminal: true, seatReleased: true });
+    expect(await seatStatus(seatId)).toBe("CANCELLED");
+    const event = await prisma.systemEvent.findFirst({
+      where: { correlationId: `capture-unseated-seat:${seatId}` },
+      select: { message: true },
+    });
+    expect(event?.message).toContain("account has been erased");
+  });
+
+  it("an erasure that starts while the capture is confirming waits for it, finds the paid seat and erases nothing", async () => {
+    const { webinar, buyer, seatId, paymentId } = await heldSeatOn();
+    const confirmed = gate();
+
+    // The capture's commit: the seat is confirmed and its payment settles together.
+    const capturing = prisma.$transaction(
+      async (tx) => {
+        const result = await confirmExistingAppointment(
+          tx,
+          webinar.appointmentId,
+          buyer.userId,
+        );
+        await tx.payment.update({
+          where: { id: paymentId },
+          data: { paymentStatus: "SUCCEEDED" },
+        });
+        await confirmed.park();
+        return result;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 30_000,
+      },
+    );
+    await confirmed.arrived;
+
+    // The scrub's first two steps: write the user's row, then ask what is live.
+    const erasing = prisma
+      .$transaction(
+        async (tx) => {
+          await eraseUserRow(tx, buyer.userId);
+          const block = await erasureBookingBlock(tx, buyer.userId);
+          if (block) throw new ErasureBlockedByBookingsError(block);
+        },
+        { maxWait: 10_000, timeout: 30_000 },
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    await untilLockWaiter();
+    confirmed.open();
+
+    expect(await capturing).toEqual({ capturedAfterTerminal: false });
+    const refusal = await erasing;
+    if (!(refusal instanceof ErasureBlockedByBookingsError)) {
+      throw new Error("The erasure was not refused by its booking check");
+    }
+    expect(refusal.block).toMatchObject({
+      kind: "held",
+      held: { activeEventSeats: 1, openSeatOrders: 0 },
+    });
+    expect(await seatStatus(seatId)).toBe("CONFIRMED");
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: buyer.userId },
+      select: { erasedAt: true },
+    });
+    expect(user.erasedAt).toBeNull();
   });
 });

@@ -73,8 +73,12 @@ const bookingUtilizationFindUnique = jest.fn().mockResolvedValue(null);
 const reverseCreditsForPayment = jest.fn();
 const notifyPaymentFailed = jest.fn();
 
+/** The buyer's own row, as the seat confirmation reads it under its share lock. */
+const buyerRowRead = jest.fn();
+
 const txStub = {
   $executeRaw: jest.fn(async () => 0),
+  $queryRaw: (...a: unknown[]) => buyerRowRead(...a),
   payment: {
     findUnique: paymentFindUnique,
     update: paymentUpdate,
@@ -226,6 +230,7 @@ import {
   handlePaymentSuccess,
   refundLateCapture,
 } from "../../lib/payments/webhooks/handlers";
+import { resolvePaymentForEarnings } from "../../lib/payments/payouts";
 import prisma from "../../lib/prisma";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 
@@ -369,6 +374,7 @@ beforeEach(() => {
   // An event still on sale: its sessions are ahead and the buyer is free.
   occurrenceFindMany.mockResolvedValue([session(24, 1), session(48, 2)]);
   buyerConflictFindFirst.mockResolvedValue(null);
+  buyerRowRead.mockResolvedValue([{ erasedAt: null }]);
   appointmentFindUnique.mockResolvedValue(liveWebinarAppointment());
   paymentFindUnique.mockResolvedValue(pendingSeatPayment());
   (validateWebhookMetadata as jest.Mock).mockReturnValue(WEBINAR_METADATA);
@@ -649,6 +655,35 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
       expect.objectContaining({
         where: expect.objectContaining({
           AND: expect.arrayContaining([{ NOT: { id: { in: [APPOINTMENT] } } }]),
+        }),
+      }),
+    );
+  });
+
+  it("a buyer erased since checkout is not seated: the HELD seat is released, the capture refunded, and no earning is reached", async () => {
+    buyerRowRead.mockResolvedValue([{ erasedAt: new Date() }]);
+
+    const outcome = await handlePaymentSuccess(
+      "order-1",
+      WEBINAR_METADATA as unknown as Record<string, string>,
+      10000,
+    );
+
+    expect(outcome).toBe("confirmed");
+    expect(participantUpdateMany).toHaveBeenCalledWith(cancelledHeldSeat);
+    expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+    expect(refundBookingPayment).toHaveBeenCalledWith({
+      paymentId: "pay-1",
+      reason: "capture after seat release",
+      initiatedByUserId: null,
+      dedupeKey: "capture-unseated:pay-1",
+    });
+    expect(resolvePaymentForEarnings).not.toHaveBeenCalled();
+    expect(recordSystemErrorSafe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: txStub,
+        context: expect.objectContaining({
+          reason: expect.stringContaining("erased"),
         }),
       }),
     );

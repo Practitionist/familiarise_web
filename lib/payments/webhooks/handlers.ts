@@ -48,6 +48,7 @@ import {
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isExclusionViolation, isWriteConflict } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
 import {
   isDeadOccurrence,
   liveOccurrenceWhere,
@@ -2056,11 +2057,12 @@ async function confirmSeatAfterCapture(
 }
 
 /**
- * Why checkout would not sell this seat to this buyer now, or null: the sale
- * rule of the webinar and class checkout handlers (a session ahead, enrolment
- * open), room for a seat whose hold lapsed, then the buyer's own calendar.
- * A seat paid for inside its hold skips the enrolment rule: it is refused only
- * when the event is over, has no place left, or the buyer is busy.
+ * Why checkout would not sell this seat to this buyer now, or null: a buyer
+ * whose account is erased, then the sale rule of the webinar and class checkout
+ * handlers (a session ahead, enrolment open), room for a seat whose hold
+ * lapsed, then the buyer's own calendar. A seat paid for inside its hold skips
+ * the enrolment rule: it is refused only when the buyer is erased, the event is
+ * over, it has no place left, or the buyer is busy.
  */
 async function heldSeatRefusal(
   tx: Tx,
@@ -2075,6 +2077,11 @@ async function heldSeatRefusal(
   },
 ): Promise<string | null> {
   const { kind, eventId, now } = args;
+  // First, under a lock on the buyer's row: an erasure either waits for this
+  // confirmation and then sees the paid seat, or has committed and is seen here.
+  if (await isUserErasedForShare(tx, args.userId)) {
+    return "the buyer's account has been erased";
+  }
   const sessions = await tx.appointmentOccurrence.findMany({
     where: {
       appointment:
