@@ -72,6 +72,7 @@ jest.mock("@/lib/backoffice/recordings-read", () => ({
 }));
 const mockRefusedCursors = jest.fn();
 jest.mock("@/lib/backoffice/refused-orphan-pages", () => ({
+  ORPHAN_DELETE_SURFACE: "systemJobs.manage",
   refusedOrphanCursors: () => mockRefusedCursors(),
 }));
 const mockReadProducts = jest.fn();

@@ -36,7 +36,11 @@ import {
   RECORDINGS_PAGE_SIZE,
   type RecordingAttention,
 } from "@/lib/backoffice/recordings-read";
-import { refusedOrphanCursors } from "@/lib/backoffice/refused-orphan-pages";
+import { can } from "@/lib/backoffice/capability";
+import {
+  ORPHAN_DELETE_SURFACE,
+  refusedOrphanCursors,
+} from "@/lib/backoffice/refused-orphan-pages";
 import { formatFileSize } from "@/lib/documents/document-utils";
 import { keptUntilText } from "@/lib/stream/recording-copy";
 import { auditOperatorRecordingAccess } from "@/lib/stream/recording-operator-access";
@@ -145,7 +149,11 @@ export default async function BackofficeRecordingsPage({
         description="Every session recording, newest first, and the upload sessions in flight. No recording can be changed or played here."
       />
       <DashboardContent>
-        {refusedPages.length > 0 ? <RefusedOrphanPagesPanel /> : null}
+        {refusedPages.length > 0 ? (
+          <RefusedOrphanPagesPanel
+            canDelete={can(cap, ORPHAN_DELETE_SURFACE)}
+          />
+        ) : null}
         <ListFilterForm
           action={here}
           selects={[

@@ -133,6 +133,10 @@ const staff = {
   session: { id: "s1", userId: "u-staff" },
   user: { id: "u-staff", role: "STAFF", banned: false, twoFactorEnabled: true },
 };
+const admin = {
+  session: { id: "s3", userId: "u-admin" },
+  user: { id: "u-admin", role: "ADMIN", banned: false, twoFactorEnabled: true },
+};
 const learner = {
   session: { id: "s2", userId: "u-l" },
   user: { id: "u-l", role: "CONSULTEE", banned: false },
@@ -406,6 +410,23 @@ describe("the routes", () => {
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
+  it("lets staff list the files but refuses their delete, which is admin's", async () => {
+    saveCursors([""]);
+    r2.pages.set("", [old("a")]);
+    const listed = await get();
+    expect(listed.status).toBe(200);
+    expect((await listed.json()).pages[0].orphans[0].key).toBe(key("a"));
+
+    const res = await post({
+      cursor: "",
+      keys: [key("a")],
+      reason: "Clearing old files",
+    });
+    expect(res.status).toBe(403);
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
   it("GET answers the review for staff", async () => {
     saveCursors([""]);
     r2.pages.set("", [old("a")]);
@@ -422,6 +443,7 @@ describe("the routes", () => {
   });
 
   it("answer storage-not-configured as a state, not a 500", async () => {
+    mockSession.mockReturnValue(admin);
     r2.configured = false;
     const listed = await get();
     expect(listed.status).toBe(200);
@@ -437,7 +459,8 @@ describe("the routes", () => {
     expect(r2.delete).not.toHaveBeenCalled();
   });
 
-  it("POST deletes what passes and writes one audit entry naming the actor, the counts and the keys", async () => {
+  it("POST lets an admin delete what passes and writes one audit entry naming the actor, the counts and the keys", async () => {
+    mockSession.mockReturnValue(admin);
     saveCursors([""]);
     r2.pages.set("", [
       old("a"),
@@ -456,9 +479,9 @@ describe("the routes", () => {
     expect(mockAudit).toHaveBeenCalledTimes(1);
     expect(mockAudit).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        actorUserId: "u-staff",
-        actorRole: "STAFF",
-        surface: "recordings.read",
+        actorUserId: "u-admin",
+        actorRole: "ADMIN",
+        surface: "systemJobs.manage",
         action: "recordingOrphans.delete",
         targetKind: "RecordingsBucketPage",
         targetId: "recordings/",
@@ -477,6 +500,7 @@ describe("the routes", () => {
   });
 
   it("POST refuses more than one page's worth of keys", async () => {
+    mockSession.mockReturnValue(admin);
     saveCursors([""]);
     const keys = Array.from({ length: 201 }, (_, i) => key(`k${i}`));
     const res = await post({ cursor: "", keys, reason: "Too many at once" });

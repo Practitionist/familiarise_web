@@ -1,6 +1,6 @@
 /**
  * GET  /api/admin/recordings/refused-orphan-pages — the refused recordings-bucket pages' unnamed old objects.
- * POST /api/admin/recordings/refused-orphan-pages — delete the selected ones after a re-check; one OpsActionLog row.
+ * POST /api/admin/recordings/refused-orphan-pages — admin deletes the selected ones after a re-check; one OpsActionLog row.
  */
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -9,6 +9,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import {
   deleteReviewedOrphans,
   listRefusedOrphanPages,
+  ORPHAN_DELETE_SURFACE,
   reviewedOrphanDeleteShape,
   reviewListQuerySchema,
 } from "@/lib/backoffice/refused-orphan-pages";
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
 }
 
 export const POST = withOpsAction(
-  "recordings.read",
+  ORPHAN_DELETE_SURFACE,
   "recordingOrphans.delete",
   reviewedOrphanDeleteShape,
   {

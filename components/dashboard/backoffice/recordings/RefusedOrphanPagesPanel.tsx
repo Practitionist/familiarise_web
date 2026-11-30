@@ -63,7 +63,9 @@ const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
 /** The recordings-bucket pages the sweep refused, each with its unnamed old files and a reviewed delete. */
-export function RefusedOrphanPagesPanel() {
+export function RefusedOrphanPagesPanel({
+  canDelete,
+}: Readonly<{ canDelete: boolean }>) {
   const [offset, setOffset] = useState(0);
   const [review, setReview] = useState<Review | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -114,7 +116,12 @@ export function RefusedOrphanPagesPanel() {
             />
           ) : null}
           {review.pages.map((page) => (
-            <RefusedPage key={page.cursor} page={page} onDone={load} />
+            <RefusedPage
+              key={page.cursor}
+              page={page}
+              canDelete={canDelete}
+              onDone={load}
+            />
           ))}
           {review.total > review.limit ? (
             <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
@@ -152,8 +159,13 @@ export function RefusedOrphanPagesPanel() {
 
 function RefusedPage({
   page,
+  canDelete,
   onDone,
-}: Readonly<{ page: ReviewedPage; onDone: () => Promise<void> }>) {
+}: Readonly<{
+  page: ReviewedPage;
+  canDelete: boolean;
+  onDone: () => Promise<void>;
+}>) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [outcome, setOutcome] = useState("");
   const label = page.cursor
@@ -215,15 +227,17 @@ function RefusedPage({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8">
-                  <Checkbox
-                    aria-label="Select all"
-                    checked={allSelected}
-                    onCheckedChange={(on) =>
-                      setSelected(on === true ? new Set(keys) : new Set())
-                    }
-                  />
-                </TableHead>
+                {canDelete ? (
+                  <TableHead className="w-8">
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allSelected}
+                      onCheckedChange={(on) =>
+                        setSelected(on === true ? new Set(keys) : new Set())
+                      }
+                    />
+                  </TableHead>
+                ) : null}
                 <TableHead>File</TableHead>
                 <TableHead>Last modified</TableHead>
                 <TableHead>Age</TableHead>
@@ -232,13 +246,15 @@ function RefusedPage({
             <TableBody>
               {page.orphans.map((o) => (
                 <TableRow key={o.key}>
-                  <TableCell>
-                    <Checkbox
-                      aria-label={`Select ${o.key}`}
-                      checked={selected.has(o.key)}
-                      onCheckedChange={(on) => toggle(o.key, on === true)}
-                    />
-                  </TableCell>
+                  {canDelete ? (
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select ${o.key}`}
+                        checked={selected.has(o.key)}
+                        onCheckedChange={(on) => toggle(o.key, on === true)}
+                      />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="font-mono text-xs [overflow-wrap:anywhere]">
                     {o.key}
                   </TableCell>
@@ -250,23 +266,29 @@ function RefusedPage({
               ))}
             </TableBody>
           </Table>
-          <ConfirmDialog
-            trigger={
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={selected.size === 0}
-              >
-                Delete selected ({selected.size})
-              </Button>
-            }
-            title={`Delete ${plural(selected.size, "file", "files")}?`}
-            description={`${plural(selected.size, "file is", "files are")} deleted from the recordings bucket for good; this cannot be undone. Each file is checked again first and skipped if a row now names it, it is under 2 days old or it is no longer listed.`}
-            confirmLabel="Delete permanently"
-            tone="destructive"
-            requireReason={{ label: "Reason (kept in the audit log)" }}
-            onConfirm={({ reason }) => remove(reason ?? "")}
-          />
+          {canDelete ? (
+            <ConfirmDialog
+              trigger={
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={selected.size === 0}
+                >
+                  Delete selected ({selected.size})
+                </Button>
+              }
+              title={`Delete ${plural(selected.size, "file", "files")}?`}
+              description={`${plural(selected.size, "file is", "files are")} deleted from the recordings bucket for good; this cannot be undone. Each file is checked again first and skipped if a row now names it, it is under 2 days old or it is no longer listed.`}
+              confirmLabel="Delete permanently"
+              tone="destructive"
+              requireReason={{ label: "Reason (kept in the audit log)" }}
+              onConfirm={({ reason }) => remove(reason ?? "")}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Only an admin can delete these files.
+            </p>
+          )}
         </>
       )}
     </div>

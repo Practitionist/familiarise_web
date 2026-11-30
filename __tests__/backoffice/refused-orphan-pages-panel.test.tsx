@@ -75,7 +75,7 @@ it("lists the files, deletes the selected ones behind a stated confirmation and 
     )
     .mockImplementationOnce(() => json(review([])));
 
-  render(<RefusedOrphanPagesPanel />);
+  render(<RefusedOrphanPagesPanel canDelete />);
   expect(await screen.findByText("recordings/a/recording.mp4")).toBeTruthy();
   expect(screen.getByText("First page of the bucket")).toBeTruthy();
   expect(screen.getAllByText("3 d 2 h")).toHaveLength(2);
@@ -114,8 +114,19 @@ it("lists the files, deletes the selected ones behind a stated confirmation and 
 
 it("shows storage-not-configured as a state", async () => {
   mockFetch.mockImplementationOnce(() => json({ state: "unconfigured" }));
-  render(<RefusedOrphanPagesPanel />);
+  render(<RefusedOrphanPagesPanel canDelete />);
   expect(
     await screen.findByText("Recording storage is not configured"),
   ).toBeTruthy();
+});
+
+it("shows a viewer who may not delete the files with no delete control and who can clear them", async () => {
+  mockFetch.mockImplementationOnce(() => json(review([orphan("a")])));
+  render(<RefusedOrphanPagesPanel canDelete={false} />);
+  expect(await screen.findByText("recordings/a/recording.mp4")).toBeTruthy();
+  expect(
+    screen.getByText("Only an admin can delete these files."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Delete selected/ })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });

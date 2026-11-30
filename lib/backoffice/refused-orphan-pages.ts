@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 
+import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -22,6 +23,9 @@ import {
   RECORDINGS_PREFIX,
   retentionProgressSchema,
 } from "@/lib/stream/recording-retention";
+
+/** Listing is `recordings.read`; deleting is irreversible, so it is admin's, like the sweep that owns these files. */
+export const ORPHAN_DELETE_SURFACE: BackofficeSurface = "systemJobs.manage";
 
 /** Pages re-listed per request: one R2 list and three row reads each, run together. */
 export const REVIEW_PAGES_PER_REQUEST = 3;
@@ -146,7 +150,7 @@ export async function listRefusedOrphanPages(
 }
 
 /**
- * Deletes the selected keys of one refused page that still pass, at delete
+ * Callers hold {@link ORPHAN_DELETE_SURFACE}. Deletes the selected keys of one refused page that still pass, at delete
  * time, every test the sweep applies: under `recordings/`, on the page's
  * listing now, older than the minimum age and named by no row.
  */
