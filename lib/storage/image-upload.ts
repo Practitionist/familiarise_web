@@ -1,27 +1,26 @@
 import "server-only";
 
-import { z } from "zod";
-
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   purgeDigitalProductSurfaces,
   purgeExpertSurfaces,
 } from "@/lib/data/public-cache";
-import {
-  reportSentryError,
-  reportSentryMessage,
-} from "@/lib/observability/report";
+import { reportSentryMessage } from "@/lib/observability/report";
 import { readStoredObjectHead } from "@/lib/documents/storage-verify";
 import {
   deleteAsset,
-  ensureBucketExists,
   generateStorageFileName,
-  supabaseAdmin,
 } from "@/lib/supabase-storage-core";
 import { UPLOAD_STAGING_BUCKET } from "./bucket-policies";
 import { declaredMimeMatchesBytes } from "./sniff-mime";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
+import {
+  discardStaged,
+  publishStaged,
+  signStagedUpload,
+  stagingKey,
+} from "./upload-staging";
 import {
   IMAGE_TARGET_POLICY,
   normalizeImageMime,
@@ -76,11 +75,6 @@ function imageFolder(owner: ImageOwner): string {
 
 function bucketOf(owner: ImageOwner): ImageBucket {
   return IMAGE_TARGET_POLICY[owner.target].bucket;
-}
-
-/** The staged copy of a destination object: `<bucket>/<path>` in the staging bucket. */
-function stagingKey(bucket: ImageBucket, path: string): string {
-  return `${bucket}/${path}`;
 }
 
 function supabaseUrl(): string {
@@ -319,60 +313,15 @@ export async function createImageUpload(
   if (file.sizeBytes > policy.maxBytes) {
     return { ok: false, code: "IMAGE_TOO_LARGE" };
   }
-  if (
-    !supabaseAdmin ||
-    !(await ensureBucketExists(UPLOAD_STAGING_BUCKET)) ||
-    !(await ensureBucketExists(policy.bucket))
-  ) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   const mimeType = normalizeImageMime(file.mimeType);
   const path = `${imageFolder(owner)}/${generateStorageFileName(mimeType)}`;
-  const { data, error } = await supabaseAdmin.storage
-    .from(UPLOAD_STAGING_BUCKET)
-    .createSignedUploadUrl(stagingKey(policy.bucket, path), { upsert: false });
-  if (error || !data?.signedUrl) {
-    reportSentryError(error ?? new Error("No signed upload URL"), {
-      subsystem: "storage",
-      op: "createImageUpload",
-    });
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
-  return {
-    ok: true,
+  const signed = await signStagedUpload(
+    policy.bucket,
     path,
-    signedUrl: data.signedUrl,
-    token: data.token,
-    mimeType,
-  };
-}
-
-async function discard(bucket: string, path: string): Promise<void> {
-  await deleteAsset(bucket, path).catch(() => false);
-}
-
-// Storage answers 409 ResourceAlreadyExists when a copy's destination key is taken.
-const destinationExistsSchema = z.union([
-  z.object({ status: z.literal(409) }),
-  z.object({ statusCode: z.literal("409") }),
-  z.object({ code: z.literal("ResourceAlreadyExists") }),
-]);
-
-/** Copies a checked staged object to its public key; a key an earlier attempt already copied counts. */
-async function publishStaged(
-  bucket: ImageBucket,
-  path: string,
-): Promise<boolean> {
-  if (!supabaseAdmin) return false;
-  const { error } = await supabaseAdmin.storage
-    .from(UPLOAD_STAGING_BUCKET)
-    .copy(stagingKey(bucket, path), path, { destinationBucket: bucket });
-  if (!error || destinationExistsSchema.safeParse(error).success) return true;
-  reportSentryError(error, {
-    subsystem: "storage",
-    op: "commitImageUpload.copy",
-  });
-  return false;
+    "createImageUpload",
+  );
+  if (!signed) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  return { ok: true, path, ...signed, mimeType };
 }
 
 /** A previous object that could not be removed stays for the orphan sweep; reported once. */
@@ -405,8 +354,10 @@ export async function commitImageUpload(
   const previous = await readColumn(owner);
   if (previous === url) return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
 
-  const staged = stagingKey(bucket, path);
-  const stored = await readStoredObjectHead(UPLOAD_STAGING_BUCKET, staged);
+  const stored = await readStoredObjectHead(
+    UPLOAD_STAGING_BUCKET,
+    stagingKey(bucket, path),
+  );
   if (!stored.ok) {
     // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
     return {
@@ -418,15 +369,15 @@ export async function commitImageUpload(
     };
   }
   if (stored.size <= 0 || stored.size > policy.maxBytes) {
-    await discard(UPLOAD_STAGING_BUCKET, staged);
+    await discardStaged(bucket, path);
     return { ok: false, code: "IMAGE_TOO_LARGE" };
   }
   if (!declaredMimeMatchesBytes(declared, stored.head)) {
-    await discard(UPLOAD_STAGING_BUCKET, staged);
+    await discardStaged(bucket, path);
     return { ok: false, code: "IMAGE_CONTENT_MISMATCH" };
   }
   // A failed copy keeps the staged object so a retry can publish it.
-  if (!(await publishStaged(bucket, path))) {
+  if (!(await publishStaged(bucket, path, "commitImageUpload"))) {
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
 
@@ -441,7 +392,7 @@ export async function commitImageUpload(
     };
   }
 
-  await discard(UPLOAD_STAGING_BUCKET, staged);
+  await discardStaged(bucket, path);
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath) await removePrevious(owner, previousPath);
   return { ok: true, url };

@@ -418,6 +418,27 @@ describe("reconcileDocumentStorage over upload-staging", () => {
     expect(mockReport).not.toHaveBeenCalled();
   });
 
+  it("deletes a stale staged intro video and cover, and keeps a young staged video", async () => {
+    bucketFiles["upload-staging"] = [
+      ["profile-media/intro/cp1/stale.mp4", OLD],
+      ["profile-media/covers/cp1/stale.png", OLD],
+      ["profile-media/intro/cp2/fresh.mp4", YOUNG],
+    ];
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
+    expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
+      "profile-media/intro/cp1/stale.mp4",
+      "profile-media/covers/cp1/stale.png",
+    ]);
+    expect(result.uploadStaging).toEqual({
+      listed: 3,
+      deleted: 2,
+      refused: null,
+    });
+  });
+
   it("reports a staging delete Storage did not confirm once per run", async () => {
     bucketFiles["upload-staging"] = [
       ["profile-images/avatars/u1/a.png", OLD],

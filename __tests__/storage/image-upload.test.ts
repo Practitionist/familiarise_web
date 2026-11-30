@@ -138,6 +138,10 @@ jest.mock("@/lib/prisma", () => ({
 import { BUCKET_POLICIES } from "@/lib/storage/bucket-policies";
 import { IMAGE_TARGET_POLICY } from "@/lib/storage/image-upload-policy";
 import {
+  INTRO_VIDEO_CONTENT_TYPE,
+  INTRO_VIDEO_MAX_BYTES,
+} from "@/lib/profiles/intro-video-contract";
+import {
   commitImageUpload,
   createImageUpload,
   publicImageUrl,
@@ -169,18 +173,44 @@ beforeEach(() => {
 });
 
 describe("the upload-staging bucket", () => {
-  it("is private, holds the largest image cap and accepts every target's types", () => {
+  it("is private, holds the largest staged cap and accepts every staged target's types", () => {
     const policies = Object.values(IMAGE_TARGET_POLICY);
     const staging = BUCKET_POLICIES["upload-staging"];
     expect(staging.public).toBe(false);
     expect(staging.fileSizeLimit).toBe(
-      Math.max(...policies.map((p) => p.maxBytes)),
+      Math.max(INTRO_VIDEO_MAX_BYTES, ...policies.map((p) => p.maxBytes)),
+    );
+    expect(staging.allowedMimeTypes).toEqual(
+      expect.arrayContaining([INTRO_VIDEO_CONTENT_TYPE]),
     );
     for (const policy of policies) {
       expect(staging.allowedMimeTypes).toEqual(
         expect.arrayContaining([...policy.mimeTypes]),
       );
     }
+  });
+
+  it("refuses a 50 MB avatar at create and at commit, though staging would hold it", async () => {
+    const fifty = 50 * 1024 * 1024;
+    expect(fifty).toBeLessThanOrEqual(
+      BUCKET_POLICIES["upload-staging"].fileSizeLimit,
+    );
+    expect(
+      await createImageUpload(avatar, {
+        mimeType: "image/png",
+        sizeBytes: fifty,
+      }),
+    ).toEqual({ ok: false, code: "IMAGE_TOO_LARGE" });
+    expect(mockCreateSignedUploadUrl).not.toHaveBeenCalled();
+
+    // A PUT that bypassed the declared size lands in staging and stops at the commit.
+    stored(PNG, fifty);
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "IMAGE_TOO_LARGE",
+    });
+    expect(calls).toEqual([`delete:upload-staging/${staged()}`]);
+    expect(mockCopy).not.toHaveBeenCalled();
   });
 });
 
@@ -209,6 +239,34 @@ describe("createImageUpload", () => {
     );
     expect(mockEnsureBucket).toHaveBeenCalledWith("upload-staging");
   });
+
+  it.each([
+    [
+      "the display image",
+      { target: "DISPLAY_IMAGE", userId: "u1" } as ImageOwner,
+      `profile-images/display/u1/${KEY}.png`,
+    ],
+    [
+      "the consultant cover",
+      {
+        target: "CONSULTANT_COVER",
+        consultantProfileId: "cp1",
+        userId: "u1",
+      } as ImageOwner,
+      `profile-media/covers/cp1/${KEY}.png`,
+    ],
+  ])(
+    "signs %s into upload-staging under its public bucket's key",
+    async (_label, owner, stagedKey) => {
+      await createImageUpload(owner, { mimeType: "image/png", sizeBytes: 10 });
+      expect(mockCreateSignedUploadUrl).toHaveBeenCalledTimes(1);
+      expect(mockCreateSignedUploadUrl).toHaveBeenCalledWith(
+        "upload-staging",
+        stagedKey,
+        { upsert: false },
+      );
+    },
+  );
 
   it("refuses SVG, an unknown type and an oversize declaration before minting", async () => {
     for (const mimeType of ["image/svg+xml", "application/pdf"]) {
