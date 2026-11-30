@@ -225,11 +225,16 @@ describe("reject and cancel", () => {
     expect(r2.deleteR2Object).not.toHaveBeenCalled();
   });
 
-  it("cancel aborts a live session once, releases R2, and a repeat is still aborted", async () => {
+  it("cancel aborts a live session once, releases R2, and a repeat retries the release", async () => {
     await expect(cancelUpload(session())).resolves.toBe("aborted");
     expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+
+    r2.deleteR2Object.mockResolvedValueOnce({ success: false });
+    await expect(cancelUpload(session())).resolves.toBe("unreleased");
     await expect(cancelUpload(session())).resolves.toBe("aborted");
-    expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(1);
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(3);
+    expect(store.row.status).toBe("ABORTED");
   });
 
   it("cancel cannot undo a finished upload", async () => {

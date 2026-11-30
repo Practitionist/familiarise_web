@@ -189,6 +189,13 @@ jest.mock("../../lib/prisma", () => {
       const keep = mockAssets.filter((a) => !mockMatch(a, where));
       const count = mockAssets.length - keep.length;
       mockAssets.splice(0, mockAssets.length, ...keep);
+      // A session row goes with its asset (onDelete: Cascade).
+      const sessions = mockUploads.filter(
+        (u) =>
+          u.productAssetId === null ||
+          keep.some((a) => a.id === u.productAssetId),
+      );
+      mockUploads.splice(0, mockUploads.length, ...sessions);
       return { count };
     },
   };
@@ -718,5 +725,53 @@ describe("multipart reservation and the product session routes", () => {
       params: Promise.resolve({ uploadId: "mu_rec" }),
     });
     expect(recording.status).toBe(200);
+  });
+});
+
+describe("cancelling a product upload", () => {
+  const reserveMultipart = async () => {
+    const reserved = await reservePendingAsset(video(200 * MiB));
+    if (!reserved.ok || reserved.upload.kind !== "multipart") {
+      throw new Error("expected multipart");
+    }
+    const upload = mockUploads[0];
+    upload.status = "ASSEMBLED";
+    return { assetId: reserved.upload.assetId, upload };
+  };
+
+  it("keeps the asset and session rows while R2 has not confirmed the release, and a repeated cancel retries it", async () => {
+    const { assetId, upload } = await reserveMultipart();
+    const failed = { success: false, error: "R2 DeleteObject failed (500)" };
+    mockR2.deleteR2Object
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValueOnce(failed);
+
+    const first = await cancelRoute(req(), assetParams(assetId));
+    expect(await first.json()).toEqual({ status: "ABORTED" });
+    expect(mockAssets.find((a) => a.id === assetId)).toMatchObject({
+      status: "REJECTED",
+    });
+    expect(upload.status).toBe("ABORTED");
+
+    // The repeat retries the release, and keeps both rows while it still fails.
+    await cancelRoute(req(), assetParams(assetId));
+    expect(mockR2.abortR2MultipartUpload).toHaveBeenCalledTimes(2);
+    expect(mockR2.deleteR2Object).toHaveBeenCalledTimes(2);
+    expect(mockAssets.find((a) => a.id === assetId)).toBeDefined();
+    expect(mockUploads).toEqual([
+      expect.objectContaining({ productAssetId: assetId, status: "ABORTED" }),
+    ]);
+
+    const confirmed = await cancelRoute(req(), assetParams(assetId));
+    expect(await confirmed.json()).toEqual({ status: "ABORTED" });
+    expect(mockR2.deleteR2Object).toHaveBeenCalledTimes(3);
+    expect(mockR2.deleteR2Object).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: upload.storageKey,
+        bucket: "digital-products",
+      }),
+    );
+    expect(mockAssets.find((a) => a.id === assetId)).toBeUndefined();
+    expect(mockUploads).toHaveLength(0);
   });
 });

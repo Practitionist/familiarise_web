@@ -471,8 +471,8 @@ export async function settleAssembledUploadTx(
 }
 
 /**
- * The uploader cancels: CAS OPEN|ASSEMBLED → ABORTED, then discards the
- * upload and the object; "unreleased" when R2 did not confirm both.
+ * The uploader cancels: CAS OPEN|ASSEMBLED → ABORTED, then discards the upload
+ * and the object. A repeat on an ABORTED session retries that release; "aborted" only once R2 confirms both.
  */
 export async function cancelUpload(
   session: UploadSession,
@@ -485,17 +485,17 @@ export async function cancelUpload(
     },
     data: { status: MultipartUploadStatus.ABORTED },
   });
-  if (count === 1) {
-    const failures = await releaseUploadStorage([session], {
-      bucket: bucketOf(session),
+  if (count !== 1) {
+    const now = await prisma.multipartUpload.findUnique({
+      where: { id: session.id },
+      select: { status: true },
     });
-    return failures.length === 0 ? "aborted" : "unreleased";
+    if (now?.status !== MultipartUploadStatus.ABORTED) return "closed";
   }
-  const now = await prisma.multipartUpload.findUnique({
-    where: { id: session.id },
-    select: { status: true },
+  const failures = await releaseUploadStorage([session], {
+    bucket: bucketOf(session),
   });
-  return now?.status === MultipartUploadStatus.ABORTED ? "aborted" : "closed";
+  return failures.length === 0 ? "aborted" : "unreleased";
 }
 
 /**
