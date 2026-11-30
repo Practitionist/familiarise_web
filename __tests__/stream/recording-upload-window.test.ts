@@ -113,16 +113,20 @@ const mockVerify = jest.fn(async (session: { id: string }) => {
 jest.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (s: { id: string }) => mockVerify(s),
 }));
-/** Keys of OPEN uploads R2 completed before the session's CAS ran; every other upload R2 still lists. */
+/** Keys of OPEN uploads R2 completed before the session's CAS ran; every other upload R2 lists until it is aborted. */
 const completedInR2 = new Set<string>();
+const abortedInR2 = new Set<string>();
 const r2 = {
-  abort: jest.fn(async (_o: { key: string }) => ({ success: true })),
+  abort: jest.fn(async (o: { key: string }) => {
+    abortedInR2.add(o.key);
+    return { success: true };
+  }),
   delete: jest.fn(async (_o: { key: string }) => ({ success: true })),
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
   listR2MultipartParts: async (o: { key: string }) => {
-    if (!completedInR2.has(o.key)) return [];
+    if (!completedInR2.has(o.key) && !abortedInR2.has(o.key)) return [];
     const { R2NoSuchUploadError } = jest.requireActual<
       typeof import("@/lib/storage/r2-client")
     >("@/lib/storage/r2-client");
@@ -186,6 +190,7 @@ beforeEach(() => {
   Object.assign(process.env, R2_ENV);
   table.rows = [];
   completedInR2.clear();
+  abortedInR2.clear();
 });
 afterEach(() => {
   jest.useRealTimers();
