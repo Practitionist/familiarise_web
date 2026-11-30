@@ -36,11 +36,12 @@ A worked example from the live organisation, read on 2026-10-31 over 30 days: `a
 
 ### What it does with a verdict
 
-| Verdict                           | Route answer | Run row                                                                    | Alert                                                    |
-| --------------------------------- | ------------ | -------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `accepted`                        | 200          | `COMPLETED`; the canary takes a fail-open lease, so every run writes a row | None                                                     |
-| `rejecting` or `stats-unreadable` | 207          | `COMPLETED`, outcome `attention`; the tick files it as `ok`                | Email, Better Stack error line, ops chat mirror          |
-| `SENTRY_STATS_TOKEN` unset        | 200          | `CANCELLED`, outcome `skipped`, reason `SENTRY_STATS_TOKEN not configured` | None. It is a config skip, listed by `/api/health/jobs`. |
+| Verdict                    | Route answer | Run row                                                                    | Alert                                                                           |
+| -------------------------- | ------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `accepted`                 | 200          | `COMPLETED`; the canary takes a fail-open lease, so every run writes a row | None; the heartbeat is pinged                                                   |
+| `rejecting`                | 207          | `COMPLETED`, outcome `attention`; the tick files it as `ok`                | Email, Better Stack error line, ops chat mirror, and the heartbeat's `/fail`    |
+| `stats-unreadable`         | 207          | `COMPLETED`, outcome `attention`; the tick files it as `ok`                | Email, Better Stack error line, ops chat mirror; no heartbeat ping              |
+| `SENTRY_STATS_TOKEN` unset | 200          | `CANCELLED`, outcome `skipped`, reason `SENTRY_STATS_TOKEN not configured` | None, and no heartbeat ping. It is a config skip, listed by `/api/health/jobs`. |
 
 `sendSentryIngestAlert` in `lib/observability/ingest-alert.ts` sends on two independent channels at once:
 
@@ -48,6 +49,15 @@ A worked example from the live organisation, read on 2026-10-31 over 30 days: `a
 - **Better Stack**, as one log line through `emitTelemetryLog` at level `error` with the message `sentry-ingest-canary unhealthy` and the verdict, accepted count and rejections as fields. A Better Stack alert matching that message pages on the same event. The line needs `ENABLE_BETTERSTACK_TELEMETRY=true` and the source token, like every other telemetry line.
 
 When the email is taken, the same text is mirrored to `SLACK_OPS_WEBHOOK_URL` if it is set. The remedy is chosen per case, because the wrong action is worse than no alert: a spent allowance is told to triage or raise the plan, a throttle is told it clears on its own and not to buy a plan, and an unreadable read is told to check the token, the API URL and the organisation slug.
+
+The third channel is a Better Stack heartbeat, the `sentry-canary` heartbeat (24-hour period, 6-hour grace) at `BETTERSTACK_CANARY_HEARTBEAT_URL`. Its value is that a `rejecting` verdict pages without depending on Resend or on the telemetry source. The registry run pings it through `pingBetterStackHeartbeat` (`lib/observability/heartbeat.ts`), at the same time as the alert email, so a slow send or a failing quota check cannot drop the ping:
+
+- `accepted` pings the URL, and `rejecting` pings `<url>/fail`, which opens an incident at once.
+- `stats-unreadable` sends no ping and records `heartbeat: null`, so an unreadable read pages when the grace window runs out, about six hours after the missed ping, unless a re-run by hand gets an answer first.
+- The token skip, a held or unavailable lease, maintenance and an off-production refusal all stop the run before the ping, so they send nothing.
+- The run row records `heartbeat` as `pinged`, `pinged-fail`, `ping-failed` or `not-configured` (URL unset). A failed ping never changes `healthy`.
+
+The heartbeat also goes silent when the canary stops running, but that case already pages through the freshness probe below. The heartbeat starts paused while the fleet is paused and is unpaused at go-live ([the setup runbook](../../maintenance/00-betterstack-setup.md#what-each-alert-means-and-the-first-three-checks)).
 
 There is no cooldown. The job runs once a day, so an outage that lasts a week sends one reminder a day, and an operator who re-runs it by hand from the System Jobs page gets a fresh answer.
 
@@ -70,7 +80,7 @@ curl -sS -X POST https://<site>/api/cleanup/sentry-ingest-canary \
   -H "Authorization: Bearer $CRON_SECRET" | jq
 ```
 
-A healthy body is `{"healthy":true,"verdict":"accepted","accepted":<n>,"rejections":[],...}`. An unhealthy one answers 207 with `verdict`, `rejections`, `detail` and `alerted`. The admin Run door on the System Jobs page runs the same code in-process.
+A healthy body is `{"healthy":true,"verdict":"accepted","accepted":<n>,"rejections":[],...,"heartbeat":"pinged"}`. An unhealthy one answers 207 with `verdict`, `rejections`, `detail`, `alerted` and `heartbeat`. A run by hand pings the heartbeat like a scheduled one. The admin Run door on the System Jobs page runs the same code in-process.
 
 ## The remedy, and why you do not have to wait for the month
 

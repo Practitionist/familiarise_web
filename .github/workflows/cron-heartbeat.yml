@@ -3,7 +3,8 @@ name: Cron Heartbeat
 # Watches the workflows GitHub Actions schedules (db-live-drift, security-audit)
 # and fails when one has stopped starting. It does NOT watch runtime jobs: those
 # run on the Netlify ticker and are watched from outside Actions by
-# /api/health/jobs, the ticker heartbeat and the daily ops digest.
+# /api/health/jobs, the ticker heartbeat and the daily ops digest. A passing
+# check pings a Better Stack heartbeat, whose silence pages when Actions stops.
 
 on:
   schedule:
@@ -49,6 +50,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node_modules/.bin/tsx scripts/ci/check-cron-heartbeat.ts
+
+      # Runs only after the check passed; a failed ping warns and never fails the job.
+      - name: Ping the Actions heartbeat
+        env:
+          URL: ${{ secrets.BETTERSTACK_ACTIONS_HEARTBEAT_URL }}
+        run: |
+          [ -z "$URL" ] && exit 0
+          curl -fsS -m 10 -o /dev/null "$URL" || echo "::warning::Better Stack Actions heartbeat ping failed"
 
       - name: Notify on failure
         if: failure()
