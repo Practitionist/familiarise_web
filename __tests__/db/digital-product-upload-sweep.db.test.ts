@@ -1,19 +1,33 @@
 /**
  * The digital products storage sweep's selection on real Postgres: a PENDING
  * file R2 assembled waits its own window from assembly for the seller's
- * verify, an abandoned one is cleared with its session, and an erased
- * creator's SUPERSEDED file keeps its row while its unfinished session goes.
+ * verify, an abandoned one is cleared with its session, an upload completed
+ * after the selection is not claimed, and an erased creator's SUPERSEDED file
+ * keeps its row while its unfinished session goes.
  */
 import { randomUUID } from "node:crypto";
 
 const mockAborted: string[] = [];
+const mockDeleted: string[] = [];
+/** Runs while R2 answers the read-back of this key, before the sweep's claim. */
+const mockDuringListParts = new Map<string, () => Promise<unknown>>();
 jest.mock("../../lib/storage/r2-client", () => ({
+  R2NoSuchUploadError: class R2NoSuchUploadError extends Error {},
   abortR2MultipartUpload: async (o: { uploadId: string }) => {
     mockAborted.push(o.uploadId);
     return { success: true };
   },
-  deleteR2Object: async () => ({ success: true }),
+  deleteR2Object: async (o: { key: string }) => {
+    mockDeleted.push(o.key);
+    return { success: true };
+  },
   listR2Keys: async () => ({ keys: [], truncated: false, objects: [] }),
+  // R2 still holds every expired upload unfinished.
+  listR2MultipartParts: async (o: { key: string }) => {
+    await mockDuringListParts.get(o.key)?.();
+    return [];
+  },
+  headR2Object: async () => null,
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
@@ -99,6 +113,8 @@ const sessionStatus = async (id: string) =>
 
 beforeEach(() => {
   mockAborted.length = 0;
+  mockDeleted.length = 0;
+  mockDuringListParts.clear();
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
 
@@ -141,6 +157,29 @@ describe("reconcile-digital-product-storage selection", () => {
       ]),
     );
     expect(mockAborted).not.toContain(waiting.session!.r2UploadId);
+  });
+
+  it("keeps a file whose upload completed after the selection, claiming and deleting nothing", async () => {
+    const product = await seedProduct();
+    const racing = await seedFile(product.id, {
+      status: "PENDING",
+      createdAgo: 2 * DAY,
+      session: { status: "OPEN", changedAgo: 2 * DAY },
+    });
+    // The seller's complete lands between the read-back and the claim.
+    mockDuringListParts.set(racing.asset.storageKey, () =>
+      prisma.multipartUpload.updateMany({
+        where: { id: racing.session!.id, status: "OPEN" },
+        data: { status: "ASSEMBLED" },
+      }),
+    );
+
+    await reconcileDigitalProductStorage({ limit: 500 });
+
+    expect(await assetStatus(racing.asset.id)).toBe("PENDING");
+    expect(await sessionStatus(racing.session!.id)).toBe("ASSEMBLED");
+    expect(mockAborted).not.toContain(racing.session!.r2UploadId);
+    expect(mockDeleted).not.toContain(racing.asset.storageKey);
   });
 
   it("aborts an erased creator's in-flight upload and drops its session, keeping the SUPERSEDED file", async () => {

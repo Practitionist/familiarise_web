@@ -1,7 +1,7 @@
 /**
  * Pinning a batch's recording source on real Postgres: the plan row lock and
- * the rules inside the update's `where`, the not-self CHECK, and two hosts
- * setting the pin at once.
+ * the rules inside the update's `where`, the not-self CHECK, two hosts
+ * setting the pin at once, and the picker's learner count.
  */
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/auth-helpers", () => ({
@@ -12,8 +12,17 @@ jest.mock("../../lib/auth-helpers", () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import { setRecordingSource } from "../../lib/stream/recording-sharing";
-import { HOUR_MS, seedHost, type SeededHost } from "./booking/harness";
+import {
+  loadRecordingSource,
+  setRecordingSource,
+} from "../../lib/stream/recording-sharing";
+import { recordingSourceOptionLabel } from "../../lib/stream/recording-sharing-contract";
+import {
+  HOUR_MS,
+  seedConsultee,
+  seedHost,
+  type SeededHost,
+} from "./booking/harness";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -32,13 +41,13 @@ async function seedBatch(
   host: SeededHost,
   classPlanId: string,
   startsInDays: number,
+  startsAt = new Date(Date.now() + startsInDays * DAY_MS),
 ) {
   const klass = await prisma.class.create({ data: { classPlanId } });
   const appointment = await prisma.appointment.create({
     data: { appointmentType: "CLASS", classId: klass.id },
     select: { id: true },
   });
-  const startsAt = new Date(Date.now() + startsInDays * DAY_MS);
   await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: appointment.id,
@@ -49,7 +58,7 @@ async function seedBatch(
       consultantProfileId: host.consultantProfileId,
     },
   });
-  return klass;
+  return { ...klass, appointmentId: appointment.id };
 }
 
 const pinOf = async (id: string) =>
@@ -133,5 +142,57 @@ describe("setRecordingSource", () => {
       [first.id, second.id].sort(),
     );
     expect([first.id, second.id]).toContain(await pinOf(target.id));
+  });
+});
+
+describe("loadRecordingSource", () => {
+  it("tells apart two batches of the same start minute by their live learner seats", async () => {
+    const host = await seedHost();
+    const owner = {
+      role: "USER",
+      consultantProfileId: host.consultantProfileId,
+    };
+    const plan = await seedPlan(host);
+    const sameMinute = new Date(Date.now() - 30 * DAY_MS);
+    sameMinute.setUTCSeconds(0, 0);
+    const busy = await seedBatch(host, plan.id, -30, sameMinute);
+    const quiet = await seedBatch(host, plan.id, -30, sameMinute);
+    const target = await seedBatch(host, plan.id, 5);
+    const seat = async (
+      appointmentId: string,
+      status: "CONFIRMED" | "HELD" | "CANCELLED",
+    ) =>
+      prisma.appointmentParticipant.create({
+        data: {
+          appointmentId,
+          userId: (await seedConsultee()).userId,
+          role: "CONSULTEE",
+          status,
+        },
+      });
+    await prisma.appointmentParticipant.create({
+      data: {
+        appointmentId: busy.appointmentId,
+        userId: host.userId,
+        role: "CONSULTANT",
+        status: "CONFIRMED",
+      },
+    });
+    await seat(busy.appointmentId, "CONFIRMED");
+    await seat(busy.appointmentId, "HELD");
+    await seat(busy.appointmentId, "CANCELLED");
+    await seat(quiet.appointmentId, "CONFIRMED");
+
+    const view = await loadRecordingSource(
+      "class",
+      target.id,
+      owner,
+      new Date(),
+    );
+    const shown = Object.fromEntries(
+      (view?.options ?? []).map((o) => [o.id, recordingSourceOptionLabel(o)]),
+    );
+    expect(shown[busy.id]).toMatch(/ · no recordings yet · 2 learners$/);
+    expect(shown[quiet.id]).toMatch(/ · no recordings yet · 1 learner$/);
   });
 });

@@ -39,8 +39,6 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    // No user was erased in the re-purge window.
-    user: { findMany: jest.fn(async () => []) },
     appointmentDocument: { findMany: jest.fn(), updateMany: jest.fn() },
     planMaterial: { findMany: jest.fn(), updateMany: jest.fn() },
     profileVerificationDocument: { findMany: jest.fn(async () => []) },

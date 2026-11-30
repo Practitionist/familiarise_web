@@ -181,7 +181,7 @@ documents/                                              # Private bucket (signed
 - **Appointment Folders**: UUID of the owning `Appointment` row (`appointments/{appointmentId}`).
 - **Role Subfolders**: `consultee-{consulteeProfileId}` for learner deliverables and revisions; `consultant-{consultantProfileId}` for expert replies and handouts.
 - **Plan Material Folders**: `plans/{planType}-plans/{planId}` enforced on direct presigned upload verification.
-- **Files**: `{timestamp}_{sanitized_filename}` verified via 4 KB magic-byte header inspection (`lib/documents/storage-verify.ts`).
+- **Files**: the browser uploads to the grant key `{uuid}.{ext}` in staging; the row names the key its commit minted, `{uuid}.{commitUuid}.{ext}`, after a 4 KB magic-byte header inspection (`lib/documents/storage-verify.ts`). Rows written before staging keep their single-uuid keys and stay readable.
 
 ## On-the-Fly Creation Strategy
 
@@ -197,6 +197,7 @@ Every bucket the app provisions has one explicit policy in `lib/storage/bucket-p
 | `organization-images` | public     | 5 MB  | JPEG, PNG, WebP, SVG                                            |
 | `recordings-previews` | public     | 50 MB | MP4, WebM, JPEG, PNG, WebP                                      |
 | `support-attachments` | private    | 20 MB | `lib/support/attachment-policy.ts`                              |
+| `upload-staging`      | private    | 10 MB | Union of every staged target's types (documents and images)     |
 
 ```typescript
 // One registry; an unlisted bucket is refused rather than made public.
@@ -239,6 +240,14 @@ const ensureFolderExists = async (
 
 ### 3. Upload Process
 
+**Stage, then publish to a fresh key.** Every browser upload of a verification document, plan material, booking document or image follows three rules, implemented once in `lib/storage/upload-staging.ts`:
+
+1. **Upload keys are staging.** The signed upload URL points into the private `upload-staging` bucket at `<destination bucket>/<grant path>`. No row ever names a staged object, so anyone may delete one: a refused commit deletes its own, and the daily reconcile deletes any older than 24 hours.
+2. **A commit publishes to a fresh key.** After the staged bytes pass the size and magic-byte checks, the commit copies them into the destination bucket under a key minted at commit time, `<folder>/<grantUuid>.<commitUuid>.<ext>`, and the row names only that key. A failed write deletes that copy (nobody else knows its name) and keeps the staged object for a retry; a failed copy keeps the staged object too.
+3. **A retired key is never named again.** When a row is deleted or its pointer replaced, its key is deleted; commits only accept grant keys, so no commit can name it. A commit whose grant uuid is the stem of a key the target already holds is a replay and answers the earlier result before any storage call; old single-uuid keys match exactly.
+
+The staging bucket's limits are the largest staged target's cap and the union of their types; each target's own cap and types are still enforced at grant and at commit.
+
 #### Document Upload Sequence Flow
 
 ```mermaid
@@ -256,14 +265,16 @@ sequenceDiagram
     else File valid
         UI->>API: POST /api/appointments/{id}/documents/upload-url
         API->>DB: Resolve party, confirmed booking, window and thread slot
-        API->>SB: createSignedUploadUrl (documents bucket, party folder)
-        API-->>UI: uploadUrl and storagePath
+        API->>SB: createSignedUploadUrl (upload-staging, documents/{party folder})
+        API-->>UI: uploadUrl and storagePath (the grant key)
         UI->>SB: PUT file straight to the signed URL
         UI->>API: POST /api/appointments/{id}/documents (commit)
-        API->>SB: Verify the object (magic bytes, declared type)
-        API->>DB: Lock appointment, repeat the checks, insert the row
+        API->>DB: Replay lookup by grant uuid
+        API->>SB: Verify the staged object (magic bytes, declared type)
+        API->>SB: Copy it to documents under a fresh key
+        API->>DB: Lock appointment, repeat the checks, insert the row with the fresh key
         alt Commit fails
-            API->>SB: Delete the uploaded object
+            API->>SB: Delete the fresh copy (and the staged object on a refusal)
             API-->>UI: Typed error
             UI->>U: Show the fixed copy for the code
         else Commit succeeds
@@ -281,7 +292,7 @@ const uploadBookingDocument = async (params) => {
   1. validateUploadFile (shared file policy)
   2. POST upload-url        -> { uploadUrl, storagePath }
   3. PUT the file to uploadUrl, reporting progress
-  4. POST commit            -> verified object, row written under the booking lock
+  4. POST commit            -> staged object checked, copied to a fresh key, row written under the booking lock
 }
 ```
 
@@ -386,9 +397,11 @@ The sweep lists each private bucket and compares the object paths with the rows 
 | `documents`           | `AppointmentDocument`, `PlanMaterial`, `ProfileVerificationDocument` |
 | `support-attachments` | `SupportTicketAttachment`                                            |
 
+The private `upload-staging` bucket is walked through every folder, `documents/...` included, and any staged object older than 24 hours is deleted (at most 500 a run) with no reference lookup, because no row names a staged object.
+
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 
-The same run purges the profile folders of every user erased in the last 48 hours again (`repurgeRecentlyErased`, at most 25 users), because a signed upload link issued before erasure can still land an object after erasure's own purge; 48 hours is one daily run interval plus the link's 2-hour life with margin, so at least one run starts after the links have expired; `erasedUsersRepurged` and `erasedUsersRepurgeFailed` are in the run's summary.
+The staging arm is also what removes an upload that lands after an erasure: every upload link signs into `upload-staging`, a commit for an erased owner is refused, so a late PUT is a staged object with no owner check needed. It is eligible 24 hours after its upload and goes at the next run; a failed health probe or listing, more than 500 stale objects, or an unconfirmed delete defers it to a later run, and each marks the run failed with one Sentry warning for the staging arm.
 
 ### 2. Empty Folders
 
@@ -672,6 +685,12 @@ This comprehensive strategy ensures reliable, efficient, and secure document sto
 5. **Unprobed Orphan Sweeps During Storage Outages**:
    - Running `reconcile-document-storage` without first probing bucket connectivity risked interpreting empty list responses during transient storage outages as zero storage objects or failing partway through.
    - `reconcileDocumentStorage` probes bucket readability up front, aborts on any directory listing error (`throw error`), and honors a 30-day soft-delete retention window alongside the 7-day orphan grace period.
-6. **A public bucket created from an implicit default**:
+6. **Browser uploads straight to the key a row references**:
+   - Verification documents, plan materials and booking documents were uploaded to their final `documents` key, so a refused commit, a stale second commit or a sweep could delete or re-attach an object another commit's row used, and count-before-delete guards tried to cover it.
+   - Every upload now lands in `upload-staging` and each commit publishes to its own fresh key (see "Stage, then publish to a fresh key"); the guards are deleted.
+7. **Re-purging recently erased users' folders**:
+   - The reconciler once purged the folders of users erased in the last 48 hours again, at most 25 a run, because a signed link could land an object in a destination folder after erasure's purge.
+   - Links now sign only into `upload-staging`, so a late upload is a staged object the staging arm deletes after 24 hours whoever owns it; the re-purge arm and its result fields are deleted.
+8. **A public bucket created from an implicit default**:
    - `ensureBucketExists` used to create any unlisted bucket with `public: true` and a document allowlist no caller had chosen, so one forgotten option could expose a new bucket and reject a valid video upload.
    - Visibility, size and MIME now come from `lib/storage/bucket-policies.ts`; provisioning refuses a bucket with no policy entry and reconciles an existing bucket's drifting allowlist.

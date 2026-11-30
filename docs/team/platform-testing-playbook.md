@@ -1038,6 +1038,7 @@ graph TD
 - Check that no row shows a link or an object key, and that nothing plays from this page
 - Upload sessions show as two lists: live uploads, oldest first, and uploads settled in the last 7 days, newest first; each pages on its own, and the "For" filter narrows both
 - Open the page while a row belongs to an organisation, then check that organisation's audit log shows one "Platform operator read recording metadata" entry for the view
+- Do the same with only a product file of an organisation's product in view (the "For" filter set to product file): that organisation's log shows the entry; a consultant's own product file adds none
 
 ### Support Tickets
 

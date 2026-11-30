@@ -1,13 +1,10 @@
-import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { applyRateLimit, documentUploadUrlLimiter } from "@/lib/rate-limit";
-import {
-  generateStorageFileName,
-  supabaseAdmin,
-} from "@/lib/supabase-storage-core";
+import { generateStorageFileName } from "@/lib/supabase-storage-core";
+import { signStagedUpload } from "@/lib/storage/upload-staging";
 import {
   FileRouteError,
   answerFileRoute,
@@ -24,7 +21,7 @@ import {
 
 type RouteContext = { params: Promise<{ appointmentId: string }> };
 
-/** Mints a single-use upload URL after the same checks the commit repeats under the booking lock. */
+/** Mints a single-use staging upload URL after the same checks the commit repeats under the booking lock. */
 export async function POST(request: Request, { params }: RouteContext) {
   return answerFileRoute(async () => {
     const auth = await requireApiAuth();
@@ -65,20 +62,16 @@ export async function POST(request: Request, { params }: RouteContext) {
       if (!slot.ok) throw new FileRouteError(slot.code);
     }
 
-    if (!supabaseAdmin) throw new FileRouteError("STORAGE_UNAVAILABLE");
     const storagePath = `${documentFolder(party)}/${generateStorageFileName(mimeType)}`;
-    const { data, error } = await supabaseAdmin.storage
-      .from("documents")
-      .createSignedUploadUrl(storagePath, { upsert: false });
-    if (error || !data?.signedUrl) {
-      Sentry.captureException(error ?? new Error("No signed upload URL"), {
-        tags: { subsystem: "storage" },
-      });
-      throw new FileRouteError("STORAGE_UNAVAILABLE");
-    }
+    const signed = await signStagedUpload(
+      "documents",
+      storagePath,
+      "document-upload-url",
+    );
+    if (!signed) throw new FileRouteError("STORAGE_UNAVAILABLE");
 
     return NextResponse.json(
-      { uploadUrl: data.signedUrl, storagePath, mimeType },
+      { uploadUrl: signed.signedUrl, storagePath, mimeType },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   });
