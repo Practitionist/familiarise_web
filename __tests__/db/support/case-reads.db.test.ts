@@ -1,6 +1,10 @@
 /** The support reads that run inside a transaction: none queues a query on its connection, and each returns the right rows. */
 import { randomUUID } from "node:crypto";
-import type { CollaboratorRole, DisputeStatus } from "@prisma/client";
+import type {
+  CollaboratorRole,
+  DisputeStatus,
+  ParticipantStatus,
+} from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   quoteCaseRefund,
@@ -10,6 +14,7 @@ import {
   CASE_CHAT_SELECT,
   resolveCaseChat,
 } from "../../../lib/support/chat-access";
+import { getDmChannelId } from "../../../lib/stream-utils";
 import { deliveringPartiesByAppointment } from "../../../lib/support/evidence-parties";
 import {
   futureAt,
@@ -27,18 +32,24 @@ failOnQueuedPgQueries();
 
 const PRICE_PAISE = 100_000;
 
-async function seedPaidConsultation() {
+type OneToOne = "consultation" | "subscription";
+
+async function seedPaidBooking(
+  kind: OneToOne,
+  participantStatus?: ParticipantStatus,
+) {
   const host = await seedHost();
   const learner = await seedConsultee();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
-    "consultation",
+    kind,
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED",
       isTentative: false,
+      participantStatus,
       payment: { status: "SUCCEEDED", amount: PRICE_PAISE, expiresAt: null },
     },
   );
@@ -120,8 +131,34 @@ async function seedHostedPayment(
   return org.id;
 }
 
+/** The chat of a case on the booking, resolved on one transaction as the grant doors do. */
+async function chatOnTransaction(requesterId: string, appointmentId: string) {
+  const { id } = await seedCase(requesterId, { appointmentId });
+  return prisma.$transaction(async (tx) =>
+    resolveCaseChat(
+      tx,
+      await tx.supportCase.findUniqueOrThrow({
+        where: { id },
+        select: CASE_CHAT_SELECT,
+      }),
+    ),
+  );
+}
+
+/** The refund quote of a case opened on the payment itself. */
+async function quoteOnPaymentCase(userId: string, paymentId: string) {
+  const { id } = await seedCase(userId, {
+    category: "PAYMENT_ISSUE",
+    subjects: [
+      { subjectType: "PAYMENT", subjectId: paymentId, isPrimary: true },
+    ],
+  });
+  return quoteCaseRefund(prisma, id, { id: "", paymentId });
+}
+
 it("reads a case's decisions, remedies, holds, evidence requests and recipients for an admin", async () => {
-  const { host, learner, booking, paymentId } = await seedPaidConsultation();
+  const { host, learner, booking, paymentId } =
+    await seedPaidBooking("consultation");
   const admin = await seedUser("ADMIN");
   const supportCase = await seedCase(learner.userId, {
     appointmentId: booking.appointmentId,
@@ -204,19 +241,8 @@ it("resolves a webinar's chat and its parties on the grant door's transaction", 
     status: "SUCCEEDED",
     expiresAt: null,
   });
-  const { id } = await seedCase(buyer.userId, {
-    appointmentId: webinar.appointmentId,
-  });
 
-  const chat = await prisma.$transaction(async (tx) =>
-    resolveCaseChat(
-      tx,
-      await tx.supportCase.findUniqueOrThrow({
-        where: { id },
-        select: CASE_CHAT_SELECT,
-      }),
-    ),
-  );
+  const chat = await chatOnTransaction(buyer.userId, webinar.appointmentId);
 
   expect(chat).toMatchObject({
     kind: "GROUP",
@@ -228,6 +254,23 @@ it("resolves a webinar's chat and its parties on the grant door's transaction", 
     new Set([webinar.host.userId, presenterId]),
   );
 });
+
+it.each<OneToOne>(["consultation", "subscription"])(
+  "resolves a %s's direct chat from its plan's expert on the grant door's transaction",
+  async (kind) => {
+    const { host, learner, booking } = await seedPaidBooking(kind);
+
+    expect(
+      await chatOnTransaction(learner.userId, booking.appointmentId),
+    ).toMatchObject({
+      kind: "DM",
+      channelId: getDmChannelId(host.userId, learner.userId, null),
+      dmPair: [learner.userId, host.userId],
+      deliveringIds: [host.userId],
+      reporterId: learner.userId,
+    });
+  },
+);
 
 it("counts only confirmed delivery seats, the plan owner, accepted presenters and captured payments as parties", async () => {
   const webinar = await seedWebinar({ capacity: 20 });
@@ -269,9 +312,18 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
   // A plan has one live presenter, so the invitation still open sits on the class.
   await seedCollaborator({ classPlanId: classPlan.id }, "CO_INSTRUCTOR", false);
 
+  // With no live expert seat, only the plan names the expert.
+  const consultation = await seedPaidBooking("consultation", "CANCELLED");
+  const subscription = await seedPaidBooking("subscription", "CANCELLED");
+  const ownerOnly = [
+    { id: classBooking.id, host: classHost },
+    { id: consultation.booking.appointmentId, host: consultation.host },
+    { id: subscription.booking.appointmentId, host: subscription.host },
+  ];
+
   const parties = await deliveringPartiesByAppointment(prisma, [
     webinar.appointmentId,
-    classBooking.id,
+    ...ownerOnly.map((booking) => booking.id),
   ]);
 
   expect(parties.get(webinar.appointmentId)).toEqual({
@@ -279,52 +331,73 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
     presenterIds: new Set([presenterId]),
     hostOrganizationIds: new Set([hostOrgId]),
   });
-  expect(parties.get(classBooking.id)).toEqual({
-    deliveringIds: new Set([classHost.userId]),
-    presenterIds: new Set(),
-    hostOrganizationIds: new Set(),
-  });
+  for (const { id, host } of ownerOnly)
+    expect(parties.get(id)).toEqual({
+      deliveringIds: new Set([host.userId]),
+      presenterIds: new Set(),
+      hostOrganizationIds: new Set(),
+    });
 });
 
-it("quotes a refund in exact paise on a payment with refunds, disputes and spent credit", async () => {
-  const { learner, paymentId } = await seedPaidConsultation();
+it("quotes a refund in exact paise on a payment with refunds and disputes", async () => {
+  const { learner, paymentId } = await seedPaidBooking("consultation");
   await addRefund(paymentId, 12_345, "SUCCEEDED");
   await addRefund(paymentId, 10_000, "PENDING");
   await addRefund(paymentId, 5_000, "FAILED");
   await addDispute(paymentId, 20_001, "LOST");
   await addDispute(paymentId, 7_000, "WON");
-  await prisma.referralCredit.create({
-    data: {
-      userId: learner.userId,
-      amount: BigInt(3_000),
-      usedAmount: BigInt(3_000),
-      remainingAmount: BigInt(0),
-      source: "REFEREE_BONUS",
-      state: "VESTED",
-      vestedAt: new Date(),
-      usages: {
-        create: {
-          paymentId,
-          amount: BigInt(3_000),
-          originalAmount: BigInt(3_000),
-        },
-      },
-    },
-  });
-  const { id } = await seedCase(learner.userId, {
-    category: "PAYMENT_ISSUE",
-    subjects: [
-      { subjectType: "PAYMENT", subjectId: paymentId, isPrimary: true },
-    ],
-  });
-
-  const quote = await quoteCaseRefund(prisma, id, { id: "", paymentId });
 
   // 100,000 less the 12,345 and 10,000 refunds and the lost 20,001 dispute.
-  expect(quote).toMatchObject({
+  expect(await quoteOnPaymentCase(learner.userId, paymentId)).toMatchObject({
     refundablePaise: 57_654,
     committedPaise: 22_345,
     blocked: null,
   });
-  expect(typeof quote.refundablePaise).toBe("number");
 });
+
+// Without its usage rows the payment would read as a 100% discount, which carries a note.
+it.each([
+  { stillUsed: 30_000, blocked: null },
+  { stillUsed: 0, blocked: { code: "ALREADY_FULLY_REFUNDED" } },
+])(
+  "quotes a credit-funded payment with $stillUsed paise of credit still spent",
+  async ({ stillUsed, blocked }) => {
+    const { userId } = await seedUser();
+    const payment = await prisma.payment.create({
+      data: {
+        amount: BigInt(0),
+        originalAmount: BigInt(30_000),
+        paymentMethod: "credits",
+        paymentIntent: `free_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        userId,
+      },
+    });
+    await prisma.referralCredit.create({
+      data: {
+        userId,
+        amount: BigInt(30_000),
+        usedAmount: BigInt(stillUsed),
+        remainingAmount: BigInt(30_000 - stillUsed),
+        source: "REFEREE_BONUS",
+        state: "VESTED",
+        vestedAt: new Date(),
+        usages: {
+          create: {
+            paymentId: payment.id,
+            amount: BigInt(stillUsed),
+            originalAmount: BigInt(30_000),
+            restoredAmount: BigInt(30_000 - stillUsed),
+          },
+        },
+      },
+    });
+
+    expect(await quoteOnPaymentCase(userId, payment.id)).toMatchObject({
+      rail: "CREDITS",
+      blocked,
+      note: null,
+    });
+  },
+);
