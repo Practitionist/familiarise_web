@@ -67,6 +67,10 @@ function strict<T extends object>(name: string, target: T): T {
 }
 
 let mockPayout: Row;
+const mockCopy = (r: Row): Row => ({
+  ...r,
+  payoutAccount: r.payoutAccount ? { ...(r.payoutAccount as Row) } : null,
+});
 let mockEarnings: Row[];
 let mockOrgPayouts: Row[];
 let mockLive: boolean;
@@ -77,11 +81,12 @@ const mockPlanTds = jest.fn();
 
 const mockDb = strict("prisma", {
   consultantPayout: strict("prisma.consultantPayout", {
+    // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(async ({ where }: { where: Where }) =>
-      [mockPayout].filter((r) => matches(r, where)),
+      [mockPayout].filter((r) => matches(r, where)).map(mockCopy),
     ),
     findUnique: jest.fn(async ({ where }: { where: Where }) =>
-      matches(mockPayout, where) ? { ...mockPayout } : null,
+      matches(mockPayout, where) ? mockCopy(mockPayout) : null,
     ),
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Row }) => {
@@ -703,6 +708,45 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       }),
       expect.anything(),
     );
+  });
+
+  it("an account paused after the batch read it is seen before the send: nothing is sent", async () => {
+    approvedUnsent();
+    const { assertPayoutBalance } = jest.requireMock(
+      "../../lib/payments/payouts/balance-preflight",
+    ) as { assertPayoutBalance: jest.Mock };
+    // A bank return freezes the account while the run is between its read and this payout.
+    assertPayoutBalance.mockImplementationOnce(async () => {
+      (mockPayout.payoutAccount as Row).payoutsFrozenAt = new Date();
+      return { ok: true };
+    });
+
+    await processApprovedPayouts();
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockPayout.status).toBe("FAILED");
+    expect(linked()).toEqual(RELEASED);
+  });
+
+  it("a refund that becomes owed after the claim stops the send: the payout is held with nothing staged", async () => {
+    approvedUnsent();
+    const taxInfo = (mockDb.consultantTaxInfo as Row).findUnique as jest.Mock;
+    // Read after the claim and before the send.
+    taxInfo.mockImplementationOnce(async () => {
+      mockGated = "refund";
+      return { isIndianResident: true };
+    });
+
+    const results = await processApprovedPayouts();
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      netAmount: null,
+      providerPayoutId: null,
+    });
+    expect(linked()).toEqual(STILL_LINKED);
+    expect(results[0]).toMatchObject({ success: false, skipped: true });
   });
 
   it("a blocked payout is reported once for the run, not once for the row", async () => {

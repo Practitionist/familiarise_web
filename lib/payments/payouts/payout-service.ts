@@ -1649,6 +1649,20 @@ async function handleProcessSinglePayoutError(
   };
 }
 
+/** What the staging transaction at the send boundary decided. */
+type ConsultantStageOutcome =
+  | { kind: "staged"; account: PayoutDestination }
+  /** Money became owed after the claim: nothing staged, nothing sent, the row left claimed. */
+  | { kind: "held"; reason: string }
+  /** The earnings no longer cover the payout: failed with its earnings returned. */
+  | {
+      kind: "short";
+      reason: string;
+      notice: StagedConsultantPayoutNotice | null;
+    }
+  | { kind: "refused" }
+  | { kind: "moved" };
+
 async function processSinglePayout(
   payout: {
     id: string;
@@ -1694,13 +1708,6 @@ async function processSinglePayout(
       return blockedResult;
     }
 
-    const account = payableDestination(payout);
-    if (!account) {
-      throw new Error(
-        "The payout's account is missing, unverified, frozen or cooling off",
-      );
-    }
-
     const consultantTaxInfo = await prisma.consultantTaxInfo.findUnique({
       where: { consultantProfileId: payout.consultantProfileId },
     });
@@ -1744,21 +1751,57 @@ async function processSinglePayout(
     // Stage TDS fields before gateway submission so an immediate completion webhook posts the net cash leg.
     // The deduction date is this first submission, whenever the bank confirms it.
     const tdsDeductedAt = new Date();
+    // The send boundary, in one transaction with the staging write: the money gate is read again
+    // (holds before the shortfall), then the account as it is now, and that account is the one sent to.
     const stage = (p: ConsultantTdsPlan) =>
-      prisma.consultantPayout.updateMany({
-        where: { id: payout.id, status: PayoutStatus.PROCESSING },
-        data: {
-          tdsDeductedAt,
-          tdsDeducted: p.withholdPaise,
-          netAmount: netAfter(p),
-          tdsRateAppliedBps: p.rateAppliedBps,
-          tdsFinancialYear: financialYear,
-          tdsCatchUpFy: p.catchUpFy,
-          tdsCarryPaise: p.carryPaise,
-          tdsCreditPaise: p.creditPaise,
+      prisma.$transaction(
+        async (tx): Promise<ConsultantStageOutcome> => {
+          const verdict = await decidePayoutSend({
+            livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
+            platformHeld: async () => false,
+            destination: async () => ({ kind: "ok" }),
+            ...consultantMoneyChecks(tx, payout.id, payout.amount),
+          });
+          if (verdict.kind === "hold") {
+            return { kind: "held", reason: verdict.reason };
+          }
+          if (verdict.kind === "fail") {
+            const failed = await failUnsentConsultantPayoutTx(
+              tx,
+              payout.id,
+              PROCESSING_UNSENT,
+              verdict.reason,
+            );
+            return failed
+              ? { kind: "short", reason: verdict.reason, notice: failed.notice }
+              : { kind: "moved" };
+          }
+          const current = await tx.consultantPayout.findUnique({
+            where: { id: payout.id },
+            include: APPROVED_PAYOUT_INCLUDE,
+          });
+          const account = current ? payableDestination(current) : null;
+          if (!account) return { kind: "refused" };
+          const written = await tx.consultantPayout.updateMany({
+            where: { id: payout.id, status: PayoutStatus.PROCESSING },
+            data: {
+              tdsDeductedAt,
+              tdsDeducted: p.withholdPaise,
+              netAmount: netAfter(p),
+              tdsRateAppliedBps: p.rateAppliedBps,
+              tdsFinancialYear: financialYear,
+              tdsCatchUpFy: p.catchUpFy,
+              tdsCarryPaise: p.carryPaise,
+              tdsCreditPaise: p.creditPaise,
+            },
+          });
+          return written.count === 0
+            ? { kind: "moved" }
+            : { kind: "staged", account };
         },
-      });
-    let staged: Prisma.BatchPayload;
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    let staged: ConsultantStageOutcome;
     try {
       staged = await stage(plan);
     } catch (err) {
@@ -1769,6 +1812,35 @@ async function processSinglePayout(
         allowCatchUp: false,
       });
       staged = await stage(plan);
+    }
+    if (staged.kind === "held") {
+      console.warn(`[Payouts] Payout ${payout.id} held — ${staged.reason}`);
+      failures.add(
+        "payout.held-at-send",
+        new Error(
+          "Payout held at the send boundary: money became owed after its claim",
+        ),
+        { payoutId: payout.id, reason: staged.reason },
+        { expected: true },
+      );
+      return { payoutId: payout.id, success: false, skipped: true };
+    }
+    if (staged.kind === "short") {
+      await flushConsultantPayoutNotice(staged.notice);
+      failures.add(
+        "payout.shortfall-before-send",
+        new Error(
+          "Payout failed before its send: its earnings no longer cover it",
+        ),
+        { payoutId: payout.id, reason: staged.reason },
+        { level: "error" },
+      );
+      return { payoutId: payout.id, success: false, error: staged.reason };
+    }
+    if (staged.kind === "refused") {
+      throw new Error(
+        "The payout's account is missing, unverified, frozen or cooling off",
+      );
     }
     const payoutAmountAfterTDS = netAfter(plan);
 
@@ -1799,7 +1871,7 @@ async function processSinglePayout(
       );
     }
 
-    if (staged.count === 0) {
+    if (staged.kind === "moved") {
       console.warn(
         `[Payouts] Payout ${payout.id} left PROCESSING before submission — skipping`,
       );
@@ -1822,7 +1894,7 @@ async function processSinglePayout(
     if (payout.provider === PaymentGateway.RAZORPAY) {
       providerPayoutId = await processRazorpayPayout(
         payoutForGateway,
-        account,
+        staged.account,
         markSubmitted,
       );
     } else {

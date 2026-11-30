@@ -25,13 +25,8 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     consultantPayout: {
       findMany: jest.fn(),
-      // The failed payout as its notice reads it.
-      findUnique: jest.fn().mockResolvedValue({
-        amount: 500000,
-        currency: "INR",
-        method: "BANK_TRANSFER",
-        consultantProfileId: "cprof_1",
-      }),
+      // The send boundary and the failed-payout notice read the payout again.
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
@@ -49,6 +44,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    $transaction: jest.fn(),
   },
 }));
 jest.mock("../../lib/feature-flags", () => ({
@@ -88,9 +84,11 @@ import { matchesWhere } from "../fixtures/mem-db";
 interface PayoutPrismaMock {
   consultantPayout: {
     findMany: jest.Mock;
+    findUnique: jest.Mock;
     updateMany: jest.Mock;
     update: jest.Mock;
   };
+  $transaction: jest.Mock;
   consultantEarnings: {
     updateMany: jest.Mock;
     findFirst: jest.Mock;
@@ -213,6 +211,10 @@ beforeEach(() => {
     },
   });
   mocks.consultantPayout.findMany.mockResolvedValue([APPROVED]);
+  mocks.consultantPayout.findUnique.mockResolvedValue(APPROVED);
+  mocks.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn(mocks),
+  );
 });
 
 describe("consultant rail — uncascaded-refund disbursement block", () => {

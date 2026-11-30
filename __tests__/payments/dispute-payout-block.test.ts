@@ -17,10 +17,13 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     consultantPayout: {
       findMany: jest.fn(),
+      // The send boundary reads the payout and its account again.
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
     },
+    $transaction: jest.fn(),
     consultantEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn(),
@@ -69,9 +72,11 @@ import { processApprovedPayouts } from "../../lib/payments/payouts/payout-servic
 interface PayoutPrismaMock {
   consultantPayout: {
     findMany: jest.Mock;
+    findUnique: jest.Mock;
     updateMany: jest.Mock;
     update: jest.Mock;
   };
+  $transaction: jest.Mock;
   consultantEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
   consultantTaxInfo: { findUnique: jest.Mock };
 }
@@ -124,6 +129,10 @@ beforeEach(() => {
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
   stubGlobalFetch(gatewayFetch);
   mocks.consultantTaxInfo.findUnique.mockResolvedValue(null);
+  mocks.consultantPayout.findUnique.mockResolvedValue(APPROVED);
+  mocks.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn(mocks),
+  );
   mocks.consultantPayout.updateMany.mockResolvedValue({ count: 1 });
   mocks.consultantEarnings.updateMany.mockResolvedValue({ count: 0 });
 });

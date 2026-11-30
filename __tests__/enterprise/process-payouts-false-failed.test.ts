@@ -18,6 +18,8 @@ jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultantPayout: {
       findMany: jest.fn(),
+      // The send boundary reads the payout and its account again.
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
@@ -85,6 +87,7 @@ const cp = (
   prisma as unknown as {
     consultantPayout: {
       findMany: jest.Mock;
+      findUnique: jest.Mock;
       updateMany: jest.Mock;
       update: jest.Mock;
     };
@@ -143,6 +146,7 @@ beforeEach(() => {
   (
     prisma as unknown as { consultantTaxInfo: { findUnique: jest.Mock } }
   ).consultantTaxInfo.findUnique.mockResolvedValue(null);
+  cp.findUnique.mockResolvedValue(APPROVED);
   cp.updateMany.mockResolvedValue({ count: 1 }); // CAS claim APPROVED→PROCESSING
   ce.updateMany.mockResolvedValue({ count: 0 });
 });
