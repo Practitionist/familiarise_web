@@ -383,10 +383,12 @@ async function handOverRefund(
     }
   } catch (error) {
     run.errors.push(`Refund ${listed.id}: ${errorMessageOf(error)}`);
+    // It has been handed over now; whether it is pending or seen settled still stands.
+    const { untried: _wasUntried, ...prior } = remembered.get(listed.id) ?? {};
     const kept = rememberFailure(
       remembered,
       listed.id,
-      { ...remembered.get(listed.id), ...tried },
+      { ...prior, ...tried },
       nowSeconds,
       deferralCapacity(pass),
     );

@@ -1093,6 +1093,35 @@ describe("the window and its position", () => {
     expect(positionOf(second).deferred).toEqual([]);
   });
 
+  it("no longer marks a refund as never handed over once its hand-over has thrown", async () => {
+    storedState({
+      since: NOW_S - 900,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        {
+          id: "rfnd_bad",
+          createdAt: NOW_S - 600,
+          triedAt: NOW_S - 7 * HOUR_S,
+          untried: true,
+        },
+      ],
+    });
+    mockList.mockResolvedValue([listed("rfnd_bad")]);
+    mockHandleRefundCreated.mockRejectedValue(new Error("ledger refused"));
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(positionOf(run).deferred).toEqual([
+      {
+        id: "rfnd_bad",
+        createdAt: NOW_S - 600,
+        triedAt: NOW_S - 6 * HOUR_S,
+        failures: 1,
+      },
+    ]);
+  });
+
   it("stops handing over a refund after three failed hand-overs, reports it by id, and no longer holds the window for it", async () => {
     const created = NOW_S - 2 * DAY_S;
     storedState({
