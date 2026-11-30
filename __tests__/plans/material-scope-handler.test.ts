@@ -34,6 +34,8 @@ jest.mock("../../lib/prisma", () => {
     });
   const tx = {
     $executeRaw: record("lock", () => 1),
+    // The committer's share lock finds a live, unerased user.
+    $queryRaw: jest.fn(async () => [{ id: "expert" }]),
     planMaterial: {
       findFirst: jest.fn(async (args: { where: Record<string, unknown> }) => {
         mockCalls.push({ name: "tx.findFirst", args });

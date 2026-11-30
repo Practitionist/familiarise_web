@@ -1,6 +1,7 @@
 import "server-only";
 
 import prisma from "@/lib/prisma";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readStoredObjectHead } from "@/lib/documents/storage-verify";
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -202,18 +203,30 @@ export async function commitIntroVideo(
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
 
-  const { count } = await prisma.consultantProfile.updateMany({
-    where: {
-      id: owner.consultantProfileId,
-      userId: owner.userId,
-      videoIntroPath: previous,
-    },
-    data: {
-      videoIntroPath: url,
-      videoIntroDurationSeconds: durationSeconds,
-      videoIntroUrl: null,
-    },
+  // Under the owner's share lock, so the swap never lands on a user erasure has scrubbed.
+  const count = await prisma.$transaction(async (tx) => {
+    if (!(await lockUnerasedUserTx(tx, owner.userId))) return null;
+    const swapped = await tx.consultantProfile.updateMany({
+      where: {
+        id: owner.consultantProfileId,
+        userId: owner.userId,
+        videoIntroPath: previous,
+        user: { erasedAt: null },
+      },
+      data: {
+        videoIntroPath: url,
+        videoIntroDurationSeconds: durationSeconds,
+        videoIntroUrl: null,
+      },
+    });
+    return swapped.count;
   });
+  if (count === null) {
+    // Erasure purges this folder; a commit that reaches it after the scrub removes its own copies.
+    await deleteAsset(BUCKET, path).catch(() => false);
+    await discardStaged(BUCKET, path);
+    return { ok: false, code: "NOT_FOUND" };
+  }
   if (count !== 1) {
     // A loser deletes nothing: a retry of this key may have just won. The sweeps own both copies.
     if ((await readCurrent(owner))?.videoIntroPath === url) {

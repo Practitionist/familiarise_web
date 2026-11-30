@@ -1612,7 +1612,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile document storage",
       description:
-        "Find orphaned and missing files in Supabase storage, and sweep orphaned public images",
+        "Find orphaned and missing files in Supabase storage, sweep orphaned public images, and re-purge recently erased users' folders",
       category: "Reconciliation",
       manualRun: "inline",
     },
@@ -1642,6 +1642,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             0,
           ),
           stagedUploadsDeleted: r.uploadStaging.deleted,
+          erasedUsersRepurged: r.erasureRepurge.purged,
+          erasedUsersRepurgeFailed: r.erasureRepurge.failed,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
         items: (r) => ({
@@ -2847,6 +2849,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
           decidedDeleted: r.decidedDeleted,
+          objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,

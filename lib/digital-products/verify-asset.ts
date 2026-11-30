@@ -32,7 +32,11 @@ export type AssetVerification =
   /** The object changed while it was read; the asset stays PENDING. */
   | { status: "CHANGED" }
   /** Another request already settled this asset. */
-  | { status: "SETTLED" };
+  | { status: "SETTLED" }
+  /** Its upload session was cancelled or aborted first; nothing changed and the asset stays PENDING. */
+  | { status: "CLOSED" };
+
+class UploadSettledElsewhere extends Error {}
 
 interface PendingAsset {
   id: string;
@@ -159,6 +163,7 @@ async function inspectOneVersion(asset: PendingAsset): Promise<Inspection> {
  * object deleted. A version older than one already verified, or one whose
  * lineage's current file was deleted, never becomes current. Only the current
  * and the previous version keep their objects; older ones are purged after commit.
+ * A multipart file whose session was cancelled or aborted meanwhile settles nothing.
  */
 export async function verifyDigitalProductAsset(
   asset: PendingAsset,
@@ -166,7 +171,35 @@ export async function verifyDigitalProductAsset(
   const verdict = await inspectUploadedObject(asset);
   if ("missing" in verdict) return { status: "MISSING" };
   if ("changed" in verdict) return { status: "CHANGED" };
-  const { outcome, stale } = await prisma.$transaction(
+  const settled = await promote(asset, verdict).catch((error: unknown) => {
+    // The session was cancelled or aborted first: the whole promotion rolled back.
+    if (error instanceof UploadSettledElsewhere) return null;
+    throw error;
+  });
+  if (!settled) return { status: "CLOSED" };
+  const { outcome, stale } = settled;
+  if (stale.length > 0) {
+    // A failed delete keeps purgedAt null, so the storage sweep retries it.
+    await purgeSupersededObjects(digitalProductsBucket(), stale, []).catch(
+      () => 0,
+    );
+  }
+  if (outcome.status === "REJECTED") {
+    // A failed delete leaves the REJECTED row naming the key for the storage sweep.
+    await deleteR2Object({
+      key: asset.storageKey,
+      bucket: digitalProductsBucket(),
+    }).catch(() => undefined);
+  }
+  return outcome;
+}
+
+/** Settles the verdict under the product row lock; a multipart file that loses its session's claim throws `UploadSettledElsewhere`. */
+function promote(
+  asset: PendingAsset,
+  verdict: Extract<Inspection, { ok: boolean }>,
+) {
+  return prisma.$transaction(
     async (
       tx,
     ): Promise<{
@@ -225,6 +258,17 @@ export async function verifyDigitalProductAsset(
       });
       if (claimed.count === 0)
         return { outcome: { status: "SETTLED" }, stale: [] };
+      // A multipart file is published only by winning its session's claim; a single-PUT file has no session.
+      const done = await settleProductAssetUploadTx(tx, asset.id, "DONE");
+      if (
+        done.count !== 1 &&
+        (await tx.multipartUpload.findUnique({
+          where: { productAssetId: asset.id },
+          select: { id: true },
+        }))
+      ) {
+        throw new UploadSettledElsewhere();
+      }
       await tx.digitalProductAsset.updateMany({
         where: {
           lineageId: asset.lineageId,
@@ -237,7 +281,6 @@ export async function verifyDigitalProductAsset(
         where: { id: asset.id, status: "PENDING" },
         data: { status: "VERIFIED" },
       });
-      await settleProductAssetUploadTx(tx, asset.id, "DONE");
       // Versions behind the one just superseded are retired; their objects go after commit.
       const stale = await tx.digitalProductAsset.findMany({
         where: {
@@ -252,18 +295,4 @@ export async function verifyDigitalProductAsset(
       return { outcome: { status: "VERIFIED" }, stale };
     },
   );
-  if (stale.length > 0) {
-    // A failed delete keeps purgedAt null, so the storage sweep retries it.
-    await purgeSupersededObjects(digitalProductsBucket(), stale, []).catch(
-      () => 0,
-    );
-  }
-  if (outcome.status === "REJECTED") {
-    // A failed delete leaves the REJECTED row naming the key for the storage sweep.
-    await deleteR2Object({
-      key: asset.storageKey,
-      bucket: digitalProductsBucket(),
-    }).catch(() => undefined);
-  }
-  return outcome;
 }

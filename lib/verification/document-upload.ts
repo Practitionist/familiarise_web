@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
@@ -89,10 +90,7 @@ export async function verificationUploadGate(
   ) {
     return null;
   }
-  return verificationRefusal(
-    403,
-    "Verification uploads are for expert profiles.",
-  );
+  return verificationRefusal(403, NOT_AN_EXPERT);
 }
 
 /** The quota and outstanding-upload refusal for `incomingBytes`, before any storage write. */
@@ -112,6 +110,11 @@ class UploadRefusedError extends Error {
     super(refusal.code);
   }
 }
+
+/** The uploader was erased while the commit was in flight. */
+class UploaderErasedError extends Error {}
+
+const NOT_AN_EXPERT = "Verification uploads are for expert profiles.";
 
 const VERIFY_REFUSAL: Record<
   Exclude<
@@ -136,6 +139,16 @@ const VERIFY_REFUSAL: Record<
       "The file's contents do not match its type. Upload a real PDF, PNG, JPG or WEBP.",
   },
 };
+
+/** Deletes a refused upload only while no row references its path; the storage reconciler owns the rest. */
+async function discardUnreferencedUpload(storagePath: string): Promise<void> {
+  const referenced = await prisma.profileVerificationDocument
+    .count({ where: { storagePath } })
+    .catch(() => 1);
+  if (referenced === 0) {
+    await deleteAsset("documents", storagePath).catch(() => false);
+  }
+}
 
 export type VerificationCommitOutcome =
   | { ok: true; document: ProfileVerificationDocument }
@@ -172,12 +185,21 @@ export async function commitVerificationUpload(
     const document = await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
+          // Erasure deletes the uploader's documents; a row never lands after its scrub.
+          if (!(await lockUnerasedUserTx(tx, userId))) {
+            throw new UploaderErasedError();
+          }
           const admission = decideUploadAdmission({
             incomingBytes: verified.fileSize,
             ...(await loadUploadCounters(tx, userId, null)),
             linkingToRequest: false,
           });
           if (admission) throw new UploadRefusedError(admission);
+          // A retried overlapping commit of this path returns the row the other wrote.
+          const replayed = await tx.profileVerificationDocument.findFirst({
+            where: { storagePath: input.storagePath, uploadedByUserId: userId },
+          });
+          if (replayed) return replayed;
           const created = await tx.profileVerificationDocument.create({
             data: {
               uploadedByUserId: userId,
@@ -202,7 +224,10 @@ export async function commitVerificationUpload(
     );
     return { ok: true, document };
   } catch (error) {
-    await deleteAsset("documents", input.storagePath).catch(() => false);
+    await discardUnreferencedUpload(input.storagePath);
+    if (error instanceof UploaderErasedError) {
+      return { ok: false, response: verificationRefusal(403, NOT_AN_EXPERT) };
+    }
     if (error instanceof UploadRefusedError) {
       return {
         ok: false,
