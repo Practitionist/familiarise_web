@@ -888,6 +888,47 @@ describe("the room kept for pending refunds", () => {
     const next = await discoverGatewayRefunds(never, minutesLater(15));
     expect(positionOf(next).deferred).toHaveLength(125);
   });
+
+  it("does not let a deferral that turns into a pending refund past the 25: it is reported at once and forgotten", async () => {
+    storedState({
+      since: NOW_S - 900,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        ...Array.from({ length: 25 }, (_, i) => ({
+          id: `rfnd_pending_${i}`,
+          createdAt: NOW_S - 12 * DAY_S,
+          triedAt: NOW_S - 900,
+          pending: true,
+        })),
+        {
+          id: "rfnd_was_deferred",
+          createdAt: NOW_S - 600,
+          triedAt: NOW_S - 900,
+        },
+      ],
+    });
+    db.refund.findUnique.mockResolvedValue(null);
+    mockList.mockResolvedValue([
+      listed("rfnd_was_deferred", { status: "pending" }),
+    ]);
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(1);
+    const ids = positionOf(run).deferred.map((entry) => entry.id);
+    expect(ids).toHaveLength(25);
+    expect(ids).not.toContain("rfnd_was_deferred");
+    expect(mockStanding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "reconcile-pending-refunds:discovery-not-held",
+        ids: ["rfnd_was_deferred"],
+        message: expect.stringContaining(
+          "Pending with no Refund row while 25 such refunds are already remembered: rfnd_was_deferred",
+        ),
+      }),
+    );
+  });
 });
 
 describe("a remembered pending refund the list now shows processed", () => {

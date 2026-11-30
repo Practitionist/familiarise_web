@@ -259,18 +259,28 @@ function deferralCapacity(pass: RefundPass): number {
   return MAX_REMEMBERED_DEFERRALS + pendingIn(pass.remembered);
 }
 
-/** Remembers `entry` when the id is already remembered or its kind has room left; false otherwise. */
+/**
+ * Remembers `entry` when the id is already remembered as that kind (pending or
+ * not) or the kind has room left. False otherwise, and then the id is not
+ * remembered at all, so each kind keeps to its own bound.
+ */
 function rememberRefund(
   pass: RefundPass,
   id: string,
   entry: RememberedRefund,
 ): boolean {
   const { remembered } = pass;
-  if (!remembered.has(id)) {
+  const prior = remembered.get(id);
+  const sameKind =
+    prior !== undefined && Boolean(prior.pending) === Boolean(entry.pending);
+  if (!sameKind) {
     const full = entry.pending
       ? pendingIn(remembered) + pass.byId.size >= MAX_REMEMBERED_PENDING
       : remembered.size >= deferralCapacity(pass);
-    if (full) return false;
+    if (full) {
+      remembered.delete(id);
+      return false;
+    }
   }
   remembered.set(id, entry);
   return true;
