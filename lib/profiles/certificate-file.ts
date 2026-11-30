@@ -1,23 +1,29 @@
 import "server-only";
 
-import { Prisma } from "@prisma/client";
-
 import prisma from "@/lib/prisma";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { FileRouteError } from "@/lib/documents/api-error";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
-import {
-  reportSentryError,
-  reportSentryMessage,
-} from "@/lib/observability/report";
+import { reportSentryMessage } from "@/lib/observability/report";
+import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
 import {
+  discardPublished,
+  discardStaged,
+  isGrantKey,
+  isKeyOfGrant,
+  publishStaged,
+  signStagedUpload,
+  stagingKey,
+} from "@/lib/storage/upload-staging";
+import {
   deleteAsset,
-  ensureBucketExists,
   generateStorageFileName,
   removeObjects,
-  supabaseAdmin,
 } from "@/lib/supabase-storage-core";
 import type {
   CertificateCommitRequest,
@@ -26,10 +32,11 @@ import type {
 } from "./certificate-file-contract";
 
 /**
- * A certificate file on a certification: the browser PUTs it to the private
- * `documents` bucket under `certifications/<userId>/<certificationId>/`; the
- * commit checks the stored bytes, swaps the file columns by compare-and-swap
- * on the previous path, and only then deletes the previous object.
+ * A certificate file on a certification: the browser PUTs it to private
+ * staging at `documents/certifications/<userId>/<certificationId>/<uuid>.<ext>`;
+ * the commit checks the staged bytes, copies them to a fresh key in the same
+ * folder of `documents`, swaps the file columns by compare-and-swap on the
+ * previous path, and only then deletes the staged and previous objects.
  */
 
 const BUCKET = "documents";
@@ -39,12 +46,12 @@ function certificateFolder(userId: string): string {
   return `certifications/${userId}/`;
 }
 
-/** The folder a certification's new uploads are minted in and committed from. */
+/** The folder a certification's grants are minted in and its files published to. */
 function certificationUploadFolder(
   userId: string,
   certificationId: string,
 ): string {
-  return `${certificateFolder(userId)}${certificationId}/`;
+  return `${certificateFolder(userId)}${certificationId}`;
 }
 
 const fileSelect = {
@@ -90,24 +97,7 @@ async function purgeOwnerProfile(userId: string): Promise<void> {
   if (profile) purgeExpertSurfaces(profile.id);
 }
 
-/** Deletes an uncommitted upload in the caller's folder; a path any row names is kept. */
-async function discardUpload(
-  userId: string,
-  storagePath: string,
-): Promise<void> {
-  if (
-    !storagePath.startsWith(certificateFolder(userId)) ||
-    storagePath.includes("..")
-  ) {
-    return;
-  }
-  const named = await prisma.certification.count({
-    where: { fileStoragePath: storagePath },
-  });
-  if (named === 0) await deleteAsset(BUCKET, storagePath).catch(() => false);
-}
-
-/** Mints a signed upload URL for a fresh key in the caller's folder. */
+/** Signs a grant key in staging under the certification's own folder. */
 export async function createCertificateUpload(
   userId: string,
   certificationId: string,
@@ -116,75 +106,69 @@ export async function createCertificateUpload(
   if (!(await ownCertification(userId, certificationId))) {
     throw new FileRouteError("NOT_FOUND");
   }
-  if (!supabaseAdmin || !(await ensureBucketExists(BUCKET))) {
-    throw new FileRouteError("STORAGE_UNAVAILABLE");
-  }
   const mimeType = normalizeDeclaredMime(body.mimeType);
-  const storagePath = `${certificationUploadFolder(userId, certificationId)}${generateStorageFileName(mimeType)}`;
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .createSignedUploadUrl(storagePath, { upsert: false });
-  if (error || !data?.signedUrl) {
-    reportSentryError(error ?? new Error("No signed upload URL"), {
-      subsystem: "storage",
-      op: "createCertificateUpload",
-    });
-    throw new FileRouteError("STORAGE_UNAVAILABLE");
-  }
-  return { uploadUrl: data.signedUrl, storagePath, mimeType };
+  const storagePath = `${certificationUploadFolder(userId, certificationId)}/${generateStorageFileName(mimeType)}`;
+  const signed = await signStagedUpload(
+    BUCKET,
+    storagePath,
+    "createCertificateUpload",
+  );
+  if (!signed) throw new FileRouteError("STORAGE_UNAVAILABLE");
+  return { uploadUrl: signed.signedUrl, storagePath, mimeType };
 }
 
 /**
- * Commits an uploaded certificate file onto the caller's certification. A
- * path a row already holds is answered from that row before any storage read;
- * a refused fresh object is deleted unless a row names it.
+ * Commits a staged certificate file onto the caller's certification. A replay
+ * of the grant the row holds is answered before any storage read; a refused
+ * staged object is deleted; a write this commit does not win deletes only the
+ * copy it made and keeps the staged object.
  */
 export async function commitCertificateFile(
   userId: string,
   certificationId: string,
   input: CertificateCommitRequest,
 ): Promise<CertificateFileView> {
-  const current = await ownCertification(userId, certificationId);
-  if (!current) {
-    await discardUpload(userId, input.storagePath);
+  const replayOf = (row: FileColumns | null) =>
+    row && isKeyOfGrant(row.fileStoragePath, input.storagePath)
+      ? certificateFileView(row)
+      : null;
+  const folder = certificationUploadFolder(userId, certificationId);
+  // Erasure purges the owner's certificate folders; an erased owner gets no replay answer and keeps no staged object.
+  if (!(await isUnerasedUser(userId))) {
+    if (isGrantKey(folder, input.storagePath)) {
+      await discardStaged(BUCKET, input.storagePath);
+    }
     throw new FileRouteError("NOT_FOUND");
   }
-  const committed = certificateFileView(current);
-  if (current.fileStoragePath === input.storagePath && committed) {
-    return committed;
-  }
+  const current = await ownCertification(userId, certificationId);
+  if (!current) throw new FileRouteError("NOT_FOUND");
+  const replay = replayOf(current);
+  if (replay) return replay;
 
-  const folder = certificationUploadFolder(userId, certificationId);
-  if (
-    !input.storagePath.startsWith(folder) ||
-    input.storagePath.includes("..")
-  ) {
+  if (!isGrantKey(folder, input.storagePath)) {
     throw new FileRouteError("INVALID_INPUT");
   }
-  const holder = await prisma.certification.findFirst({
-    where: { fileStoragePath: input.storagePath },
-    select: { id: true, ...fileSelect },
-  });
-  if (holder) {
-    const view = holder.id === certificationId && certificateFileView(holder);
-    if (view) return view;
-    throw new FileRouteError("SUPERSEDED");
-  }
-
   const verified = await verifyDirectUploadedObject({
-    bucket: BUCKET,
-    storagePath: input.storagePath,
-    requiredPrefix: folder,
+    bucket: UPLOAD_STAGING_BUCKET,
+    storagePath: stagingKey(BUCKET, input.storagePath),
+    requiredPrefix: stagingKey(BUCKET, `${folder}/`),
     claimedMimeType: normalizeDeclaredMime(input.mimeType),
   });
   if (!verified.ok) throw new FileRouteError(verified.code);
+  const key = await publishStaged(
+    BUCKET,
+    input.storagePath,
+    "commitCertificateFile",
+  );
+  if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
 
   const next = {
-    fileStoragePath: input.storagePath,
+    fileStoragePath: key,
     fileOriginalName: input.originalName,
     fileMimeType: verified.mimeType,
     fileSize: verified.fileSize,
   };
+  // Only this commit knows its fresh key, so no other row can hold it.
   let count: number | null;
   try {
     // Under the owner's share lock, so the swap never lands on a user erasure has scrubbed.
@@ -202,27 +186,24 @@ export async function commitCertificateFile(
       return swapped.count;
     });
   } catch (error) {
-    // Another certification committed this path after the lookup: the same conflict.
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      throw new FileRouteError("SUPERSEDED");
-    }
+    await discardPublished(BUCKET, key);
     throw error;
   }
   if (count === null) {
-    await discardUpload(userId, input.storagePath);
+    // Erasure purges this folder; a refused commit removes its own copies and nothing else.
+    await discardPublished(BUCKET, key);
+    await discardStaged(BUCKET, input.storagePath);
     throw new FileRouteError("NOT_FOUND");
   }
   if (count !== 1) {
+    await discardPublished(BUCKET, key);
     const now = await ownCertification(userId, certificationId);
-    const view = now && certificateFileView(now);
-    if (now?.fileStoragePath === input.storagePath && view) return view;
-    await discardUpload(userId, input.storagePath);
+    const view = replayOf(now);
+    if (view) return view;
     throw new FileRouteError(now ? "SUPERSEDED" : "NOT_FOUND");
   }
   await purgeOwnerProfile(userId);
+  await discardStaged(BUCKET, input.storagePath);
 
   const previous = current.fileStoragePath;
   if (previous?.startsWith(certificateFolder(userId))) {
@@ -243,8 +224,8 @@ export async function commitCertificateFile(
 }
 
 /**
- * Deletes the certification's file object, then clears its columns by
- * compare-and-swap. A failed object delete keeps the columns so it can be retried.
+ * Clears the certification's file columns in one compare-and-swap, then
+ * deletes the object; a failed delete is reported and left to the orphan sweep.
  */
 export async function removeCertificateFile(
   userId: string,
@@ -254,9 +235,6 @@ export async function removeCertificateFile(
   if (!current) throw new FileRouteError("NOT_FOUND");
   const path = current.fileStoragePath;
   if (!path) return { removed: false };
-  if (!(await deleteAsset(BUCKET, path))) {
-    throw new FileRouteError("STORAGE_UNAVAILABLE");
-  }
   const { count } = await prisma.certification.updateMany({
     where: { id: certificationId, userId, fileStoragePath: path },
     data: {
@@ -267,6 +245,14 @@ export async function removeCertificateFile(
     },
   });
   if (count !== 1) throw new FileRouteError("SUPERSEDED");
+  if (!(await deleteAsset(BUCKET, path))) {
+    reportSentryMessage("Removed certificate file was not deleted", {
+      subsystem: "storage",
+      op: "removeCertificateFile",
+      level: "warning",
+      extra: { bucket: BUCKET, path },
+    });
+  }
   await purgeOwnerProfile(userId);
   return { removed: true };
 }

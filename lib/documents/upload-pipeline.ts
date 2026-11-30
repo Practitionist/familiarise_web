@@ -6,7 +6,15 @@ import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { deleteAppointmentDocument } from "@/lib/supabase-storage-core";
+import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import {
+  discardPublished,
+  discardStaged,
+  grantKeyPrefix,
+  isGrantKey,
+  publishStaged,
+  stagingKey,
+} from "@/lib/storage/upload-staging";
 import { FileRouteError } from "./api-error";
 import {
   documentWriteRefusal,
@@ -23,9 +31,10 @@ import { verifyDirectUploadedObject } from "./storage-verify";
 import { getDocumentViewerUrl } from "./urls";
 
 /**
- * Presign-then-commit for session documents. The browser PUTs bytes straight
- * to storage; the commit verifies the object and writes the row under the
- * booking's `FOR UPDATE` lock, re-resolving the party and the window on `tx`.
+ * Presign-then-commit for session documents. The browser PUTs bytes to
+ * staging; the commit checks the staged object, copies it to a fresh key in
+ * `documents` and writes the row under the booking's `FOR UPDATE` lock,
+ * re-resolving the party and the window on `tx`.
  */
 
 const fileFields = {
@@ -76,20 +85,62 @@ export function documentFolder(party: DocumentParty): string {
     : `appointments/${booking.id}/consultee-${booking.learner.profileId}`;
 }
 
-/** Verifies the uploaded object belongs to this party and matches its declared type. */
-export async function verifyPartyUpload(
+/** Commits take only a grant key minted for this party's folder, never a published key. */
+export function requirePartyGrant(party: DocumentParty, storagePath: string) {
+  if (!isGrantKey(documentFolder(party), storagePath)) {
+    throw new FileRouteError("INVALID_INPUT");
+  }
+}
+
+/** Where a live row holds a key of this grant: the grant key itself or one published from it. */
+export function ofGrant(storagePath: string) {
+  return { startsWith: grantKeyPrefix(storagePath) };
+}
+
+/**
+ * Checks the staged object belongs to this party and matches its declared
+ * type (a refused one is deleted from staging), then copies it to a fresh key
+ * the caller writes or discards.
+ */
+export async function publishPartyUpload(
   party: DocumentParty,
   file: UploadedFile,
-): Promise<{ fileName: string; fileSize: number; mimeType: string }> {
+): Promise<{
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  key: string;
+}> {
   const mimeType = checkDeclaredFile(file);
   const verified = await verifyDirectUploadedObject({
-    bucket: "documents",
-    storagePath: file.storagePath,
-    requiredPrefix: `${documentFolder(party)}/`,
+    bucket: UPLOAD_STAGING_BUCKET,
+    storagePath: stagingKey("documents", file.storagePath),
+    requiredPrefix: stagingKey("documents", `${documentFolder(party)}/`),
     claimedMimeType: mimeType,
   });
   if (!verified.ok) throw new FileRouteError(verified.code);
-  return verified;
+  const key = await publishStaged(
+    "documents",
+    file.storagePath,
+    "document-commit",
+  );
+  if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
+  return { ...verified, fileName: key.slice(key.lastIndexOf("/") + 1), key };
+}
+
+/**
+ * Ends a commit's objects once its outcome is known: an unwritten fresh copy
+ * is deleted, and the staged object is kept only when a retry could still
+ * publish it (an unexpected failure, not a refusal or a written row).
+ */
+export async function settleUpload(args: {
+  storagePath: string;
+  key: string | null;
+  written: boolean;
+  retryable: boolean;
+}): Promise<void> {
+  if (args.key && !args.written) await discardPublished("documents", args.key);
+  if (!args.retryable) await discardStaged("documents", args.storagePath);
 }
 
 /** Locks the booking row so slot allocation and state checks serialize per booking. */
@@ -158,15 +209,9 @@ export function documentRowData(args: {
   };
 }
 
-/** Deletes an uploaded object whose row was never written. */
-export async function discardUpload(storagePath: string): Promise<void> {
-  await deleteAppointmentDocument(storagePath).catch(() => false);
-}
-
 /**
- * A live row already committed for this object. A request replayed after a
- * lost response must return that row, never write a second one and never
- * delete the bytes the first request committed.
+ * A live row already committed for this grant. A request replayed after a
+ * lost response must return that row, never write a second one.
  */
 export async function findCommittedUpload(
   tx: Pick<PrismaLike, "appointmentDocument">,
@@ -174,33 +219,12 @@ export async function findCommittedUpload(
   storagePath: string,
 ): Promise<AppointmentDocument | null> {
   return tx.appointmentDocument.findFirst({
-    where: { appointmentId, storagePath, deletedAt: null },
+    where: {
+      appointmentId,
+      storagePath: ofGrant(storagePath),
+      deletedAt: null,
+    },
   });
-}
-
-/** Best-effort delete of a refused commit's object: only the caller's own folder, never a committed file. */
-export async function discardRefusedUpload(args: {
-  appointmentId: string;
-  userId: string;
-  storagePath: string;
-}): Promise<void> {
-  try {
-    const party = await resolveDocumentParty(
-      prisma,
-      args.appointmentId,
-      args.userId,
-    );
-    if (!party) return;
-    const path = args.storagePath;
-    if (!path.startsWith(`${documentFolder(party)}/`) || path.includes(".."))
-      return;
-    const committed = await prisma.appointmentDocument.count({
-      where: { storagePath: path },
-    });
-    if (committed === 0) await discardUpload(path);
-  } catch {
-    // Best-effort: an orphan left here only costs storage.
-  }
 }
 
 /**
@@ -224,21 +248,23 @@ export async function commitDocumentUpload(args: {
   if (preflight.role === "expert" && parentDocumentId) {
     throw new FileRouteError("INVALID_INPUT");
   }
+  requirePartyGrant(preflight, input.storagePath);
 
+  // A retry whose row already exists replays before any storage call.
+  const committed = await findCommittedUpload(
+    prisma,
+    appointmentId,
+    input.storagePath,
+  );
+  if (committed) {
+    return { document: committed, party: preflight, replayed: true };
+  }
+
+  let key: string | null = null;
   try {
-    // A retry whose row already exists replays before storage verification:
-    // the object may have been swept, and the committed row is still the answer.
-    const committed = await findCommittedUpload(
-      prisma,
-      appointmentId,
-      input.storagePath,
-    );
-    if (committed) {
-      return { document: committed, party: preflight, replayed: true };
-    }
-
-    const stored = await verifyPartyUpload(preflight, input);
-    return await withVersionConflictRetry(() =>
+    const stored = await publishPartyUpload(preflight, input);
+    key = stored.key;
+    const outcome = await withVersionConflictRetry(() =>
       prisma.$transaction(async (tx) => {
         await lockAppointment(tx, appointmentId);
         const replayed = await findCommittedUpload(
@@ -262,7 +288,7 @@ export async function commitDocumentUpload(args: {
             appointmentId,
             party,
             stored,
-            storagePath: input.storagePath,
+            storagePath: stored.key,
             originalName: input.originalName,
             description: input.description?.trim() || null,
             parentDocumentId,
@@ -273,18 +299,25 @@ export async function commitDocumentUpload(args: {
         return { document, party, replayed: false };
       }),
     );
+    await settleUpload({
+      storagePath: input.storagePath,
+      key,
+      written: !outcome.replayed,
+      retryable: false,
+    });
+    return outcome;
   } catch (error) {
-    // A storage timeout does not prove the object is bad; keep it so the
-    // client can retry the commit without uploading again.
-    const storageUnavailable =
-      error instanceof FileRouteError && error.code === "STORAGE_UNAVAILABLE";
-    if (!storageUnavailable) {
-      await discardRefusedUpload({
-        appointmentId,
-        userId,
-        storagePath: input.storagePath,
-      });
-    }
+    // A storage timeout or a failed write proves nothing about the staged
+    // object; it stays so the client can retry without uploading again.
+    const refused =
+      error instanceof ThreadSlotError ||
+      (error instanceof FileRouteError && error.code !== "STORAGE_UNAVAILABLE");
+    await settleUpload({
+      storagePath: input.storagePath,
+      key,
+      written: false,
+      retryable: !refused,
+    });
     if (error instanceof ThreadSlotError) {
       throw new FileRouteError(error.code);
     }

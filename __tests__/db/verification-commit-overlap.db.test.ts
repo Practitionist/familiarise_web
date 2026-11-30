@@ -25,7 +25,23 @@ jest.mock("../../lib/documents/storage-verify", () => ({
   }),
 }));
 
-it("answers the second commit with the first commit's row", async () => {
+// Each commit publishes its own fresh copy; storage itself is never reached.
+const mockDiscarded: string[] = [];
+jest.mock("../../lib/storage/upload-staging", () => {
+  const actual = jest.requireActual("../../lib/storage/upload-staging");
+  return {
+    ...actual,
+    publishStaged: jest.fn(async (_bucket: string, path: string) =>
+      path.replace(/\.pdf$/, `.${globalThis.crypto.randomUUID()}.pdf`),
+    ),
+    discardPublished: jest.fn(async (_bucket: string, key: string) => {
+      mockDiscarded.push(key);
+    }),
+    discardStaged: jest.fn(async () => undefined),
+  };
+});
+
+it("answers the second commit with the first commit's row and deletes the other copy", async () => {
   const { userId } = await seedUser("CONSULTANT");
   const storagePath = `verification/${userId}/${randomUUID()}.pdf`;
   const input = {
@@ -41,10 +57,12 @@ it("answers the second commit with the first commit's row", async () => {
 
   expect(first.ok && second.ok).toBe(true);
   const rows = await prisma.profileVerificationDocument.findMany({
-    where: { storagePath },
+    where: { storagePath: { startsWith: storagePath.replace(/pdf$/, "") } },
     select: { id: true },
   });
   expect(rows).toHaveLength(1);
   expect(first.ok && first.document.id).toBe(rows[0]?.id);
   expect(second.ok && second.document.id).toBe(rows[0]?.id);
+  expect(mockDiscarded).toHaveLength(1);
+  expect(mockDiscarded[0]).not.toBe(first.ok && first.document.storagePath);
 });

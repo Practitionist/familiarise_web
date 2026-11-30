@@ -113,12 +113,23 @@ const mockVerify = jest.fn(async (session: { id: string }) => {
 jest.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (s: { id: string }) => mockVerify(s),
 }));
+/** Keys of OPEN uploads R2 completed before the session's CAS ran; every other upload R2 still lists. */
+const completedInR2 = new Set<string>();
 const r2 = {
   abort: jest.fn(async (_o: { key: string }) => ({ success: true })),
   delete: jest.fn(async (_o: { key: string }) => ({ success: true })),
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
+  listR2MultipartParts: async (o: { key: string }) => {
+    if (!completedInR2.has(o.key)) return [];
+    const { R2NoSuchUploadError } = jest.requireActual<
+      typeof import("@/lib/storage/r2-client")
+    >("@/lib/storage/r2-client");
+    throw new R2NoSuchUploadError(o.key);
+  },
+  headR2Object: async (o: { key: string }) =>
+    completedInR2.has(o.key) ? { contentLength: 100 } : null,
   abortR2MultipartUpload: (o: { key: string }) => r2.abort(o),
   deleteR2Object: (o: { key: string }) => r2.delete(o),
   listR2Keys: async () => ({ keys: [], truncated: false, objects: [] }),
@@ -174,6 +185,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(process.env, R2_ENV);
   table.rows = [];
+  completedInR2.clear();
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -252,6 +264,26 @@ describe("an assembled upload's own window", () => {
       expect.objectContaining({ key: "recordings/r-s1/upload-s1.mp4" }),
     );
     expect(result.uploadsAborted).toBe(1);
+  });
+
+  it("an OPEN row R2 completed before the invocation stopped: the expiry run promotes it, the next run verifies it, and nothing is deleted", async () => {
+    at("2026-12-01T23:00:00Z");
+    open("s1");
+    completedInR2.add("recordings/r-s1/upload-s1.mp4");
+
+    at("2026-12-02T23:01:00Z");
+    const first = await expireRecordings();
+    expect(statusOf("s1")).toBe("ASSEMBLED");
+    // Promoted this run, so the 10-minute rule leaves its verify to the next one.
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(first).toMatchObject({ uploadsAborted: 0, failed: 0 });
+
+    at("2026-12-03T23:01:00Z");
+    const second = await expireRecordings();
+    expect(statusOf("s1")).toBe("DONE");
+    expect(second).toMatchObject({ uploadsVerified: 1, uploadsAborted: 0 });
+    expect(r2.abort).not.toHaveBeenCalled();
+    expect(r2.delete).not.toHaveBeenCalled();
   });
 
   it("leaves an OPEN row inside its TTL alone", async () => {

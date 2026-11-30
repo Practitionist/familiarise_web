@@ -6,8 +6,9 @@
  * The consultant cover and display image targets: the cover's authoriser
  * admits only the profile's own user, the display image can only ever be the
  * caller's own, both upload to private staging, the commit checks the staged
- * bytes and copies them to the public bucket, the cover swap carries the owner
- * predicate, and a replace deletes the staged and previous objects after the write.
+ * bytes and copies them to a fresh key in the public bucket, the cover swap
+ * carries the owner predicate, and a replace deletes the staged and previous
+ * objects after the write.
  * Every storage client is mocked; no request leaves the process.
  */
 
@@ -15,6 +16,7 @@ const SUPABASE = "https://proj.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
 const calls: string[] = [];
+const copied: string[] = [];
 const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
   calls.push(`delete:${bucket}/${path}`);
   return true;
@@ -41,6 +43,7 @@ jest.mock("@/lib/supabase-storage-core", () => ({
           opts: { destinationBucket: string },
         ) => {
           calls.push(`copy:${bucket}/${from}->${opts.destinationBucket}/${to}`);
+          copied.push(to);
           return { data: { path: to }, error: null };
         },
       }),
@@ -162,13 +165,16 @@ const stored = (head: Uint8Array, size = 1024) =>
   mockHead.mockResolvedValue({ ok: true, size, head });
 const coverKey = `covers/cp1/${KEY}.jpg`;
 const stagedCover = `upload-staging/profile-media/${coverKey}`;
-const copiedCover = `copy:${stagedCover}->profile-media/${coverKey}`;
+const FRESH = /^[0-9a-f-]{36}\.[0-9a-f-]{36}\.jpg$/;
+/** The key the last commit published at; a fresh `<grantUuid>.<commitUuid>.<ext>` name. */
+const lastCopy = () => copied[copied.length - 1];
 const displayKey = `display/u1/${KEY}.jpg`;
 const stagedDisplay = `upload-staging/profile-images/${displayKey}`;
 
 beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
+  copied.length = 0;
   profile.coverImagePath = null;
   user.profileDisplayImage = null;
   mockOwner.erased = false;
@@ -261,12 +267,13 @@ describe("CONSULTANT_COVER upload and commit", () => {
     expect(profile.coverImagePath).toBeNull();
   });
 
-  it("stores the public URL by a swap that carries the owner, and purges the profile page", async () => {
+  it("stores the public URL of a fresh key by a swap that carries the owner, and purges the profile page", async () => {
     stored(JPEG);
-    const url = publicImageUrl("profile-media", `covers/cp1/${KEY}.jpg`);
-    await expect(
-      commitImageUpload(cover, `covers/cp1/${KEY}.jpg`),
-    ).resolves.toEqual({ ok: true, url });
+    const result = await commitImageUpload(cover, `covers/cp1/${KEY}.jpg`);
+    expect(lastCopy().slice("covers/cp1/".length)).toMatch(FRESH);
+    expect(lastCopy().startsWith(`covers/cp1/${KEY}.`)).toBe(true);
+    const url = publicImageUrl("profile-media", lastCopy());
+    expect(result).toEqual({ ok: true, url });
     expect(mockProfileUpdateMany.mock.calls[0][0].where).toEqual({
       id: "cp1",
       userId: "u1",
@@ -289,14 +296,14 @@ describe("CONSULTANT_COVER upload and commit", () => {
     stored(JPEG);
     await commitImageUpload(cover, coverKey);
     expect(calls).toEqual([
-      copiedCover,
+      `copy:${stagedCover}->profile-media/${lastCopy()}`,
       "write",
       `delete:${stagedCover}`,
       `delete:profile-media/covers/cp1/${OTHER}.jpg`,
     ]);
   });
 
-  it("a cover owner whose user is not the profile's writes and deletes nothing", async () => {
+  it("a cover owner whose user is not the profile's writes nothing and deletes only its own copy", async () => {
     stored(JPEG);
     await expect(
       commitImageUpload(
@@ -305,7 +312,7 @@ describe("CONSULTANT_COVER upload and commit", () => {
       ),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CHANGED" });
     expect(profile.coverImagePath).toBeNull();
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(mockDeleteAsset.mock.calls).toEqual([["profile-media", lastCopy()]]);
   });
 
   it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
@@ -317,14 +324,14 @@ describe("CONSULTANT_COVER upload and commit", () => {
     });
     expect(profile.coverImagePath).toBeNull();
     expect(calls).toEqual([
-      copiedCover,
-      `delete:profile-media/${coverKey}`,
+      `copy:${stagedCover}->profile-media/${lastCopy()}`,
+      `delete:profile-media/${lastCopy()}`,
       `delete:${stagedCover}`,
     ]);
     expect(mockPurgeExpert).not.toHaveBeenCalled();
   });
 
-  it("remove deletes the object, then clears the column", async () => {
+  it("remove clears the column, then deletes the object", async () => {
     profile.coverImagePath = publicImageUrl(
       "profile-media",
       `covers/cp1/${KEY}.jpg`,
@@ -334,8 +341,8 @@ describe("CONSULTANT_COVER upload and commit", () => {
       removed: true,
     });
     expect(calls).toEqual([
-      `delete:profile-media/covers/cp1/${KEY}.jpg`,
       "write",
+      `delete:profile-media/covers/cp1/${KEY}.jpg`,
     ]);
     expect(profile.coverImagePath).toBeNull();
   });
@@ -354,8 +361,9 @@ describe("DISPLAY_IMAGE replace", () => {
         `display/u1/${KEY}.jpg`,
       ),
     ).resolves.toMatchObject({ ok: true });
+    expect(lastCopy().startsWith(`display/u1/${KEY}.`)).toBe(true);
     expect(calls).toEqual([
-      `copy:${stagedDisplay}->profile-images/${displayKey}`,
+      `copy:${stagedDisplay}->profile-images/${lastCopy()}`,
       "write",
       `delete:${stagedDisplay}`,
       `delete:profile-images/display/u1/${OTHER}.jpg`,
@@ -369,9 +377,10 @@ describe("DISPLAY_IMAGE replace", () => {
       commitImageUpload({ target: "DISPLAY_IMAGE", userId: "u1" }, displayKey),
     ).resolves.toEqual({ ok: false, code: "FORBIDDEN" });
     expect(user.profileDisplayImage).toBeNull();
+    expect(lastCopy().startsWith(`display/u1/${KEY}.`)).toBe(true);
     expect(calls).toEqual([
-      `copy:${stagedDisplay}->profile-images/${displayKey}`,
-      `delete:profile-images/${displayKey}`,
+      `copy:${stagedDisplay}->profile-images/${lastCopy()}`,
+      `delete:profile-images/${lastCopy()}`,
       `delete:${stagedDisplay}`,
     ]);
   });

@@ -4,8 +4,8 @@
 
 // The verification sweep's document arms: unlinked uploads after 7 days and a
 // decided verification's documents after 180 days, each row first under the
-// arm's own filter, then its object once no row names it; at most one Sentry
-// event a run.
+// arm's own filter, then its object, which no other row names; at most one
+// Sentry event a run.
 const events: string[] = [];
 const deleteAsset = jest.fn(async (bucket: string, path: string) => {
   events.push(`storage:${bucket}:${path}`);
@@ -59,25 +59,20 @@ const findMany = jest.fn(async (args: { where: Where }) => {
 });
 // Rows a submit or carry-over linked after the arm read them: the guarded delete misses.
 const moved = new Set<string>();
-// Rows other than the deleted one that name each path.
-const otherRefs = new Map<string, number>();
 const deleteMany = jest.fn(async (args: { where: { AND: Where[] } }) => {
   const id = (args.where.AND[1] as { id: string }).id;
   if (moved.has(id)) return { count: 0 };
   events.push(`row:${id}`);
   return { count: 1 };
 });
-const count = jest.fn(
-  async (args: { where: { storagePath: string } }) =>
-    otherRefs.get(args.where.storagePath) ?? 0,
-);
+const count = jest.fn(async () => 0);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     profileVerificationDocument: {
       findMany: (args: { where: Where }) => findMany(args),
       deleteMany: (args: { where: { AND: Where[] } }) => deleteMany(args),
-      count: (args: { where: { storagePath: string } }) => count(args),
+      count: () => count(),
     },
     consultantProfileVerification: { findMany: jest.fn(async () => []) },
   },
@@ -99,7 +94,6 @@ beforeEach(() => {
   pages.unlinked = [];
   pages.decided = [];
   moved.clear();
-  otherRefs.clear();
   deleteAsset.mockImplementation(async (bucket: string, path: string) => {
     events.push(`storage:${bucket}:${path}`);
     return true;
@@ -187,15 +181,17 @@ describe("sweepVerification's document arms", () => {
     expect(deleteAsset).not.toHaveBeenCalled();
   });
 
-  it("keeps an object another row still names after its own row is deleted", async () => {
+  it("deletes the object right after its row, with no lookup of other rows: each commit's key is its own", async () => {
     pages.decided = [{ id: "d1", storagePath: "verification/b/d1.pdf" }];
-    otherRefs.set("verification/b/d1.pdf", 1);
 
     const result = await sweepVerification(NOW);
 
     expect(result.decidedDeleted).toBe(1);
-    expect(events).toEqual(["row:d1"]);
-    expect(deleteAsset).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      "row:d1",
+      "storage:documents:verification/b/d1.pdf",
+    ]);
+    expect(count).not.toHaveBeenCalled();
   });
 
   it("counts a storage delete that is not confirmed and carries on with the next document", async () => {
