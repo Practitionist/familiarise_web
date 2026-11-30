@@ -6,6 +6,7 @@ import type { DigitalProductCategory } from "@prisma/client";
 import { UploadRow } from "@/components/uploads/UploadRow";
 import {
   useMultipartUpload,
+  type StartedUpload,
   type UploadRowModel,
   type UploadVerdict,
 } from "@/components/uploads/useMultipartUpload";
@@ -26,7 +27,6 @@ import {
   cancelUpload,
   checkLocalVideo,
   UploadRejectedError,
-  type OpenedUpload,
 } from "@/lib/storage/multipart-client";
 import {
   assetCommitResponseSchema,
@@ -294,10 +294,9 @@ export function ProductUploadItem({
 
   const runMultipart = useCallback(
     (picked: File) =>
-      multipart.start(
-        picked,
-        async (f, contentFingerprint): Promise<OpenedUpload> => {
-          const mimeType = await precheck(f, category);
+      multipart.start(picked, async (f) => {
+        const mimeType = await precheck(f, category);
+        return async (contentFingerprint): Promise<StartedUpload> => {
           const reserved = await reserve(
             productId,
             f,
@@ -313,9 +312,10 @@ export function ProductUploadItem({
           return {
             path: assetUploadPath(productId, reserved.assetId),
             session: reserved.session,
+            joined: false,
           };
-        },
-      ),
+        };
+      }),
     [category, multipart, productId, replacing],
   );
 

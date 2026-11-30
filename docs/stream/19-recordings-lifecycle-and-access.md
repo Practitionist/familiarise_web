@@ -495,7 +495,7 @@ The `expire-recordings` sweep deletes nothing on a bucket page where no row name
 2. Only an admin (`systemJobs.manage`) can delete; staff see the same list without the delete control. Select the files and choose **Delete selected**. The confirmation states the count, says the deletion is permanent and asks for a reason for the audit log.
 3. The server (`deleteReviewedOrphans` in `lib/backoffice/refused-orphan-pages.ts`) refuses the request when the sweep no longer refuses the page. Otherwise it re-checks every key at delete time: under `recordings/`, still on the page's listing, more than two days old by that listing and named by no row (`namedRecordingKeys`, the sweep's own check). It deletes only the keys that pass and skips the rest with their reason. It writes one `OpsActionLog` row (`recordingOrphans.delete`, surface `systemJobs.manage`) with the actor, the counts and every key, and raises one Sentry warning when any delete failed.
 
-The panel then shows the deleted, skipped and failed counts and reloads. The route never edits the checkpoint: the sweep's next pass over that page, which no longer refuses it, removes the cursor.
+The panel then shows the deleted, skipped and failed counts and reloads. The route never edits the checkpoint: the sweep's next pass over that page, which no longer refuses it, removes the cursor. When the panel cannot be used, the manual fallback is in [Working a refused bucket page](./recording-background-worker.md#working-a-refused-bucket-page).
 
 ## Replay sales
 

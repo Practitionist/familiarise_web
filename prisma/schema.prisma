@@ -6204,7 +6204,7 @@ model MultipartUpload {
   createdAt      DateTime               @default(now()) @db.Timestamptz
   updatedAt      DateTime               @updatedAt @db.Timestamptz
 
-  // SHA-256 hex digest of a sample of the file, set at open; a resumed upload must match it before sending parts.
+  // SHA-256 hex digest over the file's size and the SHA-256 of every part, set at open; a resumed upload must match it before sending parts.
   contentFingerprint String?
 
   @@index([status, expiresAt])

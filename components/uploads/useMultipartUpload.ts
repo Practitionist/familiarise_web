@@ -40,6 +40,14 @@ export interface UploadRowModel {
   retryable: boolean;
 }
 
+/** What a consumer's `open` answers: `joined` when it found the uploader's own live session instead of opening one. */
+export interface StartedUpload extends OpenedUpload {
+  joined: boolean;
+}
+
+/** Opens the session for a file that passed its local checks, given its fingerprint. */
+export type OpenUpload = (contentFingerprint: string) => Promise<StartedUpload>;
+
 /** The server's verdict on an assembled file. */
 export type UploadVerdict =
   { status: "done" } | { status: "rejected"; message: string };
@@ -100,14 +108,14 @@ export function useMultipartUpload(opts: {
     [],
   );
 
-  /** Each picked file is fingerprinted once per part size. */
+  /** Each picked file is read whole once per part size; `signal` stops the read. */
   const fingerprintOf = useCallback(
-    async (file: File, partSizeBytes: number) => {
+    async (file: File, partSizeBytes: number, signal: AbortSignal) => {
       const known = fingerprintRef.current;
       if (known?.file === file && known.partSizeBytes === partSizeBytes) {
         return known.value;
       }
-      const value = await fingerprintLocalFile(file, partSizeBytes);
+      const value = await fingerprintLocalFile(file, partSizeBytes, signal);
       fingerprintRef.current = { file, partSizeBytes, value };
       return value;
     },
@@ -238,14 +246,16 @@ export function useMultipartUpload(opts: {
   }, [livePath, finish, fail]);
 
   /**
-   * Fingerprints the file and opens through `open` (which may throw `UploadRejectedError`),
-   * then sends the parts; a session `open` found for another file is refused, not resumed.
+   * Runs `check`'s local refusals (it may throw `UploadRejectedError`) before the file is read
+   * for its fingerprint, opens through the `OpenUpload` it answers, then sends the parts;
+   * a session found for another file is refused, not resumed.
    */
   const start = useCallback(
-    async (
-      file: File,
-      open: (file: File, contentFingerprint: string) => Promise<OpenedUpload>,
-    ) => {
+    async (file: File, check: (file: File) => Promise<OpenUpload>) => {
+      // Cancel aborts the check; a session this start opened after it is given back.
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const { signal } = controller;
       setRow({
         state: "checking",
         name: file.name,
@@ -255,12 +265,21 @@ export function useMultipartUpload(opts: {
         retryable: false,
       });
       let fingerprint: string;
-      let opened: OpenedUpload;
+      let opened: StartedUpload;
       try {
-        fingerprint = await fingerprintOf(file, UPLOAD_PART_SIZE_BYTES);
-        opened = await open(file, fingerprint);
+        const open = await check(file);
+        if (signal.aborted) return;
+        fingerprint = await fingerprintOf(file, UPLOAD_PART_SIZE_BYTES, signal);
+        if (signal.aborted) return;
+        opened = await open(fingerprint);
       } catch (error) {
-        fail(error);
+        if (!signal.aborted) fail(error);
+        return;
+      }
+      if (signal.aborted) {
+        if (!opened.joined) {
+          void cancelUpload(opened.path).catch(() => undefined);
+        }
         return;
       }
       if (!sameUploadFile(fingerprint, opened.session)) {
@@ -286,16 +305,24 @@ export function useMultipartUpload(opts: {
       const known = openedRef.current;
       const file = picked ?? fileRef.current;
       if (!known || !file) return;
+      // Cancel aborts the check and gives the session back itself.
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const { signal } = controller;
+      patch({ state: "checking", message: null });
       try {
         const fingerprint = await fingerprintOf(
           file,
           known.session.partSizeBytes,
+          signal,
         );
+        if (signal.aborted) return;
         if (!sameUploadFile(fingerprint, known.session)) {
           refuseOtherFile(known);
           return;
         }
         const session = await readUpload(known.path);
+        if (signal.aborted) return;
         const opened = { path: known.path, session };
         if (session.status === "ASSEMBLED") {
           openedRef.current = opened;
@@ -304,10 +331,10 @@ export function useMultipartUpload(opts: {
         }
         await drive(opened, file, fingerprint);
       } catch (error) {
-        fail(error);
+        if (!signal.aborted) fail(error);
       }
     },
-    [drive, fail, finish, fingerprintOf, refuseOtherFile],
+    [drive, fail, finish, fingerprintOf, patch, refuseOtherFile],
   );
 
   const pause = useCallback(() => {
