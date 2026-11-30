@@ -1457,6 +1457,15 @@ export async function handleDisputeCreated(
           } else {
             console.log(`Dispute ${disputeId} already exists`);
           }
+          // A live dispute met again has the freeze applied; a plan already
+          // paused finds its mark and is told nothing.
+          if (!DISPUTE_INACTIVE_FOR_GATING.includes(existingDispute.status)) {
+            stagedFreeze = await freezePlanForDispute(tx, {
+              paymentId: payment.id,
+              disputeRowId: existingDispute.id,
+              now: new Date(),
+            });
+          }
           return;
         }
 
@@ -1506,7 +1515,6 @@ export async function handleDisputeCreated(
           await applyDisputeVerdictToBooking(tx, {
             paymentId: payment.id,
             disputeRowId: created.id,
-            openedAt: createdAt,
             settledAs: "lost",
             now: createdAt,
           });
@@ -2024,8 +2032,7 @@ const noMismatch = (
  */
 export async function settleDisputeVerdict(
   tx: Tx,
-  // `createdAt` is when the dispute opened: a plan it froze resumes later by the time since.
-  dispute: DisputeSettlementInput & { createdAt: Date },
+  dispute: DisputeSettlementInput,
   verdict: DisputeStatus,
   amountDeductedPaise: number | null,
 ): Promise<DisputeVerdictSettlement> {
@@ -2034,7 +2041,6 @@ export async function settleDisputeVerdict(
     applyDisputeVerdictToBooking(tx, {
       paymentId: dispute.paymentId,
       disputeRowId: dispute.id,
-      openedAt: dispute.createdAt,
       settledAs,
       now: new Date(),
     });
@@ -2221,6 +2227,16 @@ export async function handleDisputeUpdated(
           };
         }
 
+        // A dispute in a live status has the freeze applied whenever it is met.
+        const freezeIfLive = (status: DisputeStatus) =>
+          DISPUTE_INACTIVE_FOR_GATING.includes(status)
+            ? null
+            : freezePlanForDispute(tx, {
+                paymentId: dispute.paymentId,
+                disputeRowId: dispute.id,
+                now: new Date(),
+              });
+
         if (
           priorStatus === mappedStatus ||
           !isLegalDisputeTransition(priorStatus, mappedStatus)
@@ -2229,6 +2245,7 @@ export async function handleDisputeUpdated(
             notification: null,
             emails: [] as StagedRecipientEmail[],
             clawbackPage: null,
+            freeze: await freezeIfLive(priorStatus),
             unadopted: terminalChange
               ? ({
                   severity: "ERROR",
@@ -2296,6 +2313,7 @@ export async function handleDisputeUpdated(
           emails: stagedNotice.emails,
           clawbackPage,
           deductionMismatch,
+          freeze: await freezeIfLive(mappedStatus),
         };
       },
       {
@@ -2314,6 +2332,8 @@ export async function handleDisputeUpdated(
       EMAIL_BUDGET_MS.WEBHOOK,
     ),
   ]);
+
+  if (txOutcome.freeze) await flushFreezeNotices(txOutcome.freeze);
 
   if (txOutcome.deductionMismatch) {
     await recordDeductionMismatch(txOutcome.deductionMismatch);

@@ -1,12 +1,15 @@
 /**
  * What a payment dispute does to the plan it was raised on. While it is open
  * the plan is frozen: its placed sessions go back to the plan and no door
- * places a new one. The verdict follows the money: settled in the platform's
- * favour, the plan resumes with its end moved out by the time frozen; settled
- * against it, the plan ends and the plan-end pass settles what is left.
+ * places a new one. The freeze marks the plan when it is applied, and the
+ * verdict follows the money: settled in the platform's favour, a plan that
+ * was marked resumes with its end moved out by the time since the mark;
+ * settled against it, the plan ends and the plan-end pass settles what is left.
  */
-import { OccurrenceCompletionStatus, type Prisma } from "@prisma/client";
-import type { Tx } from "@/lib/prisma";
+import { OccurrenceCompletionStatus, Prisma } from "@prisma/client";
+import prisma, { type Tx } from "@/lib/prisma";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import {
   LIVE_SUBSCRIPTION_STATUSES,
   transitionOccurrenceCompletion,
@@ -46,12 +49,68 @@ const FREEZE_EMAIL_REASON =
 const formatCount = (n: number) =>
   n === 1 ? "1 upcoming session" : `${n} upcoming sessions`;
 
+/**
+ * The plan's freeze marks, one history row each on the subscription: paused
+ * when a freeze is first applied, then resumed or ended by the verdict. The
+ * plan is paused while its latest mark is the pause, since that row's time.
+ */
+export const PLAN_FREEZE_MARK = {
+  paused: "PAYMENT_DISPUTE_PAUSED",
+  resumed: "PAYMENT_DISPUTE_RESUMED",
+  ended: "PAYMENT_DISPUTE_ENDED",
+} as const;
+
+type MarkedPlan = {
+  id: string;
+  status: string;
+  appointmentId: string;
+  organizationId: string | null;
+};
+
+/** When the plan was paused, or null when it is not paused now. */
+async function pausedSince(
+  tx: Pick<Tx, "bookingStatusHistory">,
+  subscriptionId: string,
+): Promise<Date | null> {
+  const last = await tx.bookingStatusHistory.findFirst({
+    where: {
+      entity: "SUBSCRIPTION",
+      entityId: subscriptionId,
+      reason: { in: Object.values(PLAN_FREEZE_MARK) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { reason: true, createdAt: true },
+  });
+  return last?.reason === PLAN_FREEZE_MARK.paused ? last.createdAt : null;
+}
+
+async function markPlan(
+  tx: Pick<Tx, "bookingStatusHistory">,
+  plan: MarkedPlan,
+  reason: (typeof PLAN_FREEZE_MARK)[keyof typeof PLAN_FREEZE_MARK],
+  at: Date,
+): Promise<void> {
+  await tx.bookingStatusHistory.create({
+    data: {
+      entity: "SUBSCRIPTION",
+      entityId: plan.id,
+      appointmentId: plan.appointmentId,
+      organizationId: plan.organizationId,
+      fromStatus: plan.status,
+      toStatus: plan.status,
+      reason,
+      createdAt: at,
+    },
+  });
+}
+
 const FROZEN_PLAN_SELECT = {
   id: true,
   organizationId: true,
   subscription: {
     select: {
       id: true,
+      status: true,
       requestedBy: { select: { user: { select: { id: true, name: true } } } },
       subscriptionPlan: {
         select: {
@@ -73,12 +132,14 @@ export interface StagedFreezeNotices {
 }
 
 /**
- * Freezes the plan a disputed payment bought, in the transaction that records
- * the dispute: an open reschedule proposal is closed at no cost to either
+ * Freezes the plan a disputed payment bought. Safe to apply whenever a live
+ * dispute is met: an open reschedule proposal is closed at no cost to either
  * side's cap, every session placed in the future (and every one the proposal
- * had released) goes back to the plan, the host's waiters are told, and both
- * sides get one notice. Null for any other booking: a consultation keeps its
- * one session, and a class or webinar seat is suspended at the room door.
+ * had released) goes back to the plan, and the host's waiters are told. The
+ * first application marks the plan paused and stages one notice to each side;
+ * a later one finds the mark and tells neither side again. Null when there is
+ * nothing to send, and for any other booking: a consultation keeps its one
+ * session, and a class or webinar seat is suspended at the room door.
  */
 export async function freezePlanForDispute(
   tx: Tx,
@@ -90,7 +151,10 @@ export async function freezePlanForDispute(
   });
   const wrapper = payment?.appointment;
   const sub = wrapper?.subscription;
-  if (!wrapper || !sub) return null;
+  if (!wrapper || !sub || !LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) {
+    return null;
+  }
+  const alreadyPaused = (await pausedSince(tx, sub.id)) !== null;
 
   const proposal = await tx.rescheduleRequest.findFirst({
     where: { openForAppointmentId: wrapper.id },
@@ -180,6 +244,21 @@ export async function freezePlanForDispute(
     waiters.emails.push(...staged.emails);
   }
 
+  if (alreadyPaused) {
+    return released.length > 0 ? { bells: [], emails: [], waiters } : null;
+  }
+  await markPlan(
+    tx,
+    {
+      id: sub.id,
+      status: sub.status,
+      appointmentId: wrapper.id,
+      organizationId: wrapper.organizationId,
+    },
+    PLAN_FREEZE_MARK.paused,
+    args.now,
+  );
+
   const expert = sub.subscriptionPlan.consultantProfile?.user;
   const learner = sub.requestedBy?.user;
   const userIds = [expert?.id, learner?.id].filter(
@@ -231,6 +310,24 @@ async function stagePlanBells(
     );
   }
   return bells;
+}
+
+/**
+ * Applies the freeze in its own transaction and sends its notices after the
+ * commit: for a caller outside the dispute's own transaction, such as the poll
+ * of stored disputes.
+ */
+export async function ensurePlanFrozenForDispute(args: {
+  paymentId: string;
+  disputeRowId: string;
+}): Promise<void> {
+  const staged = await withSerializableRetry(() =>
+    prisma.$transaction(
+      (tx) => freezePlanForDispute(tx, { ...args, now: new Date() }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+  if (staged) await flushFreezeNotices(staged);
 }
 
 /** The attempt after the freeze committed. Never throws: the outbox relays deliver a miss. */
@@ -285,8 +382,6 @@ type VerdictArgs = {
   paymentId: string;
   /** The dispute's row id: it keys the refund a lost seat is still owed. */
   disputeRowId: string;
-  /** When the dispute opened: a plan it froze resumes later by the time since. */
-  openedAt: Date;
   settledAs: "won" | "lost";
   now: Date;
 };
@@ -319,11 +414,13 @@ export async function applyDisputeVerdictToBooking(
 }
 
 /**
- * Settled in the platform's favour: the plan's end moves out by the time the
- * dispute was open, and both sides are told. Settled against it: the plan
- * ends now, and the plan-end pass pays only what is undelivered and still
- * held, which is nothing when the whole payment was lost. The rule for a
- * partly lost dispute is this branch.
+ * Settled in the platform's favour: a plan that was paused, and that no other
+ * live dispute still holds, resumes with its end moved out by the time since
+ * its pause mark, and both sides are told; a plan never paused is untouched.
+ * Settled against it: the plan ends now whether or not it was paused, and the
+ * plan-end pass pays only what is undelivered and still held, which is nothing
+ * when the whole payment was lost. The rule for a partly lost dispute is this
+ * branch.
  */
 async function applyVerdictToPlan(
   tx: Tx,
@@ -332,18 +429,35 @@ async function applyVerdictToPlan(
   args: VerdictArgs,
 ): Promise<void> {
   if (!LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) return;
+  const plan: MarkedPlan = {
+    id: sub.id,
+    status: sub.status,
+    appointmentId: booking.id,
+    organizationId: booking.organizationId,
+  };
+  const paused = await pausedSince(tx, sub.id);
   const endsAt = subscriptionPlanEnd(sub);
-  if (args.settledAs === "lost" && endsAt.getTime() <= args.now.getTime()) {
+  if (args.settledAs === "lost") {
+    if (paused) await markPlan(tx, plan, PLAN_FREEZE_MARK.ended, args.now);
+    if (endsAt.getTime() <= args.now.getTime()) return;
+    await tx.subscription.updateMany({
+      where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
+      data: { planEndsAt: args.now },
+    });
     return;
   }
-  const frozenMs = Math.max(0, args.now.getTime() - args.openedAt.getTime());
-  const newEnd =
-    args.settledAs === "won" ? new Date(endsAt.getTime() + frozenMs) : args.now;
+  // Another dispute still open on the booking keeps the plan paused and its mark open.
+  if (!paused || (await bookingIsFrozen(tx, { appointmentId: booking.id }))) {
+    return;
+  }
+  const frozenMs = Math.max(0, args.now.getTime() - paused.getTime());
+  const newEnd = new Date(endsAt.getTime() + frozenMs);
   const moved = await tx.subscription.updateMany({
     where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
     data: { planEndsAt: newEnd },
   });
-  if (moved.count === 0 || args.settledAs === "lost") return;
+  if (moved.count === 0) return;
+  await markPlan(tx, plan, PLAN_FREEZE_MARK.resumed, args.now);
 
   // Staged with the verdict; the outbox relay delivers it.
   const userIds = [

@@ -63,12 +63,23 @@ import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 const DAY_MS = 86_400_000;
 const NOW = new Date("2027-03-20T00:00:00.000Z");
 const ENDS = new Date("2027-04-30T00:00:00.000Z");
+const PAUSED_AT = new Date(NOW.getTime() - 20 * DAY_MS);
 
-function planTx(sub: Record<string, unknown> | null) {
+function planTx(
+  sub: Record<string, unknown> | null,
+  world: {
+    /** The plan's latest freeze mark. */
+    mark?: { reason: string; createdAt: Date } | null;
+    /** Another dispute on the booking is still live. */
+    stillDisputed?: boolean;
+  } = { mark: { reason: "PAYMENT_DISPUTE_PAUSED", createdAt: PAUSED_AT } },
+) {
   const updateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
+  const writeMark = jest.fn(async (_args: unknown) => ({}));
   const tx = {
     payment: {
       findUnique: jest.fn(async () => ({
+        id: "pay-1",
         userId: "u-learner",
         appointment: {
           id: "apt-1",
@@ -80,8 +91,17 @@ function planTx(sub: Record<string, unknown> | null) {
       })),
     },
     subscription: { updateMany },
+    bookingStatusHistory: {
+      findFirst: jest.fn(async () => world.mark ?? null),
+      create: writeMark,
+    },
+    dispute: {
+      findFirst: jest.fn(async () =>
+        world.stillDisputed ? { id: "dispute-2" } : null,
+      ),
+    },
   } as unknown as Tx;
-  return { tx, updateMany };
+  return { tx, updateMany, writeMark };
 }
 const livePlan = (planEndsAt: Date = ENDS) => ({
   id: "sub-1",
@@ -100,7 +120,6 @@ const verdict = (tx: Tx, settledAs: "won" | "lost") =>
   applyDisputeVerdictToBooking(tx, {
     paymentId: "pay-1",
     disputeRowId: "dispute-row-1",
-    openedAt: new Date(NOW.getTime() - 20 * DAY_MS),
     settledAs,
     now: NOW,
   });
@@ -128,12 +147,62 @@ describe("the plan's half of a dispute verdict", () => {
     expect(stageBell).not.toHaveBeenCalled();
   });
 
-  it("won: the end moves out by the time the dispute was open, on the end it read", async () => {
-    const { tx, updateMany } = planTx(livePlan());
+  it("won: the end moves out by the time the plan was actually paused, and the pause is closed", async () => {
+    const { tx, updateMany, writeMark } = planTx(livePlan());
     await verdict(tx, "won");
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "sub-1", status: "APPROVED", planEndsAt: ENDS },
       data: { planEndsAt: new Date(ENDS.getTime() + 20 * DAY_MS) },
+    });
+    expect(writeMark).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        entity: "SUBSCRIPTION",
+        entityId: "sub-1",
+        reason: "PAYMENT_DISPUTE_RESUMED",
+        createdAt: NOW,
+      }),
+    });
+  });
+
+  it.each([
+    ["a plan that was never paused", { mark: null }],
+    [
+      "a plan whose pause was already closed",
+      { mark: { reason: "PAYMENT_DISPUTE_RESUMED", createdAt: PAUSED_AT } },
+    ],
+    [
+      "a plan another dispute still holds",
+      {
+        mark: { reason: "PAYMENT_DISPUTE_PAUSED", createdAt: PAUSED_AT },
+        stillDisputed: true,
+      },
+    ],
+  ])(
+    "won on %s: no extension, no mark and no notice",
+    async (_label, world) => {
+      const { tx, updateMany, writeMark } = planTx(livePlan(), world);
+      await verdict(tx, "won");
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(writeMark).not.toHaveBeenCalled();
+      expect(stageBell).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lost on a plan that was never paused: the plan still ends now", async () => {
+    const { tx, updateMany, writeMark } = planTx(livePlan(), { mark: null });
+    await verdict(tx, "lost");
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "sub-1", status: "APPROVED", planEndsAt: ENDS },
+      data: { planEndsAt: NOW },
+    });
+    expect(writeMark).not.toHaveBeenCalled();
+  });
+
+  it("lost on a paused plan: the pause is closed, so a later verdict extends nothing", async () => {
+    const { tx, writeMark } = planTx(livePlan());
+    await verdict(tx, "lost");
+    expect(writeMark).toHaveBeenCalledWith({
+      data: expect.objectContaining({ reason: "PAYMENT_DISPUTE_ENDED" }),
     });
   });
 

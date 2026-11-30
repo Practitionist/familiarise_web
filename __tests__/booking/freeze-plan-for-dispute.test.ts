@@ -89,6 +89,7 @@ const planWrapper = {
   organizationId: null,
   subscription: {
     id: "sub-1",
+    status: "APPROVED",
     requestedBy: { user: { id: "u-learner", name: "Learner" } },
     subscriptionPlan: {
       title: "Twelve weeks",
@@ -115,9 +116,16 @@ function frozenTx(world: {
   wrapper: unknown;
   proposal?: unknown;
   sessions?: unknown[];
+  /** The plan's latest freeze mark, when a freeze was applied before. */
+  mark?: { reason: string; createdAt: Date };
 }) {
   const subscriptionUpdate = jest.fn();
+  const writeMark = jest.fn(async (_args: unknown) => ({}));
   const tx = {
+    bookingStatusHistory: {
+      findFirst: jest.fn(async () => world.mark ?? null),
+      create: writeMark,
+    },
     payment: {
       findUnique: jest.fn(async () => ({ appointment: world.wrapper })),
     },
@@ -129,7 +137,7 @@ function frozenTx(world: {
     },
     subscription: { updateMany: subscriptionUpdate },
   } as unknown as Tx;
-  return { tx, subscriptionUpdate };
+  return { tx, subscriptionUpdate, writeMark };
 }
 const freeze = (tx: Tx) =>
   freezePlanForDispute(tx, {
@@ -188,6 +196,82 @@ it("closes the open proposal at nobody's cost and returns every session ahead to
   ]);
   expect(stageAppointmentCancelledEmail).toHaveBeenCalledTimes(1);
   expect(staged?.bells).toHaveLength(2);
+});
+
+it("leaves a mark of its start on the plan, so a verdict knows the plan was paused and since when", async () => {
+  const { tx, writeMark } = frozenTx({ wrapper: planWrapper });
+
+  await freeze(tx);
+
+  expect(writeMark).toHaveBeenCalledTimes(1);
+  expect(writeMark).toHaveBeenCalledWith({
+    data: {
+      entity: "SUBSCRIPTION",
+      entityId: "sub-1",
+      appointmentId: "apt-1",
+      organizationId: null,
+      fromStatus: "APPROVED",
+      toStatus: "APPROVED",
+      reason: "PAYMENT_DISPUTE_PAUSED",
+      createdAt: NOW,
+    },
+  });
+});
+
+describe("applied again to a plan already paused", () => {
+  const paused = { reason: "PAYMENT_DISPUTE_PAUSED", createdAt: at(10) };
+
+  it("cancels nothing, writes no second mark and tells nobody", async () => {
+    const { tx, writeMark } = frozenTx({ wrapper: planWrapper, mark: paused });
+
+    expect(await freeze(tx)).toBeNull();
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(writeMark).not.toHaveBeenCalled();
+    expect(stageBell).not.toHaveBeenCalled();
+    expect(stageAppointmentCancelledEmail).not.toHaveBeenCalled();
+  });
+
+  it("returns a session placed since to the plan, still without a second notice to either side", async () => {
+    const { tx, writeMark } = frozenTx({
+      wrapper: planWrapper,
+      mark: paused,
+      sessions: [session("occ-late", 25)],
+    });
+
+    await freeze(tx);
+
+    expect(transitionOccurrenceCompletion.mock.calls[0][1]).toMatchObject({
+      where: { id: { in: ["occ-late"] } },
+      to: "CANCELLED",
+    });
+    expect(writeMark).not.toHaveBeenCalled();
+    expect(stageBell).not.toHaveBeenCalled();
+    expect(stageAppointmentCancelledEmail).not.toHaveBeenCalled();
+  });
+
+  it("a plan that resumed since is paused afresh, with a new mark and a notice", async () => {
+    const { tx, writeMark } = frozenTx({
+      wrapper: planWrapper,
+      mark: { reason: "PAYMENT_DISPUTE_RESUMED", createdAt: at(12) },
+    });
+
+    await freeze(tx);
+
+    expect(writeMark).toHaveBeenCalledTimes(1);
+    expect(stageBell).toHaveBeenCalledTimes(2);
+  });
+});
+
+it("a plan that is no longer live is left alone", async () => {
+  const { tx, writeMark } = frozenTx({
+    wrapper: {
+      ...planWrapper,
+      subscription: { ...planWrapper.subscription, status: "CANCELLED" },
+    },
+  });
+
+  expect(await freeze(tx)).toBeNull();
+  expect(writeMark).not.toHaveBeenCalled();
 });
 
 it("with nothing placed: no session is cancelled, no email names one, and the notice carries no date", async () => {

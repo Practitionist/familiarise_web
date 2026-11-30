@@ -66,6 +66,12 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEventSafe: recordSystemEvent,
   };
 });
+const mockFreezePlan = jest.fn(async (..._a: unknown[]) => null);
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  ...jest.requireActual("../../lib/booking/dispute-freeze"),
+  freezePlanForDispute: (...a: unknown[]) => mockFreezePlan(...a),
+}));
+
 jest.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({ payments: { fetch: async () => ({}) } }),
@@ -381,6 +387,36 @@ beforeEach(() => {
 });
 
 describe("LOST dispute on a PAID consultant earning — the clawback", () => {
+  test.each([
+    ["moves into another live status", "under_review"],
+    ["is redelivered in the live status it already has", "open"],
+  ])(
+    "an update that %s applies the freeze in its transaction",
+    async (_label, status) => {
+      seedPayment(10_000);
+      seedOpenDispute(5_000);
+      mockFreezePlan.mockClear();
+
+      await handleDisputeUpdated("disp_1", status, null);
+
+      expect(mockFreezePlan).toHaveBeenCalledTimes(1);
+      expect(mockFreezePlan.mock.calls[0][1]).toMatchObject({
+        paymentId: "pay_db_1",
+        disputeRowId: "disp_row_1",
+      });
+    },
+  );
+
+  test("a verdict applies no freeze", async () => {
+    seedPayment(10_000);
+    seedOpenDispute(5_000);
+    mockFreezePlan.mockClear();
+
+    await handleDisputeUpdated("disp_1", "won", null);
+
+    expect(mockFreezePlan).not.toHaveBeenCalled();
+  });
+
   test("a lost verdict records what the bank took, capped at the disputed amount, in the status write", async () => {
     seedPayment(10_000);
     seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });

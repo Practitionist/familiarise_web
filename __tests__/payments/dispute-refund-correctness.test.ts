@@ -336,11 +336,46 @@ describe("a dispute freezes the booking its payment bought", () => {
       mockCommitted.mock.invocationCallOrder[0],
     );
 
+    // A redelivery meets the live dispute and applies the freeze again; the
+    // freeze finds its own mark and has nothing to send.
+    freezePlanForDispute.mockResolvedValueOnce(null as never);
     await open("disp_f");
 
     expect(store.disputes).toHaveLength(1);
-    expect(freezePlanForDispute).toHaveBeenCalledTimes(1);
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(2);
     expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+  });
+
+  it("a redelivery for a live dispute that was recorded without a freeze applies it then", async () => {
+    store.disputes.push({
+      id: "disp_row_old",
+      disputeId: "disp_old",
+      status: "UNDER_REVIEW",
+      paymentId: "pay_db_f",
+    });
+
+    await open("disp_old");
+
+    expect(store.disputes).toHaveLength(1);
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(1);
+    expect(freezePlanForDispute.mock.calls[0][1]).toMatchObject({
+      paymentId: "pay_db_f",
+      disputeRowId: "disp_row_old",
+    });
+    expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+  });
+
+  it("a redelivery for a dispute already decided applies nothing", async () => {
+    store.disputes.push({
+      id: "disp_row_old",
+      disputeId: "disp_old",
+      status: "WON",
+      paymentId: "pay_db_f",
+    });
+
+    await open("disp_old");
+
+    expect(freezePlanForDispute).not.toHaveBeenCalled();
   });
 
   it("a dispute that arrives already won freezes nothing and ends nothing", async () => {

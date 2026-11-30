@@ -2,7 +2,10 @@
  * A payment dispute freezes the plan it was raised on, on real Postgres: the
  * placed sessions go back to the plan once however often the webhook is
  * replayed, no door places a session meanwhile, a verdict in the platform's
- * favour moves the plan's end out once, and one against it ends the plan once.
+ * favour moves the plan's end out once by the time it was paused, and one
+ * against it ends the plan once. A live dispute recorded without a freeze is
+ * frozen by the next redelivery or by the poll of stored disputes, and one
+ * first recorded as won disturbs nothing.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -24,10 +27,26 @@ jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
 
+/** What the gateway answers the poll for the dispute under test. */
+const mockGateway = { chargeId: "", status: "open" };
+jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
+  ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
+  getRazorpayDispute: async (disputeId: string) => ({
+    disputeId,
+    status: mockGateway.status,
+    evidence: {},
+    isChargeRefundable: true,
+    dueBy: undefined,
+    paymentId: mockGateway.chargeId,
+    amountDeductedPaise: null,
+  }),
+}));
+
 import {
   handleDisputeCreated,
   handleDisputeUpdated,
 } from "../../../app/api/webhooks/utils";
+import { reconcileDisputes } from "../../../scripts/disputes/reconcile-disputes";
 import { guardAllocationInTx } from "../../../lib/booking/allocation/guards";
 import { DISPUTE_FREEZE_REASON } from "../../../lib/booking/released-sessions";
 
@@ -67,17 +86,47 @@ async function seedRunningPlan() {
   return { ...plan, chargeId, disputeId: `disp_dbtier_${randomUUID()}` };
 }
 
-const openDispute = (plan: { disputeId: string; chargeId: string }) =>
+const openDispute = (
+  plan: { disputeId: string; chargeId: string },
+  status = "open",
+) =>
   handleDisputeCreated(
     plan.disputeId,
     plan.chargeId,
     PRICE,
     "INR",
     "fraud",
-    "open",
+    status,
     null,
     true,
   );
+
+/** A live dispute row as a writer with no freeze would have left it: recorded, nothing paused. */
+async function recordUnfrozenDispute(plan: {
+  appointmentId: string;
+  disputeId: string;
+}) {
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId: plan.appointmentId },
+    select: { id: true },
+  });
+  await prisma.dispute.create({
+    data: {
+      paymentId: payment.id,
+      amountPaise: BigInt(PRICE),
+      reason: "fraud",
+      status: "NEEDS_RESPONSE",
+      disputeId: plan.disputeId,
+      paymentGateway: "RAZORPAY",
+      dueBy: new Date(Date.now() + HOUR_MS),
+    },
+  });
+}
+
+const pauseMarks = (appointmentId: string) =>
+  prisma.bookingStatusHistory.count({
+    where: { appointmentId, reason: "PAYMENT_DISPUTE_PAUSED" },
+  });
 
 const statusesOf = async (appointmentId: string) =>
   (
@@ -112,8 +161,9 @@ it("releases the sessions placed ahead once, however often the webhook is replay
     "CANCELLED",
     "CANCELLED",
   ]);
-  // One history row per released session, not two.
+  // One history row per released session, not two, and one pause mark.
   expect(await freezeRows(plan.appointmentId)).toBe(2);
+  expect(await pauseMarks(plan.appointmentId)).toBe(1);
   expect(
     await prisma.dispute.count({ where: { disputeId: plan.disputeId } }),
   ).toBe(1);
@@ -145,9 +195,12 @@ it("a verdict in the platform's favour moves the plan's end out once", async () 
   const plan = await seedRunningPlan();
   const endBefore = await planEndOf(plan.subscriptionId);
   await openDispute(plan);
-  // The dispute stood open for twenty days.
-  await prisma.dispute.update({
-    where: { disputeId: plan.disputeId },
+  // The plan has stood paused for twenty days.
+  await prisma.bookingStatusHistory.updateMany({
+    where: {
+      appointmentId: plan.appointmentId,
+      reason: "PAYMENT_DISPUTE_PAUSED",
+    },
     data: { createdAt: new Date(Date.now() - 20 * DAY_MS) },
   });
 
@@ -177,5 +230,66 @@ it("a verdict against the platform ends the plan once", async () => {
   expect(endAfter?.getTime()).toBeLessThanOrEqual(Date.now());
   expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
     endAfter?.getTime(),
+  );
+});
+
+it("a live dispute recorded without a freeze is frozen once by a redelivery, and a lost verdict then ends the plan", async () => {
+  const plan = await seedRunningPlan();
+  await recordUnfrozenDispute(plan);
+  expect(await statusesOf(plan.appointmentId)).toEqual([
+    "COMPLETED",
+    "SCHEDULED",
+    "SCHEDULED",
+  ]);
+
+  await openDispute(plan);
+  await openDispute(plan);
+
+  expect(await statusesOf(plan.appointmentId)).toEqual([
+    "COMPLETED",
+    "CANCELLED",
+    "CANCELLED",
+  ]);
+  expect(await pauseMarks(plan.appointmentId)).toBe(1);
+
+  const before = Date.now();
+  await handleDisputeUpdated(plan.disputeId, "lost", null, null, PRICE);
+
+  const endsAt = await planEndOf(plan.subscriptionId);
+  expect(endsAt?.getTime()).toBeGreaterThanOrEqual(before);
+  expect(endsAt?.getTime()).toBeLessThanOrEqual(Date.now());
+});
+
+it("the poll of stored disputes applies the freeze to a live dispute that was never frozen", async () => {
+  const plan = await seedRunningPlan();
+  await recordUnfrozenDispute(plan);
+  mockGateway.chargeId = plan.chargeId;
+  mockGateway.status = "open";
+
+  await reconcileDisputes();
+  await reconcileDisputes();
+
+  expect(await statusesOf(plan.appointmentId)).toEqual([
+    "COMPLETED",
+    "CANCELLED",
+    "CANCELLED",
+  ]);
+  expect(await pauseMarks(plan.appointmentId)).toBe(1);
+});
+
+it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {
+  const plan = await seedRunningPlan();
+  const endBefore = await planEndOf(plan.subscriptionId);
+
+  await openDispute(plan, "won");
+
+  expect(await statusesOf(plan.appointmentId)).toEqual([
+    "COMPLETED",
+    "SCHEDULED",
+    "SCHEDULED",
+  ]);
+  expect(await pauseMarks(plan.appointmentId)).toBe(0);
+  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+    endBefore?.getTime(),
   );
 });

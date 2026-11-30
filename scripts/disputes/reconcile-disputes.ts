@@ -22,9 +22,11 @@ import {
   withRazorpaySdkTimeout,
 } from "../../lib/payments/core/razorpay";
 import {
+  DISPUTE_INACTIVE_FOR_GATING,
   mapDisputeStatus,
   recordedDeductionPaise,
 } from "@/lib/payments/dispute-status";
+import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
@@ -293,7 +295,6 @@ async function reconcileDisputesUnlocked(opts: {
                   disputeId: dispute.disputeId,
                   amountPaise: dispute.amountPaise,
                   paymentId: payment.id,
-                  createdAt: dispute.createdAt,
                   payment: { amount: payment.amount },
                 },
                 newStatus,
@@ -400,6 +401,14 @@ async function reconcileDisputesUnlocked(opts: {
             evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
             isChargeRefundable: gatewayDispute.isChargeRefundable,
           },
+        });
+      }
+      // A dispute still live has the freeze applied, so a plan that was not
+      // paused when the dispute was recorded is paused by the next poll.
+      if (!DISPUTE_INACTIVE_FOR_GATING.includes(newStatus)) {
+        await ensurePlanFrozenForDispute({
+          paymentId: dispute.paymentId,
+          disputeRowId: dispute.id,
         });
       }
     } catch (error) {
