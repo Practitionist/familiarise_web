@@ -117,7 +117,7 @@ export async function cancelUpload(id: string): Promise<void> {
   );
 }
 
-function readBlob(blob: Blob): Promise<Uint8Array> {
+function readBlob(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -139,15 +139,19 @@ export function probeLocalFile(file: Blob): Promise<Mp4Probe> {
   });
 }
 
-/** The local file's content fingerprint, its parts cut at `partSizeBytes`. */
+/** The local file's content fingerprint, its parts cut at `partSizeBytes`; an abort stops it before the next part. */
 export function fingerprintLocalFile(
   file: Blob,
   partSizeBytes: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   return fileFingerprint({
     size: file.size,
     partSizeBytes,
-    read: (start, endExclusive) => readBlob(file.slice(start, endExclusive)),
+    read: (start, endExclusive) => {
+      signal?.throwIfAborted();
+      return readBlob(file.slice(start, endExclusive));
+    },
   });
 }
 
