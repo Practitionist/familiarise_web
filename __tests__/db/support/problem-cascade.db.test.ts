@@ -5,6 +5,9 @@ import { stageBell } from "../../../lib/novu/stage-bell";
 import { patchSupportCaseLifecycle } from "../../../lib/support/case-service";
 import { cascadeResolvedProblems } from "../../../lib/support/problem-cascade";
 import { caseVersion, seedCase, seedUser } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 // A pass-through spy: staging stays real; the test uses it as the seam to reopen mid-run.
 jest.mock("../../../lib/novu/stage-bell", () => {
