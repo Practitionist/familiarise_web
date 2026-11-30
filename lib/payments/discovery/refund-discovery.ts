@@ -146,9 +146,12 @@ function expiredKind(entry: {
   failures?: number;
   untried?: boolean;
   pending?: boolean;
+  settled?: boolean;
 }): NotHeld["kind"] {
   if (entry.failures) return "failed";
   if (entry.untried) return "untried";
+  // Seen settled, so what kept it from being booked was the handler.
+  if (entry.settled) return "deferred";
   if (entry.pending) return "pending";
   return "deferred";
 }
@@ -279,8 +282,8 @@ function withoutGatewayReadTurn(
   listed: RazorpayListedRefund,
 ): boolean {
   const { remembered, nowSeconds } = pass;
-  // A remembered pending refund the list now shows settled is due at once: its booking does not
-  // wait out the retry time, and the mark is kept until the handler has taken it.
+  // A remembered pending refund the list first shows settled is due at once: its booking does not
+  // wait out the retry time. The mark is kept until the handler has taken it.
   const prior = remembered.get(listed.id);
   if (prior?.pending) {
     const { settled: _wasSettled, ...unmarked } = prior;
@@ -291,10 +294,9 @@ function withoutGatewayReadTurn(
       settledNow
         ? {
             ...unmarked,
-            triedAt: Math.min(
-              prior.triedAt,
-              nowSeconds - DEFERRED_RETRY_SECONDS,
-            ),
+            triedAt: prior.settled
+              ? prior.triedAt
+              : Math.min(prior.triedAt, nowSeconds - DEFERRED_RETRY_SECONDS),
             settled: true,
           }
         : unmarked,
@@ -365,7 +367,17 @@ async function handOverRefund(
     if (outcome === "unknown-payment") {
       pass.unknownPayment.push(listed.id);
       if (localOrderId === undefined) pass.gatewayReadDeferrals++;
-      if (!rememberRefund(pass, listed.id, tried)) {
+      // A remembered pending refund stays one, so the read by id still reaches it once the listing does not.
+      const deferred = remembered.get(listed.id)?.pending
+        ? {
+            ...tried,
+            pending: true,
+            ...(mapGatewayRefundStatus(listed.status) === RefundStatus.PENDING
+              ? {}
+              : { settled: true }),
+          }
+        : tried;
+      if (!rememberRefund(pass, listed.id, deferred)) {
         pass.notHeld.push({ id: listed.id, kind: "deferred" });
       }
       return;
@@ -496,9 +508,8 @@ function expireRemembered(pass: RefundPass, windowTo: number | null): void {
         : windowTo !== null &&
           entry.createdAt <= windowTo - DEFERRED_KEEP_SECONDS;
       if (!expired) continue;
-      // One seen settled waits for its hand-over; one given up on was reported then.
-      if (entry.settled && !givenUp(entry)) continue;
       entries.delete(id);
+      // One given up on was reported then.
       if (givenUp(entry)) continue;
       pass.notHeld.push({ id, kind: expiredKind(entry) });
     }

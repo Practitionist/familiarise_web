@@ -758,6 +758,53 @@ describe("a remembered pending refund the listing window no longer reaches", () 
     );
   });
 
+  it("seen processed by id and deferred by the handler: stays in by-id recovery, waits six hours, and is booked once its payment is recorded", async () => {
+    remembering([pendingEntry("rfnd_topup", 12)]);
+    mockFetchRefund.mockResolvedValue(byId("rfnd_topup", "processed", 12));
+    mockHandleRefundCreated.mockResolvedValue(deferral());
+
+    const first = await discoverGatewayRefunds(never, NOW);
+
+    expect(first).toMatchObject({ polled: 1, unknownPayment: 1, notHeld: 0 });
+    expect(positionOf(first).deferred).toEqual([
+      {
+        id: "rfnd_topup",
+        createdAt: NOW_S - 12 * DAY_S,
+        triedAt: NOW_S,
+        pending: true,
+        settled: true,
+      },
+    ]);
+
+    mockHandleRefundCreated.mockResolvedValue(undefined);
+    resume(first);
+    const early = await discoverGatewayRefunds(never, minutesLater(15));
+    expect(mockFetchRefund).toHaveBeenCalledTimes(1);
+
+    resume(early);
+    const later = await discoverGatewayRefunds(never, minutesLater(6 * 60));
+
+    expect(mockFetchRefund).toHaveBeenCalledTimes(2);
+    expect(later).toMatchObject({ polled: 1, noRefundRow: 1 });
+    expect(positionOf(later).deferred).toEqual([]);
+  });
+
+  it("still deferred by the handler 30 days after its creation: leaves and is reported as deferred, not as pending", async () => {
+    remembering([{ ...pendingEntry("rfnd_topup", 30, 1), settled: true }]);
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(run).toMatchObject({ polled: 0, notHeld: 1 });
+    expect(positionOf(run).deferred).toEqual([]);
+    expect(mockStanding).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: "reconcile-pending-refunds:discovery-not-held",
+        ids: ["rfnd_topup"],
+        message: expect.stringContaining("Deferred by the handler: rfnd_topup"),
+      }),
+    );
+  });
+
   it("keeps the refund when a read by id fails and reads it again six hours later, however often the read fails", async () => {
     remembering([pendingEntry("rfnd_topup", 12)]);
     mockFetchRefund.mockRejectedValue(new Error("Gateway unavailable"));
@@ -869,6 +916,35 @@ describe("a remembered pending refund the list now shows processed", () => {
     expect(mockHandleRefundCreated.mock.calls[0][4]).toBe("processed");
     expect(run).toMatchObject({ noRefundRow: 1, waiting: 0 });
     expect(positionOf(run).deferred).toEqual([]);
+  });
+
+  it("waits out the retry time after the handler deferred it, like any deferral that costs a gateway read", async () => {
+    noPaymentHeld();
+    storedState({
+      since: NOW_S - 900,
+      window: null,
+      cutRuns: 0,
+      deferred: [
+        {
+          id: "rfnd_topup",
+          createdAt: NOW_S - 2 * DAY_S,
+          triedAt: NOW_S - 900,
+          pending: true,
+          settled: true,
+        },
+      ],
+    });
+    mockList.mockResolvedValue([
+      listed("rfnd_topup", { created_at: NOW_S - 2 * DAY_S }),
+    ]);
+
+    const run = await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ waiting: 1 });
+    expect(positionOf(run).deferred).toEqual([
+      expect.objectContaining({ id: "rfnd_topup", triedAt: NOW_S - 900 }),
+    ]);
   });
 
   it("is kept, not expired as pending, when the run has no turn left for it at 7 days", async () => {
