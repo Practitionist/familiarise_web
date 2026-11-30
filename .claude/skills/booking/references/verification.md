@@ -67,10 +67,12 @@ check that depends on it (`npx prisma generate && npx tsc --noEmit`) and expect
 to regenerate again before switching worktrees. This hazard is documented
 nowhere else in the repo; treat this paragraph as the reference.
 
-Never run an ad hoc `prisma generate` outside the heavy lock
-(`/tmp/fw-heavy.lock`). `scripts/dev/pre-push-checks.sh` and
-`scripts/dev/db-tier-local.sh` each generate inside it; the database tier also
-exits 4 if the client's `schema.prisma` copy changes while jest runs.
+`scripts/dev/pre-push-checks.sh` and `scripts/dev/db-tier-local.sh` each
+generate inside the heavy lock (`/tmp/fw-heavy.lock`). An ad hoc generate, a
+postinstall or a build does not take that lock, so one that rewrites the client
+during a database tier run voids it: the script exits 4 even if the same schema
+was generated again, and the run must be repeated. It aborts before jest if the
+client it generated is already another schema's.
 
 A related, opposite trap: `jest.config.ts` ignores `/\.claude/worktrees/`, which
 covers agent checkouts nested under `.claude/` but **not** the `~/Desktop/fw-*`

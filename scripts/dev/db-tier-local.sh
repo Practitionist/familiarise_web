@@ -6,7 +6,8 @@
 # --log-statements runs Postgres with log_statement=all and writes the
 # statements jest issued to <log-file>.statements; exit 3 when jest passed but
 # the count is unavailable (no log, no marker, no statements).
-# Exit 4: another worktree regenerated the shared Prisma client during the run.
+# Exit 4: the shared Prisma client was rewritten during the run, even with the
+# same content, so the results are void.
 set -u
 
 LOG_STATEMENTS=false
@@ -59,14 +60,6 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   until mkdir "$LOCK" 2>/dev/null; do sleep 15; done
 fi
 HAVE_LOCK=true
-
-# Every worktree shares one generated client: generate it from this schema
-# inside the lock, and hash its schema copy to catch a swap during the run.
-CLIENT_SCHEMA=node_modules/.prisma/client/schema.prisma
-client_schema_hash() { sha256sum "$CLIENT_SCHEMA" 2>/dev/null | cut -d' ' -f1; }
-"$BIN/prisma" generate || die "prisma generate failed"
-CLIENT_HASH="$(client_schema_hash)"
-[[ -n "$CLIENT_HASH" ]] || die "no generated client schema at $CLIENT_SCHEMA"
 
 HEAD_START="$(git rev-parse --short HEAD)"
 echo "head start: $HEAD_START"
@@ -148,6 +141,43 @@ psql_file() { # psql_file <sql-file>
   docker exec -i "$NAME" psql -U postgres -d ci -v ON_ERROR_STOP=1 -q <"$sql_file" >/dev/null
 }
 
+# Every worktree shares one generated client, so it is generated inside the
+# lock. File identity and times show a rewrite that a content hash would miss.
+CLIENT=node_modules/.prisma/client
+client_fingerprint() {
+  node -e '
+    const fs = require("fs");
+    for (const file of process.argv.slice(1)) {
+      const s = fs.statSync(file, { bigint: true });
+      console.log([file, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(" "));
+    }
+  ' "$CLIENT/index.js" "$CLIENT/schema.prisma"
+}
+
+# Compares the schema inside the index.js that jest loads with the given file,
+# without whitespace: generate formats the schema and writes LF.
+client_schema_check() {
+  local schema="$1"
+  node -e '
+    const fs = require("fs");
+    const [client, schema] = process.argv.slice(1);
+    const lines = fs.readFileSync(client, "utf8").split("\n").map((l) => l.trim());
+    const found = lines.filter((l) => l.startsWith("\"inlineSchema\":"));
+    if (found.length !== 1) throw new Error("expected one inlineSchema line, found " + found.length);
+    const inline = JSON.parse("{" + found[0].replace(/,$/, "") + "}").inlineSchema;
+    const strip = (text) => text.replace(/\s+/g, "");
+    console.log(strip(inline) === strip(fs.readFileSync(schema, "utf8")) ? "same" : "different");
+  ' "$CLIENT/index.js" "$schema"
+}
+
+"$BIN/prisma" generate || die "prisma generate failed"
+# The fingerprint comes first, so a swap after it still changes the last one.
+CLIENT_START="$(client_fingerprint)" || die "no generated client in $CLIENT"
+CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
+  die "could not compare $CLIENT/index.js with prisma/schema.prisma"
+[[ "$CLIENT_SCHEMA" == same ]] ||
+  die "the generated client does not match prisma/schema.prisma: another generate replaced it; rerun"
+
 "$BIN/prisma" migrate diff --from-empty --to-schema prisma/schema.prisma --script \
   >"$WORK/schema.sql" || die "prisma migrate diff failed"
 psql_file "$WORK/schema.sql" || die "schema load failed"
@@ -166,9 +196,10 @@ fi
 "$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false "$@"
 JEST_RC=$?
 CLIENT_SWAPPED=false
-if [[ "$(client_schema_hash)" != "$CLIENT_HASH" ]]; then
+CLIENT_END="$(client_fingerprint)" || CLIENT_END=""
+if [[ "$CLIENT_END" != "$CLIENT_START" ]]; then
   CLIENT_SWAPPED=true
-  echo "CLIENT SWAPPED: $CLIENT_SCHEMA changed during jest; these results are void"
+  echo "CLIENT SWAPPED: $CLIENT was rewritten during the run; these results are void"
 fi
 
 # A measurement is a count read from the log after the marker; anything else is
@@ -208,7 +239,7 @@ echo "head end: $HEAD_END"
   if [[ "$LOG_STATEMENTS" == true ]]; then echo "statements: $STATEMENTS_NOTE"; fi
   echo "head end: $HEAD_END"
   if [[ "$CLIENT_SWAPPED" == true ]]; then
-    echo "CLIENT SWAPPED: another worktree regenerated the Prisma client mid-run; rerun"
+    echo "CLIENT SWAPPED: the shared Prisma client was rewritten mid-run; rerun"
   fi
   echo "log: $LOG_FILE"
 } >&3
