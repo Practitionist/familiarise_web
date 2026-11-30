@@ -1635,6 +1635,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             (n, b) => n + b.deleted,
             0,
           ),
+          imageErasedOwnerDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.erasedOwnerDeleted,
+            0,
+          ),
           imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
           imageUnparseableReferences: r.imageBuckets.reduce(
             (n, b) => n + b.unparseableReferences,

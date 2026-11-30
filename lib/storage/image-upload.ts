@@ -24,6 +24,7 @@ import {
   readStagedObject,
   signStagedUpload,
 } from "./upload-staging";
+import { profileFolder } from "./profile-folders";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
 import {
   IMAGE_TARGET_POLICY,
@@ -64,11 +65,11 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 function imageFolder(owner: ImageOwner): string {
   switch (owner.target) {
     case "AVATAR":
-      return `avatars/${owner.userId}`;
+      return profileFolder("avatars", owner.userId);
     case "DISPLAY_IMAGE":
-      return `display/${owner.userId}`;
+      return profileFolder("display", owner.userId);
     case "CONSULTANT_COVER":
-      return `covers/${owner.consultantProfileId}`;
+      return profileFolder("covers", owner.consultantProfileId);
     case "PLAN_COVER":
       return `${owner.planType}/${owner.planId}`;
     case "ORG_LOGO":

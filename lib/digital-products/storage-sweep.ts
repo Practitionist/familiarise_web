@@ -136,7 +136,7 @@ type DeadUploadRow = {
 /**
  * Which selected files are dead in this run: no session (single-PUT), a session
  * already closed, or a live one this run claimed past its window. An expired OPEN
- * session is read back from R2 first: completed is promoted and kept, inconclusive
+ * session is first aborted at R2 and read back: completed is promoted and kept, inconclusive
  * waits for the next run. Answers the dead files and the sessions whose R2 upload to abort.
  */
 async function claimDeadFiles(
