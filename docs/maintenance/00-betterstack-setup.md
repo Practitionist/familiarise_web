@@ -278,21 +278,21 @@ This tests the full OFFLINE → incident created → maintenance ended → incid
 
 ## Account Details (Current Setup)
 
-| Item                   | Value                                                                                                                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **BetterStack URL**    | https://uptime.betterstack.com/team/t332379                                                                                                                                                                                     |
-| **Email**              | teetangh@gmail.com                                                                                                                                                                                                              |
-| **Plan**               | Free                                                                                                                                                                                                                            |
-| **Monitor 1**          | `https://familiarisenow.com` (public: "Website")                                                                                                                                                                                |
-| **Monitor 2**          | `https://familiarisenow.com/api/health` (public: "API Health")                                                                                                                                                                  |
-| **Monitor 3**          | `familiarise job fleet probe (prod)` (5189236), on `/api/health/jobs`                                                                                                                                                           |
-| **Heartbeats**         | `familiarise cron-tick (prod)` (521597), `familiarise ops digest (prod)` (523773); `sentry-canary` and `actions-daily` once the owner creates them ([what each alert means](#what-each-alert-means-and-the-first-three-checks)) |
-| **Check frequency**    | 3 minutes (free plan minimum) for monitors 1 and 2; 5 minutes for monitor 3                                                                                                                                                     |
-| **API Health timeout** | 60 s request timeout, 1 min confirmation (see Step 3, #1557)                                                                                                                                                                    |
-| **Alert type**         | Email only (push/SMS require paid plan)                                                                                                                                                                                         |
-| **Status page**        | https://familiarise.betteruptime.com                                                                                                                                                                                            |
-| **API token name**     | "Familiarise Production"                                                                                                                                                                                                        |
-| **API base URL**       | `https://uptime.betterstack.com/api/v2`                                                                                                                                                                                         |
+| Item                   | Value                                                                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **BetterStack URL**    | https://uptime.betterstack.com/team/t332379                                                                                                                                                                    |
+| **Email**              | teetangh@gmail.com                                                                                                                                                                                             |
+| **Plan**               | Free                                                                                                                                                                                                           |
+| **Monitor 1**          | `https://familiarisenow.com` (public: "Website")                                                                                                                                                               |
+| **Monitor 2**          | `https://familiarisenow.com/api/health` (public: "API Health")                                                                                                                                                 |
+| **Monitor 3**          | `familiarise job fleet probe (prod)` (5189236), on `/api/health/jobs`                                                                                                                                          |
+| **Heartbeats**         | `familiarise cron-tick (prod)` (521597), `familiarise ops digest (prod)` (523773); to create: `sentry-canary` and `actions-daily` ([what each alert means](#what-each-alert-means-and-the-first-three-checks)) |
+| **Check frequency**    | 3 minutes (free plan minimum) for monitors 1 and 2; 5 minutes for monitor 3                                                                                                                                    |
+| **API Health timeout** | 60 s request timeout, 1 min confirmation (see Step 3, #1557)                                                                                                                                                   |
+| **Alert type**         | Email only (push/SMS require paid plan)                                                                                                                                                                        |
+| **Status page**        | https://familiarise.betteruptime.com                                                                                                                                                                           |
+| **API token name**     | "Familiarise Production"                                                                                                                                                                                       |
+| **API base URL**       | `https://uptime.betterstack.com/api/v2`                                                                                                                                                                        |
 
 ---
 
@@ -521,14 +521,14 @@ The digest pings the URL only after `deliver()` accepted the email. After a fail
 
 ## What each alert means and the first three checks
 
-Four heartbeats watch for silence. A heartbeat incident has one of two causes: a `/fail` ping, which opens an incident at once, or no ping inside the period plus the grace window. The table gives what each heartbeat watches and its timing; the subsections give the first three checks when it pages.
+Two heartbeats exist and two are to create. A heartbeat watches for silence: Better Stack raises an incident when no ping arrives inside the period plus the grace window. A `/fail` ping reports an explicit failure and marks the heartbeat as failed. **A heartbeat that has never been pinged stays Pending and opens no incident** ([vendor page](https://betterstack.com/docs/uptime/cron-and-heartbeat-monitor/)), so an unset URL or token on a new heartbeat pages nobody. Silence means something only after one accepted ping and a read-back of status `up`. The table gives what each heartbeat watches and its timing; the subsections give the first three checks when it pages.
 
-| Heartbeat                                | Pinged by                                                                                                                           | Period and grace      | State                                      |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------ |
-| `familiarise cron-tick (prod)` (521597)  | `pingHeartbeat` in `netlify/functions/cron-tick.mts`, once per completed tick, from `BETTERSTACK_HEARTBEAT_URL`                     | 5 minutes, 10 minutes | Paused with the fleet                      |
-| `familiarise ops digest (prod)` (523773) | `runOpsDigest` in `lib/observability/ops-digest.ts`, after `deliver()` accepted the digest, from `BETTERSTACK_DIGEST_HEARTBEAT_URL` | 24 hours, 3 hours     | Paused with the fleet                      |
-| `sentry-canary`                          | the `sentry-ingest-canary` registry job, from `BETTERSTACK_CANARY_HEARTBEAT_URL`                                                    | 24 hours, 6 hours     | Created paused; unpaused at go-live step 1 |
-| `actions-daily`                          | the last step of `.github/workflows/cron-heartbeat.yml`, from the GitHub secret `BETTERSTACK_ACTIONS_HEARTBEAT_URL`                 | 24 hours, 8 hours     | Live after its first ping                  |
+| Heartbeat                                | Pinged by                                                                                                                           | Period and grace      | State                                          |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------- |
+| `familiarise cron-tick (prod)` (521597)  | `pingHeartbeat` in `netlify/functions/cron-tick.mts`, once per completed tick, from `BETTERSTACK_HEARTBEAT_URL`                     | 5 minutes, 10 minutes | Paused with the fleet                          |
+| `familiarise ops digest (prod)` (523773) | `runOpsDigest` in `lib/observability/ops-digest.ts`, after `deliver()` accepted the digest, from `BETTERSTACK_DIGEST_HEARTBEAT_URL` | 24 hours, 3 hours     | Paused with the fleet                          |
+| `sentry-canary`                          | the `sentry-ingest-canary` registry job, from `BETTERSTACK_CANARY_HEARTBEAT_URL`                                                    | 24 hours, 6 hours     | To create (paused); unpaused at go-live step 1 |
+| `actions-daily`                          | the last step of `.github/workflows/cron-heartbeat.yml`, from the GitHub secret `BETTERSTACK_ACTIONS_HEARTBEAT_URL`                 | 24 hours, 8 hours     | To create (not paused); the secret is not set  |
 
 The digest and canary pings both go through `pingBetterStackHeartbeat` (`lib/observability/heartbeat.ts`), which never throws and records `pinged`, `pinged-fail`, `ping-failed` or `not-configured` on the run row. The Actions heartbeat is not paused with the fleet, because the Actions-scheduled workflows keep running while the ticker is stood down.
 
@@ -542,7 +542,7 @@ Silence means no production tick completed for 15 minutes.
 
 ### The digest heartbeat
 
-A `/fail` means the digest ran and its email was refused, held or thrown; silence means the digest did not run.
+A `/fail` means the digest ran and its email was refused, held or thrown. Silence means the digest did not run, its ping failed, or the URL is unset.
 
 1. Read the newest `ops-digest` run row: `result.summary.success` and `result.summary.heartbeat`.
 2. For a `/fail`, check the email: the effective `EMAIL_DELIVERY_MODE`, an own-domain `OBSERVABILITY_ALERT_EMAIL`, and any `FailedEmail` row for the digest.
@@ -550,10 +550,11 @@ A `/fail` means the digest ran and its email was refused, held or thrown; silenc
 
 ### The canary heartbeat
 
-The canary heartbeat's value is a page on a `rejecting` verdict that does not depend on Resend or on the telemetry source. A canary that never runs is already caught by the freshness probe (`/api/health/jobs`), so it is not the reason this heartbeat exists.
+The canary heartbeat's value is a signal on a `rejecting` verdict that does not depend on Resend or on the telemetry source. A canary that never runs is already caught by the freshness probe (`/api/health/jobs`), so it is not the reason this heartbeat exists.
 
 - A `/fail` means Sentry is dropping errors (`rejecting`).
-- Silence means the stats read failed (`stats-unreadable`, which sends no ping), the token is unset (the config skip sends no ping), or the canary did not run.
+- Silence on a heartbeat that has been pinged before means the stats read failed (`stats-unreadable`, which sends no ping), the ping itself failed (`ping-failed`), the URL or the token was unset (`not-configured`, or the config skip), or the canary did not run.
+- A heartbeat that was never pinged stays Pending and pages for none of these.
 
 1. Read the newest `sentry-ingest-canary` run row: `result.summary.verdict`, `detail`, `rejections` and `heartbeat`.
 2. For `rejecting`, follow the remedy in the alert email: a spent allowance needs triage or a higher plan, a throttle clears on its own ([the canary](../observability/sentry/06-ingest-canary.md)).
@@ -561,7 +562,7 @@ The canary heartbeat's value is a page on a `rejecting` verdict that does not de
 
 ### The Actions heartbeat
 
-Silence means GitHub Actions did not run the daily check, a watched workflow stalled, or the check failed. The step pings only after `scripts/ci/check-cron-heartbeat.ts` passes. It skips while the secret is unset, and a failed `curl` is a warning that never fails the job. The scheduled 04:40 UTC run starts late: runs from 2026-11-14 to 2026-11-29 started between 11:44 and 15:20 UTC, and the largest gap between two runs was 26 h 29 m. The 8-hour grace covers that gap. A 3-hour grace would page on ordinary queueing.
+Silence on a heartbeat that has been pinged before means GitHub Actions did not run the daily check, a watched workflow stalled, the check failed, the ping failed, or the secret was removed. The step pings only after `scripts/ci/check-cron-heartbeat.ts` passes. It skips while the secret is unset, and a failed `curl` is a warning that never fails the job. The scheduled 04:40 UTC run starts late: runs from 2026-11-14 to 2026-11-30 started between 11:44 and 16:10 UTC, and the largest gap between two starts was 26 h 29 m. The 24-hour period and 8-hour grace allow 32 hours, which covers that window. It would not have covered every gap: the run of 2026-08-27 started 34 h 14 m after the one before it. A single failed check also leaves about 47 hours between passing runs, so it pages, as intended.
 
 1. List the recent runs: `gh run list --workflow cron-heartbeat.yml --limit 5`. No run at all means Actions is refusing the schedule; check the Actions budget and that the workflow is still enabled (`gh workflow list --all`).
 2. For a failed run, read its log (`gh run view <id> --log-failed`); `check-cron-heartbeat.ts` names the watched workflow that stopped.
@@ -583,11 +584,11 @@ printf "Authorization: Bearer %s" "$BETTERSTACK_API_KEY" | curl -sS -X POST -H @
   | jq '{id: .data.id, paused: .data.attributes.paused}'
 ```
 
-Copy each heartbeat's URL from the dashboard. Set `BETTERSTACK_CANARY_HEARTBEAT_URL` in the Netlify production context (Functions scope) and redeploy. Set the GitHub secret with `gh secret set BETTERSTACK_ACTIONS_HEARTBEAT_URL`, which reads the value from stdin, then run `gh workflow run cron-heartbeat.yml` and read the heartbeat back as Up. The canary heartbeat is unpaused with the fleet, at go-live step 1 ([how to resume](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time)).
+Copy each heartbeat's URL from the dashboard. Set `BETTERSTACK_CANARY_HEARTBEAT_URL` in the Netlify production context (Functions scope) and redeploy. Set the GitHub secret with `gh secret set BETTERSTACK_ACTIONS_HEARTBEAT_URL`, which reads the value from stdin, then run `gh workflow run cron-heartbeat.yml`. A new heartbeat stays Pending until its first ping, so do not call the Actions heartbeat done until that run has passed and the heartbeat reads `paused: false` and status `up`. The canary heartbeat is unpaused with the fleet, at go-live step 1, and needs one `accepted` run by hand after the unpause, then the same read-back ([how to resume](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time)).
 
 ### Open decision: a checkout write-path probe
 
-No monitor exercises checkout today, and this is an open owner decision, not an oversight. The billing guardrails forbid any new external pinger (`.claude/skills/billing-guardrails/references/netlify.md`), and the site is above the invocation tier that led to the fleet pause. The facts for the decision:
+No monitor exercises the checkout write path today. Whether to add one is left to the owner, who has not decided. The billing guardrails say never to re-introduce an external pinger (`.claude/skills/billing-guardrails/references/netlify.md`). The [pause decision](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md) records that function invocations crossed the 125,000 free tier in the September and October cycles. The facts for the decision:
 
 - An anonymous `POST /api/checkout` with `{}` answers 401, because `requireApiAuth` runs before the body is parsed. A probe would prove routing and auth, not the write path.
 - The route is not rate-limited for that request.

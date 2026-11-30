@@ -131,16 +131,39 @@ describe("sentry-ingest-canary heartbeat", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the verdict when the ping fails, and pings before a throwing quota check", async () => {
+  it("keeps the verdict when the ping fails", async () => {
     jest.mocked(checkSentryIngest).mockResolvedValue(check("accepted"));
     fetchMock.mockRejectedValueOnce(new Error("ECONNRESET"));
     await expect(runCanary()).resolves.toMatchObject({
       status: 200,
       body: { healthy: true, heartbeat: "ping-failed" },
     });
+  });
 
+  it("has already pinged when the quota check throws", async () => {
+    jest.mocked(checkSentryIngest).mockResolvedValue(check("accepted"));
     jest.mocked(checkSentryQuota).mockRejectedValue(new Error("quota read"));
     await expect(runCanary()).resolves.toMatchObject({ status: 500 });
-    expect(fetchMock).toHaveBeenLastCalledWith(HEARTBEAT, expect.anything());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(HEARTBEAT, expect.anything());
+  });
+
+  it("pings while the alert email is still pending", async () => {
+    jest.mocked(checkSentryIngest).mockResolvedValue(check("rejecting"));
+    let finishAlert: (sent: boolean) => void = () => undefined;
+    jest.mocked(sendSentryIngestAlert).mockReturnValue(
+      new Promise((resolve) => {
+        finishAlert = resolve;
+      }),
+    );
+    const run = runCanary();
+    // Enough turns for the run to reach its alert and go no further.
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+    const alertsStarted = jest.mocked(sendSentryIngestAlert).mock.calls.length;
+    const pingsWhilePending = fetchMock.mock.calls.map(([url]) => url);
+    finishAlert(true);
+    await run;
+    expect(alertsStarted).toBe(1);
+    expect(pingsWhilePending).toEqual([`${HEARTBEAT}/fail`]);
   });
 });

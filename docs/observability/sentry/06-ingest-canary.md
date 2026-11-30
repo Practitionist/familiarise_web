@@ -50,14 +50,14 @@ A worked example from the live organisation, read on 2026-10-31 over 30 days: `a
 
 When the email is taken, the same text is mirrored to `SLACK_OPS_WEBHOOK_URL` if it is set. The remedy is chosen per case, because the wrong action is worse than no alert: a spent allowance is told to triage or raise the plan, a throttle is told it clears on its own and not to buy a plan, and an unreadable read is told to check the token, the API URL and the organisation slug.
 
-The third channel is a Better Stack heartbeat, the `sentry-canary` heartbeat (24-hour period, 6-hour grace) at `BETTERSTACK_CANARY_HEARTBEAT_URL`. Its value is that a `rejecting` verdict pages without depending on Resend or on the telemetry source. The registry run pings it through `pingBetterStackHeartbeat` (`lib/observability/heartbeat.ts`), at the same time as the alert email, so a slow send or a failing quota check cannot drop the ping:
+The third channel is a Better Stack heartbeat, the `sentry-canary` heartbeat (to create: 24-hour period, 6-hour grace) at `BETTERSTACK_CANARY_HEARTBEAT_URL`. Its value is that a `rejecting` verdict is reported without depending on Resend or on the telemetry source. The registry run pings it through `pingBetterStackHeartbeat` (`lib/observability/heartbeat.ts`), at the same time as the alert email, so a slow send or a failing quota check cannot drop the ping:
 
-- `accepted` pings the URL, and `rejecting` pings `<url>/fail`, which opens an incident at once.
-- `stats-unreadable` sends no ping and records `heartbeat: null`, so an unreadable read pages when the grace window runs out, about six hours after the missed ping, unless a re-run by hand gets an answer first.
-- The token skip, a held or unavailable lease, maintenance and an off-production refusal all stop the run before the ping, so they send nothing.
+- `accepted` pings the URL, and `rejecting` pings `<url>/fail`, which marks the heartbeat as failed.
+- `stats-unreadable` sends no ping and records `heartbeat: null`, so on a heartbeat that has been pinged before, an unreadable read pages when the grace window runs out, about six hours after the missed ping, unless a re-run by hand gets an answer first.
+- The token skip, a held lease, maintenance and an off-production refusal all stop the run before the ping, so they send nothing. An unavailable lock table does not: the lease is fail-open, so the canary runs unlocked and pings.
 - The run row records `heartbeat` as `pinged`, `pinged-fail`, `ping-failed` or `not-configured` (URL unset). A failed ping never changes `healthy`.
 
-The heartbeat also goes silent when the canary stops running, but that case already pages through the freshness probe below. The heartbeat starts paused while the fleet is paused and is unpaused at go-live ([the setup runbook](../../maintenance/00-betterstack-setup.md#what-each-alert-means-and-the-first-three-checks)).
+Silence therefore has five causes: an unreadable read, a ping that failed (`ping-failed`), an unset URL (`not-configured`), an unset token, or a canary that did not run. The last one already pages through the freshness probe below. A heartbeat that has never been pinged stays Pending and opens no incident for any of them. It is to be created paused while the fleet is paused, and unpaused at go-live, followed by one accepted run by hand and a read-back of status `up` ([the setup runbook](../../maintenance/00-betterstack-setup.md#what-each-alert-means-and-the-first-three-checks)).
 
 There is no cooldown. The job runs once a day, so an outage that lasts a week sends one reminder a day, and an operator who re-runs it by hand from the System Jobs page gets a fresh answer.
 

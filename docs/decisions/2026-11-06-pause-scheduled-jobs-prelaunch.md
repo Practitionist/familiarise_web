@@ -11,14 +11,14 @@ Before launch, the production database holds only seeded and QA data, so the 5-m
 
 The production ticker stands down through the existing fleet switch rather than a code change. The Upstash key `ops:active_cron_platform` (database `Familiarise`, `warm-hookworm-24098`) is set to `paused-prelaunch`. `otherActivePlatform` in `netlify/functions/cron-tick.mts` treats any value other than `netlify` as "another host is active", so each tick returns before claiming a slot or calling any job. The tick no longer pings its heartbeats while paused, so the monitors that would page are paused with it:
 
-| Monitor                                                                  | Vendor       | State    |
-| ------------------------------------------------------------------------ | ------------ | -------- |
-| `familiarise cron-tick (prod)` heartbeat (521597)                        | Better Stack | paused   |
-| `familiarise ops digest (prod)` heartbeat (523773)                       | Better Stack | paused   |
-| `sentry-canary` heartbeat (created paused by the owner)                  | Better Stack | paused   |
-| `familiarise job fleet probe (prod)` (5189236)                           | Better Stack | paused   |
-| `cron-tick` cron monitor                                                 | Sentry       | disabled |
-| `familiarise job fleet probe (second watcher)` uptime detector (7689936) | Sentry       | disabled |
+| Monitor                                                                  | Vendor       | State             |
+| ------------------------------------------------------------------------ | ------------ | ----------------- |
+| `familiarise cron-tick (prod)` heartbeat (521597)                        | Better Stack | paused            |
+| `familiarise ops digest (prod)` heartbeat (523773)                       | Better Stack | paused            |
+| `sentry-canary` heartbeat                                                | Better Stack | to create, paused |
+| `familiarise job fleet probe (prod)` (5189236)                           | Better Stack | paused            |
+| `cron-tick` cron monitor                                                 | Sentry       | disabled          |
+| `familiarise job fleet probe (second watcher)` uptime detector (7689936) | Sentry       | disabled          |
 
 The homepage and `/api/health` monitors stay on, so an outage of the site itself still pages.
 
@@ -42,7 +42,7 @@ The homepage and `/api/health` monitors stay on, so an outage of the site itself
 
 1. In Upstash, delete the key, or set `ops:active_cron_platform` to `netlify`: `DEL ops:active_cron_platform` in the `Familiarise` database.
 2. After the next 5-minute tick, confirm a new production `cron-tick` row exists in `SystemJobExecution`.
-3. Unpause the four Better Stack items, the `sentry-canary` heartbeat included (`PATCH https://uptime.betterstack.com/api/v2/heartbeats/<id>` and `/monitors/<id>` with `{"paused": false}`). Re-enable the Sentry cron monitor (`sentry api /organizations/practitionist/monitors/cron-tick/ -X PUT -d '{"status":"active"}'`) and the uptime detector (`sentry api /organizations/practitionist/detectors/7689936/ -X PUT -d '{"enabled":true}'`).
+3. Unpause the three Better Stack items, and the `sentry-canary` heartbeat once it is created (`PATCH https://uptime.betterstack.com/api/v2/heartbeats/<id>` and `/monitors/<id>` with `{"paused": false}`). Re-enable the Sentry cron monitor (`sentry api /organizations/practitionist/monitors/cron-tick/ -X PUT -d '{"status":"active"}'`) and the uptime detector (`sentry api /organizations/practitionist/detectors/7689936/ -X PUT -d '{"enabled":true}'`). A heartbeat that has never been pinged stays Pending and opens no incident, so with `SENTRY_STATS_TOKEN` and `BETTERSTACK_CANARY_HEARTBEAT_URL` deployed, run `sentry-ingest-canary` once by hand after the unpause. Require `verdict: "accepted"` and `heartbeat: "pinged"`, then `paused: false` and status `up`.
 4. Run the weekly and quarterly windowed jobs once by hand, if the probe lists them overdue. Run `ops-digest` once, and confirm `/api/health/jobs` answers 200.
 
 ## Deprecated & Superseded Approaches
