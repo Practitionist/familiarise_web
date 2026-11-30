@@ -318,18 +318,29 @@ export function useMultipartUpload(opts: {
     [drive, fail, fingerprintOf, occurrenceId, patch, refuseOtherFile],
   );
 
-  /** Resumes from R2's part list; after a reload the host picks the same file again. */
+  /**
+   * Resumes from R2's part list; after a reload the host picks the same file again.
+   * Without the file, a session past OPEN goes on to verify, and an OPEN one waits for the file.
+   */
   const resume = useCallback(
     async (picked?: File) => {
       const known = sessionRef.current;
       const file = picked ?? fileRef.current;
-      if (!known || !file) return;
+      if (!known) return;
       // Cancel aborts the check and gives the session back itself.
       const controller = new AbortController();
       controllerRef.current = controller;
       const { signal } = controller;
       patch({ state: "checking", message: null });
       try {
+        if (!file) {
+          const session = await readUpload(known.id);
+          if (signal.aborted) return;
+          sessionRef.current = session;
+          if (session.status === "OPEN") patch({ state: "resumable" });
+          else await finish(session);
+          return;
+        }
         const fingerprint = await fingerprintOf(
           file,
           known.partSizeBytes,
