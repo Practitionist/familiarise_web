@@ -634,7 +634,9 @@ async function releaseByPurpose(
   for (const session of sessions) {
     let failed: string[];
     try {
-      failed = await releaseUploadStorage([session], bucketOf(session));
+      failed = await releaseUploadStorage([session], {
+        bucket: bucketOf(session),
+      });
     } catch (error) {
       // An unconfigured product bucket is a failure to report, never a throw after commit.
       failed = [
