@@ -5,6 +5,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
 import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import { profileFolder } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { stagingKey } from "@/lib/storage/upload-staging";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
@@ -24,11 +25,15 @@ const DOCUMENTS = "documents";
 type FileBucket =
   typeof PROFILE_IMAGES | typeof PROFILE_MEDIA | typeof DOCUMENTS;
 type PurgeBucket = FileBucket | typeof UPLOAD_STAGING_BUCKET;
+/**
+ * Staging first: once the owner's staged folders are empty an in-flight commit
+ * has no source to copy, and a copy made before that is in the public listings.
+ */
 const PURGE_BUCKETS: readonly PurgeBucket[] = [
+  UPLOAD_STAGING_BUCKET,
   PROFILE_IMAGES,
   PROFILE_MEDIA,
   DOCUMENTS,
-  UPLOAD_STAGING_BUCKET,
 ];
 
 /** Object paths the scrub collected before nulling or deleting what named them, by bucket. */
@@ -202,10 +207,14 @@ export async function scrubProfileFilesTx(
 
   return {
     [PROFILE_IMAGES]: [
-      ...ownedObject(PROFILE_IMAGES, `avatars/${userId}`, images.image),
       ...ownedObject(
         PROFILE_IMAGES,
-        `display/${userId}`,
+        profileFolder("avatars", userId),
+        images.image,
+      ),
+      ...ownedObject(
+        PROFILE_IMAGES,
+        profileFolder("display", userId),
         images.profileDisplayImage,
       ),
     ],
@@ -213,12 +222,12 @@ export async function scrubProfileFilesTx(
       ? [
           ...ownedObject(
             PROFILE_MEDIA,
-            `covers/${profile.id}`,
+            profileFolder("covers", profile.id),
             profile.coverImagePath,
           ),
           ...ownedObject(
             PROFILE_MEDIA,
-            `intro/${profile.id}`,
+            profileFolder("intro", profile.id),
             profile.videoIntroPath,
           ),
         ]
@@ -274,8 +283,13 @@ async function erasedFolders(
   const planFolders = PLAN_TYPES.flatMap((type) =>
     plans[type].map((id) => planMaterialFolder(type, id)),
   );
-  const images = [`avatars/${userId}`, `display/${userId}`];
-  const media = profile ? [`covers/${profile.id}`, `intro/${profile.id}`] : [];
+  const images = [
+    profileFolder("avatars", userId),
+    profileFolder("display", userId),
+  ];
+  const media = profile
+    ? [profileFolder("covers", profile.id), profileFolder("intro", profile.id)]
+    : [];
   const documents = [
     certificateFolder(userId),
     `verification/${userId}`,
@@ -296,8 +310,8 @@ async function erasedFolders(
 /**
  * After commit, and again on every erasure retry: deletes the collected paths
  * and everything listed in the owner's folders through `removeObjects`, which
- * confirms each key is gone. Answers one failure line per bucket that did not
- * confirm; reports once per run.
+ * confirms each key is gone. Every bucket is purged even when an earlier one
+ * failed; answers one failure line per bucket that did not confirm and reports once per run.
  */
 export async function purgeProfileFiles(
   db: Db,

@@ -108,9 +108,14 @@ jest.mock("@/lib/stream/recording-upload", () => ({
 
 // Every r2-client call these paths can make, so no run reaches R2.
 const mockR2 = {
-  abort: jest.fn(async (_o: { key: string; bucket?: string }) => ({
-    success: true,
-  })),
+  /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
+  closed: new Set<string>(),
+  abort: jest.fn(
+    async (o: { key: string; uploadId: string; bucket?: string }) => {
+      mockR2.closed.add(o.uploadId);
+      return { success: true };
+    },
+  ),
   remove: jest.fn(async (_o: { key: string; bucket?: string }) => ({
     success: true,
   })),
@@ -125,12 +130,18 @@ jest.mock("@/lib/storage/r2-client", () => {
   return {
     R2NoSuchUploadError,
     isR2Configured: () => true,
-    abortR2MultipartUpload: (o: { key: string; bucket?: string }) =>
-      mockR2.abort(o),
+    abortR2MultipartUpload: (o: {
+      key: string;
+      uploadId: string;
+      bucket?: string;
+    }) => mockR2.abort(o),
     deleteR2Object: (o: { key: string; bucket?: string }) => mockR2.remove(o),
     listR2Keys: (o: { prefix: string; bucket?: string }) => mockR2.list(o),
     headR2Object: jest.fn(async () => null),
-    listR2MultipartParts: jest.fn(async () => []),
+    listR2MultipartParts: async (o: { key: string; uploadId: string }) => {
+      if (mockR2.closed.has(o.uploadId)) throw new R2NoSuchUploadError(o.key);
+      return [];
+    },
     completeR2MultipartUpload: jest.fn(async () => undefined),
     createR2PresignedUploadPartUrl: jest.fn(() => "https://r2/part"),
   };
@@ -176,6 +187,7 @@ const product = (id: string, over: Partial<Row>) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockRows.length = 0;
+  mockR2.closed.clear();
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
 

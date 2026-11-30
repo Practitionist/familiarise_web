@@ -100,9 +100,15 @@ const r2 = {
     objects: [] as { key: string; lastModified: Date | null }[],
   },
   listError: null as Error | null,
-  abort: jest.fn(async (): Promise<{ success: boolean; error?: string }> => ({
-    success: true,
-  })),
+  /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
+  closed: new Set<string>(),
+  abort: jest.fn(
+    async (_o: {
+      key: string;
+      uploadId: string;
+      signal?: AbortSignal;
+    }): Promise<{ success: boolean; error?: string }> => ({ success: true }),
+  ),
   delete: jest.fn(
     async (_o: {
       key: string;
@@ -113,6 +119,7 @@ const r2 = {
   listParts: jest.fn(
     async (_o: {
       key: string;
+      uploadId: string;
       signal?: AbortSignal;
     }): Promise<
       Array<{ partNumber: number; size: number; etag: string }>
@@ -127,10 +134,17 @@ const r2 = {
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
-  listR2MultipartParts: (o: { key: string; signal?: AbortSignal }) =>
-    r2.listParts(o),
+  listR2MultipartParts: (o: {
+    key: string;
+    uploadId: string;
+    signal?: AbortSignal;
+  }) => r2.listParts(o),
   headR2Object: (o: { key: string; signal?: AbortSignal }) => r2.head(o),
-  abortR2MultipartUpload: (...a: unknown[]) => r2.abort(...(a as [])),
+  abortR2MultipartUpload: (o: {
+    key: string;
+    uploadId: string;
+    signal?: AbortSignal;
+  }) => r2.abort(o),
   deleteR2Object: (o: { key: string; signal?: AbortSignal }) => r2.delete(o),
   listR2Keys: async (o: unknown) => {
     r2.list(o);
@@ -178,6 +192,16 @@ const listPage = (objects: { key: string; lastModified: Date | null }[]) => {
   r2.page = { keys: objects.map((o) => o.key), truncated: false, objects };
 };
 const deletedKeys = () => r2.delete.mock.calls.map(([o]) => o.key);
+const part = { partNumber: 1, size: 100, etag: "e" };
+/** R2 as it behaves: an upload it still holds lists its parts until it is aborted. */
+const listHeldParts = async (o: { key: string; uploadId: string }) => {
+  if (r2.closed.has(o.uploadId)) throw new R2NoSuchUploadError(o.key);
+  return [];
+};
+const abortHeldUpload = async (o: { uploadId: string }) => {
+  r2.closed.add(o.uploadId);
+  return { success: true };
+};
 const failureReports = () =>
   (reportSentryMessage as jest.Mock).mock.calls.filter(([, ctx]) =>
     (ctx as { fingerprint: string[] }).fingerprint.includes("failures"),
@@ -199,9 +223,10 @@ beforeEach(() => {
   checkpoint.saved = null;
   r2.listError = null;
   listPage([]);
-  r2.abort.mockResolvedValue({ success: true });
+  r2.closed.clear();
+  r2.abort.mockImplementation(abortHeldUpload);
   r2.delete.mockResolvedValue({ success: true });
-  r2.listParts.mockResolvedValue([]);
+  r2.listParts.mockImplementation(listHeldParts);
   r2.head.mockResolvedValue(null);
 });
 afterAll(() => {
@@ -242,29 +267,35 @@ describe("expired upload sessions", () => {
       "recordings/r-s1/upload-s1.mp4",
       "recordings/r-s2/upload-s2.mp4",
     ]);
-    // Only the OPEN session is read back from R2 first; an expired ASSEMBLED one is reaped as it stands.
-    expect(r2.listParts).toHaveBeenCalledTimes(1);
+    // Only the OPEN session is aborted at R2 and read back first; an expired ASSEMBLED one is reaped as it stands.
+    expect(r2.listParts).toHaveBeenCalledTimes(2);
     expect(r2.listParts).toHaveBeenCalledWith({
       key: "recordings/r-s1/upload-s1.mp4",
       uploadId: "u-s1",
       signal: expect.any(AbortSignal),
     });
+    expect(r2.head).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ uploadsAborted: 2, failed: 0 });
   });
 
-  it("touches no storage when the CAS loses to a verify or a cancel", async () => {
+  it("releases no storage when the CAS loses to a verify or a cancel", async () => {
     store.expired = [session("s1")];
     casCount.value = 0;
 
     const result = await expireRecordings();
 
-    expect(r2.abort).not.toHaveBeenCalled();
+    // Only the read-back's abort, which closed the upload at R2 before the CAS.
+    expect(r2.abort).toHaveBeenCalledTimes(1);
+    expect(r2.delete).not.toHaveBeenCalled();
     expect(result.uploadsAborted).toBe(0);
   });
 
   it("a failed R2 abort leaves the row ABORTED; a later run's settled arm retries it and deletes the row only once R2 confirms", async () => {
     store.expired = [session("s1")];
-    r2.abort.mockResolvedValueOnce({ success: false, error: "HTTP 503" });
+    // The read-back's abort closes the upload; the release's abort is refused.
+    r2.abort
+      .mockImplementationOnce(abortHeldUpload)
+      .mockResolvedValueOnce({ success: false, error: "HTTP 503" });
 
     const first = await expireRecordings();
 
@@ -335,18 +366,6 @@ describe("an expired OPEN upload is read back from R2 before it is reaped", () =
     expect(second).toMatchObject({ uploadsVerified: 1, failed: 0 });
   });
 
-  it("an unfinished upload, whose parts R2 still lists, is reaped as before", async () => {
-    store.expired = [session("s1")];
-    r2.listParts.mockResolvedValue([{ partNumber: 1, size: 100, etag: "e" }]);
-
-    const result = await expireRecordings();
-
-    expect(r2.head).not.toHaveBeenCalled();
-    expect(abortedCas()).toHaveLength(1);
-    expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
-    expect(result).toMatchObject({ uploadsAborted: 1, failed: 0 });
-  });
-
   it.each([
     ["no object", null],
     ["an object of another size", { contentLength: 99 }],
@@ -414,6 +433,111 @@ describe("an expired OPEN upload is read back from R2 before it is reaped", () =
 
       expect(abortedCas()).toHaveLength(1);
       expect(second).toMatchObject({ uploadsAborted: 1, failed: 0 });
+    },
+  );
+});
+
+describe("an expired OPEN upload R2 still lists is aborted there before the row or the object is touched", () => {
+  const promoteCas = {
+    where: { id: "s1", status: "OPEN" },
+    data: { status: "ASSEMBLED" },
+  };
+  const abortedCas = () =>
+    mockUploads.updateMany.mock.calls.filter(
+      ([a]) => (a as { data: { status?: string } }).data.status === "ABORTED",
+    );
+
+  it("a completion that commits between the listing and the abort wins: the row is promoted, nothing is deleted or counted as aborted", async () => {
+    store.expired = [session("s1")];
+    r2.listParts.mockResolvedValueOnce([part]);
+    // The browser's complete commits at R2 first; R2 answers the abort of a completed upload with success.
+    r2.abort.mockImplementationOnce(async (o) => {
+      r2.closed.add(o.uploadId);
+      r2.head.mockResolvedValue({ contentLength: 100 });
+      return { success: true };
+    });
+
+    const result = await expireRecordings();
+
+    expect(r2.listParts).toHaveBeenCalledTimes(2);
+    expect(r2.abort).toHaveBeenCalledTimes(1);
+    expect(mockUploads.updateMany).toHaveBeenCalledWith(promoteCas);
+    expect(abortedCas()).toEqual([]);
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ uploadsAborted: 0, failed: 0 });
+  });
+
+  it("the abort wins: the listing then answers NoSuchUpload, there is no object, and the row is reaped as before", async () => {
+    store.expired = [session("s1")];
+    r2.listParts.mockResolvedValueOnce([part]);
+
+    const result = await expireRecordings();
+
+    const [abortAt] = r2.abort.mock.invocationCallOrder;
+    const [, secondListAt] = r2.listParts.mock.invocationCallOrder;
+    const [headAt] = r2.head.mock.invocationCallOrder;
+    const [casAt] = mockUploads.updateMany.mock.invocationCallOrder;
+    const [deleteAt] = r2.delete.mock.invocationCallOrder;
+    expect(abortAt).toBeLessThan(secondListAt);
+    expect(secondListAt).toBeLessThan(headAt);
+    expect(headAt).toBeLessThan(casAt);
+    expect(casAt).toBeLessThan(deleteAt);
+    expect(abortedCas()).toHaveLength(1);
+    expect(mockUploads.updateMany).not.toHaveBeenCalledWith(promoteCas);
+    expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
+    expect(result).toMatchObject({ uploadsAborted: 1, failed: 0 });
+  });
+
+  it.each([
+    [
+      "the abort is refused",
+      () => {
+        r2.abort.mockResolvedValueOnce({
+          success: false,
+          error: "R2 AbortMultipartUpload failed (503 Service Unavailable)",
+        });
+      },
+      "upload s1: R2 AbortMultipartUpload failed (503 Service Unavailable)",
+    ],
+    [
+      "the second listing answers 500",
+      () => {
+        r2.listParts.mockRejectedValueOnce(
+          new Error("R2 ListParts failed (500 Internal Server Error)"),
+        );
+      },
+      "upload s1: R2 ListParts failed (500 Internal Server Error)",
+    ],
+    [
+      "the second listing still answers parts",
+      () => {
+        r2.listParts.mockResolvedValueOnce([part]);
+      },
+      "upload s1: R2 still lists the upload after its abort",
+    ],
+    [
+      "the HEAD answers 500",
+      () => {
+        r2.head.mockRejectedValueOnce(
+          new Error("R2 HEAD failed (500 Internal Server Error)"),
+        );
+      },
+      "upload s1: R2 HEAD failed (500 Internal Server Error)",
+    ],
+  ])(
+    "when %s, nothing is deleted, the row stays OPEN and the run counts one failure",
+    async (_label, arrange, line) => {
+      store.expired = [session("s1")];
+      r2.listParts.mockResolvedValueOnce([part]);
+      arrange();
+
+      const result = await expireRecordings();
+
+      expect(mockUploads.updateMany).not.toHaveBeenCalled();
+      expect(r2.delete).not.toHaveBeenCalled();
+      expect(result.errors).toEqual([line]);
+      expect(result).toMatchObject({ uploadsAborted: 0, failed: 1 });
+      expect(failureReports()).toHaveLength(1);
     },
   );
 });
@@ -840,7 +964,7 @@ describe("bounded storage release", () => {
     r2.listParts.mockImplementation(async (o) =>
       o.key.includes("upload-s1")
         ? hang(o, "R2 ListParts timed out").then(() => [])
-        : [{ partNumber: 1, size: 100, etag: "e" }],
+        : listHeldParts(o),
     );
     const t0 = Date.now();
 
@@ -853,6 +977,49 @@ describe("bounded storage release", () => {
     expect(result.errors).toEqual(["upload s1: R2 ListParts timed out"]);
     expect(result).toMatchObject({ uploadsAborted: 1, failed: 1 });
   });
+
+  it.each([
+    [
+      "listing",
+      () => {
+        r2.listParts
+          .mockResolvedValueOnce([part])
+          .mockImplementationOnce((o) =>
+            hang(o, "R2 ListParts timed out").then(() => []),
+          );
+      },
+      "upload s1: R2 ListParts timed out",
+    ],
+    [
+      "HEAD",
+      () => {
+        r2.listParts.mockResolvedValueOnce([part]);
+        r2.head.mockImplementationOnce((o) =>
+          hang(o, "R2 HEAD timed out").then(() => null),
+        );
+      },
+      "upload s1: R2 HEAD timed out",
+    ],
+  ])(
+    "a %s after the abort that never answers is inconclusive within the per-call cap, and nothing is deleted",
+    async (_label, arrange, line) => {
+      jest.useFakeTimers();
+      store.expired = [session("s1")];
+      arrange();
+      const t0 = Date.now();
+
+      const { settledAt, run } = await runOnFakeClock();
+
+      expect(settledAt).not.toBeNull();
+      const result = await run;
+      expect((settledAt ?? Infinity) - t0).toBeLessThanOrEqual(16_000);
+      expect(r2.abort).toHaveBeenCalledTimes(1);
+      expect(mockUploads.updateMany).not.toHaveBeenCalled();
+      expect(r2.delete).not.toHaveBeenCalled();
+      expect(result.errors).toEqual([line]);
+      expect(result).toMatchObject({ uploadsAborted: 0, failed: 1 });
+    },
+  );
 
   it("caps a release at what is left of the run's budget, then starts no further upload", async () => {
     jest.useFakeTimers();
