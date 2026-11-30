@@ -38,23 +38,24 @@ Today `lib/storage/r2-client.ts` has four multipart functions (`initiateMultipar
 
 The row is a short-lived session. It is never the system of record for a file: the `Recording` row (or the `DigitalProductAsset` row) is.
 
-| Column                        | Meaning                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------- |
-| `purpose`                     | `SESSION_RECORDING` or `PRODUCT_ASSET`.                                               |
-| `status`                      | `OPEN`, `ASSEMBLED`, `DONE`, `REJECTED` or `ABORTED` (see the state machine below).   |
-| `storageKey` (unique)         | The final R2 key, for example `recordings/<recordingId>/upload-<sessionId>.mp4`.      |
-| `r2UploadId`                  | The handle R2 returned.                                                               |
-| `sizeBytes`, `partSizeBytes`  | What the browser declared; the server checks them against R2's part list at complete. |
-| `originalName`                | The file name the host chose.                                                         |
-| `uploadedById`                | The uploader; set null if the user row goes (`onDelete: SetNull`).                    |
-| `occurrenceId`, `recordingId` | For a recording: the session and the pre-allocated id the `Recording` row will take.  |
-| `productAssetId` (unique)     | For a product file: the pending asset row.                                            |
-| `rejectReason`                | The closed probe reason when the session ends `REJECTED`.                             |
-| `expiresAt`                   | 24 hours after open for a recording. Presigning is refused after it.                  |
+| Column                        | Meaning                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `purpose`                     | `SESSION_RECORDING` or `PRODUCT_ASSET`.                                                                          |
+| `status`                      | `OPEN`, `ASSEMBLED`, `DONE`, `REJECTED` or `ABORTED` (see the state machine below).                              |
+| `storageKey` (unique)         | The final R2 key, for example `recordings/<recordingId>/upload-<sessionId>.mp4`.                                 |
+| `r2UploadId`                  | The handle R2 returned.                                                                                          |
+| `sizeBytes`, `partSizeBytes`  | What the browser declared; the server checks them against R2's part list at complete.                            |
+| `originalName`                | The file name the host chose.                                                                                    |
+| `uploadedById`                | The uploader; set null if the user row goes (`onDelete: SetNull`).                                               |
+| `occurrenceId`, `recordingId` | For a recording: the session and the pre-allocated id the `Recording` row will take.                             |
+| `productAssetId` (unique)     | For a product file: the pending asset row.                                                                       |
+| `rejectReason`                | The closed probe reason when the session ends `REJECTED`.                                                        |
+| `contentFingerprint`          | The fingerprint of the file selected at open (see the browser client). Presigning is refused for any other file. |
+| `expiresAt`                   | 24 hours after open for a recording. Presigning is refused after it.                                             |
 
 ### The browser client
 
-**(planned)** The new `multipart-client` module under `lib/storage/` runs in the browser. It slices the file into fixed parts, asks the API for part URLs in batches (at most 20 per request), `PUT`s three parts at a time with retry and backoff, and reports progress. To resume it asks the API which part numbers R2 already holds and sends only the rest. The browser never reads or sends ETags (R2's per-part checksums): the server lists the parts at resume and at complete, so the bucket does not have to expose the `ETag` header to the browser.
+**(planned)** The new `multipart-client` module under `lib/storage/` runs in the browser. It slices the file into fixed parts, asks the API for part URLs in batches (at most 20 per request), `PUT`s three parts at a time with retry and backoff, and reports progress. To resume it asks the API which part numbers R2 already holds and sends only the rest, but only for the file the session was opened with. Before it opens a session or resumes one, it reads the whole file once, one part at a time, and computes a content fingerprint: a SHA-256 over the file size as decimal text followed by the SHA-256 of every part, in order. The open request stores the fingerprint on the session row, and every request for part URLs carries it again. The server refuses part URLs when the two differ (`UPLOAD_FILE_MISMATCH`), so a different file, even of the same size, cannot add parts to the session. The browser never reads or sends ETags (R2's per-part checksums): the server lists the parts at resume and at complete, so the bucket does not have to expose the `ETag` header to the browser.
 
 The part size is 16 MiB (16,777,216 bytes), fixed, with at most 128 parts, which is exactly 2 GiB (2,147,483,648 bytes). The last part may be smaller. R2 requires every non-final part to be the same size, and the sidecar requires a part size of at least 5 MiB (5,242,880 bytes), the minimum R2 accepts.
 
@@ -148,19 +149,20 @@ If the host had waited past `expiresAt`, the presign route would have refused, t
 
 ## Invariants and their enforcers
 
-| Rule                                                                                                           | Enforcer                                                                                                                                                                 |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| One live upload per session (`OPEN` or `ASSEMBLED`)                                                            | The partial unique index `multipart_upload_one_live_per_occurrence` in `prisma/sql/check-constraints.sql`. The second host gets a 409 naming the live session to resume. |
-| A session is 1 byte to 2 GiB, with parts of at least 5 MiB                                                     | The CHECK `multipart_upload_target_check`.                                                                                                                               |
-| A row targets exactly one thing: a session recording with an occurrence and a recording id, or a product asset | The same CHECK.                                                                                                                                                          |
-| Part sizes and the total match what was declared                                                               | The complete route compares the sizes from `listR2MultipartParts` with `partSizeBytes` and `sizeBytes`; the server never trusts the client's list.                       |
-| A part is exactly the signed byte count                                                                        | `content-length` is signed in each presigned part URL.                                                                                                                   |
-| Complete is safe to repeat or race                                                                             | The CAS `OPEN` to `ASSEMBLED`. If R2 answers `NoSuchUpload`, the route does a HEAD and counts the call as success when the object is there with the right size.          |
-| No presigned part after expiry, and none unless the session is `OPEN`                                          | The parts route checks `expiresAt` and `status`.                                                                                                                         |
-| Only an H.264 and AAC MP4 is kept                                                                              | The server probe at verify. On a reject the CAS `ASSEMBLED` to `REJECTED` records the reason and the object is deleted.                                                  |
-| No file bytes pass through a function, and no R2 call runs inside a transaction                                | Design rule in the root `AGENTS.md`; the new `multipart-upload` module under `lib/storage/` takes `tx` and the R2 calls sit outside the transaction.                     |
-| An abandoned session does not leave billed parts behind                                                        | The `expire-recordings` arm aborts expired sessions; the R2 lifecycle rule (abort incomplete multipart after 3 days) is the backstop.                                    |
-| The row is never the system of record                                                                          | The `Recording` or `DigitalProductAsset` row is created in the verify step; the session row is deleted a day after it ends.                                              |
+| Rule                                                                                                           | Enforcer                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One live upload per session (`OPEN` or `ASSEMBLED`)                                                            | The partial unique index `multipart_upload_one_live_per_occurrence` in `prisma/sql/check-constraints.sql`. The second host gets a 409 naming the live session to resume.                                    |
+| A session is 1 byte to 2 GiB, with parts of at least 5 MiB                                                     | The CHECK `multipart_upload_target_check`.                                                                                                                                                                  |
+| A row targets exactly one thing: a session recording with an occurrence and a recording id, or a product asset | The same CHECK.                                                                                                                                                                                             |
+| Part sizes and the total match what was declared                                                               | The complete route compares the sizes from `listR2MultipartParts` with `partSizeBytes` and `sizeBytes`; the server never trusts the client's list.                                                          |
+| A part is exactly the signed byte count                                                                        | `content-length` is signed in each presigned part URL.                                                                                                                                                      |
+| Parts are signed only for the file the session was opened with                                                 | The parts route compares the request's content fingerprint with the one stored on the session at open and answers `UPLOAD_FILE_MISMATCH`; the browser checks first and refuses to send a different file.    |
+| Complete is safe to repeat or race                                                                             | The CAS `OPEN` to `ASSEMBLED`. If R2 answers `NoSuchUpload` to the part listing or to the complete call, the route does a HEAD and counts the call as success when the object is there with the right size. |
+| No presigned part after expiry, and none unless the session is `OPEN`                                          | The parts route checks `expiresAt` and `status`.                                                                                                                                                            |
+| Only an H.264 and AAC MP4 is kept                                                                              | The server probe at verify. On a reject the CAS `ASSEMBLED` to `REJECTED` records the reason and the object is deleted.                                                                                     |
+| No file bytes pass through a function, and no R2 call runs inside a transaction                                | Design rule in the root `AGENTS.md`; the new `multipart-upload` module under `lib/storage/` takes `tx` and the R2 calls sit outside the transaction.                                                        |
+| An abandoned session does not leave billed parts behind                                                        | The `expire-recordings` arm aborts expired sessions; the R2 lifecycle rule (abort incomplete multipart after 3 days) is the backstop.                                                                       |
+| The row is never the system of record                                                                          | The `Recording` or `DigitalProductAsset` row is created in the verify step; the session row is deleted a day after it ends.                                                                                 |
 
 ## Edge cases that concern the upload itself
 

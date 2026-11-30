@@ -105,12 +105,13 @@ The recordings bucket has no orphan sweep today: an object under `recordings/` t
 **(planned)** Every image upload moves from "bytes through a route handler" to a presigned upload with a byte check at commit. The shared code is a new `image-upload` module under `lib/storage/`, built with its first consumer, the fix for the proxying routes.
 
 - `POST /api/uploads/image/upload-url` and `POST /api/uploads/image/commit` take a body that Zod validates against a closed `target` enum: `AVATAR`, `DISPLAY_IMAGE`, `CONSULTANT_COVER` (arrives with the profile work), `PLAN_COVER` (with `planType` and `planId`; it also serves product covers, as today), `ORG_LOGO` and `ORG_BANNER` (with `orgId`). A table maps each target to its bucket, folder, size cap, type list, authoriser and column writer.
-- `createImageUpload(target, ownerId, { mimeType, sizeBytes })` returns `{ path, signedUrl, token }` from Supabase `createSignedUploadUrl`. `commitImageUpload(target, ownerId, path)` range-reads the first 4 KB, checks them with `sniffMime` and `declaredMimeMatchesBytes` (`lib/storage/sniff-mime.ts`), checks the stored size against the bucket policy, deletes the object on any mismatch, and returns the public URL.
-- The commit writes the column with a conditional update on the previous value, then deletes the previous object. Two tabs replacing the same image therefore cannot both win, and a fixed per-target folder keeps the layout above unchanged.
+- `createImageUpload(target, ownerId, { mimeType, sizeBytes })` returns `{ path, signedUrl, token }` from Supabase `createSignedUploadUrl` on the private `upload-staging` bucket, for the staged copy of a fresh key in the target's fixed folder. The browser never writes into a public bucket, so no unchecked byte is public and an upload that arrives after an erasure lands only in staging, where no row names it. `commitImageUpload(target, ownerId, path)` refuses an erased owner, range-reads the first 4 KB of the staged object, checks them with `sniffMime` and `declaredMimeMatchesBytes` (`lib/storage/sniff-mime.ts`), checks the stored size against the bucket policy, deletes the staged object on any mismatch, copies a passing object to a fresh public key, and returns that public URL. The reconciler deletes staged objects that no commit claimed once they pass its age threshold (its exact value is set when the job is built).
+- The commit writes the column with a conditional update on the previous value. Only after a won write does it delete the staged object and the previous object. Two tabs replacing the same image therefore cannot both win: the loser deletes the public copy it made, keeps its staged object for a retry, and answers `IMAGE_CHANGED`. A fixed per-target folder keeps the layout above unchanged.
 - The routes are rate limited the way the routes they replace are.
 - The multipart-form `POST` handlers they replace are deleted; each route keeps its `DELETE`. The unauthenticated `GET` in `app/api/user/profile-display-image` goes, and the external-URL `logo` and `bannerImage` fields leave the organisation `PATCH` schema (`app/api/organizations/[orgId]/route.ts`, which accepts any URL today).
 - `image/svg+xml` leaves `organization-images` in `bucket-policies.ts` and `ORG_BRANDING_MIME_TO_EXT` in `lib/supabase.ts`. Existing SVG objects stay until replaced.
 - Verification documents move to `POST /api/verification/documents/upload-url` plus a commit through `verifyDirectUploadedObject` with the prefix `verification/<userId>/`. The quotas in `lib/verification/documents.ts` stay (40 MB per user, 5 unlinked uploads, 10 documents per request), as does the Serializable admission recheck. Download becomes a `serveAuthorizedFile` redirect instead of a buffered read.
+- The private `upload-staging` bucket joins the registry in `lib/storage/bucket-policies.ts` with the image types and the largest image cap, and nothing in it is ever served to a viewer.
 - `reconcile-document-storage` gains the public image buckets, each with a resolver from the columns that name its objects. An object that no row names and that is older than 7 days is deleted. The new public bucket `profile-media` joins the registry in the profile pull request, and `Certification.fileStoragePath` joins the referenced set of `documents` in the pull request that adds certificate files.
 
 ```mermaid
@@ -122,18 +123,24 @@ sequenceDiagram
     participant S as Supabase Storage
     B->>A: POST upload-url (target, owner ids, mimeType, sizeBytes)
     A->>P: authorise the target for this caller
-    A->>S: createSignedUploadUrl (fixed folder, new name)
+    A->>S: createSignedUploadUrl in upload-staging (fixed folder, new name)
     A-->>B: path, signedUrl, token
-    B->>S: PUT the bytes
+    B->>S: PUT the bytes into upload-staging
     B->>A: POST commit (target, path)
-    A->>S: read the first 4 KB and the stored size
+    A->>S: read the first 4 KB and the stored size of the staged object
     alt bytes or size do not match the target
-        A->>S: delete the object
+        A->>S: delete the staged object
         A-->>B: 422 with the reason
     else the bytes match
+        A->>S: copy the staged object to a fresh public key
         A->>P: UPDATE the column WHERE it still holds the previous value
-        A->>S: delete the previous object
-        A-->>B: the public URL
+        alt the update changed one row
+            A->>S: delete the staged object and the previous object
+            A-->>B: the public URL
+        else the update changed no row
+            A->>S: delete the public copy and keep the staged object for a retry
+            A-->>B: IMAGE_CHANGED
+        end
     end
 ```
 
