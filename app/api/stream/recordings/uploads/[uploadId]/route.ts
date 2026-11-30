@@ -6,12 +6,14 @@ import { authorizeOwnUpload } from "@/lib/stream/recording-upload-route";
 
 type Params = { params: Promise<{ uploadId: string }> };
 
-/** The upload's status and, while OPEN, the part numbers R2 holds, for resume. */
+/** The upload's status as R2 and the row now stand and, while OPEN, the part numbers R2 holds, for resume. */
 export async function GET(_req: NextRequest, { params }: Params) {
   return answerFileRoute(async () => {
     const auth = await authorizeOwnUpload(params);
     if ("response" in auth) return auth.response;
-    return NextResponse.json(await describeUpload(auth.upload), {
+    const view = await describeUpload(auth.upload);
+    if (!view) return fileApiError("NOT_FOUND");
+    return NextResponse.json(view, {
       headers: { "Cache-Control": "private, no-store" },
     });
   }, "stream");

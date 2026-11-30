@@ -46,7 +46,11 @@ const mockR2 = {
     ): Promise<{ partNumber: number; size: number; etag: string }[]> => [],
   ),
   completeR2MultipartUpload: jest.fn(async (_o: object) => undefined),
-  headR2Object: jest.fn(async (_o: object) => null),
+  headR2Object: jest.fn(
+    async (
+      _o: object,
+    ): Promise<{ contentLength: number; etag: string } | null> => null,
+  ),
   deleteR2Object: jest.fn(async (_o: object) => ({ success: true })),
 };
 jest.mock("../../lib/storage/r2-client", () => {
@@ -95,6 +99,7 @@ interface Upload {
   productAssetId: string | null;
   uploadedById: string;
   rejectReason: string | null;
+  contentFingerprint: string | null;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -195,14 +200,20 @@ jest.mock("../../lib/prisma", () => {
     }: {
       data: Omit<
         Upload,
-        "id" | "createdAt" | "occurrenceId" | "recordingId" | "rejectReason"
-      >;
+        | "id"
+        | "createdAt"
+        | "occurrenceId"
+        | "recordingId"
+        | "rejectReason"
+        | "contentFingerprint"
+      > & { contentFingerprint?: string };
     }) => {
       const row: Upload = {
         id: `mu_${mockUploads.length + 1}`,
         occurrenceId: null,
         recordingId: null,
         rejectReason: null,
+        contentFingerprint: null,
         createdAt: new Date(),
         ...data,
       };
@@ -250,6 +261,7 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import { NextRequest } from "next/server";
+import { R2NoSuchUploadError } from "../../lib/storage/r2-client";
 import {
   reservePendingAsset,
   uploadRefusalResponse,
@@ -273,6 +285,8 @@ import { GET as recordingStatusRoute } from "../../app/api/stream/recordings/upl
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
+const FP = "a".repeat(64);
+const OTHER_FP = "b".repeat(64);
 const product = {
   ...mockProduct,
   category: "VIDEO" as const,
@@ -284,6 +298,7 @@ const video = (sizeBytes: number, fileName = "lesson.mp4") => ({
   fileName,
   mimeType: "video/mp4" as const,
   sizeBytes,
+  contentFingerprint: FP,
 });
 const assetParams = (assetId: string, productId = "dp_1") => ({
   params: Promise.resolve({ productId, assetId }),
@@ -449,6 +464,7 @@ describe("multipart reservation and the product session routes", () => {
           fileName: "lesson-2.mp4",
           mimeType: "video/mp4",
           sizeBytes: 101 * MiB,
+          contentFingerprint: FP,
         }),
       }),
       { params: Promise.resolve({ productId: "dp_1" }) },
@@ -468,6 +484,7 @@ describe("multipart reservation and the product session routes", () => {
       sizeBytes: 101 * MiB,
       partSizeBytes: 16 * MiB,
       uploadedById: "u_1",
+      contentFingerprint: FP,
     });
     expect(asset?.storageKey).toBe(
       `products/dp_1/${reserved.assetId}/${reserved.assetId}.mp4`,
@@ -479,7 +496,11 @@ describe("multipart reservation and the product session routes", () => {
         bucket: "digital-products",
       }),
     );
-    expect(reserved.session).toMatchObject({ partCount: 7, status: "OPEN" });
+    expect(reserved.session).toMatchObject({
+      partCount: 7,
+      status: "OPEN",
+      contentFingerprint: FP,
+    });
 
     // Resume: R2 holds parts 1 and 2 at their size.
     mockR2.listR2MultipartParts.mockResolvedValue([
@@ -494,7 +515,7 @@ describe("multipart reservation and the product session routes", () => {
       expect.objectContaining({ bucket: "digital-products" }),
     );
 
-    const partsBody = { partNumbers: [3, 7] };
+    const partsBody = { partNumbers: [3, 7], contentFingerprint: FP };
     expect(presignPartsBodySchema.safeParse(partsBody).success).toBe(true);
     const parts = await partsRoute(
       req(partsBody),
@@ -540,16 +561,124 @@ describe("multipart reservation and the product session routes", () => {
     const cancelled = await cancelRoute(req(), assetParams(reserved.assetId));
     expect(await cancelled.json()).toEqual({ status: "ABORTED" });
     expect(upload.status).toBe("ABORTED");
+    // The release runs in the product bucket, each call under the per-call cap.
     expect(mockR2.abortR2MultipartUpload).toHaveBeenCalledWith(
-      expect.objectContaining({ uploadId: "up_1", bucket: "digital-products" }),
+      expect.objectContaining({
+        uploadId: "up_1",
+        bucket: "digital-products",
+        signal: expect.any(AbortSignal),
+      }),
     );
     expect(mockR2.deleteR2Object).toHaveBeenCalledWith(
       expect.objectContaining({
         key: asset?.storageKey,
         bucket: "digital-products",
+        signal: expect.any(AbortSignal),
       }),
     );
     expect(mockAssets.find((a) => a.id === reserved.assetId)).toBeUndefined();
+  });
+
+  it("refuses a multipart reservation whose fingerprint is missing or malformed, before any R2 call", async () => {
+    const body = (contentFingerprint?: string) =>
+      new Request("http://localhost/x", {
+        method: "POST",
+        body: JSON.stringify({
+          fileName: "lesson.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: 101 * MiB,
+          ...(contentFingerprint === undefined ? {} : { contentFingerprint }),
+        }),
+      });
+    const productParams = { params: Promise.resolve({ productId: "dp_1" }) };
+    for (const bad of [
+      undefined,
+      "A".repeat(64),
+      "a".repeat(63),
+      "g".repeat(64),
+    ]) {
+      const res = await uploadUrl(body(bad), productParams);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "INVALID_INPUT" });
+    }
+    expect(mockR2.createR2MultipartUpload).not.toHaveBeenCalled();
+    expect(mockAssets).toHaveLength(0);
+    expect(mockUploads).toHaveLength(0);
+    // A single-PUT file needs none.
+    expect(
+      assetUploadRequestSchema.safeParse({
+        fileName: "notes.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 100 * MiB,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("signs no part for another file's fingerprint, nor for a session that holds none", async () => {
+    const reserved = await reservePendingAsset(video(200 * MiB));
+    if (!reserved.ok || reserved.upload.kind !== "multipart") {
+      throw new Error("expected multipart");
+    }
+    const { assetId } = reserved.upload;
+    const mismatch = await partsRoute(
+      req({ partNumbers: [1], contentFingerprint: OTHER_FP }),
+      assetParams(assetId),
+    );
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toMatchObject({
+      code: "UPLOAD_FILE_MISMATCH",
+    });
+
+    mockUploads[0].contentFingerprint = null;
+    const none = await partsRoute(
+      req({ partNumbers: [1], contentFingerprint: FP }),
+      assetParams(assetId),
+    );
+    expect(none.status).toBe(409);
+    expect(mockR2.createR2PresignedUploadPartUrl).not.toHaveBeenCalled();
+  });
+
+  it("settles a product upload R2 completed but never recorded, and answers not found once its row is gone", async () => {
+    const reserved = await reservePendingAsset(video(200 * MiB));
+    if (!reserved.ok || reserved.upload.kind !== "multipart") {
+      throw new Error("expected multipart");
+    }
+    const { assetId } = reserved.upload;
+    const upload = mockUploads[0];
+    mockR2.listR2MultipartParts
+      .mockRejectedValueOnce(new R2NoSuchUploadError(upload.storageKey))
+      .mockRejectedValueOnce(new R2NoSuchUploadError(upload.storageKey));
+    mockR2.headR2Object.mockResolvedValueOnce({
+      contentLength: 200 * MiB,
+      etag: '"e"',
+    });
+
+    const status = await statusRoute(req(), assetParams(assetId));
+    expect(uploadSessionSchema.parse(await status.json()).status).toBe(
+      "ASSEMBLED",
+    );
+    expect(upload.status).toBe("ASSEMBLED");
+    expect(mockR2.headR2Object).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: upload.storageKey,
+        bucket: "digital-products",
+      }),
+    );
+    const parts = await partsRoute(
+      req({ partNumbers: [1], contentFingerprint: FP }),
+      assetParams(assetId),
+    );
+    expect(await parts.json()).toMatchObject({ code: "UPLOAD_CLOSED" });
+    expect(mockR2.createR2PresignedUploadPartUrl).not.toHaveBeenCalled();
+
+    // The file is removed while the read settles its session.
+    upload.status = "OPEN";
+    mockR2.headR2Object.mockImplementationOnce(async () => {
+      mockUploads.length = 0;
+      return null;
+    });
+    const gone = await statusRoute(req(), assetParams(assetId));
+    expect(gone.status).toBe(404);
   });
 
   it("answers not found for another product's file, a single-PUT file and a recording session", async () => {

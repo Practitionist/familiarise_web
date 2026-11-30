@@ -37,6 +37,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     fileName: body.data.fileName,
     mimeType: body.data.mimeType,
     sizeBytes: body.data.sizeBytes,
+    contentFingerprint: body.data.contentFingerprint,
     replacesAssetId: assetId,
   });
   if (!reserved.ok) return uploadRefusalResponse(reserved);

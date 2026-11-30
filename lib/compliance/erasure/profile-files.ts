@@ -4,16 +4,19 @@ import type { Db, PrismaLike, Tx } from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
+import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
+import { stagingKey } from "@/lib/storage/upload-staging";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
 import type { PlanType } from "@/lib/supabase";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
  * consultant cover and intro video, certificate files, verification documents,
- * and the materials of plans that leave with the user. Every key carries its
- * owner's id, so the after-commit purge lists the owner's folders and needs no
- * column the scrub has already nulled.
+ * and the materials of plans that leave with the user, with any staged upload
+ * under the same public folders. Every key carries its owner's id, so the
+ * after-commit purge lists the owner's folders and needs no column the scrub
+ * has already nulled.
  */
 
 const PROFILE_IMAGES = "profile-images";
@@ -21,10 +24,12 @@ const PROFILE_MEDIA = "profile-media";
 const DOCUMENTS = "documents";
 type FileBucket =
   typeof PROFILE_IMAGES | typeof PROFILE_MEDIA | typeof DOCUMENTS;
-const BUCKETS: readonly FileBucket[] = [
+type PurgeBucket = FileBucket | typeof UPLOAD_STAGING_BUCKET;
+const PURGE_BUCKETS: readonly PurgeBucket[] = [
   PROFILE_IMAGES,
   PROFILE_MEDIA,
   DOCUMENTS,
+  UPLOAD_STAGING_BUCKET,
 ];
 
 /** Object paths the scrub collected before nulling or deleting what named them, by bucket. */
@@ -230,7 +235,7 @@ export async function scrubProfileFilesTx(
 }
 
 /** Every object directly in `folder`; the keys erasure deletes are minted flat, one level deep. */
-async function listFolder(bucket: FileBucket, folder: string) {
+async function listFolder(bucket: PurgeBucket, folder: string) {
   const paths: string[] = [];
   for (let offset = 0; ; offset += LIST_PAGE) {
     const { data, error } = await adminStorage()
@@ -244,11 +249,11 @@ async function listFolder(bucket: FileBucket, folder: string) {
   }
 }
 
-/** The owner's folders in each bucket, from the ids that name them. */
+/** The owner's folders in each bucket, from the ids that name them; a public folder's staged uploads too. */
 async function erasedFolders(
   db: Db,
   userId: string,
-): Promise<Record<FileBucket, string[]>> {
+): Promise<Record<PurgeBucket, string[]>> {
   const profile = await db.consultantProfile.findUnique({
     where: { userId },
     select: { id: true },
@@ -257,11 +262,15 @@ async function erasedFolders(
   const planFolders = PLAN_TYPES.flatMap((type) =>
     plans[type].map((id) => planMaterialFolder(type, id)),
   );
+  const images = [`avatars/${userId}`, `display/${userId}`];
+  const media = profile ? [`covers/${profile.id}`, `intro/${profile.id}`] : [];
   return {
-    [PROFILE_IMAGES]: [`avatars/${userId}`, `display/${userId}`],
-    [PROFILE_MEDIA]: profile
-      ? [`covers/${profile.id}`, `intro/${profile.id}`]
-      : [],
+    [PROFILE_IMAGES]: images,
+    [PROFILE_MEDIA]: media,
+    [UPLOAD_STAGING_BUCKET]: [
+      ...images.map((folder) => stagingKey(PROFILE_IMAGES, folder)),
+      ...media.map((folder) => stagingKey(PROFILE_MEDIA, folder)),
+    ],
     [DOCUMENTS]: [
       `certifications/${userId}`,
       `verification/${userId}`,
@@ -283,16 +292,23 @@ export async function purgeProfileFiles(
 ): Promise<string[]> {
   const failures: string[] = [];
   const errors: unknown[] = [];
-  let folders: Record<FileBucket, string[]>;
+  let folders: Record<PurgeBucket, string[]>;
   try {
     folders = await erasedFolders(db, userId);
   } catch (error) {
     errors.push(error);
-    folders = { [PROFILE_IMAGES]: [], [PROFILE_MEDIA]: [], [DOCUMENTS]: [] };
+    folders = {
+      [PROFILE_IMAGES]: [],
+      [PROFILE_MEDIA]: [],
+      [DOCUMENTS]: [],
+      [UPLOAD_STAGING_BUCKET]: [],
+    };
     failures.push("profile_files: folders not resolved — re-run required");
   }
-  for (const bucket of BUCKETS) {
-    const paths = new Set(collected?.[bucket] ?? []);
+  for (const bucket of PURGE_BUCKETS) {
+    const paths = new Set(
+      bucket === UPLOAD_STAGING_BUCKET ? [] : (collected?.[bucket] ?? []),
+    );
     let listed = true;
     for (const folder of folders[bucket]) {
       try {

@@ -68,7 +68,18 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: SUPPORT_ATTACHMENT_MAX_BYTES,
     allowedMimeTypes: [...SUPPORT_ATTACHMENT_MIME_TYPES],
   },
+  // Unchecked uploads wait here; the limit is the largest staged cap (the intro
+  // video's), and each target's own cap and types are enforced at create and commit.
+  "upload-staging": {
+    public: false,
+    fileSizeLimit: 50 * MB,
+    allowedMimeTypes: ["video/mp4", ...IMAGE_TYPES],
+  },
 } as const satisfies Record<string, BucketPolicy>;
+
+/** The private bucket an image or intro video upload lands in until its commit checks the bytes. */
+export const UPLOAD_STAGING_BUCKET =
+  "upload-staging" satisfies keyof typeof BUCKET_POLICIES;
 
 /** The policy for a listed bucket, with caller limits merged over it; visibility is never overridable. */
 export function bucketPolicyFor(

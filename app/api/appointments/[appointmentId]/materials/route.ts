@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getSession } from "@/lib/auth-server";
+import { authorizeAppointment } from "@/lib/api/appointment-access";
 import { answerFileRoute, fileApiError } from "@/lib/documents/api-error";
 import { readBookingMaterials } from "@/lib/plans/booking-materials";
 
@@ -10,13 +10,11 @@ export async function GET(
   { params }: { params: Promise<{ appointmentId: string }> },
 ) {
   return answerFileRoute(async () => {
-    const session = await getSession();
-    if (!session?.user?.id) return fileApiError("UNAUTHORIZED");
     const { appointmentId } = await params;
-    const materials = await readBookingMaterials(
-      appointmentId,
-      session.user.id,
-    );
+    // Only the booking's own people (and staff) reach its sessions; the plan rule then filters the files.
+    const auth = await authorizeAppointment(appointmentId);
+    if ("code" in auth) return fileApiError(auth.code);
+    const materials = await readBookingMaterials(appointmentId, auth.userId);
     if (!materials) return fileApiError("NOT_FOUND");
     return NextResponse.json(materials, {
       headers: { "Cache-Control": "private, no-store" },

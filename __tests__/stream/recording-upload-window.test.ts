@@ -1,0 +1,267 @@
+/**
+ * @jest-environment node
+ */
+
+/** How long an upload session lives across nightly expire-recordings runs, on a fake clock and an in-memory table. */
+
+type Row = Record<string, unknown> & { id: string; updatedAt: Date };
+type Where = Record<string, unknown>;
+
+const table: { rows: Row[] } = { rows: [] };
+
+const compare = (value: unknown, op: string, operand: unknown): boolean => {
+  const a = value instanceof Date ? value.getTime() : value;
+  const b = operand instanceof Date ? operand.getTime() : operand;
+  switch (op) {
+    case "in":
+      return (operand as unknown[]).includes(value);
+    case "lt":
+      return (a as number) < (b as number);
+    case "lte":
+      return (a as number) <= (b as number);
+    case "gt":
+      return (a as number) > (b as number);
+    case "gte":
+      return (a as number) >= (b as number);
+    default:
+      throw new Error(`unsupported operator ${op}`);
+  }
+};
+
+function matches(row: Row, where: Where): boolean {
+  return Object.entries(where).every(([field, cond]) => {
+    if (field === "OR") return (cond as Where[]).some((w) => matches(row, w));
+    if (cond === null || typeof cond !== "object" || cond instanceof Date) {
+      return row[field] === cond;
+    }
+    return Object.entries(cond).every(([op, operand]) =>
+      compare(row[field], op, operand),
+    );
+  });
+}
+
+const mockUploads = {
+  findMany: jest.fn(async ({ where, take }: { where: Where; take?: number }) =>
+    table.rows
+      .filter((r) => matches(r, where))
+      .sort(
+        (a, b) =>
+          a.updatedAt.getTime() - b.updatedAt.getTime() ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, take)
+      .map((r) => ({ ...r })),
+  ),
+  updateMany: jest.fn(
+    async ({
+      where,
+      data,
+    }: {
+      where: Where;
+      data: Record<string, unknown>;
+    }) => {
+      const hit = table.rows.filter((r) => matches(r, where));
+      for (const r of hit) Object.assign(r, data, { updatedAt: new Date() });
+      return { count: hit.length };
+    },
+  ),
+  deleteMany: jest.fn(async ({ where }: { where: Where }) => {
+    const before = table.rows.length;
+    table.rows = table.rows.filter((r) => !matches(r, where));
+    return { count: before - table.rows.length };
+  }),
+};
+jest.mock("@/lib/prisma", () => {
+  const client = {
+    organization: { findMany: async () => [] },
+    recording: {
+      findMany: async () => [],
+      updateMany: async () => ({ count: 0 }),
+    },
+    multipartUpload: {
+      findMany: (a: never) => mockUploads.findMany(a),
+      updateMany: (a: never) => mockUploads.updateMany(a),
+      deleteMany: (a: never) => mockUploads.deleteMany(a),
+    },
+    $transaction: (fn: (tx: unknown) => unknown) => fn(client),
+  };
+  return { __esModule: true, default: client };
+});
+jest.mock("@/lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: async () => null,
+  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+}));
+jest.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: jest.fn(),
+  reportSentryError: jest.fn(),
+}));
+jest.mock("@/lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: jest.fn(),
+}));
+jest.mock("@/lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
+}));
+/** The route's verify, reduced to its CAS ASSEMBLED → DONE. */
+const mockVerify = jest.fn(async (session: { id: string }) => {
+  const row = table.rows.find(
+    (r) => r.id === session.id && r.status === "ASSEMBLED",
+  );
+  if (!row) return { kind: "closed" };
+  Object.assign(row, { status: "DONE", updatedAt: new Date() });
+  return { kind: "done", recordingId: `r-${session.id}` };
+});
+jest.mock("@/lib/stream/recording-upload", () => ({
+  verifyRecordingUpload: (s: { id: string }) => mockVerify(s),
+}));
+const r2 = {
+  abort: jest.fn(async (_o: { key: string }) => ({ success: true })),
+  delete: jest.fn(async (_o: { key: string }) => ({ success: true })),
+};
+jest.mock("@/lib/storage/r2-client", () => ({
+  ...jest.requireActual("@/lib/storage/r2-client"),
+  abortR2MultipartUpload: (o: { key: string }) => r2.abort(o),
+  deleteR2Object: (o: { key: string }) => r2.delete(o),
+  listR2Keys: async () => ({ keys: [], truncated: false, objects: [] }),
+}));
+
+import { expireRecordings } from "@/lib/stream/recording-retention";
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const R2_ENV = {
+  R2_S3_ENDPOINT: "https://r2.example.test",
+  R2_BUCKET: "recordings",
+  R2_ACCESS_KEY_ID: "id",
+  R2_SECRET_ACCESS_KEY: "secret",
+};
+
+const at = (iso: string) => jest.setSystemTime(new Date(iso));
+
+/** A session the host opened now, with the 24-hour session TTL. */
+function open(id: string): Row {
+  const now = new Date();
+  const row: Row = {
+    id,
+    purpose: "SESSION_RECORDING",
+    status: "OPEN",
+    storageKey: `recordings/r-${id}/upload-${id}.mp4`,
+    r2UploadId: `u-${id}`,
+    sizeBytes: 100,
+    partSizeBytes: 16 * 1024 * 1024,
+    originalName: "s.mp4",
+    occurrenceId: `occ-${id}`,
+    recordingId: `r-${id}`,
+    uploadedById: "host-1",
+    rejectReason: null,
+    contentFingerprint: null,
+    expiresAt: new Date(now.getTime() + DAY),
+    createdAt: now,
+    updatedAt: now,
+  };
+  table.rows.push(row);
+  return row;
+}
+
+/** The complete route's CAS OPEN → ASSEMBLED, now; the browser then goes away. */
+function assemble(row: Row) {
+  Object.assign(row, { status: "ASSEMBLED", updatedAt: new Date() });
+}
+
+const statusOf = (id: string) => table.rows.find((r) => r.id === id)?.status;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  Object.assign(process.env, R2_ENV);
+  table.rows = [];
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+afterAll(() => {
+  for (const name of Object.keys(R2_ENV)) delete process.env[name];
+});
+
+describe("an assembled upload's own window", () => {
+  it("opened 23:00 and assembled 01:55: the 02:00 run leaves it, and the next night's run verifies it", async () => {
+    at("2026-12-01T23:00:00Z");
+    const row = open("s1");
+    at("2026-12-02T01:55:00Z");
+    assemble(row);
+
+    at("2026-12-02T02:00:00Z");
+    const first = await expireRecordings();
+    expect(statusOf("s1")).toBe("ASSEMBLED");
+    expect(first).toMatchObject({ uploadsVerified: 0, uploadsAborted: 0 });
+
+    // Past the session's 24 hours, inside the assembled window.
+    at("2026-12-03T00:05:00Z");
+    const second = await expireRecordings();
+    expect(statusOf("s1")).toBe("DONE");
+    expect(second).toMatchObject({ uploadsVerified: 1, uploadsAborted: 0 });
+    expect(r2.delete).not.toHaveBeenCalled();
+  });
+
+  it("a row the run's row limit left out is verified by a later run, after its session TTL", async () => {
+    at("2026-12-01T23:00:00Z");
+    const rows = Array.from({ length: 11 }, (_, i) =>
+      open(`s${String(i).padStart(2, "0")}`),
+    );
+    at("2026-12-02T01:00:00Z");
+    rows.forEach(assemble);
+
+    at("2026-12-02T02:05:00Z");
+    const first = await expireRecordings();
+    expect(first.uploadsVerified).toBe(10);
+    expect(statusOf("s10")).toBe("ASSEMBLED");
+
+    at("2026-12-03T00:05:00Z");
+    const second = await expireRecordings();
+    expect(second).toMatchObject({ uploadsVerified: 1, uploadsAborted: 0 });
+    expect(statusOf("s10")).toBe("DONE");
+  });
+
+  it("aborts an ASSEMBLED row assembled more than 3 days ago and releases its storage", async () => {
+    at("2026-12-01T23:00:00Z");
+    const row = open("s1");
+    assemble(row);
+
+    at("2026-12-04T23:01:00Z");
+    const result = await expireRecordings();
+
+    expect(statusOf("s1")).toBe("ABORTED");
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(r2.abort).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "recordings/r-s1/upload-s1.mp4" }),
+    );
+    expect(r2.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "recordings/r-s1/upload-s1.mp4" }),
+    );
+    expect(result.uploadsAborted).toBe(1);
+  });
+
+  it("still aborts an OPEN row past its 24-hour TTL", async () => {
+    at("2026-12-01T23:00:00Z");
+    open("s1");
+
+    at("2026-12-02T23:00:00Z");
+    const result = await expireRecordings();
+
+    expect(statusOf("s1")).toBe("ABORTED");
+    expect(r2.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "recordings/r-s1/upload-s1.mp4" }),
+    );
+    expect(result.uploadsAborted).toBe(1);
+  });
+
+  it("leaves an OPEN row inside its TTL alone", async () => {
+    at("2026-12-01T23:00:00Z");
+    open("s1");
+
+    at("2026-12-02T22:59:00Z");
+    await expireRecordings();
+
+    expect(statusOf("s1")).toBe("OPEN");
+    expect(r2.delete).not.toHaveBeenCalled();
+  });
+});
