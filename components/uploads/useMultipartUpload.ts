@@ -45,6 +45,9 @@ export interface StartedUpload extends OpenedUpload {
   joined: boolean;
 }
 
+/** Opens the session for a file that passed its local checks, given its fingerprint. */
+export type OpenUpload = (contentFingerprint: string) => Promise<StartedUpload>;
+
 /** The server's verdict on an assembled file. */
 export type UploadVerdict =
   { status: "done" } | { status: "rejected"; message: string };
@@ -243,14 +246,12 @@ export function useMultipartUpload(opts: {
   }, [livePath, finish, fail]);
 
   /**
-   * Fingerprints the file and opens through `open` (which may throw `UploadRejectedError`),
-   * then sends the parts; a session `open` found for another file is refused, not resumed.
+   * Runs `check`'s local refusals (it may throw `UploadRejectedError`) before the file is read
+   * for its fingerprint, opens through the `OpenUpload` it answers, then sends the parts;
+   * a session found for another file is refused, not resumed.
    */
   const start = useCallback(
-    async (
-      file: File,
-      open: (file: File, contentFingerprint: string) => Promise<StartedUpload>,
-    ) => {
+    async (file: File, check: (file: File) => Promise<OpenUpload>) => {
       // Cancel aborts the check; a session this start opened after it is given back.
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -266,9 +267,11 @@ export function useMultipartUpload(opts: {
       let fingerprint: string;
       let opened: StartedUpload;
       try {
+        const open = await check(file);
+        if (signal.aborted) return;
         fingerprint = await fingerprintOf(file, UPLOAD_PART_SIZE_BYTES, signal);
         if (signal.aborted) return;
-        opened = await open(file, fingerprint);
+        opened = await open(fingerprint);
       } catch (error) {
         if (!signal.aborted) fail(error);
         return;

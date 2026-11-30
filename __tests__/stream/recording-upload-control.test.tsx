@@ -4,10 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
-import { fingerprintLocalFile } from "@/lib/storage/multipart-client";
+import {
+  fingerprintLocalFile,
+  probeLocalFile,
+} from "@/lib/storage/multipart-client";
 import {
   presignPartsBodySchema,
+  UPLOAD_MAX_BYTES,
   UPLOAD_PART_SIZE_BYTES,
+  uploadRejectCopy,
 } from "@/lib/storage/multipart-contract";
 import {
   openUploadBodySchema,
@@ -548,5 +553,62 @@ describe("RecordingUploadControl", () => {
     expect(
       screen.getByText(/agreed to recording in the session lobby/i),
     ).toBeInTheDocument();
+  });
+});
+
+/** Counts the SHA-256 digests the fingerprint takes; the local checks hash nothing. */
+function countDigests() {
+  const digest = jest.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
+    webcrypto.subtle.digest(algorithm, data),
+  );
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: { subtle: { digest } },
+  });
+  return digest;
+}
+
+describe("local checks run before the fingerprint", () => {
+  const pick = (file: File) => {
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [file] },
+    });
+  };
+
+  it("refuses a file over 2 GB without reading it for the fingerprint or opening an upload", async () => {
+    mockApi(0);
+    const digest = countDigests();
+    const file = mp4();
+    Object.defineProperty(file, "size", { value: UPLOAD_MAX_BYTES + 1 });
+    pick(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This file is over 2 GB. Export a shorter or smaller H.264 MP4.",
+      ),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a file that is not an MP4 without reading it for the fingerprint or opening an upload", async () => {
+    mockApi(0);
+    const file = new File(["not a video at all"], "talk.mp4", {
+      type: "video/mp4",
+    });
+    const probe = await probeLocalFile(file);
+    if (probe.ok) throw new Error("the fixture must fail the probe");
+    const digest = countDigests();
+    pick(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        uploadRejectCopy(probe.reason, probe.codec),
+      ),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
   });
 });

@@ -57,7 +57,6 @@ async function openRecording(
   attested: boolean,
   contentFingerprint: string,
 ): Promise<StartedUpload> {
-  await checkLocalVideo(file);
   try {
     const session = await openUpload({
       occurrenceId,
@@ -208,14 +207,16 @@ export function RecordingUploadControl({
               onFiles={([file]) => {
                 if (!file) return;
                 setOpen(false);
-                void upload.start(file, (picked, fingerprint) =>
-                  openRecording(
-                    slot.occurrenceId,
-                    picked,
-                    group ? attested : false,
-                    fingerprint,
-                  ),
-                );
+                void upload.start(file, async (picked) => {
+                  await checkLocalVideo(picked);
+                  return (fingerprint) =>
+                    openRecording(
+                      slot.occurrenceId,
+                      picked,
+                      group ? attested : false,
+                      fingerprint,
+                    );
+                });
               }}
             />
           </DialogBody>

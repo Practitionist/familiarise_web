@@ -294,10 +294,9 @@ export function ProductUploadItem({
 
   const runMultipart = useCallback(
     (picked: File) =>
-      multipart.start(
-        picked,
-        async (f, contentFingerprint): Promise<StartedUpload> => {
-          const mimeType = await precheck(f, category);
+      multipart.start(picked, async (f) => {
+        const mimeType = await precheck(f, category);
+        return async (contentFingerprint): Promise<StartedUpload> => {
           const reserved = await reserve(
             productId,
             f,
@@ -315,8 +314,8 @@ export function ProductUploadItem({
             session: reserved.session,
             joined: false,
           };
-        },
-      ),
+        };
+      }),
     [category, multipart, productId, replacing],
   );
 
