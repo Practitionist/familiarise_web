@@ -15,16 +15,14 @@ import {
 } from "@/lib/rate-limit";
 import { deletePlanMaterial, type PlanType } from "@/lib/supabase";
 import { generateStorageFileName } from "@/lib/supabase-storage-core";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import {
   discardPublished,
   discardStaged,
   grantKeyPrefix,
   isGrantKey,
   isKeyOfGrant,
-  publishStaged,
   signStagedUpload,
-  stagingKey,
+  withStagedClaim,
 } from "@/lib/storage/upload-staging";
 import {
   FileRouteError,
@@ -33,7 +31,6 @@ import {
   parseJsonBody,
 } from "@/lib/documents/api-error";
 import { validateUploadFile } from "@/lib/documents/file-policy";
-import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
 import { getMaterialViewerUrl } from "@/lib/documents/urls";
 
 // Type definitions
@@ -425,31 +422,34 @@ function requireGrantKey(planType: PlanType, planId: string, path: string) {
 }
 
 /**
- * Checks the staged object (a refused one is deleted from staging) and copies
- * it to a fresh key; the caller writes that key or discards it.
+ * Checks a claim copy of the plan's staged grant (a refused one is deleted
+ * from staging) and copies the claim to a fresh key; the caller writes that
+ * key or discards it.
  */
 async function publishMaterialObject(
   planType: PlanType,
   planId: string,
   file: z.infer<typeof MaterialFileSchema>,
 ) {
-  const verified = await verifyDirectUploadedObject({
-    bucket: UPLOAD_STAGING_BUCKET,
-    storagePath: stagingKey("documents", file.storagePath),
-    requiredPrefix: stagingKey(
-      "documents",
-      `${materialFolder(planType, planId)}/`,
-    ),
-    claimedMimeType: policyMimeType(file),
-  });
-  if (!verified.ok) throw new FileRouteError(verified.code);
-  const key = await publishStaged(
+  const claimedMimeType = policyMimeType(file);
+  requireGrantKey(planType, planId, file.storagePath);
+  return withStagedClaim(
     "documents",
     file.storagePath,
     "plan-material-commit",
+    async (claim) => {
+      const verified = await claim.verify(claimedMimeType);
+      if (!verified.ok) throw new FileRouteError(verified.code);
+      const key = await claim.publish();
+      if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
+      return {
+        fileSize: verified.fileSize,
+        mimeType: verified.mimeType,
+        fileName: key.slice(key.lastIndexOf("/") + 1),
+        key,
+      };
+    },
   );
-  if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
-  return { ...verified, fileName: key.slice(key.lastIndexOf("/") + 1), key };
 }
 
 async function requireSessionUser(): Promise<string> {
@@ -496,7 +496,7 @@ export function handleGetMaterials(
   }, "plans");
 }
 
-/** POST upload-url: a single-use staging upload slot under the plan's folder. */
+/** POST upload-url: a staging upload slot under the plan's folder; its link cannot replace an existing object. */
 export function handleMaterialUploadUrl(
   request: Request,
   planId: string,

@@ -6,14 +6,12 @@ import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import {
   discardPublished,
   discardStaged,
   grantKeyPrefix,
   isGrantKey,
-  publishStaged,
-  stagingKey,
+  withStagedClaim,
 } from "@/lib/storage/upload-staging";
 import { FileRouteError } from "./api-error";
 import {
@@ -27,12 +25,11 @@ import {
   withVersionConflictRetry,
 } from "./document-review";
 import { MAX_FILE_BYTES, validateUploadFile } from "./file-policy";
-import { verifyDirectUploadedObject } from "./storage-verify";
 import { getDocumentViewerUrl } from "./urls";
 
 /**
  * Presign-then-commit for session documents. The browser PUTs bytes to
- * staging; the commit checks the staged object, copies it to a fresh key in
+ * staging; the commit checks a private claim copy, copies the claim to a fresh key in
  * `documents` and writes the row under the booking's `FOR UPDATE` lock,
  * re-resolving the party and the window on `tx`.
  */
@@ -98,9 +95,9 @@ export function ofGrant(storagePath: string) {
 }
 
 /**
- * Checks the staged object belongs to this party and matches its declared
- * type (a refused one is deleted from staging), then copies it to a fresh key
- * the caller writes or discards.
+ * Checks a claim copy of this party's staged grant against its declared type
+ * (a refused one is deleted from staging), then copies the claim to a fresh
+ * key the caller writes or discards.
  */
 export async function publishPartyUpload(
   party: DocumentParty,
@@ -112,20 +109,24 @@ export async function publishPartyUpload(
   key: string;
 }> {
   const mimeType = checkDeclaredFile(file);
-  const verified = await verifyDirectUploadedObject({
-    bucket: UPLOAD_STAGING_BUCKET,
-    storagePath: stagingKey("documents", file.storagePath),
-    requiredPrefix: stagingKey("documents", `${documentFolder(party)}/`),
-    claimedMimeType: mimeType,
-  });
-  if (!verified.ok) throw new FileRouteError(verified.code);
-  const key = await publishStaged(
+  requirePartyGrant(party, file.storagePath);
+  return withStagedClaim(
     "documents",
     file.storagePath,
     "document-commit",
+    async (claim) => {
+      const verified = await claim.verify(mimeType);
+      if (!verified.ok) throw new FileRouteError(verified.code);
+      const key = await claim.publish();
+      if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
+      return {
+        fileSize: verified.fileSize,
+        mimeType: verified.mimeType,
+        fileName: key.slice(key.lastIndexOf("/") + 1),
+        key,
+      };
+    },
   );
-  if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
-  return { ...verified, fileName: key.slice(key.lastIndexOf("/") + 1), key };
 }
 
 /**

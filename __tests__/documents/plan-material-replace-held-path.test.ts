@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
- * Replacing a material byte-checks only a staged object: another material's
- * key is never a commit path, so the check can never delete it.
+ * Replacing a material byte-checks only a claim of a staged object: another
+ * material's key is never a commit path, so the check can never delete it.
  */
 import { handleReplaceMaterial } from "@/app/api/plans/shared/materials-handler";
 import prisma from "@/lib/prisma";
@@ -28,6 +28,15 @@ const mockRemove = jest.fn(async (..._args: unknown[]) => ({
   error: null,
 }));
 const mockUpdateMany = jest.fn(async (..._args: unknown[]) => ({ count: 1 }));
+const mockCopy = jest.fn(
+  async (
+    ..._args: unknown[]
+  ): Promise<{
+    data: { path: string } | null;
+    error: { status: number; statusCode: string } | null;
+  }> => ({ data: { path: "claimed" }, error: null }),
+);
+const mockDeleteAsset = jest.fn(async (..._args: unknown[]) => true);
 const mockInfo = jest.fn(
   async (
     ..._args: unknown[]
@@ -105,6 +114,7 @@ jest.mock("@/lib/supabase", () => ({
 }));
 jest.mock("@/lib/supabase-storage-core", () => ({
   generateStorageFileName: jest.fn(),
+  deleteAsset: (...args: unknown[]) => mockDeleteAsset(...args),
   supabaseAdmin: {
     storage: {
       from: () => ({
@@ -114,6 +124,7 @@ jest.mock("@/lib/supabase-storage-core", () => ({
           error: null,
         }),
         remove: (...args: unknown[]) => mockRemove(...args),
+        copy: (...args: unknown[]) => mockCopy(...args),
       }),
     },
   },
@@ -151,15 +162,21 @@ afterEach(() => {
 });
 
 it("finds no staged object for another material's key and never touches its object", async () => {
-  mockInfo.mockImplementationOnce(async () => ({
+  mockCopy.mockImplementationOnce(async () => ({
     data: null,
     error: { status: 404, statusCode: "404" },
   }));
   const response = await replaceB(PATH_A);
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: "STORAGE_MISSING" });
-  expect(mockInfo).toHaveBeenCalledWith(`documents/${PATH_A}`);
+  expect(mockCopy).toHaveBeenCalledWith(
+    `documents/${PATH_A}`,
+    expect.stringContaining(".claim-"),
+    { destinationBucket: "upload-staging" },
+  );
+  expect(mockInfo).not.toHaveBeenCalled();
   expect(mockRemove).not.toHaveBeenCalled();
+  expect(mockDeleteAsset).not.toHaveBeenCalled();
   expect(deletePlanMaterial).not.toHaveBeenCalled();
   expect(globalThis.fetch).not.toHaveBeenCalled();
   expect(mockUpdateMany).not.toHaveBeenCalled();
@@ -183,6 +200,11 @@ it("still refuses a fresh upload whose bytes disagree with its type and deletes 
   expect(await response.json()).toMatchObject({
     code: "UNSUPPORTED_FILE_TYPE",
   });
-  expect(mockRemove).toHaveBeenCalledWith([`documents/${PATH_FRESH}`]);
+  const claim = String(mockCopy.mock.calls[0]![1]);
+  expect(mockRemove).toHaveBeenCalledWith([claim]);
+  expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", `documents/${PATH_FRESH}`],
+    ["upload-staging", claim],
+  ]);
   expect(mockUpdateMany).not.toHaveBeenCalled();
 });

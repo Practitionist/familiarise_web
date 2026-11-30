@@ -9,7 +9,13 @@
  * commit can delete an object a row references.
  */
 
-import { PDF_BYTES, fakeStorage } from "../fixtures/fake-object-storage";
+import {
+  EXE_BYTES,
+  PDF_BYTES,
+  claimCopies,
+  claimsLeft,
+  fakeStorage,
+} from "../fixtures/fake-object-storage";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/observability/report", () => ({
@@ -153,12 +159,12 @@ it("publishes the checked bytes under a fresh key and discards the staged object
   expect(fakeStorage.keys("documents")).toEqual([key]);
 });
 
-it("deletes a refused staged file from staging and copies nothing", async () => {
+it("deletes a refused staged file from staging and publishes nothing", async () => {
   const grant = await upload();
   const res = await commit(grant, "image/png");
   expect(res.status).toBe(400);
   expect(fakeStorage.has("upload-staging", `documents/${grant}`)).toBe(false);
-  expect(fakeStorage.calls.some((c) => c.startsWith("copy:"))).toBe(false);
+  expect(fakeStorage.calls.some((c) => c.includes("->documents/"))).toBe(false);
   expect(fakeStorage.keys("documents")).toEqual([]);
   expect(mockRows).toHaveLength(0);
 });
@@ -284,4 +290,69 @@ it("refuses a published key as a commit path before any storage call", async () 
   fakeStorage.calls.length = 0;
   expect((await commit(key)).status).toBe(400);
   expect(fakeStorage.calls).toEqual([]);
+});
+
+describe("the private claim", () => {
+  const staged = (grant: string) =>
+    fakeStorage.has("upload-staging", `documents/${grant}`);
+
+  it("publishes the checked bytes when the staged object is replaced between the check and the publish", async () => {
+    const grant = await upload();
+    fakeStorage.hooks.afterRead = () => {
+      fakeStorage.hooks.afterRead = null;
+      fakeStorage.objects.delete(`upload-staging/documents/${grant}`);
+      fakeStorage.put("upload-staging", `documents/${grant}`, EXE_BYTES);
+    };
+    expect((await commit(grant)).status).toBe(200);
+    expect(
+      fakeStorage.objects.get(`documents/${mockRows[0]!.storagePath}`),
+    ).toEqual(PDF_BYTES);
+  });
+
+  it("deletes the claim after a success", async () => {
+    const grant = await upload();
+    expect((await commit(grant)).status).toBe(200);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+  });
+
+  it("deletes the claim and the staged object after a refusal", async () => {
+    const grant = await upload();
+    expect((await commit(grant, "image/png")).status).toBe(400);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+    expect(staged(grant)).toBe(false);
+  });
+
+  it("deletes the claim and keeps the staged object after a failed publish", async () => {
+    const grant = await upload();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("documents/");
+    expect((await commit(grant)).status).toBe(503);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+    expect(staged(grant)).toBe(true);
+    expect(mockRows).toHaveLength(0);
+  });
+
+  it("answers a claim copy that cannot be made as an unavailable staged object", async () => {
+    const grant = await upload();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("upload-staging/");
+    expect((await commit(grant)).status).toBe(503);
+    expect(staged(grant)).toBe(true);
+    expect(fakeStorage.keys("documents")).toEqual([]);
+  });
+
+  it("refuses a claim key as a commit path before any storage call", async () => {
+    const grant = await upload();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("documents/");
+    await commit(grant);
+    const [claim] = claimCopies();
+    expect(claim).toBeDefined();
+    const claimPath = claim!.slice("upload-staging/documents/".length);
+    fakeStorage.put("upload-staging", `documents/${claimPath}`, PDF_BYTES);
+    fakeStorage.hooks.failCopy = false;
+    fakeStorage.calls.length = 0;
+    expect((await commit(claimPath)).status).toBe(400);
+    expect(fakeStorage.calls).toEqual([]);
+  });
 });

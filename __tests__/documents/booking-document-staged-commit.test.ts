@@ -10,7 +10,10 @@ import { POST as commitRoute } from "@/app/api/appointments/[appointmentId]/docu
 import { POST as reviewRoute } from "@/app/api/appointments/[appointmentId]/documents/[documentId]/review/route";
 import { getSession } from "@/lib/auth-server";
 import {
+  EXE_BYTES,
   PDF_BYTES,
+  claimCopies,
+  claimsLeft,
   fakeStorage,
   matchesWhere,
 } from "../fixtures/fake-object-storage";
@@ -163,6 +166,33 @@ async function upload(): Promise<string> {
   fakeStorage.put("upload-staging", `documents/${storagePath}`, PDF_BYTES);
   return storagePath;
 }
+/** Signs in the expert, adds the learner document it replies to and stages a reply. */
+async function uploadReply(): Promise<string> {
+  signedIn("e");
+  mockRows.push({
+    id: "doc-l",
+    appointmentId: "apt-1",
+    storagePath: "appointments/apt-1/consultee-p-l/learner.pdf",
+    uploadedByRole: "CONSULTEE",
+    reviewStatus: "PENDING",
+    versionNo: 1,
+    rootDocumentId: null,
+    deletedAt: null,
+    isStorageMissing: false,
+  });
+  const res = await uploadUrlRoute(
+    json({
+      originalName: "cv.pdf",
+      mimeType: "application/pdf",
+      fileSize: PDF_BYTES.length,
+      parentDocumentId: "doc-l",
+    }),
+    params,
+  );
+  const { storagePath } = (await res.json()) as { storagePath: string };
+  fakeStorage.put("upload-staging", `documents/${storagePath}`, PDF_BYTES);
+  return storagePath;
+}
 const commit = (grant: string, mimeType?: string) =>
   commitRoute(json(file(grant, mimeType)), params);
 const reply = (grant: string, mimeType?: string) =>
@@ -207,11 +237,13 @@ describe("learner commit", () => {
     expect(staged(grant)).toBe(false);
   });
 
-  it("deletes a refused staged file from staging and copies nothing", async () => {
+  it("deletes a refused staged file from staging and publishes nothing", async () => {
     const grant = await upload();
     expect((await commit(grant, "image/png")).status).toBe(415);
     expect(staged(grant)).toBe(false);
-    expect(fakeStorage.calls.some((c) => c.startsWith("copy:"))).toBe(false);
+    expect(fakeStorage.calls.some((c) => c.includes("->documents/"))).toBe(
+      false,
+    );
     expect(mockRows).toHaveLength(0);
   });
 
@@ -315,32 +347,6 @@ describe("learner commit", () => {
 });
 
 describe("expert reply through the review route", () => {
-  async function uploadReply(): Promise<string> {
-    signedIn("e");
-    mockRows.push({
-      id: "doc-l",
-      appointmentId: "apt-1",
-      storagePath: "appointments/apt-1/consultee-p-l/learner.pdf",
-      uploadedByRole: "CONSULTEE",
-      reviewStatus: "PENDING",
-      versionNo: 1,
-      rootDocumentId: null,
-      deletedAt: null,
-      isStorageMissing: false,
-    });
-    const res = await uploadUrlRoute(
-      json({
-        originalName: "cv.pdf",
-        mimeType: "application/pdf",
-        fileSize: PDF_BYTES.length,
-        parentDocumentId: "doc-l",
-      }),
-      params,
-    );
-    const { storagePath } = (await res.json()) as { storagePath: string };
-    fakeStorage.put("upload-staging", `documents/${storagePath}`, PDF_BYTES);
-    return storagePath;
-  }
   const replies = () => mockRows.filter((r) => r.id !== "doc-l");
 
   it("signs into staging and publishes the reply under a fresh key", async () => {
@@ -354,11 +360,13 @@ describe("expert reply through the review route", () => {
     expect(staged(grant)).toBe(false);
   });
 
-  it("deletes a refused staged reply from staging and copies nothing", async () => {
+  it("deletes a refused staged reply from staging and publishes nothing", async () => {
     const grant = await uploadReply();
     expect((await reply(grant, "image/png")).status).toBe(415);
     expect(staged(grant)).toBe(false);
-    expect(fakeStorage.calls.some((c) => c.startsWith("copy:"))).toBe(false);
+    expect(fakeStorage.calls.some((c) => c.includes("->documents/"))).toBe(
+      false,
+    );
     expect(replies()).toHaveLength(0);
   });
 
@@ -393,5 +401,73 @@ describe("expert reply through the review route", () => {
     expect((await reply(grant)).status).toBe(500);
     expect(fakeStorage.keys("documents")).toEqual([]);
     expect(staged(grant)).toBe(true);
+  });
+});
+
+describe.each([
+  ["a learner commit", upload, commit, 201],
+  ["an expert reply", uploadReply, reply, 200],
+] as const)("the private claim of %s", (_label, stage, send, created) => {
+  const written = () => mockRows.filter((r) => r.id !== "doc-l");
+
+  it("publishes the checked bytes when the staged object is replaced between the check and the publish", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.afterRead = () => {
+      fakeStorage.hooks.afterRead = null;
+      fakeStorage.objects.delete(`upload-staging/documents/${grant}`);
+      fakeStorage.put("upload-staging", `documents/${grant}`, EXE_BYTES);
+    };
+    expect((await send(grant)).status).toBe(created);
+    const [row] = written();
+    expect(fakeStorage.objects.get(`documents/${row!.storagePath}`)).toEqual(
+      PDF_BYTES,
+    );
+  });
+
+  it("deletes the claim after a success", async () => {
+    const grant = await stage();
+    expect((await send(grant)).status).toBe(created);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+  });
+
+  it("deletes the claim and the staged object after a refusal", async () => {
+    const grant = await stage();
+    expect((await send(grant, "image/png")).status).toBe(415);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+    expect(staged(grant)).toBe(false);
+  });
+
+  it("deletes the claim and keeps the staged object after a failed publish", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("documents/");
+    expect((await send(grant)).status).toBe(503);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+    expect(staged(grant)).toBe(true);
+    expect(written()).toHaveLength(0);
+  });
+
+  it("answers a claim copy that cannot be made as an unavailable staged object", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("upload-staging/");
+    expect((await send(grant)).status).toBe(503);
+    expect(staged(grant)).toBe(true);
+    expect(fakeStorage.keys("documents")).toEqual([]);
+  });
+
+  it("refuses a claim key as a commit path before any storage call", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("documents/");
+    await send(grant);
+    const [claim] = claimCopies();
+    expect(claim).toBeDefined();
+    const claimPath = claim!.slice("upload-staging/documents/".length);
+    fakeStorage.put("upload-staging", `documents/${claimPath}`, PDF_BYTES);
+    fakeStorage.hooks.failCopy = false;
+    fakeStorage.calls.length = 0;
+    expect((await send(claimPath)).status).toBe(400);
+    expect(fakeStorage.calls).toEqual([]);
   });
 });

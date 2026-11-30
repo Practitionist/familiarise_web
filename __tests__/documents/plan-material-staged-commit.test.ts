@@ -13,7 +13,10 @@ import {
   type PlanMaterialsConfig,
 } from "@/app/api/plans/shared/materials-handler";
 import {
+  EXE_BYTES,
   PDF_BYTES,
+  claimCopies,
+  claimsLeft,
   fakeStorage,
   matchesWhere,
 } from "../fixtures/fake-object-storage";
@@ -208,11 +211,13 @@ describe("create", () => {
     expect(staged(grant)).toBe(false);
   });
 
-  it("deletes a refused staged file from staging and copies nothing", async () => {
+  it("deletes a refused staged file from staging and publishes nothing", async () => {
     const grant = await upload();
     expect((await create(grant, "image/png")).status).toBe(415);
     expect(staged(grant)).toBe(false);
-    expect(fakeStorage.calls.some((c) => c.startsWith("copy:"))).toBe(false);
+    expect(fakeStorage.calls.some((c) => c.includes("->documents/"))).toBe(
+      false,
+    );
     expect(mockRows).toHaveLength(0);
   });
 
@@ -396,5 +401,93 @@ describe("replace", () => {
     expect((await replace(b.id, a.storagePath)).status).toBe(400);
     expect(fakeStorage.calls).toEqual([]);
     expect(rowsPointAtObjects()).toBe(true);
+  });
+});
+
+describe.each([
+  [
+    "create",
+    (grant: string, mimeType?: string) => create(grant, mimeType),
+    201,
+  ],
+  [
+    "replace",
+    (grant: string, mimeType?: string) =>
+      replace(mockRows[0]!.id, grant, mimeType),
+    200,
+  ],
+] as const)("the private claim of a %s", (label, send, ok) => {
+  /** The grant to send: for a replace, staged after a committed material exists. */
+  async function stage(): Promise<string> {
+    if (label === "replace") {
+      await committed();
+      fakeStorage.calls.length = 0;
+    }
+    return upload();
+  }
+  /** The row the send wrote or swapped. */
+  const target = () => mockRows.at(-1)!;
+
+  it("publishes the checked bytes when the staged object is replaced between the check and the publish", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.afterRead = () => {
+      fakeStorage.hooks.afterRead = null;
+      fakeStorage.objects.delete(`upload-staging/documents/${grant}`);
+      fakeStorage.put("upload-staging", `documents/${grant}`, EXE_BYTES);
+    };
+    expect((await send(grant)).status).toBe(ok);
+    expect(target().storagePath).toMatch(
+      new RegExp(`^${grant.slice(0, -".pdf".length)}\\.${UUID}\\.pdf$`),
+    );
+    expect(
+      fakeStorage.objects.get(`documents/${target().storagePath}`),
+    ).toEqual(PDF_BYTES);
+  });
+
+  it("deletes the claim after a success", async () => {
+    const grant = await stage();
+    expect((await send(grant)).status).toBe(ok);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+  });
+
+  it("deletes the claim and the staged object after a refusal", async () => {
+    const grant = await stage();
+    expect((await send(grant, "image/png")).status).toBe(415);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+    expect(staged(grant)).toBe(false);
+  });
+
+  it("deletes the claim and keeps the staged object after a failed publish", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("documents/");
+    expect((await send(grant)).status).toBe(503);
+    expect(claimCopies()).toHaveLength(1);
+    expect(claimsLeft()).toEqual([]);
+    expect(staged(grant)).toBe(true);
+    expect(rowsPointAtObjects()).toBe(true);
+  });
+
+  it("answers a claim copy that cannot be made as an unavailable staged object", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("upload-staging/");
+    expect((await send(grant)).status).toBe(503);
+    expect(staged(grant)).toBe(true);
+    expect(rowsPointAtObjects()).toBe(true);
+  });
+
+  it("refuses a claim key as a commit path before any storage call", async () => {
+    const grant = await stage();
+    fakeStorage.hooks.failCopy = (to) => to.startsWith("documents/");
+    await send(grant);
+    const [claim] = claimCopies();
+    expect(claim).toBeDefined();
+    const claimPath = claim!.slice("upload-staging/documents/".length);
+    fakeStorage.put("upload-staging", `documents/${claimPath}`, PDF_BYTES);
+    fakeStorage.hooks.failCopy = false;
+    fakeStorage.calls.length = 0;
+    expect((await send(claimPath)).status).toBe(400);
+    expect(fakeStorage.calls).toEqual([]);
   });
 });

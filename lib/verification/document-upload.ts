@@ -6,16 +6,14 @@ import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import type { VerifiedObjectProblem } from "@/lib/documents/storage-verify";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
 import {
   discardPublished,
   discardStaged,
   grantKeyPrefix,
   isGrantKey,
-  publishStaged,
-  stagingKey,
+  withStagedClaim,
 } from "@/lib/storage/upload-staging";
 import {
   canUploadVerificationDoc,
@@ -30,8 +28,8 @@ import {
 
 /**
  * Presign-then-commit for verification documents. The browser PUTs the file
- * to staging under `documents/verification/<userId>/`; the commit checks the
- * staged bytes, copies them to a fresh key in `documents` and writes the row
+ * to staging under `documents/verification/<userId>/`; the commit checks a
+ * private claim copy's bytes, copies the claim to a fresh key in `documents` and writes the row
  * under a Serializable admission recheck, so the quotas hold against parallel uploads.
  */
 
@@ -122,10 +120,7 @@ class UploadRefusedError extends Error {
 }
 
 const VERIFY_REFUSAL: Record<
-  Exclude<
-    Awaited<ReturnType<typeof verifyDirectUploadedObject>>,
-    { ok: true }
-  >["code"],
+  VerifiedObjectProblem,
   { status: number; error: string }
 > = {
   INVALID_INPUT: { status: 400, error: "That upload doesn't belong to you." },
@@ -150,8 +145,8 @@ export type VerificationCommitOutcome =
   | { ok: false; response: NextResponse };
 
 /**
- * Checks the staged object, publishes it under a fresh key and writes its
- * row. A replay of a committed grant returns that row before any storage
+ * Checks a claim copy of the staged object, publishes the claim under a fresh
+ * key and writes its row. A replay of a committed grant returns that row before any storage
  * call; a refused staged object is deleted, and a failed write deletes only
  * the fresh copy so the staged object stays for a retry.
  */
@@ -176,31 +171,29 @@ export async function commitVerificationUpload(
   });
   if (committed) return { ok: true, document: committed };
 
-  const verified = await verifyDirectUploadedObject({
-    bucket: UPLOAD_STAGING_BUCKET,
-    storagePath: stagingKey("documents", input.storagePath),
-    requiredPrefix: stagingKey("documents", `${folder}/`),
-    claimedMimeType: normalizeDeclaredMime(input.mimeType),
-  });
-  if (!verified.ok) {
-    const refusal = VERIFY_REFUSAL[verified.code];
-    return {
-      ok: false,
-      response: verificationRefusal(refusal.status, refusal.error),
-    };
-  }
-  const key = await publishStaged(
+  const published = await withStagedClaim(
     "documents",
     input.storagePath,
     "commitVerificationUpload",
+    async (claim) => {
+      const verified = await claim.verify(
+        normalizeDeclaredMime(input.mimeType),
+      );
+      if (!verified.ok) return verified;
+      const key = await claim.publish();
+      return key
+        ? { ...verified, key }
+        : { ok: false as const, code: "STORAGE_UNAVAILABLE" as const };
+    },
   );
-  if (!key) {
-    const refusal = VERIFY_REFUSAL.STORAGE_UNAVAILABLE;
+  if (!published.ok) {
+    const refusal = VERIFY_REFUSAL[published.code];
     return {
       ok: false,
       response: verificationRefusal(refusal.status, refusal.error),
     };
   }
+  const { key, ...verified } = published;
 
   let document: ProfileVerificationDocument;
   try {
