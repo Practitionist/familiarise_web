@@ -2849,6 +2849,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
           decidedDeleted: r.decidedDeleted,
+          objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,
