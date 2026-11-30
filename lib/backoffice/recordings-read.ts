@@ -12,6 +12,7 @@ import { z } from "zod";
 import { bookingRefOf, type BookingRef } from "@/lib/data/booking-title";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { RetentionLabelDTO } from "@/lib/stream/recording-slots";
+import { pageNumberSchema } from "./list-paging";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
@@ -20,14 +21,14 @@ import { MAX_TRANSFER_ATTEMPTS } from "@/lib/stream/recording-transfer-service";
 import type { PersonLike } from "./person";
 
 export const RECORDINGS_PAGE_SIZE = 50;
-export const UPLOAD_SESSIONS_LIMIT = 50;
+export const UPLOAD_SESSIONS_PAGE_SIZE = 50;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A Stream copy expiring this soon, still not in our bucket, needs a person. */
 export const COPY_EXPIRY_WARNING_MS = 3 * DAY_MS;
 /** Two attempts short of the cap: the copy job is close to giving up. */
 export const NEAR_ATTEMPT_CAP = MAX_TRANSFER_ATTEMPTS - 2;
-/** Finished upload sessions stay on the page this long after their last change. */
+/** Settled upload sessions stay on the page this long after their last change. */
 const RECENT_UPLOAD_MS = 7 * DAY_MS;
 
 const NOT_COPIED: RecordingStatus[] = [
@@ -148,9 +149,11 @@ const RECORDING_SELECT = {
   transferredAt: true,
   removedAt: true,
   removalReason: true,
+  organizationId: true,
   organization: { select: { name: true } },
   meeting: {
     select: {
+      organizationId: true,
       occurrence: {
         select: {
           startsAt: true,
@@ -190,6 +193,8 @@ export interface BackofficeRecording {
   session: BookingRef | null;
   sessionAt: Date;
   host: PersonLike | null;
+  /** The tenant whose session this is; the page audits the read to it. */
+  organizationId: string | null;
   organizationName: string | null;
   status: RecordingStatus;
   storageType: RecordingStorageType;
@@ -244,6 +249,7 @@ export async function readRecordings(
       session: bookingRefOf(occurrence.appointment),
       sessionAt: occurrence.startsAt,
       host: hostOf(occurrence.appointment),
+      organizationId: r.organizationId ?? r.meeting.organizationId,
       organizationName: r.organization?.name ?? null,
       status: r.status,
       storageType: r.storageType,
@@ -278,7 +284,18 @@ const UPLOAD_SELECT = {
   expiresAt: true,
   createdAt: true,
   uploadedBy: { select: PERSON },
+  occurrence: { select: { appointment: { select: { organizationId: true } } } },
 } satisfies Prisma.MultipartUploadSelect;
+
+const pageParam = z.preprocess(first, pageNumberSchema);
+
+/** `?purpose`, `?livePage` and `?settledPage`; an unknown purpose is no filter and a bad page is page 1. */
+export const uploadListParamsSchema = z.object({
+  purpose: optionalEnum(MultipartUploadPurpose),
+  livePage: pageParam,
+  settledPage: pageParam,
+});
+export type UploadListParams = z.infer<typeof uploadListParamsSchema>;
 
 /** One upload session as the back-office list shows it. */
 export interface BackofficeUploadSession {
@@ -291,28 +308,71 @@ export interface BackofficeUploadSession {
   expiresAt: Date;
   createdAt: Date;
   uploader: PersonLike | null;
+  /** The tenant whose session a recording upload is for; null for a product file. */
+  organizationId: string | null;
 }
 
-/** Upload sessions still open, plus those that changed in the last week, newest first. */
+export interface UploadSessionPage {
+  rows: BackofficeUploadSession[];
+  total: number;
+  page: number;
+}
+
+async function readUploadPage(
+  db: Pick<PrismaLike, "multipartUpload">,
+  where: Prisma.MultipartUploadWhereInput,
+  orderBy: Prisma.MultipartUploadOrderByWithRelationInput[],
+  page: number,
+): Promise<UploadSessionPage> {
+  const [total, found] = await Promise.all([
+    db.multipartUpload.count({ where }),
+    db.multipartUpload.findMany({
+      where,
+      select: UPLOAD_SELECT,
+      orderBy,
+      skip: (page - 1) * UPLOAD_SESSIONS_PAGE_SIZE,
+      take: UPLOAD_SESSIONS_PAGE_SIZE,
+      relationLoadStrategy: "join",
+    }),
+  ]);
+  const rows = found.map(
+    ({ uploadedBy, rejectReason, occurrence, ...row }) => ({
+      ...row,
+      rejectReason: rejectReason ? redactLocations(rejectReason) : null,
+      uploader: uploadedBy,
+      organizationId: occurrence?.appointment.organizationId ?? null,
+    }),
+  );
+  return { rows, total, page };
+}
+
+/**
+ * Live uploads oldest first, so no newer session hides one, and those settled
+ * in the last 7 days newest first; each list paged on its own.
+ */
 export async function readUploadSessions(
+  { purpose, livePage, settledPage }: UploadListParams,
   now: Date = new Date(),
   db: Pick<PrismaLike, "multipartUpload"> = prisma,
-): Promise<BackofficeUploadSession[]> {
-  const found = await db.multipartUpload.findMany({
-    where: {
-      OR: [
-        { status: { in: LIVE_UPLOAD } },
-        { updatedAt: { gte: new Date(now.getTime() - RECENT_UPLOAD_MS) } },
-      ],
-    },
-    select: UPLOAD_SELECT,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: UPLOAD_SESSIONS_LIMIT,
-    relationLoadStrategy: "join",
-  });
-  return found.map(({ uploadedBy, rejectReason, ...row }) => ({
-    ...row,
-    rejectReason: rejectReason ? redactLocations(rejectReason) : null,
-    uploader: uploadedBy,
-  }));
+): Promise<{ live: UploadSessionPage; settled: UploadSessionPage }> {
+  const ofPurpose = purpose ? { purpose } : {};
+  const [live, settled] = await Promise.all([
+    readUploadPage(
+      db,
+      { status: { in: LIVE_UPLOAD }, ...ofPurpose },
+      [{ createdAt: "asc" }, { id: "asc" }],
+      livePage,
+    ),
+    readUploadPage(
+      db,
+      {
+        status: { notIn: LIVE_UPLOAD },
+        updatedAt: { gte: new Date(now.getTime() - RECENT_UPLOAD_MS) },
+        ...ofPurpose,
+      },
+      [{ createdAt: "desc" }, { id: "desc" }],
+      settledPage,
+    ),
+  ]);
+  return { live, settled };
 }

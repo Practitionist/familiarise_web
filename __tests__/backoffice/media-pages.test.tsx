@@ -4,7 +4,8 @@
  * The back-office Recordings and Products pages behind the real page guard:
  * a non-operator and an operator without the page's surface are sent away
  * before any loader runs; a missing product answers notFound(); the takedown
- * door shows only where it can act; nothing on a page is a storage location.
+ * door shows only where it can act; nothing on a page is a storage location;
+ * the Recordings page audits every tenant whose rows it shows before it renders.
  */
 
 import { readFileSync } from "node:fs";
@@ -22,7 +23,21 @@ jest.mock("@/lib/observability/identity", () => ({
   setSentryIdentityFromSession: jest.fn(),
   setSentryOrgContext: jest.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const mockOrgAuditCreate = jest.fn();
+const mockOrgAuditCreateMany = jest.fn();
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    orgAuditLog: {
+      create: (...args: unknown[]) => mockOrgAuditCreate(...args),
+      createMany: (...args: unknown[]) => mockOrgAuditCreateMany(...args),
+    },
+  },
+}));
+const mockSystemEvent = jest.fn();
+jest.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemEvent: (...args: unknown[]) => mockSystemEvent(...args),
+}));
 jest.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-pathname": "/dashboard/staff/x" }),
 }));
@@ -59,8 +74,10 @@ jest.mock("@/lib/stream/recording-retention", () => ({
 jest.mock("@/lib/stream/recording-transfer-service", () => ({
   MAX_TRANSFER_ATTEMPTS: 12,
 }));
+// The real audit helper, watched, so its writes reach the prisma mock above.
 const mockAudit = jest.fn();
 jest.mock("@/lib/stream/recording-operator-access", () => ({
+  ...jest.requireActual("@/lib/stream/recording-operator-access"),
   auditOperatorRecordingAccess: (...args: unknown[]) => mockAudit(...args),
 }));
 const mockReadRecordings = jest.fn();
@@ -89,6 +106,10 @@ import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[pro
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
 
+const realAudit = jest.requireActual<
+  typeof import("@/lib/stream/recording-operator-access")
+>("@/lib/stream/recording-operator-access").auditOperatorRecordingAccess;
+
 const NOW = new Date("2026-11-29T06:00:00Z");
 const operator = (role: "ADMIN" | "STAFF") => ({
   session: { id: "s1", userId: `u-${role}` },
@@ -109,6 +130,7 @@ const recording = {
   session: { id: "appt-1", type: "WEBINAR", title: "Systems design" },
   sessionAt: NOW,
   host: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
+  organizationId: null,
   organizationName: null,
   status: "READY",
   storageType: "STREAM_S3",
@@ -133,7 +155,13 @@ const upload = {
   expiresAt: NOW,
   createdAt: NOW,
   uploader: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
+  organizationId: null,
 };
+const uploadPage = (rows: unknown[], total = rows.length, page = 1) => ({
+  rows,
+  total,
+  page,
+});
 const product = {
   id: "dp-1",
   title: "Interview kit",
@@ -211,7 +239,17 @@ beforeEach(() => {
     total: 1,
     page: 1,
   });
-  mockReadUploads.mockResolvedValue([upload]);
+  mockReadUploads.mockResolvedValue({
+    live: uploadPage([upload]),
+    settled: uploadPage([
+      { ...upload, id: "up-2", status: "DONE", originalName: "old.mp4" },
+    ]),
+  });
+  mockAudit.mockReset();
+  mockAudit.mockImplementation(realAudit);
+  mockOrgAuditCreate.mockReset().mockResolvedValue({ id: "a-1" });
+  mockOrgAuditCreateMany.mockReset().mockResolvedValue({ count: 0 });
+  mockSystemEvent.mockReset().mockResolvedValue({ id: "e-1" });
   mockRefusedCursors.mockResolvedValue([]);
   mockReadProducts.mockResolvedValue({ rows: [product], total: 1, page: 1 });
   mockReadDetail.mockResolvedValue(detail);
@@ -302,12 +340,17 @@ describe("Recordings page", () => {
       },
       expect.any(Date),
     );
+    expect(mockReadUploads).toHaveBeenCalledWith(
+      { purpose: undefined, livePage: 1, settledPage: 1 },
+      expect.any(Date),
+    );
     expect(mockAudit).toHaveBeenCalledTimes(1);
     expect(mockAudit).toHaveBeenCalledWith({
       actorUserId: "u-STAFF",
       actorRole: "STAFF",
       surface: "backoffice.recordings",
       played: false,
+      organizationIds: [],
     });
     expect(html).toContain("Systems design");
     expect(html).toContain("Ravi");
@@ -316,10 +359,143 @@ describe("Recordings page", () => {
     expect(html).toContain("Kept while the booking is active");
     expect(html).toContain("batch-3.mp4");
     expect(html).toContain("Uploading");
+    expect(html).toContain("Live uploads");
+    expect(html).toContain("old.mp4");
     // The pager keeps the filters it was given.
     expect(html).toContain(
       'href="/dashboard/staff/recordings?status=READY&amp;storage=STREAM_S3&amp;attention=1"',
     );
+  });
+
+  it("pages each upload list under its own parameter, keeping the purpose and the other lists' pages", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadUploads.mockResolvedValue({
+      live: uploadPage([upload], 120, 2),
+      settled: uploadPage([], 70, 1),
+    });
+    const html = await recordingsPage({
+      purpose: "SESSION_RECORDING",
+      livePage: "2",
+      page: "3",
+    });
+    expect(mockReadUploads).toHaveBeenCalledWith(
+      { purpose: "SESSION_RECORDING", livePage: 2, settledPage: 1 },
+      expect.any(Date),
+    );
+    expect(html).toContain(
+      'href="/dashboard/staff/recordings?purpose=SESSION_RECORDING&amp;page=3&amp;livePage=3"',
+    );
+    expect(html).toContain(
+      'href="/dashboard/staff/recordings?purpose=SESSION_RECORDING&amp;page=3"',
+    );
+    expect(html).toContain(
+      'href="/dashboard/staff/recordings?purpose=SESSION_RECORDING&amp;page=3&amp;livePage=2&amp;settledPage=2"',
+    );
+  });
+
+  it("writes one tenant audit row per organisation on the page and one platform event before it renders", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    const order: string[] = [];
+    mockReadRecordings.mockImplementation(async () => {
+      order.push("read");
+      return {
+        rows: [
+          { ...recording, id: "rec-a1", organizationId: "org-a" },
+          { ...recording, id: "rec-b1", organizationId: "org-b" },
+          { ...recording, id: "rec-a2", organizationId: "org-a" },
+          { ...recording, id: "rec-x" },
+        ],
+        total: 4,
+        page: 1,
+      };
+    });
+    mockReadUploads.mockResolvedValue({
+      live: uploadPage([{ ...upload, organizationId: "org-b" }]),
+      settled: uploadPage([]),
+    });
+    mockOrgAuditCreateMany.mockImplementation(async () => {
+      order.push("tenant audit");
+      return { count: 2 };
+    });
+    mockSystemEvent.mockImplementation(async () => {
+      order.push("platform event");
+      return { id: "e-1" };
+    });
+
+    await recordingsPage({ status: "READY" });
+
+    expect(order).toEqual(["read", "tenant audit", "platform event"]);
+    expect(mockOrgAuditCreate).not.toHaveBeenCalled();
+    expect(mockOrgAuditCreateMany).toHaveBeenCalledTimes(1);
+    const { data } = mockOrgAuditCreateMany.mock.calls[0][0];
+    expect(
+      data.map((r: { organizationId: string }) => r.organizationId),
+    ).toEqual(["org-a", "org-b"]);
+    for (const row of data) {
+      expect(row).toMatchObject({
+        actorMembershipId: null,
+        category: "SYSTEM",
+        action: "STREAM_RECORDING_ACCESSED",
+        description: "Platform operator read recording metadata",
+        details: {
+          actorUserId: "u-ADMIN",
+          actorRole: "ADMIN",
+          surface: "backoffice.recordings",
+          view: "list",
+          played: false,
+          recordingId: null,
+          meetingId: null,
+          streamCallId: null,
+        },
+      });
+    }
+    // A tenant's row names no recording, so none of another tenant's.
+    expect(JSON.stringify(data)).not.toContain("rec-");
+    expect(mockSystemEvent).toHaveBeenCalledTimes(1);
+    expect(mockSystemEvent.mock.calls[0][0]).toMatchObject({
+      organizationId: null,
+      category: "STREAM_RECORDING_ACCESS",
+      strict: true,
+      context: { surface: "backoffice.recordings", view: "list" },
+    });
+  });
+
+  it("audits a session recording upload's organisation even when no recording row names it", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadUploads.mockResolvedValue({
+      live: uploadPage([]),
+      settled: uploadPage([{ ...upload, organizationId: "org-c" }]),
+    });
+    await recordingsPage();
+    expect(
+      mockOrgAuditCreateMany.mock.calls[0][0].data.map(
+        (r: { organizationId: string }) => r.organizationId,
+      ),
+    ).toEqual(["org-c"]);
+  });
+
+  it("writes only the platform event when no row on the page belongs to an organisation", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    await recordingsPage();
+    expect(mockOrgAuditCreate).not.toHaveBeenCalled();
+    expect(mockOrgAuditCreateMany).not.toHaveBeenCalled();
+    expect(mockSystemEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders no rows when an audit write fails", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadRecordings.mockResolvedValue({
+      rows: [{ ...recording, organizationId: "org-a" }],
+      total: 1,
+      page: 1,
+    });
+    mockOrgAuditCreateMany.mockRejectedValue(new Error("audit sink down"));
+    await expect(recordingsPage()).rejects.toThrow("audit sink down");
+    expect(mockSystemEvent).not.toHaveBeenCalled();
+
+    mockOrgAuditCreateMany.mockResolvedValue({ count: 1 });
+    mockSystemEvent.mockRejectedValue(new Error("event sink down"));
+    await expect(recordingsPage()).rejects.toThrow("event sink down");
   });
 
   it("shows the refused-pages panel only while the sweep's checkpoint holds a refused page", async () => {

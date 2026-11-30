@@ -1036,7 +1036,8 @@ graph TD
 
 - Filter by status, storage, origin and "Needs attention" (failed, Stream copy expiring within 3 days, or copy attempts near the cap)
 - Check that no row shows a link or an object key, and that nothing plays from this page
-- The Upload sessions table lists open uploads and those changed in the last 7 days
+- Upload sessions show as two lists: live uploads, oldest first, and uploads settled in the last 7 days, newest first; each pages on its own, and the "For" filter narrows both
+- Open the page while a row belongs to an organisation, then check that organisation's audit log shows one "Platform operator read recording metadata" entry for the view
 
 ### Support Tickets
 

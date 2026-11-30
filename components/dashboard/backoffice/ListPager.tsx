@@ -5,29 +5,32 @@ export function listPageHref(
   base: string,
   query: Readonly<Record<string, string | undefined>>,
   page: number,
+  param = "page",
 ): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value) params.set(key, value);
   }
-  if (page > 1) params.set("page", String(page));
+  if (page > 1) params.set(param, String(page));
   const text = params.toString();
   return text ? `${base}?${text}` : base;
 }
 
-/** "Page 2 of 5 · 230 in all" with Previous and Next links that keep the filters. */
+/** "Page 2 of 5 · 230 in all" with Previous and Next links that keep the filters; `param` names the page number. */
 export function ListPager({
   base,
   query,
   page,
   total,
   pageSize,
+  param,
 }: Readonly<{
   base: string;
   query: Readonly<Record<string, string | undefined>>;
   page: number;
   total: number;
   pageSize: number;
+  param?: string;
 }>) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
@@ -41,7 +44,7 @@ export function ListPager({
       <span className="flex gap-4">
         {page > 1 ? (
           <Link
-            href={listPageHref(base, query, Math.min(page - 1, pages))}
+            href={listPageHref(base, query, Math.min(page - 1, pages), param)}
             className="underline"
           >
             Previous
@@ -49,7 +52,7 @@ export function ListPager({
         ) : null}
         {page < pages ? (
           <Link
-            href={listPageHref(base, query, page + 1)}
+            href={listPageHref(base, query, page + 1, param)}
             className="underline"
           >
             Next
