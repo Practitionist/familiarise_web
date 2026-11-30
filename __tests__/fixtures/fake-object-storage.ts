@@ -1,7 +1,7 @@
 /**
  * An in-memory Supabase Storage for upload pipeline tests: objects keyed by
- * `bucket/path`, signed reads served through `fakeStorage.fetch`, copies that
- * need their source and refuse a taken key. Mock `@/lib/supabase-storage-core`
+ * `bucket/path`, folder listings, signed reads (ranged too) served through
+ * `fakeStorage.fetch`, copies that need their source and refuse a taken key. Mock `@/lib/supabase-storage-core`
  * with `fakeStorageCore` and spy `globalThis.fetch` with `fakeStorage.fetch`.
  */
 
@@ -34,6 +34,17 @@ const calls: string[] = [];
 
 function bucketApi(bucket: string) {
   return {
+    /** As Supabase lists: objects directly in `folder`, and each sub-folder once with a null id. */
+    list: async (folder: string, _opts?: unknown) => {
+      const prefix = folder ? `${bucket}/${folder}/` : `${bucket}/`;
+      const entries = new Map<string, { id: string | null; name: string }>();
+      for (const key of objects.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const [name, ...rest] = key.slice(prefix.length).split("/");
+        entries.set(name, { id: rest.length > 0 ? null : name, name });
+      }
+      return { data: [...entries.values()], error: null };
+    },
     info: async (path: string) => {
       const bytes = objects.get(`${bucket}/${path}`);
       return bytes
@@ -130,8 +141,11 @@ export const fakeStorage = {
     hooks.beforeRemove = null;
     hooks.failCopy = false;
   },
-  /** Serves a signed read of a held object; anything else is a network call the test did not expect. */
-  fetch: async (input: string | URL | Request): Promise<Response> => {
+  /** Serves a signed read of a held object, by range when asked; anything else is a network call the test did not expect. */
+  fetch: async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const url =
       typeof input === "string"
         ? input
@@ -140,9 +154,16 @@ export const fakeStorage = {
           : input.url;
     if (!url.startsWith(SIGNED)) throw new Error(`Unexpected fetch: ${url}`);
     const bytes = objects.get(decodeURIComponent(url.slice(SIGNED.length)));
-    return bytes
-      ? new Response(new Uint8Array(bytes))
-      : new Response(null, { status: 404 });
+    if (!bytes) return new Response(null, { status: 404 });
+    const range = /bytes=(\d+)-(\d+)/.exec(
+      new Headers(init?.headers).get("range") ?? "",
+    );
+    if (!range) return new Response(new Uint8Array(bytes));
+    const slice = bytes.slice(Number(range[1]), Number(range[2]) + 1);
+    return new Response(slice, {
+      status: 206,
+      headers: { "content-length": String(slice.length) },
+    });
   },
 };
 
