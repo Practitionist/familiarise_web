@@ -2,8 +2,8 @@
  * @jest-environment node
  */
 
-// The storage reconciler re-purges the folders of users erased in the last
-// day, so an upload whose signed link outlived the erasure's purge is removed.
+// The storage reconciler re-purges the folders of users erased in the last two
+// days, so an upload whose signed link outlived the erasure's purge is removed.
 // Storage and Prisma are mocked; nothing leaves the process.
 
 const NOW = new Date("2026-11-30T03:05:00Z");
@@ -127,10 +127,10 @@ describe("the erasure re-purge arm", () => {
     expect(reportSentryError).not.toHaveBeenCalled();
   });
 
-  it("lists only users erased in the last 24 hours, oldest first and bounded", async () => {
+  it("lists only users erased in the last 48 hours, oldest first and bounded", async () => {
     users = [
-      { id: "u-old", erasedAt: new Date(NOW.getTime() - 25 * HOUR) },
-      { id: "u-new", erasedAt: new Date(NOW.getTime() - 23 * HOUR) },
+      { id: "u-old", erasedAt: new Date(NOW.getTime() - 49 * HOUR) },
+      { id: "u-new", erasedAt: new Date(NOW.getTime() - 30 * HOUR) },
       { id: "u-live", erasedAt: null },
     ];
     seed("u-old");
@@ -139,7 +139,7 @@ describe("the erasure re-purge arm", () => {
     const result = await repurgeRecentlyErased(NOW, []);
 
     expect(findManyUsers).toHaveBeenCalledWith({
-      where: { erasedAt: { gte: new Date(NOW.getTime() - 24 * HOUR) } },
+      where: { erasedAt: { gte: new Date(NOW.getTime() - 48 * HOUR) } },
       orderBy: { erasedAt: "asc" },
       take: 25,
       select: { id: true },
@@ -147,6 +147,17 @@ describe("the erasure re-purge arm", () => {
     expect(result).toEqual({ listed: 1, purged: 1, failed: 0 });
     expect(left("u-new")).toEqual([]);
     expect(left("u-old")).toHaveLength(4);
+  });
+
+  it("re-purges a user erased just before yesterday's run, whose links outlived that run", async () => {
+    // Erased an hour before the previous daily run: that run came before the 2 h links expired.
+    users = [{ id: "u1", erasedAt: new Date(NOW.getTime() - 25 * HOUR) }];
+    seed("u1");
+
+    const result = await repurgeRecentlyErased(NOW, []);
+
+    expect(result).toEqual({ listed: 1, purged: 1, failed: 0 });
+    expect(left("u1")).toEqual([]);
   });
 
   it("keeps going past a failing purge and reports the run once", async () => {

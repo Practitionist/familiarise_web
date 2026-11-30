@@ -15,7 +15,7 @@
  * The public image buckets get an orphan sweep of their own, guarded so a
  * resolver fault can never empty a bucket (see `planImageBucketSweep`), the
  * private `upload-staging` bucket is emptied of uploads older than a day, and
- * the folders of users erased in the last day are purged again.
+ * the folders of users erased in the last two days are purged again.
  *
  * Registered as `reconcile-document-storage` in lib/cron/cleanup-registry.ts.
  */
@@ -42,8 +42,9 @@ const ORPHAN_GRACE_PERIOD_DAYS = 7;
 const PENDING_ATTACHMENT_PROTECTION_MS = 86_400_000;
 const STAGING_MAX_AGE_MS = 86_400_000;
 const STAGING_DELETES_PER_RUN = 500;
-/** Longer than a signed upload link lives (2 h), so a PUT landing after erasure's purge is still caught. */
-const ERASURE_REPURGE_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Longer than one run interval (daily) plus a signed upload link's life (2 h), so some run starts after every erased user's links expire. */
+const ERASURE_REPURGE_WINDOW_MS = 48 * 60 * 60 * 1000;
+/** Erasures are processed one by one from the staff queue; 25 a run is far above two days of them. */
 const ERASURE_REPURGES_PER_RUN = 25;
 
 // Buckets to check
