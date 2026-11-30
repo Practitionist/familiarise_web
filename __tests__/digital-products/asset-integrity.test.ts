@@ -430,7 +430,11 @@ it("holds the final file slot and the final bytes under the product lock", async
 
   mockAssets.length = 0;
   seedVerified().sizeBytes = 1024 * MB - 300 * MB;
-  const big = { ...file, sizeBytes: 200 * MB };
+  const big = {
+    ...file,
+    sizeBytes: 200 * MB,
+    contentFingerprint: "c".repeat(64),
+  };
   const bytes = await Promise.all([
     reservePendingAsset(big),
     reservePendingAsset(big),

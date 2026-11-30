@@ -3,18 +3,21 @@ import "server-only";
 import prisma from "@/lib/prisma";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readStoredObjectHead } from "@/lib/documents/storage-verify";
-import {
-  reportSentryError,
-  reportSentryMessage,
-} from "@/lib/observability/report";
+import { reportSentryMessage } from "@/lib/observability/report";
 import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
 import {
   publicObjectUrl,
   storagePathFromPublicUrl,
 } from "@/lib/storage/public-object-url";
+import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import {
+  discardStaged,
+  publishStaged,
+  signStagedUpload,
+  stagingKey,
+} from "@/lib/storage/upload-staging";
 import {
   deleteAsset,
-  ensureBucketExists,
   generateStorageFileName,
   supabaseAdmin,
 } from "@/lib/supabase-storage-core";
@@ -27,10 +30,11 @@ import {
 } from "./intro-video-contract";
 
 /**
- * A consultant's intro video: the browser PUTs an MP4 straight to the public
- * `profile-media` bucket; the commit probes the stored object by ranged reads,
- * swaps `videoIntroPath` by compare-and-swap on its previous value, and only
- * then deletes the previous object.
+ * A consultant's intro video: the browser PUTs an MP4 to the private staging
+ * bucket at `profile-media/<path>`; the commit probes the staged object by
+ * ranged reads, copies a passing file into `profile-media`, swaps
+ * `videoIntroPath` by compare-and-swap, and deletes the staged and previous
+ * objects only after a won write.
  */
 
 const BUCKET = "profile-media";
@@ -81,7 +85,7 @@ async function readCurrent(owner: IntroVideoOwner) {
   });
 }
 
-/** Mints a single-use signed upload URL for a fresh MP4 key in the owner's folder. */
+/** Mints a single-use signed upload URL into staging; `path` is the key the video is published at. */
 export async function createIntroVideoUpload(
   owner: IntroVideoOwner,
   file: IntroVideoUploadUrlRequest,
@@ -94,34 +98,23 @@ export async function createIntroVideoUpload(
   if (file.sizeBytes > INTRO_VIDEO_MAX_BYTES) {
     return { ok: false, code: "VIDEO_TOO_LARGE" };
   }
-  if (!supabaseAdmin || !(await ensureBucketExists(BUCKET))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   const path = `${folderOf(owner)}/${generateStorageFileName(INTRO_VIDEO_CONTENT_TYPE)}`;
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .createSignedUploadUrl(path, { upsert: false });
-  if (error || !data?.signedUrl) {
-    reportSentryError(error ?? new Error("No signed upload URL"), {
-      subsystem: "storage",
-      op: "createIntroVideoUpload",
-    });
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
-  return { ok: true, path, signedUrl: data.signedUrl, token: data.token };
+  const signed = await signStagedUpload(BUCKET, path, "createIntroVideoUpload");
+  if (!signed) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  return { ok: true, path, ...signed };
 }
 
 class RangeReadError extends Error {}
 
 /**
- * Probes the stored object through a 60-second signed link, one ranged GET per
+ * Probes the staged object through a 60-second signed link, one ranged GET per
  * probe read. A response that is not the requested range is never read in full.
  */
-async function probeStoredVideo(path: string, size: number): Promise<Mp4Probe> {
+async function probeStagedVideo(path: string, size: number): Promise<Mp4Probe> {
   if (!supabaseAdmin) throw new RangeReadError("No storage client");
   const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .createSignedUrl(path, 60);
+    .from(UPLOAD_STAGING_BUCKET)
+    .createSignedUrl(stagingKey(BUCKET, path), 60);
   if (error || !data?.signedUrl) throw new RangeReadError("No signed link");
   const signedUrl = data.signedUrl;
   const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
@@ -144,14 +137,10 @@ async function probeStoredVideo(path: string, size: number): Promise<Mp4Probe> {
   });
 }
 
-async function discard(path: string): Promise<void> {
-  await deleteAsset(BUCKET, path).catch(() => false);
-}
-
 /**
- * Commits an uploaded intro video: a key minted for this owner, at most 50 MB,
- * H.264 with AAC or no audio, at most 120 s. A refused object is deleted; a
- * replay of the committed key answers the committed video.
+ * Commits a staged intro video: a key minted for this owner, at most 50 MB,
+ * H.264 with AAC or no audio, at most 120 s. A refused staged object is
+ * deleted; a published one is never deleted here; a replay answers the committed video.
  */
 export async function commitIntroVideo(
   owner: IntroVideoOwner,
@@ -171,7 +160,10 @@ export async function commitIntroVideo(
   }
   const previous = current.videoIntroPath;
 
-  const stored = await readStoredObjectHead(BUCKET, path);
+  const stored = await readStoredObjectHead(
+    UPLOAD_STAGING_BUCKET,
+    stagingKey(BUCKET, path),
+  );
   if (!stored.ok) {
     // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
     return {
@@ -184,27 +176,31 @@ export async function commitIntroVideo(
   }
   const { size } = stored;
   if (size <= 0) {
-    await discard(path);
+    await discardStaged(BUCKET, path);
     return { ok: false, code: "VIDEO_NOT_UPLOADED" };
   }
   if (size > INTRO_VIDEO_MAX_BYTES) {
-    await discard(path);
+    await discardStaged(BUCKET, path);
     return { ok: false, code: "VIDEO_TOO_LARGE" };
   }
 
   let probe: Mp4Probe;
   try {
-    probe = await probeStoredVideo(path, size);
+    probe = await probeStagedVideo(path, size);
   } catch {
     // A failed read proves nothing about the file; keep it for a retried commit.
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
   const refusal = judgeIntroVideo(probe, size);
   if (refusal || !probe.ok) {
-    await discard(path);
+    await discardStaged(BUCKET, path);
     return { ok: false, ...(refusal ?? { code: "VIDEO_UNPLAYABLE" }) };
   }
   const durationSeconds = Math.round(probe.durationSeconds);
+  // A failed copy keeps the staged object so a retry can publish it.
+  if (!(await publishStaged(BUCKET, path, "commitIntroVideo"))) {
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
 
   const { count } = await prisma.consultantProfile.updateMany({
     where: {
@@ -219,14 +215,14 @@ export async function commitIntroVideo(
     },
   });
   if (count !== 1) {
-    // The same key committed by a concurrent request is live; anything else lost the race.
+    // A loser deletes nothing: a retry of this key may have just won. The sweeps own both copies.
     if ((await readCurrent(owner))?.videoIntroPath === url) {
       return { ok: true, url, durationSeconds };
     }
-    await discard(path);
     return { ok: false, code: "VIDEO_CHANGED" };
   }
   purgeExpertSurfaces(owner.consultantProfileId);
+  await discardStaged(BUCKET, path);
 
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath && !(await deleteAsset(BUCKET, previousPath))) {

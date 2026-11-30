@@ -1,6 +1,7 @@
 /**
  * GET    …/assets/[assetId]/upload — a product file's multipart session and,
- *        while OPEN, the part numbers R2 holds, for resume.
+ *        while OPEN, the part numbers R2 holds, for resume; one R2 no longer
+ *        holds is settled first.
  * DELETE …/assets/[assetId]/upload — cancel it: the PENDING file is retired
  *        first, then the session is aborted and its R2 storage released.
  */
@@ -17,7 +18,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
   return answerFileRoute(async () => {
     const auth = await authorizeAssetUpload(params);
     if ("response" in auth) return auth.response;
-    return NextResponse.json(await describeUpload(auth.upload), {
+    const view = await describeUpload(auth.upload);
+    if (!view) return fileApiError("NOT_FOUND");
+    return NextResponse.json(view, {
       headers: { "Cache-Control": "private, no-store" },
     });
   }, "digital-products");
