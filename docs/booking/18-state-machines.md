@@ -158,7 +158,7 @@ A live dispute on one of a booking's payments freezes it; nothing stores the fre
 - **Reschedule requests.** An open proposal moves `PENDING_REVIEW` → `EXPIRED` with `resolutionNote` `PAYMENT_DISPUTE_OPENED`; `countedReleases` skips that note, so the close counts against neither cap.
 - **Participants.** A class or webinar seat whose dispute is settled against the platform moves to `CANCELLED` with seat-history reason `payment_dispute_lost`. Until the verdict the seat keeps its status and is refused at the room door.
 
-The subscription's own status does not move for a dispute. A verdict in the platform's favour moves `planEndsAt` out by the time the dispute was open; one against it sets `planEndsAt` to the verdict time, and the plan-end settlement then completes the plan as it does any ended plan. The plan-end settlement waits while the dispute is live.
+The subscription's own status does not move for a dispute. The freeze writes a history row on the subscription with the same status on both sides and reason `PAYMENT_DISPUTE_PAUSED` the first time it is applied; the verdict closes it with `PAYMENT_DISPUTE_RESUMED` or `PAYMENT_DISPUTE_ENDED`. The plan is paused while its latest such row is the pause, and the freeze can be applied any number of times without a second row or a second notice. A verdict in the platform's favour moves `planEndsAt` out by the time since the pause row, and does nothing to a plan with none; one against it sets `planEndsAt` to the verdict time, and the plan-end settlement then completes the plan as it does any ended plan. The plan-end settlement waits while the dispute is live.
 
 ## Participants (#1846)
 

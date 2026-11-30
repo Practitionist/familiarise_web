@@ -36,8 +36,10 @@ const stampRefundOwed = jest.fn(async (..._a: unknown[]) => true);
 jest.mock("@/lib/payments/operations/event-refunds", () => ({
   releasedSeatOwedTx: (...a: unknown[]) => releasedSeatOwedTx(...a),
 }));
+const netOwedOfDisputeReturn = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock("@/lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...a),
+  netOwedOfDisputeReturn: (...a: unknown[]) => netOwedOfDisputeReturn(...a),
 }));
 jest.mock("@/lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
@@ -235,12 +237,16 @@ describe("the plan's half of a dispute verdict", () => {
 });
 
 describe("a class or webinar seat's half of a dispute verdict", () => {
-  function seatTx(seat: { id: string; status: string } | null) {
+  function seatTx(
+    seat: { id: string; status: string } | null,
+    disputes: Record<string, unknown>[] = [],
+  ) {
     return {
       payment: {
         findUnique: jest.fn(async () => ({
           id: "pay-1",
           userId: "u-seat",
+          disputes,
           appointment: {
             id: "apt-class",
             organizationId: null,
@@ -302,6 +308,27 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
   it("lost in full: nothing is owed, so nothing is stamped", async () => {
     await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
     expect(stampRefundOwed).not.toHaveBeenCalled();
+  });
+
+  it("lost after the event was already cancelled: the refund the cancel left owed comes off by what the bank returned", async () => {
+    const tx = seatTx(null, [
+      {
+        id: "dispute-row-1",
+        status: "LOST",
+        amountPaise: 300_000,
+        deductedAmountPaise: 300_000,
+      },
+    ]);
+
+    await verdict(tx, "lost");
+
+    expect(releaseParticipant).not.toHaveBeenCalled();
+    expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(tx, "pay-1", 300_000);
+  });
+
+  it("lost on a live seat: the seat's own refund is stamped and no other marker is touched", async () => {
+    await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
+    expect(netOwedOfDisputeReturn).not.toHaveBeenCalled();
   });
 
   it("won: nothing is written for the seat", async () => {

@@ -28,8 +28,14 @@ import { releaseParticipant } from "@/lib/booking/participants";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
-import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
-import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
+import {
+  netOwedOfDisputeReturn,
+  stampRefundOwed,
+} from "@/lib/payments/operations/refund-owed";
+import {
+  disputeReturnedPaise,
+  REFUNDABLE_BALANCE_SELECT,
+} from "@/lib/payments/refundable-balance";
 import { DISPUTE_LOST_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import { NOVU_WORKFLOWS, type AnnouncementPayload } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -350,7 +356,10 @@ const VERDICT_SELECT = {
   amount: true,
   paymentIntent: true,
   createdAt: true,
-  ...REFUNDABLE_BALANCE_SELECT,
+  refunds: REFUNDABLE_BALANCE_SELECT.refunds,
+  disputes: {
+    select: { ...REFUNDABLE_BALANCE_SELECT.disputes.select, id: true },
+  },
   appointment: {
     select: {
       id: true,
@@ -409,7 +418,17 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
-    await endDisputedSeat(tx, booking.id, payment, args);
+    const ended = await endDisputedSeat(tx, booking.id, payment, args);
+    // The seat was already released (the event was cancelled, or the learner
+    // left, under the dispute): the refund that left owed nets the bank's return.
+    if (!ended) {
+      const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
+      await netOwedOfDisputeReturn(
+        tx,
+        payment.id,
+        dispute ? disputeReturnedPaise(dispute) : 0,
+      );
+    }
   }
 }
 
@@ -491,14 +510,14 @@ export const disputeLostRefundKey = (disputeRowId: string, paymentId: string) =>
  * its room access is revoked, the place it held opens to the waitlist, and
  * what is undelivered and still held, net of what the bank returned, is
  * stamped owed for the refund sweep. A payment lost in full is owed nothing.
- * The event runs on for every other seat.
+ * The event runs on for every other seat. False when no live seat was ended.
  */
 async function endDisputedSeat(
   tx: Tx,
   appointmentId: string,
   payment: DisputedPayment,
   args: VerdictArgs,
-): Promise<void> {
+): Promise<boolean> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: {
       appointmentId,
@@ -508,7 +527,7 @@ async function endDisputedSeat(
     },
     select: { id: true, status: true },
   });
-  if (!seat) return;
+  if (!seat) return false;
   const released = await releaseParticipant(
     tx,
     { id: seat.id, role: "CONSULTEE" },
@@ -517,7 +536,7 @@ async function endDisputedSeat(
       history: { reason: "payment_dispute_lost", actorUserId: null },
     },
   );
-  if (released === 0) return;
+  if (released === 0) return false;
   await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
   await stageSeatOpenedNotices(tx, appointmentId, args.now);
   const owed = await releasedSeatOwedTx(tx, {
@@ -537,4 +556,5 @@ async function endDisputedSeat(
       reason: DISPUTE_LOST_REFUND_REASON,
     });
   }
+  return true;
 }

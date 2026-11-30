@@ -320,6 +320,7 @@ import { refundWholeEventPayments } from "../../lib/payments/operations/event-re
 import {
   driveRefundOwed,
   failRefund,
+  netOwedOfDisputeReturn,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
 } from "../../lib/payments/operations/refund-owed";
@@ -770,6 +771,85 @@ describe("whole-event refunds", () => {
       }),
     ]);
     expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+  });
+
+  describe("a class cancelled while a seat was disputed: 800,000 for 8 sessions, 2 delivered, 300,000 lost", () => {
+    const cancelUnderDispute = async () => {
+      seat("d1", 800_000).disputed = true;
+      await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
+        ledgers: new Map([
+          [
+            "d1",
+            {
+              unitPaise: BigInt(100_000),
+              deliveredHeld: 2,
+              occRefundedPaise: 0,
+            },
+          ],
+        ]) as never,
+      });
+    };
+
+    it("cancel then verdict: the 600,000 owed comes off by the 300,000 the bank returned, and the sweep pays 300,000", async () => {
+      await cancelUnderDispute();
+      expect(mockRows.get("d1")!.refundOwedPaise).toBe(600_000);
+
+      // The verdict's transaction nets the marker, then the dispute is no longer live.
+      await netOwedOfDisputeReturn(mockDb as never, "d1", 300_000);
+      mockRows.get("d1")!.disputed = false;
+      await retryAutoRefunds();
+
+      expect(mockRefunds).toEqual([
+        expect.objectContaining({
+          paymentId: "d1",
+          amountPaise: 300_000,
+          dedupeKey: "event-cancel:cls1:pay:d1",
+        }),
+      ]);
+      expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+    });
+
+    it("cancel then a verdict that returned as much as was owed: the marker clears and nothing is paid", async () => {
+      await cancelUnderDispute();
+
+      await netOwedOfDisputeReturn(mockDb as never, "d1", 600_000);
+      mockRows.get("d1")!.disputed = false;
+      await retryAutoRefunds();
+
+      expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+      expect(mockRefunds).toHaveLength(0);
+    });
+
+    it("verdict then cancel: the seat the dispute ended is no longer live, so the cancel owes it nothing more", async () => {
+      // The verdict ended the seat and stamped its own 300,000.
+      const row = seat("d1", 800_000);
+      row.refundOwedKey = "dispute-lost:row_1:pay:d1";
+      row.refundOwedPaise = 300_000;
+      mockDb.appointmentParticipant.findMany.mockResolvedValueOnce([]);
+
+      const summary = await refundWholeEventPayments(
+        "class",
+        "cls1",
+        "cancelled",
+        "u1",
+      );
+
+      expect(summary.refundsIssued).toBe(0);
+      expect(row.refundOwedKey).toBe("dispute-lost:row_1:pay:d1");
+      expect(row.refundOwedPaise).toBe(300_000);
+    });
+
+    it("leaves a credit restoration and a payment that owes nothing alone", async () => {
+      const credit = seat("c1", 0, "free_abc");
+      credit.refundOwedKey = "event-cancel:cls1:pay:c1";
+      seat("n1", 800_000);
+
+      await netOwedOfDisputeReturn(mockDb as never, "c1", 300_000);
+      await netOwedOfDisputeReturn(mockDb as never, "n1", 300_000);
+
+      expect(credit.refundOwedKey).toBe("event-cancel:cls1:pay:c1");
+      expect(mockRows.get("n1")!.refundOwedKey).toBeNull();
+    });
   });
 
   it("clears the disputed seat's marker with nothing refunded once the dispute is lost", async () => {

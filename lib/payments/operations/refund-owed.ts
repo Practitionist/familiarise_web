@@ -813,6 +813,35 @@ export async function stampRefundOwed(
   return true;
 }
 
+/**
+ * A dispute decided against the platform returned `returnedPaise` through the
+ * bank, so a refund this payment already owed comes off by it: reduced by CAS
+ * on the marker's key and amount, cleared when nothing is left. A credit
+ * restoration carries no amount and is left alone.
+ */
+export async function netOwedOfDisputeReturn(
+  tx: Pick<Tx, "payment">,
+  paymentId: string,
+  returnedPaise: number,
+): Promise<void> {
+  if (returnedPaise <= 0) return;
+  const row = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  if (!row?.refundOwedKey || row.refundOwedPaise === null) return;
+  const owedPaise = Number(row.refundOwedPaise);
+  const leftPaise = owedPaise - returnedPaise;
+  await tx.payment.updateMany({
+    where: {
+      id: paymentId,
+      refundOwedKey: row.refundOwedKey,
+      refundOwedPaise: owedPaise,
+    },
+    data: leftPaise > 0 ? { refundOwedPaise: leftPaise } : CLEARED_MARKER,
+  });
+}
+
 /** A door's refund that another door's owed refund already held: the door added nothing. */
 export type OwedRefundAlreadyHeld = {
   paymentId: string;
