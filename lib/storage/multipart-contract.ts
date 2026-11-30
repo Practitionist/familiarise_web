@@ -27,12 +27,17 @@ const UPLOAD_REJECT_REASONS = [...MP4_PROBE_REASONS, "SIZE_MISMATCH"] as const;
 export const uploadRejectReasonSchema = z.enum(UPLOAD_REJECT_REASONS);
 export type UploadRejectReason = z.infer<typeof uploadRejectReasonSchema>;
 
+/** `fileFingerprint` of the file the browser holds: SHA-256 as 64 lowercase hex characters. */
+export const contentFingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
 export const presignPartsBodySchema = z.object({
   partNumbers: z
     .array(z.number().int().min(1).max(UPLOAD_MAX_PARTS))
     .min(1)
     .max(MAX_PARTS_PER_PRESIGN)
     .refine((n) => new Set(n).size === n.length, "duplicate part number"),
+  /** Parts are signed only for the file the session was opened with. */
+  contentFingerprint: contentFingerprintSchema,
 });
 
 export const uploadSessionSchema = z.object({
@@ -48,6 +53,8 @@ export const uploadSessionSchema = z.object({
   rejectReason: uploadRejectReasonSchema.nullable(),
   /** Set on a finished recording upload; null for any other purpose. */
   recordingId: z.string().nullable(),
+  /** Null when the row holds none; such a session cannot be resumed. */
+  contentFingerprint: z.string().nullable(),
 });
 export type UploadSessionView = z.infer<typeof uploadSessionSchema>;
 
