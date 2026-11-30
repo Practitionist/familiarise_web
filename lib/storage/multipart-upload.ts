@@ -79,13 +79,9 @@ function bucketOf(session: {
 const assembledCutoff = (now: Date) =>
   new Date(now.getTime() - ASSEMBLED_TTL_MS);
 
-/**
- * A live recording upload that may be reaped: OPEN past its session TTL, or
- * ASSEMBLED past its own window. Product sessions are the digital-products sweep's.
- */
-export function expiredLiveUploadWhere(now: Date) {
+/** A live upload past its window: OPEN past its session TTL, or ASSEMBLED past its own window. */
+function pastWindowWhere(now: Date) {
   return {
-    purpose: MultipartUploadPurpose.SESSION_RECORDING,
     OR: [
       { status: MultipartUploadStatus.OPEN, expiresAt: { lte: now } },
       {
@@ -93,6 +89,14 @@ export function expiredLiveUploadWhere(now: Date) {
         updatedAt: { lte: assembledCutoff(now) },
       },
     ],
+  } satisfies Prisma.MultipartUploadWhereInput;
+}
+
+/** A live recording upload that may be reaped. Product sessions are the digital-products sweep's. */
+export function expiredLiveUploadWhere(now: Date) {
+  return {
+    purpose: MultipartUploadPurpose.SESSION_RECORDING,
+    ...pastWindowWhere(now),
   } satisfies Prisma.MultipartUploadWhereInput;
 }
 
@@ -659,6 +663,29 @@ export function abortProductAssetUploads(
     },
     data: { status: MultipartUploadStatus.ABORTED },
   });
+}
+
+/**
+ * Sweep: CAS to ABORTED the sessions of these product files that are still past their
+ * window when the write runs; answers the files whose session this call took.
+ */
+export async function claimExpiredProductAssetUploads(
+  productAssetIds: string[],
+  now: Date,
+): Promise<Set<string>> {
+  if (productAssetIds.length === 0) return new Set();
+  const taken = await prisma.multipartUpload.updateManyAndReturn({
+    where: {
+      purpose: MultipartUploadPurpose.PRODUCT_ASSET,
+      productAssetId: { in: productAssetIds },
+      ...pastWindowWhere(now),
+    },
+    data: { status: MultipartUploadStatus.ABORTED },
+    select: { productAssetId: true },
+  });
+  return new Set(
+    taken.flatMap((r) => (r.productAssetId ? [r.productAssetId] : [])),
+  );
 }
 
 /** Settles a product file's session on `tx` with its asset's verdict; a single-PUT file has none. */
