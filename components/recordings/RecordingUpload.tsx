@@ -55,6 +55,7 @@ async function openRecording(
   occurrenceId: string,
   file: File,
   attested: boolean,
+  contentFingerprint: string,
 ): Promise<OpenedUpload> {
   await checkLocalVideo(file);
   try {
@@ -63,6 +64,7 @@ async function openRecording(
       originalName: file.name,
       sizeBytes: file.size,
       attested,
+      contentFingerprint,
     });
     return { path: recordingUploadPath(session.id), session };
   } catch (error) {
@@ -210,11 +212,12 @@ export function RecordingUploadControl({
               onFiles={([file]) => {
                 if (!file) return;
                 setOpen(false);
-                void upload.start(file, (picked) =>
+                void upload.start(file, (picked, fingerprint) =>
                   openRecording(
                     slot.occurrenceId,
                     picked,
                     group ? attested : false,
+                    fingerprint,
                   ),
                 );
               }}

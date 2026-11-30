@@ -34,7 +34,9 @@ async function releaseRetired(
   },
 ): Promise<boolean> {
   if (row.multipartUpload) {
-    const failures = await releaseUploadStorage([row.multipartUpload], bucket);
+    const failures = await releaseUploadStorage([row.multipartUpload], {
+      bucket,
+    });
     return failures.length === 0;
   }
   const removed = await deleteR2Object({ key: row.storageKey, bucket }).catch(

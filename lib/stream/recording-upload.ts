@@ -26,6 +26,7 @@ import prisma, { type PrismaLike } from "@/lib/prisma";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
   insertRecordingUpload,
+  isExpiredLiveUpload,
   reapExpiredUpload,
   recordingUploadKey,
   rejectReasonOf,
@@ -146,7 +147,9 @@ const uploadGateSelect = {
       id: true,
       purpose: true,
       uploadedById: true,
+      status: true,
       expiresAt: true,
+      updatedAt: true,
       storageKey: true,
       r2UploadId: true,
     },
@@ -355,10 +358,10 @@ export async function openRecordingUpload(
     selfUploadId: null,
   };
   let refusal = uploadGateRefusal(row, gateInput);
-  // An expired session holds the live slot but can take no more bytes: reap it when nothing else blocks.
+  // An expired session holds the live slot but can go no further: reap it when nothing else blocks.
   if (
     refusal === "UPLOAD_IN_PROGRESS" &&
-    row.multipartUploads.every((u) => u.expiresAt <= now)
+    row.multipartUploads.every((u) => isExpiredLiveUpload(u, now))
   ) {
     refusal = uploadGateRefusal({ ...row, multipartUploads: [] }, gateInput);
     if (!refusal) await reapExpiredUploads(row.multipartUploads, now);
@@ -392,6 +395,7 @@ export async function openRecordingUpload(
     uploadedById: userId,
     originalName: body.originalName,
     sizeBytes: body.sizeBytes,
+    contentFingerprint: body.contentFingerprint,
     storageKey,
     r2UploadId,
     now,
@@ -469,12 +473,18 @@ export async function verifyRecordingUpload(
   }
 
   let probe: Awaited<ReturnType<typeof probeMp4>>;
+  // One deadline covers the HEAD and every range read of the probe.
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new Error("The upload probe timed out")),
+    PROBE_TIMEOUT_MS,
+  );
+  const { signal } = deadline;
   try {
-    const head = await headR2Object({ key: session.storageKey });
+    const head = await headR2Object({ key: session.storageKey, signal });
     if (!head || head.contentLength !== session.sizeBytes) {
       return rejected(session, "SIZE_MISMATCH");
     }
-    const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
     probe = await probeMp4({
       size: session.sizeBytes,
       read: async (start, endInclusive) => {
@@ -495,6 +505,8 @@ export async function verifyRecordingUpload(
       error: error instanceof Error ? error.message : String(error),
     });
     return { kind: "unavailable" };
+  } finally {
+    clearTimeout(timer);
   }
   if (!probe.ok) return rejected(session, probe.reason);
   const video = probe;

@@ -1,8 +1,12 @@
 import { z } from "zod";
-import { uploadSessionSchema } from "@/lib/storage/multipart-contract";
+import {
+  contentFingerprintSchema,
+  uploadSessionSchema,
+} from "@/lib/storage/multipart-contract";
 import {
   DIGITAL_PRODUCT_MAX_FILES,
   DIGITAL_PRODUCT_MAX_UPLOAD_BYTES,
+  DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES,
   DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
   SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
   isDigitalProductMime,
@@ -61,8 +65,18 @@ export const assetUploadRequestSchema = z
       .int()
       .positive()
       .max(DIGITAL_PRODUCT_MAX_UPLOAD_BYTES),
+    contentFingerprint: contentFingerprintSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (b) =>
+      b.sizeBytes <= DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES ||
+      b.contentFingerprint !== undefined,
+    {
+      message: "A multipart file names its content fingerprint",
+      path: ["contentFingerprint"],
+    },
+  );
 
 /** What upload-url and replace answer: a single create-only PUT, or a multipart session for a file over 100 MB. */
 export const assetUploadResponseSchema = z.object({
