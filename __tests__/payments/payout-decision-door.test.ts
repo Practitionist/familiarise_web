@@ -188,7 +188,7 @@ it.each([
   "GATEWAY_KNOWS_PAYOUT",
   "GATEWAY_PAYOUT_UNKNOWN",
   "GATEWAY_UNREADABLE",
-])(
+] as const)(
   "answers 409 %s when the gateway check refuses the resolution, and logs the refusal",
   async (code) => {
     resolveParked.mockRejectedValueOnce(

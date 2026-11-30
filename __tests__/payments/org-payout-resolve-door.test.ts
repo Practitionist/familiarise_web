@@ -154,7 +154,11 @@ it.each<[string, () => Error, number, string]>([
   ],
   [
     "a gateway id the gateway does not know",
-    () => new ParkedPayoutGatewayCheckError("GATEWAY_PAYOUT_UNKNOWN"),
+    () =>
+      new ParkedPayoutGatewayCheckError(
+        "GATEWAY_PAYOUT_UNKNOWN",
+        "RazorpayX does not know this payout id",
+      ),
     409,
     "GATEWAY_PAYOUT_UNKNOWN",
   ],
