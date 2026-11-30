@@ -19,14 +19,11 @@ import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-plan-return";
+import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
 import { INCIDENT_NO_SHOW_CLAIM_PREFIX } from "@/lib/booking/incident-keys";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
-
-/** The ₹0 row restoreSessionCredits writes for an ops credit return. */
-const isOpsCreditReturn = (metadata: unknown) =>
-  (metadata as { source?: unknown } | null)?.source === "free-credit-partial";
 
 /**
  * #1771 K-5 — a seat leaves the needs-human queue only when the escalation was
@@ -72,7 +69,7 @@ export async function dropSettled<
       (r) =>
         r.paymentId === item.paymentId &&
         r.createdAt > item.createdAt &&
-        isOpsCreditReturn(r.metadata),
+        isPartialCreditReturn(r.metadata),
     );
     const closedSince = closes.some(
       (c) =>

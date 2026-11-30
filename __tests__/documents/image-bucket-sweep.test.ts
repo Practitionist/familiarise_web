@@ -6,7 +6,8 @@
  * The public image buckets' orphan sweep in `reconcile-document-storage`:
  * an object is deleted only when no row names it and it is older than 7 days,
  * and a bucket whose references resolve to nothing, or a run that would delete
- * more than half of a bucket, deletes nothing there.
+ * more than half of a bucket, deletes nothing there. Staged uploads older than
+ * 24 hours are deleted without a reference lookup.
  */
 
 const SUPABASE = "https://proj.supabase.co";
@@ -16,21 +17,31 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
 const OLD = "2020-01-01T00:00:00Z";
 const YOUNG = new Date().toISOString();
 const bucketFiles: Record<string, Array<[string, string]>> = {};
+const missingBuckets = new Set<string>();
 
 jest.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
       from: (bucket: string) => ({
-        list: async (path: string) => ({
-          data: path
-            ? []
-            : (bucketFiles[bucket] ?? []).map(([name, created_at]) => ({
-                name,
-                metadata: {},
-                created_at,
-              })),
-          error: null,
-        }),
+        list: async (path: string) =>
+          missingBuckets.has(bucket)
+            ? {
+                data: null,
+                error: Object.assign(new Error("Bucket not found"), {
+                  status: 400,
+                  statusCode: "404",
+                }),
+              }
+            : {
+                data: path
+                  ? []
+                  : (bucketFiles[bucket] ?? []).map(([name, created_at]) => ({
+                      name,
+                      metadata: {},
+                      created_at,
+                    })),
+                error: null,
+              },
         remove: jest.fn(async () => ({ data: [], error: null })),
       }),
     },
@@ -90,6 +101,7 @@ jest.mock("../../lib/prisma", () => {
 
 import {
   planImageBucketSweep,
+  planStagingSweep,
   reconcileDocumentStorage,
   resolveImageReferences,
 } from "../../scripts/cleanup/reconcile-document-storage";
@@ -99,6 +111,7 @@ beforeEach(() => {
   jest.spyOn(console, "log").mockImplementation(() => undefined);
   jest.spyOn(console, "error").mockImplementation(() => undefined);
   for (const key of Object.keys(bucketFiles)) delete bucketFiles[key];
+  missingBuckets.clear();
   users.length = 0;
   orgProfiles.length = 0;
   consultantProfiles.length = 0;
@@ -349,5 +362,115 @@ describe("reconcileDocumentStorage over profile-media", () => {
         refused: expect.stringContaining("more than half"),
       }),
     );
+  });
+});
+
+describe("planStagingSweep", () => {
+  const now = new Date("2026-06-02T00:00:00Z");
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
+  const file = (path: string, createdAt?: Date) => ({
+    path,
+    name: path,
+    createdAt,
+  });
+
+  it("deletes only staged objects older than 24 hours", () => {
+    expect(
+      planStagingSweep(
+        [
+          file("profile-images/avatars/u1/old.png", hoursAgo(25)),
+          file("plan-images/class-plans/p1/young.png", hoursAgo(23)),
+          file("organization-images/logos/o1/undated.png"),
+        ],
+        now,
+        10,
+      ),
+    ).toEqual(["profile-images/avatars/u1/old.png"]);
+  });
+
+  it("caps the deletions of one run", () => {
+    const listed = [1, 2, 3].map((i) =>
+      file(`profile-images/avatars/u${i}/a.png`, hoursAgo(48)),
+    );
+    expect(planStagingSweep(listed, now, 2)).toHaveLength(2);
+  });
+});
+
+describe("reconcileDocumentStorage over upload-staging", () => {
+  it("deletes only staged objects older than 24 hours, with no reference lookup", async () => {
+    bucketFiles["upload-staging"] = [
+      ["profile-images/avatars/u1/stale.png", OLD],
+      ["plan-images/class-plans/p1/fresh.png", YOUNG],
+    ];
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
+    expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
+      "profile-images/avatars/u1/stale.png",
+    ]);
+    expect(result.uploadStaging).toEqual({
+      listed: 2,
+      deleted: 1,
+      refused: null,
+    });
+    expect(result.success).toBe(true);
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("deletes a stale staged intro video and cover, and keeps a young staged video", async () => {
+    bucketFiles["upload-staging"] = [
+      ["profile-media/intro/cp1/stale.mp4", OLD],
+      ["profile-media/covers/cp1/stale.png", OLD],
+      ["profile-media/intro/cp2/fresh.mp4", YOUNG],
+    ];
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
+    expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
+      "profile-media/intro/cp1/stale.mp4",
+      "profile-media/covers/cp1/stale.png",
+    ]);
+    expect(result.uploadStaging).toEqual({
+      listed: 3,
+      deleted: 2,
+      refused: null,
+    });
+  });
+
+  it("reports a staging delete Storage did not confirm once per run", async () => {
+    bucketFiles["upload-staging"] = [
+      ["profile-images/avatars/u1/a.png", OLD],
+      ["profile-images/avatars/u2/b.png", OLD],
+    ];
+    mockRemoveObjects.mockResolvedValueOnce(false);
+
+    const result = await reconcileDocumentStorage();
+
+    expect(result.uploadStaging).toMatchObject({
+      deleted: 0,
+      refused: expect.any(String),
+    });
+    expect(result.success).toBe(false);
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport).toHaveBeenCalledWith(
+      expect.stringContaining("staging"),
+      expect.anything(),
+    );
+  });
+
+  it("treats a staging bucket nothing has created yet as empty", async () => {
+    missingBuckets.add("upload-staging");
+
+    const result = await reconcileDocumentStorage();
+
+    expect(result.uploadStaging).toEqual({
+      listed: 0,
+      deleted: 0,
+      refused: null,
+    });
+    expect(result.success).toBe(true);
+    expect(mockReport).not.toHaveBeenCalled();
   });
 });

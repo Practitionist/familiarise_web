@@ -15,7 +15,6 @@ import {
   parseJsonBody,
 } from "@/lib/documents/api-error";
 import prisma from "@/lib/prisma";
-import { batchLabelFor } from "@/lib/stream/recording-slots";
 import {
   recordingSourceBodySchema,
   type RecordingSourceKind,
@@ -87,15 +86,28 @@ type OptionRow = Prisma.ClassGetPayload<{ select: typeof optionSelect }> & {
   schedulingPeriodStartsAt?: Date | null;
 };
 
-function toOption(row: OptionRow): RecordingSourceOption & { at: number } {
+/** The picker's start stamp, "3 Oct 2026, 10:00 am", in the zone the slot labels use. */
+const startedLabel = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kolkata",
+});
+
+function toOption(
+  row: OptionRow,
+  kind: RecordingSourceKind,
+): RecordingSourceOption & { at: number } {
   const sessions = row.appointment?.occurrences ?? [];
   const startedAt =
     row.schedulingPeriodStartsAt ?? sessions[0]?.startsAt ?? null;
-  // "the batch that started 3 Oct" names an option as "Batch that started 3 Oct".
-  const label = (batchLabelFor(startedAt) ?? "another batch").replace(
-    /^the /,
-    "",
-  );
+  const noun = kind === "class" ? "batch" : "run";
+  const label = startedAt
+    ? `${noun} that started ${startedLabel.format(startedAt)}`
+    : `another ${noun}`;
   const recorded = new Set(
     sessions
       .filter((s) => (s.meeting?.recordings.length ?? 0) > 0)
@@ -161,9 +173,10 @@ export async function loadRecordingSource(
           },
           select: optionSelect,
         });
+  // Newest first; runs that started at the same minute keep one order by id.
   const options = rows
-    .map(toOption)
-    .sort((a, b) => b.at - a.at)
+    .map((row) => toOption(row, kind))
+    .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map(({ at: _at, ...option }) => option);
   return { sourceId, options };
 }

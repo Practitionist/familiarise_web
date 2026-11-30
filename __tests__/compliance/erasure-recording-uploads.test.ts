@@ -257,3 +257,31 @@ it("the retry releases the erased user's ABORTED sessions and deletes their rows
   expect(again.vendorFailures).toEqual([]);
   expect(r2.abort).not.toHaveBeenCalled();
 });
+
+it("the retry releases an erased creator's ABORTED product session in the digital products bucket", async () => {
+  erasedUser.mockResolvedValue({
+    id: "u1",
+    erasedAt: new Date(),
+    pseudonymousId: "pseudo",
+    razorpayCustomerId: null,
+  });
+  abortedRows = [
+    {
+      id: "s-3",
+      purpose: "PRODUCT_ASSET",
+      storageKey: "products/p-1/l-1/a-1.mp4",
+      r2UploadId: "u-3",
+    },
+  ];
+
+  const retry = await scrubUser(db as never, "u1");
+
+  expect(retry.vendorFailures).toEqual([]);
+  expect(r2.abort.mock.calls.map(([opts]) => [opts.key, opts.bucket])).toEqual([
+    ["products/p-1/l-1/a-1.mp4", "test-products"],
+  ]);
+  expect(r2.remove.mock.calls.map(([opts]) => opts.bucket)).toEqual([
+    "test-products",
+  ]);
+  expect(abortedRows).toEqual([]);
+});
