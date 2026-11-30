@@ -1,4 +1,5 @@
-import { RefundStatus } from "@prisma/client";
+import { RefundStatus, type Prisma } from "@prisma/client";
+import { z } from "zod";
 
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 
@@ -49,18 +50,32 @@ function isLiveRefund(refund: RefundLike): boolean {
   );
 }
 
+/** The metadata `restoreSessionCredits` stamps on its ₹0 partial credit-return row. */
+const partialCreditReturnSchema = z.object({
+  source: z.literal("free-credit-partial"),
+});
+
+/** True for an ops return of some sessions' credit: a partial, never a whole restoration. */
+export function isPartialCreditReturn(metadata: unknown): boolean {
+  return partialCreditReturnSchema.safeParse(metadata).success;
+}
+
+/** A refund with the metadata that tells a partial credit return from a whole one. */
+type RefundWithMetadata = RefundLike & { metadata: Prisma.JsonValue | null };
+
 /**
  * True when the buyer was refunded out of a purchase: some payment bought the
  * booking and none of them is still entitled. Cash revokes once refunds cover
- * the amount; a credit-funded payment (amount 0) revokes on its one live credit
- * restoration. A free booking (no payment, or a zero-amount non-credit row)
- * was never bought, so it is never revoked.
+ * the amount; a credit-funded payment (amount 0) revokes on a live whole
+ * credit restoration, never on a partial session-credit return. A free booking
+ * (no payment, or a zero-amount non-credit row) was never bought, so it is
+ * never revoked. Who funded the payment does not matter.
  */
 export function isFullyRefundedPurchase(
   payments: readonly {
     amount: number;
     paymentIntent: string;
-    refunds: RefundLike[];
+    refunds: RefundWithMetadata[];
   }[],
 ): boolean {
   const bought = payments.filter(
@@ -72,7 +87,10 @@ export function isFullyRefundedPurchase(
     bought.every((payment) =>
       payment.amount > 0
         ? !isPaymentEntitled(payment)
-        : payment.refunds.some(isLiveRefund),
+        : payment.refunds.some(
+            (refund) =>
+              isLiveRefund(refund) && !isPartialCreditReturn(refund.metadata),
+          ),
     )
   );
 }

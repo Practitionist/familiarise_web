@@ -262,7 +262,7 @@ async function refundRevokedAppointmentIds(
       appointmentId: true,
       amount: true,
       paymentIntent: true,
-      refunds: { select: { amountPaise: true, status: true } },
+      refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },
   });
   const byAppointment = Map.groupBy(payments, (p) => p.appointmentId);

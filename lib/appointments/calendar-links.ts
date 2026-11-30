@@ -40,7 +40,9 @@ export async function holdsCalendarSeat(
         select: {
           amount: true,
           paymentIntent: true,
-          refunds: { select: { amountPaise: true, status: true } },
+          refunds: {
+            select: { amountPaise: true, status: true, metadata: true },
+          },
         },
       },
     },
