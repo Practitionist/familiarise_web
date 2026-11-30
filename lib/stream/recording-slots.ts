@@ -422,9 +422,14 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
 });
 
-export function batchLabelFor(startsAt: Date | null): string | null {
+/** "the batch that started 3 Oct" for a class, "the run that started 3 Oct" for a webinar. */
+export function batchLabelFor(
+  startsAt: Date | null,
+  kind: GroupPlan["kind"],
+): string | null {
+  const unit = kind === "CLASS" ? "batch" : "run";
   return startsAt
-    ? `the batch that started ${dayLabel.format(startsAt)}`
+    ? `the ${unit} that started ${dayLabel.format(startsAt)}`
     : null;
 }
 
@@ -652,7 +657,7 @@ function runSource(groupPlan: GroupPlan, rows: RunRow[]): RunSource {
   return {
     appointmentId: first.appointmentId,
     batchLabel:
-      batchLabelFor(startedAt) ??
+      batchLabelFor(startedAt, groupPlan.kind) ??
       (groupPlan.kind === "CLASS" ? "another batch" : "another run"),
     startsAt: startedAt,
     recordedAt: playableParts(rows)[0]?.recording.recordedAt ?? first.startsAt,
@@ -957,6 +962,7 @@ export function buildRecordingView(
           booking.class.schedulingPeriodStartsAt ??
             sessions[0]?.startsAt ??
             null,
+          "CLASS",
         )
       : null,
     viewerRole: viewer.role,

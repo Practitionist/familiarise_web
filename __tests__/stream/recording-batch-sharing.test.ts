@@ -612,6 +612,26 @@ describe("slot resolution through the real view", () => {
     );
   });
 
+  it("names a webinar's source a run, for the learner and the host", async () => {
+    world = plan("WEBINAR", "not_held", "available");
+    const started = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "Asia/Kolkata",
+    }).format(new Date(firstStart(world.runs[0]!)));
+    const badge = async (viewer: Viewer) => {
+      const { userId, appointmentId } = VIEWERS[viewer];
+      const view = await loadRecordingView(appointmentId, userId, NOW);
+      return rowBadge(timelineRows(view!)[0]!, (iso) => iso);
+    };
+    expect(await badge("learner_b")).toBe(
+      `From the run that started ${started}`,
+    );
+    expect(await badge("host")).toBe(
+      `Shared with this run · from the run that started ${started}`,
+    );
+  });
+
   it("reads only the directly pinned batch, never the pin of its pin", async () => {
     world = plan("CLASS", "not_held", "absent");
     world.runs[0]!.pinned = "inst-D";
