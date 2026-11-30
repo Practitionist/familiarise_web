@@ -22,10 +22,19 @@ jest.mock("../../lib/observability/report", () => ({
 const events: string[] = [];
 // Every r2-client call the sweep can make, so no run reaches R2.
 const mockR2 = {
-  abort: jest.fn(async (o: { uploadId: string }) => {
-    events.push(`abort:${o.uploadId}`);
-    return { success: o.uploadId !== "up_fail", error: "R2 500" };
-  }),
+  /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
+  closed: new Set<string>(),
+  abort: jest.fn(
+    async (o: {
+      uploadId: string;
+      bucket?: string;
+    }): Promise<{ success: boolean; error?: string }> => {
+      events.push(`abort:${o.uploadId}`);
+      if (o.uploadId === "up_fail") return { success: false, error: "R2 500" };
+      mockR2.closed.add(o.uploadId);
+      return { success: true };
+    },
+  ),
   remove: jest.fn(async (o: { key: string }) => {
     events.push(`delete:${o.key}`);
     return { success: true };
@@ -34,6 +43,7 @@ const mockR2 = {
   listParts: jest.fn(
     async (_o: {
       key: string;
+      uploadId: string;
       bucket?: string;
       signal?: AbortSignal;
     }): Promise<
@@ -50,10 +60,16 @@ const mockR2 = {
 };
 jest.mock("../../lib/storage/r2-client", () => ({
   R2NoSuchUploadError: class R2NoSuchUploadError extends Error {},
-  abortR2MultipartUpload: (o: { uploadId: string }) => mockR2.abort(o),
+  abortR2MultipartUpload: (o: { uploadId: string; bucket?: string }) =>
+    mockR2.abort(o),
   deleteR2Object: (o: { key: string }) => mockR2.remove(o),
   listR2Keys: (...a: unknown[]) => mockR2.list(...a),
-  listR2MultipartParts: (o: { key: string }) => mockR2.listParts(o),
+  listR2MultipartParts: (o: {
+    key: string;
+    uploadId: string;
+    bucket?: string;
+    signal?: AbortSignal;
+  }) => mockR2.listParts(o),
   headR2Object: (o: { key: string }) => mockR2.head(o),
 }));
 
@@ -111,9 +127,18 @@ import { reconcileDigitalProductStorage } from "../../lib/digital-products/stora
 import { reportSentryError } from "../../lib/observability/report";
 import { R2NoSuchUploadError } from "../../lib/storage/r2-client";
 
+/** R2 as it behaves: an upload it still holds lists its parts until it is aborted. */
+const listHeldParts = async (o: { key: string; uploadId: string }) => {
+  if (mockR2.closed.has(o.uploadId)) throw new R2NoSuchUploadError(o.key);
+  return [];
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   events.length = 0;
+  mockR2.closed.clear();
+  mockR2.listParts.mockImplementation(listHeldParts);
+  mockR2.head.mockResolvedValue(null);
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
   mockR2.list.mockResolvedValue({ keys: [], truncated: false, objects: [] });
 });
@@ -166,15 +191,19 @@ it("aborts an abandoned multipart upload, then retires the row, deletes the obje
       { id: "a_done", storageKey: "products/p/up_done/v.mp4" },
     ]);
 
+  // R2 no longer holds up_fail, so only up_1 is aborted by its read-back.
+  mockR2.closed.add("up_fail");
+
   const result = await reconcileDigitalProductStorage({ limit: 25 });
 
-  // Sessions claimed, then R2 aborts, then the PENDING retire, then object deletes.
-  expect(events[0]).toMatch(/^claim:.*"in":\["a_open","a_fail"\]/);
-  expect(events.slice(1, 3).sort()).toEqual(["abort:up_1", "abort:up_fail"]);
-  expect(events[3]).toMatch(/^retire:.*"in":\["a_open","a_fail","a_single"\]/);
-  expect(events.slice(4).every((e) => e.startsWith("delete:"))).toBe(true);
+  // The read-back's abort, then sessions claimed, then R2 aborts, then the PENDING retire, then object deletes.
+  expect(events[0]).toBe("abort:up_1");
+  expect(events[1]).toMatch(/^claim:.*"in":\["a_open","a_fail"\]/);
+  expect(events.slice(2, 4).sort()).toEqual(["abort:up_1", "abort:up_fail"]);
+  expect(events[4]).toMatch(/^retire:.*"in":\["a_open","a_fail","a_single"\]/);
+  expect(events.slice(5).every((e) => e.startsWith("delete:"))).toBe(true);
   // A completed (REJECTED) session has no upload left to abort.
-  expect(mockR2.abort).toHaveBeenCalledTimes(2);
+  expect(mockR2.abort).toHaveBeenCalledTimes(3);
   // The failed abort keeps its row, so its upload id is not lost.
   expect(assetDeleteMany).toHaveBeenCalledWith({
     where: { id: { in: ["a_open", "a_single", "a_done"] }, status: "REJECTED" },
@@ -269,9 +298,10 @@ it("aborts an erased creator's in-flight upload and removes its session row, lea
 
   const result = await reconcileDigitalProductStorage({ limit: 25 });
 
-  // The OPEN session is claimed past its window; the one already ABORTED needs no claim.
-  expect(events[0]).toMatch(/^claim:.*"in":\["a_erased"\]/);
-  expect(events.slice(1, 3).sort()).toEqual(["abort:up_e", "abort:up_fail"]);
+  // The OPEN session is aborted by its read-back and claimed past its window; the one already ABORTED needs no claim.
+  expect(events[0]).toBe("abort:up_e");
+  expect(events[1]).toMatch(/^claim:.*"in":\["a_erased"\]/);
+  expect(events.slice(2, 4).sort()).toEqual(["abort:up_e", "abort:up_fail"]);
   // Only the session whose R2 abort was confirmed goes; the other keeps its upload id.
   expect(uploadDeleteMany).toHaveBeenCalledTimes(1);
   expect(uploadDeleteMany).toHaveBeenCalledWith({
@@ -324,14 +354,14 @@ describe("claims only uploads that are still dead", () => {
       );
   };
 
-  it("completion winning between the selection and the claim: nothing is retired, nothing is deleted", async () => {
+  it("the session moving on between the read-back and the claim: nothing is retired, nothing is deleted", async () => {
     jest.useFakeTimers({
       now: new Date("2026-11-30T12:00:00Z"),
       doNotFake: ["setTimeout", "clearTimeout"],
     });
     try {
       select([pending("a_race", session("race"))]);
-      // The seller's complete lands after the read-back: the claim's WHERE no longer matches.
+      // Another write moves the session after the read-back: the claim's WHERE no longer matches.
       uploadClaim.mockResolvedValueOnce([]);
 
       const result = await reconcileDigitalProductStorage({ limit: 25 });
@@ -354,7 +384,8 @@ describe("claims only uploads that are still dead", () => {
         data: { status: "ABORTED" },
         select: { productAssetId: true },
       });
-      expect(mockR2.abort).not.toHaveBeenCalled();
+      // Only the read-back's abort; no release follows a lost claim.
+      expect(mockR2.abort).toHaveBeenCalledTimes(1);
       expect(assetUpdateMany).not.toHaveBeenCalled();
       expect(mockR2.remove).not.toHaveBeenCalled();
       expect(assetDeleteMany).not.toHaveBeenCalled();
@@ -418,18 +449,151 @@ describe("claims only uploads that are still dead", () => {
     expect(reportSentryError).toHaveBeenCalledTimes(1);
   });
 
-  it("clears an expired open upload R2 still holds unfinished, as before", async () => {
-    select([pending("a_open", session("open"))]);
+  const held = [{ partNumber: 1, size: PART, etag: "e" }];
+  const inBucket = { bucket: "digital-products" };
+
+  it("a completion that commits between the listing and the abort wins: promoted, neither retired nor deleted", async () => {
+    select([pending("a_won", session("won"))]);
+    mockR2.listParts.mockResolvedValueOnce(held);
+    // The seller's complete commits at R2 first; R2 answers the abort of a completed upload with success.
+    mockR2.abort.mockImplementationOnce(async (o) => {
+      mockR2.closed.add(o.uploadId);
+      mockR2.head.mockResolvedValue({ contentLength: 3 * PART });
+      return { success: true };
+    });
 
     const result = await reconcileDigitalProductStorage({ limit: 25 });
 
-    expect(events[0]).toMatch(/^claim:.*"in":\["a_open"\]/);
-    expect(events[1]).toBe("abort:up_open");
-    expect(events[2]).toMatch(/^retire:.*"in":\["a_open"\]/);
-    expect(events[3]).toBe("delete:products/p/open/v.mp4");
+    expect(mockR2.abort).toHaveBeenCalledTimes(1);
+    expect(mockR2.abort).toHaveBeenCalledWith(
+      expect.objectContaining({ uploadId: "up_won", ...inBucket }),
+    );
+    expect(mockR2.listParts).toHaveBeenCalledTimes(2);
+    expect(mockR2.listParts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ uploadId: "up_won", ...inBucket }),
+    );
+    expect(mockR2.head).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "products/p/won/v.mp4", ...inBucket }),
+    );
+    expect(uploadUpdateMany).toHaveBeenCalledWith({
+      where: { id: "s_won", status: "OPEN" },
+      data: { status: "ASSEMBLED" },
+    });
+    expect(uploadClaim).not.toHaveBeenCalled();
+    expect(assetUpdateMany).not.toHaveBeenCalled();
+    expect(mockR2.remove).not.toHaveBeenCalled();
+    expect(assetDeleteMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ uploadsCleared: 0, failed: 0 });
+  });
+
+  it("the abort wins: the listing then answers NoSuchUpload, there is no object, and the file is cleared as before", async () => {
+    select([pending("a_open", session("open"))]);
+    mockR2.listParts.mockResolvedValueOnce(held);
+
+    const result = await reconcileDigitalProductStorage({ limit: 25 });
+
+    // The read-back's abort, then the claim, the release's abort, the retire and the delete.
+    expect(events[0]).toBe("abort:up_open");
+    expect(events[1]).toMatch(/^claim:.*"in":\["a_open"\]/);
+    expect(events[2]).toBe("abort:up_open");
+    expect(events[3]).toMatch(/^retire:.*"in":\["a_open"\]/);
+    expect(events[4]).toBe("delete:products/p/open/v.mp4");
+    expect(mockR2.abort.mock.calls.map(([o]) => o.bucket)).toEqual([
+      "digital-products",
+      "digital-products",
+    ]);
+    expect(mockR2.listParts.mock.invocationCallOrder[1]).toBeGreaterThan(
+      mockR2.abort.mock.invocationCallOrder[0],
+    );
+    expect(mockR2.head).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "products/p/open/v.mp4", ...inBucket }),
+    );
     expect(assetDeleteMany).toHaveBeenCalledWith({
       where: { id: { in: ["a_open"] }, status: "REJECTED" },
     });
     expect(result).toMatchObject({ uploadsCleared: 1, failed: 0 });
+  });
+
+  it.each([
+    [
+      "the abort is refused",
+      () => {
+        mockR2.abort.mockResolvedValueOnce({
+          success: false,
+          error: "R2 AbortMultipartUpload failed (503 Service Unavailable)",
+        });
+      },
+    ],
+    [
+      "the second listing answers 500",
+      () => {
+        mockR2.listParts.mockRejectedValueOnce(
+          new Error("R2 ListParts failed (500 Internal Server Error)"),
+        );
+      },
+    ],
+    [
+      "the second listing still answers parts",
+      () => {
+        mockR2.listParts.mockResolvedValueOnce(held);
+      },
+    ],
+    [
+      "the HEAD answers 500",
+      () => {
+        mockR2.head.mockRejectedValueOnce(
+          new Error("R2 HEAD failed (500 Internal Server Error)"),
+        );
+      },
+    ],
+  ])(
+    "when %s, nothing is claimed, retired or deleted, and the run counts one failure",
+    async (_label, arrange) => {
+      select([pending("a_unsure", session("unsure"))]);
+      mockR2.listParts.mockResolvedValueOnce(held);
+      arrange();
+
+      const result = await reconcileDigitalProductStorage({ limit: 25 });
+
+      expect(mockR2.abort).toHaveBeenCalledTimes(1);
+      expect(mockR2.abort).toHaveBeenCalledWith(
+        expect.objectContaining({ uploadId: "up_unsure", ...inBucket }),
+      );
+      expect(uploadClaim).not.toHaveBeenCalled();
+      expect(uploadUpdateMany).not.toHaveBeenCalled();
+      expect(assetUpdateMany).not.toHaveBeenCalled();
+      expect(mockR2.remove).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ uploadsCleared: 0, failed: 1 });
+      expect(reportSentryError).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("a second listing that never answers is cut at the run's read-back budget: nothing is claimed, retired or deleted", async () => {
+    jest.useFakeTimers({ now: new Date("2026-11-30T12:00:00Z") });
+    try {
+      select([pending("a_hang", session("hang"))]);
+      mockR2.listParts.mockResolvedValueOnce(held).mockImplementationOnce(
+        ({ signal }) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener(
+              "abort",
+              () => reject(new Error("R2 ListParts timed out")),
+              { once: true },
+            );
+          }),
+      );
+
+      const run = reconcileDigitalProductStorage({ limit: 25 });
+      await jest.advanceTimersByTimeAsync(10_000);
+      const result = await run;
+
+      expect(uploadClaim).not.toHaveBeenCalled();
+      expect(uploadUpdateMany).not.toHaveBeenCalled();
+      expect(assetUpdateMany).not.toHaveBeenCalled();
+      expect(mockR2.remove).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ uploadsCleared: 0, failed: 1 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
