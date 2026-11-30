@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   asFileActionError,
+  postCommit,
   postJson,
   putFileWithProgress,
 } from "@/lib/documents/direct-upload";
@@ -78,7 +79,7 @@ export async function addPlanMaterial(args: {
       args.file,
       args.onProgress,
     );
-    await postJson(planMaterialsPath(args.kind, args.planId), uploaded);
+    await postCommit(planMaterialsPath(args.kind, args.planId), uploaded);
   } catch (error) {
     throw asFileActionError(error);
   }
@@ -93,7 +94,7 @@ export async function replacePlanMaterial(args: {
 }): Promise<void> {
   try {
     const uploaded = await uploadToPlan(args.kind, args.planId, args.file);
-    await postJson(
+    await postCommit(
       `/api/plans/materials/${encodeURIComponent(args.materialId)}`,
       uploaded,
       "PUT",

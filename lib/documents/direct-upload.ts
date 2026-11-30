@@ -98,6 +98,24 @@ export async function postJson(
   return res;
 }
 
+/** Sends a commit; no answer or a 5xx may hide a saved row, so the same grant is sent once more. */
+export async function postCommit(
+  url: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<Response> {
+  const send = () =>
+    fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  let res = await send().catch(() => null);
+  if (!res || res.status >= 500) res = await send();
+  if (!res.ok) throw new FileActionError(await friendlyErrorFromResponse(res));
+  return res;
+}
+
 /** Presigns and uploads one file for a booking; the caller commits it. */
 export async function uploadBookingFile(params: {
   appointmentId: string;
@@ -150,7 +168,7 @@ export async function uploadBookingDocument(params: {
 }): Promise<void> {
   const uploaded = await uploadBookingFile(params);
   try {
-    await postJson(
+    await postCommit(
       `/api/appointments/${encodeURIComponent(params.appointmentId)}/documents`,
       {
         ...uploaded,
