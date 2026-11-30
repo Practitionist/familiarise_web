@@ -171,14 +171,14 @@ In the transaction, erasure moves the user's open upload sessions to `ABORTED`, 
 
 The retry is the same call. Running `scrubUser` on a user who is already erased takes the retry path (`retryErasedUserVendorCleanup`), which repeats the database step, purges the folders again and releases the aborted uploads. A re-run is started by an operator processing the erasure request again; nothing starts it on a timer, so a stopped run waits for a person.
 
-If nobody re-runs it, the storage reconciler is the backstop. An object that no row names is deleted after a grace period, with guards that stop a fault from emptying a bucket:
+If nobody re-runs it, the storage reconciler is the backstop. The grace period is an eligibility threshold, not a deadline: an object that no row names becomes eligible for deletion once it is older than the grace period, and the first run that reaches it and does not refuse it deletes it. Guards stop a fault from emptying a bucket:
 
 - **Supabase `documents` and `support-attachments`:** 7 days, and the run aborts if a storage health probe fails.
 - **Supabase image buckets (`profile-images`, `plan-images`, `organization-images`, `profile-media`):** 7 days; a bucket where no row names any object, or where more than half the objects look orphaned, is left alone and the run reports why.
 - **R2 `recordings/`:** 2 days, one checkpointed page per run, with the same two guards applied to the page.
 - **R2 digital products:** 1 day.
 
-The limits are plain. A guard that refuses leaves its objects until a person looks at the report. The recordings sweep releases only recording upload sessions; an erasure-aborted product file session keeps its row until a re-run, though its object is still swept by the digital products sweep and an unfinished R2 part upload is aborted by the bucket's lifecycle rule (owner step 3 below).
+The limits are plain. With every component behaving as designed, a file can still outlive the threshold for three reasons: a run refuses the page (the guard that fires when a bucket has no named object, or when more than half the page looks orphaned), the scheduled job fleet is paused before launch, or a failed vendor delete waits for the next retry, which for an erasure request may be an operator processing it again. A guard that refuses leaves its objects until a person looks at the report. The recordings sweep releases only recording upload sessions; an erasure-aborted product file session keeps its row until a re-run, though its object is still swept by the digital products sweep and an unfinished R2 part upload is aborted by the bucket's lifecycle rule (owner step 3 below).
 
 ```mermaid
 flowchart TD
@@ -207,7 +207,9 @@ flowchart TD
 
 Organisation plans keep their materials, because the organisation owns them. Organisation-owned digital products survive a member's erasure, because the existing scrub filters on the product's consultant owner (`scrubDigitalProductsTx` in `lib/digital-products/erasure.ts`) and an organisation product has none.
 
-Edge case: the process stops between the commit and the first vendor call. Expected: a re-run of the erasure finishes every delete from the durable owners in the table above, and no file outlives the reconciler's grace period.
+Edge case: the process stops between the commit and the first vendor call. Expected: once a retry succeeds (a re-run of the erasure, or the next reconciler run that is not refused), every file is deleted from the durable owners in the table above. While a guard refuses or the job fleet is paused, each file keeps a named cleanup owner (the folder, the `ABORTED` upload row, the `EXPIRED` recording row, or the refused-page cursor in the reconciler's report) and nothing is silently dropped.
+
+Edge case: a signed upload link was issued before the erasure and is still usable, so an object can land after the purge. The design answers it in two ways: the commit step refuses a file for an erased owner, and a scheduled job purges the folders of recently erased owners again.
 
 ## Invariants in plain English
 
