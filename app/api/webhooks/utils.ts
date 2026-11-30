@@ -1463,6 +1463,17 @@ export async function handleDisputeCreated(
             `Unknown dispute status "${status}" for ${disputeId} — defaulting to NEEDS_RESPONSE`,
           );
         }
+        // A loss is recorded only with its ledger reversal: with no journal to reverse, nothing is written and the event waits.
+        const deducted = options?.amountDeductedPaise ?? null;
+        if (
+          createdStatus !== null &&
+          takesMoneyBack(createdStatus, deducted) &&
+          (await lacksJournalToReverse(tx, payment))
+        ) {
+          return new DeferSignal(
+            `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
+          );
+        }
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,
@@ -1483,7 +1494,6 @@ export async function handleDisputeCreated(
 
         if (TERMINAL_DISPUTE_STATUSES.has(created.status)) {
           // First seen already decided: recorded, settled and announced as decided in this one transaction.
-          const deducted = options?.amountDeductedPaise ?? null;
           if (takesMoneyBack(created.status, deducted)) {
             // The loss reverses held shares, so the holds and the payout cancellation come first.
             await placeDisputeHolds(tx, payment.id, created.id, disputeId);
@@ -1570,10 +1580,18 @@ export async function handleDisputeCreated(
     );
   }
   if (result instanceof DeferSignal && !options?.isRedrive) {
+    const [reason, , paymentId] = result.reason.split(":");
+    const noJournal = reason === DISPUTE_BEFORE_JOURNAL;
     await recordSystemErrorSafe({
       category: "razorpay_webhook",
-      summary: `CRITICAL_DISPUTE_UNLINKED: no Payment matched dispute ${disputeId} (${chargeId})`,
-      err: new Error("Payment not found for dispute"),
+      summary: noJournal
+        ? `CRITICAL_DISPUTE_UNSETTLED: dispute ${disputeId} (${chargeId}) was first seen already lost and payment ${paymentId} has no booking journal to reverse; nothing was recorded and the event is retried`
+        : `CRITICAL_DISPUTE_UNLINKED: no Payment matched dispute ${disputeId} (${chargeId})`,
+      err: new Error(
+        noJournal
+          ? "Booking journal not found for dispute"
+          : "Payment not found for dispute",
+      ),
       context: { disputeId, chargeId, amount },
     });
   }
@@ -1587,6 +1605,31 @@ export async function handleDisputeCreated(
   ]);
   await reportFirstSeenSettlement(firstSeenSettlement);
   return result;
+}
+
+/** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
+const DISPUTE_BEFORE_JOURNAL = "dispute_before_booking_journal";
+
+/** True when a loss on this payment reverses its booking journal and none is posted. */
+async function lacksJournalToReverse(
+  tx: Tx,
+  payment: { id: string; organizationId: string | null },
+): Promise<boolean> {
+  // An org-rail payment's loss is charged to its funder, not reversed from the journal.
+  const orgRailLegs = payment.organizationId
+    ? await tx.paymentLeg.count({
+        where: {
+          paymentId: payment.id,
+          source: { in: [...ORG_RAIL_LEG_SOURCES] },
+        },
+      })
+    : 0;
+  if (orgRailLegs > 0) return false;
+  const booking = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `booking:${payment.id}` },
+    select: { entries: { select: { id: true }, take: 1 } },
+  });
+  return !booking || booking.entries.length === 0;
 }
 
 /** A verdict that takes the disputed money back: a loss, or a closure with a deduction. */

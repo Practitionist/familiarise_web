@@ -136,6 +136,7 @@ jest.mock("@/lib/payments/webhooks/handlers", () => ({
 
 import { razorpayWebhookEnvelopeSchema } from "@/schemas/webhooks/razorpay";
 import { processRazorpayWebhookEvent } from "@/app/api/webhooks/razorpay-dispatch";
+import { DeferSignal, handleDisputeCreated } from "@/app/api/webhooks/utils";
 import { reconcileDisputes } from "@/scripts/disputes/reconcile-disputes";
 import { notifyDisputeCreated, notifyDisputeResolved } from "@/lib/novu";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
@@ -230,7 +231,11 @@ async function mockCreateEvent(via: "tx" | "global", a: { data: Row }) {
   return a.data;
 }
 
+/** Set by a test whose payment never had its booking journal posted. */
+let bookingJournalMissing = false;
+
 function bookingJournal(paymentId: string) {
+  if (bookingJournalMissing) return null;
   const payment = world.payments.find((p) => p.id === paymentId);
   const amount = Number(payment?.amount ?? 0);
   const share = holds.consultant
@@ -342,6 +347,7 @@ beforeEach(() => {
   world.marks.length = 0;
   mockTelemetry.length = 0;
   abortNextCommit = false;
+  bookingJournalMissing = false;
   holds.consultant.length = 0;
   holds.org.length = 0;
   holds.holds.length = 0;
@@ -523,6 +529,62 @@ describe("a dispute first seen already decided", () => {
       expect(errorEvents()).toHaveLength(0);
     },
   );
+
+  test.each([
+    ["lost", "LOST"],
+    ["charge_refunded", "CHARGE_REFUNDED"],
+    ["closed", "CLOSED"],
+  ])(
+    "first seen %s on a payment with no booking journal: deferred with nothing written, then imported whole once the journal is posted",
+    async (status, stored) => {
+      seedSubscription();
+      bookingJournalMissing = true;
+
+      // A first delivery, not a redrive, so the deferral is paged.
+      const result = await handleDisputeCreated(
+        SUB.id,
+        SUB.payment_id,
+        SUB.amount,
+        "INR",
+        "Goods not received",
+        status,
+        null,
+        false,
+        { phase: "chargeback", amountDeductedPaise: 600_000 },
+      );
+
+      // Deferred: no part of the loss is recorded.
+      expect(result).toBeInstanceOf(DeferSignal);
+      expect(world.disputes).toHaveLength(0);
+      expect(holds.holds).toHaveLength(0);
+      expect(shares()).toEqual(Array(4).fill(["PENDING", 0]));
+      expect(cancelOpenPayoutsForPayment).not.toHaveBeenCalled();
+      expect(journals()).toEqual([]);
+      expect(notifyDisputeResolved).not.toHaveBeenCalled();
+      expect(errorEvents().map((e) => e.message)).toEqual([
+        expect.stringContaining(
+          "CRITICAL_DISPUTE_UNSETTLED: dispute disp_sub (pay_gw_pay_sub) was first seen already lost and payment pay_sub has no booking journal to reverse",
+        ),
+      ]);
+
+      bookingJournalMissing = false;
+      await firstSeen(status, 600_000);
+
+      expect(disputeStatus("disp_sub")).toBe(stored);
+      expect(shares()).toEqual(Array(4).fill(["REFUNDED", 120_000]));
+      expect(journals()).toEqual(["chargeback:disp_sub"]);
+    },
+  );
+
+  test("first seen won on a payment with no booking journal is recorded: nothing is reversed", async () => {
+    seedSubscription();
+    bookingJournalMissing = true;
+
+    await firstSeen("won", 0);
+
+    expect(disputeStatus("disp_sub")).toBe("WON");
+    expect(errorEvents()).toHaveLength(0);
+  });
 
   test("first seen lost whose commit fails leaves nothing behind, and the retry imports it whole", async () => {
     seedSubscription();

@@ -77,7 +77,7 @@ export interface DisputeDiscoveryRun {
   notAdopted: number;
   /** Disputes under review that the list shows open: never moved back from a list, which may be older than the row. */
   listedBehind: number;
-  /** Disputes the handler deferred in this run: no payment row is held for them, or it is still PENDING. */
+  /** Disputes the handler deferred in this run: no payment row is held for them, it is still PENDING, or a first-seen loss has no booking journal to reverse. */
   unknownPayment: number;
   /** Remembered and passed over with no hand-over: deferred by the handler within the retry time, or met after the run's bound on gateway reads was spent. */
   waiting: number;
@@ -446,7 +446,7 @@ async function reportDiscoveryFindings(
   next: DiscoveryState,
 ): Promise<void> {
   if (unknownPayment.length > 0) {
-    const message = `Dispute discovery: ${unknownPayment.length} gateway dispute(s) were deferred by the handler in this run or within the last 6 hours: no payment row is held for them, or it is still PENDING; nothing was written for them`;
+    const message = `Dispute discovery: ${unknownPayment.length} gateway dispute(s) were deferred by the handler in this run or within the last 6 hours: no payment row is held for them, or it is still PENDING, or the dispute is already lost and its payment has no booking journal to reverse; nothing was written for them`;
     await reportStandingFinding(
       {
         key: `${DISPUTE_DISCOVERY_JOB}:discovery-unknown-payment`,
