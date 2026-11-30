@@ -19,6 +19,8 @@ const OLD = "2020-01-01T00:00:00Z";
 const YOUNG = new Date().toISOString();
 const bucketFiles: Record<string, Array<[string, string]>> = {};
 const missingBuckets = new Set<string>();
+// A listing error other than a missing bucket, by bucket.
+const listingErrors: Record<string, Error> = {};
 // Nested listings: `bucket` -> folder path -> entries; a folder entry has no metadata.
 const bucketTrees: Record<
   string,
@@ -47,16 +49,20 @@ jest.mock("@supabase/supabase-js", () => ({
                     statusCode: "404",
                   }),
                 }
-              : {
-                  data: path
-                    ? []
-                    : (bucketFiles[bucket] ?? []).map(([name, created_at]) => ({
-                        name,
-                        metadata: {},
-                        created_at,
-                      })),
-                  error: null,
-                },
+              : listingErrors[bucket]
+                ? { data: null, error: listingErrors[bucket] }
+                : {
+                    data: path
+                      ? []
+                      : (bucketFiles[bucket] ?? []).map(
+                          ([name, created_at]) => ({
+                            name,
+                            metadata: {},
+                            created_at,
+                          }),
+                        ),
+                    error: null,
+                  },
         remove: jest.fn(async () => ({ data: [], error: null })),
       }),
     },
@@ -168,6 +174,7 @@ beforeEach(() => {
   jest.spyOn(console, "error").mockImplementation(() => undefined);
   for (const key of Object.keys(bucketFiles)) delete bucketFiles[key];
   missingBuckets.clear();
+  for (const key of Object.keys(listingErrors)) delete listingErrors[key];
   users.length = 0;
   orgProfiles.length = 0;
   consultantProfiles.length = 0;
@@ -710,6 +717,43 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
       }),
     ]);
     expect(result.errors).toHaveLength(2);
+    expect(result.success).toBe(false);
+    expect(mockReport).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an image bucket nothing has created yet as empty", async () => {
+    missingBuckets.add("profile-media");
+
+    const result = await reconcileDocumentStorage();
+
+    expect(result.imageBuckets).toContainEqual({
+      bucket: "profile-media",
+      listed: 0,
+      referenced: 0,
+      unparseableReferences: 0,
+      deleted: 0,
+      erasedOwnerDeleted: 0,
+      refused: null,
+    });
+    expect(result.success).toBe(true);
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("still refuses an image bucket whose listing is not permitted", async () => {
+    listingErrors["profile-media"] = Object.assign(
+      new Error("new row violates row-level security policy"),
+      { status: 403, statusCode: "403" },
+    );
+
+    const result = await reconcileDocumentStorage();
+
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-media",
+        deleted: 0,
+        refused: expect.stringContaining("row-level security"),
+      }),
+    );
     expect(result.success).toBe(false);
     expect(mockReport).toHaveBeenCalledTimes(1);
   });

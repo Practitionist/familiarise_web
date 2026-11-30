@@ -693,6 +693,8 @@ async function sweepImageBucket(
   try {
     listed = await listAllFilesInBucket(supabase, bucket);
   } catch (error) {
+    // A bucket is created by its first upload, so before that it holds nothing.
+    if (bucketMissing(error)) return result;
     result.refused = `${bucket}: listing failed, nothing deleted: ${failure(error)}`;
     return result;
   }
