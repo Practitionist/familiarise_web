@@ -1332,12 +1332,12 @@ describe("refundPayment — validation guards", () => {
     ).rejects.toBeInstanceOf(RefundValidationError);
   });
 
-  it.each([
-    ["closed with the whole payment deducted", "CLOSED", 10000, 10000, 1],
-    ["lost for part of what was disputed", "LOST", 10000, 4000, 6001],
-  ])(
-    "rejects a refund above what the bank left after a dispute %s",
-    async (_label, status, amountPaise, deductedAmountPaise, asked) => {
+  describe("what the bank left after a dispute bounds a refund", () => {
+    const disputed = (
+      status: string,
+      amountPaise: number,
+      deductedAmountPaise: number,
+    ) => {
       seedSinglePartyWalletPayment({ amount: 10000 });
       state.disputes.push({
         paymentId: "pay-1",
@@ -1345,11 +1345,31 @@ describe("refundPayment — validation guards", () => {
         deductedAmountPaise,
         status,
       });
-      await expect(
-        refundPayment({ paymentId: "pay-1", amountPaise: asked, reason: "x" }),
-      ).rejects.toBeInstanceOf(RefundValidationError);
-    },
-  );
+    };
+    const refund = (amountPaise: number) =>
+      refundPayment({ paymentId: "pay-1", amountPaise, reason: "x" });
+
+    it("closed with the whole payment deducted: nothing is left to refund", async () => {
+      disputed("CLOSED", 10000, 10000);
+      await expect(refund(1)).rejects.toMatchObject({
+        code: "ALREADY_FULLY_REFUNDED",
+      });
+    });
+
+    it("lost for 4,000 of the 10,000 disputed: 6,001 is one paisa too many", async () => {
+      disputed("LOST", 10000, 4000);
+      await expect(refund(6001)).rejects.toMatchObject({
+        code: "AMOUNT_EXCEEDS_REFUNDABLE",
+      });
+    });
+
+    it("lost for 4,000 of the 10,000 disputed: the remaining 6,000 refunds", async () => {
+      disputed("LOST", 10000, 4000);
+      await expect(refund(6000)).resolves.toMatchObject({
+        amountRefundedPaise: 6000,
+      });
+    });
+  });
 
   it("#785 rejects a refund after a lost chargeback already pulled the full amount", async () => {
     seedSinglePartyWalletPayment({ amount: 10000 });

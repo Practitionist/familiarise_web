@@ -194,11 +194,17 @@ function txStub() {
 }
 
 const stub = txStub();
+/** Called when a transaction's callback has returned: its commit point. */
+const mockCommitted = jest.fn();
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: async (fn: (tx: unknown) => unknown) => fn(stub),
+    $transaction: async (fn: (tx: unknown) => unknown) => {
+      const result = await fn(stub);
+      mockCommitted();
+      return result;
+    },
   },
 }));
 
@@ -318,8 +324,12 @@ describe("a dispute freezes the booking its payment bought", () => {
       paymentId: "pay_db_f",
     });
     expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+    // The freeze runs inside the transaction; the notices go out after it commits.
+    expect(freezePlanForDispute.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCommitted.mock.invocationCallOrder[0],
+    );
     expect(flushFreezeNotices.mock.invocationCallOrder[0]).toBeGreaterThan(
-      freezePlanForDispute.mock.invocationCallOrder[0],
+      mockCommitted.mock.invocationCallOrder[0],
     );
 
     await open("disp_f");

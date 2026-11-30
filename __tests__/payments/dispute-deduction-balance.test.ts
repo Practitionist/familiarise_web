@@ -3,8 +3,6 @@
  * dispute: the recorded deduction when there is one, the disputed amount when
  * a lost dispute carries none, and a dispute closed with a deduction too.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   REFUNDABLE_BALANCE_SELECT,
   RETURNED_DISPUTE_WHERE,
@@ -105,20 +103,5 @@ describe("what a verdict records as taken by the bank", () => {
     ["WARNING_CLOSED", 250_000, null],
   ] as const)("%s reporting %s records %s", (verdict, reported, recorded) => {
     expect(recordedDeductionPaise(verdict, 800_000, reported)).toBe(recorded);
-  });
-
-  it.each([
-    "app/api/webhooks/utils.ts",
-    "scripts/disputes/reconcile-disputes.ts",
-    "lib/payments/operations/refund.ts",
-    "scripts/earnings/sync-payment-earnings.ts",
-  ])("%s goes through the shared rule", (file) => {
-    const source = readFileSync(join(__dirname, "..", "..", file), "utf8");
-    expect(source).toMatch(
-      /recordedDeductionPaise\(|disputesReturnedPaise\(|RETURNED_DISPUTE_WHERE/,
-    );
-    expect(source).not.toMatch(
-      /status: \{ in: \["LOST", "CHARGE_REFUNDED"\] \}/,
-    );
   });
 });

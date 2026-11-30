@@ -284,6 +284,22 @@ it("a mid-plan void with nothing scheduled is not paid back while the plan runs"
   expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
 });
 
+it("a plan past its end waits while its payment is under a dispute: nothing is completed or stamped", async () => {
+  const guard = jest.requireMock("../../lib/payments/dispute-guard") as {
+    bookingIsFrozen: jest.Mock;
+  };
+  guard.bookingIsFrozen.mockResolvedValueOnce(true);
+  state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
+
+  await settleCancelledSessions();
+
+  expect(guard.bookingIsFrozen).toHaveBeenCalledWith(expect.anything(), {
+    appointmentId: expect.any(String),
+  });
+  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(stageBell).not.toHaveBeenCalled();
+});
+
 it("at plan end, every undelivered session settles pro rata through one plan-end marker", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   await settleCancelledSessions();

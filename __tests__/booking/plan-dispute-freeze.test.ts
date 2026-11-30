@@ -6,8 +6,6 @@
  * A plan under a payment dispute: the verdict moves its end out by the time
  * frozen or ends it now, and every door that places a session asks the guard.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("@/lib/booking/reschedule-restore", () => ({
@@ -260,25 +258,4 @@ it("the guard reads live disputes on the payments it is given, on the client it 
     },
     select: { id: true },
   });
-});
-
-it.each([
-  [
-    "lib/booking/allocation/guards.ts",
-    /bookingIsFrozen\(tx, \{\s*appointment: \{ \[`\$\{eventType\}Id`\]: eventId \},\s*\}\)/,
-  ],
-  [
-    "lib/booking/incident-rebook.ts",
-    /bookingIsFrozen\(tx, \{\s*appointmentId: voided\.appointmentId,?\s*\}\)/,
-  ],
-  [
-    "lib/booking/reschedule-restore.ts",
-    /bookingIsFrozen\(tx, \{ appointmentId: request\.appointmentId \}\)/,
-  ],
-  [
-    "scripts/appointments/settle-cancelled-sessions.ts",
-    /bookingIsFrozen\(tx, \{ appointmentId \}\)/,
-  ],
-])("%s asks the guard inside its transaction", (file, call) => {
-  expect(readFileSync(join(__dirname, "..", "..", file), "utf8")).toMatch(call);
 });

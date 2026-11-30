@@ -89,7 +89,11 @@ const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   AND: [notSettledElsewhereWhere],
 };
 
-/** Unearned payments whose money already left; the run reports them every time while any exist. */
+/**
+ * Unearned payments some or all of whose money already left; the run reports
+ * them every time while any exist. Accruing one in full would pay a share of
+ * money the bank or a refund took, and nothing here reverses that part.
+ */
 const REFUNDED_UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: PaymentStatus.SUCCEEDED,
   appointmentId: { not: null },
@@ -574,7 +578,7 @@ async function syncPaymentEarningsUnlocked(
   });
   if (skippedRefunded > 0) {
     reportSentryMessage(
-      `EARNINGS_SKIPPED_REFUNDED: ${skippedRefunded} SUCCEEDED payment(s) without earnings were left unaccrued because a refund or lost dispute already returned the money`,
+      `EARNINGS_SKIPPED_REFUNDED: ${skippedRefunded} SUCCEEDED payment(s) without earnings were left unaccrued because a refund or a dispute already returned some or all of the money; this job accrues nothing for the part a partly returned payment kept`,
       {
         subsystem: "payments",
         op: "sync-payment-earnings",
