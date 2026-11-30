@@ -33,6 +33,10 @@ class StorageUploadError extends Error {
   }
 }
 
+/** A PUT may take a minute plus the file's size at half a megabit per second before it is abandoned. */
+const PUT_FLOOR_MS = 60_000;
+const PUT_SLOWEST_BYTES_PER_MS = (64 * 1024) / 1000;
+
 /** PUTs a file to a signed upload URL, reporting progress; `headers` are any other signed headers. */
 export function putFileWithProgress(
   uploadUrl: string,
@@ -44,6 +48,8 @@ export function putFileWithProgress(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadUrl, true);
+    xhr.timeout =
+      PUT_FLOOR_MS + Math.ceil(file.size / PUT_SLOWEST_BYTES_PER_MS);
     xhr.setRequestHeader("Content-Type", mimeType);
     for (const [name, value] of Object.entries(headers)) {
       if (name.toLowerCase() !== "content-type") {
@@ -64,6 +70,8 @@ export function putFileWithProgress(
       }
     };
     xhr.onerror = () => reject(new TypeError("Network error"));
+    xhr.ontimeout = () => reject(new TypeError("Upload timed out"));
+    xhr.onabort = () => reject(new TypeError("Upload aborted"));
     xhr.send(file);
   });
 }
