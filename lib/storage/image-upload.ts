@@ -3,19 +3,20 @@ import "server-only";
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
-import {
-  reportSentryError,
-  reportSentryMessage,
-} from "@/lib/observability/report";
-import { readStoredObjectHead } from "@/lib/documents/storage-verify";
+import { reportSentryMessage } from "@/lib/observability/report";
 import {
   deleteAsset,
-  ensureBucketExists,
   generateStorageFileName,
-  supabaseAdmin,
 } from "@/lib/supabase-storage-core";
-import { UPLOAD_STAGING_BUCKET } from "./bucket-policies";
 import { declaredMimeMatchesBytes } from "./sniff-mime";
+import {
+  discardPublished,
+  discardStaged,
+  isKeyOfGrant,
+  publishStaged,
+  readStagedObject,
+  signStagedUpload,
+} from "./upload-staging";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
 import {
   IMAGE_TARGET_POLICY,
@@ -71,11 +72,6 @@ function bucketOf(owner: ImageOwner): ImageBucket {
   return IMAGE_TARGET_POLICY[owner.target].bucket;
 }
 
-/** The staged copy of a destination object: `<bucket>/<path>` in the staging bucket. */
-function stagingKey(bucket: ImageBucket, path: string): string {
-  return `${bucket}/${path}`;
-}
-
 function supabaseUrl(): string {
   return process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 }
@@ -97,18 +93,6 @@ function declaredMimeOf(owner: ImageOwner, path: string): string | null {
   const folder = imageFolder(owner).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`^${folder}/${UUID}\\.(jpg|png|webp)$`).exec(path);
   return match ? (EXT_TO_MIME[match[1]] ?? null) : null;
-}
-
-/** The grant uuid a key starts with, in its grant or its published shape; null otherwise. */
-function grantIdOf(path: string): string | null {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  return new RegExp(`^(${UUID})\\.`).exec(name)?.[1] ?? null;
-}
-
-/** `<folder>/<grantUuid>.<commitUuid>.<ext>`: a public key minted per commit, never reused. */
-function publishedKeyFor(path: string): string {
-  const dot = path.lastIndexOf(".");
-  return `${path.slice(0, dot)}.${globalThis.crypto.randomUUID()}${path.slice(dot)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,54 +287,15 @@ export async function createImageUpload(
   if (file.sizeBytes > policy.maxBytes) {
     return { ok: false, code: "IMAGE_TOO_LARGE" };
   }
-  if (
-    !supabaseAdmin ||
-    !(await ensureBucketExists(UPLOAD_STAGING_BUCKET)) ||
-    !(await ensureBucketExists(policy.bucket))
-  ) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   const mimeType = normalizeImageMime(file.mimeType);
   const path = `${imageFolder(owner)}/${generateStorageFileName(mimeType)}`;
-  const { data, error } = await supabaseAdmin.storage
-    .from(UPLOAD_STAGING_BUCKET)
-    .createSignedUploadUrl(stagingKey(policy.bucket, path), { upsert: false });
-  if (error || !data?.signedUrl) {
-    reportSentryError(error ?? new Error("No signed upload URL"), {
-      subsystem: "storage",
-      op: "createImageUpload",
-    });
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
-  return {
-    ok: true,
+  const signed = await signStagedUpload(
+    policy.bucket,
     path,
-    signedUrl: data.signedUrl,
-    token: data.token,
-    mimeType,
-  };
-}
-
-async function discard(bucket: string, path: string): Promise<void> {
-  await deleteAsset(bucket, path).catch(() => false);
-}
-
-/** Copies a checked staged object to a fresh public key; any error, a taken key included, fails. */
-async function publishStaged(
-  bucket: ImageBucket,
-  path: string,
-  publicKey: string,
-): Promise<boolean> {
-  if (!supabaseAdmin) return false;
-  const { error } = await supabaseAdmin.storage
-    .from(UPLOAD_STAGING_BUCKET)
-    .copy(stagingKey(bucket, path), publicKey, { destinationBucket: bucket });
-  if (!error) return true;
-  reportSentryError(error, {
-    subsystem: "storage",
-    op: "commitImageUpload.copy",
-  });
-  return false;
+    "createImageUpload",
+  );
+  if (!signed) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  return { ok: true, path, ...signed, mimeType };
 }
 
 /** A previous object that could not be removed stays for the orphan sweep; reported once. */
@@ -384,18 +329,14 @@ export async function commitImageUpload(
   const declared = declaredMimeOf(owner, path);
   if (!declared) return { ok: false, code: "IMAGE_PATH_INVALID" };
 
-  const grantId = grantIdOf(path);
-  const holdsGrant = (stored: string | null) => {
-    const current = ownedPathOf(owner, stored);
-    return current !== null && grantIdOf(current) === grantId;
-  };
+  const holdsGrant = (stored: string | null) =>
+    isKeyOfGrant(ownedPathOf(owner, stored), path);
   const previous = await readColumn(owner);
   if (holdsGrant(previous)) {
     return { ok: false, code: "IMAGE_ALREADY_COMMITTED" };
   }
 
-  const staged = stagingKey(bucket, path);
-  const stored = await readStoredObjectHead(UPLOAD_STAGING_BUCKET, staged);
+  const stored = await readStagedObject(bucket, path);
   if (!stored.ok) {
     // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
     return {
@@ -407,23 +348,21 @@ export async function commitImageUpload(
     };
   }
   if (stored.size <= 0 || stored.size > policy.maxBytes) {
-    await discard(UPLOAD_STAGING_BUCKET, staged);
+    await discardStaged(bucket, path);
     return { ok: false, code: "IMAGE_TOO_LARGE" };
   }
   if (!declaredMimeMatchesBytes(declared, stored.head)) {
-    await discard(UPLOAD_STAGING_BUCKET, staged);
+    await discardStaged(bucket, path);
     return { ok: false, code: "IMAGE_CONTENT_MISMATCH" };
   }
   // A failed copy keeps the staged object so a retry can publish it.
-  const publicKey = publishedKeyFor(path);
-  if (!(await publishStaged(bucket, path, publicKey))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
+  const publicKey = await publishStaged(bucket, path, "commitImageUpload");
+  if (!publicKey) return { ok: false, code: "STORAGE_UNAVAILABLE" };
 
   const url = publicImageUrl(bucket, publicKey);
   if (!(await swapColumn(owner, previous, url, publicKey))) {
     // Only this commit knows its public copy; the staged object stays for a retry.
-    await discard(bucket, publicKey);
+    await discardPublished(bucket, publicKey);
     return {
       ok: false,
       code: holdsGrant(await readColumn(owner))
@@ -432,7 +371,7 @@ export async function commitImageUpload(
     };
   }
 
-  await discard(UPLOAD_STAGING_BUCKET, staged);
+  await discardStaged(bucket, path);
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath) {
     await removePrevious(owner, previousPath, "commitImageUpload");

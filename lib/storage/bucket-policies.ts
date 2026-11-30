@@ -62,15 +62,18 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: SUPPORT_ATTACHMENT_MAX_BYTES,
     allowedMimeTypes: [...SUPPORT_ATTACHMENT_MIME_TYPES],
   },
-  // Unchecked image uploads wait here; the limit is the largest image target's cap.
+  // Every unchecked upload waits here: the largest staged target's cap and the union of their types.
+  // Each target's own cap and types are enforced at its grant and its commit.
   "upload-staging": {
     public: false,
-    fileSizeLimit: 5 * MB,
-    allowedMimeTypes: [...IMAGE_TYPES],
+    fileSizeLimit: Math.max(MAX_FILE_BYTES, 5 * MB),
+    allowedMimeTypes: [
+      ...new Set([...ALLOWED_FILE_MIME_TYPES, ...IMAGE_TYPES]),
+    ],
   },
 } as const satisfies Record<string, BucketPolicy>;
 
-/** The private bucket an image upload lands in until its commit checks the bytes. */
+/** The private bucket every browser upload lands in until its commit checks the bytes. */
 export const UPLOAD_STAGING_BUCKET =
   "upload-staging" satisfies keyof typeof BUCKET_POLICIES;
 

@@ -151,6 +151,10 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import { BUCKET_POLICIES } from "@/lib/storage/bucket-policies";
+import {
+  ALLOWED_FILE_MIME_TYPES,
+  MAX_FILE_BYTES,
+} from "@/lib/documents/file-policy";
 import { IMAGE_TARGET_POLICY } from "@/lib/storage/image-upload-policy";
 import {
   commitImageUpload,
@@ -196,18 +200,49 @@ beforeEach(() => {
 });
 
 describe("the upload-staging bucket", () => {
-  it("is private, holds the largest image cap and accepts every target's types", () => {
+  it("is private, holds the largest staged target's cap and accepts every target's types", () => {
     const policies = Object.values(IMAGE_TARGET_POLICY);
     const staging = BUCKET_POLICIES["upload-staging"];
     expect(staging.public).toBe(false);
     expect(staging.fileSizeLimit).toBe(
-      Math.max(...policies.map((p) => p.maxBytes)),
+      Math.max(MAX_FILE_BYTES, ...policies.map((p) => p.maxBytes)),
     );
-    for (const policy of policies) {
+    for (const types of [
+      ...policies.map((p) => p.mimeTypes),
+      ALLOWED_FILE_MIME_TYPES,
+    ]) {
       expect(staging.allowedMimeTypes).toEqual(
-        expect.arrayContaining([...policy.mimeTypes]),
+        expect.arrayContaining([...types]),
       );
     }
+  });
+
+  it("refuses an image over its target's cap though under the bucket's, at grant and at commit", async () => {
+    const cover: ImageOwner = {
+      target: "PLAN_COVER",
+      planType: "digital-products",
+      planId: "p1",
+    };
+    const size = IMAGE_TARGET_POLICY.PLAN_COVER.maxBytes + 1024 * 1024;
+    expect(size).toBeLessThan(BUCKET_POLICIES["upload-staging"].fileSizeLimit);
+    expect(
+      await createImageUpload(cover, {
+        mimeType: "image/png",
+        sizeBytes: size,
+      }),
+    ).toEqual({ ok: false, code: "IMAGE_TOO_LARGE" });
+    expect(mockCreateSignedUploadUrl).not.toHaveBeenCalled();
+    stored(PNG, size);
+    const grant = `digital-products/p1/${KEY}.png`;
+    expect(await commitImageUpload(cover, grant)).toEqual({
+      ok: false,
+      code: "IMAGE_TOO_LARGE",
+    });
+    expect(mockDeleteAsset).toHaveBeenCalledWith(
+      "upload-staging",
+      `plan-images/${grant}`,
+    );
+    expect(mockCopy).not.toHaveBeenCalled();
   });
 });
 
