@@ -96,6 +96,14 @@ export function expiredLiveUploadWhere(now: Date) {
   } satisfies Prisma.MultipartUploadWhereInput;
 }
 
+/** An ASSEMBLED session still inside its window from assembly: its file may yet be verified. */
+export function assembledInWindowWhere(now: Date) {
+  return {
+    status: MultipartUploadStatus.ASSEMBLED,
+    updatedAt: { gt: assembledCutoff(now) },
+  } satisfies Prisma.MultipartUploadWhereInput;
+}
+
 /** `expiredLiveUploadWhere` for a row already read; the CAS re-checks it in SQL. */
 export function isExpiredLiveUpload(
   session: Pick<UploadSession, "status" | "expiresAt"> & { updatedAt: Date },
