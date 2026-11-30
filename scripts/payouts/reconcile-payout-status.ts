@@ -30,6 +30,7 @@ import {
 import {
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
+  type PayoutStatusRead,
 } from "@/lib/payments/payouts/shared-lifecycle";
 import {
   DEFAULT_RECONCILE_LIMIT,
@@ -38,8 +39,11 @@ import {
   stampConsultantPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import { startDeadline } from "@/lib/cron/run-deadline";
-import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -138,18 +142,44 @@ export async function reconcilePayoutStatus(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<PayoutReconciliationResult> {
   const limit = opts.limit ?? DEFAULT_RECONCILE_LIMIT;
-  const pastDeadline = startDeadline(opts.startedAt);
+  const startedAt = opts.startedAt ?? Date.now();
   return withCronLock(
     "reconcile-payout-status",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePayoutStatusUnlocked(limit, pastDeadline),
+    () => reconcilePayoutStatusUnlocked(limit, startedAt),
+  );
+}
+
+/** A completed payout whose reversal check could not run is left as it is and surfaced, never silently skipped. */
+function noteUncheckedCompletedPayout(
+  read: PayoutStatusRead,
+  payoutId: string,
+  out: { held: string[]; errors: string[]; failures: RunFailureReporter },
+): void {
+  if (read.kind !== "HOLD") return;
+  if (read.why !== "UNKNOWN_ID") {
+    out.errors.push(
+      `Completed payout check could not read ${payoutId}: ${read.detail}`,
+    );
+    return;
+  }
+  out.held.push(payoutId);
+  out.failures.add(
+    "payout.status-read-held",
+    new Error("A payout's gateway id is unknown to the gateway; held"),
+    { payoutId, detail: read.detail, completed: true },
+    { level: "error" },
   );
 }
 
 async function reconcilePayoutStatusUnlocked(
   limit: number,
-  pastDeadline: () => boolean,
+  startedAt: number,
 ): Promise<PayoutReconciliationResult> {
+  // Held payouts stay in the stale cohort, so it stops starting rows at half the run's budget:
+  // the completed-payout reversal checks always get the rest.
+  const staleDeadline = startDeadlineShare(0.5, startedAt);
+  const pastDeadline = startDeadline(startedAt);
   const errors: string[] = [];
   const discrepancies: string[] = [];
   let reconciledCount = 0;
@@ -195,7 +225,7 @@ async function reconcilePayoutStatusUnlocked(
   const staleStarted = await pollInRotation(
     stalePayouts,
     stampConsultantPayoutsReconciled,
-    pastDeadline,
+    staleDeadline,
     (payout, err) =>
       errors.push(
         `Payout ${payout.id}: ${err instanceof Error ? err.message : String(err)}`,
@@ -343,6 +373,11 @@ async function reconcilePayoutStatusUnlocked(
         const read = classifyPayoutStatusRead(
           await getRazorpayPayoutStatus(completed.providerPayoutId),
         );
+        noteUncheckedCompletedPayout(read, completed.id, {
+          held,
+          errors,
+          failures,
+        });
         if (read.kind === "REVERSED") {
           const rev = await markConsultantPayoutReversed(
             completed.providerPayoutId,
@@ -389,6 +424,11 @@ async function reconcilePayoutStatusUnlocked(
         const read = classifyPayoutStatusRead(
           await getRazorpayPayoutStatus(orgCompleted.gatewayPayoutId),
         );
+        noteUncheckedCompletedPayout(read, orgCompleted.id, {
+          held,
+          errors,
+          failures,
+        });
         if (read.kind === "REVERSED") {
           const rev = await markOrgPayoutReversed(
             orgCompleted.id,

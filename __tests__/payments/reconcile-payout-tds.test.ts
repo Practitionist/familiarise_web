@@ -70,7 +70,10 @@ type PrismaStub = {
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
     consultantPayout: {
-      findMany: jest.fn(async () => [payoutRow]),
+      // The row is stale and not completed: only the stale cohort's read finds it.
+      findMany: jest.fn(async (args?: { where?: { status?: unknown } }) =>
+        args?.where?.status === "COMPLETED" ? [] : [payoutRow],
+      ),
       update: jest.fn(async ({ data }: { data: Row }) => {
         Object.assign(payoutRow, data);
         return payoutRow;
