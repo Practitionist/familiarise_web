@@ -17,10 +17,14 @@ const storage = {
   failRemove: false,
   list: jest.fn(async (bucket: string, folder: string) => {
     events.push(`storage:list:${bucket}`);
-    const names = [...(store.get(bucket) ?? [])]
-      .filter((p) => p.startsWith(`${folder}/`))
-      .map((p) => p.slice(folder.length + 1));
-    return { data: names.map((name) => ({ id: name, name })), error: null };
+    // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id.
+    const entries = new Map<string, { id: string | null; name: string }>();
+    for (const p of store.get(bucket) ?? []) {
+      if (!p.startsWith(`${folder}/`)) continue;
+      const [name, ...rest] = p.slice(folder.length + 1).split("/");
+      entries.set(name, { id: rest.length > 0 ? null : name, name });
+    }
+    return { data: [...entries.values()], error: null };
   }),
   remove: jest.fn(async (bucket: string, paths: string[]) => {
     events.push(`storage:remove:${bucket}`);
@@ -419,6 +423,19 @@ describe("scrubUser and the files a profile names", () => {
           (opts as { op?: string }).op === "scrubUser.purgeProfileFiles",
       ),
     ).toHaveLength(1);
+  });
+
+  it("deletes an uncommitted upload inside a certification's own folder, and a file in the earlier flat layout", async () => {
+    const uncommitted = `certifications/${USER}/cert-9/upload.pdf`;
+    store.get("documents")?.add(uncommitted);
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("documents").sort()).toEqual(
+      [certificate, uncommitted, verification, material].sort(),
+    );
+    expect(store.get("documents")?.size).toBe(0);
   });
 
   it("deletes the owner's staged uploads under each public folder it purges, and no one else's", async () => {

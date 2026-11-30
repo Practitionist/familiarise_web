@@ -234,8 +234,15 @@ export async function scrubProfileFilesTx(
   };
 }
 
-/** Every object directly in `folder`; the keys erasure deletes are minted flat, one level deep. */
-async function listFolder(bucket: PurgeBucket, folder: string) {
+/**
+ * Every object in `folder`, and with `nested` every object one sub-folder down;
+ * certificate files are minted in a folder per certification, every other key flat.
+ */
+async function listFolder(
+  bucket: PurgeBucket,
+  folder: string,
+  nested = false,
+): Promise<string[]> {
   const paths: string[] = [];
   for (let offset = 0; ; offset += LIST_PAGE) {
     const { data, error } = await adminStorage()
@@ -244,10 +251,16 @@ async function listFolder(bucket: PurgeBucket, folder: string) {
     if (error) throw error;
     const page = data ?? [];
     // A sub-folder lists with a null id and is not an object.
-    for (const item of page) if (item.id) paths.push(`${folder}/${item.name}`);
+    for (const item of page) {
+      if (item.id) paths.push(`${folder}/${item.name}`);
+      else if (nested)
+        paths.push(...(await listFolder(bucket, `${folder}/${item.name}`)));
+    }
     if (page.length < LIST_PAGE) return paths;
   }
 }
+
+const certificateFolder = (userId: string) => `certifications/${userId}`;
 
 /** The owner's folders in each bucket, from the ids that name them; a public folder's staged uploads too. */
 async function erasedFolders(
@@ -272,7 +285,7 @@ async function erasedFolders(
       ...media.map((folder) => stagingKey(PROFILE_MEDIA, folder)),
     ],
     [DOCUMENTS]: [
-      `certifications/${userId}`,
+      certificateFolder(userId),
       `verification/${userId}`,
       ...planFolders,
     ],
@@ -311,8 +324,11 @@ export async function purgeProfileFiles(
     );
     let listed = true;
     for (const folder of folders[bucket]) {
+      const nested =
+        bucket === DOCUMENTS && folder === certificateFolder(userId);
       try {
-        for (const path of await listFolder(bucket, folder)) paths.add(path);
+        for (const path of await listFolder(bucket, folder, nested))
+          paths.add(path);
       } catch (error) {
         errors.push(error);
         listed = false;
