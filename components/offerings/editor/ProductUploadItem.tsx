@@ -106,12 +106,13 @@ async function precheck(
   return mimeType;
 }
 
-/** Reserve the file (a new one, or a new version of `replacing`). */
+/** Reserve the file (a new one, or a new version of `replacing`); a multipart file sends its content fingerprint. */
 async function reserve(
   productId: string,
   file: File,
   mimeType: string,
   replacing: string | undefined,
+  contentFingerprint?: string,
 ): Promise<AssetUploadResponse["data"]> {
   return assetUploadResponseSchema.parse(
     await call(
@@ -125,6 +126,7 @@ async function reserve(
           fileName: file.name,
           mimeType,
           sizeBytes: file.size,
+          contentFingerprint,
         }),
       },
     ),
@@ -292,19 +294,28 @@ export function ProductUploadItem({
 
   const runMultipart = useCallback(
     (picked: File) =>
-      multipart.start(picked, async (f): Promise<OpenedUpload> => {
-        const mimeType = await precheck(f, category);
-        const reserved = await reserve(productId, f, mimeType, replacing);
-        if (reserved.kind !== "multipart") {
-          throw new Error("Something went wrong. Try again.");
-        }
-        assetIdRef.current = reserved.assetId;
-        onReservedRef.current(reserved.assetId);
-        return {
-          path: assetUploadPath(productId, reserved.assetId),
-          session: reserved.session,
-        };
-      }),
+      multipart.start(
+        picked,
+        async (f, contentFingerprint): Promise<OpenedUpload> => {
+          const mimeType = await precheck(f, category);
+          const reserved = await reserve(
+            productId,
+            f,
+            mimeType,
+            replacing,
+            contentFingerprint,
+          );
+          if (reserved.kind !== "multipart") {
+            throw new Error("Something went wrong. Try again.");
+          }
+          assetIdRef.current = reserved.assetId;
+          onReservedRef.current(reserved.assetId);
+          return {
+            path: assetUploadPath(productId, reserved.assetId),
+            session: reserved.session,
+          };
+        },
+      ),
     [category, multipart, productId, replacing],
   );
 

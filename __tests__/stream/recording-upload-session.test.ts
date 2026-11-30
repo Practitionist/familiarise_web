@@ -98,6 +98,7 @@ const session = (over: Partial<UploadSession> = {}): UploadSession => ({
   productAssetId: null,
   uploadedById: "host-1",
   rejectReason: null,
+  contentFingerprint: null,
   expiresAt: new Date(now.getTime() + 60_000),
   createdAt: now,
   ...over,
@@ -216,6 +217,7 @@ describe("reject and cancel", () => {
     });
     expect(r2.deleteR2Object).toHaveBeenCalledWith({
       key: "recordings/r-1/upload-s-1.mp4",
+      signal: expect.any(AbortSignal),
     });
 
     jest.clearAllMocks();
