@@ -357,18 +357,25 @@ export async function openRecordingUpload(
     });
     return { kind: "unavailable" };
   }
-  const session = await insertRecordingUpload({
-    id: sessionId,
-    occurrenceId: row.id,
-    recordingId,
-    uploadedById: userId,
-    originalName: body.originalName,
-    sizeBytes: body.sizeBytes,
-    contentFingerprint: body.contentFingerprint,
-    storageKey,
-    r2UploadId,
-    now,
-  });
+  let session: Awaited<ReturnType<typeof insertRecordingUpload>>;
+  try {
+    session = await insertRecordingUpload({
+      id: sessionId,
+      occurrenceId: row.id,
+      recordingId,
+      uploadedById: userId,
+      originalName: body.originalName,
+      sizeBytes: body.sizeBytes,
+      contentFingerprint: body.contentFingerprint,
+      storageKey,
+      r2UploadId,
+      now,
+    });
+  } catch (error) {
+    // No row names this R2 upload, so no sweep could find it.
+    await abortR2MultipartUpload({ key: storageKey, uploadId: r2UploadId });
+    throw error;
+  }
   if (!session) {
     // Another open won the one live slot; R2's lifecycle rule is the backstop if this abort fails.
     await abortR2MultipartUpload({ key: storageKey, uploadId: r2UploadId });

@@ -453,6 +453,18 @@ describe("the five-upload limit", () => {
   });
 });
 
+describe("a failed session insert", () => {
+  it("aborts the R2 upload it created and answers a server error", async () => {
+    db.create.mockRejectedValueOnce(new Error("connection reset"));
+    const res = await open(oneToOne());
+    expect(res.status).toBe(500);
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith({
+      key: expect.stringMatching(/^recordings\/.+\.mp4$/),
+      uploadId: "u-1",
+    });
+  });
+});
+
 describe("1:1 consent matrix", () => {
   const consents = (
     rows: { userId: string; decision: string }[],
