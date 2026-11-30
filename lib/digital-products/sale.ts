@@ -1,5 +1,9 @@
-import type { DigitalProductStatus, OrgPlanVisibility } from "@prisma/client";
-import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import type {
+  DigitalProductStatus,
+  OrgPlanVisibility,
+  Prisma,
+} from "@prisma/client";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   isOrgCatalogManager,
   organizationCanSell,
@@ -67,25 +71,29 @@ export async function checkProductForSale(
   ) {
     return { ok: false, code: "OWN_PRODUCT" };
   }
-  if (!(await meetsVisibility(prisma, buyer.id, product))) {
+  if (!(await meetsVisibility(buyer.id, product))) {
     return { ok: false, code: "ORG_MEMBERSHIP_REQUIRED" };
   }
   return { ok: true, product };
 }
 
+/** The membership an ORG_ONLY product sells to. */
+const LIVE_MEMBERSHIP_WHERE = {
+  status: "ACTIVE",
+} as const satisfies Prisma.MembershipWhereInput;
+
 /** An ORG_ONLY product sells only to an ACTIVE member of its organisation. */
 async function meetsVisibility(
-  db: Pick<PrismaLike, "membership">,
   buyerId: string,
   product: { visibility: OrgPlanVisibility; organizationId: string | null },
 ): Promise<boolean> {
   if (product.visibility !== "ORG_ONLY") return true;
   if (!product.organizationId) return false;
-  const member = await db.membership.findFirst({
+  const member = await prisma.membership.findFirst({
     where: {
       userId: buyerId,
       organizationId: product.organizationId,
-      status: "ACTIVE",
+      ...LIVE_MEMBERSHIP_WHERE,
     },
     select: { id: true },
   });
@@ -95,7 +103,7 @@ async function meetsVisibility(
 export type FreeClaimRecheck =
   "OPEN" | "NOT_FOR_SALE" | "PRICE_CHANGED" | "ORG_MEMBERSHIP_REQUIRED";
 
-/** Under the product lock: still PUBLISHED, still free, and an ORG_ONLY claimer still a member. */
+/** Under the product lock: still PUBLISHED, still free, and an ORG_ONLY claimer's live membership held. */
 export async function recheckFreeClaimTx(
   tx: Tx,
   productId: string,
@@ -112,7 +120,26 @@ export async function recheckFreeClaimTx(
   });
   if (product?.status !== "PUBLISHED") return "NOT_FOR_SALE";
   if (product.pricePaise !== 0) return "PRICE_CHANGED";
-  return (await meetsVisibility(tx, buyerId, product))
+  if (product.visibility !== "ORG_ONLY") return "OPEN";
+  return product.organizationId &&
+    (await holdLiveMembershipTx(tx, buyerId, product.organizationId))
     ? "OPEN"
     : "ORG_MEMBERSHIP_REQUIRED";
+}
+
+/**
+ * A same-value write that matches only the claimer's live membership; it holds
+ * the row to commit, so a removal lands wholly before or after the claim.
+ * Lock order: the product row, the organisation row, then this one.
+ */
+async function holdLiveMembershipTx(
+  tx: Tx,
+  userId: string,
+  organizationId: string,
+): Promise<boolean> {
+  const { count } = await tx.membership.updateMany({
+    where: { userId, organizationId, ...LIVE_MEMBERSHIP_WHERE },
+    data: { status: "ACTIVE" },
+  });
+  return count === 1;
 }

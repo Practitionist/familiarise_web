@@ -6,12 +6,19 @@
  * written; a sale that commits first makes a Serializable deactivation whose
  * snapshot predates it fail with a serialization error, so its retry counts the sale.
  * The free path inserts the claim; the paid path claims its PENDING purchase.
+ * An organisation-only claim also holds the claimer's ACTIVE membership row, so
+ * a removal committed first, or in flight, refuses it, and a removal that reads
+ * before a claim commits fails to serialize and its retry leaves the entitlement.
  */
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "../../lib/prisma";
 import { lockDeliverableDigitalProduct } from "../../lib/digital-products/product-lock";
-import { transitionOrganization } from "../../lib/enterprise/transitions";
+import { recheckFreeClaimTx } from "../../lib/digital-products/sale";
+import {
+  transitionMembership,
+  transitionOrganization,
+} from "../../lib/enterprise/transitions";
 import { seedConsultee } from "./booking/harness";
 
 const TX = { timeout: 20_000 } as const;
@@ -248,5 +255,134 @@ describe("a paid capture against the organisation's deactivation", () => {
     );
     expect(outcome).toBe("conflict");
     await expect(deactivate(s.orgId)).resolves.toBe(1);
+  }, 30_000);
+});
+
+/** A free organisation-only product and a buyer who is an ACTIVE member of its organisation. */
+async function seedOrgOnlyClaim() {
+  const s = await seedSellingProduct(0);
+  await prisma.digitalProduct.update({
+    where: { id: s.productId },
+    data: { visibility: "ORG_ONLY" },
+  });
+  const membership = await prisma.membership.create({
+    data: {
+      userId: s.buyerId,
+      organizationId: s.orgId,
+      role: "LEARNER",
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+  return { ...s, membershipId: membership.id };
+}
+
+type OrgOnlySeeded = Awaited<ReturnType<typeof seedOrgOnlyClaim>>;
+
+/** The claim route's transaction: product lock and seller hold, the re-check with its membership hold, then the insert. */
+function orgOnlyClaim(s: OrgOnlySeeded, afterRecheck?: () => Promise<void>) {
+  return prisma.$transaction(async (tx) => {
+    const deliverable = await lockDeliverableDigitalProduct(tx, s.productId);
+    if (deliverable !== "DELIVERABLE") return deliverable;
+    const open = await recheckFreeClaimTx(tx, s.productId, s.buyerId);
+    if (afterRecheck) await afterRecheck();
+    if (open !== "OPEN") return open;
+    await tx.digitalProductPurchase.create({
+      data: {
+        productId: s.productId,
+        buyerId: s.buyerId,
+        amountPaise: BigInt(0),
+        status: "SUCCEEDED",
+      },
+    });
+    return "CLAIMED" as const;
+  }, TX);
+}
+
+/** A Serializable removal as `removeMember` runs it: read the row, then move it to REMOVED. */
+function removeMembership(s: OrgOnlySeeded, afterRead?: () => Promise<void>) {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.membership.findFirst({
+        where: { id: s.membershipId, organizationId: s.orgId },
+      });
+      if (afterRead) await afterRead();
+      await transitionMembership(tx, {
+        where: { id: s.membershipId, organizationId: s.orgId },
+        to: "REMOVED",
+      });
+    },
+    { ...TX, isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+}
+
+/** A removal that has written the membership row and holds it until released. */
+function heldRemoval(s: OrgOnlySeeded) {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let written!: () => void;
+  const wrote = new Promise<void>((r) => (written = r));
+  const done = prisma.$transaction(async (tx) => {
+    await transitionMembership(tx, {
+      where: { id: s.membershipId, organizationId: s.orgId },
+      to: "REMOVED",
+    });
+    written();
+    await held;
+  }, TX);
+  return { wrote, release, done };
+}
+
+describe("an organisation-only free claim against the claimer's removal", () => {
+  it("refuses the claim when the removal commits first, and when it commits while the claim waits on the membership row", async () => {
+    const first = await seedOrgOnlyClaim();
+    await removeMembership(first);
+    await expect(orgOnlyClaim(first)).resolves.toBe("ORG_MEMBERSHIP_REQUIRED");
+
+    const racing = await seedOrgOnlyClaim();
+    const removal = heldRemoval(racing);
+    await removal.wrote;
+    const claim = orgOnlyClaim(racing);
+    setTimeout(removal.release, 300);
+    await removal.done;
+    await expect(claim).resolves.toBe("ORG_MEMBERSHIP_REQUIRED");
+
+    await expect(
+      prisma.digitalProductPurchase.count({
+        where: { productId: { in: [first.productId, racing.productId] } },
+      }),
+    ).resolves.toBe(0);
+  }, 30_000);
+
+  it("keeps a claim that commits first: the removal waits on the held row, fails to serialize, and its retry removes the member", async () => {
+    const s = await seedOrgOnlyClaim();
+    let removalRead!: () => void;
+    const read = new Promise<void>((r) => (removalRead = r));
+    let removal!: Promise<unknown>;
+
+    const claim = orgOnlyClaim(s, async () => {
+      removal = removeMembership(s, async () => removalRead()).then(
+        () => "committed",
+        (error: unknown) => (serializationFailure(error) ? "conflict" : error),
+      );
+      await read;
+      // The removal's write now waits on the membership row this claim holds.
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    await expect(claim).resolves.toBe("CLAIMED");
+    await expect(removal).resolves.toBe("conflict");
+
+    await removeMembership(s);
+    await expect(
+      prisma.membership.findUnique({
+        where: { id: s.membershipId },
+        select: { status: true },
+      }),
+    ).resolves.toEqual({ status: "REMOVED" });
+    await expect(
+      prisma.digitalProductPurchase.count({
+        where: { productId: s.productId, status: "SUCCEEDED" },
+      }),
+    ).resolves.toBe(1);
   }, 30_000);
 });

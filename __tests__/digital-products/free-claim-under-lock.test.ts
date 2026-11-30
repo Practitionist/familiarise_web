@@ -10,8 +10,9 @@
  * claim is refused with no purchase row and no receipt. The pre-transaction
  * reads here say the organisation may sell, as a snapshot taken before the
  * deactivation would. The claim then re-reads, under the same lock, that the
- * product is PUBLISHED and free and that an organisation-only product's
- * claimer is still a member.
+ * product is PUBLISHED and free, and holds an organisation-only product's
+ * claimer's ACTIVE membership row the same way, so a removal lands wholly
+ * before the claim (refused) or after it (the entitlement stands).
  */
 
 jest.mock("@sentry/nextjs", () => ({
@@ -63,10 +64,29 @@ const mockState = {
   orgSwapCount: 1,
   /** What a write that won the product lock changed, as the claim's transaction reads it. */
   locked: {} as Partial<Product>,
-  /** Whether the claimer is still an ACTIVE member when read under the lock. */
-  lockedMember: true,
+  /** The claimer's membership row as the database holds it. */
+  memberStatus: "ACTIVE",
+  /** Whether the claim's transaction holds the membership row until it ends. */
+  memberRowHeld: false,
+  /** Where a concurrent removal runs: before the claim reaches the membership, or just before its insert. */
+  removalAt: null as null | "beforeMembership" | "beforeInsert",
+  /** The order in which the claim's insert and the removal took effect. */
+  effects: [] as string[],
   purchases: [] as Array<Record<string, unknown>>,
 };
+
+/** Removals that wait on the claim's hold of the membership row; they run when its transaction ends. */
+const mockWaitingRemovals: Array<() => void> = [];
+
+/** A removal writes the membership row; while the claim holds that row, it waits for the claim to end. */
+function mockRemoveMember() {
+  const remove = () => {
+    mockState.memberStatus = "REMOVED";
+    mockState.effects.push("removed");
+  };
+  if (mockState.memberRowHeld) mockWaitingRemovals.push(remove);
+  else remove();
+}
 
 const mockTx = {
   $executeRaw: jest.fn(async () => 1),
@@ -82,17 +102,27 @@ const mockTx = {
     })),
   },
   organization: {
-    updateMany: jest.fn(async () => ({ count: mockState.orgSwapCount })),
+    updateMany: jest.fn(async () => {
+      if (mockState.removalAt === "beforeMembership") mockRemoveMember();
+      return { count: mockState.orgSwapCount };
+    }),
   },
   membership: {
     findFirst: jest.fn(async () =>
-      mockState.lockedMember ? { id: "mem_1" } : null,
+      mockState.memberStatus === "ACTIVE" ? { id: "mem_1" } : null,
     ),
+    updateMany: jest.fn(async ({ where }: { where: { status: string } }) => {
+      if (where.status !== mockState.memberStatus) return { count: 0 };
+      mockState.memberRowHeld = true;
+      return { count: 1 };
+    }),
   },
   digitalProductPurchase: {
     findFirst: jest.fn(async () => null),
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      if (mockState.removalAt === "beforeInsert") mockRemoveMember();
       mockState.purchases.push(data);
+      mockState.effects.push("claimed");
       return { id: data.id };
     }),
   },
@@ -111,7 +141,14 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => null,
       findFirst: async () => ({ id: "mem_1" }),
     },
-    $transaction: (cb: (tx: typeof mockTx) => unknown) => cb(mockTx),
+    $transaction: async (cb: (tx: typeof mockTx) => unknown) => {
+      try {
+        return await cb(mockTx);
+      } finally {
+        mockState.memberRowHeld = false;
+        for (const removal of mockWaitingRemovals.splice(0)) removal();
+      }
+    },
   },
 }));
 
@@ -140,7 +177,11 @@ beforeEach(() => {
   mockState.orgSwapCount = 1;
   mockState.purchases = [];
   mockState.locked = {};
-  mockState.lockedMember = true;
+  mockState.memberStatus = "ACTIVE";
+  mockState.memberRowHeld = false;
+  mockState.removalAt = null;
+  mockState.effects = [];
+  mockWaitingRemovals.length = 0;
 });
 
 describe("a free claim of an organisation's product", () => {
@@ -214,16 +255,16 @@ describe("a free claim re-checked under the product lock", () => {
 
   it("refuses an organisation-only product once the claimer's membership was removed", async () => {
     mockState.product = { ...orgProduct(), visibility: "ORG_ONLY" };
-    mockState.lockedMember = false;
+    mockState.memberStatus = "REMOVED";
 
     const res = await claim(req(), params);
 
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("ORG_MEMBERSHIP_REQUIRED");
     expect(mockState.purchases).toHaveLength(0);
-    expect(mockTx.membership.findFirst).toHaveBeenCalledWith({
+    expect(mockTx.membership.updateMany).toHaveBeenCalledWith({
       where: { userId: "buyer_1", organizationId: "org_a", status: "ACTIVE" },
-      select: { id: true },
+      data: { status: "ACTIVE" },
     });
   });
 
@@ -236,5 +277,57 @@ describe("a free claim re-checked under the product lock", () => {
     expect(mockState.purchases).toEqual([
       expect.objectContaining({ amountPaise: 0, status: "SUCCEEDED" }),
     ]);
+  });
+});
+
+describe("an organisation-only free claim racing the claimer's removal", () => {
+  beforeEach(() => {
+    mockState.product = { ...orgProduct(), visibility: "ORG_ONLY" };
+  });
+
+  it("removal first: a removal that commits before the claim reaches the membership refuses the claim", async () => {
+    mockState.removalAt = "beforeMembership";
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_MEMBERSHIP_REQUIRED");
+    expect(mockState.purchases).toHaveLength(0);
+    expect(mockStageReceipt).not.toHaveBeenCalled();
+    expect(mockState.effects).toEqual(["removed"]);
+  });
+
+  it("claim first: the claim holds the membership row, so a removal arriving before the insert waits for the claim to commit", async () => {
+    mockState.removalAt = "beforeInsert";
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(201);
+    expect(mockState.purchases).toHaveLength(1);
+    expect(mockState.effects).toEqual(["claimed", "removed"]);
+    expect(mockState.memberStatus).toBe("REMOVED");
+  });
+
+  it("holds the membership after the product lock and the organisation row, before the insert", async () => {
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(201);
+    const lockAt = mockTx.$executeRaw.mock.invocationCallOrder[0];
+    const orgAt = mockTx.organization.updateMany.mock.invocationCallOrder[0];
+    const memberAt = mockTx.membership.updateMany.mock.invocationCallOrder[0];
+    const insertAt =
+      mockTx.digitalProductPurchase.create.mock.invocationCallOrder[0];
+    expect(lockAt).toBeLessThan(orgAt);
+    expect(orgAt).toBeLessThan(memberAt);
+    expect(memberAt).toBeLessThan(insertAt);
+  });
+
+  it("writes no membership row for a public product", async () => {
+    mockState.product = orgProduct();
+
+    const res = await claim(req(), params);
+
+    expect(res.status).toBe(201);
+    expect(mockTx.membership.updateMany).not.toHaveBeenCalled();
   });
 });

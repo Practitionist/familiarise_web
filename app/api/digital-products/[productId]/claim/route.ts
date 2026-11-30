@@ -80,7 +80,7 @@ export async function POST(_request: Request, { params }: RouteParams) {
         // Product lock before the purchase row: a racing last-file removal, takedown or seller change is seen here.
         const deliverable = await lockDeliverableDigitalProduct(tx, productId);
         if (deliverable !== "DELIVERABLE") return deliverable;
-        // A price edit, archive or membership removal that won the lock is seen here.
+        // A price edit or archive that won the lock is seen here; an ORG_ONLY claimer's membership row is held to commit.
         const open = await recheckFreeClaimTx(tx, productId, buyerId);
         if (open !== "OPEN") return open;
         const owned = await tx.digitalProductPurchase.findFirst({
