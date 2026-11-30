@@ -474,16 +474,29 @@ async function withReleaseSignal<T>(
   }
 }
 
-/** What R2 says of an expired OPEN session; only "unfinished" and "gone" may be reaped. */
+/** What R2 says of an expired OPEN session once its upload is closed there; only "gone" may be reaped. */
 export type ExpiredOpenCheck =
   | { kind: "completed" }
-  | { kind: "unfinished" }
   | { kind: "gone" }
   | { kind: "inconclusive"; failure: string };
 
+/** Whether R2 still holds the upload, bounded like a release; any answer but parts or NoSuchUpload throws. */
+async function uploadStillHeld(
+  session: UploadStorageRef,
+  deadline?: number,
+): Promise<boolean> {
+  try {
+    await withReleaseSignal(deadline, (signal) => heldParts(session, signal));
+    return true;
+  } catch (error) {
+    if (error instanceof R2NoSuchUploadError) return false;
+    throw error;
+  }
+}
+
 /**
- * Reads an expired OPEN session back from R2 before a reap: a completed object of the
- * declared size promotes it to ASSEMBLED; any other vendor answer or a timeout is inconclusive.
+ * Settles an expired OPEN session at R2 before a reap: an upload R2 still holds is aborted and read again, so a
+ * completion in flight is decided first; an object of the declared size then promotes it, any doubt is inconclusive.
  */
 export async function reconcileExpiredOpenUpload(
   session: UploadStorageRef,
@@ -493,14 +506,23 @@ export async function reconcileExpiredOpenUpload(
     kind: "inconclusive",
     failure: `upload ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
   });
-  try {
-    await withReleaseSignal(deadline, (signal) => heldParts(session, signal));
-    return { kind: "unfinished" };
-  } catch (error) {
-    if (!(error instanceof R2NoSuchUploadError)) return inconclusive(error);
-  }
   let completed: boolean;
   try {
+    if (await uploadStillHeld(session, deadline)) {
+      const aborted = await withReleaseSignal(deadline, (signal) =>
+        abortR2MultipartUpload({
+          key: session.storageKey,
+          uploadId: session.r2UploadId,
+          signal,
+        }),
+      );
+      if (!aborted.success) {
+        return inconclusive(aborted.error ?? "R2 AbortMultipartUpload failed");
+      }
+      if (await uploadStillHeld(session, deadline)) {
+        return inconclusive("R2 still lists the upload after its abort");
+      }
+    }
     completed = await withReleaseSignal(deadline, (signal) =>
       vanishedUploadCompleted(session, signal),
     );

@@ -14,9 +14,15 @@ jest.mock("@/lib/rate-limit", () => ({
   streamApiLimiter: {},
 }));
 const r2 = {
+  /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
+  closed: new Set<string>(),
   createR2MultipartUpload: jest.fn(async () => "u-1"),
   abortR2MultipartUpload: jest.fn(
-    async (): Promise<{ success: boolean; error?: string }> => ({
+    async (_o: {
+      key: string;
+      uploadId: string;
+      signal?: AbortSignal;
+    }): Promise<{ success: boolean; error?: string }> => ({
       success: true,
     }),
   ),
@@ -24,6 +30,7 @@ const r2 = {
   listR2MultipartParts: jest.fn(
     async (_o: {
       key: string;
+      uploadId: string;
       signal?: AbortSignal;
     }): Promise<
       Array<{ partNumber: number; size: number; etag: string }>
@@ -38,14 +45,20 @@ const r2 = {
 };
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
-  listR2MultipartParts: (o: { key: string; signal?: AbortSignal }) =>
-    r2.listR2MultipartParts(o),
+  listR2MultipartParts: (o: {
+    key: string;
+    uploadId: string;
+    signal?: AbortSignal;
+  }) => r2.listR2MultipartParts(o),
   headR2Object: (o: { key: string; signal?: AbortSignal }) =>
     r2.headR2Object(o),
   createR2MultipartUpload: (...a: unknown[]) =>
     r2.createR2MultipartUpload(...(a as [])),
-  abortR2MultipartUpload: (...a: unknown[]) =>
-    r2.abortR2MultipartUpload(...(a as [])),
+  abortR2MultipartUpload: (o: {
+    key: string;
+    uploadId: string;
+    signal?: AbortSignal;
+  }) => r2.abortR2MultipartUpload(o),
   deleteR2Object: (...a: unknown[]) => r2.deleteR2Object(...(a as [])),
 }));
 jest.mock("@/lib/stream/recording-handlers", () => ({
@@ -190,9 +203,21 @@ const open = async (row: unknown, payload = body()) => {
   return { status: res.status, json: await res.json() };
 };
 
+/** R2 as it behaves: an upload it still holds lists its parts until it is aborted. */
+const listHeldParts = async (o: { key: string; uploadId: string }) => {
+  if (r2.closed.has(o.uploadId)) throw new R2NoSuchUploadError(o.key);
+  return [];
+};
+const abortHeldUpload = async (o: { uploadId: string }) => {
+  r2.closed.add(o.uploadId);
+  return { success: true };
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
-  r2.listR2MultipartParts.mockResolvedValue([]);
+  r2.closed.clear();
+  r2.abortR2MultipartUpload.mockImplementation(abortHeldUpload);
+  r2.listR2MultipartParts.mockImplementation(listHeldParts);
   r2.headR2Object.mockResolvedValue(null);
   session.current = { user: { id: "host-1", consultantProfileId: "cp-1" } };
 });
@@ -529,8 +554,12 @@ describe("an expired live upload at open", () => {
   it("no longer blocks: it is CAS-aborted and released, then the new session opens", async () => {
     const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
     expect(res.status).toBe(201);
-    // R2 still lists the upload, so it never completed.
-    expect(r2.listR2MultipartParts).toHaveBeenCalledTimes(1);
+    // R2 still listed the upload: it is aborted there, then read again and found gone before the CAS.
+    expect(r2.listR2MultipartParts).toHaveBeenCalledTimes(2);
+    expect(r2.headR2Object).toHaveBeenCalledTimes(1);
+    expect(r2.abortR2MultipartUpload.mock.invocationCallOrder[0]).toBeLessThan(
+      db.updateMany.mock.invocationCallOrder[0],
+    );
     expect(db.updateMany).toHaveBeenCalledWith({
       where: expiredWhere,
       data: { status: "ABORTED" },
@@ -590,10 +619,9 @@ describe("an expired live upload at open", () => {
   });
 
   it("opens even when R2 refuses the release; the row stays ABORTED for the sweep", async () => {
-    r2.abortR2MultipartUpload.mockResolvedValueOnce({
-      success: false,
-      error: "HTTP 503",
-    });
+    r2.abortR2MultipartUpload
+      .mockImplementationOnce(abortHeldUpload)
+      .mockResolvedValueOnce({ success: false, error: "HTTP 503" });
     const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
     expect(res.status).toBe(201);
     expect(db.updateMany).toHaveBeenCalledTimes(1);
@@ -656,6 +684,77 @@ describe("an expired live upload at open", () => {
     expect(r2.deleteR2Object).not.toHaveBeenCalled();
     expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
   });
+
+  it("a completion that commits between the listing and the abort refuses the new upload and keeps the completed one", async () => {
+    r2.listR2MultipartParts.mockResolvedValueOnce([
+      { partNumber: 1, size: 100, etag: "e" },
+    ]);
+    // The first host's complete commits at R2 first; R2 answers the abort of a completed upload with success.
+    r2.abortR2MultipartUpload.mockImplementationOnce(async (o) => {
+      r2.closed.add(o.uploadId);
+      r2.headR2Object.mockResolvedValue({ contentLength: 100 });
+      return { success: true };
+    });
+    const res = await open(
+      oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-old",
+      }),
+    });
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(1);
+    expect(db.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.updateMany).toHaveBeenCalledWith({
+      where: { id: "s-old", status: "OPEN" },
+      data: { status: "ASSEMBLED" },
+    });
+    expect(r2.deleteR2Object).not.toHaveBeenCalled();
+    expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the abort is refused",
+      () => {
+        r2.listR2MultipartParts.mockResolvedValueOnce([]);
+        r2.abortR2MultipartUpload.mockResolvedValueOnce({
+          success: false,
+          error: "HTTP 503",
+        });
+      },
+    ],
+    [
+      "the listing after the abort answers 500",
+      () => {
+        r2.listR2MultipartParts
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(
+            new Error("R2 ListParts failed (500 Internal Server Error)"),
+          );
+      },
+    ],
+  ])(
+    "when %s for an expired OPEN upload R2 still lists, deletes nothing and answers UPLOAD_IN_PROGRESS",
+    async (_label, arrange) => {
+      arrange();
+      const res = await open(
+        oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
+      );
+      expect(res).toEqual({
+        status: 409,
+        json: expect.objectContaining({
+          code: "UPLOAD_IN_PROGRESS",
+          uploadId: "s-old",
+        }),
+      });
+      expect(db.updateMany).not.toHaveBeenCalled();
+      expect(r2.deleteR2Object).not.toHaveBeenCalled();
+      expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [
