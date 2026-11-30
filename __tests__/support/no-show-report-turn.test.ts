@@ -162,6 +162,7 @@ function context(isProvider: boolean): SupportContext {
     appointmentType: "CONSULTATION",
     isOrgContext: false,
     isProvider,
+    reportsAsHost: isProvider,
     isOrgOperator: false,
     stage: "COMPLETED",
     startsAt: new Date(ENDED.getTime() - 3_600_000),
