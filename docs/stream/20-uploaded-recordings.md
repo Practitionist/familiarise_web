@@ -35,7 +35,7 @@ The routes live under `app/api/stream/recordings/uploads/`. `[uploadId]` is the 
 
 There is no separate route that lists a host's live upload. The booking recordings route (`GET /api/appointments/[appointmentId]/recordings`) returns, to a host, an `uploads` array with one entry per ended session: the ordinal, the occurrence id, the consent regime, the refusal an open would get now (or null), whether the session already has a recording, and the caller's own live upload id (`loadUploadSlots`).
 
-Opening an upload also reaps an expired live session for that occurrence inline: when the only thing blocking the open is a session past its `expiresAt`, `openRecordingUpload` aborts it (`reapExpiredUpload`) and goes on. A failed R2 release leaves the row `ABORTED` for the sweep to retry.
+Opening an upload also reaps an expired live session for that occurrence inline: when the only thing blocking the open is a session past its `expiresAt`, `openRecordingUpload` aborts it (`reapExpiredUpload`) and goes on. Before it reaps an `OPEN` session it asks R2 what became of the upload (`reconcileExpiredOpenUpload`): an upload R2 still lists as unfinished, or one it no longer holds with no object of the declared size, is reaped; an object R2 completed at the declared size moves the row to `ASSEMBLED` and nothing is deleted, so the open answers `UPLOAD_IN_PROGRESS` and the browser drives verify; any other vendor answer or a timeout is inconclusive, nothing is reaped and the open answers `UPLOAD_IN_PROGRESS` rather than delete on doubt. A failed R2 release leaves the row `ABORTED` for the sweep to retry.
 
 The sequence of calls the browser makes is in [Browser multipart upload](../storage/02-browser-multipart-upload.md#the-upload-sequence).
 
