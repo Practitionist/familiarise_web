@@ -615,6 +615,7 @@ export async function reconcileExpiredOpenUpload(
         abortR2MultipartUpload({
           key: session.storageKey,
           uploadId: session.r2UploadId,
+          bucket: bucketOf(session),
           signal,
         }),
       );
