@@ -137,6 +137,16 @@ const VERIFY_REFUSAL: Record<
   },
 };
 
+/** Deletes a refused upload only while no row references its path; the storage reconciler owns the rest. */
+async function discardUnreferencedUpload(storagePath: string): Promise<void> {
+  const referenced = await prisma.profileVerificationDocument
+    .count({ where: { storagePath } })
+    .catch(() => 1);
+  if (referenced === 0) {
+    await deleteAsset("documents", storagePath).catch(() => false);
+  }
+}
+
 export type VerificationCommitOutcome =
   | { ok: true; document: ProfileVerificationDocument }
   | { ok: false; response: NextResponse };
@@ -178,6 +188,11 @@ export async function commitVerificationUpload(
             linkingToRequest: false,
           });
           if (admission) throw new UploadRefusedError(admission);
+          // A retried overlapping commit of this path returns the row the other wrote.
+          const replayed = await tx.profileVerificationDocument.findFirst({
+            where: { storagePath: input.storagePath, uploadedByUserId: userId },
+          });
+          if (replayed) return replayed;
           const created = await tx.profileVerificationDocument.create({
             data: {
               uploadedByUserId: userId,
@@ -202,7 +217,7 @@ export async function commitVerificationUpload(
     );
     return { ok: true, document };
   } catch (error) {
-    await deleteAsset("documents", input.storagePath).catch(() => false);
+    await discardUnreferencedUpload(input.storagePath);
     if (error instanceof UploadRefusedError) {
       return {
         ok: false,
