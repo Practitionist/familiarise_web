@@ -356,7 +356,12 @@ export async function discoverGatewayDisputes(
   const pass: DisputePass = {
     run,
     nowSeconds,
-    remembered: new Map(state.deferred.map(({ id, ...entry }) => [id, entry])),
+    // An entry last tried this long ago is forgotten before any work is chosen, so its dispute starts afresh in this run.
+    remembered: new Map(
+      state.deferred
+        .filter((entry) => entry.triedAt > nowSeconds - DEFERRED_KEEP_SECONDS)
+        .map(({ id, ...entry }) => [id, entry]),
+    ),
     unknownPayment: [],
     waiting: [],
     notAttempted: { overRunBound: [], outranked: [], untried: [] },
@@ -404,10 +409,10 @@ export async function discoverGatewayDisputes(
     notAttempted.outranked.length;
   run.untried = notAttempted.untried.length;
   run.failing = failing.givenUp.length + failing.unremembered.length;
-  // An entry not tried again for this long is forgotten, and its dispute starts afresh.
-  const deferred = [...pass.remembered]
-    .filter(([, entry]) => entry.triedAt >= nowSeconds - DEFERRED_KEEP_SECONDS)
-    .map(([id, entry]) => ({ id, ...entry }));
+  const deferred = [...pass.remembered].map(([id, entry]) => ({
+    id,
+    ...entry,
+  }));
   const next: DiscoveryState = listDone
     ? { skip: 0, cutRuns: 0, deferred }
     : {
@@ -467,11 +472,12 @@ async function reportDiscoveryFindings(
   }
   const failingIds = [...failing.givenUp, ...failing.unremembered];
   if (failingIds.length > 0) {
-    const forgottenAfterHours =
+    // A throw is stored as tried one retry time earlier, so its entry outlives the throw by the keep time less the retry time.
+    const retriedAfterHours =
       (DEFERRED_KEEP_SECONDS - DEFERRED_RETRY_SECONDS) / 3600;
     const groups = [
       failing.givenUp.length > 0 &&
-        `Hand-over threw ${MAX_HANDOVER_FAILURES} times: ${failing.givenUp.join(", ")}; each is tried again once its entry is forgotten, ${forgottenAfterHours} hours after its last try, when the walk next reaches it`,
+        `Hand-over threw ${MAX_HANDOVER_FAILURES} times: ${failing.givenUp.join(", ")}; each is handed over again by the first walk that reaches it ${retriedAfterHours} hours or more after its last throw`,
       failing.unremembered.length > 0 &&
         `Threw while ${MAX_REMEMBERED_DEFERRALS} ids were already remembered: ${failing.unremembered.join(", ")}; each is tried whenever the walk next reaches it`,
     ].filter(Boolean);

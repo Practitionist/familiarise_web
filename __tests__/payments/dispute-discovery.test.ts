@@ -651,7 +651,7 @@ describe("the place in the list", () => {
         key: "reconcile-disputes:discovery-failing",
         ids: ["disp_review"],
         message: expect.stringContaining(
-          "Hand-over threw 3 times: disp_review; each is tried again once its entry is forgotten, 162 hours after its last try, when the walk next reaches it",
+          "Hand-over threw 3 times: disp_review; each is handed over again by the first walk that reaches it 162 hours or more after its last throw",
         ),
       }),
     );
@@ -662,6 +662,36 @@ describe("the place in the list", () => {
 
     expect(mockHandleDisputeUpdated).toHaveBeenCalledTimes(3);
     expect(fourth).toMatchObject({ failing: 1, errors: [] });
+  });
+
+  it("hands a given-up dispute over again on the first walk that meets it 162 hours after its last throw, not on the one after", async () => {
+    mockList.mockResolvedValue([
+      listed("disp_review", { status: "lost", amount_deducted: 50_000 }),
+    ]);
+    held({ disp_review: "UNDER_REVIEW" });
+    // A throw is stored as tried six hours before it happened.
+    const lastThrow = NOW_S - 162 * HOUR_S;
+    const givenUpAt = (triedAt: number) =>
+      mockReadCheckpoint.mockResolvedValue(
+        JSON.stringify({
+          skip: 0,
+          cutRuns: 0,
+          deferred: [{ id: "disp_review", triedAt, failures: 3 }],
+        }),
+      );
+
+    givenUpAt(lastThrow - 6 * HOUR_S + 1);
+    const early = await discoverGatewayDisputes(never, NOW);
+
+    expect(mockHandleDisputeUpdated).not.toHaveBeenCalled();
+    expect(early).toMatchObject({ failing: 1 });
+
+    givenUpAt(lastThrow - 6 * HOUR_S);
+    const due = await discoverGatewayDisputes(never, NOW);
+
+    expect(mockHandleDisputeUpdated).toHaveBeenCalledTimes(1);
+    expect(due).toMatchObject({ failing: 0 });
+    expect(positionOf(due).deferred).toEqual([]);
   });
 
   it("keeps the position it reached when a database read fails on a later page", async () => {
