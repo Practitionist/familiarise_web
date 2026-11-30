@@ -401,7 +401,7 @@ The private `upload-staging` bucket is walked through every folder, `documents/.
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 
-The same run purges the profile folders of every user erased in the last 48 hours again (`repurgeRecentlyErased`, at most 25 users), because a signed upload link issued before erasure can still land an object after erasure's own purge; 48 hours is one daily run interval plus the link's 2-hour life with margin, so at least one run starts after the links have expired; `erasedUsersRepurged` and `erasedUsersRepurgeFailed` are in the run's summary.
+The staging arm is also what removes an upload that lands after an erasure: every upload link signs into `upload-staging`, a commit for an erased owner is refused, so a late PUT is a staged object with no owner check needed. It is eligible 24 hours after its upload and goes at the next run; a failed health probe or listing, more than 500 stale objects, or an unconfirmed delete defers it to a later run, and each marks the run failed with one Sentry warning for the staging arm.
 
 ### 2. Empty Folders
 
@@ -688,6 +688,9 @@ This comprehensive strategy ensures reliable, efficient, and secure document sto
 6. **Browser uploads straight to the key a row references**:
    - Verification documents, plan materials and booking documents were uploaded to their final `documents` key, so a refused commit, a stale second commit or a sweep could delete or re-attach an object another commit's row used, and count-before-delete guards tried to cover it.
    - Every upload now lands in `upload-staging` and each commit publishes to its own fresh key (see "Stage, then publish to a fresh key"); the guards are deleted.
-7. **A public bucket created from an implicit default**:
+7. **Re-purging recently erased users' folders**:
+   - The reconciler once purged the folders of users erased in the last 48 hours again, at most 25 a run, because a signed link could land an object in a destination folder after erasure's purge.
+   - Links now sign only into `upload-staging`, so a late upload is a staged object the staging arm deletes after 24 hours whoever owns it; the re-purge arm and its result fields are deleted.
+8. **A public bucket created from an implicit default**:
    - `ensureBucketExists` used to create any unlisted bucket with `public: true` and a document allowlist no caller had chosen, so one forgotten option could expose a new bucket and reject a valid video upload.
    - Visibility, size and MIME now come from `lib/storage/bucket-policies.ts`; provisioning refuses a bucket with no policy entry and reconciles an existing bucket's drifting allowlist.
