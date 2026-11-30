@@ -23,6 +23,14 @@ const rows = {
   liveUploadKeys: [] as string[],
 };
 const mockAudit = jest.fn();
+const mockAuditSettle = jest.fn();
+// The audit table: rows by id, the events in order, and a switch that fails the store.
+const audit = {
+  rows: new Map<string, Record<string, unknown>>(),
+  events: [] as string[],
+  failCreate: false,
+  failUpdate: false,
+};
 jest.mock("@/lib/prisma", () => {
   const client = {
     recording: {
@@ -40,9 +48,30 @@ jest.mock("@/lib/prisma", () => {
           .map((storageKey) => ({ storageKey })),
     },
     opsActionLog: {
-      create: async (args: unknown) => {
+      create: async (args: { data: Record<string, unknown> }) => {
         mockAudit(args);
-        return { id: "ops-1" };
+        if (audit.failCreate) throw new Error("audit store down");
+        audit.rows.set(String(args.data.id), { ...args.data });
+        audit.events.push(`log ${String(args.data.id)}`);
+        return { id: args.data.id };
+      },
+      updateMany: async (args: {
+        where: { id: string; after: { path: string[]; equals: string } };
+        data: { after: Record<string, unknown> };
+      }) => {
+        mockAuditSettle(args);
+        if (audit.failUpdate) throw new Error("audit store down");
+        const row = audit.rows.get(args.where.id);
+        const after = row?.after as Record<string, unknown> | undefined;
+        if (
+          !row ||
+          after?.[args.where.after.path[0]] !== args.where.after.equals
+        ) {
+          return { count: 0 };
+        }
+        row.after = args.data.after;
+        audit.events.push(`settle ${args.where.id}`);
+        return { count: 1 };
       },
     },
   };
@@ -79,7 +108,10 @@ jest.mock("@/lib/storage/r2-client", () => ({
     const objects = r2.pages.get(cursor) ?? [];
     return { keys: objects.map((x) => x.key), truncated: false, objects };
   },
-  deleteR2Object: (o: { key: string; signal?: AbortSignal }) => r2.delete(o),
+  deleteR2Object: (o: { key: string; signal?: AbortSignal }) => {
+    audit.events.push(`delete ${o.key}`);
+    return r2.delete(o);
+  },
   abortR2MultipartUpload: jest.fn(),
   headR2Object: jest.fn(),
 }));
@@ -109,7 +141,10 @@ jest.mock("@/lib/observability/identity", () => ({
 }));
 jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
-import { reportSentryMessage } from "@/lib/observability/report";
+import {
+  reportSentryError,
+  reportSentryMessage,
+} from "@/lib/observability/report";
 import {
   GET,
   POST,
@@ -184,6 +219,10 @@ beforeEach(() => {
   r2.pages.clear();
   r2.listErrors.clear();
   r2.delete.mockImplementation(async () => ({ success: true }));
+  audit.rows.clear();
+  audit.events = [];
+  audit.failCreate = false;
+  audit.failUpdate = false;
   mockSession.mockReturnValue(staff);
 });
 
@@ -301,7 +340,11 @@ describe("listRefusedOrphanPages", () => {
 });
 
 describe("deleteReviewedOrphans", () => {
+  const mockIntent = jest.fn(
+    async (_detail: { requestedKeys: string[] }) => {},
+  );
   beforeEach(() => {
+    mockIntent.mockImplementation(async () => {});
     saveCursors([""]);
     r2.pages.set("", [
       old("a"),
@@ -326,7 +369,15 @@ describe("deleteReviewedOrphans", () => {
           key("a"),
         ],
       },
+      mockIntent,
       NOW,
+    );
+    expect(mockIntent).toHaveBeenCalledTimes(1);
+    expect(mockIntent).toHaveBeenCalledWith({
+      requestedKeys: [key("a"), key("b")],
+    });
+    expect(mockIntent.mock.invocationCallOrder[0]).toBeLessThan(
+      r2.delete.mock.invocationCallOrder[0],
     );
     expect(result).toEqual({
       deleted: [key("a"), key("b")],
@@ -354,6 +405,7 @@ describe("deleteReviewedOrphans", () => {
     );
     const result = await deleteReviewedOrphans(
       { cursor: "", keys: [key("a"), key("b")] },
+      mockIntent,
       NOW,
     );
     expect(result.deleted).toEqual([key("b")]);
@@ -368,16 +420,42 @@ describe("deleteReviewedOrphans", () => {
     });
     const result = await deleteReviewedOrphans(
       { cursor: "", keys: [key("a"), key("b")] },
+      mockIntent,
       NOW,
     );
     expect(result.deleted).toEqual([key("b")]);
     expect(result.failed).toEqual([{ key: key("a"), error: "aborted" }]);
   });
 
+  it("deletes nothing when the intent cannot be recorded", async () => {
+    mockIntent.mockRejectedValueOnce(new Error("audit store down"));
+    await expect(
+      deleteReviewedOrphans(
+        { cursor: "", keys: [key("a"), key("b")] },
+        mockIntent,
+        NOW,
+      ),
+    ).rejects.toThrow("audit store down");
+    expect(r2.delete).not.toHaveBeenCalled();
+  });
+
+  it("records no intent when no selected key passes the re-check", async () => {
+    const result = await deleteReviewedOrphans(
+      { cursor: "", keys: [key("young")] },
+      mockIntent,
+      NOW,
+    );
+    expect(result.skipped).toEqual([
+      { key: key("young"), reason: "TOO_YOUNG" },
+    ]);
+    expect(mockIntent).not.toHaveBeenCalled();
+    expect(r2.delete).not.toHaveBeenCalled();
+  });
+
   it("refuses a page the sweep no longer refuses, deleting nothing", async () => {
     saveCursors([key("other")]);
     await expect(
-      deleteReviewedOrphans({ cursor: "", keys: [key("a")] }, NOW),
+      deleteReviewedOrphans({ cursor: "", keys: [key("a")] }, mockIntent, NOW),
     ).rejects.toMatchObject({ code: "PAGE_NOT_REFUSED" });
     expect(r2.list).not.toHaveBeenCalled();
     expect(r2.delete).not.toHaveBeenCalled();
@@ -386,7 +464,7 @@ describe("deleteReviewedOrphans", () => {
   it("deletes nothing when the re-listing fails", async () => {
     r2.listErrors.add("");
     await expect(
-      deleteReviewedOrphans({ cursor: "", keys: [key("a")] }, NOW),
+      deleteReviewedOrphans({ cursor: "", keys: [key("a")] }, mockIntent, NOW),
     ).rejects.toMatchObject({ code: "LISTING_FAILED" });
     expect(r2.delete).not.toHaveBeenCalled();
   });
@@ -459,7 +537,7 @@ describe("the routes", () => {
     expect(r2.delete).not.toHaveBeenCalled();
   });
 
-  it("POST lets an admin delete what passes and writes one audit entry naming the actor, the counts and the keys", async () => {
+  it("POST records the intent before the first delete and settles that row with the outcome", async () => {
     mockSession.mockReturnValue(admin);
     saveCursors([""]);
     r2.pages.set("", [
@@ -473,12 +551,16 @@ describe("the routes", () => {
       reason: "Reviewed: abandoned uploads",
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(
+    const body = await res.json();
+    expect(body).toEqual(
       expect.objectContaining({ deleted: 2, skipped: 1, failed: 0 }),
     );
+    const id: string = body.opsActionId;
+
     expect(mockAudit).toHaveBeenCalledTimes(1);
     expect(mockAudit).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        id,
         actorUserId: "u-admin",
         actorRole: "ADMIN",
         surface: "systemJobs.manage",
@@ -486,17 +568,93 @@ describe("the routes", () => {
         targetKind: "RecordingsBucketPage",
         targetId: "recordings/",
         reason: "Reviewed: abandoned uploads",
-        after: expect.objectContaining({
-          status: "SUCCEEDED",
-          deleted: 2,
-          skipped: 1,
-          failed: 0,
-          deletedKeys: [key("a"), key("b")],
-          skippedKeys: [{ key: key("young"), reason: "TOO_YOUNG" }],
-        }),
+        after: { status: "REQUESTED", requestedKeys: [key("a"), key("b")] },
       }),
       select: { id: true },
     });
+    expect(audit.events[0]).toBe(`log ${id}`);
+    expect(audit.events.slice(1, 3).sort()).toEqual([
+      `delete ${key("a")}`,
+      `delete ${key("b")}`,
+    ]);
+    expect(audit.events[3]).toBe(`settle ${id}`);
+    expect(audit.events).toHaveLength(4);
+    expect(audit.rows.size).toBe(1);
+    expect(audit.rows.get(id)?.after).toEqual({
+      status: "SUCCEEDED",
+      requestedKeys: [key("a"), key("b")],
+      deleted: 2,
+      skipped: 1,
+      failed: 0,
+      deletedKeys: [key("a"), key("b")],
+      skippedKeys: [{ key: key("young"), reason: "TOO_YOUNG" }],
+      failedKeys: [],
+    });
+  });
+
+  it("POST deletes nothing and answers an error when the intent cannot be written", async () => {
+    mockSession.mockReturnValue(admin);
+    saveCursors([""]);
+    r2.pages.set("", [old("a")]);
+    audit.failCreate = true;
+    const res = await post({
+      cursor: "",
+      keys: [key("a")],
+      reason: "Reviewed: abandoned uploads",
+    });
+    expect(res.status).toBe(500);
+    expect((await res.json()).code).toBe("FAILED");
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(mockAuditSettle).not.toHaveBeenCalled();
+  });
+
+  it("POST keeps the intent and settles an outcome naming what was deleted, skipped and failed when deletes fail", async () => {
+    mockSession.mockReturnValue(admin);
+    saveCursors([""]);
+    r2.pages.set("", [
+      old("a"),
+      old("b"),
+      { key: key("young"), lastModified: ago(DAY) },
+    ]);
+    r2.delete.mockImplementation(async ({ key: k }) =>
+      k === key("b") ? { success: false, error: "R2 503" } : { success: true },
+    );
+    const res = await post({
+      cursor: "",
+      keys: [key("a"), key("b"), key("young")],
+      reason: "Reviewed: abandoned uploads",
+    });
+    expect(res.status).toBe(200);
+    const id: string = (await res.json()).opsActionId;
+    expect(audit.rows.get(id)?.after).toEqual(
+      expect.objectContaining({
+        status: "SUCCEEDED",
+        requestedKeys: [key("a"), key("b")],
+        deletedKeys: [key("a")],
+        skippedKeys: [{ key: key("young"), reason: "TOO_YOUNG" }],
+        failedKeys: [{ key: key("b"), error: "R2 503" }],
+      }),
+    );
+  });
+
+  it("POST still answers the deletes and keeps the intent row when the outcome cannot be written", async () => {
+    mockSession.mockReturnValue(admin);
+    saveCursors([""]);
+    r2.pages.set("", [old("a")]);
+    audit.failUpdate = true;
+    const res = await post({
+      cursor: "",
+      keys: [key("a")],
+      reason: "Reviewed: abandoned uploads",
+    });
+    expect(res.status).toBe(200);
+    const id: string = (await res.json()).opsActionId;
+    expect(r2.delete).toHaveBeenCalledTimes(1);
+    expect(audit.rows.get(id)?.after).toEqual({
+      status: "REQUESTED",
+      requestedKeys: [key("a")],
+    });
+    expect(reportSentryError).toHaveBeenCalledTimes(1);
   });
 
   it("POST refuses more than one page's worth of keys", async () => {

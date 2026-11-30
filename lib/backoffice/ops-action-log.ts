@@ -5,7 +5,9 @@
  * Two shapes. A transactional door runs its handler and the row in ONE
  * transaction, so a rolled-back door leaves no row. A gateway door cannot sit
  * inside a transaction, so its row is written right after the call, carrying
- * `after.status` (SUCCEEDED or FAILED with the refusal code) either way.
+ * `after.status` (SUCCEEDED or FAILED with the refusal code) either way. A
+ * gateway door that records its intent writes the row REQUESTED before it acts
+ * and settles that same row afterwards.
  */
 
 import { randomUUID } from "node:crypto";
@@ -116,11 +118,17 @@ type TxDoor<B> = {
   mode: "tx";
   run: (tx: Tx, ctx: OpsDoorContext<B>) => Promise<OpsDoorResult>;
 };
+/** Writes the door's row as REQUESTED with `detail`; a door calls it before an irreversible step, which a failed write stops. */
+export type RecordOpsIntent = (detail: Prisma.InputJsonObject) => Promise<void>;
+
 type GatewayDoor<B> = {
   mode: "gateway";
   /** Named before the call so a failed call is still logged against its row. */
   target: (ctx: OpsDoorContext<B>) => { kind: string; id: string };
-  run: (ctx: OpsDoorContext<B>) => Promise<OpsDoorResult>;
+  run: (
+    ctx: OpsDoorContext<B>,
+    recordIntent: RecordOpsIntent,
+  ) => Promise<OpsDoorResult>;
 };
 
 // Next's route validator passes { params: Promise<ParamMap[route]> }; a
@@ -465,13 +473,36 @@ async function runGatewayDoor<B>(
   row: (r: OpsDoorResult, after?: Prisma.InputJsonValue) => OpsActionInput,
 ): Promise<OpsDoorResult> {
   const target = door.target(ctx);
-  let result: OpsDoorResult;
-  try {
-    result = await door.run(ctx);
-  } catch (err) {
-    // The call may have moved money before it threw; the row says it was tried.
+  let intent: Prisma.InputJsonObject | null = null;
+  const recordIntent: RecordOpsIntent = async (detail) => {
     await recordOpsAction(
       prisma,
+      row({ target, response: {} }, { status: "REQUESTED", ...detail }),
+    );
+    intent = detail;
+  };
+  // An intent row is settled in place, only while it is still REQUESTED; otherwise the one row is written now.
+  const settle = async (input: OpsActionInput) => {
+    if (!intent) {
+      await recordOpsAction(prisma, input);
+      return;
+    }
+    const settled = await prisma.opsActionLog.updateMany({
+      where: { id: input.id, after: { path: ["status"], equals: "REQUESTED" } },
+      data: {
+        after: { ...intent, ...(isJsonObject(input.after) ? input.after : {}) },
+      },
+    });
+    if (settled.count !== 1) {
+      throw new Error(`ops action ${input.id} has no REQUESTED row to settle`);
+    }
+  };
+  let result: OpsDoorResult;
+  try {
+    result = await door.run(ctx, recordIntent);
+  } catch (err) {
+    // The call may have moved money before it threw; the row says it was tried.
+    await settle(
       row(
         { target, response: {} },
         { status: "FAILED", code: refusalCode(err) },
@@ -486,7 +517,7 @@ async function runGatewayDoor<B>(
     ...(isJsonObject(result.after) ? result.after : {}),
   };
   // The money already moved; a lost audit row pages rather than failing the answer.
-  await recordOpsAction(prisma, row(result, after)).catch((logErr: unknown) =>
+  await settle(row(result, after)).catch((logErr: unknown) =>
     reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
   );
   return result;
