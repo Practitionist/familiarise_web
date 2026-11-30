@@ -1041,6 +1041,11 @@ export function handleReplaceMaterial(
       });
       return NextResponse.json({ data: row });
     }
+    // The byte check deletes a refused object, so a path another material holds never reaches it.
+    const holder = await prisma.planMaterial.count({
+      where: { storagePath: body.storagePath },
+    });
+    if (holder > 0) throw new FileRouteError("SUPERSEDED");
     const stored = await verifyMaterialObject(
       access.planType,
       access.planId,

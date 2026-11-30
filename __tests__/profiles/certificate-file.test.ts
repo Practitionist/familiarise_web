@@ -3,8 +3,9 @@
  */
 
 /**
- * Certificate files: only the owner attaches one, under their own folder in
- * the private `documents` bucket, checked by its bytes; replacing or removing
+ * Certificate files: only the owner attaches one, under that certification's
+ * own folder in the private `documents` bucket, checked by its bytes; a path a
+ * row already holds is answered from the row before any storage read; replacing or removing
  * deletes the previous object after the write; the download is a 60-second
  * signed redirect for the owner and verification staff and a 404 for anyone
  * else. Every storage client is mocked; no request leaves the process.
@@ -97,6 +98,7 @@ interface CertRow {
 }
 const certs: CertRow[] = [];
 const pick = (r: CertRow) => ({
+  id: r.id,
   userId: r.userId,
   fileStoragePath: r.fileStoragePath,
   fileOriginalName: r.fileOriginalName,
@@ -107,14 +109,14 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     certification: {
-      findFirst: jest.fn(
-        async (args: { where: { id: string; userId: string } }) => {
-          const r = certs.find(
-            (c) => c.id === args.where.id && c.userId === args.where.userId,
-          );
-          return r ? pick(r) : null;
-        },
-      ),
+      findFirst: jest.fn(async (args: { where: Partial<CertRow> }) => {
+        const r = certs.find((c) =>
+          Object.entries(args.where).every(
+            ([key, value]) => c[key as keyof CertRow] === value,
+          ),
+        );
+        return r ? pick(r) : null;
+      }),
       findUnique: jest.fn(async (args: { where: { id: string } }) => {
         const r = certs.find((c) => c.id === args.where.id);
         return r ? pick(r) : null;
@@ -160,7 +162,10 @@ import {
 
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
 const EXE = new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]);
-const pathFor = (userId: string, key = KEY) =>
+const pathFor = (userId: string, certificationId: string, key = KEY) =>
+  `certifications/${userId}/${certificationId}/${key}.pdf`;
+/** A file committed before grants were bound to one certification. */
+const legacyPathFor = (userId: string, key = KEY) =>
   `certifications/${userId}/${key}.pdf`;
 
 const signIn = (id: string | null, role = "CONSULTANT") =>
@@ -200,11 +205,19 @@ beforeEach(() => {
       fileMimeType: null,
       fileSize: null,
     },
+    {
+      id: "c3",
+      userId: "u1",
+      fileStoragePath: null,
+      fileOriginalName: null,
+      fileMimeType: null,
+      fileSize: null,
+    },
   );
 });
 
 describe("upload-url", () => {
-  it("mints a key under the caller's own folder for their own certification", async () => {
+  it("mints a key under the certification's own folder for the caller's certification", async () => {
     signIn("u1");
     const body = {
       originalName: "aws.pdf",
@@ -218,8 +231,8 @@ describe("upload-url", () => {
     expect(res.status).toBe(200);
     const json: unknown = await res.json();
     expect(CertificateUploadUrlResponseSchema.parse(json)).toEqual({
-      uploadUrl: `${SUPABASE}/upload/${pathFor("u1")}`,
-      storagePath: pathFor("u1"),
+      uploadUrl: `${SUPABASE}/upload/${pathFor("u1", "c1")}`,
+      storagePath: pathFor("u1", "c1"),
       mimeType: "application/pdf",
     });
   });
@@ -265,8 +278,8 @@ describe("upload-url", () => {
 describe("commit", () => {
   it("attaches a real PDF and answers what settings show", async () => {
     signIn("u1");
-    objects.set(pathFor("u1"), PDF);
-    const body = commitBody(pathFor("u1"));
+    objects.set(pathFor("u1", "c1"), PDF);
+    const body = commitBody(pathFor("u1", "c1"));
     expect(CertificateCommitRequestSchema.safeParse(body).success).toBe(true);
     const res = await commit(post(body), params("c1"));
     expect(res.status).toBe(200);
@@ -278,7 +291,7 @@ describe("commit", () => {
       },
     });
     expect(certs[0]).toMatchObject({
-      fileStoragePath: pathFor("u1"),
+      fileStoragePath: pathFor("u1", "c1"),
       fileMimeType: "application/pdf",
     });
     expect(mockPurge).toHaveBeenCalledWith("cp1");
@@ -286,34 +299,43 @@ describe("commit", () => {
 
   it("deletes a renamed executable and writes nothing", async () => {
     signIn("u1");
-    objects.set(pathFor("u1"), EXE);
-    const res = await commit(post(commitBody(pathFor("u1"))), params("c1"));
+    objects.set(pathFor("u1", "c1"), EXE);
+    const res = await commit(
+      post(commitBody(pathFor("u1", "c1"))),
+      params("c1"),
+    );
     expect(res.status).toBe(415);
     expect((await res.json()).code).toBe("UNSUPPORTED_FILE_TYPE");
-    expect(objects.has(pathFor("u1"))).toBe(false);
+    expect(objects.has(pathFor("u1", "c1"))).toBe(false);
     expect(certs[0].fileStoragePath).toBeNull();
   });
 
   it("refuses another user's certification and deletes the uncommitted upload", async () => {
     signIn("u1");
-    objects.set(pathFor("u1"), PDF);
-    const res = await commit(post(commitBody(pathFor("u1"))), params("c2"));
+    objects.set(pathFor("u1", "c1"), PDF);
+    const res = await commit(
+      post(commitBody(pathFor("u1", "c1"))),
+      params("c2"),
+    );
     expect(res.status).toBe(404);
     expect(certs[1].fileStoragePath).toBeNull();
-    expect(objects.has(pathFor("u1"))).toBe(false);
+    expect(objects.has(pathFor("u1", "c1"))).toBe(false);
   });
 
   it("refuses an object outside the caller's folder without touching it", async () => {
     signIn("u1");
-    objects.set(pathFor("u2"), PDF);
-    const res = await commit(post(commitBody(pathFor("u2"))), params("c1"));
+    objects.set(pathFor("u2", "c2"), PDF);
+    const res = await commit(
+      post(commitBody(pathFor("u2", "c2"))),
+      params("c1"),
+    );
     expect(res.status).toBe(400);
-    expect(objects.has(pathFor("u2"))).toBe(true);
+    expect(objects.has(pathFor("u2", "c2"))).toBe(true);
   });
 
   it("replaces: the previous object is deleted only after the write", async () => {
     signIn("u1");
-    const older = pathFor("u1", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+    const older = legacyPathFor("u1", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
     Object.assign(certs[0], {
       fileStoragePath: older,
       fileOriginalName: "old.pdf",
@@ -321,34 +343,122 @@ describe("commit", () => {
       fileSize: 8,
     });
     objects.set(older, PDF);
-    objects.set(pathFor("u1"), PDF);
-    const res = await commit(post(commitBody(pathFor("u1"))), params("c1"));
+    objects.set(pathFor("u1", "c1"), PDF);
+    const res = await commit(
+      post(commitBody(pathFor("u1", "c1"))),
+      params("c1"),
+    );
     expect(res.status).toBe(200);
     expect(calls).toEqual(["write", `delete:documents/${older}`]);
-    expect(certs[0].fileStoragePath).toBe(pathFor("u1"));
+    expect(certs[0].fileStoragePath).toBe(pathFor("u1", "c1"));
   });
 
   it("answers a replayed commit with the committed file and deletes nothing", async () => {
     signIn("u1");
-    objects.set(pathFor("u1"), PDF);
-    await commit(post(commitBody(pathFor("u1"))), params("c1"));
+    objects.set(pathFor("u1", "c1"), PDF);
+    await commit(post(commitBody(pathFor("u1", "c1"))), params("c1"));
     calls.length = 0;
-    const res = await commit(post(commitBody(pathFor("u1"))), params("c1"));
+    const res = await commit(
+      post(commitBody(pathFor("u1", "c1"))),
+      params("c1"),
+    );
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
-    expect(objects.has(pathFor("u1"))).toBe(true);
+    expect(objects.has(pathFor("u1", "c1"))).toBe(true);
+  });
+
+  it("replays a file committed under the earlier folder layout without reading storage", async () => {
+    signIn("u1");
+    Object.assign(certs[0], {
+      fileStoragePath: legacyPathFor("u1"),
+      fileOriginalName: "aws.pdf",
+      fileMimeType: "application/pdf",
+      fileSize: PDF.length,
+    });
+    objects.set(legacyPathFor("u1"), PDF);
+    const res = await commit(
+      post(commitBody(legacyPathFor("u1"))),
+      params("c1"),
+    );
+    expect(res.status).toBe(200);
+    expect(bucketApi.info).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["the earlier folder layout", legacyPathFor("u1")],
+    ["its own certification's folder", pathFor("u1", "c1")],
+  ])(
+    "refuses a commit for another certification naming a committed file in %s, deleting nothing",
+    async (_layout, held) => {
+      signIn("u1");
+      Object.assign(certs[0], {
+        fileStoragePath: held,
+        fileOriginalName: "aws.pdf",
+        fileMimeType: "application/pdf",
+        fileSize: PDF.length,
+      });
+      objects.set(held, PDF);
+      const before = { ...certs[0] };
+      const res = await commit(
+        post({ ...commitBody(held), mimeType: "image/png" }),
+        params("c3"),
+      );
+      expect(res.status).toBe(400);
+      expect(objects.has(held)).toBe(true);
+      expect(certs[0]).toEqual(before);
+      expect(certs[2].fileStoragePath).toBeNull();
+      expect(calls).toEqual([]);
+      expect(bucketApi.info).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["another certification's folder", pathFor("u1", "c3")],
+    ["the caller's folder outside any certification", legacyPathFor("u1")],
+  ])(
+    "refuses an uncommitted path in %s before any storage read",
+    async (_where, path) => {
+      signIn("u1");
+      objects.set(path, PDF);
+      const res = await commit(post(commitBody(path)), params("c1"));
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe("INVALID_INPUT");
+      expect(bucketApi.info).not.toHaveBeenCalled();
+      expect(objects.has(path)).toBe(true);
+      expect(certs[0].fileStoragePath).toBeNull();
+    },
+  );
+
+  it("answers a conflict from the row, without reading storage, when another certification holds the path", async () => {
+    signIn("u1");
+    const held = pathFor("u1", "c1", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+    Object.assign(certs[2], {
+      fileStoragePath: held,
+      fileOriginalName: "other.pdf",
+      fileMimeType: "application/pdf",
+      fileSize: EXE.length,
+    });
+    objects.set(held, EXE);
+    const res = await commit(post(commitBody(held)), params("c1"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("SUPERSEDED");
+    expect(bucketApi.info).not.toHaveBeenCalled();
+    expect(objects.has(held)).toBe(true);
+    expect(certs[0].fileStoragePath).toBeNull();
+    expect(certs[2].fileStoragePath).toBe(held);
   });
 });
 
 describe("GET (download)", () => {
   beforeEach(() => {
     Object.assign(certs[0], {
-      fileStoragePath: pathFor("u1"),
+      fileStoragePath: pathFor("u1", "c1"),
       fileOriginalName: "aws.pdf",
       fileMimeType: "application/pdf",
       fileSize: 8,
     });
-    objects.set(pathFor("u1"), PDF);
+    objects.set(pathFor("u1", "c1"), PDF);
   });
   const get = () =>
     GET(new Request("http://localhost/x?disposition=inline"), params("c1"));
@@ -362,7 +472,7 @@ describe("GET (download)", () => {
     const res = await get();
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
-      `https://signed.test/${pathFor("u1")}?ttl=60`,
+      `https://signed.test/${pathFor("u1", "c1")}?ttl=60`,
     );
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
@@ -390,16 +500,16 @@ describe("DELETE", () => {
   it("deletes the object, then clears the columns", async () => {
     signIn("u1");
     Object.assign(certs[0], {
-      fileStoragePath: pathFor("u1"),
+      fileStoragePath: pathFor("u1", "c1"),
       fileOriginalName: "aws.pdf",
       fileMimeType: "application/pdf",
       fileSize: 8,
     });
-    objects.set(pathFor("u1"), PDF);
+    objects.set(pathFor("u1", "c1"), PDF);
     const res = await DELETE(new Request("http://localhost/x"), params("c1"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ removed: true });
-    expect(calls).toEqual([`delete:documents/${pathFor("u1")}`, "write"]);
+    expect(calls).toEqual([`delete:documents/${pathFor("u1", "c1")}`, "write"]);
     expect(certs[0]).toMatchObject({
       fileStoragePath: null,
       fileOriginalName: null,
@@ -410,7 +520,7 @@ describe("DELETE", () => {
 
   it("answers 404 for another user's certification", async () => {
     signIn("u2");
-    Object.assign(certs[0], { fileStoragePath: pathFor("u1") });
+    Object.assign(certs[0], { fileStoragePath: pathFor("u1", "c1") });
     const res = await DELETE(new Request("http://localhost/x"), params("c1"));
     expect(res.status).toBe(404);
     expect(calls).toEqual([]);
