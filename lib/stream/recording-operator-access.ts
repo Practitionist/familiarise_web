@@ -67,6 +67,8 @@ export type OperatorRecordingAuditParams = {
   streamCallId?: string | null;
   /** Set when the session belongs to a tenant, so the tenant sees the read. */
   organizationId?: string | null;
+  /** A list read: every tenant with a row in view gets one audit row, which names no recording. */
+  organizationIds?: readonly string[];
 };
 
 /**
@@ -93,6 +95,7 @@ export async function auditOperatorRecordingAccess(
     actorUserId: params.actorUserId,
     actorRole: params.actorRole,
     surface: params.surface,
+    view: params.organizationIds ? "list" : "recording",
     played: params.played,
     recordingId: params.recordingId ?? null,
     meetingId: params.meetingId ?? null,
@@ -113,6 +116,20 @@ export async function auditOperatorRecordingAccess(
         description: summary,
         details,
       },
+    });
+  }
+
+  const listed = [...new Set(params.organizationIds ?? [])];
+  if (listed.length > 0) {
+    await prisma.orgAuditLog.createMany({
+      data: listed.map((organizationId) => ({
+        organizationId,
+        actorMembershipId: null,
+        category: "SYSTEM" as const,
+        action: AUDIT_ACTIONS.SYSTEM.STREAM_RECORDING_ACCESSED,
+        description: summary,
+        details,
+      })),
     });
   }
 
