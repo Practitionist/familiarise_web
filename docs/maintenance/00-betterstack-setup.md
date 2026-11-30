@@ -557,7 +557,7 @@ The canary heartbeat's value is a page on a `rejecting` verdict that does not de
 
 1. Read the newest `sentry-ingest-canary` run row: `result.summary.verdict`, `detail`, `rejections` and `heartbeat`.
 2. For `rejecting`, follow the remedy in the alert email: a spent allowance needs triage or a higher plan, a throttle clears on its own ([the canary](../observability/sentry/06-ingest-canary.md)).
-3. For `stats-unreadable` or no row, prove `SENTRY_STATS_TOKEN` with the stats call in the canary doc, then re-run the canary by hand (`POST /api/cleanup/sentry-ingest-canary`); an `accepted` re-run pings and closes the incident.
+3. For `stats-unreadable` or no row, prove `SENTRY_STATS_TOKEN` with the stats call in the canary doc, then re-run the canary by hand (`POST /api/cleanup/sentry-ingest-canary`); an `accepted` re-run pings the heartbeat, so confirm in Better Stack that the incident resolved.
 
 ### The Actions heartbeat
 
@@ -569,15 +569,15 @@ Silence means GitHub Actions did not run the daily check, a watched workflow sta
 
 ### Owner step: create the two heartbeats
 
-Create both heartbeats through the API, with the token read from the password manager into the shell and never written into a command line:
+Create both heartbeats through the API, with the token read from the password manager into the shell and passed to `curl` on stdin, so it reaches neither the shell history nor the process list. Confirm the body fields against the current vendor API reference first:
 
 ```bash
-read -rs BETTERSTACK_API_KEY && export BETTERSTACK_API_KEY
-curl -sS -X POST -H "Authorization: Bearer $BETTERSTACK_API_KEY" -H 'Content-Type: application/json' \
+read -rs BETTERSTACK_API_KEY
+printf "Authorization: Bearer %s" "$BETTERSTACK_API_KEY" | curl -sS -X POST -H @- -H 'Content-Type: application/json' \
   https://uptime.betterstack.com/api/v2/heartbeats \
   -d '{"name":"sentry-canary","period":86400,"grace":21600,"email":true,"paused":true}' \
   | jq '{id: .data.id, paused: .data.attributes.paused}'
-curl -sS -X POST -H "Authorization: Bearer $BETTERSTACK_API_KEY" -H 'Content-Type: application/json' \
+printf "Authorization: Bearer %s" "$BETTERSTACK_API_KEY" | curl -sS -X POST -H @- -H 'Content-Type: application/json' \
   https://uptime.betterstack.com/api/v2/heartbeats \
   -d '{"name":"actions-daily","period":86400,"grace":28800,"email":true,"paused":false}' \
   | jq '{id: .data.id, paused: .data.attributes.paused}'
