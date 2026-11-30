@@ -4,6 +4,12 @@ import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import type { PrismaLike } from "@/lib/prisma";
 
+/** An organisation that may sell: ACTIVE and hosting. */
+export const SELLING_ORGANIZATION_WHERE = {
+  status: "ACTIVE",
+  canHost: true,
+} as const satisfies Prisma.OrganizationWhereInput;
+
 /**
  * Who may sell a product right now: any consultant owner, or an owning
  * organisation that is ACTIVE and hosts, while hosting organisations are enabled.
@@ -12,10 +18,7 @@ export function sellingOwnerWhere(): Prisma.DigitalProductWhereInput {
   const consultantOwned = { consultantProfileId: { not: null } };
   if (!isHostOrgsEnabled()) return consultantOwned;
   return {
-    OR: [
-      consultantOwned,
-      { organization: { status: "ACTIVE", canHost: true } },
-    ],
+    OR: [consultantOwned, { organization: { ...SELLING_ORGANIZATION_WHERE } }],
   };
 }
 

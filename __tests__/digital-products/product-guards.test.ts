@@ -70,7 +70,14 @@ function makeTx() {
     },
     digitalProduct: {
       findUnique: async () => ({ status: state.status }),
-      findFirst: async () => (verified() > 0 ? { id: "dp_1" } : null),
+      findFirst: async () =>
+        verified() > 0
+          ? {
+              id: "dp_1",
+              consultantProfileId: "cp_owner",
+              organizationId: null,
+            }
+          : null,
       update: async ({ data }: { data: object }) => ({ id: "dp_1", ...data }),
       updateMany: async ({
         where,
