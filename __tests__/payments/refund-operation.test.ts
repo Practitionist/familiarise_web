@@ -163,29 +163,40 @@ function txStub() {
     dispute: {
       // The two sums the refund door asks for: lost disputes with no recorded
       // deduction, and every dispute with one (a close with a deduction included).
-      aggregate: jest.fn(async ({ where }: any) => {
-        const took = (d: any) =>
-          where.OR.some((arm: any) =>
-            arm.status?.in
-              ? arm.status.in.includes(d.status)
-              : d.status === arm.status && (d.deductedAmountPaise ?? 0) > 0,
+      aggregate: jest.fn(
+        async ({
+          where,
+        }: {
+          where: {
+            paymentId: string;
+            OR: { status: string | { in: string[] } }[];
+            deductedAmountPaise: null | { not: null };
+          };
+        }) => {
+          const took = (d: Record<string, unknown>) =>
+            where.OR.some((arm) =>
+              typeof arm.status === "string"
+                ? d.status === arm.status &&
+                  Number(d.deductedAmountPaise ?? 0) > 0
+                : arm.status.in.includes(String(d.status)),
+            );
+          const rows = state.disputes.filter(
+            (d) =>
+              d.paymentId === where.paymentId &&
+              took(d) &&
+              (where.deductedAmountPaise === null) ===
+                (d.deductedAmountPaise == null),
           );
-        const rows = state.disputes.filter(
-          (d) =>
-            d.paymentId === where.paymentId &&
-            took(d) &&
-            (where.deductedAmountPaise === null) ===
-              (d.deductedAmountPaise == null),
-        );
-        const sum = (field: string) =>
-          rows.reduce((acc, d) => acc + ((d[field] as number) ?? 0), 0);
-        return {
-          _sum: {
-            amountPaise: sum("amountPaise"),
-            deductedAmountPaise: sum("deductedAmountPaise"),
-          },
-        };
-      }),
+          const sum = (field: string) =>
+            rows.reduce((acc, d) => acc + Number(d[field] ?? 0), 0);
+          return {
+            _sum: {
+              amountPaise: sum("amountPaise"),
+              deductedAmountPaise: sum("deductedAmountPaise"),
+            },
+          };
+        },
+      ),
       // #1008 — live-dispute guard reads (outer + in-tx). notIn = terminal set.
       findFirst: jest.fn(async ({ where }: any) => {
         const notIn: string[] = where.status?.notIn ?? [];

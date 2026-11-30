@@ -290,9 +290,11 @@ type VerdictArgs = {
   settledAs: "won" | "lost";
   now: Date;
 };
-type DisputedPayment = Prisma.PaymentGetPayload<{
-  select: typeof VERDICT_SELECT;
-}>;
+const readDisputedPayment = (tx: Tx, paymentId: string) =>
+  tx.payment.findUnique({ where: { id: paymentId }, select: VERDICT_SELECT });
+type DisputedPayment = NonNullable<
+  Awaited<ReturnType<typeof readDisputedPayment>>
+>;
 type DisputedBooking = NonNullable<DisputedPayment["appointment"]>;
 
 /**
@@ -303,10 +305,7 @@ export async function applyDisputeVerdictToBooking(
   tx: Tx,
   args: VerdictArgs,
 ): Promise<void> {
-  const payment = await tx.payment.findUnique({
-    where: { id: args.paymentId },
-    select: VERDICT_SELECT,
-  });
+  const payment = await readDisputedPayment(tx, args.paymentId);
   const booking = payment?.appointment;
   if (!payment || !booking) return;
   if (booking.subscription) {
