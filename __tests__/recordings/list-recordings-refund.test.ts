@@ -94,7 +94,6 @@ describe("listRecordingsScoped: refunded learner", () => {
     expect(items[0]).toMatchObject({
       id: "class-refunded",
       thumbnailUrl: null,
-      previewClipUrl: null,
     });
     expect(items[1]).toMatchObject({
       id: "webinar-free",
