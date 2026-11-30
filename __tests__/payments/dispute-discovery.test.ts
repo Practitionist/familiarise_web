@@ -145,7 +145,7 @@ beforeEach(() => {
 });
 
 describe("a dispute the database does not hold", () => {
-  it("goes through handleDisputeCreated as an open dispute, with no per-call alert", async () => {
+  it("goes through handleDisputeCreated with its listed status, with no per-call alert", async () => {
     mockList.mockResolvedValue([
       listed("disp_new", { reason_description: "Goods not received" }),
     ]);
@@ -165,30 +165,36 @@ describe("a dispute the database does not hold", () => {
         isRedrive: true,
         phase: "chargeback",
         webhookEventId: "dispute-discovery:disp_new:open:chargeback",
-        replayedOpen: true,
+        amountDeductedPaise: 0,
       },
     );
     expect(mockHandleDisputeUpdated).not.toHaveBeenCalled();
     expect(run).toMatchObject({ listed: 1, imported: 1, errors: [] });
   });
 
-  it("is created open and then moved to the status the gateway lists, so a decided dispute is settled and not born decided", async () => {
+  it("hands a dispute listed as already decided to the handler once, as decided, with its deduction and no invented opening", async () => {
     mockList.mockResolvedValue([
       listed("disp_lost", { status: "lost", amount_deducted: 50_000 }),
     ]);
 
     const run = await discoverGatewayDisputes(never);
 
-    expect(mockCalls).toEqual(["created", "updated"]);
-    expect(mockHandleDisputeCreated.mock.calls[0][5]).toBe("open");
-    expect(mockHandleDisputeUpdated).toHaveBeenCalledWith(
+    expect(mockCalls).toEqual(["created"]);
+    expect(mockHandleDisputeCreated).toHaveBeenCalledWith(
       "disp_lost",
-      "lost",
-      null,
-      1_800_000_000,
+      "pay_cap1",
       50_000,
-      "chargeback",
-      "dispute-discovery:disp_lost:lost:chargeback",
+      "INR",
+      "goods_not_received",
+      "lost",
+      1_800_000_000,
+      false,
+      {
+        isRedrive: true,
+        phase: "chargeback",
+        webhookEventId: "dispute-discovery:disp_lost:lost:chargeback",
+        amountDeductedPaise: 50_000,
+      },
     );
     expect(run).toMatchObject({ imported: 1 });
   });

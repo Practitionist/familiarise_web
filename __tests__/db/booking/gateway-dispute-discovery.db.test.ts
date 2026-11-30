@@ -61,6 +61,11 @@ const openHoldsOf = (disputeRowId: string) =>
     where: { reason: "DISPUTE", sourceRef: disputeRowId, releasedAt: null },
   });
 
+const holdsEverOf = (disputeRowId: string) =>
+  prisma.earningsHold.count({
+    where: { reason: "DISPUTE", sourceRef: disputeRowId },
+  });
+
 const earningStatus = async (id: string) =>
   (
     await prisma.consultantEarnings.findUniqueOrThrow({
@@ -139,7 +144,7 @@ it("leaves the row a webhook already wrote as the only row and the only hold whe
   expect(await openHoldsOf(fromWebhook.id)).toBe(1);
 });
 
-it("settles a dispute that was already won when first listed: the row is WON and its hold is released", async () => {
+it("records a dispute first listed as won in one step: the row is WON and no hold was ever placed", async () => {
   const { payment, gatewayPaymentId, earningId } = await paidConsultation();
   const disputeId = `disp_dbtier_${randomUUID()}`;
   gatewayReads.listDisputes.mockResolvedValue([
@@ -152,8 +157,44 @@ it("settles a dispute that was already won when first listed: the row is WON and
   const rows = await disputesOf(payment.id);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ disputeId, status: "WON" });
+  expect(await holdsEverOf(rows[0].id)).toBe(0);
+  expect(await earningStatus(earningId)).toBe("PENDING");
+});
+
+it("records a dispute first listed as lost in one step: the share is reversed once, its hold is released, and a replay changes nothing", async () => {
+  const { payment, gatewayPaymentId, earningId } = await paidConsultation();
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  const lost = listedDispute(disputeId, gatewayPaymentId, {
+    status: "lost",
+    amount_deducted: PRICE_PAISE,
+  });
+  gatewayReads.listDisputes.mockResolvedValue([lost]);
+
+  const first = await discoverGatewayDisputes(never);
+
+  expect(first).toMatchObject({ imported: 1, errors: [] });
+  const rows = await disputesOf(payment.id);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ disputeId, status: "LOST" });
+  expect(await holdsEverOf(rows[0].id)).toBe(1);
   expect(await openHoldsOf(rows[0].id)).toBe(0);
-  expect(await earningStatus(earningId)).not.toBe("HELD");
+  const reversed = await prisma.consultantEarnings.findUniqueOrThrow({
+    where: { id: earningId },
+    select: { status: true, refundedShareAmount: true },
+  });
+  expect(reversed.status).toBe("REFUNDED");
+
+  const second = await discoverGatewayDisputes(never);
+
+  expect(second).toMatchObject({ alreadyKnown: 1, imported: 0, errors: [] });
+  expect(await disputesOf(payment.id)).toHaveLength(1);
+  expect(await holdsEverOf(rows[0].id)).toBe(1);
+  expect(
+    await prisma.consultantEarnings.findUniqueOrThrow({
+      where: { id: earningId },
+      select: { status: true, refundedShareAmount: true },
+    }),
+  ).toMatchObject(reversed);
 });
 
 it("keeps a won dispute WON when the list shows it open in a later phase, and records that once across two runs", async () => {

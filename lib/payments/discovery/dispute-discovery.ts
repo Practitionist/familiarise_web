@@ -97,46 +97,33 @@ function discoveryEventId(listed: RazorpayListedDispute): string {
 }
 
 /**
- * Replays the two webhooks in order: the dispute is created open, which places
- * its holds, and then moved to the listed status, which settles a verdict. A
- * row a webhook wrote meanwhile is not judged by the replayed opening.
+ * Hands an unknown dispute to the webhook's create path with its listed status.
+ * The handler records it, places its holds and, when it is already decided,
+ * settles the verdict, all in one transaction.
  */
 async function importDispute(
   listed: RazorpayListedDispute,
 ): Promise<"imported" | "unknown-payment"> {
-  const { handleDisputeCreated, handleDisputeUpdated, DeferSignal } =
+  const { handleDisputeCreated, DeferSignal } =
     await import("@/app/api/webhooks/utils");
-  const eventId = discoveryEventId(listed);
   const created = await handleDisputeCreated(
     listed.id,
     listed.payment_id,
     listed.amount,
     listed.currency || "INR",
     listed.reason_description || listed.reason_code || "unknown",
-    "open",
+    listed.status,
     listed.respond_by ?? null,
     listed.deduct_at_onset === false,
-    // The redrive flag keeps an unknown payment to this pass's one report a run.
     {
+      // The redrive flag keeps an unknown payment to this pass's one report a run.
       isRedrive: true,
       phase: listed.phase ?? null,
-      webhookEventId: eventId,
-      replayedOpen: true,
+      webhookEventId: discoveryEventId(listed),
+      amountDeductedPaise: listed.amount_deducted ?? null,
     },
   );
-  if (created instanceof DeferSignal) return "unknown-payment";
-  if (mapDisputeStatus(listed.status) !== "NEEDS_RESPONSE") {
-    await handleDisputeUpdated(
-      listed.id,
-      listed.status,
-      null,
-      listed.respond_by ?? null,
-      listed.amount_deducted ?? null,
-      listed.phase ?? null,
-      eventId,
-    );
-  }
-  return "imported";
+  return created instanceof DeferSignal ? "unknown-payment" : "imported";
 }
 
 /** Hands a held dispute's listed status to the webhook's update path; true when the row took it. */

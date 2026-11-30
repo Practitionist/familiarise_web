@@ -1359,8 +1359,8 @@ export async function handleDisputeCreated(
     isRedrive?: boolean;
     phase?: string | null;
     webhookEventId?: string | null;
-    /** `status` is a replayed opening, not the gateway's current word: an existing row is left unjudged. */
-    replayedOpen?: boolean;
+    /** Razorpay's `amount_deducted`, read when the dispute is first seen already decided. */
+    amountDeductedPaise?: number | null;
   },
 ) {
   const gateway = PaymentGateway.RAZORPAY;
@@ -1402,10 +1402,12 @@ export async function handleDisputeCreated(
   let stagedNotification: StagedTrigger | null = null;
   let stagedDisputeEmails: StagedRecipientEmail[] = [];
   let unadopted: UnadoptedDisputeEvent | null = null;
+  let firstSeenSettlement: DisputeVerdictSettlement | null = null;
   const result = await withSerializableRetry(() => {
     stagedNotification = null;
     stagedDisputeEmails = [];
     unadopted = null;
+    firstSeenSettlement = null;
     return prisma.$transaction(
       async (tx) => {
         const payment = await tx.payment.findFirst({
@@ -1434,7 +1436,6 @@ export async function handleDisputeCreated(
         if (existingDispute) {
           const phase = options?.phase ?? null;
           if (
-            !options?.replayedOpen &&
             isTerminalDisputeChange(
               existingDispute.status,
               mapDisputeStatus(status),
@@ -1479,6 +1480,38 @@ export async function handleDisputeCreated(
         console.log(
           `✅ Dispute ${disputeId} created for payment ${payment.id}`,
         );
+
+        if (TERMINAL_DISPUTE_STATUSES.has(created.status)) {
+          // First seen already decided: recorded, settled and announced as decided in this one transaction.
+          const deducted = options?.amountDeductedPaise ?? null;
+          if (takesMoneyBack(created.status, deducted)) {
+            // The loss reverses held shares, so the holds and the payout cancellation come first.
+            await placeDisputeHolds(tx, payment.id, created.id, disputeId);
+            firstSeenSettlement = await settleDisputeVerdict(
+              tx,
+              {
+                id: created.id,
+                disputeId,
+                amountPaise: amount,
+                paymentId: payment.id,
+                payment: { amount: payment.amount },
+              },
+              created.status,
+              deducted,
+            );
+          }
+          const outcomeNotice = await stageDisputeUpdatedNotification(
+            tx,
+            { paymentId: payment.id, amountPaise: amount, currency, reason },
+            created.status,
+            created.status,
+            disputeId,
+            dueBy,
+          );
+          stagedNotification = outcomeNotice.notification;
+          stagedDisputeEmails = outcomeNotice.emails;
+          return;
+        }
 
         const held = await placeDisputeHolds(
           tx,
@@ -1552,7 +1585,46 @@ export async function handleDisputeCreated(
       EMAIL_BUDGET_MS.WEBHOOK,
     ),
   ]);
+  await reportFirstSeenSettlement(firstSeenSettlement);
   return result;
+}
+
+/** A verdict that takes the disputed money back: a loss, or a closure with a deduction. */
+function takesMoneyBack(
+  verdict: DisputeStatus,
+  amountDeductedPaise: number | null,
+): boolean {
+  if (verdict === "LOST" || verdict === "CHARGE_REFUNDED") return true;
+  return (
+    verdict === "CLOSED" &&
+    amountDeductedPaise !== null &&
+    amountDeductedPaise > 0
+  );
+}
+
+/** After the transaction that settled a first-seen verdict commits; a parameter so TS's narrowing cannot see the closure. */
+async function reportFirstSeenSettlement(
+  settlement: DisputeVerdictSettlement | null,
+): Promise<void> {
+  if (settlement?.deductionMismatch) {
+    await recordDeductionMismatch(settlement.deductionMismatch);
+  }
+  if (settlement?.consultantClawbackPage) {
+    reportConsultantClawbackPage(settlement.consultantClawbackPage);
+  }
+}
+
+/** Pages operations about paid shares a lost dispute booked as receivables; after the settlement commits. */
+function reportConsultantClawbackPage(
+  page: NonNullable<LostDisputeSettlement["consultantClawbackPage"]>,
+): void {
+  void recordSystemErrorSafe({
+    organizationId: null,
+    category: "PAYOUT",
+    summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
+    err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
+    context: { ...page },
+  });
 }
 
 /** The dispute a settlement acts on: the row id keys its holds and receivables. */
@@ -2263,14 +2335,7 @@ export async function handleDisputeUpdated(
   }
 
   if (txOutcome.clawbackPage) {
-    const page = txOutcome.clawbackPage;
-    void recordSystemErrorSafe({
-      organizationId: null,
-      category: "PAYOUT",
-      summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
-      err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
-      context: { ...page },
-    });
+    reportConsultantClawbackPage(txOutcome.clawbackPage);
   }
 
   if (txOutcome.unadopted) {
