@@ -4,11 +4,8 @@ import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
 import { applyRateLimit, documentUploadLimiter } from "@/lib/rate-limit";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
-import {
-  ensureBucketExists,
-  generateStorageFileName,
-  supabaseAdmin,
-} from "@/lib/supabase-storage-core";
+import { generateStorageFileName } from "@/lib/supabase-storage-core";
+import { signStagedUpload } from "@/lib/storage/upload-staging";
 import {
   VerificationUploadUrlSchema,
   preflightAdmission,
@@ -19,8 +16,8 @@ import {
 
 /**
  * POST /api/verification/documents/upload-url
- * Mints a signed upload URL under `verification/<userId>/` after the gate and
- * the quota preflight; the commit repeats both against the stored object.
+ * Mints a signed staging upload URL under `verification/<userId>/` after the
+ * gate and the quota preflight; the commit repeats both against the staged object.
  */
 export async function POST(request: Request) {
   try {
@@ -58,23 +55,19 @@ export async function POST(request: Request) {
       return verificationRefusal(400, preflight.message, preflight.code);
     }
 
-    if (!supabaseAdmin || !(await ensureBucketExists("documents"))) {
-      return verificationRefusal(503, "Document storage is unavailable.");
-    }
     const mimeType = normalizeDeclaredMime(body.mimeType);
-    const storagePath = `${verificationFolder(userId)}${generateStorageFileName(mimeType)}`;
-    const { data, error } = await supabaseAdmin.storage
-      .from("documents")
-      .createSignedUploadUrl(storagePath, { upsert: false });
-    if (error || !data?.signedUrl) {
-      Sentry.captureException(error ?? new Error("No signed upload URL"), {
-        tags: { subsystem: "verification" },
-      });
+    const storagePath = `${verificationFolder(userId)}/${generateStorageFileName(mimeType)}`;
+    const signed = await signStagedUpload(
+      "documents",
+      storagePath,
+      "verification-upload-url",
+    );
+    if (!signed) {
       return verificationRefusal(503, "Document storage is unavailable.");
     }
 
     return NextResponse.json(
-      { uploadUrl: data.signedUrl, storagePath, mimeType },
+      { uploadUrl: signed.signedUrl, storagePath, mimeType },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

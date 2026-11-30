@@ -7,7 +7,9 @@ import {
 import prisma from "../../lib/prisma";
 import { verifyDirectUploadedObject } from "../../lib/documents/storage-verify";
 import { deletePlanMaterial } from "../../lib/supabase";
+import { deleteAsset } from "../../lib/supabase-storage-core";
 import { requireOrgAccess } from "../../lib/auth-helpers";
+import { matchesWhere } from "../fixtures/fake-object-storage";
 
 const mockCreate = jest.fn();
 let mockUserId: string | null;
@@ -24,11 +26,7 @@ let mockCommitterErased: boolean;
 function mockFindMaterial(query: { where: Record<string, unknown> }) {
   return (
     mockRows.find((row) =>
-      Object.entries(query.where).every(([key, value]) =>
-        Object.entries(row).some(
-          ([field, stored]) => field === key && stored === value,
-        ),
-      ),
+      matchesWhere(row as unknown as Record<string, unknown>, query.where),
     ) ?? null
   );
 }
@@ -109,12 +107,20 @@ jest.mock("../../lib/documents/storage-verify", () => ({
 jest.mock("../../lib/supabase", () => ({
   deletePlanMaterial: jest.fn().mockResolvedValue(true),
 }));
+const mockCopy = jest.fn(async (_from: string, to: string) => ({
+  data: { path: to },
+  error: null,
+}));
 jest.mock("../../lib/supabase-storage-core", () => ({
   generateStorageFileName: jest.fn(),
+  deleteAsset: jest.fn(async () => true),
   supabaseAdmin: {
     storage: {
-      from: jest.fn(() => {
-        throw new Error("Unexpected direct storage call");
+      from: jest.fn((bucket: string) => {
+        if (bucket !== "upload-staging") {
+          throw new Error("Unexpected direct storage call");
+        }
+        return { copy: mockCopy };
       }),
     },
   },
@@ -143,8 +149,11 @@ const configs: PlanMaterialsConfig[] = [
   { planType: "class", planIdField: "classPlanId", planModel: "classPlan" },
 ];
 const config = configs[0]!;
+const GRANT = "11111111-2222-4333-8444-555555555555";
 const storagePath = (type = config.planType, planId = "plan-1") =>
-  `plans/${type}-plans/${planId}/upload.pdf`;
+  `plans/${type}-plans/${planId}/${GRANT}.pdf`;
+const grantPrefix = (type = config.planType) =>
+  `plans/${type}-plans/plan-1/${GRANT}.`;
 const body = (overrides: Record<string, unknown> = {}) => ({
   storagePath: storagePath(),
   originalName: "Handout.pdf",
@@ -237,7 +246,7 @@ it.each(configs)(
     expect(prisma.planMaterial.findFirst).toHaveBeenCalledWith({
       where: {
         [target.planIdField]: "plan-1",
-        storagePath: storagePath(target.planType),
+        storagePath: { startsWith: grantPrefix(target.planType) },
       },
       select: expect.any(Object),
     });
@@ -323,7 +332,12 @@ it.each([
     "different plan type",
     { consultationPlanId: null, subscriptionPlanId: "plan-1" },
   ],
-  ["different object", { storagePath: storagePath() + ".other" }],
+  [
+    "different object",
+    {
+      storagePath: `plans/consultation-plans/plan-1/99999999-2222-4333-8444-555555555555.pdf`,
+    },
+  ],
 ])("does not replay a row for a %s", async (_label, fields) => {
   mockRows = [material(fields)];
   const response = await commit();
@@ -336,9 +350,9 @@ it.each([
 it("keeps verifying first attachments before entering a transaction", async () => {
   expect((await commit()).status).toBe(503);
   expect(verifyDirectUploadedObject).toHaveBeenCalledWith({
-    bucket: "documents",
-    storagePath: storagePath(),
-    requiredPrefix: "plans/consultation-plans/plan-1/",
+    bucket: "upload-staging",
+    storagePath: `documents/${storagePath()}`,
+    requiredPrefix: "documents/plans/consultation-plans/plan-1/",
     claimedMimeType: "application/pdf",
   });
   expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -355,7 +369,7 @@ it("creates a first attachment with verified storage metadata", async () => {
   expect(mockCreate).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
-        storagePath: storagePath(),
+        storagePath: mockCopy.mock.calls[0]![1],
         consultationPlanId: "plan-1",
         fileSize: 99,
       }),
@@ -364,7 +378,7 @@ it("creates a first attachment with verified storage metadata", async () => {
   expect(deletePlanMaterial).not.toHaveBeenCalled();
 });
 
-it("attaches nothing when the committing owner is erased while the commit is in flight, and deletes the object", async () => {
+it("attaches nothing when the committing owner is erased while the commit is in flight, and deletes its fresh copy and staged object", async () => {
   jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
     ok: true,
     fileName: "upload.pdf",
@@ -374,7 +388,11 @@ it("attaches nothing when the committing owner is erased while the commit is in 
   mockCommitterErased = true;
   expect((await commit()).status).toBe(403);
   expect(mockCreate).not.toHaveBeenCalled();
-  expect(deletePlanMaterial).toHaveBeenCalledWith(storagePath());
+  expect(jest.mocked(deleteAsset).mock.calls).toEqual([
+    ["documents", mockCopy.mock.calls[0]![1]],
+    ["upload-staging", `documents/${storagePath()}`],
+  ]);
+  expect(deletePlanMaterial).not.toHaveBeenCalled();
 });
 
 it("retains the locked replay check for a concurrent first commit", async () => {

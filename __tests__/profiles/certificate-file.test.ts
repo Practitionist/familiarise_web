@@ -3,23 +3,46 @@
  */
 
 /**
- * Certificate files: only the owner attaches one, under that certification's
- * own folder in the private `documents` bucket, checked by its bytes; a path a
- * row already holds is answered from the row before any storage read; replacing or removing
- * deletes the previous object after the write; the download is a 60-second
- * signed redirect for the owner and verification staff and a 404 for anyone
- * else. Every storage client is mocked; no request leaves the process.
+ * Certificate files: only the owner attaches one. The browser uploads to
+ * private `upload-staging` under `documents/certifications/<userId>/<certificationId>/`;
+ * the commit checks the staged bytes, copies them to a fresh key in the same
+ * folder of `documents` and swaps the row's pointer by compare-and-swap; a
+ * replay of the grant the row holds is answered before any storage read;
+ * replacing or removing deletes the previous object after the write; the
+ * download is a 60-second signed redirect for the owner and verification staff
+ * and a 404 for anyone else. Every storage client is mocked; no request leaves the process.
  */
 
 const SUPABASE = "https://proj.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
 const calls: string[] = [];
+// Every object as `bucket/path`.
 const objects = new Map<string, Uint8Array>();
+
+// A named point a mock pauses at once, when armed.
+const gates = new Map<string, { reached: () => void; gate: Promise<void> }>();
+function pauseAt(point: "remove" | "write") {
+  let reached!: () => void;
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => (reached = resolve));
+  gates.set(point, {
+    reached,
+    gate: new Promise<void>((resolve) => (release = resolve)),
+  });
+  return { paused, release: () => release() };
+}
+async function pass(point: "remove" | "write") {
+  const held = gates.get(point);
+  if (!held) return;
+  gates.delete(point);
+  held.reached();
+  await held.gate;
+}
 
 const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
   calls.push(`delete:${bucket}/${path}`);
-  objects.delete(path);
+  objects.delete(`${bucket}/${path}`);
   return true;
 });
 const mockRemoveObjects = jest.fn(async (bucket: string, paths: string[]) => {
@@ -27,30 +50,55 @@ const mockRemoveObjects = jest.fn(async (bucket: string, paths: string[]) => {
   return true;
 });
 const KEY = "11111111-2222-4333-8444-555555555555";
-const bucketApi = {
-  info: jest.fn(async (path: string) =>
-    objects.has(path)
-      ? { data: { size: objects.get(path)!.length }, error: null }
-      : { data: null, error: { status: 404 } },
-  ),
-  createSignedUrl: jest.fn(
-    async (path: string, ttl: number, _opts?: unknown) => ({
-      data: { signedUrl: `https://signed.test/${path}?ttl=${ttl}` },
-      error: null,
-    }),
-  ),
-  createSignedUploadUrl: jest.fn(async (path: string) => ({
-    data: { signedUrl: `${SUPABASE}/upload/${path}`, token: "tok" },
+const info = jest.fn(async (bucket: string, path: string) => {
+  const bytes = objects.get(`${bucket}/${path}`);
+  return bytes
+    ? { data: { size: bytes.length }, error: null }
+    : { data: null, error: { status: 404 } };
+});
+const createSignedUrl = jest.fn(
+  async (bucket: string, path: string, ttl: number) => ({
+    data: { signedUrl: `https://signed.test/${bucket}/${path}?ttl=${ttl}` },
     error: null,
-  })),
-  remove: jest.fn(async (paths: string[]) => {
+  }),
+);
+const createSignedUploadUrl = jest.fn(async (bucket: string, path: string) => ({
+  data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
+  error: null,
+}));
+const copy = jest.fn(
+  async (
+    bucket: string,
+    from: string,
+    to: string,
+    opts: { destinationBucket: string },
+  ) => {
+    const destination = `${opts.destinationBucket}/${to}`;
+    const source = objects.get(`${bucket}/${from}`);
+    calls.push(`copy:${bucket}/${from}->${destination}`);
+    if (!source || objects.has(destination)) {
+      return { data: null, error: { status: source ? 409 : 404 } };
+    }
+    objects.set(destination, source);
+    return { data: { path: to }, error: null };
+  },
+);
+const bucketApi = (bucket: string) => ({
+  info: (path: string) => info(bucket, path),
+  createSignedUrl: (path: string, ttl: number) =>
+    createSignedUrl(bucket, path, ttl),
+  createSignedUploadUrl: (path: string) => createSignedUploadUrl(bucket, path),
+  copy: (from: string, to: string, opts: { destinationBucket: string }) =>
+    copy(bucket, from, to, opts),
+  remove: async (paths: string[]) => {
+    await pass("remove");
     for (const p of paths) {
-      calls.push(`delete:documents/${p}`);
-      objects.delete(p);
+      calls.push(`delete:${bucket}/${p}`);
+      objects.delete(`${bucket}/${p}`);
     }
     return { data: [], error: null };
-  }),
-};
+  },
+});
 jest.mock("@/lib/supabase-storage-core", () => ({
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   removeObjects: (bucket: string, paths: string[]) =>
@@ -59,11 +107,11 @@ jest.mock("@/lib/supabase-storage-core", () => ({
   ensureBucketExists: jest.fn(async () => true),
   generateStorageFileName: (mime: string) =>
     `${KEY}.${mime === "application/pdf" ? "pdf" : "png"}`,
-  supabaseAdmin: { storage: { from: () => bucketApi } },
+  supabaseAdmin: { storage: { from: (bucket: string) => bucketApi(bucket) } },
 }));
 global.fetch = jest.fn(async (url: string) => {
-  const path = new URL(url).pathname.slice(1);
-  const bytes = objects.get(path);
+  const key = new URL(url).pathname.slice(1);
+  const bytes = objects.get(key);
   return bytes
     ? new Response(bytes.slice(0, 4096), { status: 206 })
     : new Response(null, { status: 404 });
@@ -139,6 +187,7 @@ function mockModels() {
           where: { id: string; userId: string; fileStoragePath: string | null };
           data: Partial<CertRow>;
         }) => {
+          await pass("write");
           calls.push("write");
           const r = certs.find(
             (c) =>
@@ -175,6 +224,16 @@ const pathFor = (userId: string, certificationId: string, key = KEY) =>
 /** A file committed before grants were bound to one certification. */
 const legacyPathFor = (userId: string, key = KEY) =>
   `certifications/${userId}/${key}.pdf`;
+/** Where the browser's PUT lands a grant: private staging, keyed by the destination. */
+const stagedOf = (path: string) => `upload-staging/documents/${path}`;
+const stage = (path: string, bytes: Uint8Array) =>
+  objects.set(stagedOf(path), bytes);
+/** The `documents` object the row's pointer names; null when it has none. */
+const pointed = (row: CertRow) =>
+  row.fileStoragePath ? `documents/${row.fileStoragePath}` : null;
+/** A key published from the grant `path`: `<folder>/<grantUuid>.<commitUuid>.<ext>`. */
+const publishedFrom = (path: string) =>
+  new RegExp(`^${path.slice(0, -".pdf".length)}\\.[0-9a-f-]{36}\\.pdf$`);
 
 const signIn = (id: string | null, role = "CONSULTANT") =>
   mockSession.mockResolvedValue(id ? { user: { id, role } } : null);
@@ -195,6 +254,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
   objects.clear();
+  gates.clear();
   certs.length = 0;
   mockOwner.erased = false;
   certs.push(
@@ -225,8 +285,26 @@ beforeEach(() => {
   );
 });
 
+/** Signs a grant for `certificationId` and PUTs `bytes` where its signed URL points. */
+async function upload(
+  certificationId: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  const res = await uploadUrl(
+    post({
+      originalName: "aws.pdf",
+      mimeType: "application/pdf",
+      fileSize: bytes.length,
+    }),
+    params(certificationId),
+  );
+  const minted = CertificateUploadUrlResponseSchema.parse(await res.json());
+  objects.set(minted.uploadUrl.slice(`${SUPABASE}/upload/`.length), bytes);
+  return minted.storagePath;
+}
+
 describe("upload-url", () => {
-  it("mints a key under the certification's own folder for the caller's certification", async () => {
+  it("signs a grant key in upload-staging under the certification's own folder", async () => {
     signIn("u1");
     const body = {
       originalName: "aws.pdf",
@@ -240,10 +318,13 @@ describe("upload-url", () => {
     expect(res.status).toBe(200);
     const json: unknown = await res.json();
     expect(CertificateUploadUrlResponseSchema.parse(json)).toEqual({
-      uploadUrl: `${SUPABASE}/upload/${pathFor("u1", "c1")}`,
+      uploadUrl: `${SUPABASE}/upload/${stagedOf(pathFor("u1", "c1"))}`,
       storagePath: pathFor("u1", "c1"),
       mimeType: "application/pdf",
     });
+    expect(createSignedUploadUrl.mock.calls).toEqual([
+      ["upload-staging", `documents/${pathFor("u1", "c1")}`],
+    ]);
   });
 
   it("answers 404 for another user's certification", async () => {
@@ -257,7 +338,7 @@ describe("upload-url", () => {
       params("c2"),
     );
     expect(res.status).toBe(404);
-    expect(bucketApi.createSignedUploadUrl).not.toHaveBeenCalled();
+    expect(createSignedUploadUrl).not.toHaveBeenCalled();
   });
 
   it("refuses a type that is not PDF, JPEG, PNG or WebP, and a file over 10 MB", async () => {
@@ -285,10 +366,10 @@ describe("upload-url", () => {
 });
 
 describe("commit", () => {
-  it("attaches a real PDF and answers what settings show", async () => {
+  it("publishes a real PDF to a fresh key in the certification's folder and answers what settings show", async () => {
     signIn("u1");
-    objects.set(pathFor("u1", "c1"), PDF);
-    const body = commitBody(pathFor("u1", "c1"));
+    const grant = await upload("c1", PDF);
+    const body = commitBody(grant);
     expect(CertificateCommitRequestSchema.safeParse(body).success).toBe(true);
     const res = await commit(post(body), params("c1"));
     expect(res.status).toBe(200);
@@ -299,61 +380,103 @@ describe("commit", () => {
         sizeBytes: PDF.length,
       },
     });
-    expect(certs[0]).toMatchObject({
-      fileStoragePath: pathFor("u1", "c1"),
-      fileMimeType: "application/pdf",
-    });
+    expect(certs[0].fileStoragePath).toMatch(publishedFrom(grant));
+    expect(certs[0].fileMimeType).toBe("application/pdf");
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->${pointed(certs[0])}`,
+      "write",
+      `delete:${stagedOf(grant)}`,
+    ]);
+    expect([...objects.keys()]).toEqual([pointed(certs[0])]);
     expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
-  it("deletes a renamed executable and writes nothing", async () => {
+  it("deletes a refused staged file from staging, copies nothing and writes nothing", async () => {
     signIn("u1");
-    objects.set(pathFor("u1", "c1"), EXE);
-    const res = await commit(
-      post(commitBody(pathFor("u1", "c1"))),
-      params("c1"),
-    );
+    const grant = await upload("c1", EXE);
+    const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(415);
     expect((await res.json()).code).toBe("UNSUPPORTED_FILE_TYPE");
-    expect(objects.has(pathFor("u1", "c1"))).toBe(false);
+    expect(calls).toEqual([`delete:${stagedOf(grant)}`]);
+    expect(copy).not.toHaveBeenCalled();
+    expect(objects.size).toBe(0);
     expect(certs[0].fileStoragePath).toBeNull();
   });
 
-  it("attaches nothing for an owner erased while the commit was in flight, and deletes the upload", async () => {
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
     signIn("u1");
-    objects.set(pathFor("u1", "c1"), PDF);
+    const grant = await upload("c1", PDF);
     mockOwner.erased = true;
-    const res = await commit(
-      post(commitBody(pathFor("u1", "c1"))),
-      params("c1"),
-    );
+    const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(404);
     expect(certs[0].fileStoragePath).toBeNull();
-    expect(objects.has(pathFor("u1", "c1"))).toBe(false);
+    const [[, , published]] = copy.mock.calls;
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->documents/${published}`,
+      `delete:documents/${published}`,
+      `delete:${stagedOf(grant)}`,
+    ]);
+    expect(objects.size).toBe(0);
     expect(mockPurge).not.toHaveBeenCalled();
   });
 
-  it("refuses another user's certification and deletes the uncommitted upload", async () => {
+  it("deletes the fresh copy and keeps the staged object when the write fails after the copy", async () => {
     signIn("u1");
-    objects.set(pathFor("u1", "c1"), PDF);
+    const grant = await upload("c1", PDF);
+    jest
+      .requireMock<{
+        default: { certification: { updateMany: jest.Mock } };
+      }>("@/lib/prisma")
+      .default.certification.updateMany.mockRejectedValueOnce(
+        new Error("connection reset"),
+      );
+    const res = await commit(post(commitBody(grant)), params("c1"));
+    expect(res.status).toBe(500);
+    const [[, , published]] = copy.mock.calls;
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->documents/${published}`,
+      `delete:documents/${published}`,
+    ]);
+    expect([...objects.keys()]).toEqual([stagedOf(grant)]);
+    expect(certs[0].fileStoragePath).toBeNull();
+  });
+
+  it("refuses another user's certification and touches nothing", async () => {
+    signIn("u1");
+    stage(pathFor("u1", "c1"), PDF);
     const res = await commit(
       post(commitBody(pathFor("u1", "c1"))),
       params("c2"),
     );
     expect(res.status).toBe(404);
     expect(certs[1].fileStoragePath).toBeNull();
-    expect(objects.has(pathFor("u1", "c1"))).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it("refuses an object outside the caller's folder without touching it", async () => {
     signIn("u1");
-    objects.set(pathFor("u2", "c2"), PDF);
+    stage(pathFor("u2", "c2"), PDF);
     const res = await commit(
       post(commitBody(pathFor("u2", "c2"))),
       params("c1"),
     );
     expect(res.status).toBe(400);
-    expect(objects.has(pathFor("u2", "c2"))).toBe(true);
+    expect(objects.has(stagedOf(pathFor("u2", "c2")))).toBe(true);
+  });
+
+  it("answers its own committed key from the row, and refuses a published key as a commit path otherwise", async () => {
+    signIn("u1");
+    await commit(post(commitBody(await upload("c1", PDF))), params("c1"));
+    calls.length = 0;
+    info.mockClear();
+    const published = certs[0].fileStoragePath!;
+    const res = await commit(post(commitBody(published)), params("c1"));
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([]);
+    certs[0].fileStoragePath = null;
+    const fresh = await commit(post(commitBody(published)), params("c1"));
+    expect(fresh.status).toBe(400);
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("replaces: the previous object is deleted only after the write", async () => {
@@ -365,29 +488,32 @@ describe("commit", () => {
       fileMimeType: "application/pdf",
       fileSize: 8,
     });
-    objects.set(older, PDF);
-    objects.set(pathFor("u1", "c1"), PDF);
-    const res = await commit(
-      post(commitBody(pathFor("u1", "c1"))),
-      params("c1"),
-    );
+    objects.set(`documents/${older}`, PDF);
+    const grant = await upload("c1", PDF);
+    const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(200);
-    expect(calls).toEqual(["write", `delete:documents/${older}`]);
-    expect(certs[0].fileStoragePath).toBe(pathFor("u1", "c1"));
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->${pointed(certs[0])}`,
+      "write",
+      `delete:${stagedOf(grant)}`,
+      `delete:documents/${older}`,
+    ]);
+    expect(certs[0].fileStoragePath).toMatch(publishedFrom(grant));
   });
 
-  it("answers a replayed commit with the committed file and deletes nothing", async () => {
+  it("answers a replayed commit by its grant uuid with the committed file, before any storage read", async () => {
     signIn("u1");
-    objects.set(pathFor("u1", "c1"), PDF);
-    await commit(post(commitBody(pathFor("u1", "c1"))), params("c1"));
+    const grant = await upload("c1", PDF);
+    await commit(post(commitBody(grant)), params("c1"));
+    const committed = pointed(certs[0]);
     calls.length = 0;
-    const res = await commit(
-      post(commitBody(pathFor("u1", "c1"))),
-      params("c1"),
-    );
+    info.mockClear();
+    stage(grant, PDF);
+    const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
-    expect(objects.has(pathFor("u1", "c1"))).toBe(true);
+    expect(info).not.toHaveBeenCalled();
+    expect(pointed(certs[0])).toBe(committed);
   });
 
   it("replays a file committed under the earlier folder layout without reading storage", async () => {
@@ -398,13 +524,13 @@ describe("commit", () => {
       fileMimeType: "application/pdf",
       fileSize: PDF.length,
     });
-    objects.set(legacyPathFor("u1"), PDF);
+    objects.set(`documents/${legacyPathFor("u1")}`, PDF);
     const res = await commit(
       post(commitBody(legacyPathFor("u1"))),
       params("c1"),
     );
     expect(res.status).toBe(200);
-    expect(bucketApi.info).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
 
@@ -421,18 +547,18 @@ describe("commit", () => {
         fileMimeType: "application/pdf",
         fileSize: PDF.length,
       });
-      objects.set(held, PDF);
+      objects.set(`documents/${held}`, PDF);
       const before = { ...certs[0] };
       const res = await commit(
         post({ ...commitBody(held), mimeType: "image/png" }),
         params("c3"),
       );
       expect(res.status).toBe(400);
-      expect(objects.has(held)).toBe(true);
+      expect(objects.has(`documents/${held}`)).toBe(true);
       expect(certs[0]).toEqual(before);
       expect(certs[2].fileStoragePath).toBeNull();
       expect(calls).toEqual([]);
-      expect(bucketApi.info).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
     },
   );
 
@@ -443,17 +569,17 @@ describe("commit", () => {
     "refuses an uncommitted path in %s before any storage read",
     async (_where, path) => {
       signIn("u1");
-      objects.set(path, PDF);
+      stage(path, PDF);
       const res = await commit(post(commitBody(path)), params("c1"));
       expect(res.status).toBe(400);
       expect((await res.json()).code).toBe("INVALID_INPUT");
-      expect(bucketApi.info).not.toHaveBeenCalled();
-      expect(objects.has(path)).toBe(true);
+      expect(info).not.toHaveBeenCalled();
+      expect(objects.has(stagedOf(path))).toBe(true);
       expect(certs[0].fileStoragePath).toBeNull();
     },
   );
 
-  it("answers a conflict from the row, without reading storage, when another certification holds the path", async () => {
+  it("a commit naming a key a row holds reads only staging and never touches the committed object", async () => {
     signIn("u1");
     const held = pathFor("u1", "c1", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
     Object.assign(certs[2], {
@@ -462,14 +588,63 @@ describe("commit", () => {
       fileMimeType: "application/pdf",
       fileSize: EXE.length,
     });
-    objects.set(held, EXE);
+    objects.set(`documents/${held}`, EXE);
     const res = await commit(post(commitBody(held)), params("c1"));
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("SUPERSEDED");
-    expect(bucketApi.info).not.toHaveBeenCalled();
-    expect(objects.has(held)).toBe(true);
+    expect(res.status).toBe(404);
+    expect(info.mock.calls).toEqual([["upload-staging", `documents/${held}`]]);
+    expect(objects.has(`documents/${held}`)).toBe(true);
     expect(certs[0].fileStoragePath).toBeNull();
     expect(certs[2].fileStoragePath).toBe(held);
+  });
+});
+
+describe("two commits of one grant, one with a stale type claim", () => {
+  const stale = (grant: string) => ({
+    ...commitBody(grant),
+    mimeType: "image/png",
+  });
+
+  it("the stale commit pauses in the verifier's delete while the right one commits: the row's object exists", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    const { paused, release } = pauseAt("remove");
+    const staleCommit = commit(post(stale(grant)), params("c1"));
+    await paused;
+    const right = await commit(post(commitBody(grant)), params("c1"));
+    release();
+    expect(right.status).toBe(200);
+    expect((await staleCommit).status).toBe(415);
+    expect(certs[0].fileMimeType).toBe("application/pdf");
+    expect(pointed(certs[0])).not.toBeNull();
+    expect(objects.has(pointed(certs[0])!)).toBe(true);
+  });
+
+  it("the right commit pauses before its write while the stale one is refused: the row's object exists", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    const { paused, release } = pauseAt("write");
+    const rightCommit = commit(post(commitBody(grant)), params("c1"));
+    await paused;
+    const refused = await commit(post(stale(grant)), params("c1"));
+    release();
+    expect(refused.status).toBe(415);
+    expect((await rightCommit).status).toBe(200);
+    expect(certs[0].fileMimeType).toBe("application/pdf");
+    expect(pointed(certs[0])).not.toBeNull();
+    expect(objects.has(pointed(certs[0])!)).toBe(true);
+  });
+
+  it("the stale commit after the right one answers the committed file and deletes nothing", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    expect((await commit(post(commitBody(grant)), params("c1"))).status).toBe(
+      200,
+    );
+    calls.length = 0;
+    const res = await commit(post(stale(grant)), params("c1"));
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([]);
+    expect(objects.has(pointed(certs[0])!)).toBe(true);
   });
 });
 
@@ -481,7 +656,7 @@ describe("GET (download)", () => {
       fileMimeType: "application/pdf",
       fileSize: 8,
     });
-    objects.set(pathFor("u1", "c1"), PDF);
+    objects.set(`documents/${pathFor("u1", "c1")}`, PDF);
   });
   const get = () =>
     GET(new Request("http://localhost/x?disposition=inline"), params("c1"));
@@ -495,7 +670,7 @@ describe("GET (download)", () => {
     const res = await get();
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
-      `https://signed.test/${pathFor("u1", "c1")}?ttl=60`,
+      `https://signed.test/documents/${pathFor("u1", "c1")}?ttl=60`,
     );
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
@@ -503,13 +678,13 @@ describe("GET (download)", () => {
   it("answers 404 to another signed-in user", async () => {
     signIn("u2", "CONSULTANT");
     expect((await get()).status).toBe(404);
-    expect(bucketApi.createSignedUrl).not.toHaveBeenCalled();
+    expect(createSignedUrl).not.toHaveBeenCalled();
   });
 
   it("answers 404 to an anonymous caller", async () => {
     signIn(null);
     expect((await get()).status).toBe(404);
-    expect(bucketApi.createSignedUrl).not.toHaveBeenCalled();
+    expect(createSignedUrl).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a certification with no file", async () => {
@@ -520,25 +695,62 @@ describe("GET (download)", () => {
 });
 
 describe("DELETE", () => {
-  it("deletes the object, then clears the columns", async () => {
-    signIn("u1");
+  const withFile = () => {
     Object.assign(certs[0], {
       fileStoragePath: pathFor("u1", "c1"),
       fileOriginalName: "aws.pdf",
       fileMimeType: "application/pdf",
       fileSize: 8,
     });
-    objects.set(pathFor("u1", "c1"), PDF);
+    objects.set(`documents/${pathFor("u1", "c1")}`, PDF);
+  };
+  const reported = () =>
+    jest.requireMock<{ reportSentryMessage: jest.Mock }>(
+      "@/lib/observability/report",
+    ).reportSentryMessage;
+
+  it("clears the columns in one write, then deletes the object", async () => {
+    signIn("u1");
+    withFile();
     const res = await DELETE(new Request("http://localhost/x"), params("c1"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ removed: true });
-    expect(calls).toEqual([`delete:documents/${pathFor("u1", "c1")}`, "write"]);
+    expect(calls).toEqual(["write", `delete:documents/${pathFor("u1", "c1")}`]);
     expect(certs[0]).toMatchObject({
       fileStoragePath: null,
       fileOriginalName: null,
       fileMimeType: null,
       fileSize: null,
     });
+    expect(objects.has(`documents/${pathFor("u1", "c1")}`)).toBe(false);
+  });
+
+  it("deletes nothing when the column write fails", async () => {
+    signIn("u1");
+    withFile();
+    jest
+      .requireMock<{
+        default: { certification: { updateMany: jest.Mock } };
+      }>("@/lib/prisma")
+      .default.certification.updateMany.mockRejectedValueOnce(
+        new Error("connection reset"),
+      );
+    const res = await DELETE(new Request("http://localhost/x"), params("c1"));
+    expect(res.status).toBe(500);
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(certs[0].fileStoragePath).toBe(pathFor("u1", "c1"));
+    expect(objects.has(`documents/${pathFor("u1", "c1")}`)).toBe(true);
+  });
+
+  it("leaves the columns null and reports once when the object delete fails", async () => {
+    signIn("u1");
+    withFile();
+    mockDeleteAsset.mockResolvedValueOnce(false);
+    const res = await DELETE(new Request("http://localhost/x"), params("c1"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ removed: true });
+    expect(certs[0].fileStoragePath).toBeNull();
+    expect(reported()).toHaveBeenCalledTimes(1);
   });
 
   it("answers 404 for another user's certification", async () => {

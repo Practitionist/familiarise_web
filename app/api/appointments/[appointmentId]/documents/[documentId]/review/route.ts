@@ -23,11 +23,13 @@ import {
 } from "@/lib/documents/document-notify";
 import {
   UploadedFileSchema,
-  discardRefusedUpload,
   documentRowData,
   lockAppointment,
+  ofGrant,
+  publishPartyUpload,
+  requirePartyGrant,
   requireWritableParty,
-  verifyPartyUpload,
+  settleUpload,
 } from "@/lib/documents/upload-pipeline";
 
 type RouteContext = {
@@ -71,13 +73,14 @@ export async function POST(request: Request, { params }: RouteContext) {
     const preflight = await resolveDocumentParty(prisma, appointmentId, userId);
     if (!preflight) throw new FileRouteError("NOT_FOUND");
     if (preflight.role !== "expert") throw new FileRouteError("FORBIDDEN");
-    // A committed reply replays without re-verifying storage: the object may
-    // have been swept, and the transaction below owns the authoritative lookup.
+    if (body.reply) requirePartyGrant(preflight, body.reply.storagePath);
+    // A committed reply replays before any storage call; the transaction
+    // below owns the authoritative lookup.
     const committedReply = body.reply
       ? await prisma.appointmentDocument.findFirst({
           where: {
             appointmentId,
-            storagePath: body.reply.storagePath,
+            storagePath: ofGrant(body.reply.storagePath),
             deletedAt: null,
             uploadedByRole: "CONSULTANT",
           },
@@ -86,11 +89,13 @@ export async function POST(request: Request, { params }: RouteContext) {
       : null;
 
     let outcome;
+    let key: string | null = null;
     try {
       const stored =
         body.reply && !committedReply
-          ? await verifyPartyUpload(preflight, body.reply)
+          ? await publishPartyUpload(preflight, body.reply)
           : null;
+      key = stored?.key ?? null;
       outcome = await withVersionConflictRetry(() =>
         prisma.$transaction(async (tx) => {
           await lockAppointment(tx, appointmentId);
@@ -102,7 +107,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             ? await tx.appointmentDocument.findFirst({
                 where: {
                   appointmentId,
-                  storagePath: body.reply.storagePath,
+                  storagePath: ofGrant(body.reply.storagePath),
                   deletedAt: null,
                   uploadedByRole: "CONSULTANT",
                 },
@@ -287,7 +292,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                 appointmentId,
                 party,
                 stored,
-                storagePath: body.reply.storagePath,
+                storagePath: stored.key,
                 originalName: body.reply.originalName,
                 description: null,
                 parentDocumentId: doc.id,
@@ -305,15 +310,28 @@ export async function POST(request: Request, { params }: RouteContext) {
           return { party, doc, statusChanged, nextStatus, reply };
         }),
       );
-    } catch (error) {
-      // A storage timeout does not prove the object is bad; keep it for a retry.
-      const storageUnavailable =
-        error instanceof FileRouteError && error.code === "STORAGE_UNAVAILABLE";
-      if (body.reply && !storageUnavailable) {
-        await discardRefusedUpload({
-          appointmentId,
-          userId,
+      // A replay answered without a publish leaves storage untouched.
+      if (body.reply && key) {
+        await settleUpload({
           storagePath: body.reply.storagePath,
+          key,
+          written: outcome.reply !== null && outcome.party !== null,
+          retryable: false,
+        });
+      }
+    } catch (error) {
+      // A storage timeout or a failed write proves nothing about the staged
+      // object; it stays so the client can retry without uploading again.
+      const refused =
+        error instanceof ThreadSlotError ||
+        (error instanceof FileRouteError &&
+          error.code !== "STORAGE_UNAVAILABLE");
+      if (body.reply) {
+        await settleUpload({
+          storagePath: body.reply.storagePath,
+          key,
+          written: false,
+          retryable: !refused,
         });
       }
       if (error instanceof ThreadSlotError) {

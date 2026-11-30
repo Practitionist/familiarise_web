@@ -4,10 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
-import { fingerprintLocalFile } from "@/lib/storage/multipart-client";
+import {
+  fingerprintLocalFile,
+  probeLocalFile,
+} from "@/lib/storage/multipart-client";
 import {
   presignPartsBodySchema,
+  UPLOAD_MAX_BYTES,
   UPLOAD_PART_SIZE_BYTES,
+  uploadRejectCopy,
 } from "@/lib/storage/multipart-contract";
 import {
   openUploadBodySchema,
@@ -108,8 +113,59 @@ const reExported = () => {
 const fingerprintOf = (file: File) =>
   fingerprintLocalFile(file, UPLOAD_PART_SIZE_BYTES);
 const MISMATCH = /different from the one this upload was started with/;
+const CHECKING = "Checking the file";
 const calls = () =>
   sent.map((s) => `${s.method} ${s.url.replace(/^.*uploads/, "")}`);
+
+/** Holds every SHA-256 digest until `release`, so a test can act while the fingerprint is pending. */
+function holdDigests() {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: {
+      subtle: {
+        digest: async (algorithm: string, data: Uint8Array<ArrayBuffer>) => {
+          await gate;
+          return webcrypto.subtle.digest(algorithm, data);
+        },
+      },
+    },
+  });
+  return () => release();
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+afterEach(() => {
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: webcrypto,
+  });
+});
+
+/** Reload with a resumable session holding `fingerprint`; returns the resume picker. */
+async function reloadResumable(fingerprint: string, size: number) {
+  mockApi(size);
+  const api = global.fetch;
+  global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    if ((init.method ?? "GET") === "GET") {
+      sent.push({ method: "GET", url, body: null });
+      return json({ ...sessionJson("OPEN", [], fingerprint), sizeBytes: size });
+    }
+    return api(url, init);
+  }) as unknown as typeof fetch;
+  const { container } = renderControl(slot({ liveUploadId: "s-1" }));
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+  );
+  const picker =
+    container.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!picker) throw new Error("no resume picker");
+  return picker;
+}
 
 describe("RecordingUploadControl", () => {
   it("a group upload needs the attestation, and what it sends parses under each route's schema", async () => {
@@ -399,6 +455,93 @@ describe("RecordingUploadControl", () => {
     expect(calls().some((c) => c.includes("/parts"))).toBe(false);
   });
 
+  it("shows a resume as checking while the fingerprint is pending, then refuses a different file", async () => {
+    const file = mp4();
+    const picker = await reloadResumable(await fingerprintOf(file), file.size);
+    const release = holdDigests();
+
+    fireEvent.change(picker, { target: { files: [reExported()] } });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    expect(calls()).toEqual(["GET /s-1"]);
+
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(MISMATCH),
+    );
+    expect(calls()).toEqual(["GET /s-1"]);
+  });
+
+  it("Cancel during a resume's check gives the session back and signs no part", async () => {
+    const file = mp4();
+    const picker = await reloadResumable(await fingerprintOf(file), file.size);
+    const release = holdDigests();
+
+    fireEvent.change(picker, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+
+    release();
+    await settle();
+    expect(calls()).toEqual(["GET /s-1", "DELETE /s-1"]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Cancel during a new upload's check stops it and opens nothing", async () => {
+    mockApi(0);
+    const release = holdDigests();
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [mp4()] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+
+    release();
+    await settle();
+    expect(sent).toHaveLength(0);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Cancel while the upload is being opened gives the opened session back", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    let answerOpen: () => void = () => undefined;
+    const opened = new Promise<void>((resolve) => {
+      answerOpen = resolve;
+    });
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/uploads")) await opened;
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [file] },
+    });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+
+    answerOpen();
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    await settle();
+    expect(calls()).toEqual(["POST ", "DELETE /s-1"]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("replaces the button with a reason that names nobody when the learner has not consented", () => {
     mockApi(0);
     renderControl(
@@ -410,5 +553,62 @@ describe("RecordingUploadControl", () => {
     expect(
       screen.getByText(/agreed to recording in the session lobby/i),
     ).toBeInTheDocument();
+  });
+});
+
+/** Counts the SHA-256 digests the fingerprint takes; the local checks hash nothing. */
+function countDigests() {
+  const digest = jest.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
+    webcrypto.subtle.digest(algorithm, data),
+  );
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: { subtle: { digest } },
+  });
+  return digest;
+}
+
+describe("local checks run before the fingerprint", () => {
+  const pick = (file: File) => {
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [file] },
+    });
+  };
+
+  it("refuses a file over 2 GB without reading it for the fingerprint or opening an upload", async () => {
+    mockApi(0);
+    const digest = countDigests();
+    const file = mp4();
+    Object.defineProperty(file, "size", { value: UPLOAD_MAX_BYTES + 1 });
+    pick(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This file is over 2 GB. Export a shorter or smaller H.264 MP4.",
+      ),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a file that is not an MP4 without reading it for the fingerprint or opening an upload", async () => {
+    mockApi(0);
+    const file = new File(["not a video at all"], "talk.mp4", {
+      type: "video/mp4",
+    });
+    const probe = await probeLocalFile(file);
+    if (probe.ok) throw new Error("the fixture must fail the probe");
+    const digest = countDigests();
+    pick(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        uploadRejectCopy(probe.reason, probe.codec),
+      ),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
   });
 });

@@ -2,10 +2,12 @@
  * Keeps the digital products bucket equal to what the rows promise: deletes
  * the objects of versions superseded over 30 days ago or older than their
  * lineage's two newest (stamping purgedAt), retires and clears REJECTED and
- * abandoned PENDING uploads older than a day (aborting a multipart upload
- * first), aborts an erased creator's in-flight uploads, and pages through the
+ * abandoned PENDING uploads older than a day once any upload session is past its
+ * window (aborting it first), aborts an erased creator's in-flight uploads the same way, and pages through the
  * bucket deleting objects older than a day that no row or live upload session names.
  */
+import { MultipartUploadStatus } from "@prisma/client";
+
 import prisma from "@/lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
@@ -16,8 +18,10 @@ import {
   listR2Keys,
 } from "@/lib/storage/r2-client";
 import {
-  abortProductAssetUploads,
   assembledInWindowWhere,
+  claimExpiredProductAssetUploads,
+  isExpiredLiveUpload,
+  reconcileExpiredOpenUpload,
 } from "@/lib/storage/multipart-upload";
 import { DIGITAL_PRODUCT_KEY_PREFIX } from "@/lib/digital-products/constants";
 
@@ -28,6 +32,8 @@ const DEFAULT_LIMIT = 25;
 /** One ListObjectsV2 page per run; the checkpoint resumes after its last key. */
 const ORPHAN_PAGE_KEYS = 200;
 const DELETE_CONCURRENCY = 10;
+/** R2 read-backs of expired uploads start only this long into a run; the rest wait for the next. */
+const READBACK_BUDGET_MS = 10_000;
 
 /** No verdict field: `failed > 0` makes the run partial. */
 export interface DigitalProductStorageSweepResult {
@@ -114,33 +120,80 @@ async function purgeSuperseded(
 /** Session states whose R2 upload may still hold parts; an ABORTED one may have failed its R2 abort. */
 const UNFINISHED_UPLOAD = ["OPEN", "ASSEMBLED", "ABORTED"] as const;
 
+type DeadUploadRow = {
+  id: string;
+  storageKey: string;
+  status: string;
+  multipartUpload:
+    | (Parameters<typeof reconcileExpiredOpenUpload>[0] & {
+        status: MultipartUploadStatus;
+        expiresAt: Date;
+        updatedAt: Date;
+      })
+    | null;
+};
+
 /**
- * Abort the R2 multipart upload of each row that has an unfinished one, after
- * CASing its session to ABORTED so no part can be presigned again; returns the
- * ids of rows whose upload R2 has not confirmed gone.
+ * Which selected files are dead in this run: no session (single-PUT), a session
+ * already closed, or a live one this run claimed past its window. An expired OPEN
+ * session is read back from R2 first: completed is promoted and kept, inconclusive
+ * waits for the next run. Answers the dead files and the sessions whose R2 upload to abort.
  */
+async function claimDeadFiles(
+  rows: DeadUploadRow[],
+  now: Date,
+  deadline: number,
+  failures: string[],
+): Promise<{ dead: Set<string>; release: DeadUploadRow[] }> {
+  const dead = new Set<string>();
+  const release: DeadUploadRow[] = [];
+  const candidates: DeadUploadRow[] = [];
+  for (const row of rows) {
+    const upload = row.multipartUpload;
+    if (!upload) {
+      dead.add(row.id);
+    } else if (upload.status === MultipartUploadStatus.ABORTED) {
+      dead.add(row.id);
+      release.push(row);
+    } else if (
+      upload.status !== MultipartUploadStatus.OPEN &&
+      upload.status !== MultipartUploadStatus.ASSEMBLED
+    ) {
+      dead.add(row.id);
+    } else if (isExpiredLiveUpload(upload, now)) {
+      candidates.push(row);
+    }
+  }
+  const claimable: string[] = [];
+  for (const row of candidates) {
+    const upload = row.multipartUpload;
+    if (upload?.status === MultipartUploadStatus.OPEN) {
+      // Out of time: the rest wait for the next run.
+      if (Date.now() >= deadline) continue;
+      const check = await reconcileExpiredOpenUpload(upload, deadline);
+      if (check.kind === "inconclusive") failures.push(check.failure);
+      if (check.kind === "inconclusive" || check.kind === "completed") continue;
+    }
+    claimable.push(row.id);
+  }
+  const claimed = await claimExpiredProductAssetUploads(claimable, now);
+  for (const row of candidates) {
+    if (!claimed.has(row.id)) continue;
+    dead.add(row.id);
+    release.push(row);
+  }
+  return { dead, release };
+}
+
+/** Abort the R2 multipart upload of each claimed or ABORTED session; answers the files R2 has not confirmed. */
 async function abortDeadMultipart(
   bucket: string,
-  rows: {
-    id: string;
-    multipartUpload: {
-      storageKey: string;
-      r2UploadId: string;
-      status: string;
-    } | null;
-  }[],
+  rows: DeadUploadRow[],
   failures: string[],
 ): Promise<Set<string>> {
-  const live = rows.flatMap(({ id, multipartUpload: upload }) =>
-    upload && UNFINISHED_UPLOAD.some((s) => s === upload.status)
-      ? [{ id, upload }]
-      : [],
-  );
   const held = new Set<string>();
-  if (live.length === 0) return held;
-  await abortProductAssetUploads(
-    prisma,
-    live.map((r) => r.id),
+  const live = rows.flatMap(({ id, multipartUpload: upload }) =>
+    upload ? [{ id, upload }] : [],
   );
   for (let i = 0; i < live.length; i += DELETE_CONCURRENCY) {
     const chunk = live.slice(i, i + DELETE_CONCURRENCY);
@@ -163,22 +216,21 @@ async function abortDeadMultipart(
 }
 
 /**
- * Abort an abandoned upload's R2 multipart upload, then retire PENDING rows to
- * REJECTED by CAS before any object delete, so a racing commit can no longer
- * verify them; a REJECTED row keeps naming its key (and its session) until R2
- * confirms both the abort and the delete, and only then is removed. A PENDING
- * file R2 assembled waits its own window from assembly for the seller's verify.
- * An erased creator's SUPERSEDED file with an unfinished session loses only the
- * session, once R2 confirms the abort; its object is the erasure purge's.
+ * Clear the dead files among REJECTED, abandoned PENDING and erased creators'
+ * SUPERSEDED ones: abort the claimed upload in R2, retire PENDING to REJECTED by
+ * CAS before any object delete, and remove a REJECTED row (with its session) only
+ * once R2 confirms the abort and the delete. A file whose session was not claimed is
+ * left untouched. An erased creator's SUPERSEDED file loses only its session; its object is the erasure purge's.
  */
 async function clearDeadUploads(
   bucket: string,
   limit: number,
   now: Date,
+  deadline: number,
   failures: string[],
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - DAY_MS);
-  const rows = await prisma.digitalProductAsset.findMany({
+  const rows: DeadUploadRow[] = await prisma.digitalProductAsset.findMany({
     where: {
       createdAt: { lt: cutoff },
       OR: [
@@ -200,12 +252,24 @@ async function clearDeadUploads(
       storageKey: true,
       status: true,
       multipartUpload: {
-        select: { storageKey: true, r2UploadId: true, status: true },
+        select: {
+          id: true,
+          purpose: true,
+          storageKey: true,
+          r2UploadId: true,
+          status: true,
+          sizeBytes: true,
+          partSizeBytes: true,
+          expiresAt: true,
+          updatedAt: true,
+        },
       },
     },
   });
-  const unaborted = await abortDeadMultipart(bucket, rows, failures);
-  const pendingIds = rows
+  const { dead, release } = await claimDeadFiles(rows, now, deadline, failures);
+  const unaborted = await abortDeadMultipart(bucket, release, failures);
+  const deadRows = rows.filter((r) => dead.has(r.id));
+  const pendingIds = deadRows
     .filter((r) => r.status === "PENDING")
     .map((r) => r.id);
   if (pendingIds.length > 0) {
@@ -215,7 +279,7 @@ async function clearDeadUploads(
     });
   }
   const retired = await prisma.digitalProductAsset.findMany({
-    where: { id: { in: rows.map((r) => r.id) }, status: "REJECTED" },
+    where: { id: { in: deadRows.map((r) => r.id) }, status: "REJECTED" },
     select: { id: true, storageKey: true },
   });
   const deleted = await deleteAll(
@@ -226,7 +290,7 @@ async function clearDeadUploads(
   const ids = retired
     .filter((r) => deleted.has(r.storageKey) && !unaborted.has(r.id))
     .map((r) => r.id);
-  const erased = rows
+  const erased = deadRows
     .filter((r) => r.status === "SUPERSEDED" && !unaborted.has(r.id))
     .map((r) => r.id);
   const [assets, sessions] = await Promise.all([
@@ -315,6 +379,7 @@ export async function reconcileDigitalProductStorage(
     { failMode: "closed" },
     async () => {
       const now = new Date();
+      const deadline = Date.now() + READBACK_BUDGET_MS;
       const failures: string[] = [];
       const supersededPurged = await purgeSuperseded(
         bucket,
@@ -326,6 +391,7 @@ export async function reconcileDigitalProductStorage(
         bucket,
         limit,
         now,
+        deadline,
         failures,
       );
       const orphans = await deleteOrphanPage(

@@ -27,10 +27,19 @@ const mockCreateSignedUploadUrl = jest.fn(async () => ({
   error: null,
 }));
 const mockDeleteAsset = jest.fn(async (..._a: unknown[]) => true);
+const mockCopy = jest.fn(
+  async (_from: string, to: string, _opts: { destinationBucket: string }) => ({
+    data: { path: to },
+    error: null,
+  }),
+);
 jest.mock("@/lib/supabase-storage-core", () => ({
   supabaseAdmin: {
     storage: {
-      from: () => ({ createSignedUploadUrl: mockCreateSignedUploadUrl }),
+      from: () => ({
+        createSignedUploadUrl: mockCreateSignedUploadUrl,
+        copy: mockCopy,
+      }),
     },
   },
   ensureBucketExists: jest.fn(async () => true),
@@ -46,20 +55,19 @@ jest.mock("@/lib/documents/storage-verify", () => ({
   verifyDirectUploadedObject: (...a: unknown[]) => mockVerify(...a),
   createSignedStorageUrl: (...a: unknown[]) => mockSign(...a),
 }));
+jest.mock("@/lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
+}));
 
 const MB = 1024 * 1024;
-const counters = { ownedBytes: 0, outstanding: 0, referencing: 0 };
+const counters = { ownedBytes: 0, outstanding: 0 };
 const db = {
   consultantProfile: { findUnique: jest.fn() },
   profileVerificationDocument: {
     aggregate: jest.fn(async () => ({
       _sum: { fileSize: counters.ownedBytes },
     })),
-    count: jest.fn(async (args: { where: { storagePath?: string } }) =>
-      args.where.storagePath === undefined
-        ? counters.outstanding
-        : counters.referencing,
-    ),
+    count: jest.fn(async (_args: { where: object }) => counters.outstanding),
     findFirst: jest.fn(),
     findUnique: jest.fn(),
     create: jest.fn(async (args: { data: object }) => ({
@@ -97,6 +105,9 @@ import { GET as download } from "@/app/api/verification/documents/[documentId]/d
 import * as documentsRoute from "@/app/api/verification/documents/route";
 
 const PATH = "verification/u1/11111111-2222-4333-8444-555555555555.pdf";
+const STAGED = `documents/${PATH}`;
+/** The fresh key the commit copied to. */
+const publishedKey = () => mockCopy.mock.calls[0]![1];
 const post = (handler: (r: Request) => Promise<Response>, body: unknown) =>
   handler(
     new Request("http://x.test/api/verification/documents", {
@@ -114,7 +125,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   counters.ownedBytes = 0;
   counters.outstanding = 0;
-  counters.referencing = 0;
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
   });
@@ -179,13 +189,13 @@ describe("POST /api/verification/documents/upload-url", () => {
 });
 
 describe("POST /api/verification/documents/commit", () => {
-  it("checks the stored bytes under the caller's own prefix and writes the row from the stored size", async () => {
+  it("checks the staged bytes under the caller's own prefix and writes the row from the stored size", async () => {
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect(res.status).toBe(200);
     expect(mockVerify).toHaveBeenCalledWith({
-      bucket: "documents",
-      storagePath: PATH,
-      requiredPrefix: "verification/u1/",
+      bucket: "upload-staging",
+      storagePath: STAGED,
+      requiredPrefix: "documents/verification/u1/",
       claimedMimeType: "application/pdf",
     });
     expect(db.profileVerificationDocument.create).toHaveBeenCalledWith({
@@ -193,6 +203,7 @@ describe("POST /api/verification/documents/commit", () => {
         uploadedByUserId: "u1",
         verificationId: null,
         fileSize: 2 * MB,
+        storagePath: publishedKey(),
       }),
     });
     expect((await res.json()).data).toMatchObject({
@@ -210,7 +221,7 @@ describe("POST /api/verification/documents/commit", () => {
     expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
   });
 
-  it("re-checks the quota inside the Serializable transaction and deletes the refused object", async () => {
+  it("re-checks the quota inside the Serializable transaction and deletes the fresh copy and the staged object", async () => {
     db.profileVerificationDocument.aggregate.mockResolvedValueOnce({
       _sum: { fileSize: 39 * MB },
     });
@@ -219,15 +230,21 @@ describe("POST /api/verification/documents/commit", () => {
     expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: "Serializable",
     });
-    expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
+    expect(mockDeleteAsset.mock.calls).toEqual([
+      ["documents", publishedKey()],
+      ["upload-staging", STAGED],
+    ]);
   });
 
-  it("writes no row for an owner erased while the commit was in flight, and deletes the object", async () => {
+  it("writes no row for an owner erased while the commit was in flight, and deletes the fresh copy and the staged object", async () => {
     db.$queryRaw.mockResolvedValueOnce([]);
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect(res.status).toBe(403);
     expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
-    expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
+    expect(mockDeleteAsset.mock.calls).toEqual([
+      ["documents", publishedKey()],
+      ["upload-staging", STAGED],
+    ]);
   });
 
   it("answers a replay with the row already committed", async () => {
@@ -246,32 +263,14 @@ describe("POST /api/verification/documents/commit", () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it("keeps an object another row references when the commit's transaction fails", async () => {
-    counters.referencing = 1;
+  it("deletes only its fresh copy and keeps the staged object when the commit's transaction fails", async () => {
     db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect(res.status).toBe(500);
-    expect(db.profileVerificationDocument.count).toHaveBeenCalledWith({
+    expect(mockDeleteAsset.mock.calls).toEqual([["documents", publishedKey()]]);
+    expect(db.profileVerificationDocument.count).not.toHaveBeenCalledWith({
       where: { storagePath: PATH },
     });
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
-  });
-
-  it("deletes an unreferenced object when the commit's transaction fails", async () => {
-    db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
-    const res = await post(commit, { ...declared, storagePath: PATH });
-    expect(res.status).toBe(500);
-    expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
-  });
-
-  it("keeps the object when the reference count itself fails", async () => {
-    db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
-    db.profileVerificationDocument.count.mockRejectedValueOnce(
-      new Error("connection reset"),
-    );
-    const res = await post(commit, { ...declared, storagePath: PATH });
-    expect(res.status).toBe(500);
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
   });
 
   it("answers with the row an overlapping commit wrote, re-checked inside the transaction", async () => {
@@ -291,7 +290,11 @@ describe("POST /api/verification/documents/commit", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).data.id).toBe("doc_0");
     expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    // Its own copy is unreferenced; the other commit's row names the other copy.
+    expect(mockDeleteAsset.mock.calls).toEqual([
+      ["documents", publishedKey()],
+      ["upload-staging", STAGED],
+    ]);
   });
 
   it("is no longer a multipart POST on the collection route", () => {

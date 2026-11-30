@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
- * Replacing a material never byte-checks a path a material row already holds:
- * the byte check deletes a refused object, so it runs only on fresh uploads.
+ * Replacing a material byte-checks only a staged object: another material's
+ * key is never a commit path, so the check can never delete it.
  */
 import { handleReplaceMaterial } from "@/app/api/plans/shared/materials-handler";
 import prisma from "@/lib/prisma";
@@ -17,9 +17,9 @@ interface Row {
 }
 
 const FOLDER = "plans/consultation-plans/plan-1";
-const PATH_A = `${FOLDER}/a.pdf`;
-const PATH_B = `${FOLDER}/b.pdf`;
-const PATH_FRESH = `${FOLDER}/fresh.png`;
+const PATH_A = `${FOLDER}/aaaaaaaa-2222-4333-8444-555555555555.pdf`;
+const PATH_B = `${FOLDER}/bbbbbbbb-2222-4333-8444-555555555555.pdf`;
+const PATH_FRESH = `${FOLDER}/cccccccc-2222-4333-8444-555555555555.png`;
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]);
 
 let mockRows: Row[];
@@ -30,6 +30,19 @@ const mockRemove = jest.fn(async (..._args: unknown[]) => ({
   error: null,
 }));
 const mockUpdateMany = jest.fn(async (..._args: unknown[]) => ({ count: 1 }));
+const mockDeleteAsset = jest.fn(async (..._args: unknown[]) => true);
+const mockCopy = jest.fn(async (_from: string, to: string) => ({
+  data: { path: to },
+  error: null,
+}));
+const mockInfo = jest.fn(
+  async (
+    ..._args: unknown[]
+  ): Promise<{
+    data: { size: number } | null;
+    error: { status: number; statusCode: string } | null;
+  }> => ({ data: { size: 100 }, error: null }),
+);
 
 const row = (id: string, storagePath: string): Row => ({
   id,
@@ -102,10 +115,12 @@ jest.mock("@/lib/supabase", () => ({
 }));
 jest.mock("@/lib/supabase-storage-core", () => ({
   generateStorageFileName: jest.fn(),
+  deleteAsset: (...args: unknown[]) => mockDeleteAsset(...args),
   supabaseAdmin: {
     storage: {
       from: () => ({
-        info: async () => ({ data: { size: 100 }, error: null }),
+        copy: (from: string, to: string) => mockCopy(from, to),
+        info: (...args: unknown[]) => mockInfo(...args),
         createSignedUrl: async () => ({
           data: { signedUrl: "https://storage.test/signed" },
           error: null,
@@ -148,10 +163,15 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it("answers a conflict for another material's path without touching its object", async () => {
+it("finds no staged object for another material's key and never touches its object", async () => {
+  mockInfo.mockImplementationOnce(async () => ({
+    data: null,
+    error: { status: 404, statusCode: "404" },
+  }));
   const response = await replaceB(PATH_A);
-  expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ code: "SUPERSEDED" });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ code: "STORAGE_MISSING" });
+  expect(mockInfo).toHaveBeenCalledWith(`documents/${PATH_A}`);
   expect(mockRemove).not.toHaveBeenCalled();
   expect(deletePlanMaterial).not.toHaveBeenCalled();
   expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -170,13 +190,13 @@ it("replays the material's own current path without touching storage", async () 
   expect(prisma.$transaction).not.toHaveBeenCalled();
 });
 
-it("still refuses a fresh upload whose bytes disagree with its type and deletes it", async () => {
+it("still refuses a fresh upload whose bytes disagree with its type and deletes only its staged object", async () => {
   const response = await replaceB(PATH_FRESH);
   expect(response.status).toBe(415);
   expect(await response.json()).toMatchObject({
     code: "UNSUPPORTED_FILE_TYPE",
   });
-  expect(mockRemove).toHaveBeenCalledWith([PATH_FRESH]);
+  expect(mockRemove).toHaveBeenCalledWith([`documents/${PATH_FRESH}`]);
   expect(mockUpdateMany).not.toHaveBeenCalled();
 });
 
@@ -196,20 +216,32 @@ function replaceBWithPdf(storagePath: string) {
   );
 }
 
+const PATH_GRANT = `${FOLDER}/dddddddd-2222-4333-8444-555555555555.pdf`;
+
 it("swaps in a fresh upload for a live owner", async () => {
-  const fresh = `${FOLDER}/fresh.pdf`;
-  const response = await replaceBWithPdf(fresh);
+  const response = await replaceBWithPdf(PATH_GRANT);
   expect(response.status).toBe(200);
   expect(mockUpdateMany).toHaveBeenCalledTimes(1);
-  expect(deletePlanMaterial).not.toHaveBeenCalledWith(fresh);
+  const [[, published]] = mockCopy.mock.calls;
+  expect(byId("material-b")).toBeTruthy();
+  expect(mockUpdateMany.mock.calls[0][0]).toMatchObject({
+    data: { storagePath: published },
+  });
+  expect(deletePlanMaterial).toHaveBeenCalledWith(PATH_B);
+  expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", `documents/${PATH_GRANT}`],
+  ]);
 });
 
-it("attaches nothing when the committing owner is erased while the replace is in flight, and deletes the fresh object", async () => {
-  const fresh = `${FOLDER}/fresh.pdf`;
+it("attaches nothing when the committing owner is erased while the replace is in flight, and deletes its fresh copy and staged object", async () => {
   mockCommitterErased = true;
-  const response = await replaceBWithPdf(fresh);
+  const response = await replaceBWithPdf(PATH_GRANT);
   expect(response.status).toBe(403);
   expect(mockUpdateMany).not.toHaveBeenCalled();
-  expect(deletePlanMaterial).toHaveBeenCalledWith(fresh);
-  expect(deletePlanMaterial).not.toHaveBeenCalledWith(PATH_B);
+  const [[, published]] = mockCopy.mock.calls;
+  expect(mockDeleteAsset.mock.calls).toEqual([
+    ["documents", published],
+    ["upload-staging", `documents/${PATH_GRANT}`],
+  ]);
+  expect(deletePlanMaterial).not.toHaveBeenCalled();
 });
