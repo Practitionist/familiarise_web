@@ -144,6 +144,34 @@ describe("multipart calls", () => {
     ).rejects.toThrow(/did not advance/);
   });
 
+  it("propagates a body read that fails after a 200 instead of answering no parts", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "",
+      text: async () => {
+        throw new Error("socket hang up");
+      },
+    }) as unknown as typeof fetch;
+    await expect(
+      listR2MultipartParts({ key: "k.mp4", uploadId: "u" }),
+    ).rejects.toThrow(/socket hang up/);
+  });
+
+  it("answers a complete, empty listing with no parts", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(
+        xml(
+          200,
+          "<ListPartsResult><IsTruncated>false</IsTruncated></ListPartsResult>",
+        ),
+      ) as unknown as typeof fetch;
+    await expect(
+      listR2MultipartParts({ key: "k.mp4", uploadId: "u" }),
+    ).resolves.toEqual([]);
+  });
+
   it.each([
     ["ListParts", () => listR2MultipartParts({ key: "k.mp4", uploadId: "u" })],
     [
