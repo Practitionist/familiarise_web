@@ -478,14 +478,14 @@ async function readPendingById(
 
 /**
  * One listed page: "handled" when every refund on it was handed over or passed
- * over, "cut" when the run's deadline stopped it first, "unread" when its rows
- * could not be read (the error is in the run's result).
+ * over, `cutAfter` when the run's deadline stopped it after that many, "unread"
+ * when its rows could not be read (the error is in the run's result).
  */
 async function handleRefundPage(
   pass: RefundPass,
   page: RazorpayListedRefund[],
   outOfTime: () => boolean,
-): Promise<"handled" | "cut" | "unread"> {
+): Promise<"handled" | "unread" | { cutAfter: number }> {
   let rows: Awaited<ReturnType<typeof readPageRows>>;
   try {
     rows = await readPageRows(page);
@@ -494,12 +494,12 @@ async function handleRefundPage(
     return "unread";
   }
   const { known, localOrders } = rows;
-  for (const listed of page) {
+  for (const [done, listed] of page.entries()) {
     const localOrderId = localOrders.get(listed.payment_id);
     if (passOverRefund(pass, listed, known.has(listed.id), localOrderId)) {
       continue;
     }
-    if (outOfTime()) return "cut";
+    if (outOfTime()) return { cutAfter: done };
     await handOverRefund(pass, listed, localOrderId);
   }
   return "handled";
@@ -527,9 +527,9 @@ function expireRemembered(pass: RefundPass, windowTo: number | null): void {
 }
 
 /**
- * One bounded pass. The position moves past a page when every refund on it was
- * handed over or passed over as remembered, and past a window only at its last
- * page. A refund the handler defers, or whose hand-over throws, is remembered
+ * One bounded pass. The position moves past each refund handed over or passed
+ * over as remembered (a deadline cut resumes at the one not started), and past
+ * a window only at its last page. A refund the handler defers, or whose hand-over throws, is remembered
  * and holds the next window open back to its creation until it is imported, 7
  * days old, or has thrown as often as it is tried. A pending refund with no
  * Refund row is then read by id until the gateway settles it, for 30 days.
@@ -634,7 +634,10 @@ export async function discoverGatewayRefunds(
 
     const outcome = await handleRefundPage(pass, page, outOfTime);
     if (outcome === "unread") break;
-    if (outcome === "cut") {
+    if (outcome !== "handled") {
+      // The refunds before the cut are done, so the next run resumes at the one not started: a refund
+      // handed over again on every listing cannot keep the run from the refunds behind it.
+      skip += outcome.cutAfter;
       run.stoppedShort = { bound: "deadline", pagesHandled };
       break;
     }

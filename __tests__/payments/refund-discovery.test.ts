@@ -1143,8 +1143,10 @@ describe("the window and its position", () => {
     });
   });
 
-  it("stops at the run deadline inside a page without moving past that page", async () => {
-    mockList.mockResolvedValue([listed("rfnd_a"), listed("rfnd_b")]);
+  it("stops at the run deadline inside a page, and the next run resumes at the refund it had not started", async () => {
+    // A top-up refund: handed over with no Refund row, so every listing hands it over again.
+    db.refund.findUnique.mockResolvedValue(null);
+    mockList.mockResolvedValue([listed("rfnd_topup"), listed("rfnd_b")]);
     let handed = 0;
     mockHandleRefundCreated.mockImplementation(async () => {
       handed++;
@@ -1156,10 +1158,28 @@ describe("the window and its position", () => {
     expect(run.stoppedShort).toEqual({ bound: "deadline", pagesHandled: 0 });
     expect(positionOf(run)).toEqual({
       since: null,
-      window: { from: NOW_S - 7 * DAY_S, to: NOW_S, skip: 0 },
+      window: { from: NOW_S - 7 * DAY_S, to: NOW_S, skip: 1 },
       cutRuns: 1,
       deferred: [],
     });
+
+    mockReadCheckpoint.mockResolvedValue(run.checkpoint);
+    mockList.mockResolvedValue([listed("rfnd_b")]);
+    const next = await discoverGatewayRefunds(
+      () => handed >= 2,
+      minutesLater(15),
+    );
+
+    expect(mockList).toHaveBeenLastCalledWith(
+      { from: NOW_S - 7 * DAY_S, to: NOW_S },
+      100,
+      1,
+    );
+    expect(mockHandleRefundCreated.mock.calls.map((c) => c[0])).toEqual([
+      "rfnd_topup",
+      "rfnd_b",
+    ]);
+    expect(positionOf(next).window).toBeNull();
   });
 
   it("moves past a refund whose hand-over throws, and holds the next window open to try it again", async () => {
