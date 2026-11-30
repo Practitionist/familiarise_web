@@ -29,7 +29,7 @@ const row = (id: string, appointmentId: string, appointmentType: string) => ({
   },
 });
 
-describe("listRecordingsScoped: refunded 1:1 learner", () => {
+describe("listRecordingsScoped: refunded learner", () => {
   it("strips preview media only where every paid payment was fully refunded", async () => {
     mockFindMany.mockResolvedValue([
       row("refunded", "a-refunded", "CONSULTATION"),
@@ -39,12 +39,12 @@ describe("listRecordingsScoped: refunded 1:1 learner", () => {
       {
         appointmentId: "a-refunded",
         amount: 50_000,
-        refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
+        refunds: [{ amountPaise: 50_000, status: "SUCCEEDED", metadata: null }],
       },
       {
         appointmentId: "a-partial",
         amount: 50_000,
-        refunds: [{ amountPaise: 10_000, status: "SUCCEEDED" }],
+        refunds: [{ amountPaise: 10_000, status: "SUCCEEDED", metadata: null }],
       },
     ]);
 
@@ -65,6 +65,40 @@ describe("listRecordingsScoped: refunded 1:1 learner", () => {
     expect(items[1]).toMatchObject({
       id: "partial",
       thumbnailUrl: "https://cdn.example/partial.jpg",
+    });
+  });
+
+  it("strips a refunded group seat's previews too, and keeps a free seat's", async () => {
+    mockFindMany.mockResolvedValue([
+      row("class-refunded", "a-class", "CLASS"),
+      row("webinar-free", "a-webinar", "WEBINAR"),
+    ]);
+    mockPayments.mockResolvedValue([
+      {
+        appointmentId: "a-class",
+        amount: 50_000,
+        paymentIntent: "order_1",
+        refunds: [{ amountPaise: 50_000, status: "SUCCEEDED", metadata: null }],
+      },
+    ]);
+
+    const { items } = await listRecordingsScoped({
+      scope: { kind: "personal" },
+      userId: "learner-1",
+    });
+
+    expect(mockPayments.mock.calls[0][0].where).toMatchObject({
+      appointmentId: { in: ["a-class", "a-webinar"] },
+      userId: "learner-1",
+    });
+    expect(items[0]).toMatchObject({
+      id: "class-refunded",
+      thumbnailUrl: null,
+      previewClipUrl: null,
+    });
+    expect(items[1]).toMatchObject({
+      id: "webinar-free",
+      thumbnailUrl: "https://cdn.example/webinar-free.jpg",
     });
   });
 });

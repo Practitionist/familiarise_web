@@ -29,7 +29,7 @@ import {
   type RecordingSourceView,
 } from "@/lib/stream/recording-sharing-contract";
 
-/** "Batch that started 3 Oct · 4 sessions recorded". */
+/** "Batch that started 3 Oct 2026, 10:00 am · 4 sessions recorded". */
 export function recordingSourceOptionLabel(
   option: RecordingSourceOption,
 ): string {

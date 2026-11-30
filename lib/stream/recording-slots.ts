@@ -369,9 +369,8 @@ export interface RecordingIdentity {
 
 /**
  * The caller's side of a booking, or null when they are neither host nor
- * entitled learner. `paymentRevoked` is set when the viewer's only succeeded
- * payment for the booking has been fully refunded: a 1:1 learner then loses
- * replay access, while a partial refund keeps it.
+ * entitled learner. `paymentRevoked` (every bought payment of the viewer's fully
+ * refunded) removes a 1:1 or group learner's playback whatever the seat says.
  */
 export function recordingViewerOf(
   booking: BookingRow,
@@ -393,7 +392,7 @@ export function recordingViewerOf(
   if (oneToOneLearner) {
     return paymentRevoked ? null : { role: "learner", booking, groupPlan };
   }
-  if (groupPlan && holdsSeat) {
+  if (groupPlan && holdsSeat && !paymentRevoked) {
     return { role: "learner", booking, groupPlan };
   }
   return null;
@@ -415,9 +414,14 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
 });
 
-export function batchLabelFor(startsAt: Date | null): string | null {
+/** "the batch that started 3 Oct" for a class, "the run that started 3 Oct" for a webinar. */
+export function batchLabelFor(
+  startsAt: Date | null,
+  kind: GroupPlan["kind"],
+): string | null {
+  const unit = kind === "CLASS" ? "batch" : "run";
   return startsAt
-    ? `the batch that started ${dayLabel.format(startsAt)}`
+    ? `the ${unit} that started ${dayLabel.format(startsAt)}`
     : null;
 }
 
@@ -640,7 +644,7 @@ function runSource(groupPlan: GroupPlan, rows: RunRow[]): RunSource {
   return {
     appointmentId: first.appointmentId,
     batchLabel:
-      batchLabelFor(startedAt) ??
+      batchLabelFor(startedAt, groupPlan.kind) ??
       (groupPlan.kind === "CLASS" ? "another batch" : "another run"),
     startsAt: startedAt,
     recordedAt: playableParts(rows)[0]?.recording.recordedAt ?? first.startsAt,
@@ -945,6 +949,7 @@ export function buildRecordingView(
           booking.class.schedulingPeriodStartsAt ??
             sessions[0]?.startsAt ??
             null,
+          "CLASS",
         )
       : null,
     viewerRole: viewer.role,
@@ -983,7 +988,9 @@ function viewerBookingSelect(userId: string) {
       select: {
         amount: true,
         paymentIntent: true,
-        refunds: { select: { amountPaise: true, status: true } },
+        refunds: {
+          select: { amountPaise: true, status: true, metadata: true },
+        },
       },
     },
     occurrences: {
@@ -1300,7 +1307,7 @@ export async function loadRecordingViews(
     const holdsSeat =
       ENTITLED_SEAT.some((status) => status === seat?.status) ||
       payments.some(isPaymentEntitled);
-    // A 1:1 learner refunded in full loses the replay; a partial refund keeps it.
+    // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
     const booking: BookingRow = {
       id: row.id,
