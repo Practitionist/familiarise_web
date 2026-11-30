@@ -108,6 +108,7 @@ beforeEach(() => {
     appointmentType: "CONSULTATION",
     isOrgContext: false,
     isProvider: false,
+    reportsAsHost: false,
     isOrgOperator: false,
     stage: "UPCOMING",
     startsAt: now,

@@ -31,6 +31,7 @@ function ctx(overrides: Partial<SupportContext> = {}): SupportContext {
     appointmentType: "CONSULTATION" as SupportContext["appointmentType"],
     isOrgContext: false,
     isProvider: false,
+    reportsAsHost: false,
     isOrgOperator: false,
     stage: "UPCOMING",
     startsAt: new Date("2026-08-01T10:00:00Z"),
@@ -137,6 +138,7 @@ describe("flow availability by context", () => {
       ctx({
         stage: "COMPLETED",
         isProvider: false,
+        reportsAsHost: false,
         reportSessions: ENDED_SESSION,
       }),
     );
@@ -144,6 +146,7 @@ describe("flow availability by context", () => {
       ctx({
         stage: "COMPLETED",
         isProvider: true,
+        reportsAsHost: true,
         reportSessions: ENDED_SESSION,
       }),
     );
@@ -212,6 +215,7 @@ describe("flow availability by context", () => {
       ctx({
         stage: "COMPLETED",
         isProvider: false,
+        reportsAsHost: false,
         reportSessions: ENDED_SESSION,
       }),
       "NO_SHOW",

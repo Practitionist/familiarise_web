@@ -34,6 +34,8 @@ export interface SupportContext {
   isOrgContext: boolean;
   /** True when the caller is the delivering side (expert/consultant). */
   isProvider: boolean;
+  /** True when the caller hosted the ended session a no-show report would be about; the no-show flows read this side. */
+  reportsAsHost: boolean;
   /**
    * True when the caller holds an ACTIVE membership with `operations.read` on
    * the appointment's organization — the org-operator party. Gates the
