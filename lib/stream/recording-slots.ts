@@ -377,9 +377,8 @@ export interface RecordingIdentity {
 
 /**
  * The caller's side of a booking, or null when they are neither host nor
- * entitled learner. `paymentRevoked` is set when the viewer's only succeeded
- * payment for the booking has been fully refunded: a 1:1 learner then loses
- * replay access, while a partial refund keeps it.
+ * entitled learner. `paymentRevoked` (every bought payment of the viewer's fully
+ * refunded) removes a 1:1 or group learner's playback whatever the seat says.
  */
 export function recordingViewerOf(
   booking: BookingRow,
@@ -401,7 +400,7 @@ export function recordingViewerOf(
   if (oneToOneLearner) {
     return paymentRevoked ? null : { role: "learner", booking, groupPlan };
   }
-  if (groupPlan && holdsSeat) {
+  if (groupPlan && holdsSeat && !paymentRevoked) {
     return { role: "learner", booking, groupPlan };
   }
   return null;
@@ -1326,7 +1325,7 @@ export async function loadRecordingViews(
     const holdsSeat =
       ENTITLED_SEAT.some((status) => status === seat?.status) ||
       payments.some(isPaymentEntitled);
-    // A 1:1 learner refunded in full loses the replay; a partial refund keeps it.
+    // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
     const booking: BookingRow = {
       id: row.id,

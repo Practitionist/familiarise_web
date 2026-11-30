@@ -182,6 +182,14 @@ describe("the slot rule", () => {
     expect(recordingViewerOf(booking, host, true, true)?.role).toBe("host");
   });
 
+  it("revokes a group learner after a full refund whatever the seat, but keeps the host", () => {
+    const host = { consultantProfileId: "host", consulteeProfileId: null };
+    const booking = classBooking("b2");
+    expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
+    expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
+    expect(recordingViewerOf(booking, host, false, true)?.role).toBe("host");
+  });
+
   it("shows the own batch's recordings as ordered parts", () => {
     const { slots } = view([
       session(1, 5, [
