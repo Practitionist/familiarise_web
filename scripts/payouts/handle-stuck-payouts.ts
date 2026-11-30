@@ -52,7 +52,12 @@ import {
   stampConsultantPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import {
+  SWEEP_START_DEADLINE_MS,
+  startDeadline,
+  startDeadlineShare,
+  type RunDeadline,
+} from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -162,13 +167,13 @@ export async function handleStuckPayouts(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<StuckPayoutsResult> {
   const limit = opts.limit ?? DEFAULT_RECONCILE_LIMIT;
-  const pastDeadline = startDeadline(opts.startedAt);
+  const startedAt = opts.startedAt ?? Date.now();
   return withCronLock(
     "handle-stuck-payouts",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
     async () => {
       try {
-        const result = await handleStuckPayoutsUnlocked(limit, pastDeadline);
+        const result = await handleStuckPayoutsUnlocked(limit, startedAt);
         if (result.failedCount > 0 || !result.success) {
           await recordSystemEvent({
             category: "PAYOUT",
@@ -195,10 +200,22 @@ export async function handleStuckPayouts(
   );
 }
 
+/** The job's cadence: the rails swap who goes first from one slot to the next. */
+const RUN_SLOT_MS = 2 * 60 * 60 * 1000;
+
+/** A row started at the last moment must be done this long after the run began, inside the ticker's abort. */
+const RUN_END_MS = SWEEP_START_DEADLINE_MS + 5_000;
+
 async function handleStuckPayoutsUnlocked(
   limit: number,
-  pastDeadline: () => boolean,
+  startedAt: number,
 ): Promise<StuckPayoutsResult> {
+  // Each rail has half of the run's start budget: the rail that goes first stops starting rows at the
+  // half, the second runs to the end and so inherits what the first left. They alternate by run.
+  const firstRail = startDeadlineShare(0.5, startedAt);
+  const secondRail = startDeadline(startedAt);
+  const orgFirst = Math.floor(startedAt / RUN_SLOT_MS) % 2 === 1;
+  const runEndsAt = startedAt + RUN_END_MS;
   const errors: string[] = [];
   let reconciledCount = 0;
   let retriedCount = 0;
@@ -242,204 +259,222 @@ async function handleStuckPayoutsUnlocked(
     `Found ${stuckPayouts.length} payouts stuck in PROCESSING for >${STUCK_THRESHOLD_HOURS}h`,
   );
 
-  const consultantStarted = await pollInRotation(
-    stuckPayouts,
-    stampConsultantPayoutsReconciled,
-    pastDeadline,
-    (payout, err) =>
-      errors.push(
-        `Payout ${payout.id}: ${err instanceof Error ? err.message : String(err)}`,
-      ),
-    async (payout) => {
-      console.log(
-        `\nProcessing stuck payout ${payout.id} for ${payout.consultantProfile.user.name || "Unknown"}`,
-      );
-      console.log(
-        `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
-      );
-      console.log(`   Provider: ${payout.provider}`);
-      console.log(
-        `   Provider Payout ID: ${payout.providerPayoutId || "none"}`,
-      );
-      console.log(`   Last updated: ${payout.updatedAt.toISOString()}`);
-      console.log(`   Retry count: ${payout.retryCount}`);
-
-      let providerPayoutId = payout.providerPayoutId;
-      if (!providerPayoutId) {
-        // #1846 N1 — no provider id does NOT mean "never sent": a submit whose
-        // reply timed out leaves exactly this row, and the transfer may exist.
-        // Ask the gateway by reference id (our row id) before resubmitting or
-        // failing. Only "none" makes either safe; a found payout is stamped and
-        // settled below like any other.
-        if (payout.provider !== PaymentGateway.RAZORPAY) {
-          // Only RazorpayX has a reference lookup; resubmitting any other
-          // provider's payout could pay twice, so an operator settles these.
-          skippedCount++;
-          errors.push(
-            `Payout ${payout.id}: ${payout.provider} payout with no provider id needs manual review`,
-          );
-          return;
-        }
-        if (!razorpayConfigured) {
-          console.log(`   Skipping - Razorpay credentials not configured`);
-          skippedCount++;
-          return;
-        }
-        const ref = await findRazorpayPayoutByReference(payout.id);
-        if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
-          errors.push(
-            `Payout ${payout.id}: reference lookup ${ref.kind} (${ref.detail})`,
-          );
-          if (ref.kind === "ambiguous") {
-            failures.add(
-              "handle-stuck-payouts.ambiguous-reference",
-              new Error(
-                "handle-stuck-payouts: several gateway payouts share one reference",
-              ),
-              { payoutId: payout.id, detail: ref.detail },
-              { level: "error" },
-            );
-          }
-          return;
-        }
-        if (ref.kind === "found") {
-          await prisma.consultantPayout.updateMany({
-            where: { id: payout.id, providerPayoutId: null },
-            data: { providerPayoutId: ref.providerPayoutId },
-          });
-          console.log(
-            `   Gateway holds ${ref.providerPayoutId} for this reference - settling it`,
-          );
-          providerPayoutId = ref.providerPayoutId;
-        }
-      }
-
-      if (!providerPayoutId) {
-        console.log(`   Gateway holds no payout for this reference`);
-
-        if (payout.netAmount !== null) {
-          // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
-          const retry = await retryStagedConsultantPayout(payout.id, failures);
-          console.log(`   Retry in place: ${retry.kind}`);
-          const outcome = noteRetry(retry, payout, failures);
-          if (outcome === "retried") retriedCount++;
-          else if (outcome === "parked") parked.push(payout.id);
-          else skippedCount++;
-        } else if (retryCeilingReached(payout.retryCount)) {
-          // Claimed but never staged, so nothing was ever sent: at the ceiling it fails and the expert is told.
-          const failed = await failConsultantPayoutNeverSent(
-            payout.id,
-            retryCeilingReason(payout.failureReason),
-          );
-          if (!failed) {
-            skippedCount++;
-            console.log(
-              `   Skipped — payout left PROCESSING concurrently (webhook won)`,
-            );
-          } else {
-            failedCount++;
-            console.log(
-              `   Marked as permanently FAILED (max retries reached); earnings released`,
-            );
-          }
-        } else {
-          // Claimed but never staged, so nothing was ever sent: back to APPROVED for
-          // the disbursement run. A CAS, because a concurrent run or a webhook can
-          // move the row while this job is out on the gateway.
-          const reset = await prisma.consultantPayout.updateMany({
-            where: {
-              id: payout.id,
-              status: PayoutStatus.PROCESSING,
-              providerPayoutId: null,
-            },
-            data: {
-              status: PayoutStatus.APPROVED,
-              retryCount: { increment: 1 },
-            },
-          });
-          if (reset.count === 0) {
-            // Whoever moved it owns the row now — never re-arm it from here.
-            skippedCount++;
-            console.log(
-              `   Skipped — raced: a concurrent process-payouts run or payout webhook moved it`,
-            );
-          } else {
-            retriedCount++;
-            console.log(
-              `   Reset to APPROVED for retry (attempt ${payout.retryCount + 1})`,
-            );
-          }
-        }
-        return;
-      }
-
-      // Query gateway for actual status
-      let lookup: PayoutLookup | null = null;
-
-      if (payout.provider === PaymentGateway.RAZORPAY) {
-        if (!razorpayConfigured) {
-          console.log(`   Skipping - Razorpay credentials not configured`);
-          skippedCount++;
-          return;
-        }
-        lookup = await getRazorpayPayoutStatus(providerPayoutId);
-      }
-
-      const read = lookup ? classifyPayoutStatusRead(lookup) : null;
-      if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
-        console.warn(
-          `   Gateway does not know ${providerPayoutId} (${read.detail}) - holding`,
-        );
-        held.push(payout.id);
-        failures.add(
-          STATUS_READ_HELD,
-          new Error("A payout's gateway id is unknown to the gateway; held"),
-          { payoutId: payout.id, providerPayoutId, detail: read.detail },
-          { level: "error" },
-        );
-        return;
-      }
-      if (!read || read.kind === "HOLD") {
-        console.log(`   The status read proved nothing - skipping`);
+  const consultantRail = (pastDeadline: RunDeadline) =>
+    pollInRotation(
+      stuckPayouts,
+      stampConsultantPayoutsReconciled,
+      pastDeadline,
+      (payout, err) =>
         errors.push(
-          read?.why === "UNKNOWN_STATUS"
-            ? `Payout ${payout.id}: Unknown gateway status ${read.detail}`
-            : `Payout ${payout.id}: Could not query gateway status${read ? ` (${read.detail})` : ""}`,
-        );
-        return;
-      }
-
-      // The webhook engine records the money for every transition and is idempotent against a live webhook.
-      const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
-      console.log(`   Gateway status: ${read.gatewayStatus}`);
-      if (mappedStatus !== payout.status) {
-        await handlePayoutWebhook(
-          payout.provider,
-          providerPayoutId,
-          mappedStatus,
-          read.kind === "FAILED" || read.kind === "REVERSED"
-            ? read.gatewayReason
-            : undefined,
-          read.kind === "COMPLETED" ? read.utr : undefined,
-        );
-
+          `Payout ${payout.id}: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      async (payout) => {
         console.log(
-          `   Reconciled via webhook handler: ${payout.status} → ${mappedStatus}`,
+          `\nProcessing stuck payout ${payout.id} for ${payout.consultantProfile.user.name || "Unknown"}`,
         );
-        reconciledCount++;
-      } else {
-        console.log(`   Status unchanged (${mappedStatus})`);
-      }
-    },
-  );
+        console.log(
+          `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
+        );
+        console.log(`   Provider: ${payout.provider}`);
+        console.log(
+          `   Provider Payout ID: ${payout.providerPayoutId || "none"}`,
+        );
+        console.log(`   Last updated: ${payout.updatedAt.toISOString()}`);
+        console.log(`   Retry count: ${payout.retryCount}`);
 
-  const org = await handleStuckOrgPayouts(
-    stuckThreshold,
-    razorpayConfigured,
-    limit,
-    pastDeadline,
-    failures,
-  );
+        let providerPayoutId = payout.providerPayoutId;
+        if (!providerPayoutId) {
+          // #1846 N1 — no provider id does NOT mean "never sent": a submit whose
+          // reply timed out leaves exactly this row, and the transfer may exist.
+          // Ask the gateway by reference id (our row id) before resubmitting or
+          // failing. Only "none" makes either safe; a found payout is stamped and
+          // settled below like any other.
+          if (payout.provider !== PaymentGateway.RAZORPAY) {
+            // Only RazorpayX has a reference lookup; resubmitting any other
+            // provider's payout could pay twice, so an operator settles these.
+            skippedCount++;
+            errors.push(
+              `Payout ${payout.id}: ${payout.provider} payout with no provider id needs manual review`,
+            );
+            return;
+          }
+          if (!razorpayConfigured) {
+            console.log(`   Skipping - Razorpay credentials not configured`);
+            skippedCount++;
+            return;
+          }
+          const ref = await findRazorpayPayoutByReference(payout.id);
+          if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
+            errors.push(
+              `Payout ${payout.id}: reference lookup ${ref.kind} (${ref.detail})`,
+            );
+            if (ref.kind === "ambiguous") {
+              failures.add(
+                "handle-stuck-payouts.ambiguous-reference",
+                new Error(
+                  "handle-stuck-payouts: several gateway payouts share one reference",
+                ),
+                { payoutId: payout.id, detail: ref.detail },
+                { level: "error" },
+              );
+            }
+            return;
+          }
+          if (ref.kind === "found") {
+            await prisma.consultantPayout.updateMany({
+              where: { id: payout.id, providerPayoutId: null },
+              data: { providerPayoutId: ref.providerPayoutId },
+            });
+            console.log(
+              `   Gateway holds ${ref.providerPayoutId} for this reference - settling it`,
+            );
+            providerPayoutId = ref.providerPayoutId;
+          }
+        }
+
+        if (!providerPayoutId) {
+          console.log(`   Gateway holds no payout for this reference`);
+
+          if (payout.netAmount !== null) {
+            // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
+            const retry = await retryStagedConsultantPayout(
+              payout.id,
+              failures,
+              {
+                deadlineAt: runEndsAt,
+              },
+            );
+            console.log(`   Retry in place: ${retry.kind}`);
+            const outcome = noteRetry(retry, payout, failures);
+            if (outcome === "retried") retriedCount++;
+            else if (outcome === "parked") parked.push(payout.id);
+            else skippedCount++;
+          } else if (retryCeilingReached(payout.retryCount)) {
+            // Claimed but never staged, so nothing was ever sent: at the ceiling it fails and the expert is told.
+            const failed = await failConsultantPayoutNeverSent(
+              payout.id,
+              retryCeilingReason(payout.failureReason),
+            );
+            if (!failed) {
+              skippedCount++;
+              console.log(
+                `   Skipped — payout left PROCESSING concurrently (webhook won)`,
+              );
+            } else {
+              failedCount++;
+              console.log(
+                `   Marked as permanently FAILED (max retries reached); earnings released`,
+              );
+            }
+          } else {
+            // Claimed but never staged, so nothing was ever sent: back to APPROVED for
+            // the disbursement run. A CAS, because a concurrent run or a webhook can
+            // move the row while this job is out on the gateway.
+            const reset = await prisma.consultantPayout.updateMany({
+              where: {
+                id: payout.id,
+                status: PayoutStatus.PROCESSING,
+                providerPayoutId: null,
+              },
+              data: {
+                status: PayoutStatus.APPROVED,
+                retryCount: { increment: 1 },
+              },
+            });
+            if (reset.count === 0) {
+              // Whoever moved it owns the row now — never re-arm it from here.
+              skippedCount++;
+              console.log(
+                `   Skipped — raced: a concurrent process-payouts run or payout webhook moved it`,
+              );
+            } else {
+              retriedCount++;
+              console.log(
+                `   Reset to APPROVED for retry (attempt ${payout.retryCount + 1})`,
+              );
+            }
+          }
+          return;
+        }
+
+        // Query gateway for actual status
+        let lookup: PayoutLookup | null = null;
+
+        if (payout.provider === PaymentGateway.RAZORPAY) {
+          if (!razorpayConfigured) {
+            console.log(`   Skipping - Razorpay credentials not configured`);
+            skippedCount++;
+            return;
+          }
+          lookup = await getRazorpayPayoutStatus(providerPayoutId);
+        }
+
+        const read = lookup ? classifyPayoutStatusRead(lookup) : null;
+        if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
+          console.warn(
+            `   Gateway does not know ${providerPayoutId} (${read.detail}) - holding`,
+          );
+          held.push(payout.id);
+          failures.add(
+            STATUS_READ_HELD,
+            new Error("A payout's gateway id is unknown to the gateway; held"),
+            { payoutId: payout.id, providerPayoutId, detail: read.detail },
+            { level: "error" },
+          );
+          return;
+        }
+        if (!read || read.kind === "HOLD") {
+          console.log(`   The status read proved nothing - skipping`);
+          errors.push(
+            read?.why === "UNKNOWN_STATUS"
+              ? `Payout ${payout.id}: Unknown gateway status ${read.detail}`
+              : `Payout ${payout.id}: Could not query gateway status${read ? ` (${read.detail})` : ""}`,
+          );
+          return;
+        }
+
+        // The webhook engine records the money for every transition and is idempotent against a live webhook.
+        const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
+        console.log(`   Gateway status: ${read.gatewayStatus}`);
+        if (mappedStatus !== payout.status) {
+          await handlePayoutWebhook(
+            payout.provider,
+            providerPayoutId,
+            mappedStatus,
+            read.kind === "FAILED" || read.kind === "REVERSED"
+              ? read.gatewayReason
+              : undefined,
+            read.kind === "COMPLETED" ? read.utr : undefined,
+          );
+
+          console.log(
+            `   Reconciled via webhook handler: ${payout.status} → ${mappedStatus}`,
+          );
+          reconciledCount++;
+        } else {
+          console.log(`   Status unchanged (${mappedStatus})`);
+        }
+      },
+    );
+
+  const orgRail = (pastDeadline: RunDeadline) =>
+    handleStuckOrgPayouts(
+      stuckThreshold,
+      razorpayConfigured,
+      limit,
+      pastDeadline,
+      runEndsAt,
+      failures,
+    );
+  let consultantStarted: number;
+  let org: StuckOrgPayoutsRun;
+  if (orgFirst) {
+    org = await orgRail(firstRail);
+    consultantStarted = await consultantRail(secondRail);
+  } else {
+    consultantStarted = await consultantRail(firstRail);
+    org = await orgRail(secondRail);
+  }
   reconciledCount += org.reconciled;
   retriedCount += org.retried;
   skippedCount += org.skipped;
@@ -494,7 +529,8 @@ async function handleStuckOrgPayouts(
   stuckThreshold: Date,
   razorpayConfigured: boolean,
   limit: number,
-  pastDeadline: () => boolean,
+  pastDeadline: RunDeadline,
+  runEndsAt: number,
   failures: RunFailureReporter,
 ): Promise<StuckOrgPayoutsRun> {
   const run: StuckOrgPayoutsRun = {
@@ -533,7 +569,7 @@ async function handleStuckOrgPayouts(
       ),
     async (payout) => {
       try {
-        await reconcileStuckOrgPayout(payout, run, failures);
+        await reconcileStuckOrgPayout(payout, run, runEndsAt, failures);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         run.errors.push(`OrgPayout ${payout.id}: ${message}`);
@@ -550,6 +586,7 @@ async function reconcileStuckOrgPayout(
     retryCount: number;
   },
   run: StuckOrgPayoutsRun,
+  runEndsAt: number,
   failures: RunFailureReporter,
 ): Promise<void> {
   let gatewayPayoutId = payout.gatewayPayoutId;
@@ -563,7 +600,9 @@ async function reconcileStuckOrgPayout(
     }
     if (ref.kind === "none") {
       // The same retry in place, ceiling and key window as the consultant rail.
-      const retry = await retryStagedOrgPayout(payout.id, {});
+      const retry = await retryStagedOrgPayout(payout.id, {
+        deadlineAt: runEndsAt,
+      });
       const outcome = noteRetry(retry, payout, failures);
       if (outcome === "retried") run.retried++;
       else if (outcome === "parked") run.parked.push(payout.id);

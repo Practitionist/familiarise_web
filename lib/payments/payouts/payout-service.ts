@@ -2267,6 +2267,7 @@ async function parkConsultantPayoutTx(
 export async function retryStagedConsultantPayout(
   payoutId: string,
   failures: RunFailureReporter,
+  opts: { deadlineAt?: number } = {},
 ): Promise<StagedPayoutRetry> {
   const decision = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -2351,6 +2352,7 @@ export async function retryStagedConsultantPayout(
       { ...row, amount: netAmount },
       account,
       () => {},
+      opts.deadlineAt,
     );
     await prisma.consultantPayout.updateMany({
       where: { id: payoutId, providerPayoutId: null },
@@ -2396,6 +2398,7 @@ async function processRazorpayPayout(
     accountType: string;
   },
   onSubmit: () => void,
+  deadlineAt?: number,
 ): Promise<string> {
   if (!isRazorpayPayoutsConfigured()) {
     throw new Error("RazorpayX Payouts not configured");
@@ -2434,6 +2437,7 @@ async function processRazorpayPayout(
       payoutId: payout.id,
       source: "familiarise_platform",
     },
+    ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
 
   return result.id;

@@ -842,3 +842,53 @@ describe("an operator resolves a parked payout", () => {
     expect(mockPayout.status).toBe("PROCESSING");
   });
 });
+describe("each rail has its own share of a run's time", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("a consultant backlog never starves an organisation payout: it is retried on every run, whichever rail goes first", async () => {
+    const SLOT = 2 * 3_600_000;
+    const base = Math.floor(Date.now() / SLOT) * SLOT;
+    let now = base;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+    mockOrgPayouts.push({
+      id: "op_1",
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      retryCount: 0,
+      updatedAt: new Date(0),
+    });
+    // Five stuck consultant payouts, each lookup five seconds of a slow gateway.
+    const backlog = [1, 2, 3, 4, 5].map((n) => ({
+      ...mockCopy(mockPayout),
+      id: `po_slow_${n}`,
+    }));
+    listPayouts.mockImplementation(
+      async ({ referenceId }: { referenceId: string }) => {
+        if (referenceId === "op_1") return { entity: "collection", items: [] };
+        now += 5_000;
+        throw new Error("503");
+      },
+    );
+    mockRetryOrg.mockResolvedValue({
+      kind: "held",
+      reason: "an earning's payment has a live dispute",
+      hold: "DISPUTE",
+    });
+
+    // Two consecutive runs: the rails swap who goes first.
+    for (const startedAt of [base, base + SLOT]) {
+      now = startedAt;
+      (mockDb.consultantPayout.findMany as jest.Mock).mockResolvedValueOnce(
+        backlog,
+      );
+      await handleStuckPayouts({ startedAt });
+    }
+
+    expect(mockRetryOrg).toHaveBeenCalledTimes(2);
+    // The retry is told when the run must be done, so its transaction and gateway call end by then.
+    for (const [id, opts] of mockRetryOrg.mock.calls) {
+      expect(id).toBe("op_1");
+      expect((opts as { deadlineAt: number }).deadlineAt).toBeGreaterThan(base);
+    }
+  });
+});
