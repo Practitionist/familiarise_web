@@ -179,7 +179,7 @@ The retry is the same call. Running `scrubUser` on a user who is already erased 
 
 A signed upload link issued before erasure can still land a file afterwards, so two rules close that gap. Every commit into a folder the purge lists refuses an erased owner and removes its own upload (`lockUnerasedUserTx` in `lib/compliance/erasure/live-owner.ts`; the image commit answers `FORBIDDEN`). Booking documents are not in this guard, because erasure does not purge their folders. And the storage reconciler (`reconcile-document-storage`, daily at 03:05 UTC) purges again the folders of every user erased in the last 48 hours, at most 25 users a run (`repurgeRecentlyErased`), so a late upload is removed within 48 hours; the window is one daily run plus the life of a signed link. How long a signed link really lives at the vendor is unverified.
 
-If nobody re-runs it, the storage reconciler is the backstop. An object that no row names is deleted after a grace period, with guards that stop a fault from emptying a bucket:
+If nobody re-runs it, the storage reconciler is the backstop. The grace period is an eligibility threshold, not a deadline: an object that no row names becomes eligible for deletion once it is older than the grace period, and the first run that reaches it and does not refuse it deletes it. Guards stop a fault from emptying a bucket:
 
 - **Supabase `documents` and `support-attachments`:** 7 days, and the run aborts if a storage health probe fails.
 - **Supabase image buckets (`profile-images`, `plan-images`, `organization-images`, `profile-media`):** 7 days; a bucket where no row names any object, or where more than half the objects look orphaned, is left alone and the run reports why.
@@ -187,7 +187,7 @@ If nobody re-runs it, the storage reconciler is the backstop. An object that no 
 - **Supabase `upload-staging` (private):** objects older than 24 hours, up to 500 deletes per run, so an upload that was never committed does not outlive a day.
 - **R2 digital products:** 1 day. The same sweep aborts an erased creator's superseded file whose upload session is unfinished, once R2 confirms the abort.
 
-The limits are plain. A guard that refuses leaves its objects until a person looks at the report. The recordings sweep releases only recording upload sessions; an erasure-aborted product file session keeps its row until a re-run releases it, and an unfinished R2 part upload is aborted by the bucket's lifecycle rule (owner step 3 below).
+The limits are plain. With every component behaving as designed, a file can still outlive the threshold for three reasons: a run refuses the page (the guard that fires when a bucket has no named object, or when more than half the page looks orphaned), the scheduled job fleet is paused before launch, or a failed vendor delete waits for the next retry, which for an erasure request may be an operator processing it again. A guard that refuses leaves its objects until a person looks at the report. The recordings sweep releases only recording upload sessions; an erasure-aborted product file session keeps its row until a re-run, though its object is still swept by the digital products sweep and an unfinished R2 part upload is aborted by the bucket's lifecycle rule (owner step 3 below).
 
 ```mermaid
 flowchart TD
@@ -219,7 +219,9 @@ flowchart TD
 
 A plan's materials leave with the user only when the plan is personal (no organisation owns it, and no material is tagged with an organisation), has no pending or accepted co-host, and no booking would still let a learner open its materials (`NO_LEARNER_ENTITLED` in `lib/plans/material-access.ts`). Organisation plans keep their materials. Organisation-owned digital products survive a member's erasure, because the scrub filters on the product's consultant owner (`scrubDigitalProductsTx` in `lib/digital-products/erasure.ts`) and an organisation product has none. Erasure no longer touches a recording listing, because there is none.
 
-Edge case: the process stops between the commit and the first vendor call. Expected: a re-run of the erasure finishes every delete from the durable owners in the table above, and no file outlives the reconciler's grace period.
+Edge case: the process stops between the commit and the first vendor call. Expected: once a retry succeeds (a re-run of the erasure, or the next reconciler run that is not refused), every file is deleted from the durable owners in the table above. While a guard refuses or the job fleet is paused, each file keeps a named cleanup owner (the folder, the `ABORTED` upload row, the `EXPIRED` recording row, or the refused-page cursor in the reconciler's report) and nothing is silently dropped.
+
+Edge case: a signed upload link was issued before the erasure and is still usable, so an object can land after the purge. The design answers it in three ways: every upload lands in a private staging area that no row references, the commit step refuses a file for an erased owner, and the storage reconciler deletes staged files once they pass its age threshold.
 
 ## Invariants in plain English
 
