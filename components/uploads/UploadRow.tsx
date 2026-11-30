@@ -104,6 +104,7 @@ export function UploadRow({
       </div>
       <div className="flex items-center gap-1">
         {row.state === "queued" && action("Remove", actions.onRemove)}
+        {row.state === "checking" && action("Cancel", actions.onCancel)}
         {row.state === "uploading" && (
           <>
             {action("Pause", actions.onPause)}

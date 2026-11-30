@@ -20,8 +20,23 @@ export const recordingSourceOptionSchema = z.object({
   label: z.string(),
   /** Sessions with a recording a pin would share. */
   recordedSessions: z.number().int().nonnegative(),
+  /** Present only when the text would match another option's: "12 learners", then "· created first". */
+  discriminator: z.string().optional(),
 });
 export type RecordingSourceOption = z.infer<typeof recordingSourceOptionSchema>;
+
+/** "Batch that started 3 Oct 2026, 10:00 am · 4 sessions recorded", plus the discriminator when there is one. */
+export function recordingSourceOptionLabel(
+  option: RecordingSourceOption,
+): string {
+  const n = option.recordedSessions;
+  const recorded =
+    n === 0
+      ? "no recordings yet"
+      : `${n} session${n === 1 ? "" : "s"} recorded`;
+  const text = `${option.label} · ${recorded}`;
+  return option.discriminator ? `${text} · ${option.discriminator}` : text;
+}
 
 export const recordingSourceViewSchema = z.object({
   sourceId: z.string().nullable(),

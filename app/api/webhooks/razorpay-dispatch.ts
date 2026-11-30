@@ -98,6 +98,8 @@ const disputeEntitySchema = z.object({
   respond_by: z.number().nullable().optional(),
   phase: z.string().nullable().optional(),
   deduct_at_onset: z.boolean().optional(),
+  /** Whole paise Razorpay pulled from the balance; read when the created event already carries a verdict. */
+  amount_deducted: z.number().int().nonnegative().safe().nullable().optional(),
 });
 
 const payoutEntitySchema = z.object({
@@ -539,6 +541,7 @@ export async function processRazorpayWebhookEvent(
             isRedrive: !claim,
             phase: disputeCreatedEvent.phase ?? null,
             webhookEventId: eventId,
+            amountDeductedPaise: disputeCreatedEvent.amount_deducted ?? null,
           },
         );
         if (createdResult instanceof DeferSignal) {

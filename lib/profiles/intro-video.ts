@@ -1,26 +1,30 @@
 import "server-only";
 
 import prisma from "@/lib/prisma";
-import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
-import { readStoredObjectHead } from "@/lib/documents/storage-verify";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
 import {
   publicObjectUrl,
   storagePathFromPublicUrl,
 } from "@/lib/storage/public-object-url";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import {
+  discardPublished,
   discardStaged,
+  isGrantKey,
+  isKeyOfGrant,
   publishStaged,
+  readStagedObject,
+  signStagedRead,
   signStagedUpload,
-  stagingKey,
 } from "@/lib/storage/upload-staging";
 import {
   deleteAsset,
   generateStorageFileName,
-  supabaseAdmin,
 } from "@/lib/supabase-storage-core";
 import {
   INTRO_VIDEO_CONTENT_TYPE,
@@ -33,7 +37,7 @@ import {
 /**
  * A consultant's intro video: the browser PUTs an MP4 to the private staging
  * bucket at `profile-media/<path>`; the commit probes the staged object by
- * ranged reads, copies a passing file into `profile-media`, swaps
+ * ranged reads, copies a passing file to a fresh key in `profile-media`, swaps
  * `videoIntroPath` by compare-and-swap, and deletes the staged and previous
  * objects only after a won write.
  */
@@ -41,7 +45,6 @@ import {
 const BUCKET = "profile-media";
 /** The probe's whole budget; the edge times a request out near 26 s. */
 const PROBE_TIMEOUT_MS = 15_000;
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 /** The caller's own profile; every path is derived from it, never from the client. */
 export interface IntroVideoOwner {
@@ -62,11 +65,9 @@ function supabaseUrl(): string {
   return process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 }
 
-/** A key this module minted for the owner; anything else is refused. */
-function isOwnKey(owner: IntroVideoOwner, path: string): boolean {
-  return new RegExp(`^intro/${owner.consultantProfileId}/${UUID}\\.mp4$`).test(
-    path,
-  );
+/** A grant key this module minted for the owner; a published key or anything else is refused. */
+function isOwnGrant(owner: IntroVideoOwner, path: string): boolean {
+  return isGrantKey(folderOf(owner), path) && path.endsWith(".mp4");
 }
 
 /** The object a stored URL names inside the owner's folder; null for anything else. */
@@ -112,12 +113,8 @@ class RangeReadError extends Error {}
  * probe read. A response that is not the requested range is never read in full.
  */
 async function probeStagedVideo(path: string, size: number): Promise<Mp4Probe> {
-  if (!supabaseAdmin) throw new RangeReadError("No storage client");
-  const { data, error } = await supabaseAdmin.storage
-    .from(UPLOAD_STAGING_BUCKET)
-    .createSignedUrl(stagingKey(BUCKET, path), 60);
-  if (error || !data?.signedUrl) throw new RangeReadError("No signed link");
-  const signedUrl = data.signedUrl;
+  const signedUrl = await signStagedRead(BUCKET, path, 60);
+  if (!signedUrl) throw new RangeReadError("No signed link");
   const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
   return probeMp4({
     size,
@@ -139,32 +136,42 @@ async function probeStagedVideo(path: string, size: number): Promise<Mp4Probe> {
 }
 
 /**
- * Commits a staged intro video: a key minted for this owner, at most 50 MB,
- * H.264 with AAC or no audio, at most 120 s. A refused staged object is
- * deleted; a published one is never deleted here; a replay answers the committed video.
+ * Commits a staged intro video: a grant key minted for this owner, at most
+ * 50 MB, H.264 with AAC or no audio, at most 120 s. A refused staged object is
+ * deleted; a commit whose write does not win deletes only the copy it made.
+ * A replay of the grant the column holds answers that video.
  */
 export async function commitIntroVideo(
   owner: IntroVideoOwner,
   path: string,
 ): Promise<{ ok: true; url: string; durationSeconds: number } | Refusal> {
-  if (!isOwnKey(owner, path)) return { ok: false, code: "VIDEO_PATH_INVALID" };
+  if (!isOwnGrant(owner, path)) {
+    return { ok: false, code: "VIDEO_PATH_INVALID" };
+  }
 
-  const url = publicObjectUrl(supabaseUrl(), BUCKET, path);
+  const replayOf = (
+    row: Awaited<ReturnType<typeof readCurrent>>,
+  ): { ok: true; url: string; durationSeconds: number } | null =>
+    row?.videoIntroPath &&
+    isKeyOfGrant(ownedPathOf(owner, row.videoIntroPath), path)
+      ? {
+          ok: true,
+          url: row.videoIntroPath,
+          durationSeconds: row.videoIntroDurationSeconds ?? 0,
+        }
+      : null;
+  // Erasure purges the intro folder; an erased owner gets no replay answer and keeps no staged object.
+  if (!(await isUnerasedUser(owner.userId))) {
+    await discardStaged(BUCKET, path);
+    return { ok: false, code: "NOT_FOUND" };
+  }
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
-  if (current.videoIntroPath === url) {
-    return {
-      ok: true,
-      url,
-      durationSeconds: current.videoIntroDurationSeconds ?? 0,
-    };
-  }
+  const replay = replayOf(current);
+  if (replay) return replay;
   const previous = current.videoIntroPath;
 
-  const stored = await readStoredObjectHead(
-    UPLOAD_STAGING_BUCKET,
-    stagingKey(BUCKET, path),
-  );
+  const stored = await readStagedObject(BUCKET, path);
   if (!stored.ok) {
     // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
     return {
@@ -199,40 +206,49 @@ export async function commitIntroVideo(
   }
   const durationSeconds = Math.round(probe.durationSeconds);
   // A failed copy keeps the staged object so a retry can publish it.
-  if (!(await publishStaged(BUCKET, path, "commitIntroVideo"))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
+  const key = await publishStaged(BUCKET, path, "commitIntroVideo");
+  if (!key) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  const url = publicObjectUrl(supabaseUrl(), BUCKET, key);
 
   // Under the owner's share lock, so the swap never lands on a user erasure has scrubbed.
-  const count = await prisma.$transaction(async (tx) => {
-    if (!(await lockUnerasedUserTx(tx, owner.userId))) return null;
-    const swapped = await tx.consultantProfile.updateMany({
-      where: {
-        id: owner.consultantProfileId,
-        userId: owner.userId,
-        videoIntroPath: previous,
-        user: { erasedAt: null },
-      },
-      data: {
-        videoIntroPath: url,
-        videoIntroDurationSeconds: durationSeconds,
-        videoIntroUrl: null,
-      },
+  // Only this commit knows its fresh copy: a write it does not win deletes that copy and keeps the staged object.
+  let count: number | null;
+  try {
+    count = await prisma.$transaction(async (tx) => {
+      if (!(await lockUnerasedUserTx(tx, owner.userId))) return null;
+      const swapped = await tx.consultantProfile.updateMany({
+        where: {
+          id: owner.consultantProfileId,
+          userId: owner.userId,
+          videoIntroPath: previous,
+          user: { erasedAt: null },
+        },
+        data: {
+          videoIntroPath: url,
+          videoIntroDurationSeconds: durationSeconds,
+          videoIntroUrl: null,
+        },
+      });
+      return swapped.count;
     });
-    return swapped.count;
-  });
+  } catch (error) {
+    await discardPublished(BUCKET, key);
+    throw error;
+  }
   if (count === null) {
-    // Erasure purges this folder; a commit that reaches it after the scrub removes its own copies.
-    await deleteAsset(BUCKET, path).catch(() => false);
+    // Erasure purges this folder; a refused commit removes its own copies and nothing else.
+    await discardPublished(BUCKET, key);
     await discardStaged(BUCKET, path);
     return { ok: false, code: "NOT_FOUND" };
   }
   if (count !== 1) {
-    // A loser deletes nothing: a retry of this key may have just won. The sweeps own both copies.
-    if ((await readCurrent(owner))?.videoIntroPath === url) {
-      return { ok: true, url, durationSeconds };
-    }
-    return { ok: false, code: "VIDEO_CHANGED" };
+    await discardPublished(BUCKET, key);
+    return (
+      replayOf(await readCurrent(owner)) ?? {
+        ok: false,
+        code: "VIDEO_CHANGED",
+      }
+    );
   }
   purgeExpertSurfaces(owner.consultantProfileId);
   await discardStaged(BUCKET, path);
@@ -250,8 +266,8 @@ export async function commitIntroVideo(
 }
 
 /**
- * Deletes the uploaded intro video, then clears its columns by compare-and-swap.
- * A failed object delete keeps the columns so it can be retried.
+ * Clears the intro video's columns by compare-and-swap, then deletes the object.
+ * VIDEO_CHANGED: the column moved and nothing was deleted; a failed delete is reported and left to the sweep.
  */
 export async function removeIntroVideo(
   owner: IntroVideoOwner,
@@ -259,10 +275,6 @@ export async function removeIntroVideo(
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
   if (!current.videoIntroPath) return { ok: true, removed: false };
-  const path = ownedPathOf(owner, current.videoIntroPath);
-  if (path && !(await deleteAsset(BUCKET, path))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   const { count } = await prisma.consultantProfile.updateMany({
     where: {
       id: owner.consultantProfileId,
@@ -272,6 +284,15 @@ export async function removeIntroVideo(
     data: { videoIntroPath: null, videoIntroDurationSeconds: null },
   });
   if (count !== 1) return { ok: false, code: "VIDEO_CHANGED" };
+  const path = ownedPathOf(owner, current.videoIntroPath);
+  if (path && !(await deleteAsset(BUCKET, path))) {
+    reportSentryMessage("Removed intro video was not deleted", {
+      subsystem: "storage",
+      op: "removeIntroVideo",
+      level: "warning",
+      extra: { bucket: BUCKET, path },
+    });
+  }
   purgeExpertSurfaces(owner.consultantProfileId);
   return { ok: true, removed: true };
 }

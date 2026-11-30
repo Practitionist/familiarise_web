@@ -25,12 +25,17 @@ jest.mock("@/lib/observability/identity", () => ({
 }));
 const mockOrgAuditCreate = jest.fn();
 const mockOrgAuditCreateMany = jest.fn();
+const mockUploadFindMany = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgAuditLog: {
       create: (...args: unknown[]) => mockOrgAuditCreate(...args),
       createMany: (...args: unknown[]) => mockOrgAuditCreateMany(...args),
+    },
+    multipartUpload: {
+      count: async () => 1,
+      findMany: (...args: unknown[]) => mockUploadFindMany(...args),
     },
   },
 }));
@@ -106,6 +111,9 @@ import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[pro
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
 
+const realReadUploads = jest.requireActual<
+  typeof import("@/lib/backoffice/recordings-read")
+>("@/lib/backoffice/recordings-read").readUploadSessions;
 const realAudit = jest.requireActual<
   typeof import("@/lib/stream/recording-operator-access")
 >("@/lib/stream/recording-operator-access").auditOperatorRecordingAccess;
@@ -472,6 +480,48 @@ describe("Recordings page", () => {
         (r: { organizationId: string }) => r.organizationId,
       ),
     ).toEqual(["org-c"]);
+  });
+
+  it("audits the organisation that owns a product file's product, and no tenant for a consultant's own product", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadUploads.mockImplementation(realReadUploads);
+    const productUpload = (id: string, organizationId: string | null) => ({
+      id,
+      purpose: "PRODUCT_ASSET",
+      status: "OPEN",
+      sizeBytes: 300_000_000,
+      originalName: `${id}.mp4`,
+      rejectReason: null,
+      expiresAt: NOW,
+      createdAt: NOW,
+      uploadedBy: upload.uploader,
+      occurrence: null,
+      productAsset: { product: { organizationId } },
+    });
+
+    mockUploadFindMany.mockImplementation(
+      async ({ where }: { where: { status: { in?: string[] } } }) =>
+        where.status.in ? [productUpload("org-file", "org-p")] : [],
+    );
+    await recordingsPage();
+    expect(mockOrgAuditCreateMany).toHaveBeenCalledTimes(1);
+    expect(
+      mockOrgAuditCreateMany.mock.calls[0][0].data.map(
+        (r: { organizationId: string }) => r.organizationId,
+      ),
+    ).toEqual(["org-p"]);
+    expect(mockSystemEvent).toHaveBeenCalledTimes(1);
+
+    mockOrgAuditCreateMany.mockClear();
+    mockSystemEvent.mockClear();
+    mockUploadFindMany.mockImplementation(
+      async ({ where }: { where: { status: { in?: string[] } } }) =>
+        where.status.in ? [productUpload("own-file", null)] : [],
+    );
+    await recordingsPage();
+    expect(mockOrgAuditCreate).not.toHaveBeenCalled();
+    expect(mockOrgAuditCreateMany).not.toHaveBeenCalled();
+    expect(mockSystemEvent).toHaveBeenCalledTimes(1);
   });
 
   it("writes only the platform event when no row on the page belongs to an organisation", async () => {

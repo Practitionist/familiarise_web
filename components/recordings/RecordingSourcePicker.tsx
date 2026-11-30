@@ -22,24 +22,12 @@ import { recordingKeys } from "@/lib/documents/query-keys";
 import {
   RECORDING_SOURCE_NONE,
   recordingSourceBody,
+  recordingSourceOptionLabel,
   recordingSourceUrl,
   recordingSourceViewSchema,
   type RecordingSourceKind,
-  type RecordingSourceOption,
   type RecordingSourceView,
 } from "@/lib/stream/recording-sharing-contract";
-
-/** "Batch that started 3 Oct 2026, 10:00 am · 4 sessions recorded". */
-export function recordingSourceOptionLabel(
-  option: RecordingSourceOption,
-): string {
-  const n = option.recordedSessions;
-  const recorded =
-    n === 0
-      ? "no recordings yet"
-      : `${n} session${n === 1 ? "" : "s"} recorded`;
-  return `${option.label} · ${recorded}`;
-}
 
 async function fetchSource(url: string): Promise<RecordingSourceView | null> {
   const res = await fetch(url);

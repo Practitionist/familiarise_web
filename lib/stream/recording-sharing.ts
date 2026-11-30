@@ -14,9 +14,11 @@ import {
   FileRouteError,
   parseJsonBody,
 } from "@/lib/documents/api-error";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import prisma from "@/lib/prisma";
 import {
   recordingSourceBodySchema,
+  recordingSourceOptionLabel,
   type RecordingSourceKind,
   type RecordingSourceOption,
   type RecordingSourceView,
@@ -56,8 +58,10 @@ function heldSessionWhere(now: Date): Prisma.AppointmentWhereInput {
 
 const optionSelect = {
   id: true,
+  createdAt: true,
   appointment: {
     select: {
+      _count: { select: { participants: { where: liveLearnerSeat() } } },
       occurrences: {
         where: { deletedAt: null },
         orderBy: { startsAt: "asc" },
@@ -97,10 +101,13 @@ const startedLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
 });
 
-function toOption(
-  row: OptionRow,
-  kind: RecordingSourceKind,
-): RecordingSourceOption & { at: number } {
+type RankedOption = RecordingSourceOption & {
+  at: number;
+  createdAt: number;
+  learners: number;
+};
+
+function toOption(row: OptionRow, kind: RecordingSourceKind): RankedOption {
   const sessions = row.appointment?.occurrences ?? [];
   const startedAt =
     row.schedulingPeriodStartsAt ?? sessions[0]?.startsAt ?? null;
@@ -118,7 +125,40 @@ function toOption(
     label: label.charAt(0).toUpperCase() + label.slice(1),
     recordedSessions: recorded.size,
     at: startedAt?.getTime() ?? 0,
+    createdAt: row.createdAt.getTime(),
+    learners: row.appointment?._count.participants ?? 0,
   };
+}
+
+const byCreation = (a: RankedOption, b: RankedOption) =>
+  a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const ORDER_WORDS = ["first", "second", "third", "fourth", "fifth"];
+
+/** The groups of two or more options that would render the same text. */
+function collisions(options: RankedOption[]): RankedOption[][] {
+  const byText = new Map<string, RankedOption[]>();
+  for (const option of options) {
+    const text = recordingSourceOptionLabel(option);
+    byText.set(text, [...(byText.get(text) ?? []), option]);
+  }
+  return [...byText.values()].filter((group) => group.length > 1);
+}
+
+/** Options whose text collides gain their learner count, then their creation order; the rest stay as they are. */
+function discriminate(options: RankedOption[]): void {
+  for (const group of collisions(options)) {
+    for (const option of group) {
+      const n = option.learners;
+      option.discriminator =
+        n === 0 ? "no learners" : `${n} learner${n === 1 ? "" : "s"}`;
+    }
+  }
+  for (const group of collisions(options)) {
+    group.sort(byCreation).forEach((option, i) => {
+      option.discriminator = `${option.discriminator} · created ${ORDER_WORDS[i] ?? `#${i + 1}`}`;
+    });
+  }
 }
 
 /** The pin and the plan's other runs a host may pick, or null when the caller does not manage the run. */
@@ -173,11 +213,15 @@ export async function loadRecordingSource(
           },
           select: optionSelect,
         });
-  // Newest first; runs that started at the same minute keep one order by id.
-  const options = rows
-    .map((row) => toOption(row, kind))
-    .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map(({ at: _at, ...option }) => option);
+  const ranked = rows.map((row) => toOption(row, kind));
+  discriminate(ranked);
+  // Newest first; runs that started at the same minute in creation order, then by id.
+  const options = ranked
+    .sort((a, b) => b.at - a.at || byCreation(a, b))
+    .map(
+      ({ at: _at, createdAt: _created, learners: _learners, ...option }) =>
+        option,
+    );
   return { sourceId, options };
 }
 

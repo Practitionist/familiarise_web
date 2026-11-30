@@ -173,6 +173,24 @@ const pendingVideo = (sizeBytes: number) => ({
 });
 
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => {
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: webcrypto,
+  });
+});
+
+/** Counts the SHA-256 digests the fingerprint takes; the local checks hash nothing. */
+function countDigests() {
+  const digest = jest.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
+    webcrypto.subtle.digest(algorithm, data),
+  );
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: { subtle: { digest } },
+  });
+  return digest;
+}
 
 describe("seller controls", () => {
   it("states the limits and sends the download switch as the PATCH schema takes it", async () => {
@@ -240,6 +258,44 @@ describe("seller controls", () => {
       "POST /as_9/upload/complete",
       "POST /as_9/commit",
     ]);
+  });
+
+  it("refuses a video over 2 GB without reading it for the fingerprint or reserving it", async () => {
+    mockApi(0);
+    const digest = countDigests();
+    renderManager();
+    const file = mp4();
+    Object.defineProperty(file, "size", { value: 2 * 1024 ** 3 + 1 });
+    fireEvent.change(screen.getByLabelText(/add files/i), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Files must be between 1 byte and 2 GB. Export a smaller file, or split it.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a file of another type without reading it for the fingerprint or reserving it", async () => {
+    mockApi(0);
+    const digest = countDigests();
+    renderManager();
+    fireEvent.change(screen.getByLabelText(/add files/i), {
+      target: {
+        files: [
+          new File([mp4Bytes()], "lesson.mov", { type: "video/quicktime" }),
+        ],
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByText(/This file type isn't supported/)).toBeTruthy(),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
   });
 
   it("refuses an HEVC video in the browser with the fix, before any request", async () => {
