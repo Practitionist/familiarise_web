@@ -121,23 +121,26 @@ export class UnbookedProductSaleError extends Error {
   }
 }
 
-/** An earnings row, or the BOOKING journal alone when the whole price is the platform fee. */
+/**
+ * An earnings row, or the BOOKING journal alone when the whole price is the platform fee.
+ * Sequential, never Promise.all on tx: one connection serves the transaction.
+ */
 async function saleIsBooked(tx: Tx, paymentId: string): Promise<boolean> {
-  const [consultantRow, orgRow, journal] = await Promise.all([
-    tx.consultantEarnings.findFirst({
-      where: { paymentId },
-      select: { id: true },
-    }),
-    tx.organizationEarnings.findFirst({
-      where: { paymentId },
-      select: { id: true },
-    }),
-    tx.ledgerTransaction.findUnique({
-      where: { idempotencyKey: `booking:${paymentId}` },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(consultantRow ?? orgRow ?? journal);
+  const consultantRow = await tx.consultantEarnings.findFirst({
+    where: { paymentId },
+    select: { id: true },
+  });
+  if (consultantRow) return true;
+  const orgRow = await tx.organizationEarnings.findFirst({
+    where: { paymentId },
+    select: { id: true },
+  });
+  if (orgRow) return true;
+  const journal = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `booking:${paymentId}` },
+    select: { id: true },
+  });
+  return journal !== null;
 }
 
 function stageRefund(tx: Tx, input: StageRefundInput) {

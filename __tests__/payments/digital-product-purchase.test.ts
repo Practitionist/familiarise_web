@@ -410,6 +410,37 @@ it("settles a consultant's sale without writing any organisation row", async () 
   expect(mockCreateEarnings).toHaveBeenCalledTimes(1);
 });
 
+it("reads the sale's earnings and journal one statement at a time on the transaction", async () => {
+  mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
+  let issued = false;
+  let answer: (row: null) => void = () => {};
+  mockTx.consultantEarnings.findFirst.mockImplementationOnce(() => {
+    issued = true;
+    return new Promise<null>((resolve) => (answer = resolve));
+  });
+  mockTx.organizationEarnings.findFirst.mockResolvedValue({ id: "org-earn-1" });
+
+  const settling = handleDigitalProductPurchaseSuccess(
+    "order_1",
+    "pay_A",
+    NOTES,
+    59000,
+  );
+  for (let i = 0; i < 50 && !issued; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  expect(issued).toBe(true);
+  // The next read waits for the first to answer: one connection per transaction.
+  expect(mockTx.organizationEarnings.findFirst).not.toHaveBeenCalled();
+  expect(mockTx.ledgerTransaction.findUnique).not.toHaveBeenCalled();
+  answer(null);
+  await settling;
+  expect(mockTx.organizationEarnings.findFirst).toHaveBeenCalledTimes(1);
+  // An earnings row answers alone; the journal is not read.
+  expect(mockTx.ledgerTransaction.findUnique).not.toHaveBeenCalled();
+  expect(mockRefund).not.toHaveBeenCalled();
+});
+
 it("rolls the settle back when earnings creation wrote nothing", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
   mockCreateEarnings.mockResolvedValueOnce(null);
