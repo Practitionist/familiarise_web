@@ -98,7 +98,7 @@ The five statuses of `MultipartUpload`. An `OPEN` session lives 24 hours from op
 stateDiagram-v2
     [*] --> OPEN: gates pass and the R2 upload is created
     OPEN --> OPEN: parts uploaded, resume after a reload with the same file
-    OPEN --> ASSEMBLED: complete, parts checked with ListParts, or a status read finds R2 already holds the whole object
+    OPEN --> ASSEMBLED: complete, parts checked with ListParts, or a status read or an expiry sweep finds R2 already holds the whole object
     OPEN --> ABORTED: uploader cancels, 24 h expiry, a status read finds R2 holds neither upload nor object, or erasure
     ASSEMBLED --> DONE: probe passes and the Recording is created
     ASSEMBLED --> REJECTED: not MP4, wrong codec, encrypted, or size mismatch
@@ -152,7 +152,7 @@ Hannah Anderson hosts a class. For session 3 she picks a recording of 1,470,000,
 4. The browser calls complete. The server lists the parts: 87 parts of 16,777,216 bytes plus one of 10,382,208 bytes sum to 1,470,000,000 bytes, which equals `sizeBytes`. R2 joins them, and the row moves `OPEN` to `ASSEMBLED`.
 5. The browser calls verify. The probe reads `ftyp` and `moov` from R2, passes, and the verify transaction creates the `Recording` and moves the row to `DONE`.
 
-If the host had waited past `expiresAt`, the presign route would have refused, the `expire-recordings` sweep (or the host's next open) would first have asked R2 whether the upload finished after all (`reconcileExpiredOpenUpload`); R2 still listing it as unfinished, the row would have moved to `ABORTED` and the partial object been deleted, and she would have started again.
+If the host had waited past `expiresAt`, the presign route would have refused, the `expire-recordings` sweep (or the host's next open) would first have settled the upload at R2 (`reconcileExpiredOpenUpload`): R2 still listing it, the job would have aborted it there and listed it again, found no object of the declared size, moved the row to `ABORTED` and deleted the partial object, and she would have started again. Had her complete reached R2 just before the abort, the object would have been found at the declared size and the row kept as `ASSEMBLED` for verify. If R2 had refused the abort or timed out, the row would have stayed `OPEN` for the next run. That R2 decides an abort against a completion in flight is documented vendor behaviour that is unverified here.
 
 ## Invariants and their enforcers
 
