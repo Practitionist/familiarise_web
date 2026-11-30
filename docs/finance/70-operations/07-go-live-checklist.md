@@ -170,6 +170,8 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
 
 **Rollback:** set the flag to `false` and redeploy. New runs stop submitting, and a payout already `PROCESSING` is not sent again while the flag is off (the retry in place passes the same send gate); payouts already submitted keep settling through their webhooks, because a transfer cannot be un-sent. A wrong disbursement is recovered by the clawback path, which nets the amount against the payee's future payouts; see [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md). A row stuck in `PROCESSING` with no terminal webhook is polled by `handle-stuck-payouts`.
 
+**Changing the RazorpayX debit account (`RAZORPAYX_ACCOUNT_NUMBER`):** never while a payout is in flight. The reference lookup and every retry use the account configured now, and a payout row does not record the account it was first sent from, so a payout sent from the old account reads as "no record" on the new one. Before the change, confirm no `ConsultantPayout` or `OrganizationPayout` is `PROCESSING` without a gateway payout id, and settle any that is (`needsReconciliation=1` lists the parked ones) against the old account's statement.
+
 ## Part 3: the daily ops digest reads clean
 
 The [daily ops digest](../../maintenance/00-betterstack-setup.md#daily-ops-digest-and-its-heartbeat) lists everything that is parked, held or muted. Before the first live key, its latest email must show:
