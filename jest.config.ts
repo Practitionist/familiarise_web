@@ -10,7 +10,7 @@ import nextJest from "next/jest.js";
 // harness helpers. Only CI's disposable Postgres runs them, so this config skips them.
 export const DB_TIER_PATTERNS = [
   String.raw`\.db\.test\.ts$`,
-  String.raw`/__tests__/db/(guard|seed)\.ts$`,
+  String.raw`/__tests__/db/(guard|seed|pg-queue-guard)\.ts$`,
   String.raw`/__tests__/db/.*harness[^/]*\.ts$`,
 ];
 
