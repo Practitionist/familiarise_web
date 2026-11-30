@@ -8,7 +8,6 @@ import { signStagedUpload } from "@/lib/storage/upload-staging";
 import {
   FileRouteError,
   answerFileRoute,
-  fileApiError,
   parseJsonBody,
 } from "@/lib/documents/api-error";
 import { checkDocumentThreadSlot } from "@/lib/documents/document-review";
