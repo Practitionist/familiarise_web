@@ -204,6 +204,51 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     });
   });
 
+  it("counts an earlier payout toward the year its TDS was deducted in, not the year the bank confirmed it", async () => {
+    // An earlier payout was submitted on 31 March (FY 2025-26) and confirmed on 1 April.
+    const earlier = {
+      amount: 70_000,
+      tdsDeductedAt: new Date("2026-03-31T10:00:00.000Z"),
+      processedAt: new Date("2026-04-01T06:00:00.000Z"),
+    };
+    type Window = { gte: Date; lt: Date };
+    type Where = {
+      OR?: Where[];
+      tdsDeductedAt?: Window | null;
+      processedAt?: Window;
+    };
+    const within = (d: Date, w: Window) => d >= w.gte && d < w.lt;
+    const counts = (where: Where): boolean => {
+      if (where.OR) return where.OR.some(counts);
+      if (where.tdsDeductedAt === null) return false;
+      if (where.tdsDeductedAt) {
+        return within(earlier.tdsDeductedAt, where.tdsDeductedAt);
+      }
+      return (
+        !where.processedAt || within(earlier.processedAt, where.processedAt)
+      );
+    };
+    prismaStub.consultantPayout.aggregate.mockImplementationOnce(
+      async ({ where }: { where: Where }) => ({
+        _sum: { amount: counts(where) ? earlier.amount : 0 },
+      }),
+    );
+    // This payout is submitted and confirmed in April (FY 2026-27).
+    payoutRow.tdsDeductedAt = new Date("2026-04-02T10:00:00.000Z");
+    jest.useFakeTimers({ now: new Date("2026-04-03T06:00:00.000Z") });
+    try {
+      await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(recordTDSDeduction).toHaveBeenCalledTimes(1);
+    expect(recordTDSDeduction.mock.calls[0][0]).toMatchObject({
+      financialYear: "2026-27",
+      cumulativeAmountCredited: payoutRow.amount,
+    });
+  });
+
   it("idempotent: an already-COMPLETED payout records no new TDS/ledger", async () => {
     payoutRow.status = "COMPLETED";
 

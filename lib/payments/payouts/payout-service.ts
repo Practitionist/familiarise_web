@@ -113,6 +113,7 @@ import {
   isParkedPayout,
   NEEDS_RECONCILIATION,
   parkedPayoutReason,
+  payoutsDeductedWithin,
   PayoutNotParkedError,
   stagedRetryParkCause,
   type ParkedPayoutResolution,
@@ -2573,7 +2574,8 @@ async function completeConsultantPayoutInTx(
     where: {
       consultantProfileId: matched.consultantProfileId,
       status: PayoutStatus.COMPLETED,
-      processedAt: { gte: start, lt: end },
+      // A prior payout counts toward the year its own TDS was deducted in.
+      ...payoutsDeductedWithin(start, end),
       id: { not: matched.id },
     },
     _sum: { amount: true },

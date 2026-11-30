@@ -203,6 +203,16 @@ describe("#1470 — markOrgPayoutCompleted ORG_PAYOUT posting", () => {
     expect(recordOrgTDSDeduction).toHaveBeenCalledWith(
       expect.objectContaining({ financialYear: "2025-26", quarter: 4 }),
     );
+    // The year's running total counts earlier payouts by their own deduction date.
+    const window = { gte: expect.any(Date), lt: expect.any(Date) };
+    expect(
+      mockedPrisma.organizationPayout.aggregate.mock.calls[0][0].where,
+    ).toMatchObject({
+      OR: [
+        { tdsDeductedAt: window },
+        { tdsDeductedAt: null, processedAt: window },
+      ],
+    });
   });
 
   it("refuses to post a guessed figure when the withholding identity is broken", async () => {

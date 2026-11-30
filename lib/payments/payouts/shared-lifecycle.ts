@@ -202,6 +202,19 @@ export function classifyGatewaySubmissionError(
     : "TRANSIENT_OR_UNKNOWN";
 }
 
+/**
+ * The payouts whose TDS falls in a period, on either rail: by the deduction
+ * date, or by the completion instant for a payout that carries none.
+ */
+export function payoutsDeductedWithin(start: Date, end: Date) {
+  return {
+    OR: [
+      { tdsDeductedAt: { gte: start, lt: end } },
+      { tdsDeductedAt: null, processedAt: { gte: start, lt: end } },
+    ],
+  };
+}
+
 /** What one status read of a payout id proves, on either rail; `gatewayStatus` is the gateway's own word. */
 export type PayoutStatusRead =
   | { kind: "COMPLETED"; gatewayStatus: string; utr?: string }

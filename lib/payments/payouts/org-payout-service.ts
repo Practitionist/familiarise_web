@@ -90,6 +90,7 @@ import {
   isParkedPayout,
   NEEDS_RECONCILIATION,
   parkedPayoutReason,
+  payoutsDeductedWithin,
   PayoutNotParkedError,
   stagedRetryParkCause,
   type ParkedPayoutResolution,
@@ -1937,7 +1938,8 @@ async function recordOrgPayoutCompletionTdsInTx(
     where: {
       organizationId: payout.organizationId,
       status: "COMPLETED",
-      processedAt: { gte: start, lt: end },
+      // A prior payout counts toward the year its own TDS was deducted in.
+      ...payoutsDeductedWithin(start, end),
       id: { not: payout.id },
     },
     _sum: { netPayoutPaise: true },
