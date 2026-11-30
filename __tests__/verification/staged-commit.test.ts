@@ -34,7 +34,8 @@ const mockRows: Row[] = [];
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
-} = { beforeTransaction: null, failTransaction: false };
+  erased: boolean;
+} = { beforeTransaction: null, failTransaction: false, erased: false };
 let mockNextId = 0;
 jest.mock("@/lib/prisma", () => {
   const { matchesWhere: match } = jest.requireActual(
@@ -76,7 +77,11 @@ jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
     profileVerificationDocument: table,
-    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockHooks.erased ? new Date(0) : null,
+      })),
+    },
     // The uploader's share lock finds a live user.
     $queryRaw: jest.fn(async () => [{ id: "u1" }]),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
@@ -127,6 +132,7 @@ beforeEach(() => {
   mockRows.length = 0;
   mockHooks.beforeTransaction = null;
   mockHooks.failTransaction = false;
+  mockHooks.erased = false;
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
   });
@@ -287,4 +293,18 @@ it("refuses a published key as a commit path before any storage call", async () 
   fakeStorage.calls.length = 0;
   expect((await commit(key)).status).toBe(400);
   expect(fakeStorage.calls).toEqual([]);
+});
+
+it("a late staged upload for an uploader erased since the grant: the commit is refused and removes it, publishing nothing", async () => {
+  const grant = await upload();
+  // The uploader is erased after the grant; the PUT lands later, in staging only.
+  mockHooks.erased = true;
+  fakeStorage.calls.length = 0;
+  const res = await commit(grant);
+  expect(res.status).toBe(403);
+  expect(mockRows).toEqual([]);
+  expect(fakeStorage.calls).toEqual([
+    `remove:upload-staging/documents/${grant}`,
+  ]);
+  expect(fakeStorage.has("upload-staging", `documents/${grant}`)).toBe(false);
 });

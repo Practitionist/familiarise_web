@@ -98,10 +98,10 @@ jest.mock("../../lib/prisma", () => {
       planMaterial: none,
       profileVerificationDocument: none,
       supportCaseAttachment: none,
-      // The image owners; no user was erased in the re-purge window.
+      // The image owners.
       user: {
-        findMany: jest.fn(async (args: { where?: { erasedAt?: unknown } }) =>
-          args.where?.erasedAt ? [] : users,
+        findMany: jest.fn(
+          async (_args?: { where?: { erasedAt?: unknown } }) => users,
         ),
       },
       classPlan: none,
@@ -519,6 +519,39 @@ describe("reconcileDocumentStorage over upload-staging", () => {
     } finally {
       delete bucketTrees["upload-staging"];
     }
+  });
+
+  it("deletes erased owners' late staged uploads once older than 24 hours, however many owners, and reads no user to do it", async () => {
+    // Forty erased owners, each with a late PUT into every folder erasure purges.
+    const late = Array.from({ length: 40 }, (_, i) => [
+      `profile-images/avatars/u${i}/11111111-2222-4333-8444-555555555555.png`,
+      `profile-media/intro/cp${i}/11111111-2222-4333-8444-555555555555.mp4`,
+      `documents/verification/u${i}/11111111-2222-4333-8444-555555555555.pdf`,
+      `documents/plans/class-plans/p${i}/11111111-2222-4333-8444-555555555555.pdf`,
+    ]).flat();
+    bucketFiles["upload-staging"] = [
+      ...late.map((path): [string, string] => [path, OLD]),
+      ["profile-images/avatars/u99/fresh.png", YOUNG],
+    ];
+
+    const result = await reconcileDocumentStorage();
+
+    const removed = mockRemoveObjects.mock.calls
+      .filter(([bucket]) => bucket === "upload-staging")
+      .flatMap(([, paths]) => paths as string[]);
+    expect(removed.sort()).toEqual([...late].sort());
+    expect(result.uploadStaging).toEqual({
+      listed: late.length + 1,
+      deleted: late.length,
+      refused: null,
+    });
+    expect(result).not.toHaveProperty("erasureRepurge");
+    const userReads = jest.requireMock<{
+      default: { user: { findMany: jest.Mock } };
+    }>("../../lib/prisma").default.user.findMany.mock.calls;
+    expect(
+      userReads.filter(([args]) => args?.where?.erasedAt !== undefined),
+    ).toEqual([]);
   });
 
   it("treats a staging bucket nothing has created yet as empty", async () => {

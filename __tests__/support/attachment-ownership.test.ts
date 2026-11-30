@@ -36,8 +36,6 @@ const db = {
   profileVerificationDocument: { findMany: jest.fn(async () => []) },
   certification: { findMany: jest.fn(async () => []) },
   consultantProfile: { findMany: jest.fn(async () => []) },
-  // No user was erased in the storage reconciler's re-purge window.
-  user: { findMany: jest.fn(async () => []) },
   $transaction: jest.fn(),
 };
 jest.mock("../../lib/prisma", () => ({

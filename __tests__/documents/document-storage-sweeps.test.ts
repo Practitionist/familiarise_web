@@ -62,8 +62,6 @@ jest.mock("../../lib/prisma", () => {
   const client = {
     $executeRaw: jest.fn(async () => 1),
     $transaction: jest.fn(),
-    // No user was erased in the re-purge window.
-    user: { findMany: jest.fn(async () => []) },
     appointment: {
       findMany: jest.fn(async () => []),
       findUnique: jest.fn(async () => null),
