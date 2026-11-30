@@ -39,6 +39,7 @@ const store: {
     id: string;
     status: string;
     uploadedById: string | null;
+    productAssetId?: string | null;
     rejectReason?: string;
   };
 } = {
@@ -48,13 +49,16 @@ type Where = {
   id: string;
   status: string | { in: string[] };
   uploadedById?: string | null;
+  productAssetId?: string | null;
 };
 const matches = (w: Where) =>
   w.id === store.row.id &&
   (typeof w.status === "string"
     ? w.status === store.row.status
     : w.status.in.includes(store.row.status)) &&
-  (w.uploadedById === undefined || w.uploadedById === store.row.uploadedById);
+  (w.uploadedById === undefined || w.uploadedById === store.row.uploadedById) &&
+  (w.productAssetId === undefined ||
+    w.productAssetId === store.row.productAssetId);
 const updateMany = jest.fn(
   async ({ where, data }: { where: Where; data: { status: string } }) => {
     if (!matches(where)) return { count: 0 };
@@ -235,6 +239,38 @@ describe("reject and cancel", () => {
     await expect(cancelUpload(session())).resolves.toBe("aborted");
     expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(3);
     expect(store.row.status).toBe("ABORTED");
+  });
+
+  it("cancels a product upload by its asset, whoever uploaded it; a recording stays its uploader's", async () => {
+    process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
+    // The uploader's account was deleted after the session was read, nulling the row's uploader.
+    store.row = {
+      id: "s-1",
+      status: "ASSEMBLED",
+      uploadedById: null,
+      productAssetId: "as-1",
+    };
+    const product = session({
+      purpose: "PRODUCT_ASSET",
+      storageKey: "products/dp-1/as-1/as-1.mp4",
+      occurrenceId: null,
+      recordingId: null,
+      productAssetId: "as-1",
+    });
+    await expect(cancelUpload(product)).resolves.toBe("aborted");
+    expect(store.row.status).toBe("ABORTED");
+    expect(r2.deleteR2Object).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "products/dp-1/as-1/as-1.mp4",
+        bucket: "digital-products",
+      }),
+    );
+
+    jest.clearAllMocks();
+    store.row = { id: "s-1", status: "OPEN", uploadedById: null };
+    await expect(cancelUpload(session())).resolves.toBe("closed");
+    expect(store.row.status).toBe("OPEN");
+    expect(r2.abortR2MultipartUpload).not.toHaveBeenCalled();
   });
 
   it("cancel cannot undo a finished upload", async () => {

@@ -471,8 +471,9 @@ export async function settleAssembledUploadTx(
 }
 
 /**
- * The uploader cancels: CAS OPEN|ASSEMBLED → ABORTED, then discards the upload
- * and the object. A repeat on an ABORTED session retries that release; "aborted" only once R2 confirms both.
+ * Cancel: CAS OPEN|ASSEMBLED → ABORTED (a product session matched by its asset,
+ * a recording by its uploader), then discard the upload and the object. A
+ * repeat on an ABORTED session retries that release; "aborted" only once R2 confirms both.
  */
 export async function cancelUpload(
   session: UploadSession,
@@ -480,7 +481,9 @@ export async function cancelUpload(
   const { count } = await prisma.multipartUpload.updateMany({
     where: {
       id: session.id,
-      uploadedById: session.uploadedById,
+      ...(session.purpose === MultipartUploadPurpose.PRODUCT_ASSET
+        ? { productAssetId: session.productAssetId }
+        : { uploadedById: session.uploadedById }),
       status: { in: LIVE },
     },
     data: { status: MultipartUploadStatus.ABORTED },

@@ -97,7 +97,7 @@ interface Upload {
   occurrenceId: string | null;
   recordingId: string | null;
   productAssetId: string | null;
-  uploadedById: string;
+  uploadedById: string | null;
   rejectReason: string | null;
   contentFingerprint: string | null;
   expiresAt: Date;
@@ -773,5 +773,17 @@ describe("cancelling a product upload", () => {
     );
     expect(mockAssets.find((a) => a.id === assetId)).toBeUndefined();
     expect(mockUploads).toHaveLength(0);
+  });
+
+  it("lets a manager who is not the uploader cancel: the session is aborted and storage released", async () => {
+    const { assetId, upload } = await reserveMultipart();
+    upload.uploadedById = "u_colleague";
+    const res = await cancelRoute(req(), assetParams(assetId));
+    expect(await res.json()).toEqual({ status: "ABORTED" });
+    expect(upload.status).toBe("ABORTED");
+    expect(mockR2.abortR2MultipartUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ uploadId: "up_1", bucket: "digital-products" }),
+    );
+    expect(mockAssets.find((a) => a.id === assetId)).toBeUndefined();
   });
 });
