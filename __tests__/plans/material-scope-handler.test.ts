@@ -436,6 +436,45 @@ describe("moving a file between scopes", () => {
   });
 });
 
+describe("listing with a batch of the wrong plan kind", () => {
+  it.each([
+    { config: CLASS, search: "?sessionOrdinal=1&webinarId=run-1" },
+    { config: WEBINAR, search: "?sessionOrdinal=1&classId=batch-a" },
+  ])(
+    "answers 400 on a $config.planType plan for $search",
+    async ({ config, search }) => {
+      const res = await handleGetMaterials(
+        new Request(`http://localhost/x${search}`),
+        "plan-1",
+        config,
+      );
+      expect(res.status).toBe(400);
+      expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
+      expect(prisma.planMaterial.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still lists a batch this plan no longer schedules", async () => {
+    mockBatchCount = 0;
+    const res = await handleGetMaterials(
+      new Request("http://localhost/x?sessionOrdinal=1&webinarId=old-run"),
+      "plan-1",
+      WEBINAR,
+    );
+    expect(res.status).toBe(200);
+    expect(prisma.planMaterial.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          webinarPlanId: "plan-1",
+          sessionOrdinal: 1,
+          classId: null,
+          webinarId: "old-run",
+        },
+      }),
+    );
+  });
+});
+
 describe("listing a class plan's materials", () => {
   it("returns the sessions and batches the editor names scopes with", async () => {
     const res = await handleGetMaterials(

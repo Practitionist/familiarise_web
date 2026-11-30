@@ -420,6 +420,20 @@ function refuseScopeOnSessionlessPlan(
   }
 }
 
+/** A class plan's scope names a batch, never a webinar run, and the reverse. */
+function refuseBatchOfOtherPlanKind(
+  planModel: PlanMaterialsConfig["planModel"],
+  scope: MaterialScope,
+): void {
+  const kind = sessionPlanKind(planModel);
+  if (
+    (kind === "class" && scope.webinarId) ||
+    (kind === "webinar" && scope.classId)
+  ) {
+    throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+  }
+}
+
 /** The rows of one scope of one plan. */
 function scopeWhere(
   planIdField: string,
@@ -444,9 +458,9 @@ async function assertScopeOnPlan(
   if (!scope) return;
   const kind = sessionPlanKind(planModel);
   if (!kind) throw new FileRouteError("MATERIAL_SCOPE_UNSUPPORTED");
+  refuseBatchOfOtherPlanKind(planModel, scope);
   let sessionCount = WEBINAR_SESSION_COUNT;
   if (kind === "class") {
-    if (scope.webinarId) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
     const plan = await db.classPlan.findUnique({
       where: { id: planId },
       select: { totalSessions: true },
@@ -459,14 +473,11 @@ async function assertScopeOnPlan(
       });
       if (batches !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
     }
-  } else {
-    if (scope.classId) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
-    if (scope.webinarId) {
-      const runs = await db.webinar.count({
-        where: { id: scope.webinarId, webinarPlanId: planId, deletedAt: null },
-      });
-      if (runs !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
-    }
+  } else if (scope.webinarId) {
+    const runs = await db.webinar.count({
+      where: { id: scope.webinarId, webinarPlanId: planId, deletedAt: null },
+    });
+    if (runs !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
   }
   if (scope.sessionOrdinal > sessionCount) {
     throw new FileRouteError("MATERIAL_SCOPE_INVALID");
@@ -662,6 +673,7 @@ export function handleGetMaterials(
       });
       if (!scope.success) throw new FileRouteError("INVALID_INPUT");
       refuseScopeOnSessionlessPlan(config.planModel, scope.data);
+      refuseBatchOfOtherPlanKind(config.planModel, scope.data);
       filter = scopeWhere(config.planIdField, planId, scope.data);
     }
     const [data, scopeOptions] = await Promise.all([
