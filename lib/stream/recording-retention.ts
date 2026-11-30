@@ -896,7 +896,7 @@ function settledUploadWhere(now: Date) {
 
 /**
  * Expired OPEN or ASSEMBLED sessions: CAS to ABORTED, then release R2 outside any
- * transaction. An OPEN one is read back from R2 first; completed or inconclusive is not reaped.
+ * transaction. An OPEN one is first aborted at R2 and read back; completed or inconclusive is not reaped.
  */
 async function reapExpiredUploads(run: StorageRun): Promise<void> {
   const sessions = await findRecordingUploads(
