@@ -41,7 +41,7 @@
     },
     "streamio": {
       "command": "npx",
-      "args": ["-y", "unofficial-streamio-mcp-server@0.4.2"],
+      "args": ["-y", "unofficial-streamio-mcp-server@0.6.0"],
       "env": {
         "STREAM_API_KEY": "${STREAM_API_KEY}",
         "STREAM_API_SECRET": "${STREAM_API_SECRET}",
