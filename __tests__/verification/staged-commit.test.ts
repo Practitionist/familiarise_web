@@ -28,6 +28,18 @@ jest.mock(
   "@/lib/supabase-storage-core",
   () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
 );
+// The verification sweep runs against the same rows and storage.
+jest.mock("@/lib/cron/with-cron-lock", () => ({
+  withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
+}));
+jest.mock("@/lib/email", () => ({
+  attemptOnboardingEmail: jest.fn(),
+  stageVerificationDecidedEmail: jest.fn(),
+}));
+jest.mock("@/lib/novu", () => ({
+  attemptTrigger: jest.fn(),
+  notifyVerificationStatusChanged: jest.fn(),
+}));
 
 type Row = Record<string, unknown> & { id: string; storagePath: string };
 const mockRows: Row[] = [];
@@ -42,6 +54,22 @@ jest.mock("@/lib/prisma", () => {
     "../fixtures/fake-object-storage",
   );
   const table = {
+    findMany: jest.fn(
+      async ({
+        where,
+        take,
+      }: {
+        where: Record<string, unknown>;
+        take: number;
+      }) => mockRows.filter((r) => match(r, where)).slice(0, take),
+    ),
+    deleteMany: jest.fn(
+      async ({ where }: { where: Record<string, unknown> }) => {
+        const hit = mockRows.filter((r) => match(r, where));
+        for (const row of hit) mockRows.splice(mockRows.indexOf(row), 1);
+        return { count: hit.length };
+      },
+    ),
     findFirst: jest.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockRows.find((r) => match(r, where)) ?? null,
@@ -76,6 +104,7 @@ jest.mock("@/lib/prisma", () => {
   };
   const db: Record<string, unknown> = {
     consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
+    consultantProfileVerification: { findMany: jest.fn(async () => []) },
     profileVerificationDocument: table,
     user: {
       findUnique: jest.fn(async () => ({
@@ -95,6 +124,7 @@ jest.mock("@/lib/prisma", () => {
 
 import { POST as uploadUrl } from "@/app/api/verification/documents/upload-url/route";
 import { POST as commitRoute } from "@/app/api/verification/documents/commit/route";
+import { sweepVerification } from "@/scripts/cleanup/sweep-verification";
 
 const MB = 1024 * 1024;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -282,6 +312,44 @@ describe("a row removed by cleanup, then a replay of its grant", () => {
     expect((await commit(grant)).status).toBe(200);
     expect(mockRows).toHaveLength(1);
     expect(rowsPointAtObjects()).toBe(true);
+  });
+});
+
+describe("the verification sweep removes a row, then a replay of its grant", () => {
+  /** Commits a grant, ages its unlinked row past the window and runs the sweep. */
+  async function commitThenSweep(): Promise<{ grant: string; swept: string }> {
+    const grant = await upload();
+    await commit(grant);
+    const swept = mockRows[0]!.storagePath;
+    mockRows[0]!.uploadedAt = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    const result = await sweepVerification(new Date());
+    expect(result).toMatchObject({ unlinkedDeleted: 1, objectsNotDeleted: 0 });
+    expect(mockRows).toEqual([]);
+    expect(fakeStorage.has("documents", swept)).toBe(false);
+    return { grant, swept };
+  }
+
+  it("is refused once the staged object is gone, and no row names the swept key", async () => {
+    const { grant, swept } = await commitThenSweep();
+    expect((await commit(grant)).status).toBe(404);
+    expect(mockRows).toEqual([]);
+    expect(fakeStorage.has("documents", swept)).toBe(false);
+  });
+
+  it("publishes a new key while the staged object survives; the swept key is never named again", async () => {
+    const { grant, swept } = await commitThenSweep();
+    fakeStorage.put("upload-staging", `documents/${grant}`, PDF_BYTES);
+    expect((await commit(grant)).status).toBe(200);
+    expect(mockRows).toHaveLength(1);
+    expect(mockRows[0]!.storagePath).not.toBe(swept);
+    expect(
+      mockRows[0]!.storagePath.startsWith(grant.slice(0, -"pdf".length)),
+    ).toBe(true);
+    expect(rowsPointAtObjects()).toBe(true);
+    // A replay of the swept key itself is not a grant key: refused before any storage call.
+    fakeStorage.calls.length = 0;
+    expect((await commit(swept)).status).toBe(400);
+    expect(fakeStorage.calls).toEqual([]);
   });
 });
 

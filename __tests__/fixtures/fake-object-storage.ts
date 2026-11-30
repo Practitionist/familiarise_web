@@ -171,7 +171,7 @@ export const PNG_BYTES = new Uint8Array([
 
 type Where = Record<string, unknown>;
 
-/** A Prisma `where` over one in-memory row: equality, null, `startsWith`, `in`, `gt`, `not`, `OR` and `AND`. */
+/** A Prisma `where` over one in-memory row: equality, null, `startsWith`, `in`, `gt`, `lt`, `not`, `OR` and `AND`. */
 export function matchesWhere(
   row: Record<string, unknown>,
   where: Where,
@@ -191,6 +191,10 @@ export function matchesWhere(
       );
     if ("in" in c) return (c.in as unknown[]).includes(value);
     if ("gt" in c) return typeof value === "number" && value > Number(c.gt);
+    if ("lt" in c)
+      return value instanceof Date && c.lt instanceof Date
+        ? value < c.lt
+        : typeof value === "number" && value < Number(c.lt);
     if ("not" in c) return value !== c.not;
     return false;
   });
