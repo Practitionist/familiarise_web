@@ -102,8 +102,8 @@ const disputeEntitySchema = z.object({
   respond_by: z.number().nullable().optional(),
   phase: z.string().nullable().optional(),
   deduct_at_onset: z.boolean().optional(),
-  /** Paise Razorpay pulled from the balance; read when the created event already carries a verdict. */
-  amount_deducted: z.number().nullable().optional(),
+  /** Whole paise Razorpay pulled from the balance; read when the created event already carries a verdict. */
+  amount_deducted: z.number().int().nonnegative().safe().nullable().optional(),
 });
 
 const payoutEntitySchema = z.object({

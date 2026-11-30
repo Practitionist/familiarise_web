@@ -418,12 +418,12 @@ function seedPaidTrial(): void {
 
 let delivery = 0;
 
-/** One signed-replay equivalent: parse the envelope, dispatch it, require a clean mark. */
-async function deliver(
+/** One signed-replay equivalent: parse the envelope and dispatch it; the mark the dispatcher left. */
+async function dispatch(
   eventType: string,
   dispute: Row & { id: string; payment_id: string },
   eventId = `${eventType}:${dispute.id}:evt_${++delivery}`,
-): Promise<void> {
+) {
   const envelope = razorpayWebhookEnvelopeSchema.parse({
     entity: "event",
     event: eventType,
@@ -444,7 +444,12 @@ async function deliver(
     },
   });
   await processRazorpayWebhookEvent(envelope, eventType, eventId);
-  const mark = world.marks.find((m) => m.eventId === eventId);
+  return world.marks.find((m) => m.eventId === eventId);
+}
+
+/** A delivery that must end processed with no error. */
+async function deliver(...args: Parameters<typeof dispatch>): Promise<void> {
+  const mark = await dispatch(...args);
   expect(mark?.data).toMatchObject({ processed: true, error: null });
 }
 
@@ -573,6 +578,45 @@ describe("a dispute first seen already decided", () => {
       expect(disputeStatus("disp_sub")).toBe(stored);
       expect(shares()).toEqual(Array(4).fill(["REFUNDED", 120_000]));
       expect(journals()).toEqual(["chargeback:disp_sub"]);
+    },
+  );
+
+  test.each([[0.5], [-1], [2 ** 53]])(
+    "a created event whose amount_deducted is %s is a schema mismatch: nothing is recorded or settled",
+    async (amountDeducted) => {
+      seedSubscription();
+
+      const mark = await dispatch("payment.dispute.created", {
+        ...SUB,
+        status: "closed",
+        phase: "chargeback",
+        amount_deducted: amountDeducted,
+      });
+
+      expect(mark?.data.error).toMatch(
+        /^schema mismatch: payment\.dispute\.created — amount_deducted/,
+      );
+      expect(world.disputes).toHaveLength(0);
+      expect(holds.holds).toHaveLength(0);
+      expect(journals()).toEqual([]);
+    },
+  );
+
+  test.each([[null], [undefined]])(
+    "a created event closed with amount_deducted %s is no deduction: recorded with nothing held or booked",
+    async (amountDeducted) => {
+      seedSubscription();
+
+      await deliver("payment.dispute.created", {
+        ...SUB,
+        status: "closed",
+        phase: "chargeback",
+        amount_deducted: amountDeducted,
+      });
+
+      expect(disputeStatus("disp_sub")).toBe("CLOSED");
+      expect(holds.holds).toHaveLength(0);
+      expect(journals()).toEqual([]);
     },
   );
 
