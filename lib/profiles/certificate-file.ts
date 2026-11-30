@@ -201,8 +201,8 @@ export async function commitCertificateFile(
 }
 
 /**
- * Deletes the certification's file object, then clears its columns by
- * compare-and-swap. A failed object delete keeps the columns so it can be retried.
+ * Clears the certification's file columns in one compare-and-swap, then
+ * deletes the object; a failed delete is reported and left to the orphan sweep.
  */
 export async function removeCertificateFile(
   userId: string,
@@ -212,9 +212,6 @@ export async function removeCertificateFile(
   if (!current) throw new FileRouteError("NOT_FOUND");
   const path = current.fileStoragePath;
   if (!path) return { removed: false };
-  if (!(await deleteAsset(BUCKET, path))) {
-    throw new FileRouteError("STORAGE_UNAVAILABLE");
-  }
   const { count } = await prisma.certification.updateMany({
     where: { id: certificationId, userId, fileStoragePath: path },
     data: {
@@ -225,6 +222,14 @@ export async function removeCertificateFile(
     },
   });
   if (count !== 1) throw new FileRouteError("SUPERSEDED");
+  if (!(await deleteAsset(BUCKET, path))) {
+    reportSentryMessage("Removed certificate file was not deleted", {
+      subsystem: "storage",
+      op: "removeCertificateFile",
+      level: "warning",
+      extra: { bucket: BUCKET, path },
+    });
+  }
   await purgeOwnerProfile(userId);
   return { removed: true };
 }

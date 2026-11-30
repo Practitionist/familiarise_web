@@ -669,8 +669,7 @@ describe("GET (download)", () => {
 });
 
 describe("DELETE", () => {
-  it("deletes the object, then clears the columns", async () => {
-    signIn("u1");
+  const withFile = () => {
     Object.assign(certs[0], {
       fileStoragePath: pathFor("u1", "c1"),
       fileOriginalName: "aws.pdf",
@@ -678,16 +677,54 @@ describe("DELETE", () => {
       fileSize: 8,
     });
     objects.set(`documents/${pathFor("u1", "c1")}`, PDF);
+  };
+  const reported = () =>
+    jest.requireMock<{ reportSentryMessage: jest.Mock }>(
+      "@/lib/observability/report",
+    ).reportSentryMessage;
+
+  it("clears the columns in one write, then deletes the object", async () => {
+    signIn("u1");
+    withFile();
     const res = await DELETE(new Request("http://localhost/x"), params("c1"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ removed: true });
-    expect(calls).toEqual([`delete:documents/${pathFor("u1", "c1")}`, "write"]);
+    expect(calls).toEqual(["write", `delete:documents/${pathFor("u1", "c1")}`]);
     expect(certs[0]).toMatchObject({
       fileStoragePath: null,
       fileOriginalName: null,
       fileMimeType: null,
       fileSize: null,
     });
+    expect(objects.has(`documents/${pathFor("u1", "c1")}`)).toBe(false);
+  });
+
+  it("deletes nothing when the column write fails", async () => {
+    signIn("u1");
+    withFile();
+    jest
+      .requireMock<{
+        default: { certification: { updateMany: jest.Mock } };
+      }>("@/lib/prisma")
+      .default.certification.updateMany.mockRejectedValueOnce(
+        new Error("connection reset"),
+      );
+    const res = await DELETE(new Request("http://localhost/x"), params("c1"));
+    expect(res.status).toBe(500);
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(certs[0].fileStoragePath).toBe(pathFor("u1", "c1"));
+    expect(objects.has(`documents/${pathFor("u1", "c1")}`)).toBe(true);
+  });
+
+  it("leaves the columns null and reports once when the object delete fails", async () => {
+    signIn("u1");
+    withFile();
+    mockDeleteAsset.mockResolvedValueOnce(false);
+    const res = await DELETE(new Request("http://localhost/x"), params("c1"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ removed: true });
+    expect(certs[0].fileStoragePath).toBeNull();
+    expect(reported()).toHaveBeenCalledTimes(1);
   });
 
   it("answers 404 for another user's certification", async () => {

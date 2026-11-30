@@ -245,8 +245,8 @@ export async function commitIntroVideo(
 }
 
 /**
- * Deletes the uploaded intro video, then clears its columns by compare-and-swap.
- * A failed object delete keeps the columns so it can be retried.
+ * Clears the intro video's columns by compare-and-swap, then deletes the object.
+ * VIDEO_CHANGED: the column moved and nothing was deleted; a failed delete is reported and left to the sweep.
  */
 export async function removeIntroVideo(
   owner: IntroVideoOwner,
@@ -254,10 +254,6 @@ export async function removeIntroVideo(
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
   if (!current.videoIntroPath) return { ok: true, removed: false };
-  const path = ownedPathOf(owner, current.videoIntroPath);
-  if (path && !(await deleteAsset(BUCKET, path))) {
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
   const { count } = await prisma.consultantProfile.updateMany({
     where: {
       id: owner.consultantProfileId,
@@ -267,6 +263,15 @@ export async function removeIntroVideo(
     data: { videoIntroPath: null, videoIntroDurationSeconds: null },
   });
   if (count !== 1) return { ok: false, code: "VIDEO_CHANGED" };
+  const path = ownedPathOf(owner, current.videoIntroPath);
+  if (path && !(await deleteAsset(BUCKET, path))) {
+    reportSentryMessage("Removed intro video was not deleted", {
+      subsystem: "storage",
+      op: "removeIntroVideo",
+      level: "warning",
+      extra: { bucket: BUCKET, path },
+    });
+  }
   purgeExpertSurfaces(owner.consultantProfileId);
   return { ok: true, removed: true };
 }

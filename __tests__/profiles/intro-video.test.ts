@@ -597,25 +597,48 @@ describe("commitIntroVideo publishes each commit to a fresh key", () => {
 });
 
 describe("removeIntroVideo", () => {
-  it("deletes the published object, then clears both columns", async () => {
+  it("clears both columns, then deletes the published object", async () => {
     await committed(KEY_A);
     const published = columnObject();
     await expect(removeIntroVideo(owner)).resolves.toEqual({
       ok: true,
       removed: true,
     });
-    expect(calls).toEqual([`delete:${published}`, "write"]);
+    expect(calls).toEqual(["write", `delete:${published}`]);
     expect(row.videoIntroPath).toBeNull();
     expect(row.videoIntroDurationSeconds).toBeNull();
+    expect(objects.has(published)).toBe(false);
   });
 
-  it("keeps the columns when the object delete fails", async () => {
+  it("deletes nothing when the column write fails", async () => {
+    await committed(KEY_A);
+    const published = columnObject();
+    mockUpdateMany.mockRejectedValueOnce(new Error("connection reset"));
+    await expect(removeIntroVideo(owner)).rejects.toThrow("connection reset");
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(columnObject()).toBe(published);
+    expect(objects.has(published)).toBe(true);
+  });
+
+  it("deletes nothing and answers changed when the column moved", async () => {
+    await committed(KEY_A);
+    mockUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(removeIntroVideo(owner)).resolves.toEqual({
+      ok: false,
+      code: "VIDEO_CHANGED",
+    });
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("leaves the columns null and reports once when the object delete fails", async () => {
     await committed(KEY_A);
     mockDeleteAsset.mockResolvedValueOnce(false);
     await expect(removeIntroVideo(owner)).resolves.toEqual({
-      ok: false,
-      code: "STORAGE_UNAVAILABLE",
+      ok: true,
+      removed: true,
     });
-    expect(objects.has(columnObject())).toBe(true);
+    expect(row.videoIntroPath).toBeNull();
+    expect(row.videoIntroDurationSeconds).toBeNull();
+    expect(mockReportMessage).toHaveBeenCalledTimes(1);
   });
 });
