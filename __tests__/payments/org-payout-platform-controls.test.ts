@@ -98,6 +98,7 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
 }));
 const retryStagedOrgPayout = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
+  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
   applyOrgGatewayStatus: jest.fn(),
   handlePayoutWebhook: jest.fn(),
   markOrgPayoutFailed: jest.fn(),

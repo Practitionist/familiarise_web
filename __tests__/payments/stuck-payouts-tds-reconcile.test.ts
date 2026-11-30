@@ -30,6 +30,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 const markOrgPayoutFailed = jest.fn().mockResolvedValue(undefined);
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
+  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
   markOrgPayoutFailed: (...a: unknown[]) => markOrgPayoutFailed(...a),
   applyOrgGatewayStatus: jest.fn(async () => false),

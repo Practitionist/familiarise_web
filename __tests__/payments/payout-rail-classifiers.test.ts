@@ -25,6 +25,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
+  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
   applyOrgGatewayStatus: (...a: unknown[]) => applyOrgGatewayStatus(...a),
 }));

@@ -378,7 +378,9 @@ export type PayoutParkCause =
   | "NO_FIRST_SUBMISSION_DATE"
   | "DESTINATION_CHANGED"
   | "DESTINATION_REFUSED"
-  | "SHORTFALL";
+  | "SHORTFALL"
+  /** The row carries a gateway payout id the gateway says it does not know. */
+  | "UNKNOWN_GATEWAY_ID";
 
 /** What one retry in place of a staged payout did. */
 export type StagedPayoutRetry =
@@ -476,6 +478,26 @@ export class GatewayPayoutAlreadyBoundError extends Error {
     super("That gateway payout id is already bound to another payout.");
     this.name = "GatewayPayoutAlreadyBoundError";
   }
+}
+
+/** The gateway's own answer about a payout id stops an operator's finding from being applied. */
+export class ParkedPayoutGatewayCheckError extends Error {
+  constructor(
+    readonly code:
+      "GATEWAY_KNOWS_PAYOUT" | "GATEWAY_PAYOUT_UNKNOWN" | "GATEWAY_UNREADABLE",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ParkedPayoutGatewayCheckError";
+  }
+}
+
+/** Whether a status read shows the gateway knows a payout id; a read that failed shows nothing. */
+export function gatewayKnowsPayout(
+  read: PayoutStatusRead,
+): "KNOWN" | "UNKNOWN" | "UNREADABLE" {
+  if (read.kind !== "HOLD" || read.why === "UNKNOWN_STATUS") return "KNOWN";
+  return read.why === "UNKNOWN_ID" ? "UNKNOWN" : "UNREADABLE";
 }
 
 /** Maker-checker for resolving a parked payout, as for approving one: not by the admin who created it, while another admin exists. */

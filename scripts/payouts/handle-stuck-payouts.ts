@@ -26,6 +26,7 @@ import {
 import {
   applyOrgGatewayStatus,
   handlePayoutWebhook,
+  parkOrgPayoutForOperator,
   retryStagedOrgPayout,
 } from "@/lib/payments/payouts";
 import {
@@ -37,6 +38,7 @@ import {
 } from "@/lib/payments/payouts/shared-lifecycle";
 import {
   failConsultantPayoutNeverSent,
+  parkConsultantPayoutForOperator,
   retryStagedConsultantPayout,
 } from "@/lib/payments/payouts/payout-service";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
@@ -427,6 +429,12 @@ async function handleStuckPayoutsUnlocked(
           { payoutId: payout.id, providerPayoutId, detail: read.detail },
           { level: "error" },
         );
+        // Marked once, so an operator can list it and settle it through the door.
+        await parkConsultantPayoutForOperator(
+          payout.id,
+          "UNKNOWN_GATEWAY_ID",
+          `RazorpayX does not know ${providerPayoutId}: ${read.detail}`,
+        );
         return;
       }
       if (!read || read.kind === "HOLD") {
@@ -615,6 +623,12 @@ async function reconcileStuckOrgPayout(
       new Error("A payout's gateway id is unknown to the gateway; held"),
       { payoutId: payout.id, gatewayPayoutId, detail: read.detail },
       { level: "error" },
+    );
+    // Marked once, so an operator can list it and settle it through the door.
+    await parkOrgPayoutForOperator(
+      payout.id,
+      "UNKNOWN_GATEWAY_ID",
+      `RazorpayX does not know ${gatewayPayoutId}: ${read.detail}`,
     );
     return;
   }

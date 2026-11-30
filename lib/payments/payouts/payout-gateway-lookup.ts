@@ -5,6 +5,11 @@
  */
 
 import {
+  classifyPayoutStatusRead,
+  gatewayKnowsPayout,
+  ParkedPayoutGatewayCheckError,
+} from "@/lib/payments/payouts/shared-lifecycle";
+import {
   getRazorpayPayoutsService,
   RazorpayXHttpError,
   resolveRazorpayXCredentials,
@@ -136,4 +141,23 @@ export async function findRazorpayPayoutByReference(
       detail: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * Asks the gateway whether it knows a payout id, before an operator's finding
+ * is applied to it. A read that fails proves nothing and refuses the action.
+ */
+export async function readGatewayKnowledge(
+  gatewayPayoutId: string,
+): Promise<"KNOWN" | "UNKNOWN"> {
+  const knowledge = gatewayKnowsPayout(
+    classifyPayoutStatusRead(await getRazorpayPayoutStatus(gatewayPayoutId)),
+  );
+  if (knowledge === "UNREADABLE") {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_UNREADABLE",
+      "RazorpayX could not be read just now, so nothing was changed. Try again.",
+    );
+  }
+  return knowledge;
 }

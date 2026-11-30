@@ -16,6 +16,7 @@ import {
   rejectPayout,
   resolveParkedConsultantPayout,
   GatewayPayoutAlreadyBoundError,
+  ParkedPayoutGatewayCheckError,
   PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "@/lib/payments/payouts";
@@ -63,9 +64,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
  * OpsActionLog row after the service call (#1771 K-4).
  *
  * `resolve-not-paid` and `resolve-paid` settle a payout parked for
- * reconciliation: the first fails it and returns its earnings, the second
- * binds the gateway's payout id (`gatewayPayoutId`) so the status jobs settle
- * it. Same permission, step-up, reason and audit row; maker-checker as approval.
+ * reconciliation, including one held on a gateway id the gateway does not
+ * know: the first fails it and returns its earnings, the second binds a
+ * gateway payout id the gateway knows (`gatewayPayoutId`) so the status jobs
+ * settle it. Same permission, step-up, reason and audit row; maker-checker as approval.
  */
 export const POST = withOpsAction(
   "payouts.manage",
@@ -194,7 +196,8 @@ async function resolveParked<T>(run: () => Promise<T>): Promise<T> {
     }
     if (
       err instanceof PayoutNotParkedError ||
-      err instanceof GatewayPayoutAlreadyBoundError
+      err instanceof GatewayPayoutAlreadyBoundError ||
+      err instanceof ParkedPayoutGatewayCheckError
     ) {
       throw new OpsRefusal(err.code, err.message, 409);
     }

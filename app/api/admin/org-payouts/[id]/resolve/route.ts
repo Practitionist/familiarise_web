@@ -3,6 +3,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   GatewayPayoutAlreadyBoundError,
+  ParkedPayoutGatewayCheckError,
   PayoutMakerCheckerError,
   PayoutNotParkedError,
   resolveParkedOrgPayout,
@@ -10,8 +11,9 @@ import {
 import { gatewayPayoutIdSchema } from "@/schemas/payouts";
 
 /**
- * Settles an organisation payout parked for reconciliation. `not-paid` fails
- * it and returns its earnings; `paid` binds the gateway's payout id
+ * Settles an organisation payout parked for reconciliation, including one held
+ * on a gateway id the gateway does not know. `not-paid` fails it and returns
+ * its earnings; `paid` binds a gateway payout id the gateway knows
  * (`gatewayPayoutId`) so the status jobs settle it. ADMIN, step-up, a reason
  * and an ops log row; not by the admin who created the payout.
  */
@@ -70,7 +72,8 @@ export const POST = withOpsAction(
         }
         if (
           err instanceof PayoutNotParkedError ||
-          err instanceof GatewayPayoutAlreadyBoundError
+          err instanceof GatewayPayoutAlreadyBoundError ||
+          err instanceof ParkedPayoutGatewayCheckError
         ) {
           throw new OpsRefusal(err.code, err.message, 409);
         }

@@ -234,7 +234,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
 });
 
-it("a gateway id the gateway does not know holds the payout PROCESSING with its earnings linked", async () => {
+it("a gateway id the gateway does not know holds the payout and marks it for an operator, who fails it and returns the earnings", async () => {
   const { host, buyer } = await seedPayee();
   const earning = await seedReadyEarning(
     host.consultantProfileId,
@@ -260,13 +260,26 @@ it("a gateway id the gateway does not know holds the payout PROCESSING with its 
   const run = await handleStuckPayouts({ limit: 500 });
 
   expect(run.held).toContain(payout.id);
-  expect(await payoutOf(payout.id)).toMatchObject({
-    status: "PROCESSING",
-    providerPayoutId,
-  });
+  const held = await payoutOf(payout.id);
+  expect(held).toMatchObject({ status: "PROCESSING", providerPayoutId });
+  expect(held.failureReason).toMatch(
+    /^NEEDS_RECONCILIATION UNKNOWN_GATEWAY_ID/,
+  );
   expect(await earningOf(earning.earningId)).toMatchObject({
     status: "BATCHED",
     payoutId: payout.id,
+  });
+
+  // The gateway still does not know the id, so the operator's "not paid" is applied.
+  await resolveParkedConsultantPayout(payout.id, "admin_dbtier", {
+    outcome: "NOT_PAID",
+    reason: "RazorpayX statement shows no debit for this reference",
+  });
+  expect(await payoutOf(payout.id)).toMatchObject({ status: "FAILED" });
+  expect(await earningOf(earning.earningId)).toMatchObject({
+    status: "READY",
+    payoutId: null,
+    releasedFromPayoutId: payout.id,
   });
 });
 
@@ -462,6 +475,11 @@ describe("the organisation rail", () => {
     });
 
     const gatewayPayoutId = `pout_${randomUUID()}`;
+    // The gateway knows the id the operator gives; the bind is refused otherwise.
+    fetchPayout.mockImplementation(async (id: string) => {
+      if (id !== gatewayPayoutId) throw new Error("not this suite's payout");
+      return { id, status: "processing" };
+    });
     await resolveParkedOrgPayout(payout.id, "admin_dbtier", {
       outcome: "PAID",
       gatewayPayoutId,

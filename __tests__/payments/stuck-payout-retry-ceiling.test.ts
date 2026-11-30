@@ -36,6 +36,7 @@ function matches(row: Row, where: Where): boolean {
       if (op.startsWith !== undefined) {
         return String(row[k] ?? "").startsWith(op.startsWith);
       }
+      if ("not" in op) return (row[k] ?? null) !== (op as { not: unknown }).not;
       if (op.in) return op.in.includes(row[k]);
       if (op.lt !== undefined) return (row[k] as number) < (op.lt as number);
       throw new Error(`matches: unsupported filter on ${k}`);
@@ -195,9 +196,11 @@ jest.mock("../../lib/novu/service", () => ({
 }));
 // The stuck job reaches the webhook handlers only for a payout the gateway holds.
 const mockRetryOrg = jest.fn();
+const mockParkOrg = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
   applyOrgGatewayStatus: jest.fn(),
   handlePayoutWebhook: jest.fn(),
+  parkOrgPayoutForOperator: (...a: unknown[]) => mockParkOrg(...a),
   retryStagedOrgPayout: (...a: unknown[]) => mockRetryOrg(...a),
 }));
 jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
@@ -236,6 +239,7 @@ jest.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: jest.fn(),
 }));
 const listPayouts = jest.fn();
+const fetchPayout = jest.fn();
 const createPayout = jest.fn();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
@@ -243,6 +247,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
     listPayouts: (...a: unknown[]) => listPayouts(...a),
+    fetchPayout: (...a: unknown[]) => fetchPayout(...a),
     createPayout: (...a: unknown[]) => createPayout(...a),
     determinePayoutMode: () => "IMPS",
     generateIdempotencyKey: (id: string) => `idem_${id}`,
@@ -251,6 +256,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 
 import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
 import {
+  parkConsultantPayoutForOperator,
   processApprovedPayouts,
   resolveParkedConsultantPayout,
 } from "../../lib/payments/payouts/payout-service";
@@ -310,6 +316,15 @@ beforeEach(() => {
     releasedFromPayoutId: null,
   }));
   mockOrgPayouts = [];
+  mockParkOrg.mockResolvedValue("parked");
+  // The gateway does not know any payout id it is asked about.
+  fetchPayout.mockRejectedValue(
+    new RazorpayXHttpError(
+      "The id provided does not exist",
+      "BAD_REQUEST_ERROR",
+      404,
+    ),
+  );
   listPayouts.mockResolvedValue({ entity: "collection", items: [] });
   // Every retry meets a gateway 5xx, so its outcome is unknown again.
   createPayout.mockRejectedValue(
@@ -800,6 +815,7 @@ describe("an operator resolves a parked payout", () => {
 
   it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
     await park();
+    fetchPayout.mockResolvedValue({ id: "pout_real", status: "processing" });
 
     const out = await resolveParkedConsultantPayout("po_1", "admin_2", {
       outcome: "PAID",
@@ -891,4 +907,129 @@ describe("each rail has its own share of a run's time", () => {
       expect((opts as { deadlineAt: number }).deadlineAt).toBeGreaterThan(base);
     }
   });
+});
+
+describe("a payout held on a gateway id the gateway does not know", () => {
+  const heldOnUnknownId = async () => {
+    mockPayout.providerPayoutId = "pout_wrong";
+    const run = await handleStuckPayouts();
+    expect(run.held).toEqual(["po_1"]);
+    novu.notifyPayoutFailed.mockClear();
+  };
+
+  it("is marked for an operator once by the stuck-payout job, keeping its id and its earnings", async () => {
+    await heldOnUnknownId();
+    await handleStuckPayouts();
+
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: "pout_wrong",
+    });
+    expect(mockPayout.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION UNKNOWN_GATEWAY_ID/,
+    );
+    expect(linked()).toEqual(STILL_LINKED);
+    expect(systemEvents.recordSystemEventSafe).toHaveBeenCalledTimes(1);
+    await expect(
+      parkConsultantPayoutForOperator("po_1", "UNKNOWN_GATEWAY_ID", "again"),
+    ).resolves.toBe("already");
+  });
+
+  it("an organisation payout held the same way is marked through its rail", async () => {
+    mockPayout.status = "COMPLETED";
+    mockOrgPayouts.push({
+      id: "op_1",
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_org_wrong",
+      retryCount: 0,
+      updatedAt: new Date(0),
+    });
+
+    const run = await handleStuckPayouts();
+
+    expect(run.held).toEqual(["op_1"]);
+    expect(mockParkOrg).toHaveBeenCalledWith(
+      "op_1",
+      "UNKNOWN_GATEWAY_ID",
+      expect.any(String),
+    );
+  });
+
+  it("not paid: an operator fails it and its earnings return", async () => {
+    await heldOnUnknownId();
+
+    const out = await resolveParkedConsultantPayout("po_1", "admin_2", {
+      outcome: "NOT_PAID",
+      reason: "no such payout on the RazorpayX statement",
+    });
+
+    expect(out.status).toBe("FAILED");
+    expect(mockPayout.status).toBe("FAILED");
+    expect(linked()).toEqual(RELEASED);
+  });
+
+  it("paid under another id: the operator binds the id the gateway knows", async () => {
+    await heldOnUnknownId();
+    fetchPayout.mockImplementation(async (id: string) => {
+      if (id === "pout_real") return { id, status: "processing" };
+      throw new RazorpayXHttpError("not found", "BAD_REQUEST_ERROR", 404);
+    });
+
+    await resolveParkedConsultantPayout("po_1", "admin_2", {
+      outcome: "PAID",
+      gatewayPayoutId: "pout_real",
+      reason: "the statement shows it under this id",
+    });
+
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: "pout_real",
+    });
+    expect(mockPayout.failureReason).toMatch(/^Operator bound gateway payout/);
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+
+  it.each<[string, () => void, "NOT_PAID" | "PAID", string]>([
+    [
+      "the gateway now knows the id on the row",
+      () => fetchPayout.mockResolvedValue({ id: "x", status: "processing" }),
+      "NOT_PAID",
+      "GATEWAY_KNOWS_PAYOUT",
+    ],
+    [
+      "the gateway does not know the id the operator gives",
+      () => undefined,
+      "PAID",
+      "GATEWAY_PAYOUT_UNKNOWN",
+    ],
+    [
+      "the gateway cannot be read",
+      () => fetchPayout.mockRejectedValue(new Error("ECONNRESET")),
+      "NOT_PAID",
+      "GATEWAY_UNREADABLE",
+    ],
+  ])(
+    "refuses when %s, and changes nothing",
+    async (_l, arrange, outcome, code) => {
+      await heldOnUnknownId();
+      const before = { ...mockPayout };
+      arrange();
+
+      await expect(
+        resolveParkedConsultantPayout(
+          "po_1",
+          "admin_2",
+          outcome === "PAID"
+            ? { outcome, gatewayPayoutId: "pout_typo", reason: "typed it" }
+            : { outcome, reason: "looked" },
+        ),
+      ).rejects.toMatchObject({ code });
+      expect(mockPayout).toMatchObject({
+        status: before.status,
+        providerPayoutId: before.providerPayoutId,
+        failureReason: before.failureReason,
+      });
+      expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
 });

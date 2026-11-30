@@ -20,6 +20,7 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 jest.mock("../../lib/payments/payouts", () => ({
+  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
   applyOrgGatewayStatus: jest.fn(async () => false),
   handlePayoutWebhook: jest.fn(),
   markOrgPayoutFailed: jest.fn(),

@@ -89,6 +89,7 @@ import {
   GatewayPayoutAlreadyBoundError,
   isParkedPayout,
   NEEDS_RECONCILIATION,
+  ParkedPayoutGatewayCheckError,
   parkedPayoutReason,
   payoutsDeductedWithin,
   PayoutNotParkedError,
@@ -1296,6 +1297,7 @@ async function parkOrgPayoutTx(
   row: OrgPayoutDestinationRow,
   cause: PayoutParkCause,
   detail: string,
+  from: Prisma.OrganizationPayoutWhereInput = ORG_PROCESSING_UNSENT,
 ): Promise<{
   kind: "parked" | "moved";
   cause?: PayoutParkCause;
@@ -1308,7 +1310,7 @@ async function parkOrgPayoutTx(
   const marked = await tx.organizationPayout.updateMany({
     where: {
       id: payoutId,
-      ...ORG_PROCESSING_UNSENT,
+      ...from,
       retryCount: row.retryCount,
       failureReason: row.failureReason,
     },
@@ -1348,6 +1350,43 @@ async function parkOrgPayoutTx(
     { tx, entityRef: `orgPayout:${payoutId}:DELAYED` },
   );
   return { kind: "parked", cause, first: true, bells };
+}
+
+/**
+ * Parks a PROCESSING payout for an operator on evidence a job holds: the
+ * gateway does not know the id the row carries. Marked once; "moved" when
+ * the row is no longer in the state the cause speaks of.
+ */
+export async function parkOrgPayoutForOperator(
+  payoutId: string,
+  cause: "UNKNOWN_GATEWAY_ID",
+  detail: string,
+): Promise<"parked" | "already" | "moved"> {
+  const out = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const row = await readOrgPayoutDestinationRow(tx, payoutId);
+        const hasGatewayId = Boolean(row.gatewayPayoutId);
+        if (
+          row.status !== "PROCESSING" ||
+          hasGatewayId !== (cause === "UNKNOWN_GATEWAY_ID")
+        ) {
+          return { kind: "moved" as const, first: false, bells: [] };
+        }
+        return parkOrgPayoutTx(tx, payoutId, row, cause, detail, {
+          status: "PROCESSING",
+          gatewayPayoutId: row.gatewayPayoutId,
+        });
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: ORG_PAYOUT_TX_TIMEOUT_MS,
+      },
+    ),
+  );
+  await attemptStagedBells(out.bells, "FAILED");
+  if (out.kind === "moved") return "moved";
+  return out.first ? "parked" : "already";
 }
 
 /**
@@ -1468,8 +1507,10 @@ export async function retryStagedOrgPayout(
 /**
  * An operator resolves a payout parked for a person, by compare-and-set on the
  * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
- * organisation. PAID binds the gateway's payout id, after which the status
- * jobs and webhooks settle it like any payout the gateway holds.
+ * organisation. PAID binds a gateway payout id the gateway knows, after which
+ * the status jobs and webhooks settle it like any payout the gateway holds. A
+ * parked payout that carries a gateway id is resolved only while the gateway
+ * still does not know that id.
  */
 export async function resolveParkedOrgPayout(
   payoutId: string,
@@ -1486,13 +1527,26 @@ export async function resolveParkedOrgPayout(
       amountPaise: true,
     },
   });
-  if (
-    row?.status !== "PROCESSING" ||
-    row.gatewayPayoutId ||
-    !isParkedPayout(row.failureReason)
-  ) {
+  if (row?.status !== "PROCESSING" || !isParkedPayout(row.failureReason)) {
     throw new PayoutNotParkedError();
   }
+  const { readGatewayKnowledge } = await import("./payout-gateway-lookup");
+  // A parked payout that carries a gateway id is parked because the gateway did not know that id.
+  if (
+    row.gatewayPayoutId &&
+    (await readGatewayKnowledge(row.gatewayPayoutId)) === "KNOWN"
+  ) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_KNOWS_PAYOUT",
+      "RazorpayX knows the payout id on this payout, so it settles by its status and not by hand.",
+    );
+  }
+  // The compare-and-set pins the gateway id the row was read with, absent or not.
+  const parkedRow = {
+    status: "PROCESSING",
+    gatewayPayoutId: row.gatewayPayoutId,
+    failureReason: { startsWith: NEEDS_RECONCILIATION },
+  } satisfies Prisma.OrganizationPayoutWhereInput;
   await assertParkedPayoutResolver({
     createdBy: row.createdBy,
     actorUserId,
@@ -1509,13 +1563,7 @@ export async function resolveParkedOrgPayout(
     const result = await withSerializableRetry(() =>
       prisma.$transaction(
         (tx) =>
-          failUnpaidOrgPayoutTx(
-            tx,
-            payoutId,
-            reason,
-            "FAILED",
-            "PARKED_UNSENT",
-          ),
+          failUnpaidOrgPayoutTx(tx, payoutId, reason, "FAILED", parkedRow),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     );
@@ -1524,9 +1572,15 @@ export async function resolveParkedOrgPayout(
     return { status: "FAILED", amountPaise };
   }
 
+  if ((await readGatewayKnowledge(resolution.gatewayPayoutId)) !== "KNOWN") {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_UNKNOWN",
+      "RazorpayX does not know that payout id, so it was not bound.",
+    );
+  }
   try {
     const bound = await prisma.organizationPayout.updateMany({
-      where: { id: payoutId, ...UNPAID_FAILURE_FROM.PARKED_UNSENT },
+      where: { id: payoutId, ...parkedRow },
       data: {
         gatewayPayoutId: resolution.gatewayPayoutId,
         failureReason:
@@ -2467,11 +2521,6 @@ type UnpaidOrgPayoutFailure =
 const UNPAID_FAILURE_FROM = {
   PROCESSING: { status: "PROCESSING" },
   PROCESSING_UNSENT: { status: "PROCESSING", gatewayPayoutId: null },
-  PARKED_UNSENT: {
-    status: "PROCESSING",
-    gatewayPayoutId: null,
-    failureReason: { startsWith: NEEDS_RECONCILIATION },
-  },
   APPROVED_UNSENT: {
     status: "APPROVED",
     platformHeldAt: null,
@@ -2485,10 +2534,13 @@ async function failUnpaidOrgPayoutTx(
   payoutId: string,
   reason: string,
   kind: "FAILED" | "REVERSED",
-  from: keyof typeof UNPAID_FAILURE_FROM,
+  from: keyof typeof UNPAID_FAILURE_FROM | Prisma.OrganizationPayoutWhereInput,
 ): Promise<UnpaidOrgPayoutFailure> {
   const claim = await tx.organizationPayout.updateMany({
-    where: { id: payoutId, ...UNPAID_FAILURE_FROM[from] },
+    where: {
+      id: payoutId,
+      ...(typeof from === "string" ? UNPAID_FAILURE_FROM[from] : from),
+    },
     data: {
       status: "FAILED",
       failureReason: reason.slice(0, 500),

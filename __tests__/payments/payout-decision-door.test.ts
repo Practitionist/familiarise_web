@@ -30,6 +30,14 @@ jest.mock("../../lib/payments/payouts", () => {
   class GatewayPayoutAlreadyBoundError extends Error {
     readonly code = "GATEWAY_PAYOUT_ALREADY_BOUND" as const;
   }
+  class ParkedPayoutGatewayCheckError extends Error {
+    constructor(
+      readonly code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  }
   class PayoutMakerCheckerError extends Error {
     readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION" as const;
     readonly httpStatus = 403 as const;
@@ -45,6 +53,7 @@ jest.mock("../../lib/payments/payouts", () => {
     resolveParkedConsultantPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
+    ParkedPayoutGatewayCheckError,
     PayoutMakerCheckerError,
     rejectPayout: jest.fn(),
     getPayoutById: jest.fn(),
@@ -69,6 +78,7 @@ import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/payouts/[id]/route";
 import { payoutListWhere } from "../../lib/api/operators/payouts";
 import {
+  ParkedPayoutGatewayCheckError,
   PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts";
@@ -173,6 +183,28 @@ describe("settling a payout parked for reconciliation", () => {
     expect(approvePayout).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  "GATEWAY_KNOWS_PAYOUT",
+  "GATEWAY_PAYOUT_UNKNOWN",
+  "GATEWAY_UNREADABLE",
+])(
+  "answers 409 %s when the gateway check refuses the resolution, and logs the refusal",
+  async (code) => {
+    resolveParked.mockRejectedValueOnce(
+      new ParkedPayoutGatewayCheckError(code, "refused by the gateway check"),
+    );
+
+    const res = await post({
+      action: "resolve-not-paid",
+      reason: "no debit under this reference",
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code });
+    expect(create).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("the operator list can show only the payouts parked for reconciliation", () => {
   expect(payoutListWhere({ needsReconciliation: true })).toEqual({

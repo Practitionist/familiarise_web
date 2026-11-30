@@ -112,6 +112,7 @@ import {
   GatewayPayoutAlreadyBoundError,
   isParkedPayout,
   NEEDS_RECONCILIATION,
+  ParkedPayoutGatewayCheckError,
   parkedPayoutReason,
   payoutsDeductedWithin,
   PayoutNotParkedError,
@@ -122,7 +123,10 @@ import {
   type PayoutSendChecks,
   type StagedPayoutRetry,
 } from "./shared-lifecycle";
-import { findRazorpayPayoutByReference } from "./payout-gateway-lookup";
+import {
+  findRazorpayPayoutByReference,
+  readGatewayKnowledge,
+} from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 
 export { PayoutMakerCheckerError };
@@ -2047,8 +2051,10 @@ export async function failConsultantPayoutNeverSent(
 /**
  * An operator resolves a payout parked for a person, by compare-and-set on the
  * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
- * expert. PAID binds the gateway's payout id, after which the status jobs and
- * webhooks settle it like any payout the gateway holds.
+ * expert. PAID binds a gateway payout id the gateway knows, after which the
+ * status jobs and webhooks settle it like any payout the gateway holds. A
+ * parked payout that carries a gateway id is resolved only while the gateway
+ * still does not know that id.
  */
 export async function resolveParkedConsultantPayout(
   payoutId: string,
@@ -2067,18 +2073,29 @@ export async function resolveParkedConsultantPayout(
   });
   if (
     row?.status !== PayoutStatus.PROCESSING ||
-    row.providerPayoutId ||
     !isParkedPayout(row.failureReason)
   ) {
     throw new PayoutNotParkedError();
+  }
+  // A parked payout that carries a gateway id is parked because the gateway did not know that id.
+  if (
+    row.providerPayoutId &&
+    (await readGatewayKnowledge(row.providerPayoutId)) === "KNOWN"
+  ) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_KNOWS_PAYOUT",
+      "RazorpayX knows the payout id on this payout, so it settles by its status and not by hand.",
+    );
   }
   await assertParkedPayoutResolver({
     createdBy: row.createdBy,
     actorUserId,
     countAdmins: () => prisma.user.count({ where: { role: "ADMIN" } }),
   });
+  // The compare-and-set pins the gateway id the row was read with, absent or not.
   const parkedUnsent = {
-    ...PROCESSING_UNSENT,
+    status: PayoutStatus.PROCESSING,
+    providerPayoutId: row.providerPayoutId,
     failureReason: { startsWith: NEEDS_RECONCILIATION },
   } satisfies Prisma.ConsultantPayoutWhereInput;
   const amountPaise = Number(row.amount);
@@ -2098,6 +2115,12 @@ export async function resolveParkedConsultantPayout(
     return { status: PayoutStatus.FAILED, amountPaise };
   }
 
+  if ((await readGatewayKnowledge(resolution.gatewayPayoutId)) !== "KNOWN") {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_UNKNOWN",
+      "RazorpayX does not know that payout id, so it was not bound.",
+    );
+  }
   try {
     const bound = await prisma.consultantPayout.updateMany({
       where: { id: payoutId, ...parkedUnsent },
@@ -2197,6 +2220,7 @@ async function parkConsultantPayoutTx(
   },
   cause: PayoutParkCause,
   detail: string,
+  from: Prisma.ConsultantPayoutWhereInput = PROCESSING_UNSENT,
 ): Promise<{
   kind: "parked" | "moved";
   cause?: PayoutParkCause;
@@ -2209,7 +2233,7 @@ async function parkConsultantPayoutTx(
   const marked = await tx.consultantPayout.updateMany({
     where: {
       id: row.id,
-      ...PROCESSING_UNSENT,
+      ...from,
       retryCount: row.retryCount,
       failureReason: row.failureReason,
     },
@@ -2254,6 +2278,56 @@ async function parkConsultantPayoutTx(
     first: true,
     bell: triggered?.staged ?? null,
   };
+}
+
+/**
+ * Parks a PROCESSING payout for an operator on evidence a job holds: the
+ * gateway does not know the id the row carries. Marked once; "moved" when
+ * the row is no longer in the state the cause speaks of.
+ */
+export async function parkConsultantPayoutForOperator(
+  payoutId: string,
+  cause: "UNKNOWN_GATEWAY_ID",
+  detail: string,
+): Promise<"parked" | "already" | "moved"> {
+  const out = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const row = await tx.consultantPayout.findUnique({
+          where: { id: payoutId },
+          select: {
+            id: true,
+            status: true,
+            providerPayoutId: true,
+            consultantProfileId: true,
+            amount: true,
+            currency: true,
+            retryCount: true,
+            failureReason: true,
+          },
+        });
+        const hasGatewayId = Boolean(row?.providerPayoutId);
+        if (
+          row?.status !== PayoutStatus.PROCESSING ||
+          hasGatewayId !== (cause === "UNKNOWN_GATEWAY_ID")
+        ) {
+          return { kind: "moved" as const, first: false, bell: null };
+        }
+        return parkConsultantPayoutTx(tx, row, cause, detail, {
+          status: PayoutStatus.PROCESSING,
+          providerPayoutId: row.providerPayoutId,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+  if (out.bell) {
+    await attemptTrigger(out.bell).catch((err: unknown) =>
+      reportSentryError(err, { subsystem: "payments", level: "warning" }),
+    );
+  }
+  if (out.kind === "moved") return "moved";
+  return out.first ? "parked" : "already";
 }
 
 /**

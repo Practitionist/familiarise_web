@@ -255,6 +255,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 }));
 
 import {
+  parkOrgPayoutForOperator,
   processOrgPayout,
   processPendingOrgPayouts,
   resolveParkedOrgPayout,
@@ -602,6 +603,9 @@ describe("an operator resolves a parked organisation payout", () => {
 
   it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
     const payout = await parked();
+    process.env.RAZORPAYX_KEY_ID = "kx";
+    process.env.RAZORPAYX_KEY_SECRET = "sx";
+    fetchPayout.mockResolvedValue({ id: "pout_real", status: "processing" });
 
     await resolveParkedOrgPayout("op_1", "admin_2", {
       outcome: "PAID",
@@ -644,6 +648,119 @@ describe("an operator resolves a parked organisation payout", () => {
     ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
     expect(payout.status).toBe("PROCESSING");
   });
+});
+
+describe("an organisation payout held on a gateway id the gateway does not know", () => {
+  const notFound = () =>
+    new RazorpayXHttpError("not found", "BAD_REQUEST_ERROR", 404);
+  const held = async () => {
+    process.env.RAZORPAYX_KEY_ID = "kx";
+    process.env.RAZORPAYX_KEY_SECRET = "sx";
+    fetchPayout.mockRejectedValue(notFound());
+    const payout = addPayout("op_1", {
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_wrong",
+      tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
+    });
+    recordSystemEventSafe.mockClear();
+    await expect(
+      parkOrgPayoutForOperator("op_1", "UNKNOWN_GATEWAY_ID", "not found"),
+    ).resolves.toBe("parked");
+    return payout;
+  };
+  const linked = () => earningsOf("op_1").map((e) => [e.status, e.orgPayoutId]);
+
+  it("is marked once for an operator, keeping its id and its earnings", async () => {
+    const payout = await held();
+
+    await expect(
+      parkOrgPayoutForOperator("op_1", "UNKNOWN_GATEWAY_ID", "again"),
+    ).resolves.toBe("already");
+    expect(payout).toMatchObject({
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_wrong",
+    });
+    expect(payout.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION UNKNOWN_GATEWAY_ID/,
+    );
+    expect(recordSystemEventSafe).toHaveBeenCalledTimes(1);
+    expect(linked()).toEqual([
+      ["BATCHED", "op_1"],
+      ["BATCHED", "op_1"],
+    ]);
+  });
+
+  it("not paid: an operator fails it and its earnings return", async () => {
+    const payout = await held();
+
+    await resolveParkedOrgPayout("op_1", "admin_2", {
+      outcome: "NOT_PAID",
+      reason: "no such payout on the statement",
+    });
+
+    expect(payout.status).toBe("FAILED");
+    expect(linked()).toEqual([
+      ["READY", null],
+      ["READY", null],
+    ]);
+  });
+
+  it("paid under another id: the operator binds the id the gateway knows", async () => {
+    const payout = await held();
+    fetchPayout.mockImplementation(async (id: string) => {
+      if (id === "pout_real") return { id, status: "processing" };
+      throw notFound();
+    });
+
+    await resolveParkedOrgPayout("op_1", "admin_2", {
+      outcome: "PAID",
+      gatewayPayoutId: "pout_real",
+      reason: "the statement shows it under this id",
+    });
+
+    expect(payout).toMatchObject({
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_real",
+    });
+    expect(payout.failureReason).toMatch(/^Operator bound gateway payout/);
+  });
+
+  it.each<[string, () => void, "NOT_PAID" | "PAID", string]>([
+    [
+      "the gateway now knows the id on the row",
+      () => fetchPayout.mockResolvedValue({ id: "x", status: "processing" }),
+      "NOT_PAID",
+      "GATEWAY_KNOWS_PAYOUT",
+    ],
+    [
+      "the gateway does not know the id the operator gives",
+      () => undefined,
+      "PAID",
+      "GATEWAY_PAYOUT_UNKNOWN",
+    ],
+  ])(
+    "refuses when %s, and changes nothing",
+    async (_l, arrange, outcome, code) => {
+      const payout = await held();
+      const reasonBefore = payout.failureReason;
+      arrange();
+
+      await expect(
+        resolveParkedOrgPayout(
+          "op_1",
+          "admin_2",
+          outcome === "PAID"
+            ? { outcome, gatewayPayoutId: "pout_typo", reason: "typed it" }
+            : { outcome, reason: "looked" },
+        ),
+      ).rejects.toMatchObject({ code });
+      expect(payout).toMatchObject({
+        status: "PROCESSING",
+        gatewayPayoutId: "pout_wrong",
+        failureReason: reasonBefore,
+      });
+    },
+  );
 });
 
 describe("before the claim, a refusing account check fails the payout", () => {
