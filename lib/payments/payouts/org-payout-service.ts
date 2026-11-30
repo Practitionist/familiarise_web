@@ -1354,12 +1354,13 @@ async function parkOrgPayoutTx(
 
 /**
  * Parks a PROCESSING payout for an operator on evidence a job holds: the
- * gateway does not know the id the row carries. Marked once; "moved" when
+ * gateway does not know the id the row carries, or the debit account changed
+ * after a payout with no gateway id was first sent. Marked once; "moved" when
  * the row is no longer in the state the cause speaks of.
  */
 export async function parkOrgPayoutForOperator(
   payoutId: string,
-  cause: "UNKNOWN_GATEWAY_ID",
+  cause: "UNKNOWN_GATEWAY_ID" | "DEBIT_ACCOUNT_CHANGED",
   detail: string,
 ): Promise<"parked" | "already" | "moved"> {
   const out = await withSerializableRetry(() =>

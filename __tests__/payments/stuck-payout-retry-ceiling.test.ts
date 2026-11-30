@@ -174,7 +174,9 @@ jest.mock("../../lib/redis", () => ({
   isMockRedis: () => false,
   checkRedisHealth: async () => true,
 }));
+const mockReadCheckpoint = jest.fn();
 jest.mock("../../lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
   withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
@@ -316,6 +318,7 @@ beforeEach(() => {
     releasedFromPayoutId: null,
   }));
   mockOrgPayouts = [];
+  mockReadCheckpoint.mockResolvedValue(null);
   mockParkOrg.mockResolvedValue("parked");
   // The gateway does not know any payout id it is asked about.
   fetchPayout.mockRejectedValue(
@@ -1030,6 +1033,78 @@ describe("a payout held on a gateway id the gateway does not know", () => {
         failureReason: before.failureReason,
       });
       expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
+});
+
+describe("the RazorpayX debit account changed since the job last ran", () => {
+  const CHECKPOINT = /^debit-account:[0-9a-f]{16}$/;
+  let savedAccount: string | undefined;
+  beforeEach(() => {
+    savedAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230099990001";
+  });
+  afterEach(() => {
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = savedAccount;
+  });
+
+  it("parks every staged payout with no gateway id, however fresh, asks the gateway nothing about them, and only then keeps the new fingerprint", async () => {
+    mockReadCheckpoint.mockResolvedValue("debit-account:0000000000000000");
+    // Staged an hour ago from the old account: not yet stuck, and never to be retried from the new one.
+    mockPayout.updatedAt = new Date(Date.now() - 3_600_000);
+    mockOrgPayouts.push({
+      id: "op_1",
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      retryCount: 0,
+      failureReason: null,
+      updatedAt: new Date(),
+    });
+
+    const run = await handleStuckPayouts();
+
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(createPayout).not.toHaveBeenCalled();
+    expectParked("DEBIT_ACCOUNT_CHANGED");
+    expect(mockParkOrg).toHaveBeenCalledWith(
+      "op_1",
+      "DEBIT_ACCOUNT_CHANGED",
+      expect.any(String),
+    );
+    expect(run.parked).toEqual(["po_1", "op_1"]);
+    expect(run.checkpoint).toMatch(CHECKPOINT);
+    expect(run.checkpoint).not.toBe("debit-account:0000000000000000");
+  });
+
+  it("keeps the old fingerprint when the run is out of time before all are parked, and judges nothing", async () => {
+    mockReadCheckpoint.mockResolvedValue("debit-account:0000000000000000");
+
+    const run = await handleStuckPayouts({ startedAt: Date.now() - 60_000 });
+
+    expect(run.checkpoint).toBe("debit-account:0000000000000000");
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockPayout.failureReason).toBeNull();
+  });
+
+  it.each<[string, (fp: string) => string | null]>([
+    ["a first run with nothing stored", () => null],
+    ["an unchanged account", (fp) => fp],
+  ])(
+    "%s parks nothing, retries as usual and keeps the fingerprint",
+    async (_l, stored) => {
+      mockReadCheckpoint.mockResolvedValue(null);
+      const fingerprint = (await handleStuckPayouts()).checkpoint as string;
+      expect(fingerprint).toMatch(CHECKPOINT);
+      createPayout.mockClear();
+      age();
+      mockReadCheckpoint.mockResolvedValue(stored(fingerprint));
+
+      const run = await handleStuckPayouts();
+
+      expect(run.checkpoint).toBe(fingerprint);
+      expect(run.parked).toEqual([]);
+      expect(createPayout).toHaveBeenCalledTimes(1);
     },
   );
 });

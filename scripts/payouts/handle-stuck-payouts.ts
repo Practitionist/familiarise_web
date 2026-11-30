@@ -18,7 +18,12 @@
 
 import prisma, { type PrismaLike } from "../../lib/prisma";
 import { PayoutStatus, PaymentGateway, type Prisma } from "@prisma/client";
-import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
+import { createHash } from "node:crypto";
+import {
+  withCronLock,
+  readJobCheckpoint,
+  LONG_JOB_TTL_MS,
+} from "@/lib/cron/with-cron-lock";
 import {
   recordSystemError,
   recordSystemEvent,
@@ -31,6 +36,7 @@ import {
 } from "@/lib/payments/payouts";
 import {
   type StagedPayoutRetry,
+  isParkedPayout,
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
   retryCeilingReached,
@@ -88,6 +94,71 @@ export interface StuckPayoutsResult {
   parked: string[];
   errors: string[];
   timestamp: string;
+  /** The fingerprint of the RazorpayX debit account every staged payout without a gateway id has been judged under. */
+  checkpoint: string | null;
+}
+
+const JOB_NAME = "handle-stuck-payouts";
+
+/** A hash of the configured RazorpayX debit account, never the number; null when none is configured. */
+function debitAccountFingerprint(): string | null {
+  const account = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  if (!account) return null;
+  const digest = createHash("sha256").update(account).digest("hex");
+  return `debit-account:${digest.slice(0, 16)}`;
+}
+
+/** The most staged payouts one run parks per rail after a debit-account change; more wait for the next run. */
+const DEBIT_CHANGE_PAGE = 200;
+
+/**
+ * The debit account changed since this job last finished, so a reference
+ * lookup or a retry now asks an account the payout was not sent from. Every
+ * payout staged with no gateway id is parked for an operator, however fresh,
+ * before anything is looked up. `remaining` is true while any is left.
+ */
+async function parkPayoutsStagedUnderAnotherDebitAccount(
+  pastDeadline: () => boolean,
+): Promise<{ parked: string[]; remaining: boolean }> {
+  const detail =
+    "the RazorpayX debit account changed after this payout was first sent; a lookup or a retry under the new account proves nothing";
+  const [consultant, org] = [
+    await prisma.consultantPayout.findMany({
+      where: {
+        status: PayoutStatus.PROCESSING,
+        providerPayoutId: null,
+        netAmount: { not: null },
+      },
+      select: { id: true, failureReason: true },
+      orderBy: { updatedAt: "asc" },
+      take: DEBIT_CHANGE_PAGE,
+    }),
+    await prisma.organizationPayout.findMany({
+      where: { status: PayoutStatus.PROCESSING, gatewayPayoutId: null },
+      select: { id: true, failureReason: true },
+      orderBy: { updatedAt: "asc" },
+      take: DEBIT_CHANGE_PAGE,
+    }),
+  ];
+  const todo = [
+    ...consultant.map((p) => ({ ...p, park: parkConsultantPayoutForOperator })),
+    ...org.map((p) => ({ ...p, park: parkOrgPayoutForOperator })),
+  ].filter((p) => !isParkedPayout(p.failureReason));
+  const parked: string[] = [];
+  let done = 0;
+  for (const payout of todo) {
+    if (pastDeadline()) break;
+    const out = await payout.park(payout.id, "DEBIT_ACCOUNT_CHANGED", detail);
+    if (out === "parked") parked.push(payout.id);
+    done += 1;
+  }
+  return {
+    parked,
+    remaining:
+      done < todo.length ||
+      consultant.length === DEBIT_CHANGE_PAGE ||
+      org.length === DEBIT_CHANGE_PAGE,
+  };
 }
 
 /** Tallies one retry in place; the pass that parks a payout reports it, once. */
@@ -226,6 +297,42 @@ async function handleStuckPayoutsUnlocked(
   const held: string[] = [];
   const parked: string[] = [];
   const failures = createRunFailureReporter("payments");
+
+  // The debit account is checked before any payout is looked up: a changed account makes every "none" meaningless.
+  const fingerprint = debitAccountFingerprint();
+  const stored = await readJobCheckpoint(JOB_NAME);
+  if (fingerprint && stored && stored !== fingerprint) {
+    const change = await parkPayoutsStagedUnderAnotherDebitAccount(secondRail);
+    parked.push(...change.parked);
+    failures.add(
+      "payout.debit-account-changed",
+      new Error(
+        "The RazorpayX debit account changed; staged payouts with no gateway id are parked for an operator",
+      ),
+      { parked: change.parked.length, remaining: change.remaining },
+      { level: "error" },
+    );
+    if (change.remaining) {
+      // The old fingerprint is kept, so the next run parks the rest before it judges anything.
+      failures.flush();
+      return {
+        success: false,
+        totalProcessed: 0,
+        reconciledCount: 0,
+        retriedCount: 0,
+        failedCount: 0,
+        skippedCount: 0,
+        held,
+        parked,
+        errors: [
+          "RazorpayX debit account changed: staged payouts are still being parked; nothing else was judged this run",
+        ],
+        timestamp: new Date().toISOString(),
+        checkpoint: stored,
+      };
+    }
+  }
+  const checkpoint = fingerprint ?? stored;
 
   const stuckThreshold = new Date(
     Date.now() - STUCK_THRESHOLD_HOURS * 60 * 60 * 1000,
@@ -504,6 +611,7 @@ async function handleStuckPayoutsUnlocked(
     parked,
     errors,
     timestamp: new Date().toISOString(),
+    checkpoint,
   };
 }
 

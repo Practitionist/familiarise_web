@@ -57,6 +57,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   })),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: jest.fn(async () => null),
   withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1000,
 }));
