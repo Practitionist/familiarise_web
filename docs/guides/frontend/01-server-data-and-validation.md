@@ -43,12 +43,21 @@ the image pair in `lib/storage/image-upload.ts`):
   (or `verifyDirectUploadedObject`), which sniffs the actual bytes and requires
   the result to equal the declared type; a mismatch deletes the object. This is
   the OWASP File Upload Cheat Sheet's central point.
-- **Keep unchecked bytes private.** An image or an expert's intro video is
-  uploaded to the private `upload-staging` bucket under
-  `<destination bucket>/<path>`; only a commit whose check passes copies it into
-  the public bucket (`publishStaged`), so nothing unchecked is ever publicly
-  readable. Staging accepts up to 50 MB, the largest staged cap; each target's
-  own cap and types are enforced at create and at commit.
+- **Stage every upload, then publish to a fresh key.** Images, verification
+  documents, plan materials and booking documents are all uploaded to the
+  private `upload-staging` bucket under `<destination bucket>/<path>`
+  (`lib/storage/upload-staging.ts`); only a commit whose check passes copies
+  them into the destination bucket, so nothing unchecked is ever readable
+  there. Each commit publishes under a name no earlier commit used
+  (`<folder>/<upload uuid>.<commit uuid>.<ext>`), so a replaced or deleted
+  file's name never becomes current again and deleting it can never remove the
+  file a row now shows. A refused commit deletes only its staged object; a
+  failed write deletes only its fresh copy. Removing an image clears the
+  column by compare-and-swap first and deletes the object after; a failed
+  delete is left to the orphan sweep.
+  Staging holds up to 50 MB, the largest staged target's cap (an expert's
+  intro video); each target's own cap and types are enforced at its grant and
+  at its commit.
 - **Note that `normalizeDeclaredMime` is not the check.** It only canonicalises
   the string `image/jpg` → `image/jpeg`; it inspects nothing. Reading it as
   "we normalised, therefore we verified" is the mistake to avoid.
