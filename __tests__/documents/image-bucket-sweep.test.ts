@@ -5,8 +5,9 @@
 /**
  * The public image buckets' orphan sweep in `reconcile-document-storage`:
  * an object is deleted only when no row names it and it is older than 7 days,
- * and a bucket whose references resolve to nothing, or a run that would delete
- * more than half of a bucket, deletes nothing there. Staged uploads older than
+ * or at any age when its folder names an erased owner; a bucket whose
+ * references resolve to nothing, or a run that would delete more than half of
+ * a bucket, deletes nothing there. Staged uploads older than
  * 24 hours are deleted without a reference lookup.
  */
 
@@ -86,6 +87,14 @@ const consultantProfiles: Array<{
   coverImagePath: string | null;
   videoIntroPath: string | null;
 }> = [];
+// Owners erasure has scrubbed; any other id is live or has no row.
+const mockErasedUsers = new Set<string>();
+const mockErasedProfiles = new Set<string>();
+type OwnerRead = {
+  where?: { id?: { in: string[] }; erasedAt?: unknown; user?: unknown };
+};
+const mockErasedOf = (ids: Set<string>, args?: OwnerRead) =>
+  (args?.where?.id?.in ?? []).filter((id) => ids.has(id)).map((id) => ({ id }));
 jest.mock("../../lib/prisma", () => {
   const none = { findMany: jest.fn(async () => []) };
   return {
@@ -100,8 +109,8 @@ jest.mock("../../lib/prisma", () => {
       supportCaseAttachment: none,
       // The image owners.
       user: {
-        findMany: jest.fn(
-          async (_args?: { where?: { erasedAt?: unknown } }) => users,
+        findMany: jest.fn(async (args?: OwnerRead) =>
+          args?.where?.erasedAt ? mockErasedOf(mockErasedUsers, args) : users,
         ),
       },
       classPlan: none,
@@ -111,7 +120,11 @@ jest.mock("../../lib/prisma", () => {
       digitalProduct: none,
       orgBrandingProfile: { findMany: jest.fn(async () => orgProfiles) },
       consultantProfile: {
-        findMany: jest.fn(async () => consultantProfiles),
+        findMany: jest.fn(async (args?: OwnerRead) =>
+          args?.where?.user
+            ? mockErasedOf(mockErasedProfiles, args)
+            : consultantProfiles,
+        ),
       },
       certification: none,
     },
@@ -134,6 +147,8 @@ beforeEach(() => {
   users.length = 0;
   orgProfiles.length = 0;
   consultantProfiles.length = 0;
+  mockErasedUsers.clear();
+  mockErasedProfiles.clear();
 });
 
 describe("planImageBucketSweep", () => {
@@ -157,9 +172,14 @@ describe("planImageBucketSweep", () => {
         bucket: "profile-images",
         listed,
         referenced: new Set(["a/kept.png", "a/kept2.png"]),
+        erasedOwnerPaths: new Set(),
         now,
       }),
-    ).toEqual({ kind: "delete", paths: ["a/orphan.png"] });
+    ).toEqual({
+      kind: "delete",
+      paths: ["a/orphan.png"],
+      erasedOwnerDeletions: 0,
+    });
   });
 
   it("deletes nothing when the references resolve to nothing", () => {
@@ -168,6 +188,7 @@ describe("planImageBucketSweep", () => {
         bucket: "profile-images",
         listed,
         referenced: new Set(),
+        erasedOwnerPaths: new Set(),
         now,
       }).kind,
     ).toBe("refused");
@@ -183,9 +204,259 @@ describe("planImageBucketSweep", () => {
           file("a/3.png", OLD),
         ],
         referenced: new Set(["a/1.png"]),
+        erasedOwnerPaths: new Set(),
         now,
       }).kind,
     ).toBe("refused");
+  });
+});
+
+describe("planImageBucketSweep for an erased owner's folder", () => {
+  const now = new Date("2026-06-01T00:00:00Z");
+  const file = (path: string, createdAt?: string) => ({
+    path,
+    name: path,
+    createdAt: createdAt ? new Date(createdAt) : undefined,
+  });
+  const listed = [
+    file("avatars/u1/cur.png", OLD),
+    file("avatars/u2/old.png", OLD),
+    file("avatars/u9/fresh.png", "2026-05-31T23:55:00Z"),
+  ];
+
+  it("deletes an unreferenced object of an erased owner at any age and counts it", () => {
+    expect(
+      planImageBucketSweep({
+        bucket: "profile-images",
+        listed,
+        referenced: new Set(["avatars/u1/cur.png", "avatars/u2/old.png"]),
+        erasedOwnerPaths: new Set(["avatars/u9/fresh.png"]),
+        now,
+      }),
+    ).toEqual({
+      kind: "delete",
+      paths: ["avatars/u9/fresh.png"],
+      erasedOwnerDeletions: 1,
+    });
+  });
+
+  it("refuses when the erased owner's deletions push the run over half the bucket", () => {
+    const referenced = new Set(["avatars/u1/cur.png"]);
+    expect(
+      planImageBucketSweep({
+        bucket: "profile-images",
+        listed,
+        referenced,
+        erasedOwnerPaths: new Set(["avatars/u9/fresh.png"]),
+        now,
+      }),
+    ).toEqual({
+      kind: "refused",
+      reason: expect.stringContaining("more than half"),
+    });
+    // Without the erased owner's object the same bucket deletes its one old orphan.
+    expect(
+      planImageBucketSweep({
+        bucket: "profile-images",
+        listed,
+        referenced,
+        erasedOwnerPaths: new Set(),
+        now,
+      }),
+    ).toEqual({
+      kind: "delete",
+      paths: ["avatars/u2/old.png"],
+      erasedOwnerDeletions: 0,
+    });
+  });
+});
+
+describe("reconcileDocumentStorage over an erased owner's unreferenced public files", () => {
+  const C = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const G = "11111111-2222-4333-8444-555555555555";
+  const minutesAgo = (m: number) =>
+    new Date(Date.now() - m * 60_000).toISOString();
+  const daysAgo = (d: number) =>
+    new Date(Date.now() - d * 86_400_000).toISOString();
+  const ownerReads = (model: "user" | "consultantProfile") =>
+    jest
+      .requireMock<{
+        default: Record<typeof model, { findMany: jest.Mock }>;
+      }>("../../lib/prisma")
+      .default[model].findMany.mock.calls.filter(
+        ([args]) =>
+          args?.where?.erasedAt !== undefined ||
+          args?.where?.user !== undefined,
+      );
+  /** Three avatars rows name, so the bucket is never refused for naming nothing. */
+  function referencedAvatars(): Array<[string, string]> {
+    const paths = ["u1", "u2", "u3"].map((u) => `avatars/${u}/cur.png`);
+    users.push(
+      ...paths.map((p) => ({
+        image: url("profile-images", p),
+        profileDisplayImage: null,
+      })),
+    );
+    return paths.map((p) => [p, OLD]);
+  }
+
+  it("deletes a minutes-old avatar copy a commit published before crashing, once its owner is erased", async () => {
+    // The commit copied to a fresh key and the process exited before the column swap.
+    const crashed = `avatars/u9/${G}.${C}.png`;
+    bucketFiles["profile-images"] = [
+      ...referencedAvatars(),
+      [crashed, minutesAgo(5)],
+    ];
+    mockErasedUsers.add("u9");
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledWith("profile-images", [crashed]);
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-images",
+        deleted: 1,
+        erasedOwnerDeleted: 1,
+        refused: null,
+      }),
+    );
+    // One read resolves the bucket's owners, only for the unreferenced young object.
+    expect(ownerReads("user")).toEqual([
+      [
+        {
+          where: { id: { in: ["u9"] }, erasedAt: { not: null } },
+          select: { id: true },
+        },
+      ],
+    ]);
+  });
+
+  it("deletes a minutes-old intro video and cover copy of an erased consultant", async () => {
+    const intro = `intro/cp9/${G}.${C}.mp4`;
+    const cover = `covers/cp9/${G}.${C}.png`;
+    bucketFiles["profile-media"] = [
+      ["covers/cp1/cur.jpg", OLD],
+      ["intro/cp1/cur.mp4", OLD],
+      ["covers/cp2/cur.jpg", OLD],
+      ["intro/cp2/cur.mp4", OLD],
+      [intro, minutesAgo(5)],
+      [cover, minutesAgo(5)],
+    ];
+    consultantProfiles.push(
+      {
+        coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
+        videoIntroPath: url("profile-media", "intro/cp1/cur.mp4"),
+      },
+      {
+        coverImagePath: url("profile-media", "covers/cp2/cur.jpg"),
+        videoIntroPath: url("profile-media", "intro/cp2/cur.mp4"),
+      },
+    );
+    mockErasedProfiles.add("cp9");
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledWith("profile-media", [
+      intro,
+      cover,
+    ]);
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-media",
+        deleted: 2,
+        erasedOwnerDeleted: 2,
+        refused: null,
+      }),
+    );
+    expect(ownerReads("consultantProfile")).toEqual([
+      [
+        {
+          where: { id: { in: ["cp9"] }, user: { erasedAt: { not: null } } },
+          select: { id: true },
+        },
+      ],
+    ]);
+  });
+
+  it("keeps a live owner's orphan until it is 7 days old", async () => {
+    bucketFiles["profile-images"] = [
+      ...referencedAvatars(),
+      [`avatars/u8/${G}.${C}.png`, minutesAgo(5)],
+      [`avatars/u8/${G}.${G}.png`, daysAgo(6)],
+      ["avatars/u8/old.png", daysAgo(8)],
+    ];
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
+    expect(mockRemoveObjects).toHaveBeenCalledWith("profile-images", [
+      "avatars/u8/old.png",
+    ]);
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-images",
+        deleted: 1,
+        erasedOwnerDeleted: 0,
+      }),
+    );
+  });
+
+  it("keeps the 7-day wait for a folder whose owner it cannot resolve", async () => {
+    bucketFiles["profile-images"] = [
+      ...referencedAvatars(),
+      // No user row answers for this id.
+      [`avatars/gone/${G}.${C}.png`, minutesAgo(5)],
+      // Outside every owner's folder.
+      ["stray.png", minutesAgo(5)],
+      [`avatars/u9/nested/${G}.png`, minutesAgo(5)],
+    ];
+    mockErasedUsers.add("u9");
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).not.toHaveBeenCalled();
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-images",
+        deleted: 0,
+        erasedOwnerDeleted: 0,
+        refused: null,
+      }),
+    );
+    expect(ownerReads("user")).toEqual([
+      [
+        {
+          where: { id: { in: ["gone"] }, erasedAt: { not: null } },
+          select: { id: true },
+        },
+      ],
+    ]);
+  });
+
+  it("refuses the bucket when the erased owner's deletions push it over half, and reports the run once", async () => {
+    bucketFiles["profile-images"] = [
+      ["avatars/u1/cur.png", OLD],
+      ["avatars/u2/old.png", OLD],
+      [`avatars/u9/${G}.${C}.png`, minutesAgo(5)],
+    ];
+    users.push({
+      image: url("profile-images", "avatars/u1/cur.png"),
+      profileDisplayImage: null,
+    });
+    mockErasedUsers.add("u9");
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).not.toHaveBeenCalled();
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-images",
+        deleted: 0,
+        erasedOwnerDeleted: 0,
+        refused: expect.stringContaining("more than half"),
+      }),
+    );
+    expect(mockReport).toHaveBeenCalledTimes(1);
   });
 });
 

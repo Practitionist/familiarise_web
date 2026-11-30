@@ -8,6 +8,7 @@ import {
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
+import { profileFolder } from "@/lib/storage/profile-folders";
 import {
   publicObjectUrl,
   storagePathFromPublicUrl,
@@ -58,7 +59,7 @@ type Refusal = { ok: false } & Pick<
 >;
 
 function folderOf(owner: IntroVideoOwner): string {
-  return `intro/${owner.consultantProfileId}`;
+  return profileFolder("intro", owner.consultantProfileId);
 }
 
 function supabaseUrl(): string {

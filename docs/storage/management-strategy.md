@@ -397,6 +397,8 @@ The sweep lists each private bucket and compares the object paths with the rows 
 | `documents`           | `AppointmentDocument`, `PlanMaterial`, `ProfileVerificationDocument` |
 | `support-attachments` | `SupportTicketAttachment`                                            |
 
+The public image buckets (`profile-images`, `profile-media`, `plan-images`, `organization-images`) are swept against the columns that name their objects, with the same 7-day grace period (`planImageBucketSweep`). A bucket in which no row names any object, or a run that would delete more than half a bucket, deletes nothing there. One exception skips the wait: an unreferenced object in an erased owner's folder (`avatars/<userId>` or `display/<userId>` in `profile-images`, `covers/<consultantProfileId>` or `intro/<consultantProfileId>` in `profile-media`, parsed by `profileFolderOwner` in `lib/storage/profile-folders.ts`) is deleted at any age. That is the copy of a commit that crashed between its copy and its column swap, or whose copy was in flight across an erasure's purge; erasure purges `upload-staging` before the public folders, so any other in-flight copy either fails or is in the purge's public listing. An owner the sweep cannot resolve keeps the 7-day wait.
+
 The private `upload-staging` bucket is walked through every folder, `documents/...` included, and any staged object older than 24 hours is deleted (at most 500 a run) with no reference lookup, because no row names a staged object.
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
