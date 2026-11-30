@@ -53,10 +53,13 @@ import {
   GET as getWebinarSource,
   PATCH as patchWebinar,
 } from "../../app/api/bookings/webinars/[webinarId]/recording-source/route";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import {
   recordingSourceBody,
   recordingSourceBodySchema,
+  recordingSourceOptionLabel,
   RECORDING_SOURCE_NONE,
+  type RecordingSourceOption,
 } from "@/lib/stream/recording-sharing-contract";
 
 const OWNER = { id: "u-host", role: "USER", consultantProfileId: "host" };
@@ -247,8 +250,10 @@ describe("GET recording-source", () => {
     (prisma.class.findMany as jest.Mock).mockResolvedValue([
       {
         id: "inst-A",
+        createdAt: new Date("2026-09-01T00:00:00Z"),
         schedulingPeriodStartsAt: new Date("2026-10-03T04:30:00Z"),
         appointment: {
+          _count: { participants: 0 },
           occurrences: [
             recorded(1, true),
             recorded(2, true),
@@ -258,8 +263,12 @@ describe("GET recording-source", () => {
       },
       {
         id: "inst-Z",
+        createdAt: new Date("2026-09-02T00:00:00Z"),
         schedulingPeriodStartsAt: new Date("2026-11-01T04:30:00Z"),
-        appointment: { occurrences: [recorded(1, false)] },
+        appointment: {
+          _count: { participants: 0 },
+          occurrences: [recorded(1, false)],
+        },
       },
     ]);
     const res = await getClassSource(new Request("http://localhost/x"), {
@@ -291,6 +300,7 @@ describe("GET recording-source", () => {
   });
 
   const startedAt = (iso: string) => ({
+    _count: { participants: 0 },
     occurrences: [{ ordinal: 1, startsAt: new Date(iso), meeting: null }],
   });
 
@@ -302,11 +312,13 @@ describe("GET recording-source", () => {
     (prisma.class.findMany as jest.Mock).mockResolvedValue([
       {
         id: "inst-morning",
+        createdAt: new Date("2026-09-01T00:00:00Z"),
         schedulingPeriodStartsAt: new Date("2026-10-03T04:30:00Z"),
         appointment: startedAt("2026-10-03T04:30:00Z"),
       },
       {
         id: "inst-evening",
+        createdAt: new Date("2026-09-02T00:00:00Z"),
         schedulingPeriodStartsAt: new Date("2026-10-03T12:00:00Z"),
         appointment: startedAt("2026-10-03T12:00:00Z"),
       },
@@ -335,7 +347,11 @@ describe("GET recording-source", () => {
       sharedRecordingsFromId: null,
     });
     (prisma.webinar.findMany as jest.Mock).mockResolvedValue([
-      { id: "run-A", appointment: startedAt("2025-10-03T04:30:00Z") },
+      {
+        id: "run-A",
+        createdAt: new Date("2025-09-01T00:00:00Z"),
+        appointment: startedAt("2025-10-03T04:30:00Z"),
+      },
     ]);
     const res = await getWebinarSource(new Request("http://localhost/x"), {
       params: Promise.resolve({ webinarId: "run-B" }),
@@ -349,13 +365,18 @@ describe("GET recording-source", () => {
     ]);
   });
 
-  it("keeps runs that started at the same minute in a stable order", async () => {
+  it("keeps runs that started at the same minute in creation order, then by id", async () => {
     (prisma.webinar.findFirst as jest.Mock).mockResolvedValue({
       webinarPlanId: "wplan-1",
       sharedRecordingsFromId: null,
     });
-    const rows = ["run-C", "run-A"].map((id) => ({
+    const rows = [
+      ["run-C", "2026-09-01T00:00:00Z"],
+      ["run-A", "2026-09-02T00:00:00Z"],
+      ["run-B2", "2026-09-01T00:00:00Z"],
+    ].map(([id, created]) => ({
       id,
+      createdAt: new Date(created!),
       appointment: startedAt("2026-10-03T04:30:00Z"),
     }));
     const ids = async (found: typeof rows) => {
@@ -365,8 +386,202 @@ describe("GET recording-source", () => {
       });
       return (await res.json()).options.map((o: { id: string }) => o.id);
     };
-    expect(await ids(rows)).toEqual(["run-A", "run-C"]);
-    expect(await ids([...rows].reverse())).toEqual(["run-A", "run-C"]);
+    expect(await ids(rows)).toEqual(["run-B2", "run-C", "run-A"]);
+    expect(await ids([...rows].reverse())).toEqual([
+      "run-B2",
+      "run-C",
+      "run-A",
+    ]);
+  });
+
+  describe("options whose text would collide", () => {
+    const SAME = "2026-10-03T04:30:00Z";
+    const row = (
+      id: string,
+      o: {
+        start?: string;
+        recorded?: number;
+        learners: number;
+        created: string;
+      },
+    ) => ({
+      id,
+      createdAt: new Date(o.created),
+      ...(o.start === undefined
+        ? { schedulingPeriodStartsAt: null }
+        : { schedulingPeriodStartsAt: new Date(o.start) }),
+      appointment: {
+        _count: { participants: o.learners },
+        occurrences:
+          o.start === undefined
+            ? []
+            : Array.from({ length: Math.max(o.recorded ?? 0, 1) }, (_, i) => ({
+                ordinal: i + 1,
+                startsAt: new Date(o.start!),
+                meeting: {
+                  recordings:
+                    i < (o.recorded ?? 0) ? [{ id: `r-${id}-${i}` }] : [],
+                },
+              })),
+      },
+    });
+
+    async function texts(rows: ReturnType<typeof row>[]) {
+      (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+        classPlanId: "plan-1",
+        sharedRecordingsFromId: null,
+      });
+      (prisma.class.findMany as jest.Mock).mockResolvedValue(rows);
+      const res = await getClassSource(new Request("http://localhost/x"), {
+        params: Promise.resolve({ classId: "inst-B" }),
+      });
+      const { options } = (await res.json()) as {
+        options: RecordingSourceOption[];
+      };
+      return Object.fromEntries(
+        options.map((o) => [o.id, recordingSourceOptionLabel(o)]),
+      );
+    }
+
+    it("tells apart two batches of the same start minute and recorded count by their learners, and leaves the rest as they were", async () => {
+      const shown = await texts([
+        row("b-small", {
+          start: SAME,
+          recorded: 2,
+          learners: 3,
+          created: "2026-09-02T00:00:00Z",
+        }),
+        row("b-big", {
+          start: SAME,
+          recorded: 2,
+          learners: 12,
+          created: "2026-09-01T00:00:00Z",
+        }),
+        row("b-other", {
+          start: SAME,
+          recorded: 1,
+          learners: 3,
+          created: "2026-09-03T00:00:00Z",
+        }),
+      ]);
+      expect(shown).toEqual({
+        "b-small":
+          "Batch that started 3 Oct 2026, 10:00 am · 2 sessions recorded · 3 learners",
+        "b-big":
+          "Batch that started 3 Oct 2026, 10:00 am · 2 sessions recorded · 12 learners",
+        "b-other":
+          "Batch that started 3 Oct 2026, 10:00 am · 1 session recorded",
+      });
+    });
+
+    it("adds the creation order when the learner counts match too", async () => {
+      const shown = await texts([
+        row("b-3", {
+          start: SAME,
+          recorded: 2,
+          learners: 1,
+          created: "2026-09-02T00:00:00Z",
+        }),
+        row("b-2", {
+          start: SAME,
+          recorded: 2,
+          learners: 1,
+          created: "2026-09-01T00:00:00Z",
+        }),
+        row("b-1", {
+          start: SAME,
+          recorded: 2,
+          learners: 1,
+          created: "2026-09-01T00:00:00Z",
+        }),
+        row("b-own", {
+          start: SAME,
+          recorded: 2,
+          learners: 0,
+          created: "2026-08-01T00:00:00Z",
+        }),
+      ]);
+      const base =
+        "Batch that started 3 Oct 2026, 10:00 am · 2 sessions recorded";
+      expect(shown).toEqual({
+        "b-1": `${base} · 1 learner · created first`,
+        "b-2": `${base} · 1 learner · created second`,
+        "b-3": `${base} · 1 learner · created third`,
+        "b-own": `${base} · no learners`,
+      });
+    });
+
+    it("numbers the creation order past the fifth", async () => {
+      const ids = ["a", "b", "c", "d", "e", "f"];
+      const shown = await texts(
+        ids.map((id, i) =>
+          row(id, {
+            start: SAME,
+            learners: 4,
+            created: `2026-09-0${i + 1}T00:00:00Z`,
+          }),
+        ),
+      );
+      const base =
+        "Batch that started 3 Oct 2026, 10:00 am · no recordings yet · 4 learners";
+      expect(ids.map((id) => shown[id])).toEqual([
+        `${base} · created first`,
+        `${base} · created second`,
+        `${base} · created third`,
+        `${base} · created fourth`,
+        `${base} · created fifth`,
+        `${base} · created #6`,
+      ]);
+    });
+
+    it("tells apart two batches with no start the same way", async () => {
+      const shown = await texts([
+        row("x-1", { learners: 2, created: "2026-09-01T00:00:00Z" }),
+        row("x-2", { learners: 2, created: "2026-09-02T00:00:00Z" }),
+        row("x-3", { learners: 5, created: "2026-09-03T00:00:00Z" }),
+      ]);
+      expect(shown).toEqual({
+        "x-1": "Another batch · no recordings yet · 2 learners · created first",
+        "x-2":
+          "Another batch · no recordings yet · 2 learners · created second",
+        "x-3": "Another batch · no recordings yet · 5 learners",
+      });
+    });
+
+    it("renders a list with no collision exactly as before", async () => {
+      const shown = await texts([
+        row("p", {
+          start: "2026-10-03T04:30:00Z",
+          recorded: 1,
+          learners: 3,
+          created: "2026-09-01T00:00:00Z",
+        }),
+        row("q", {
+          start: "2026-10-03T04:31:00Z",
+          recorded: 1,
+          learners: 3,
+          created: "2026-09-01T00:00:00Z",
+        }),
+        row("n", { learners: 3, created: "2026-09-01T00:00:00Z" }),
+      ]);
+      expect(shown).toEqual({
+        p: "Batch that started 3 Oct 2026, 10:00 am · 1 session recorded",
+        q: "Batch that started 3 Oct 2026, 10:01 am · 1 session recorded",
+        n: "Another batch · no recordings yet",
+      });
+    });
+
+    it("reads the learner seats and creation time in the one list query", async () => {
+      await texts([
+        row("p", { start: SAME, learners: 1, created: "2026-09-01T00:00:00Z" }),
+      ]);
+      expect(prisma.class.findMany).toHaveBeenCalledTimes(1);
+      const { select } = (prisma.class.findMany as jest.Mock).mock.calls[0][0];
+      expect(select.createdAt).toBe(true);
+      expect(select.appointment.select._count).toEqual({
+        select: { participants: { where: liveLearnerSeat() } },
+      });
+    });
   });
 
   it("answers not found to a caller who does not own the plan", async () => {
