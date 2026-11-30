@@ -9,7 +9,12 @@ import {
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
+import {
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "../booking/harness-class-series";
 import { intakeFor } from "../seed";
+import { buildSupportContext } from "../../../lib/support/context";
 import { runSupportTurn } from "../../../lib/support/service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
@@ -189,5 +194,132 @@ it("holds a closed verdict the expert disputed inside its window and lists it fo
     reports: [
       { caseId: supportCase.id, side: "HOST", reason: "provider_attended" },
     ],
+  });
+});
+
+describe("a seat taken after a class session started", () => {
+  const SHAPE = { price: 10_000, sessions: 10, delivered: 3 };
+  const DAY_MS = 24 * HOUR_MS;
+
+  /** A class whose first sessions ran ten, nine and eight days ago: one seat was bought before them, one five days ago. */
+  async function seedClassWithLateSeat() {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, SHAPE);
+    const original = await seatClassBuyer(cls, SHAPE);
+    const late = await seatClassBuyer(cls, SHAPE);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: cls.appointmentId, userId: late.userId },
+      data: { createdAt: new Date(Date.now() - 5 * DAY_MS) },
+    });
+    return { host, cls, original, late };
+  }
+
+  /** The host waited the session out and no learner came: a strong learner absence whose report window closed an hour ago. */
+  async function recordLearnerAbsent(occurrenceId: string, hostUserId: string) {
+    const session = await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: occurrenceId },
+      select: { startsAt: true, endsAt: true },
+    });
+    await prisma.appointmentOccurrence.update({
+      where: { id: occurrenceId },
+      data: {
+        outcome: "LEARNER_ABSENT",
+        outcomeAt: new Date(Date.now() - 49 * HOUR_MS),
+      },
+    });
+    const meeting = await prisma.meeting.create({
+      data: {
+        streamCallId: `occurrence-${occurrenceId}`,
+        appointmentOccurrenceId: occurrenceId,
+        endedAt: session.endsAt,
+        endedReason: "session_timeout",
+        attendanceSettledAt: new Date(Date.now() - 50 * HOUR_MS),
+      },
+    });
+    await prisma.meetingPresence.create({
+      data: {
+        meetingId: meeting.id,
+        appointmentOccurrenceId: occurrenceId,
+        userId: hostUserId,
+        userSessionId: `${hostUserId}-${occurrenceId}`,
+        joinedAt: session.startsAt,
+        leftAt: session.endsAt,
+      },
+    });
+  }
+
+  /** "I attended", answered inside the session's report window. */
+  async function disputes(
+    userId: string,
+    appointmentId: string,
+    occurrenceId: string,
+  ) {
+    const { supportCase } = await createOrReuseSupportCase(
+      intakeFor(userId, {
+        category: "NO_SHOW",
+        appointmentId,
+        appointmentOccurrenceId: occurrenceId,
+      }),
+    );
+    await prisma.supportCase.update({
+      where: { id: supportCase.id },
+      data: {
+        flowReason: "attendee_attended",
+        flowReasonAt: new Date(Date.now() - 2 * HOUR_MS),
+      },
+    });
+  }
+
+  const confirmedAt = async (occurrenceId: string) =>
+    (
+      await prisma.appointmentOccurrence.findUniqueOrThrow({
+        where: { id: occurrenceId },
+        select: { outcomeConfirmedAt: true },
+      })
+    ).outcomeConfirmedAt;
+
+  it("cannot hold that session's verdict with a dispute, while the seat that held the session can", async () => {
+    const { host, cls, original, late } = await seedClassWithLateSeat();
+    const [first, second] = cls.occurrenceIds;
+    await recordLearnerAbsent(first, host.userId);
+    await recordLearnerAbsent(second, host.userId);
+    // Both sessions ran before the late seat existed; only the second is disputed by a seat that held it.
+    await disputes(late.userId, cls.appointmentId, first);
+    await disputes(original.userId, cls.appointmentId, second);
+
+    const run = await confirmClosedOutcomes(new Date(), () => false);
+
+    expect(run.errors).toEqual([]);
+    expect(await confirmedAt(first)).not.toBeNull();
+    expect(await confirmedAt(second)).toBeNull();
+  });
+
+  it("is offered no report on that session and cannot open one, while the seat that held it is offered it", async () => {
+    const { cls, original, late } = await seedClassWithLateSeat();
+    const [first] = cls.occurrenceIds;
+    const offered = async (userId: string) =>
+      (
+        await buildSupportContext(
+          "db-tier",
+          cls.appointmentId,
+          userId,
+          "NO_SHOW",
+          first,
+        )
+      )?.reportOccurrenceId;
+
+    expect(await offered(original.userId)).toBe(first);
+    expect(await offered(late.userId)).toBeNull();
+    await expect(
+      runSupportTurn(cls.appointmentId, late.userId, {
+        category: "NO_SHOW",
+        appointmentOccurrenceId: first,
+      }),
+    ).rejects.toMatchObject({ body: { code: "SESSION_REQUIRED" } });
+    expect(
+      await prisma.supportCase.count({
+        where: { requesterUserId: late.userId, category: "NO_SHOW" },
+      }),
+    ).toBe(0);
   });
 });

@@ -13,6 +13,14 @@ export function seatJoinedAt(
   );
 }
 
+/** A seat held a session when it existed before the session started: the seats a session's notices, reports and verdict count. */
+export function seatHeldSession(
+  seat: { createdAt: Date },
+  session: { startsAt: Date },
+): boolean {
+  return session.startsAt > seatJoinedAt(seat);
+}
+
 /**
  * Only a seat that held the session is owed for it: one that joined after it
  * started is owed nothing, and a paid seat still HELD is a human's call.

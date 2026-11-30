@@ -48,6 +48,7 @@ import {
   type PresenceInterval,
   type SessionOutcomeVerdict,
 } from "./session-outcome";
+import { seatHeldSession } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
@@ -923,14 +924,21 @@ export function confirmableVerdictWhere(
 /** Select on `Appointment`: who may report on each side of its sessions. */
 export const REPORT_PARTIES_SELECT = {
   ...SESSION_HOSTS_SELECT,
-  participants: { where: liveLearnerSeat(), select: { userId: true } },
+  participants: {
+    where: liveLearnerSeat(),
+    select: { userId: true, createdAt: true },
+  },
 } satisfies Prisma.AppointmentSelect;
 
 type ReportPartiesRow = Prisma.AppointmentGetPayload<{
   select: typeof REPORT_PARTIES_SELECT;
 }>;
 
-/** The host side the session had, and the learner seat holders who are not on it. */
+/**
+ * The host side the session had, and the learner seats that held it and are
+ * not on that side. A seat taken after the session started is no party to it:
+ * its report neither applies the verdict early nor holds it.
+ */
 export function reportParties(
   row: ReportPartiesRow,
   booked: { startsAt: Date; endsAt: Date },
@@ -939,6 +947,7 @@ export function reportParties(
   return {
     hostUserIds,
     learnerUserIds: row.participants
+      .filter((p) => seatHeldSession(p, booked))
       .map((p) => p.userId)
       .filter((id) => !hostUserIds.includes(id)),
   };
@@ -1072,26 +1081,28 @@ function judgeRowReports(
   row: ConfirmRow,
   outcome: NegativeMoneyOutcome,
   outcomeAt: Date,
+  parties: ReturnType<typeof reportParties>,
 ) {
   return judgeReports(row.supportCases, {
     outcome,
     endsAt: row.endsAt,
     windowClosesAt: reportWindowClosesAt(outcomeAt),
-    ...reportParties(row.appointment, row),
+    ...parties,
   });
 }
 
 /**
- * A dispute that may count against this verdict: its outcome's reason, outside an org operator's case, answered in its window.
+ * A dispute that may count against this verdict: its outcome's reason, from a party of the session, outside an org operator's case, answered in its window.
  * Whether the reporter is on the reason's side stays with the per-row judgement, so the recheck only errs toward ops.
  */
 function disputeSinceReadWhere(
   outcome: NegativeMoneyOutcome,
-  row: { endsAt: Date; outcomeAt: Date },
+  row: { endsAt: Date; outcomeAt: Date; partyUserIds: readonly string[] },
 ): Prisma.SupportCaseWhereInput {
   return {
     deletedAt: null,
     ownershipScope: { not: "ORG_OPERATIONS" },
+    requesterUserId: { in: [...row.partyUserIds] },
     flowReason: { in: [...REPORT_EFFECT[outcome].dispute] },
     flowReasonAt: { gte: row.endsAt, lte: reportWindowClosesAt(row.outcomeAt) },
   };
@@ -1105,6 +1116,8 @@ function confirmGuard(
     outcome: NegativeMoneyOutcome;
     endsAt: Date;
     outcomeAt: Date;
+    /** The hosts the session had and the learner seats that held it. */
+    partyUserIds: readonly string[];
   },
 ): Prisma.AppointmentOccurrenceWhereInput {
   return {
@@ -1180,12 +1193,14 @@ async function confirmPage(
     outcome: NegativeMoneyOutcome;
     endsAt: Date;
     outcomeAt: Date;
+    partyUserIds: string[];
     claim: boolean;
     classVoid: boolean;
   }[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
-    const reports = judgeRowReports(row, row.outcome, row.outcomeAt);
+    const parties = reportParties(row.appointment, row);
+    const reports = judgeRowReports(row, row.outcome, row.outcomeAt, parties);
     if (reports === "disputed") {
       run.disputed++;
       continue;
@@ -1201,6 +1216,7 @@ async function confirmPage(
         outcome: row.outcome,
         endsAt: row.endsAt,
         outcomeAt: row.outcomeAt,
+        partyUserIds: [...parties.hostUserIds, ...parties.learnerUserIds],
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
       });
