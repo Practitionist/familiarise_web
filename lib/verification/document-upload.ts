@@ -205,17 +205,17 @@ export async function commitVerificationUpload(
         withSerializableRetry(() =>
           prisma.$transaction(
             async (tx) => {
+              // An overlapping commit of this grant returns the row the other wrote, before quota counts it.
+              const replayed = await tx.profileVerificationDocument.findFirst({
+                where: ofGrant,
+              });
+              if (replayed) return replayed;
               const admission = decideUploadAdmission({
                 incomingBytes: verified.fileSize,
                 ...(await loadUploadCounters(tx, userId, null)),
                 linkingToRequest: false,
               });
               if (admission) throw new UploadRefusedError(admission);
-              // A retried overlapping commit of this grant returns the row the other wrote.
-              const replayed = await tx.profileVerificationDocument.findFirst({
-                where: ofGrant,
-              });
-              if (replayed) return replayed;
               const created = await tx.profileVerificationDocument.create({
                 data: {
                   uploadedByUserId: userId,
