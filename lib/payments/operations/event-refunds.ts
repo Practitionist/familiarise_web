@@ -45,6 +45,7 @@ import {
   seatSessionsByAppointment,
   occurrenceRefundsByPayment,
   occurrenceRefundsPaise,
+  releasedSeatOwedPaise,
   releasedSeatRefundPaise,
   seriesCancelRefundPaise,
   classEndRefundPaise,
@@ -623,11 +624,17 @@ export async function releasedSeatOwedTx(
       paymentIntent: string;
       createdAt: Date;
       refunds: { amountPaise: number; status: string }[];
-      disputes: { amountPaise: number; status: string }[];
+      disputes: {
+        amountPaise: number;
+        status: string;
+        deductedAmountPaise?: number | null;
+      }[];
     };
     releasedAt: Date;
     /** Why the seat was released, for the operator's queue row. */
     cause: string;
+    /** A lost payment dispute ended the seat: what the bank returned comes off the share. */
+    lessDisputeReturn?: boolean;
   },
 ): Promise<{ amountPaise: number | null } | null> {
   const { payment } = args;
@@ -672,10 +679,12 @@ export async function releasedSeatOwedTx(
     });
     return null;
   }
-  const amountPaise = Math.min(
-    Number(refundPaise) - (await occurrenceRefundsPaise(tx, payment.id)),
-    refundableBalancePaise(Number(payment.amount), payment),
-  );
+  const amountPaise = releasedSeatOwedPaise({
+    undeliveredPaise: Number(refundPaise),
+    occurrenceRefundsPaise: await occurrenceRefundsPaise(tx, payment.id),
+    payment,
+    lessDisputeReturn: args.lessDisputeReturn,
+  });
   return amountPaise > 0 ? { amountPaise } : null;
 }
 

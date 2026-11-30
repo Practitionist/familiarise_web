@@ -27,6 +27,10 @@ import type {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import {
+  disputeReturnedPaise,
+  refundableBalancePaise,
+} from "@/lib/payments/refundable-balance";
 import { classEnrolmentFrom } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
@@ -204,6 +208,39 @@ export function releasedSeatRefundPaise(args: {
     refundPaise: left > BigInt(0) ? left : BigInt(0),
     deliveredHeld,
   };
+}
+
+/**
+ * What a released seat is still owed in money: its undelivered share less the
+ * sessions already refunded one by one, never above the payment's balance. A
+ * seat a lost payment dispute ended also takes off what the bank returned, so
+ * the learner ends with the undelivered share and no more.
+ */
+export function releasedSeatOwedPaise(args: {
+  undeliveredPaise: number;
+  occurrenceRefundsPaise: number;
+  payment: {
+    amount: bigint | number;
+    refunds: { amountPaise: number; status: string }[];
+    disputes: {
+      amountPaise: number;
+      status: string;
+      deductedAmountPaise?: number | null;
+    }[];
+  };
+  lessDisputeReturn?: boolean;
+}): number {
+  const { payment } = args;
+  const returnedByBank = args.lessDisputeReturn
+    ? payment.disputes.reduce((sum, d) => sum + disputeReturnedPaise(d), 0)
+    : 0;
+  return Math.max(
+    0,
+    Math.min(
+      args.undeliveredPaise - args.occurrenceRefundsPaise - returnedByBank,
+      refundableBalancePaise(Number(payment.amount), payment),
+    ),
+  );
 }
 
 /** The key prefix of the refund a completed class owes a seat for sessions it sold but never placed. */
@@ -473,11 +510,12 @@ export async function seriesLedgerAfterMiss(
   };
 }
 
-/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right and class-end settlement. */
+/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement and a seat a lost payment dispute ended. */
 const SEAT_REFUND_KEY_PREFIXES = [
   "seat-leave:",
   "seat-exit:",
   CLASS_END_REFUND_KEY_PREFIX,
+  "dispute-lost:",
 ] as const;
 
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */

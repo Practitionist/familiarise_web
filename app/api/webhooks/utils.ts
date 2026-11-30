@@ -2021,6 +2021,7 @@ export async function settleDisputeVerdict(
   const plan = (settledAs: "won" | "lost") =>
     applyDisputeVerdictToBooking(tx, {
       paymentId: dispute.paymentId,
+      disputeRowId: dispute.id,
       openedAt: dispute.createdAt,
       settledAs,
       now: new Date(),

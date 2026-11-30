@@ -24,6 +24,10 @@ import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
+import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
+import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
+import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
+import { DISPUTE_LOST_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import { NOVU_WORKFLOWS, type AnnouncementPayload } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedTrigger } from "@/lib/novu/outbox";
@@ -244,7 +248,12 @@ export async function flushFreezeNotices(
 }
 
 const VERDICT_SELECT = {
+  id: true,
   userId: true,
+  amount: true,
+  paymentIntent: true,
+  createdAt: true,
+  ...REFUNDABLE_BALANCE_SELECT,
   appointment: {
     select: {
       id: true,
@@ -274,14 +283,17 @@ const VERDICT_SELECT = {
 
 type VerdictArgs = {
   paymentId: string;
+  /** The dispute's row id: it keys the refund a lost seat is still owed. */
+  disputeRowId: string;
   /** When the dispute opened: a plan it froze resumes later by the time since. */
   openedAt: Date;
   settledAs: "won" | "lost";
   now: Date;
 };
-type DisputedBooking = NonNullable<
-  Prisma.PaymentGetPayload<{ select: typeof VERDICT_SELECT }>["appointment"]
->;
+type DisputedPayment = Prisma.PaymentGetPayload<{
+  select: typeof VERDICT_SELECT;
+}>;
+type DisputedBooking = NonNullable<DisputedPayment["appointment"]>;
 
 /**
  * The booking's half of a dispute verdict. Callers run it once, in the
@@ -303,7 +315,7 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
-    await endDisputedSeat(tx, booking.id, payment.userId, args.now);
+    await endDisputedSeat(tx, booking.id, payment, args);
   }
 }
 
@@ -357,21 +369,27 @@ async function applyVerdictToPlan(
   }
 }
 
+/** The refund a seat ended by a lost dispute is still owed, one per dispute and payment. */
+export const disputeLostRefundKey = (disputeRowId: string, paymentId: string) =>
+  `dispute-lost:${disputeRowId}:pay:${paymentId}`;
+
 /**
- * A class or webinar seat whose dispute was lost ends with no refund: the seat
- * is released, its room access is revoked, and the place it held opens to the
- * waitlist. The event runs on for every other seat.
+ * A class or webinar seat whose dispute was lost ends: the seat is released,
+ * its room access is revoked, the place it held opens to the waitlist, and
+ * what is undelivered and still held, net of what the bank returned, is
+ * stamped owed for the refund sweep. A payment lost in full is owed nothing.
+ * The event runs on for every other seat.
  */
 async function endDisputedSeat(
   tx: Tx,
   appointmentId: string,
-  userId: string,
-  now: Date,
+  payment: DisputedPayment,
+  args: VerdictArgs,
 ): Promise<void> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: {
       appointmentId,
-      userId,
+      userId: payment.userId,
       role: "CONSULTEE",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
@@ -387,6 +405,23 @@ async function endDisputedSeat(
     },
   );
   if (released === 0) return;
-  await persistSeatRevocationInTx(tx, appointmentId, [userId]);
-  await stageSeatOpenedNotices(tx, appointmentId, now);
+  await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
+  await stageSeatOpenedNotices(tx, appointmentId, args.now);
+  const owed = await releasedSeatOwedTx(tx, {
+    appointmentId,
+    userId: payment.userId,
+    payment,
+    releasedAt: args.now,
+    cause: "payment dispute lost",
+    lessDisputeReturn: true,
+  });
+  // Another door's owed refund already on the payment stays; this one adds nothing.
+  if (owed?.amountPaise) {
+    await stampRefundOwed(tx, {
+      paymentId: payment.id,
+      amountPaise: owed.amountPaise,
+      key: disputeLostRefundKey(args.disputeRowId, payment.id),
+      reason: DISPUTE_LOST_REFUND_REASON,
+    });
+  }
 }

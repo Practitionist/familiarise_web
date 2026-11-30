@@ -30,6 +30,17 @@ jest.mock("@/lib/booking/participants", () => ({
 jest.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: (...a: unknown[]) => stageSeatOpenedNotices(...a),
 }));
+const releasedSeatOwedTx = jest.fn(
+  async (..._a: unknown[]): Promise<{ amountPaise: number | null } | null> =>
+    null,
+);
+const stampRefundOwed = jest.fn(async (..._a: unknown[]) => true);
+jest.mock("@/lib/payments/operations/event-refunds", () => ({
+  releasedSeatOwedTx: (...a: unknown[]) => releasedSeatOwedTx(...a),
+}));
+jest.mock("@/lib/payments/operations/refund-owed", () => ({
+  stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...a),
+}));
 jest.mock("@/lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
     persistSeatRevocationInTx(...a),
@@ -90,6 +101,7 @@ const livePlan = (planEndsAt: Date = ENDS) => ({
 const verdict = (tx: Tx, settledAs: "won" | "lost") =>
   applyDisputeVerdictToBooking(tx, {
     paymentId: "pay-1",
+    disputeRowId: "dispute-row-1",
     openedAt: new Date(NOW.getTime() - 20 * DAY_MS),
     settledAs,
     now: NOW,
@@ -160,6 +172,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     return {
       payment: {
         findUnique: jest.fn(async () => ({
+          id: "pay-1",
           userId: "u-seat",
           appointment: {
             id: "apt-class",
@@ -194,6 +207,34 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
       "apt-class",
       NOW,
     );
+  });
+
+  it("lost in part: what is undelivered and still held is stamped owed in the verdict's transaction, net of what the bank took", async () => {
+    releasedSeatOwedTx.mockResolvedValueOnce({ amountPaise: 300_000 });
+    const tx = seatTx({ id: "seat-1", status: "CONFIRMED" });
+
+    await verdict(tx, "lost");
+
+    expect(releasedSeatOwedTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        appointmentId: "apt-class",
+        userId: "u-seat",
+        releasedAt: NOW,
+        lessDisputeReturn: true,
+      }),
+    );
+    expect(stampRefundOwed).toHaveBeenCalledWith(tx, {
+      paymentId: "pay-1",
+      amountPaise: 300_000,
+      key: "dispute-lost:dispute-row-1:pay:pay-1",
+      reason: "PAYMENT_DISPUTE_LOST_UNDELIVERED_SESSIONS",
+    });
+  });
+
+  it("lost in full: nothing is owed, so nothing is stamped", async () => {
+    await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
+    expect(stampRefundOwed).not.toHaveBeenCalled();
   });
 
   it("won: nothing is written for the seat", async () => {
