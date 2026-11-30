@@ -22,6 +22,9 @@ import {
   seedUser,
   settledValues,
 } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 describe("intake races on one open scope", () => {
   it("creates one case and appends the losing intake to it", async () => {
@@ -345,5 +348,36 @@ describe("staff reopen of a closed case", () => {
     });
     expect(after.status).toBe("CLOSED");
     expect(after.closedAt).not.toBeNull();
+  });
+});
+
+describe("an intake appended to a long open case", () => {
+  it("returns the case's latest 200 messages, oldest first", async () => {
+    const customer = await seedUser();
+    const intake = intakeFor(customer.userId);
+    const openCase = await seedCase(customer.userId);
+    // Messages 2..250 behind the intake's first one.
+    await prisma.supportCaseMessage.createMany({
+      data: Array.from({ length: 249 }, (_, index) => ({
+        caseId: openCase.id,
+        seq: index + 2,
+        sender: "USER" as const,
+        body: `Follow-up ${index + 2}`,
+      })),
+    });
+    await prisma.supportCase.update({
+      where: { id: openCase.id },
+      data: { messageSeq: 250 },
+    });
+
+    const result = await createOrReuseSupportCase({
+      ...intake,
+      description: "Message 251",
+    });
+
+    expect(result.dedupeReason).toBe("open_scope");
+    const seqs = result.supportCase.messages.map((message) => message.seq);
+    expect(seqs).toEqual(Array.from({ length: 200 }, (_, index) => index + 52));
+    expect(result.supportCase.messages.at(-1)?.body).toBe("Message 251");
   });
 });
