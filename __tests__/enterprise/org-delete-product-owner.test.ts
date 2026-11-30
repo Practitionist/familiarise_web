@@ -1,0 +1,220 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * An organisation that owns any digital product is soft-deactivated on DELETE,
+ * never hard-deleted: the product's organisation link and the owner CHECK need
+ * the row, and a buyer's entitlement outlives the organisation. An organisation
+ * with no product and no money history still hard-deletes.
+ */
+
+jest.mock("@sentry/nextjs", () => ({
+  captureException: jest.fn(),
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+jest.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: jest.fn(async () => ({
+    error: null,
+    member: { id: "mem_1", role: "OWNER" },
+  })),
+}));
+jest.mock("../../lib/data/public-cache", () => ({
+  purgeOrgSurfaces: jest.fn(),
+}));
+
+type Org = { id: string; status: string; deletedAt: Date | null };
+type Product = {
+  id: string;
+  organizationId: string | null;
+  consultantProfileId: string | null;
+  status: string;
+  pricePaise: number;
+};
+type Purchase = {
+  id: string;
+  productId: string;
+  buyerId: string;
+  status: string;
+  amountPaise: number;
+  firstDownloadedAt: Date | null;
+  createdAt: Date;
+};
+
+const world = {
+  orgs: [] as Org[],
+  products: [] as Product[],
+  purchases: [] as Purchase[],
+};
+
+const zeroCounts = {
+  contracts: 0,
+  invoices: 0,
+  purchaseOrders: 0,
+  earnings: 0,
+  payouts: 0,
+};
+
+const mockDb = {
+  organization: {
+    findUnique: async ({ where }: { where: { id: string } }) => {
+      const org = world.orgs.find((o) => o.id === where.id);
+      return org
+        ? { deletedAt: org.deletedAt, billingAccount: null, _count: zeroCounts }
+        : null;
+    },
+    findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+      if (!world.orgs.some((o) => o.id === where.id)) throw new Error("none");
+      return { _count: zeroCounts, billingAccountId: null };
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: {
+      where: { id: string; status: { in: string[] } };
+      data: Partial<Org>;
+    }) => {
+      const hit = world.orgs.filter(
+        (o) => o.id === where.id && where.status.in.includes(o.status),
+      );
+      hit.forEach((o) => Object.assign(o, data));
+      return { count: hit.length };
+    },
+    // The foreign key sets the product's organisation to NULL; the owner CHECK then refuses an ownerless row.
+    delete: async ({ where }: { where: { id: string } }) => {
+      for (const p of world.products) {
+        if (p.organizationId === where.id && p.consultantProfileId === null) {
+          throw new Error(
+            'new row for relation "DigitalProduct" violates check constraint "digital_product_one_owner"',
+          );
+        }
+      }
+      world.orgs = world.orgs.filter((o) => o.id !== where.id);
+      return { id: where.id };
+    },
+  },
+  digitalProduct: {
+    count: async ({ where }: { where: { organizationId: string } }) =>
+      world.products.filter((p) => p.organizationId === where.organizationId)
+        .length,
+  },
+  digitalProductPurchase: {
+    findFirst: async ({
+      where,
+    }: {
+      where: { productId: string; buyerId: string; status: string };
+    }) =>
+      world.purchases.find(
+        (p) =>
+          p.productId === where.productId &&
+          p.buyerId === where.buyerId &&
+          p.status === where.status,
+      ) ?? null,
+  },
+  payment: { count: async () => 0 },
+  overageEvent: { count: async () => 0 },
+  meeting: { findMany: async () => [] },
+  orgAuditLog: {
+    create: jest.fn(async () => ({})),
+    deleteMany: jest.fn(async () => ({ count: 0 })),
+  },
+  organizationPayoutAccount: { deleteMany: async () => ({ count: 0 }) },
+  rateCard: { deleteMany: async () => ({ count: 0 }) },
+};
+
+// Resolved per access: the factory is hoisted above `mockDb`.
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: new Proxy(
+    {},
+    {
+      get: (_target, key: string) =>
+        key === "$transaction"
+          ? async (fn: (tx: typeof mockDb) => Promise<unknown>) => fn(mockDb)
+          : mockDb[key as keyof typeof mockDb],
+    },
+  ),
+}));
+
+import { NextRequest } from "next/server";
+
+import prisma from "../../lib/prisma";
+import { DELETE } from "../../app/api/organizations/[orgId]/route";
+import { findDigitalProductEntitlement } from "../../lib/payments/digital-product-entitlement";
+
+function del() {
+  return DELETE(
+    new NextRequest("https://x.test/api/organizations/org_1", {
+      method: "DELETE",
+    }),
+    { params: Promise.resolve({ orgId: "org_1" }) },
+  );
+}
+
+function product(overrides: Partial<Product>): Product {
+  return {
+    id: "dp_1",
+    organizationId: "org_1",
+    consultantProfileId: null,
+    status: "DRAFT",
+    pricePaise: 50_000,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  world.orgs = [{ id: "org_1", status: "ACTIVE", deletedAt: null }];
+  world.products = [];
+  world.purchases = [];
+});
+
+describe("DELETE /api/organizations/[orgId] for an organisation that owns products", () => {
+  it("soft-deactivates an organisation whose only product is a draft", async () => {
+    world.products = [product({ status: "DRAFT" })];
+
+    const res = await del();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ softDeleted: true });
+    expect(world.orgs[0]).toMatchObject({ status: "DEACTIVATED" });
+    expect(world.orgs[0].deletedAt).toBeInstanceOf(Date);
+    expect(world.products[0].organizationId).toBe("org_1");
+  });
+
+  it("soft-deactivates an organisation whose free product was claimed, and the buyer keeps it", async () => {
+    world.products = [product({ status: "PUBLISHED", pricePaise: 0 })];
+    world.purchases = [
+      {
+        id: "dpp_1",
+        productId: "dp_1",
+        buyerId: "buyer_1",
+        status: "SUCCEEDED",
+        amountPaise: 0,
+        firstDownloadedAt: null,
+        createdAt: new Date("2026-11-01T00:00:00Z"),
+      },
+    ];
+
+    const res = await del();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ softDeleted: true });
+    expect(world.orgs[0]).toMatchObject({ status: "DEACTIVATED" });
+    await expect(
+      findDigitalProductEntitlement(
+        prisma as unknown as Parameters<
+          typeof findDigitalProductEntitlement
+        >[0],
+        "dp_1",
+        "buyer_1",
+      ),
+    ).resolves.toMatchObject({ id: "dpp_1", amountPaise: 0 });
+  });
+
+  it("still hard-deletes an organisation with no product and no money history", async () => {
+    const res = await del();
+
+    expect(res.status).toBe(204);
+    expect(world.orgs).toHaveLength(0);
+  });
+});
