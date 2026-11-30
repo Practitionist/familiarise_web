@@ -2040,8 +2040,14 @@ export async function failConsultantPayoutNeverSent(
   payoutId: string,
   reason: string,
 ): Promise<boolean> {
+  // Never staged means never sent; a staged payout is failed only through the operator door.
   const failed = await prisma.$transaction((tx) =>
-    failUnsentConsultantPayoutTx(tx, payoutId, PROCESSING_UNSENT, reason),
+    failUnsentConsultantPayoutTx(
+      tx,
+      payoutId,
+      { ...PROCESSING_UNSENT, netAmount: null },
+      reason,
+    ),
   );
   if (!failed) return false;
   await flushConsultantPayoutNotice(failed.notice);
@@ -2996,7 +3002,8 @@ export async function handlePayoutWebhook(
             status: terminalIncoming ? payoutStatus : PayoutStatus.PROCESSING,
             processedAt:
               payoutStatus === PayoutStatus.COMPLETED ? new Date() : undefined,
-            failureReason: failureReason,
+            // Only an outcome writes a reason: a queued or pending event never replaces a note or an operator mark.
+            failureReason: terminalIncoming ? failureReason : undefined,
             gatewayUtr:
               payoutStatus === PayoutStatus.COMPLETED && gatewayUtr
                 ? gatewayUtr

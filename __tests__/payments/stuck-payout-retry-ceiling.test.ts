@@ -46,6 +46,8 @@ function matches(row: Row, where: Where): boolean {
 }
 function apply(row: Row, data: Row): void {
   for (const [k, v] of Object.entries(data)) {
+    // Prisma leaves a column alone when its value is undefined.
+    if (v === undefined) continue;
     const inc = v as { increment?: number } | null;
     row[k] =
       inc && typeof inc === "object" && "increment" in inc
@@ -87,6 +89,9 @@ const mockDb = strict("prisma", {
       [mockPayout].filter((r) => matches(r, where)).map(mockCopy),
     ),
     findUnique: jest.fn(async ({ where }: { where: Where }) =>
+      matches(mockPayout, where) ? mockCopy(mockPayout) : null,
+    ),
+    findFirst: jest.fn(async ({ where }: { where: Where }) =>
       matches(mockPayout, where) ? mockCopy(mockPayout) : null,
     ),
     updateMany: jest.fn(
@@ -258,6 +263,8 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 
 import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
 import {
+  failConsultantPayoutNeverSent,
+  handlePayoutWebhook,
   parkConsultantPayoutForOperator,
   processApprovedPayouts,
   resolveParkedConsultantPayout,
@@ -910,6 +917,46 @@ describe("each rail has its own share of a run's time", () => {
       expect((opts as { deadlineAt: number }).deadlineAt).toBeGreaterThan(base);
     }
   });
+});
+
+it("the never-sent failure cannot take a parked payout: it is staged, so only the operator door may fail it", async () => {
+  mockPayout.retryCount = 2;
+  await handleStuckPayouts();
+  expectParked("RETRY_CEILING");
+  const reason = mockPayout.failureReason;
+
+  await expect(
+    failConsultantPayoutNeverSent("po_1", "never reached the gateway"),
+  ).resolves.toBe(false);
+
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    failureReason: reason,
+  });
+  expect(linked()).toEqual(STILL_LINKED);
+});
+
+it("a gateway event that is not an outcome binds its id to a parked payout and leaves the mark", async () => {
+  mockPayout.retryCount = 2;
+  await handleStuckPayouts();
+  expectParked("RETRY_CEILING");
+  const reason = mockPayout.failureReason;
+
+  await handlePayoutWebhook(
+    "RAZORPAY",
+    "pout_late",
+    "PENDING",
+    "Payout is queued as the balance is low",
+    undefined,
+    "po_1",
+  );
+
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_late",
+    failureReason: reason,
+  });
+  expect(linked()).toEqual(STILL_LINKED);
 });
 
 describe("a payout held on a gateway id the gateway does not know", () => {
