@@ -64,8 +64,9 @@ beforeAll(() => {
       'env | grep "^PROBE" > "$STUB_ENV_OUT.generate"',
       SET_CLIENT,
       'mkdir -p "$CLIENT"',
-      'cp "$STUB_CLIENTS/${STUB_GENERATED:-client-a}"/* "$CLIENT"',
+      'for f in ${STUB_GENERATED:-client-a/*}; do cp "$STUB_CLIENTS"/$f "$CLIENT"; done',
       'touch -t 202001010000 "$CLIENT"/*',
+      '[[ -z "${STUB_GENERATE_FAIL:-}" ]]',
     ].join("\n"),
   );
   stub(
@@ -73,7 +74,8 @@ beforeAll(() => {
     [
       'env | grep "^PROBE" > "$STUB_ENV_OUT"',
       SET_CLIENT,
-      'for c in ${STUB_SWAPS:-}; do cp "$STUB_CLIENTS/$c"/* "$CLIENT"; done',
+      'for f in ${STUB_SWAPS:-}; do cp "$STUB_CLIENTS"/$f "$CLIENT"; done',
+      '[[ -z "${STUB_DELETE:-}" ]] || rm -rf "$CLIENT"',
       'echo "Tests:       1 passed, 1 total"',
     ].join("\n"),
   );
@@ -112,6 +114,8 @@ beforeAll(() => {
 
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+const lock = () => path.join(tmp, "heavy.lock");
+
 function runScript(args: string[], env: Record<string, string> = {}) {
   const log = path.join(tmp, `run-${Date.now()}.log`);
   const envOut = path.join(tmp, "jest-env.txt");
@@ -121,7 +125,7 @@ function runScript(args: string[], env: Record<string, string> = {}) {
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      FW_HEAVY_LOCK: path.join(tmp, "heavy.lock"),
+      FW_HEAVY_LOCK: lock(),
       STUB_ENV_OUT: envOut,
       STUB_CLIENTS: tmp,
       ...env,
@@ -164,10 +168,15 @@ describe("db-tier-local.sh", () => {
   });
 
   it.each([
-    ["swapped", "client-b"],
-    ["swapped and restored", "client-b client-a"],
-  ])("voids the run when the client is %s during jest", (_how, swaps) => {
-    const r = runScript([], { STUB_SWAPS: swaps });
+    ["is swapped", { STUB_SWAPS: "client-b/*" }],
+    ["is swapped and restored", { STUB_SWAPS: "client-b/* client-a/*" }],
+    [
+      "has only index.js swapped and restored",
+      { STUB_SWAPS: "client-b/index.js client-a/index.js" },
+    ],
+    ["is deleted", { STUB_DELETE: "1" }],
+  ])("voids the run when the client %s during jest", (_how, env) => {
+    const r = runScript([], env);
     expect(r.status).toBe(4);
     expect(r.stdout).toContain("jest rc: 0");
     expect(r.stdout).toContain("CLIENT SWAPPED");
@@ -175,17 +184,29 @@ describe("db-tier-local.sh", () => {
 
   it("reports a swap over an unavailable measurement", () => {
     const r = runScript(["--log-statements"], {
-      STUB_SWAPS: "client-b",
+      STUB_SWAPS: "client-b/*",
       STUB_LOGS_FAIL: "1",
     });
     expect(r.status).toBe(4);
     expect(r.stdout).toContain("statements: UNAVAILABLE");
   });
 
-  it("aborts before jest when the client is not from this schema", () => {
-    const r = runScript([], { STUB_GENERATED: "client-b" });
+  it.each([
+    [
+      "index.js is not from this schema",
+      { STUB_GENERATED: "client-a/* client-b/index.js" },
+      "ABORT: the generated client does not match",
+    ],
+    [
+      "prisma generate fails",
+      { STUB_GENERATE_FAIL: "1" },
+      "ABORT: prisma generate failed",
+    ],
+  ])("aborts before jest when %s", (_why, env, message) => {
+    const r = runScript([], env);
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("ABORT: the generated client does not match");
+    expect(r.stdout).toContain(message);
     expect(r.stdout).not.toContain("jest rc");
+    expect(fs.existsSync(lock())).toBe(false);
   });
 });
