@@ -711,10 +711,36 @@ describe("whole-event refunds", () => {
       "u1",
     );
     expect(summary.refundsIssued).toBe(1);
-    expect(summary.failures[0]).toMatchObject({ paymentId: "d1" });
+    expect(summary.failures[0]).toMatchObject({
+      paymentId: "d1",
+      waitsForDispute: true,
+    });
     expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
     // The sweep skips a live dispute too.
     expect((await retryAutoRefunds()).owed.scanned).toBe(0);
+  });
+
+  it("a seat whose owed refund changed mid-drive is not reported as waiting for a dispute", async () => {
+    seat("c1", 1_000);
+    const { RefundValidationError } = jest.requireMock<{
+      RefundValidationError: new (message: string, code: string) => Error;
+    }>("../../lib/payments/operations/refund");
+    mockRefundBookingPayment.mockImplementationOnce(async () => {
+      throw new RefundValidationError("changed", "OWED_MARKER_CHANGED");
+    });
+
+    const summary = await refundWholeEventPayments(
+      "webinar",
+      "web1",
+      "cancelled",
+      "u1",
+    );
+
+    expect(summary.failures).toHaveLength(1);
+    expect(summary.failures[0].waitsForDispute).toBeUndefined();
+    expect(summary.failures[0].error).toMatch(/owed refund changed/i);
+    // The marker stays for the next drive.
+    expect(mockRows.get("c1")!.refundOwedKey).toBe("event-cancel:web1:pay:c1");
   });
 
   it("refunds the disputed seat its stamped share once the dispute is won, spending no attempt while it waited", async () => {

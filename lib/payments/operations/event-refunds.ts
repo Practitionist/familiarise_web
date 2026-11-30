@@ -504,11 +504,18 @@ export async function refundWholeEventPayments(
         summary.skippedAlreadyRefunded += 1;
         break;
       case "blocked":
-        summary.failures.push({
-          paymentId: marker.paymentId,
-          error: `Payment ${marker.paymentId} has an open dispute; resolve it before refunding`,
-          waitsForDispute: true,
-        });
+        summary.failures.push(
+          outcome.by === "dispute"
+            ? {
+                paymentId: marker.paymentId,
+                error: `Payment ${marker.paymentId} has an open dispute; resolve it before refunding`,
+                waitsForDispute: true,
+              }
+            : {
+                paymentId: marker.paymentId,
+                error: `Payment ${marker.paymentId}: the owed refund changed while it was being sent; the refund sweep sends what is left`,
+              },
+        );
         break;
       case "failed":
         firstError ??= outcome.error;

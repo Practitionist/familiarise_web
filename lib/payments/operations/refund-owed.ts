@@ -1066,8 +1066,8 @@ export type RefundOwedOutcome =
   | { kind: "replayed"; refund: DrivenRefund }
   /** Nothing is left to refund, or an operator's hand refund settled it; the marker is cleared. */
   | { kind: "settled" }
-  /** A live dispute owns the payment, or a hand refund just reduced the marker; it waits for the next drive. */
-  | { kind: "blocked" }
+  /** It waits for the next drive: a live dispute owns the payment, or a hand refund just reduced the marker. */
+  | { kind: "blocked"; by: "dispute" | "marker-changed" }
   /** Kept for the sweep; `stuck` once the attempt budget is spent, `permanent` when no retry can succeed. */
   | { kind: "failed"; error: unknown; stuck: boolean; permanent: boolean };
 
@@ -1124,10 +1124,11 @@ export async function driveRefundOwed(
         return { kind: "settled" };
       }
       if (error.code === "REFUND_BLOCKED_BY_DISPUTE")
-        return { kind: "blocked" };
+        return { kind: "blocked", by: "dispute" };
       // An operator's hand refund cleared the marker, or reduced it for the next drive.
       if (error.code === "OWED_MARKER_SETTLED") return { kind: "settled" };
-      if (error.code === "OWED_MARKER_CHANGED") return { kind: "blocked" };
+      if (error.code === "OWED_MARKER_CHANGED")
+        return { kind: "blocked", by: "marker-changed" };
       // A racing drive clamped the cap and spent the key first: its refund is this marker's.
       if (error.code === "IDEMPOTENCY_KEY_REUSED") {
         const winner = await readOrNull(replayed);
