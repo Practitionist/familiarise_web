@@ -263,13 +263,12 @@ describe("POST /api/verification/documents/commit", () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it("deletes only its fresh copy and keeps the staged object when the commit's transaction fails", async () => {
+  it("keeps its fresh copy and the staged object when the commit's transaction fails with an unknown outcome", async () => {
     db.$transaction.mockRejectedValueOnce(new Error("connection reset"));
     const res = await post(commit, { ...declared, storagePath: PATH });
     expect(res.status).toBe(500);
     expect(mockDeleteAsset.mock.calls).toEqual([
       ["upload-staging", claimKey()],
-      ["documents", publishedKey()],
     ]);
     expect(db.profileVerificationDocument.count).not.toHaveBeenCalledWith({
       where: { storagePath: PATH },

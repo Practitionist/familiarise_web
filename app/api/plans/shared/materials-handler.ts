@@ -16,11 +16,10 @@ import {
 import { deletePlanMaterial, type PlanType } from "@/lib/supabase";
 import { generateStorageFileName } from "@/lib/supabase-storage-core";
 import {
-  discardPublished,
-  discardStaged,
   grantKeyPrefix,
   isGrantKey,
   isKeyOfGrant,
+  settlePublishedWrite,
   signStagedUpload,
   withStagedClaim,
 } from "@/lib/storage/upload-staging";
@@ -440,13 +439,13 @@ async function publishMaterialObject(
     async (claim) => {
       const verified = await claim.verify(claimedMimeType);
       if (!verified.ok) throw new FileRouteError(verified.code);
-      const key = await claim.publish();
-      if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
+      const copy = await claim.publish();
+      if (!copy) throw new FileRouteError("STORAGE_UNAVAILABLE");
       return {
         fileSize: verified.fileSize,
         mimeType: verified.mimeType,
-        fileName: key.slice(key.lastIndexOf("/") + 1),
-        key,
+        fileName: copy.key.slice(copy.key.lastIndexOf("/") + 1),
+        copy,
       };
     },
   );
@@ -555,61 +554,56 @@ export function handleUploadMaterial(
     if (committed) return NextResponse.json({ data: committed });
 
     const stored = await publishMaterialObject(config.planType, planId, body);
-    let outcome;
-    try {
-      outcome = await prisma.$transaction(async (tx) => {
-        await lockPlanRowForUpdate(tx, config.planModel, planId);
-        // A replay of a commit whose response was lost returns the row the
-        // first attempt wrote, instead of a duplicate.
-        const replayed = await tx.planMaterial.findFirst({
-          where: ofGrant,
-          select: MATERIAL_PUBLIC_SELECT,
-        });
-        if (replayed) return { row: replayed, created: false };
-        const existing = await tx.planMaterial.count({ where: whereClause });
-        if (existing >= MAX_MATERIALS_PER_PLAN) {
-          throw new FileRouteError("MATERIAL_LIMIT_REACHED");
-        }
-        const maxOrder = await tx.planMaterial.aggregate({
-          where: whereClause,
-          _max: { order: true },
-        });
-        const id = randomUUID();
-        const row = await tx.planMaterial.create({
-          data: {
-            id,
-            fileName: stored.fileName,
-            originalName: body.originalName,
-            fileSize: stored.fileSize,
-            mimeType: stored.mimeType,
-            fileUrl: getMaterialViewerUrl(id),
-            storagePath: stored.key,
-            description: body.description || null,
-            order: (maxOrder._max.order ?? -1) + 1,
-            organizationId: access.organizationId,
-            [config.planIdField]: planId,
-          } as Prisma.PlanMaterialUncheckedCreateInput,
-          select: MATERIAL_PUBLIC_SELECT,
-        });
-        if (access.orgActor) {
-          await auditOrgMaterialChange(tx, access.orgActor, {
-            action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_ADDED,
-            materialId: row.id,
-            fileName: row.originalName,
+    // The material limit is the one refusal thrown on purpose inside the transaction.
+    const outcome = await settlePublishedWrite(
+      stored.copy,
+      [FileRouteError],
+      () =>
+        prisma.$transaction(async (tx) => {
+          await lockPlanRowForUpdate(tx, config.planModel, planId);
+          // A replay of a commit whose response was lost returns the row the
+          // first attempt wrote, instead of a duplicate.
+          const replayed = await tx.planMaterial.findFirst({
+            where: ofGrant,
+            select: MATERIAL_PUBLIC_SELECT,
           });
-        }
-        return { row, created: true };
-      });
-    } catch (error) {
-      // Only this commit knows its fresh key; a refusal also ends the staged object.
-      await discardPublished("documents", stored.key);
-      if (error instanceof FileRouteError) {
-        await discardStaged("documents", body.storagePath);
-      }
-      throw error;
-    }
-    if (!outcome.created) await discardPublished("documents", stored.key);
-    await discardStaged("documents", body.storagePath);
+          if (replayed) return { row: replayed, created: false };
+          const existing = await tx.planMaterial.count({ where: whereClause });
+          if (existing >= MAX_MATERIALS_PER_PLAN) {
+            throw new FileRouteError("MATERIAL_LIMIT_REACHED");
+          }
+          const maxOrder = await tx.planMaterial.aggregate({
+            where: whereClause,
+            _max: { order: true },
+          });
+          const id = randomUUID();
+          const row = await tx.planMaterial.create({
+            data: {
+              id,
+              fileName: stored.fileName,
+              originalName: body.originalName,
+              fileSize: stored.fileSize,
+              mimeType: stored.mimeType,
+              fileUrl: getMaterialViewerUrl(id),
+              storagePath: stored.copy.key,
+              description: body.description || null,
+              order: (maxOrder._max.order ?? -1) + 1,
+              organizationId: access.organizationId,
+              [config.planIdField]: planId,
+            } as Prisma.PlanMaterialUncheckedCreateInput,
+            select: MATERIAL_PUBLIC_SELECT,
+          });
+          if (access.orgActor) {
+            await auditOrgMaterialChange(tx, access.orgActor, {
+              action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_ADDED,
+              materialId: row.id,
+              fileName: row.originalName,
+            });
+          }
+          return { row, created: true };
+        }),
+      ({ created }) => (created ? "written" : "replayed"),
+    );
     return NextResponse.json(
       { data: outcome.row },
       { status: outcome.created ? 201 : 200 },
@@ -756,34 +750,33 @@ export function handleReplaceMaterial(
       access.planId,
       body,
     );
-    let swapped: boolean;
-    try {
-      swapped = await prisma.$transaction(async (tx) => {
-        const result = await tx.planMaterial.updateMany({
-          where: { id: materialId, storagePath: access.storagePath },
-          data: {
-            storagePath: stored.key,
-            fileName: stored.fileName,
-            fileSize: stored.fileSize,
-            mimeType: stored.mimeType,
-          },
-        });
-        if (result.count === 1 && access.orgActor) {
-          await auditOrgMaterialChange(tx, access.orgActor, {
-            action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
-            materialId,
-            fileName: access.fileName,
+    // A lost swap deletes only this commit's copy; the staged object stays for a retry.
+    const swapped = await settlePublishedWrite(
+      stored.copy,
+      [],
+      () =>
+        prisma.$transaction(async (tx) => {
+          const result = await tx.planMaterial.updateMany({
+            where: { id: materialId, storagePath: access.storagePath },
+            data: {
+              storagePath: stored.copy.key,
+              fileName: stored.fileName,
+              fileSize: stored.fileSize,
+              mimeType: stored.mimeType,
+            },
           });
-        }
-        return result.count === 1;
-      });
-    } catch (error) {
-      await discardPublished("documents", stored.key);
-      throw error;
-    }
+          if (result.count === 1 && access.orgActor) {
+            await auditOrgMaterialChange(tx, access.orgActor, {
+              action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
+              materialId,
+              fileName: access.fileName,
+            });
+          }
+          return result.count === 1;
+        }),
+      (won) => (won ? "written" : "lost"),
+    );
     if (!swapped) {
-      // Only this commit knows its copy; the staged object stays for a retry.
-      await discardPublished("documents", stored.key);
       const now = await prisma.planMaterial.findUnique({
         where: { id: materialId },
         select: { storagePath: true },
@@ -793,7 +786,6 @@ export function handleReplaceMaterial(
       }
       return fileApiError("SUPERSEDED");
     }
-    await discardStaged("documents", body.storagePath);
     const oldDeleted = await deletePlanMaterial(access.storagePath).catch(
       () => false,
     );

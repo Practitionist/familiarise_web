@@ -40,7 +40,9 @@ const mockRows: Row[] = [];
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
-} = { beforeTransaction: null, failTransaction: false };
+  /** The transaction keeps its writes and then throws, as a lost commit acknowledgement does. */
+  failAfterCommit: boolean;
+} = { beforeTransaction: null, failTransaction: false, failAfterCommit: false };
 let mockNextId = 0;
 jest.mock("@/lib/prisma", () => {
   const { matchesWhere: match } = jest.requireActual(
@@ -85,7 +87,12 @@ jest.mock("@/lib/prisma", () => {
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
       await mockHooks.beforeTransaction?.();
       if (mockHooks.failTransaction) throw new Error("connection reset");
-      return fn(db);
+      const result = await fn(db);
+      if (mockHooks.failAfterCommit) {
+        mockHooks.failAfterCommit = false;
+        throw new Error("Connection terminated unexpectedly");
+      }
+      return result;
     }),
   };
   return { __esModule: true, default: db };
@@ -130,6 +137,7 @@ beforeEach(() => {
   mockRows.length = 0;
   mockHooks.beforeTransaction = null;
   mockHooks.failTransaction = false;
+  mockHooks.failAfterCommit = false;
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
   });
@@ -232,11 +240,11 @@ it("recognises a row stored under the old single-uuid key by exact match", async
   expect(fakeStorage.calls).toEqual([]);
 });
 
-it("deletes the fresh copy and keeps the staged object when the write fails", async () => {
+it("keeps the fresh copy and the staged object when the write's outcome is unknown", async () => {
   const grant = await upload();
   mockHooks.failTransaction = true;
   expect((await commit(grant)).status).toBe(500);
-  expect(fakeStorage.keys("documents")).toEqual([]);
+  expect(fakeStorage.keys("documents")).toHaveLength(1);
   expect(fakeStorage.has("upload-staging", `documents/${grant}`)).toBe(true);
   mockHooks.failTransaction = false;
   expect((await commit(grant)).status).toBe(200);
@@ -354,5 +362,21 @@ describe("the private claim", () => {
     fakeStorage.calls.length = 0;
     expect((await commit(claimPath)).status).toBe(400);
     expect(fakeStorage.calls).toEqual([]);
+  });
+});
+
+describe("a lost acknowledgement", () => {
+  it("keeps the saved file and the staged object, and the retry answers success with the file", async () => {
+    const grant = await upload();
+    mockHooks.failAfterCommit = true;
+    expect((await commit(grant)).status).toBe(500);
+    const [row] = mockRows;
+    expect(fakeStorage.has("documents", row!.storagePath)).toBe(true);
+    expect(fakeStorage.has("upload-staging", `documents/${grant}`)).toBe(true);
+    const retry = await commit(grant);
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).data.id).toBe(row!.id);
+    expect(mockRows).toHaveLength(1);
+    expect(rowsPointAtObjects()).toBe(true);
   });
 });

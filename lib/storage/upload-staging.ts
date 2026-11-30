@@ -123,7 +123,14 @@ export interface StagedClaim {
     claimedMimeType: string,
   ): ReturnType<typeof verifyDirectUploadedObject>;
   /** Copies the claim to a fresh key in the destination bucket; null on any copy error. */
-  publish(): Promise<string | null>;
+  publish(): Promise<PublishedCopy | null>;
+}
+
+/** A commit's fresh copy of grant `path`, at `key` in `bucket`; only this commit knows it until a row names it. */
+export interface PublishedCopy {
+  readonly bucket: string;
+  readonly path: string;
+  readonly key: string;
 }
 
 /**
@@ -200,13 +207,13 @@ async function copyFromClaim(
   bucket: string,
   path: string,
   op: string,
-): Promise<string | null> {
+): Promise<PublishedCopy | null> {
   if (!supabaseAdmin) return null;
   const key = mintedKeyFor(path, "");
   const { error } = await supabaseAdmin.storage
     .from(UPLOAD_STAGING_BUCKET)
     .copy(claimKey, key, { destinationBucket: bucket });
-  if (!error) return key;
+  if (!error) return { bucket, path, key };
   reportSentryError(error, { subsystem: "storage", op: `${op}.copy` });
   return null;
 }
@@ -221,10 +228,39 @@ export async function discardStaged(
   );
 }
 
-/** Deletes a published copy no row references; one left behind is the bucket's orphan sweep's. */
-export async function discardPublished(
-  bucket: string,
-  key: string,
-): Promise<void> {
-  await deleteAsset(bucket, key).catch(() => false);
+/** What a commit's write proved: its row holds the copy, another row holds the grant, or a compare-and-swap matched no row. */
+export type PublishedWrite = "written" | "replayed" | "lost";
+
+type ErrorClass = abstract new (...args: never[]) => Error;
+
+/**
+ * Runs the write that records a published copy and settles the attempt's
+ * objects by what is known. Written: the staged object goes.
+ * Replayed: the copy and the staged object go. Lost: the copy goes and the
+ * staged object stays for a retry. A thrown `refusals` class was thrown by the
+ * write's own code before it returned, so the write rolled back: the copy and
+ * the staged object go. Any other error leaves the write's outcome unknown:
+ * both stay, for a retry of the grant or the bucket's orphan sweep.
+ */
+export async function settlePublishedWrite<T>(
+  published: PublishedCopy,
+  refusals: readonly ErrorClass[],
+  write: () => Promise<T>,
+  outcomeOf: (result: T) => PublishedWrite,
+): Promise<T> {
+  const { bucket, path, key } = published;
+  let result: T;
+  try {
+    result = await write();
+  } catch (error) {
+    if (refusals.some((refusal) => error instanceof refusal)) {
+      await deleteAsset(bucket, key).catch(() => false);
+      await discardStaged(bucket, path);
+    }
+    throw error;
+  }
+  const outcome = outcomeOf(result);
+  if (outcome !== "written") await deleteAsset(bucket, key).catch(() => false);
+  if (outcome !== "lost") await discardStaged(bucket, path);
+  return result;
 }
