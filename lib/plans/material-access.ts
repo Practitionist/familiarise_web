@@ -32,7 +32,10 @@ function paidRequestWhere(userId?: string) {
   };
 }
 
-/** A live seat on a run or batch, held by `userId` when given, else by any learner (never the host's own row). */
+/**
+ * A paid learner seat on a run or batch, held by `userId` when given, else by
+ * anyone; a host's or collaborator's participant row is never one.
+ */
 function paidSeatWhere(userId?: string) {
   return {
     status: { not: "CANCELLED" as const },
@@ -41,7 +44,8 @@ function paidSeatWhere(userId?: string) {
         deletedAt: null,
         participants: {
           some: {
-            ...(userId ? { userId } : { role: "CONSULTEE" as const }),
+            ...(userId ? { userId } : {}),
+            role: "CONSULTEE" as const,
             status: { in: [...LIVE_SEAT_STATUSES] },
           },
         },
