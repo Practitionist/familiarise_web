@@ -18,30 +18,44 @@ const OLD = "2020-01-01T00:00:00Z";
 const YOUNG = new Date().toISOString();
 const bucketFiles: Record<string, Array<[string, string]>> = {};
 const missingBuckets = new Set<string>();
+// Nested listings: `bucket` -> folder path -> entries; a folder entry has no metadata.
+const bucketTrees: Record<
+  string,
+  Record<string, Array<{ name: string; created_at?: string; folder?: true }>>
+> = {};
 
 jest.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
       from: (bucket: string) => ({
         list: async (path: string) =>
-          missingBuckets.has(bucket)
+          bucketTrees[bucket]
             ? {
-                data: null,
-                error: Object.assign(new Error("Bucket not found"), {
-                  status: 400,
-                  statusCode: "404",
-                }),
-              }
-            : {
-                data: path
-                  ? []
-                  : (bucketFiles[bucket] ?? []).map(([name, created_at]) => ({
-                      name,
-                      metadata: {},
-                      created_at,
-                    })),
+                data: (bucketTrees[bucket][path] ?? []).map((e) => ({
+                  name: e.name,
+                  created_at: e.created_at,
+                  metadata: e.folder ? undefined : {},
+                })),
                 error: null,
-              },
+              }
+            : missingBuckets.has(bucket)
+              ? {
+                  data: null,
+                  error: Object.assign(new Error("Bucket not found"), {
+                    status: 400,
+                    statusCode: "404",
+                  }),
+                }
+              : {
+                  data: path
+                    ? []
+                    : (bucketFiles[bucket] ?? []).map(([name, created_at]) => ({
+                        name,
+                        metadata: {},
+                        created_at,
+                      })),
+                  error: null,
+                },
         remove: jest.fn(async () => ({ data: [], error: null })),
       }),
     },
@@ -348,6 +362,48 @@ describe("reconcileDocumentStorage over upload-staging", () => {
       expect.stringContaining("staging"),
       expect.anything(),
     );
+  });
+
+  it("walks the staged document folders and deletes their stale objects as it does images", async () => {
+    bucketTrees["upload-staging"] = {
+      "": [
+        { name: "documents", folder: true },
+        { name: "profile-images", folder: true },
+      ],
+      documents: [
+        { name: "verification", folder: true },
+        { name: "appointments", folder: true },
+      ],
+      "documents/verification": [{ name: "u1", folder: true }],
+      "documents/verification/u1": [
+        { name: "11111111-2222-4333-8444-555555555555.pdf", created_at: OLD },
+        { name: "22222222-2222-4333-8444-555555555555.pdf", created_at: YOUNG },
+      ],
+      "documents/appointments": [{ name: "apt-1", folder: true }],
+      "documents/appointments/apt-1": [{ name: "consultee-p1", folder: true }],
+      "documents/appointments/apt-1/consultee-p1": [
+        { name: "33333333-2222-4333-8444-555555555555.pdf", created_at: OLD },
+      ],
+      "profile-images": [{ name: "avatars", folder: true }],
+      "profile-images/avatars": [
+        { name: "44444444-2222-4333-8444-555555555555.png", created_at: OLD },
+      ],
+    };
+    try {
+      const result = await reconcileDocumentStorage();
+      expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
+        "documents/verification/u1/11111111-2222-4333-8444-555555555555.pdf",
+        "documents/appointments/apt-1/consultee-p1/33333333-2222-4333-8444-555555555555.pdf",
+        "profile-images/avatars/44444444-2222-4333-8444-555555555555.png",
+      ]);
+      expect(result.uploadStaging).toEqual({
+        listed: 4,
+        deleted: 3,
+        refused: null,
+      });
+    } finally {
+      delete bucketTrees["upload-staging"];
+    }
   });
 
   it("treats a staging bucket nothing has created yet as empty", async () => {
