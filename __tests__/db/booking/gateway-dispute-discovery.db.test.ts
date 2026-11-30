@@ -74,6 +74,12 @@ const earningStatus = async (id: string) =>
     })
   ).status;
 
+const reversalOf = (id: string) =>
+  prisma.consultantEarnings.findUniqueOrThrow({
+    where: { id },
+    select: { status: true, refundedShareAmount: true },
+  });
+
 /** The `payment.dispute.created` delivery for the same dispute. */
 const deliverCreated = (disputeId: string, gatewayPaymentId: string) =>
   handleDisputeCreated(
@@ -178,10 +184,7 @@ it("records a dispute first listed as lost in one step: the share is reversed on
   expect(rows[0]).toMatchObject({ disputeId, status: "LOST" });
   expect(await holdsEverOf(rows[0].id)).toBe(1);
   expect(await openHoldsOf(rows[0].id)).toBe(0);
-  const reversed = await prisma.consultantEarnings.findUniqueOrThrow({
-    where: { id: earningId },
-    select: { status: true, refundedShareAmount: true },
-  });
+  const reversed = await reversalOf(earningId);
   expect(reversed.status).toBe("REFUNDED");
 
   const second = await discoverGatewayDisputes(never);
@@ -189,12 +192,11 @@ it("records a dispute first listed as lost in one step: the share is reversed on
   expect(second).toMatchObject({ alreadyKnown: 1, imported: 0, errors: [] });
   expect(await disputesOf(payment.id)).toHaveLength(1);
   expect(await holdsEverOf(rows[0].id)).toBe(1);
-  expect(
-    await prisma.consultantEarnings.findUniqueOrThrow({
-      where: { id: earningId },
-      select: { status: true, refundedShareAmount: true },
-    }),
-  ).toMatchObject(reversed);
+  // The expected side is a plain literal: a row Prisma returned never matches another by structure.
+  expect(await reversalOf(earningId)).toMatchObject({
+    status: "REFUNDED",
+    refundedShareAmount: reversed.refundedShareAmount,
+  });
 });
 
 it("keeps a won dispute WON when the list shows it open in a later phase, and records that once across two runs", async () => {
