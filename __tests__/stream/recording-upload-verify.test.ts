@@ -7,6 +7,11 @@ import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
 /** Every R2 call and transaction boundary, in order: no R2 call may sit inside the transaction. */
 const events: string[] = [];
 const file = { bytes: concat(ftyp(), moov(video(), audio())) };
+/** The signal each R2 read got, and a HEAD a test makes hang. */
+const probe = {
+  signals: [] as Array<AbortSignal | undefined>,
+  head: null as null | ((signal?: AbortSignal) => Promise<unknown>),
+};
 
 jest.mock("@/lib/auth-server", () => ({
   __esModule: true,
@@ -21,12 +26,19 @@ jest.mock("@/lib/rate-limit", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
-  headR2Object: async () => {
+  headR2Object: async (o: { signal?: AbortSignal }) => {
     events.push("r2:head");
+    probe.signals.push(o.signal);
+    if (probe.head) return probe.head(o.signal);
     return { contentLength: file.bytes.length, etag: '"e"' };
   },
-  getR2ObjectRange: async (o: { start: number; endInclusive: number }) => {
+  getR2ObjectRange: async (o: {
+    start: number;
+    endInclusive: number;
+    signal?: AbortSignal;
+  }) => {
     events.push("r2:range");
+    probe.signals.push(o.signal);
     return file.bytes.slice(o.start, o.endInclusive + 1);
   },
   abortR2MultipartUpload: async () => {
@@ -189,6 +201,43 @@ beforeEach(() => {
   state.upload = upload();
   state.rows = [gateRow()];
   state.statusAtCommit = "ASSEMBLED";
+  probe.signals.length = 0;
+  probe.head = null;
+});
+
+describe("the server probe's deadline", () => {
+  it("passes one signal to the HEAD and to every range read", async () => {
+    expect((await verify()).status).toBe(200);
+    const [head, ...ranges] = probe.signals;
+    expect(head).toBeInstanceOf(AbortSignal);
+    expect(ranges.length).toBeGreaterThan(0);
+    for (const signal of ranges) expect(signal).toBe(head);
+  });
+
+  it("cuts a HEAD that never answers at the same deadline and opens no transaction", async () => {
+    jest.useFakeTimers();
+    try {
+      let headStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        headStarted = resolve;
+      });
+      probe.head = (signal) =>
+        new Promise((_resolve, reject) => {
+          headStarted();
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        });
+      const pending = verify();
+      await started;
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(await pending).toEqual({
+        status: 503,
+        json: expect.objectContaining({ code: "STORAGE_UNAVAILABLE" }),
+      });
+      expect(events).toEqual(["r2:head"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
@@ -282,6 +331,14 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
     });
     expect(announce).not.toHaveBeenCalled();
     expect(insideTx().some((e) => e.startsWith("r2:"))).toBe(false);
+  });
+
+  it("verifies an ASSEMBLED session whose 24-hour session TTL has passed", async () => {
+    state.upload = upload({ expiresAt: new Date(Date.now() - 60_000) });
+    expect(await verify()).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
   });
 
   it("verify after abort answers closed and touches nothing", async () => {

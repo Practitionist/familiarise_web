@@ -12,6 +12,7 @@ import {
   resolveFileErrorCode,
   type FileErrorCode,
 } from "@/lib/documents/file-errors";
+import { fileFingerprint } from "@/lib/storage/file-fingerprint";
 import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
 import {
   cancelResultSchema,
@@ -172,6 +173,26 @@ export async function checkLocalVideo(file: Blob): Promise<void> {
   }
 }
 
+/** The local file's content fingerprint, its parts cut at `partSizeBytes`. */
+export function fingerprintLocalFile(
+  file: Blob,
+  partSizeBytes: number,
+): Promise<string> {
+  return fileFingerprint({
+    size: file.size,
+    partSizeBytes,
+    read: (start, endExclusive) => readBlob(file.slice(start, endExclusive)),
+  });
+}
+
+/** A session takes parts only of the file whose fingerprint it holds; one holding none takes no file. */
+export const sameUploadFile = (
+  fingerprint: string,
+  session: Pick<UploadSessionView, "contentFingerprint">,
+) =>
+  session.contentFingerprint !== null &&
+  session.contentFingerprint === fingerprint;
+
 const partLength = (s: UploadSessionView, partNumber: number) =>
   partNumber < s.partCount
     ? s.partSizeBytes
@@ -216,6 +237,8 @@ class PermanentPartError extends Error {}
 
 interface SendPartsOptions {
   signal: AbortSignal;
+  /** The fingerprint of `file`; the server signs parts only when it matches the session's. */
+  contentFingerprint: string;
   /** Bytes R2 holds so far, the resumed parts included. */
   onProgress: (uploadedBytes: number) => void;
   /** Exponential backoff base; tests shorten it. */
@@ -249,7 +272,14 @@ export async function sendMissingParts(
     const batch = [partNumber, ...queue].slice(0, MAX_PARTS_PER_PRESIGN);
     const { parts } = await callUploadRoute(
       `${path}/parts`,
-      { method: "POST", body: json({ partNumbers: batch }), signal },
+      {
+        method: "POST",
+        body: json({
+          partNumbers: batch,
+          contentFingerprint: opts.contentFingerprint,
+        }),
+        signal,
+      },
       presignedPartsSchema,
     );
     const at = Date.now();

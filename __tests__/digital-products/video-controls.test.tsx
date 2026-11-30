@@ -2,10 +2,13 @@
  * The video controls against the routes' own schemas: the seller's download
  * switch sends a body the PATCH schema takes, a large video goes up in parts
  * through the product session routes and is verified by the commit route, an
- * HEVC file is refused in the browser before any request, and the buyer's
+ * HEVC file is refused in the browser before any request, a resume takes only
+ * the bytes the session was opened with, and the buyer's
  * Play control reads the play route's answer and hides Download unless the
  * expert allows it.
  */
+import { webcrypto } from "node:crypto";
+
 import {
   fireEvent,
   render,
@@ -30,6 +33,7 @@ import {
   assetUploadResponseSchema,
   updateDigitalProductSchema,
 } from "@/schemas/digital-products";
+import { fingerprintLocalFile } from "@/lib/storage/multipart-client";
 import {
   cancelResultSchema,
   completeResultSchema,
@@ -38,6 +42,12 @@ import {
 } from "@/lib/storage/multipart-contract";
 
 import { audio, concat, ftyp, mdat, moov, video } from "../fixtures/mp4";
+
+// jsdom has no SubtleCrypto; the fingerprint digests through Node's.
+Object.defineProperty(globalThis, "crypto", {
+  configurable: true,
+  value: webcrypto,
+});
 
 interface Sent {
   method: string;
@@ -51,7 +61,8 @@ const reply = (body: unknown, status = 200) => ({
   json: async () => body,
 });
 
-function mockApi(fileSize: number) {
+/** `contentFingerprint` is what the session row holds: the reserve's, or this one for a session read back. */
+function mockApi(fileSize: number, contentFingerprint: string | null = null) {
   sent.length = 0;
   const session = {
     id: "mu_1",
@@ -64,6 +75,7 @@ function mockApi(fileSize: number) {
     uploadedPartNumbers: [],
     rejectReason: null,
     recordingId: null,
+    contentFingerprint,
   };
   global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
@@ -73,7 +85,14 @@ function mockApi(fileSize: number) {
     if (url.endsWith("/upload-url")) {
       return reply(
         assetUploadResponseSchema.parse({
-          data: { kind: "multipart", assetId: "as_9", session },
+          data: {
+            kind: "multipart",
+            assetId: "as_9",
+            session: {
+              ...session,
+              contentFingerprint: body.contentFingerprint,
+            },
+          },
         }),
         201,
       );
@@ -124,14 +143,34 @@ const renderManager = (allowVideoDownload = false) =>
       />
     </QueryClientProvider>,
   );
+const mp4Bytes = (codec = "avc1") =>
+  concat(ftyp(), moov(video(codec), audio()), mdat(32));
 const mp4 = (codec = "avc1") =>
-  new File(
-    [concat(ftyp(), moov(video(codec), audio()), mdat(32))],
-    "lesson.mp4",
-    {
-      type: "video/mp4",
-    },
-  );
+  new File([mp4Bytes(codec)], "lesson.mp4", { type: "video/mp4" });
+/** The same name and size as `mp4()`, with its last byte changed. */
+const reExported = () => {
+  const bytes = mp4Bytes();
+  bytes[bytes.length - 1] = (bytes[bytes.length - 1]! + 1) % 256;
+  return new File([bytes], "lesson.mp4", { type: "video/mp4" });
+};
+const PART_SIZE = 16 * 1024 * 1024;
+const MISMATCH = /different from the one this upload was started with/;
+const pendingVideo = (sizeBytes: number) => ({
+  id: "as_9",
+  lineageId: "as_9",
+  originalName: "lesson.mp4",
+  displayName: "lesson.mp4",
+  mimeType: "video/mp4",
+  sizeBytes,
+  durationSeconds: null,
+  order: 0,
+  version: 1,
+  status: "PENDING" as const,
+  rejectReason: null,
+  verifiedAt: null,
+  createdAt: "2026-11-29T06:00:00Z",
+  multipartUpload: { status: "OPEN" as const },
+});
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -180,9 +219,14 @@ describe("seller controls", () => {
       fileName: "lesson.mp4",
       mimeType: "video/mp4",
       sizeBytes: file.size,
+      contentFingerprint: await fingerprintLocalFile(file, PART_SIZE),
     });
-    for (const p of sent.filter((s) => s.url.endsWith("/parts"))) {
-      expect(presignPartsBodySchema.safeParse(p.body).success).toBe(true);
+    const parts = sent.filter((s) => s.url.endsWith("/parts"));
+    expect(parts).toHaveLength(1);
+    for (const p of parts) {
+      expect(presignPartsBodySchema.parse(p.body).contentFingerprint).toBe(
+        await fingerprintLocalFile(file, PART_SIZE),
+      );
     }
     expect(
       sent.map(
@@ -223,24 +267,7 @@ it("shows a video left uploading as paused after a reload, and cancels it throug
         allowVideoDownload={false}
         isPublished={false}
         buyerCount={0}
-        assets={[
-          {
-            id: "as_9",
-            lineageId: "as_9",
-            originalName: "lesson.mp4",
-            displayName: "lesson.mp4",
-            mimeType: "video/mp4",
-            sizeBytes: 64 * 1024 * 1024,
-            durationSeconds: null,
-            order: 0,
-            version: 1,
-            status: "PENDING",
-            rejectReason: null,
-            verifiedAt: null,
-            createdAt: "2026-11-29T06:00:00Z",
-            multipartUpload: { status: "OPEN" },
-          },
-        ]}
+        assets={[pendingVideo(64 * 1024 * 1024)]}
         onChanged={onChanged}
       />
     </QueryClientProvider>,
@@ -255,6 +282,54 @@ it("shows a video left uploading as paused after a reload, and cancels it throug
       "DELETE /api/digital-products/dp_1/assets/as_9/upload",
     ]),
   );
+});
+
+it("refuses to resume a same-name, same-size file with other bytes, then resumes the original", async () => {
+  const original = mp4();
+  mockApi(original.size, await fingerprintLocalFile(original, PART_SIZE));
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ProductFilesManager
+        productId="dp_1"
+        category="VIDEO"
+        allowVideoDownload={false}
+        isPublished={false}
+        buyerCount={0}
+        assets={[pendingVideo(original.size)]}
+        onChanged={onChanged}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByText("Paused at 0%")).toBeTruthy());
+  const picker = container.querySelector<HTMLInputElement>(
+    'input[type="file"][aria-hidden="true"]',
+  );
+  if (!picker) throw new Error("no resume picker");
+
+  fireEvent.change(picker, { target: { files: [reExported()] } });
+  await waitFor(() => expect(screen.getByText(MISMATCH)).toBeTruthy());
+  expect(sent.some((s) => s.url.endsWith("/parts"))).toBe(false);
+  expect(
+    screen.getByRole("button", { name: "Cancel lesson.mp4" }),
+  ).toBeTruthy();
+
+  fireEvent.change(picker, { target: { files: [original] } });
+  await waitFor(() =>
+    expect(sent.some((s) => s.url.endsWith("/commit"))).toBe(true),
+  );
+  expect(
+    sent.map(
+      (s) =>
+        `${s.method} ${s.url.replace("/api/digital-products/dp_1/assets", "")}`,
+    ),
+  ).toEqual([
+    "GET /as_9/upload",
+    "GET /as_9/upload",
+    "POST /as_9/upload/parts",
+    "PUT https://r2/part/1",
+    "POST /as_9/upload/complete",
+    "POST /as_9/commit",
+  ]);
 });
 
 describe("buyer Play control", () => {

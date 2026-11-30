@@ -5,8 +5,9 @@
 /**
  * The consultant cover and display image targets: the cover's authoriser
  * admits only the profile's own user, the display image can only ever be the
- * caller's own, the commit checks the stored bytes, the cover swap carries the
- * owner predicate, and a replace deletes the previous object after the write.
+ * caller's own, both upload to private staging, the commit checks the staged
+ * bytes and copies them to the public bucket, the cover swap carries the owner
+ * predicate, and a replace deletes the staged and previous objects after the write.
  * Every storage client is mocked; no request leaves the process.
  */
 
@@ -19,17 +20,29 @@ const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
   return true;
 });
 const mockHead = jest.fn();
+const mockCreateSignedUploadUrl = jest.fn(
+  async (_bucket: string, _path: string) => ({
+    data: { signedUrl: `${SUPABASE}/upload/sign`, token: "tok" },
+    error: null,
+  }),
+);
 jest.mock("@/lib/supabase-storage-core", () => ({
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   ensureBucketExists: jest.fn(async () => true),
   generateStorageFileName: () => "11111111-2222-4333-8444-555555555555.jpg",
   supabaseAdmin: {
     storage: {
-      from: () => ({
-        createSignedUploadUrl: jest.fn(async () => ({
-          data: { signedUrl: `${SUPABASE}/upload/sign`, token: "tok" },
-          error: null,
-        })),
+      from: (bucket: string) => ({
+        createSignedUploadUrl: (path: string) =>
+          mockCreateSignedUploadUrl(bucket, path),
+        copy: async (
+          from: string,
+          to: string,
+          opts: { destinationBucket: string },
+        ) => {
+          calls.push(`copy:${bucket}/${from}->${opts.destinationBucket}/${to}`);
+          return { data: { path: to }, error: null };
+        },
       }),
     },
   },
@@ -139,6 +152,11 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
 const EXE = new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]);
 const stored = (head: Uint8Array, size = 1024) =>
   mockHead.mockResolvedValue({ ok: true, size, head });
+const coverKey = `covers/cp1/${KEY}.jpg`;
+const stagedCover = `upload-staging/profile-media/${coverKey}`;
+const copiedCover = `copy:${stagedCover}->profile-media/${coverKey}`;
+const displayKey = `display/u1/${KEY}.jpg`;
+const stagedDisplay = `upload-staging/profile-images/${displayKey}`;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -209,7 +227,11 @@ describe("CONSULTANT_COVER upload and commit", () => {
   it("mints keys under covers/<profileId>/ in profile-media and caps them at 5 MB", async () => {
     await expect(
       createImageUpload(cover, { mimeType: "image/jpeg", sizeBytes: 1000 }),
-    ).resolves.toMatchObject({ ok: true, path: `covers/cp1/${KEY}.jpg` });
+    ).resolves.toMatchObject({ ok: true, path: coverKey });
+    expect(mockCreateSignedUploadUrl).toHaveBeenCalledWith(
+      "upload-staging",
+      `profile-media/${coverKey}`,
+    );
     await expect(
       createImageUpload(cover, {
         mimeType: "image/jpeg",
@@ -226,7 +248,7 @@ describe("CONSULTANT_COVER upload and commit", () => {
     await expect(
       commitImageUpload(cover, `covers/cp1/${KEY}.jpg`),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CONTENT_MISMATCH" });
-    expect(calls).toEqual([`delete:profile-media/covers/cp1/${KEY}.jpg`]);
+    expect(calls).toEqual([`delete:${stagedCover}`]);
     expect(profile.coverImagePath).toBeNull();
   });
 
@@ -242,6 +264,10 @@ describe("CONSULTANT_COVER upload and commit", () => {
       coverImagePath: null,
     });
     expect(profile.coverImagePath).toBe(url);
+    expect(mockHead).toHaveBeenCalledWith(
+      "upload-staging",
+      `profile-media/${coverKey}`,
+    );
     expect(mockPurgeExpert).toHaveBeenCalledWith("cp1");
   });
 
@@ -251,14 +277,16 @@ describe("CONSULTANT_COVER upload and commit", () => {
       `covers/cp1/${OTHER}.jpg`,
     );
     stored(JPEG);
-    await commitImageUpload(cover, `covers/cp1/${KEY}.jpg`);
+    await commitImageUpload(cover, coverKey);
     expect(calls).toEqual([
+      copiedCover,
       "write",
+      `delete:${stagedCover}`,
       `delete:profile-media/covers/cp1/${OTHER}.jpg`,
     ]);
   });
 
-  it("a cover owner whose user is not the profile's writes nothing", async () => {
+  it("a cover owner whose user is not the profile's writes and deletes nothing", async () => {
     stored(JPEG);
     await expect(
       commitImageUpload(
@@ -267,6 +295,7 @@ describe("CONSULTANT_COVER upload and commit", () => {
       ),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CHANGED" });
     expect(profile.coverImagePath).toBeNull();
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
   });
 
   it("remove deletes the object, then clears the column", async () => {
@@ -300,7 +329,9 @@ describe("DISPLAY_IMAGE replace", () => {
       ),
     ).resolves.toMatchObject({ ok: true });
     expect(calls).toEqual([
+      `copy:${stagedDisplay}->profile-images/${displayKey}`,
       "write",
+      `delete:${stagedDisplay}`,
       `delete:profile-images/display/u1/${OTHER}.jpg`,
     ]);
   });
@@ -313,6 +344,6 @@ describe("DISPLAY_IMAGE replace", () => {
         `display/u1/${KEY}.jpg`,
       ),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CONTENT_MISMATCH" });
-    expect(calls).toEqual([`delete:profile-images/display/u1/${KEY}.jpg`]);
+    expect(calls).toEqual([`delete:${stagedDisplay}`]);
   });
 });

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { FileErrorCode } from "@/lib/documents/file-errors";
 import {
+  contentFingerprintSchema,
   UPLOAD_MAX_BYTES,
   uploadRejectReasonSchema,
 } from "@/lib/storage/multipart-contract";
@@ -19,6 +20,7 @@ export const openUploadBodySchema = z.object({
   originalName: z.string().trim().min(1).max(255),
   sizeBytes: z.number().int().min(1).max(UPLOAD_MAX_BYTES),
   attested: z.boolean(),
+  contentFingerprint: contentFingerprintSchema,
 });
 export type OpenUploadBody = z.infer<typeof openUploadBodySchema>;
 

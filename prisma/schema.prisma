@@ -4556,6 +4556,7 @@ model Webinar {
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
+  @@unique([id, webinarPlanId])
   @@index([webinarPlanId])
   @@index([status])
 }
@@ -4698,6 +4699,7 @@ model Class {
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
+  @@unique([id, classPlanId])
   @@index([classPlanId])
   @@index([status])
   // #1169 PR 9 — availability/allocation scans bound by the scheduling window.
@@ -5499,14 +5501,15 @@ model PlanMaterial {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  // One session's material: its ordinal, optionally narrowed to one class or webinar. Reserved: nothing writes or reads them yet.
+  // One session's material: its ordinal, optionally narrowed to one class or webinar.
   sessionOrdinal Int?
-  class          Class?   @relation(fields: [classId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  // Keyed with the plan column, so a narrowing class or webinar is always one of the row's own plan.
+  class          Class?   @relation(fields: [classId, classPlanId], references: [id, classPlanId], onUpdate: Cascade, onDelete: Cascade)
   classId        String?
-  webinar        Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  webinar        Webinar? @relation(fields: [webinarId, webinarPlanId], references: [id, webinarPlanId], onUpdate: Cascade, onDelete: Cascade)
   webinarId      String?
 
-  // The storage object is gone. Reserved: nothing writes or reads them yet.
+  // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
   missingDetectedAt DateTime?
 
@@ -5924,7 +5927,7 @@ enum DigitalProductCategory {
   ARCHIVE
   IMAGE
   AUDIO
-  VIDEO // Not accepted by the create or update schema yet
+  VIDEO // MP4 only; a product is files or videos, never both
 }
 
 enum DigitalProductAssetStatus {
@@ -6200,6 +6203,9 @@ model MultipartUpload {
   expiresAt      DateTime               @db.Timestamptz
   createdAt      DateTime               @default(now()) @db.Timestamptz
   updatedAt      DateTime               @updatedAt @db.Timestamptz
+
+  // SHA-256 hex digest of a sample of the file, set at open; a resumed upload must match it before sending parts.
+  contentFingerprint String?
 
   @@index([status, expiresAt])
   @@index([occurrenceId])
