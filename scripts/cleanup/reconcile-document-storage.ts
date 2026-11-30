@@ -13,8 +13,9 @@
  * - System errors during upload/delete operations
  *
  * The public image buckets get an orphan sweep of their own, guarded so a
- * resolver fault can never empty a bucket (see `planImageBucketSweep`), and
- * the private `upload-staging` bucket is emptied of uploads older than a day.
+ * resolver fault can never empty a bucket (see `planImageBucketSweep`), the
+ * private `upload-staging` bucket is emptied of uploads older than a day, and
+ * the folders of users erased in the last two days are purged again.
  *
  * Registered as `reconcile-document-storage` in lib/cron/cleanup-registry.ts.
  */
@@ -23,7 +24,11 @@ import prisma from "../../lib/prisma";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { DOCUMENT_DELETE_GRACE_DAYS } from "@/lib/documents/document-dates";
-import { reportSentryMessage } from "@/lib/observability/report";
+import { purgeProfileFolders } from "@/lib/compliance/erasure/profile-files";
+import {
+  reportSentryError,
+  reportSentryMessage,
+} from "@/lib/observability/report";
 import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import {
   IMAGE_BUCKETS,
@@ -37,6 +42,10 @@ const ORPHAN_GRACE_PERIOD_DAYS = 7;
 const PENDING_ATTACHMENT_PROTECTION_MS = 86_400_000;
 const STAGING_MAX_AGE_MS = 86_400_000;
 const STAGING_DELETES_PER_RUN = 500;
+/** Longer than one run interval (daily) plus a signed upload link's life (2 h), so some run starts after every erased user's links expire. */
+const ERASURE_REPURGE_WINDOW_MS = 48 * 60 * 60 * 1000;
+/** Erasures are processed one by one from the staff queue; 25 a run is far above two days of them. */
+const ERASURE_REPURGES_PER_RUN = 25;
 
 // Buckets to check
 const BUCKETS_TO_CHECK = ["documents", "support-attachments"];
@@ -49,8 +58,16 @@ export interface DocumentReconciliationResult {
   missingFilesMarked: number;
   imageBuckets: ImageBucketSweepResult[];
   uploadStaging: StagingSweepResult;
+  erasureRepurge: ErasureRepurgeResult;
   errors: string[];
   timestamp: string;
+}
+
+export interface ErasureRepurgeResult {
+  /** Users erased inside the window, at most the per-run cap. */
+  listed: number;
+  purged: number;
+  failed: number;
 }
 
 export interface StagingSweepResult {
@@ -733,6 +750,73 @@ async function sweepUploadStaging(
   return result;
 }
 
+// ---------------------------------------------------------------------------
+// Erasure re-purge
+// ---------------------------------------------------------------------------
+
+/**
+ * Purges the folders of users erased inside the window again, so an upload
+ * whose signed link outlived erasure's purge is removed. One Sentry event per run.
+ */
+export async function repurgeRecentlyErased(
+  now: Date,
+  errors: string[],
+): Promise<ErasureRepurgeResult> {
+  const result: ErasureRepurgeResult = { listed: 0, purged: 0, failed: 0 };
+  let users: { id: string }[];
+  try {
+    users = await prisma.user.findMany({
+      where: {
+        erasedAt: { gte: new Date(now.getTime() - ERASURE_REPURGE_WINDOW_MS) },
+      },
+      orderBy: { erasedAt: "asc" },
+      take: ERASURE_REPURGES_PER_RUN,
+      select: { id: true },
+    });
+  } catch (error) {
+    errors.push("erasure re-purge: erased users not read");
+    reportSentryError(error, {
+      subsystem: "compliance",
+      op: "reconcile-document-storage.erasure-repurge",
+    });
+    return result;
+  }
+  result.listed = users.length;
+  const failedUsers: string[] = [];
+  let firstError: unknown;
+  for (const user of users) {
+    let failures: string[];
+    try {
+      const purge = await purgeProfileFolders(prisma, user.id);
+      failures = purge.failures;
+      firstError ??= purge.errors[0];
+    } catch (error) {
+      failures = ["profile_files: purge threw"];
+      firstError ??= error;
+    }
+    if (failures.length === 0) result.purged += 1;
+    else failedUsers.push(user.id);
+  }
+  result.failed = failedUsers.length;
+  console.log(
+    `   ${result.listed} erased users, ${result.purged} purged, ${result.failed} failed`,
+  );
+  if (failedUsers.length > 0) {
+    errors.push(
+      `erasure re-purge: ${failedUsers.length} users' folders not confirmed deleted`,
+    );
+    reportSentryError(
+      firstError ?? new Error("Erased users' folders not confirmed deleted"),
+      {
+        subsystem: "compliance",
+        op: "reconcile-document-storage.erasure-repurge",
+        extra: { failedUsers },
+      },
+    );
+  }
+  return result;
+}
+
 /** Reconcile Supabase storage buckets against active and retention-protected DB rows under a single Postgres lease. */
 export async function reconcileDocumentStorage(): Promise<DocumentReconciliationResult> {
   return withCronLock(
@@ -754,6 +838,11 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     deleted: 0,
     refused: null,
   };
+  let erasureRepurge: ErasureRepurgeResult = {
+    listed: 0,
+    purged: 0,
+    failed: 0,
+  };
 
   console.log("📂 Starting document storage reconciliation...");
   console.log(`   Buckets to check: ${BUCKETS_TO_CHECK.join(", ")}`);
@@ -772,6 +861,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       missingFilesMarked,
       imageBuckets,
       uploadStaging,
+      erasureRepurge,
       errors,
       timestamp: new Date().toISOString(),
     };
@@ -794,6 +884,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
         missingFilesMarked,
         imageBuckets,
         uploadStaging,
+        erasureRepurge,
         errors,
         timestamp: new Date().toISOString(),
       };
@@ -811,6 +902,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       missingFilesMarked,
       imageBuckets,
       uploadStaging,
+      erasureRepurge,
       errors,
       timestamp: new Date().toISOString(),
     };
@@ -878,6 +970,9 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   console.log("\n🧹 Sweeping upload staging...");
   uploadStaging = await sweepUploadStaging(supabase, errors);
 
+  console.log("\n🗑️ Re-purging recently erased users' folders...");
+  erasureRepurge = await repurgeRecentlyErased(new Date(), errors);
+
   // Summary
   console.log("\n📊 Document Storage Reconciliation Summary:");
   console.log(`   Orphaned files found: ${orphanedFilesFound}`);
@@ -898,6 +993,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     missingFilesMarked,
     imageBuckets,
     uploadStaging,
+    erasureRepurge,
     errors,
     timestamp: new Date().toISOString(),
   };

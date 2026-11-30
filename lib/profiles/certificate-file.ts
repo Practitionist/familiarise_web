@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { FileRouteError } from "@/lib/documents/api-error";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
@@ -26,9 +27,9 @@ import type {
 
 /**
  * A certificate file on a certification: the browser PUTs it to the private
- * `documents` bucket under `certifications/<userId>/`; the commit checks the
- * stored bytes, swaps the file columns by compare-and-swap on the previous
- * path, and only then deletes the previous object.
+ * `documents` bucket under `certifications/<userId>/<certificationId>/`; the
+ * commit checks the stored bytes, swaps the file columns by compare-and-swap
+ * on the previous path, and only then deletes the previous object.
  */
 
 const BUCKET = "documents";
@@ -36,6 +37,14 @@ const BUCKET = "documents";
 /** The only folder a user's certificate files may live in. */
 function certificateFolder(userId: string): string {
   return `certifications/${userId}/`;
+}
+
+/** The folder a certification's new uploads are minted in and committed from. */
+function certificationUploadFolder(
+  userId: string,
+  certificationId: string,
+): string {
+  return `${certificateFolder(userId)}${certificationId}/`;
 }
 
 const fileSelect = {
@@ -111,7 +120,7 @@ export async function createCertificateUpload(
     throw new FileRouteError("STORAGE_UNAVAILABLE");
   }
   const mimeType = normalizeDeclaredMime(body.mimeType);
-  const storagePath = `${certificateFolder(userId)}${generateStorageFileName(mimeType)}`;
+  const storagePath = `${certificationUploadFolder(userId, certificationId)}${generateStorageFileName(mimeType)}`;
   const { data, error } = await supabaseAdmin.storage
     .from(BUCKET)
     .createSignedUploadUrl(storagePath, { upsert: false });
@@ -127,8 +136,8 @@ export async function createCertificateUpload(
 
 /**
  * Commits an uploaded certificate file onto the caller's certification. A
- * replay of the committed path answers the committed file; a refused object
- * is deleted unless a row names it.
+ * path a row already holds is answered from that row before any storage read;
+ * a refused fresh object is deleted unless a row names it.
  */
 export async function commitCertificateFile(
   userId: string,
@@ -145,10 +154,27 @@ export async function commitCertificateFile(
     return committed;
   }
 
+  const folder = certificationUploadFolder(userId, certificationId);
+  if (
+    !input.storagePath.startsWith(folder) ||
+    input.storagePath.includes("..")
+  ) {
+    throw new FileRouteError("INVALID_INPUT");
+  }
+  const holder = await prisma.certification.findFirst({
+    where: { fileStoragePath: input.storagePath },
+    select: { id: true, ...fileSelect },
+  });
+  if (holder) {
+    const view = holder.id === certificationId && certificateFileView(holder);
+    if (view) return view;
+    throw new FileRouteError("SUPERSEDED");
+  }
+
   const verified = await verifyDirectUploadedObject({
     bucket: BUCKET,
     storagePath: input.storagePath,
-    requiredPrefix: certificateFolder(userId),
+    requiredPrefix: folder,
     claimedMimeType: normalizeDeclaredMime(input.mimeType),
   });
   if (!verified.ok) throw new FileRouteError(verified.code);
@@ -159,25 +185,35 @@ export async function commitCertificateFile(
     fileMimeType: verified.mimeType,
     fileSize: verified.fileSize,
   };
-  let count: number;
+  let count: number | null;
   try {
-    ({ count } = await prisma.certification.updateMany({
-      where: {
-        id: certificationId,
-        userId,
-        fileStoragePath: current.fileStoragePath,
-      },
-      data: next,
-    }));
+    // Under the owner's share lock, so the swap never lands on a user erasure has scrubbed.
+    count = await prisma.$transaction(async (tx) => {
+      if (!(await lockUnerasedUserTx(tx, userId))) return null;
+      const swapped = await tx.certification.updateMany({
+        where: {
+          id: certificationId,
+          userId,
+          fileStoragePath: current.fileStoragePath,
+          user: { erasedAt: null },
+        },
+        data: next,
+      });
+      return swapped.count;
+    });
   } catch (error) {
-    // Another certification already names this path: a replay against the wrong row.
+    // Another certification committed this path after the lookup: the same conflict.
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      throw new FileRouteError("INVALID_INPUT");
+      throw new FileRouteError("SUPERSEDED");
     }
     throw error;
+  }
+  if (count === null) {
+    await discardUpload(userId, input.storagePath);
+    throw new FileRouteError("NOT_FOUND");
   }
   if (count !== 1) {
     const now = await ownCertification(userId, certificationId);

@@ -1154,7 +1154,7 @@ export async function scrubUser(
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
-    // A verify that commits later finds its session ABORTED and creates no recording or product file.
+    // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
     // The avatar URLs come from the read before this transaction; a later swap stays in the listed folder.
     profileFiles = await scrubProfileFilesTx(tx, userId, {

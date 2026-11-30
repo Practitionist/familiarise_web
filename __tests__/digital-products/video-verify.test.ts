@@ -7,7 +7,18 @@
  * H.264 with AAC passes and stores its length, HEVC is rejected with a reason
  * that names the codec and the fix, the multipart session follows the
  * asset's verdict, and a replaced video keeps the lineage rules of any file.
+ * A multipart file is published only when it wins its session's claim, so an
+ * upload cancelled or aborted after the probe rolls the whole promotion back.
  */
+jest.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: async () => ({
+    session: { user: { id: "u_1", consultantProfileId: "cp_1" } },
+  }),
+}));
+jest.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: async () => null,
+  digitalProductUploadLimiter: {},
+}));
 import { audio, concat, ftyp, mdat, moov, video } from "../fixtures/mp4";
 
 const objects = new Map<string, Uint8Array>();
@@ -59,10 +70,15 @@ interface Asset {
   verifiedAt?: Date;
   purgedAt?: Date | null;
 }
+interface Session {
+  productAssetId: string;
+  status: string;
+}
 const mockAssets: Asset[] = [];
+const mockSessions: Session[] = [];
 const mockSessionUpdates: unknown[] = [];
 type Where = Record<string, unknown>;
-const mockMatch = (row: Asset, where: Where) =>
+const mockMatch = (row: object, where: Where) =>
   Object.entries(where).every(([key, cond]) => {
     const value = (row as unknown as Record<string, unknown>)[key];
     if (cond === null) return value === null || value === undefined;
@@ -95,24 +111,56 @@ jest.mock("../../lib/prisma", () => {
   const tx = {
     digitalProductAsset,
     multipartUpload: {
-      updateMany: async (args: unknown) => {
+      updateMany: async (args: { where: Where; data: { status: string } }) => {
         mockSessionUpdates.push(args);
-        return { count: 1 };
+        const hits = mockSessions.filter((s) => mockMatch(s, args.where));
+        hits.forEach((h) => Object.assign(h, args.data));
+        return { count: hits.length };
       },
+      findUnique: async ({ where }: { where: { productAssetId: string } }) =>
+        mockSessions.find((s) => s.productAssetId === where.productAssetId) ??
+        null,
     },
     $executeRaw: async () => 1,
   };
+  // A thrown transaction rolls back: every row is restored in place.
+  const restore = <T extends object>(rows: T[], saved: T[]) =>
+    rows.forEach((row, i) => {
+      for (const key of Object.keys(row)) Reflect.deleteProperty(row, key);
+      Object.assign(row, saved[i]);
+    });
   return {
     __esModule: true,
     default: {
       digitalProductAsset,
-      $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
+      digitalProduct: {
+        findFirst: async () => ({
+          id: "dp_1",
+          consultantProfileId: "cp_1",
+          slug: "course-1",
+          status: "DRAFT",
+          category: "VIDEO",
+          takenDownAt: null,
+        }),
+      },
+      $transaction: async (cb: (t: typeof tx) => Promise<unknown>) => {
+        const assets = mockAssets.map((a) => ({ ...a }));
+        const sessions = mockSessions.map((s) => ({ ...s }));
+        try {
+          return await cb(tx);
+        } catch (error) {
+          restore(mockAssets, assets);
+          restore(mockSessions, sessions);
+          throw error;
+        }
+      },
     },
   };
 });
 
 import { verifyDigitalProductAsset } from "../../lib/digital-products/verify-asset";
 import { describeRejectReason } from "../../lib/digital-products/reject-reasons";
+import { POST as commitRoute } from "../../app/api/digital-products/[productId]/assets/[assetId]/commit/route";
 
 const h264 = concat(ftyp(), moov(video(), audio()), mdat(64));
 const hevc = concat(ftyp(), moov(video("hvc1"), audio()), mdat(64));
@@ -142,13 +190,16 @@ beforeEach(() => {
   jest.clearAllMocks();
   objects.clear();
   mockAssets.length = 0;
+  mockSessions.length = 0;
   mockSessionUpdates.length = 0;
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
 
 it("verifies an H.264 video, stores its length and settles its session", async () => {
   const row = put("as_1", 1, h264);
+  mockSessions.push({ productAssetId: "as_1", status: "ASSEMBLED" });
   expect(await verifyDigitalProductAsset(row)).toEqual({ status: "VERIFIED" });
+  expect(mockSessions[0].status).toBe("DONE");
   expect(row).toMatchObject({ status: "VERIFIED", durationSeconds: 90 });
   // Every probe read is fenced to the HEAD's ETag, in the products bucket.
   for (const [opts] of mockR2.getR2ObjectRange.mock.calls) {
@@ -212,4 +263,50 @@ it("keeps lineage rules for a replaced video: the newer supersedes, an older one
     "REJECTED",
     "VERIFIED",
   ]);
+});
+
+describe("the session claim", () => {
+  it("publishes nothing when the upload is aborted after the probe, and the commit answers UPLOAD_CLOSED", async () => {
+    const v1 = put("as_1", 1, h264, "VERIFIED");
+    const v2 = put("as_2", 2, h264);
+    mockSessions.push({ productAssetId: "as_2", status: "ASSEMBLED" });
+    // An erasure or a cancel aborts the session while the probe reads R2.
+    mockR2.getR2ObjectRange.mockImplementationOnce(async (o) => {
+      mockSessions[0].status = "ABORTED";
+      return objects.get(o.key)?.slice(o.start, o.endInclusive + 1) ?? null;
+    });
+    expect(await verifyDigitalProductAsset(v2)).toEqual({ status: "CLOSED" });
+    expect(v1.status).toBe("VERIFIED");
+    expect(v1).not.toHaveProperty("supersededAt");
+    expect(v2.status).toBe("PENDING");
+    expect(v2).not.toHaveProperty("verifiedAt");
+    expect(mockSessions[0].status).toBe("ABORTED");
+    expect(mockR2.deleteR2Object).not.toHaveBeenCalled();
+
+    const res = await commitRoute(new Request("http://localhost/x"), {
+      params: Promise.resolve({ productId: "dp_1", assetId: "as_2" }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "UPLOAD_CLOSED" });
+    expect([v1.status, v2.status]).toEqual(["VERIFIED", "PENDING"]);
+  });
+
+  it("verifies a single-PUT file, which has no session, and settles a multipart one DONE", async () => {
+    const single = put("as_1", 1, h264);
+    expect(await verifyDigitalProductAsset(single)).toEqual({
+      status: "VERIFIED",
+    });
+    expect(single.status).toBe("VERIFIED");
+
+    const multipart = put("as_2", 2, h264);
+    mockSessions.push({ productAssetId: "as_2", status: "ASSEMBLED" });
+    expect(await verifyDigitalProductAsset(multipart)).toEqual({
+      status: "VERIFIED",
+    });
+    expect([single.status, multipart.status]).toEqual([
+      "SUPERSEDED",
+      "VERIFIED",
+    ]);
+    expect(mockSessions[0].status).toBe("DONE");
+  });
 });
