@@ -202,15 +202,25 @@ scrubbing the user identifiers to pseudonymous values (the partner timestamp is
 ## Deletion
 
 `DELETE /api/organizations/[orgId]` (`app/api/organizations/[orgId]/route.ts`)
-is owner-only and refuses if the org has **any** of:
+is owner-only and runs in one Serializable transaction with three outcomes:
 
-- `contracts` (any status)
-- `invoices`
-- `purchaseOrders`
-- `earnings`
+- **Refused (`409`)** while live obligations remain: draft or active
+  contracts, unpaid invoices, open purchase orders, unsettled earnings,
+  in-flight payouts, a non-zero wallet, unbilled invoice accruals or
+  unsettled overage charges (`assertNoLiveOrgObligations`).
+- **Soft-deleted (`200 { softDeleted: true }`)** when the org has settled
+  money history (any contract, invoice, purchase order, earnings, payout or
+  billing account) or owns any digital product, draft or free ones
+  included: the org moves to `DEACTIVATED` with `deletedAt` set and its
+  contact fields scrubbed. Its products stop selling through
+  `sellingOwnerWhere()`, and buyers keep downloading and playing them,
+  because those routes check only the purchase.
+- **Hard-deleted (`204`)** only for a money-untouched shell that owns no
+  digital product.
 
-The error message tells the caller to use the admin deactivate path
-instead. This is not a compliance rule — it's an audit-trail guarantee.
+A serialization conflict that outlasts the retries answers `503` with
+code `P2034`. This is not a compliance rule — it's an audit-trail
+guarantee.
 
 ## Organization creation
 
