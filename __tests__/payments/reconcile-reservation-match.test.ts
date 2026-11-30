@@ -261,6 +261,7 @@ describe("reconcilePendingRefunds — discovery pass", () => {
       unknownPayment: 0,
       waiting: 0,
       notHeld: 0,
+      polled: 0,
       gatewayFailed: 0,
       noRefundRow: 0,
       stoppedShort: { bound: "pages", pagesHandled: 3 },

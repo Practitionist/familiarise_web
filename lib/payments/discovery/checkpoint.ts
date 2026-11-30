@@ -51,9 +51,10 @@ export function rememberFailure<T extends Remembered>(
   id: string,
   entry: T,
   nowSeconds: number,
+  capacity: number = MAX_REMEMBERED_DEFERRALS,
 ): "retry" | "given-up" | "no-room" {
   const prior = remembered.get(id);
-  if (!prior && remembered.size >= MAX_REMEMBERED_DEFERRALS) return "no-room";
+  if (!prior && remembered.size >= capacity) return "no-room";
   const failed = {
     ...entry,
     triedAt: nowSeconds - DEFERRED_RETRY_SECONDS,
@@ -81,12 +82,13 @@ export function gatewayReadTurn<T extends Remembered>(
   due: T,
   nowSeconds: number,
   deferralsThisRun: number,
+  capacity: number = MAX_REMEMBERED_DEFERRALS,
 ): "try" | "wait" | "later" | "outranked" | "untried" {
   const prior = remembered.get(id);
   if (prior && nowSeconds - prior.triedAt < DEFERRED_RETRY_SECONDS) {
     return "wait";
   }
-  if (!prior && remembered.size >= MAX_REMEMBERED_DEFERRALS) return "untried";
+  if (!prior && remembered.size >= capacity) return "untried";
   const mine = prior ?? due;
   let ahead = 0;
   for (const [otherId, other] of remembered) {

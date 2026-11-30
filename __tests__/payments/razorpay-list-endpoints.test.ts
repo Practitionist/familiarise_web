@@ -12,18 +12,25 @@ process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
 const rzp = {
+  refundsFetch: jest.fn(),
   refundsAll: jest.fn(),
   disputesAll: jest.fn(),
 };
 
 jest.mock("razorpay", () => {
   return jest.fn().mockImplementation(() => ({
-    refunds: { all: (...a: unknown[]) => rzp.refundsAll(...a) },
+    refunds: {
+      all: (...a: unknown[]) => rzp.refundsAll(...a),
+      fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
+    },
     disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
   }));
 });
 
-import { listRazorpayRefundsCreatedBetween } from "@/lib/payments/core/razorpay";
+import {
+  fetchRazorpayRefundEntity,
+  listRazorpayRefundsCreatedBetween,
+} from "@/lib/payments/core/razorpay";
 import { listRazorpayDisputes } from "@/lib/payments/core/razorpay-disputes";
 
 const listedRefund = {
@@ -127,6 +134,41 @@ describe("listRazorpayRefundsCreatedBetween", () => {
     );
     await jest.advanceTimersByTimeAsync(30_000);
     expect(await outcome).toMatch(/refunds\.all timed out/);
+  });
+});
+
+describe("fetchRazorpayRefundEntity", () => {
+  it("reads one refund by id and returns it in the listed shape", async () => {
+    rzp.refundsFetch.mockResolvedValue({ ...listedRefund, status: "pending" });
+
+    const refund = await fetchRazorpayRefundEntity("rfnd_1");
+
+    expect(rzp.refundsFetch).toHaveBeenCalledWith("rfnd_1");
+    expect(refund).toEqual({
+      id: "rfnd_1",
+      payment_id: "pay_1",
+      amount: 50_000,
+      currency: "INR",
+      status: "pending",
+      notes: { reservationId: "res_1" },
+      created_at: 1_700_000_100,
+    });
+  });
+
+  it("rejects an answer without a payment id, and names the gateway's refusal", async () => {
+    rzp.refundsFetch.mockResolvedValueOnce({
+      ...listedRefund,
+      payment_id: undefined,
+    });
+    await expect(fetchRazorpayRefundEntity("rfnd_1")).rejects.toThrow();
+
+    rzp.refundsFetch.mockRejectedValueOnce({
+      statusCode: 400,
+      error: { code: "BAD_REQUEST_ERROR", description: "The id is invalid" },
+    });
+    await expect(fetchRazorpayRefundEntity("rfnd_1")).rejects.toThrow(
+      "The id is invalid",
+    );
   });
 });
 

@@ -201,8 +201,8 @@ export type RazorpayDisputeUpdateEntity = z.infer<
   typeof disputeUpdateEntitySchema
 >;
 
-/** A refund as `GET /v1/refunds` lists it; `created_at` is Unix seconds. */
-const razorpayListedRefundSchema = z.object({
+/** A refund as `GET /v1/refunds` lists it and `GET /v1/refunds/:id` returns it; `created_at` is Unix seconds. */
+export const razorpayListedRefundSchema = z.object({
   id: z.string().min(1),
   payment_id: z.string().min(1),
   amount: z.number().int().positive(),

@@ -10,6 +10,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import type { ConfigSkip } from "@/lib/cron/config-skip";
 import {
+  fetchRazorpayRefundEntity,
   getRazorpayClient,
   listRazorpayRefundsCreatedBetween,
   withRazorpaySdkTimeout,
@@ -49,6 +50,15 @@ const MAX_PAGES_PER_RUN = 3;
  */
 const OVERLAP_SECONDS = 24 * 60 * 60;
 const FIRST_LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * A refund pending at the gateway with no Refund row is kept this long from its
+ * creation: a bank can take longer than the 7 days the listing is held open.
+ */
+const PENDING_KEEP_SECONDS = 30 * 24 * 60 * 60;
+/** Pending refunds are counted against this bound of their own, never against the deferrals' room. */
+const MAX_REMEMBERED_PENDING = 25;
+/** Remembered pending refunds read by id in one run. */
+const PENDING_READS_PER_RUN = 5;
 
 /**
  * `since` is the end of the last window read to its last page. `window` is one
@@ -57,7 +67,8 @@ const FIRST_LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
  * refunds the handler deferred, whose hand-over threw, or that are `pending`
  * at the gateway with no Refund row, with when the gateway created each and
  * when it was last tried: the next window opens no later than the oldest of
- * them still being tried.
+ * them still being tried. A pending one stops holding the window at 7 days and
+ * is read by id from then on.
  */
 const stateSchema = z.object({
   since: z.number().int().positive().nullable(),
@@ -79,7 +90,7 @@ const stateSchema = z.object({
         settled: z.boolean().optional(),
       }),
     )
-    .max(MAX_REMEMBERED_DEFERRALS)
+    .max(MAX_REMEMBERED_DEFERRALS + MAX_REMEMBERED_PENDING)
     .default([]),
 });
 type DiscoveryState = z.infer<typeof stateSchema>;
@@ -104,8 +115,10 @@ export interface RefundDiscoveryRun {
   unknownPayment: number;
   /** Remembered and passed over with no hand-over: deferred by the handler or still pending within the retry time, or met after the run's bound on gateway reads was spent. */
   waiting: number;
-  /** Refunds no longer retried: created over 7 days ago, a hand-over that threw its last allowed time, or met when no more could be remembered. */
+  /** Refunds no longer retried: 7 days old (30 when pending), a hand-over that threw its last allowed time, or met when no more could be remembered. */
   notHeld: number;
+  /** Remembered pending refunds read by id in this run. */
+  polled: number;
   /** Refunds the gateway lists as failed; never handed over, so this pass fails nothing. */
   gatewayFailed: number;
   /** Refunds the handler took without writing a Refund row: a top-up or invoice refund, or one it refused. */
@@ -124,6 +137,7 @@ const NOT_HELD_GROUPS = {
   untried: "Never handed over",
   failed: "Hand-over kept failing",
   pending: "Still pending at the gateway with no Refund row",
+  pendingNoRoom: `Pending with no Refund row while ${MAX_REMEMBERED_PENDING} such refunds are already remembered`,
 } as const;
 type NotHeld = { id: string; kind: keyof typeof NOT_HELD_GROUPS };
 
@@ -227,17 +241,33 @@ interface RefundPass {
   notHeld: NotHeld[];
   gatewayReadDeferrals: number;
   pendingWaits: number;
+  /** Remembered pending refunds this run's listing window does not reach; they are read by id. */
+  byId: Map<string, RememberedRefund>;
 }
 
-/** Remembers `entry` when the id is already remembered or room is left; false otherwise. */
+function pendingIn(entries: Map<string, RememberedRefund>): number {
+  let count = 0;
+  for (const entry of entries.values()) if (entry.pending) count++;
+  return count;
+}
+
+/** The deferrals' room in the listed entries: the pending ones among them do not use it up. */
+function deferralCapacity(pass: RefundPass): number {
+  return MAX_REMEMBERED_DEFERRALS + pendingIn(pass.remembered);
+}
+
+/** Remembers `entry` when the id is already remembered or its kind has room left; false otherwise. */
 function rememberRefund(
   pass: RefundPass,
   id: string,
   entry: RememberedRefund,
 ): boolean {
   const { remembered } = pass;
-  if (!remembered.has(id) && remembered.size >= MAX_REMEMBERED_DEFERRALS) {
-    return false;
+  if (!remembered.has(id)) {
+    const full = entry.pending
+      ? pendingIn(remembered) + pass.byId.size >= MAX_REMEMBERED_PENDING
+      : remembered.size >= deferralCapacity(pass);
+    if (full) return false;
   }
   remembered.set(id, entry);
   return true;
@@ -280,6 +310,7 @@ function withoutGatewayReadTurn(
     },
     nowSeconds,
     pass.gatewayReadDeferrals,
+    deferralCapacity(pass),
   );
   if (turn === "try") return false;
   if (turn === "untried") pass.notAttempted.untried.push(listed.id);
@@ -298,6 +329,12 @@ function passOverRefund(
   localOrderId: string | undefined,
 ): boolean {
   const { run, remembered } = pass;
+  // Listed after all: the entry follows the listing again.
+  const parked = pass.byId.get(listed.id);
+  if (parked) {
+    pass.byId.delete(listed.id);
+    remembered.set(listed.id, parked);
+  }
   if (known) {
     run.alreadyKnown++;
     remembered.delete(listed.id);
@@ -342,12 +379,76 @@ async function handOverRefund(
     ) {
       remembered.delete(listed.id);
     } else if (!rememberRefund(pass, listed.id, { ...tried, pending: true })) {
-      pass.notHeld.push({ id: listed.id, kind: "pending" });
+      pass.notHeld.push({ id: listed.id, kind: "pendingNoRoom" });
     }
   } catch (error) {
     run.errors.push(`Refund ${listed.id}: ${errorMessageOf(error)}`);
-    const kept = rememberFailure(remembered, listed.id, tried, nowSeconds);
+    const kept = rememberFailure(
+      remembered,
+      listed.id,
+      { ...remembered.get(listed.id), ...tried },
+      nowSeconds,
+      deferralCapacity(pass),
+    );
     if (kept !== "retry") pass.notHeld.push({ id: listed.id, kind: "failed" });
+  }
+}
+
+/** What a read by id found for a remembered pending refund: still pending, failed, or settled and handed over. */
+async function applyPendingRead(
+  pass: RefundPass,
+  entry: RememberedRefund,
+  refund: RazorpayListedRefund,
+): Promise<void> {
+  const { run, byId } = pass;
+  const status = mapGatewayRefundStatus(refund.status);
+  if (status === RefundStatus.FAILED) {
+    byId.delete(refund.id);
+    run.gatewayFailed++;
+    return;
+  }
+  if (status === RefundStatus.PENDING) {
+    const { settled: _wasSettled, ...unmarked } = entry;
+    byId.set(refund.id, { ...unmarked, triedAt: pass.nowSeconds });
+    return;
+  }
+  const { known, localOrders } = await readPageRows([refund]);
+  byId.delete(refund.id);
+  if (known.has(refund.id)) {
+    run.alreadyKnown++;
+    return;
+  }
+  // From here it is handed over like a listed refund, which keeps or forgets the entry.
+  pass.remembered.set(refund.id, { ...entry, settled: true });
+  await handOverRefund(pass, refund, localOrders.get(refund.payment_id));
+}
+
+/**
+ * Reads by id the remembered pending refunds the listing no longer reaches:
+ * the longest-waiting first, each at most once per retry time, a few a run.
+ */
+async function readPendingById(
+  pass: RefundPass,
+  outOfTime: () => boolean,
+): Promise<void> {
+  const { run, nowSeconds, byId } = pass;
+  const due = [...byId]
+    .filter(
+      ([, entry]) =>
+        !givenUp(entry) && nowSeconds - entry.triedAt >= DEFERRED_RETRY_SECONDS,
+    )
+    .sort(([, a], [, b]) => a.triedAt - b.triedAt)
+    .slice(0, PENDING_READS_PER_RUN);
+  for (const [id, entry] of due) {
+    if (outOfTime()) return;
+    run.polled++;
+    try {
+      await applyPendingRead(pass, entry, await fetchRazorpayRefundEntity(id));
+    } catch (error) {
+      // A read that fails proves nothing about the refund: it is read again after the retry time.
+      run.errors.push(`Refund ${id} read: ${errorMessageOf(error)}`);
+      byId.set(id, { ...entry, triedAt: nowSeconds });
+    }
   }
 }
 
@@ -380,15 +481,25 @@ async function handleRefundPage(
   return "handled";
 }
 
-/** At a window's end: forgets the remembered refunds 7 days past their creation and names the ones to report. */
-function expireRemembered(pass: RefundPass, windowTo: number): void {
-  // The webhook sweep gives up at the same age. One given up on was reported then.
-  for (const [id, entry] of pass.remembered) {
-    if (entry.createdAt > windowTo - DEFERRED_KEEP_SECONDS) continue;
-    if (entry.settled) continue;
-    pass.remembered.delete(id);
-    if (givenUp(entry)) continue;
-    pass.notHeld.push({ id, kind: expiredKind(entry) });
+/**
+ * Forgets the remembered refunds past their time and names the ones to report:
+ * a pending one 30 days after its creation, any other at the end of a window 7
+ * days after its creation (`windowTo`; null while the window is still open).
+ */
+function expireRemembered(pass: RefundPass, windowTo: number | null): void {
+  for (const entries of [pass.remembered, pass.byId]) {
+    for (const [id, entry] of entries) {
+      const expired = entry.pending
+        ? entry.createdAt <= pass.nowSeconds - PENDING_KEEP_SECONDS
+        : windowTo !== null &&
+          entry.createdAt <= windowTo - DEFERRED_KEEP_SECONDS;
+      if (!expired) continue;
+      // One seen settled waits for its hand-over; one given up on was reported then.
+      if (entry.settled && !givenUp(entry)) continue;
+      entries.delete(id);
+      if (givenUp(entry)) continue;
+      pass.notHeld.push({ id, kind: expiredKind(entry) });
+    }
   }
 }
 
@@ -397,7 +508,8 @@ function expireRemembered(pass: RefundPass, windowTo: number): void {
  * handed over or passed over as remembered, and past a window only at its last
  * page. A refund the handler defers, or whose hand-over throws, is remembered
  * and holds the next window open back to its creation until it is imported, 7
- * days old, or has thrown as often as it is tried.
+ * days old, or has thrown as often as it is tried. A pending refund with no
+ * Refund row is then read by id until the gateway settles it, for 30 days.
  */
 export async function discoverGatewayRefunds(
   outOfTime: () => boolean,
@@ -410,6 +522,7 @@ export async function discoverGatewayRefunds(
     unknownPayment: 0,
     waiting: 0,
     notHeld: 0,
+    polled: 0,
     gatewayFailed: 0,
     noRefundRow: 0,
     errors: [],
@@ -427,10 +540,17 @@ export async function discoverGatewayRefunds(
     REFUND_DISCOVERY_JOB,
     stateSchema,
   )) ?? { since: null, window: null, cutRuns: 0, deferred: [] };
-  // One second earlier, whether or not the gateway's `from` is inclusive.
+  // One second earlier, whether or not the gateway's `from` is inclusive. A pending refund holds the window for 7 days only.
   const oldestDeferred = Math.min(
     ...state.deferred
-      .filter((entry) => !givenUp(entry))
+      .filter(
+        (entry) =>
+          !givenUp(entry) &&
+          !(
+            entry.pending &&
+            entry.createdAt <= nowSeconds - DEFERRED_KEEP_SECONDS
+          ),
+      )
       .map((entry) => entry.createdAt - 1),
   );
   const window = state.window ?? {
@@ -444,10 +564,16 @@ export async function discoverGatewayRefunds(
     skip: 0,
   };
 
+  const reachedByListing = (entry: RememberedRefund) =>
+    !entry.pending || entry.createdAt >= window.from;
+  const stored = state.deferred.map(
+    ({ id, ...entry }): [string, RememberedRefund] => [id, entry],
+  );
   const pass: RefundPass = {
     run,
     nowSeconds,
-    remembered: new Map(state.deferred.map(({ id, ...entry }) => [id, entry])),
+    remembered: new Map(stored.filter(([, e]) => reachedByListing(e))),
+    byId: new Map(stored.filter(([, e]) => !reachedByListing(e))),
     unknownPayment: [],
     waiting: [],
     notAttempted: { overRunBound: [], outranked: [], untried: [] },
@@ -455,6 +581,8 @@ export async function discoverGatewayRefunds(
     gatewayReadDeferrals: 0,
     pendingWaits: 0,
   };
+  await readPendingById(pass, outOfTime);
+
   let skip = window.skip;
   let pagesHandled = 0;
   let windowDone = false;
@@ -492,7 +620,7 @@ export async function discoverGatewayRefunds(
     windowDone = page.length < PAGE_SIZE;
   }
 
-  if (windowDone) expireRemembered(pass, window.to);
+  expireRemembered(pass, windowDone ? window.to : null);
   const { unknownPayment, waiting, notAttempted, notHeld } = pass;
   run.unknownPayment = unknownPayment.length;
   run.waiting =
@@ -501,7 +629,7 @@ export async function discoverGatewayRefunds(
     notAttempted.outranked.length +
     pass.pendingWaits;
   run.notHeld = notHeld.length + notAttempted.untried.length;
-  const deferred = [...pass.remembered].map(([id, entry]) => ({
+  const deferred = [...pass.remembered, ...pass.byId].map(([id, entry]) => ({
     id,
     ...entry,
   }));
@@ -572,7 +700,7 @@ async function reportDiscoveryFindings(
       }))
       .filter((group) => group.ids.length > 0)
       .map((group) => `${group.label}: ${group.ids.join(", ")}`);
-    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried: 7 days have passed since the gateway created them, their hand-over threw ${MAX_HANDOVER_FAILURES} times, or ${MAX_REMEMBERED_DEFERRALS} refunds were already remembered. ${groups.join(". ")}. Record each by hand`;
+    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
     await reportStandingFinding(
       {
         key: `${REFUND_DISCOVERY_JOB}:discovery-not-held`,

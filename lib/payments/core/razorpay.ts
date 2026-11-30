@@ -19,6 +19,7 @@ import { normalizeRazorpayContact } from "@/lib/payments/razorpay-prefill";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
   razorpayListedRefundPageSchema,
+  razorpayListedRefundSchema,
   razorpayOrderEntitySchema,
   type RazorpayListedRefund,
   type RazorpayOrderEntity,
@@ -1161,6 +1162,29 @@ export async function listRazorpayRefundsCreatedBetween(
       }),
     );
     return razorpayListedRefundPageSchema.parse(page).items;
+  } catch (error) {
+    // The SDK rejects with a plain object; a timeout or a parse failure is already an Error.
+    throw error instanceof Error ? error : handleRazorpayRefundError(error);
+  }
+}
+
+/** One refund by its gateway id, in the shape the account list returns it. */
+export async function fetchRazorpayRefundEntity(
+  refundId: string,
+): Promise<RazorpayListedRefund> {
+  const razorpayClient = getRazorpayClient();
+  if (!razorpayClient) {
+    throw new RefundError(
+      "Razorpay client not initialized",
+      "RAZORPAY_NOT_INITIALIZED",
+      "RAZORPAY",
+    );
+  }
+  try {
+    const refund = await withRazorpaySdkTimeout("refunds.fetch", () =>
+      razorpayClient.refunds.fetch(refundId),
+    );
+    return razorpayListedRefundSchema.parse(refund);
   } catch (error) {
     // The SDK rejects with a plain object; a timeout or a parse failure is already an Error.
     throw error instanceof Error ? error : handleRazorpayRefundError(error);

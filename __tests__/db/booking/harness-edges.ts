@@ -59,6 +59,7 @@ export function noFlushMock(): object {
 export const gatewayReads = {
   fetchPayment: jest.fn(),
   listRefunds: jest.fn(),
+  fetchRefund: jest.fn(),
   listDisputes: jest.fn(),
 };
 
@@ -68,6 +69,8 @@ export function razorpayCoreMock(): object {
     ...jest.requireActual("../../../lib/payments/core/razorpay"),
     listRazorpayRefundsCreatedBetween: (...a: unknown[]) =>
       gatewayReads.listRefunds(...a),
+    fetchRazorpayRefundEntity: (...a: unknown[]) =>
+      gatewayReads.fetchRefund(...a),
     getRazorpayClient: () => ({
       payments: { fetch: (...a: unknown[]) => gatewayReads.fetchPayment(...a) },
     }),
