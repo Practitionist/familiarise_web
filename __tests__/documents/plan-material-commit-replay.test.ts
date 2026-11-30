@@ -18,6 +18,8 @@ let mockInTransaction: boolean;
 let mockMaterialCount: number;
 let mockPlanOrgId: string | null;
 let mockActiveExpert: boolean;
+// The committing user's share lock reads no row once erasure has stamped them.
+let mockCommitterErased: boolean;
 
 function mockFindMaterial(query: { where: Record<string, unknown> }) {
   return (
@@ -34,6 +36,7 @@ function mockFindMaterial(query: { where: Record<string, unknown> }) {
 jest.mock("../../lib/prisma", () => {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn(async () => (mockCommitterErased ? [] : [{ id: "x" }])),
     planMaterial: {
       findFirst: jest.fn(async (query: { where: Record<string, unknown> }) =>
         mockFindMaterial(query),
@@ -201,6 +204,7 @@ beforeEach(() => {
   mockMaterialCount = 1;
   mockPlanOrgId = null;
   mockActiveExpert = false;
+  mockCommitterErased = false;
   mockCreate.mockResolvedValue(material());
   jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
     ok: false,
@@ -358,6 +362,19 @@ it("creates a first attachment with verified storage metadata", async () => {
     }),
   );
   expect(deletePlanMaterial).not.toHaveBeenCalled();
+});
+
+it("attaches nothing when the committing owner is erased while the commit is in flight, and deletes the object", async () => {
+  jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
+    ok: true,
+    fileName: "upload.pdf",
+    fileSize: 99,
+    mimeType: "application/pdf",
+  });
+  mockCommitterErased = true;
+  expect((await commit()).status).toBe(403);
+  expect(mockCreate).not.toHaveBeenCalled();
+  expect(deletePlanMaterial).toHaveBeenCalledWith(storagePath());
 });
 
 it("retains the locked replay check for a concurrent first commit", async () => {

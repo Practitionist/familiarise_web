@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { FileRouteError } from "@/lib/documents/api-error";
 import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
@@ -184,16 +185,22 @@ export async function commitCertificateFile(
     fileMimeType: verified.mimeType,
     fileSize: verified.fileSize,
   };
-  let count: number;
+  let count: number | null;
   try {
-    ({ count } = await prisma.certification.updateMany({
-      where: {
-        id: certificationId,
-        userId,
-        fileStoragePath: current.fileStoragePath,
-      },
-      data: next,
-    }));
+    // Under the owner's share lock, so the swap never lands on a user erasure has scrubbed.
+    count = await prisma.$transaction(async (tx) => {
+      if (!(await lockUnerasedUserTx(tx, userId))) return null;
+      const swapped = await tx.certification.updateMany({
+        where: {
+          id: certificationId,
+          userId,
+          fileStoragePath: current.fileStoragePath,
+          user: { erasedAt: null },
+        },
+        data: next,
+      });
+      return swapped.count;
+    });
   } catch (error) {
     // Another certification committed this path after the lookup: the same conflict.
     if (
@@ -203,6 +210,10 @@ export async function commitCertificateFile(
       throw new FileRouteError("SUPERSEDED");
     }
     throw error;
+  }
+  if (count === null) {
+    await discardUpload(userId, input.storagePath);
+    throw new FileRouteError("NOT_FOUND");
   }
   if (count !== 1) {
     const now = await ownCertification(userId, certificationId);

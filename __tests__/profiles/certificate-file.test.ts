@@ -105,9 +105,17 @@ const pick = (r: CertRow) => ({
   fileMimeType: r.fileMimeType,
   fileSize: r.fileSize,
 });
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+const mockOwner = { erased: false };
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
+    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: Object.assign(db, mockModels()) };
+});
+function mockModels() {
+  return {
     certification: {
       findFirst: jest.fn(async (args: { where: Partial<CertRow> }) => {
         const r = certs.find((c) =>
@@ -147,8 +155,8 @@ jest.mock("@/lib/prisma", () => ({
     consultantProfile: {
       findUnique: jest.fn(async () => ({ id: "cp1" })),
     },
-  },
-}));
+  };
+}
 
 import { GET, DELETE } from "@/app/api/user/certifications/[id]/file/route";
 import { POST as uploadUrl } from "@/app/api/user/certifications/[id]/file/upload-url/route";
@@ -188,6 +196,7 @@ beforeEach(() => {
   calls.length = 0;
   objects.clear();
   certs.length = 0;
+  mockOwner.erased = false;
   certs.push(
     {
       id: "c1",
@@ -308,6 +317,20 @@ describe("commit", () => {
     expect((await res.json()).code).toBe("UNSUPPORTED_FILE_TYPE");
     expect(objects.has(pathFor("u1", "c1"))).toBe(false);
     expect(certs[0].fileStoragePath).toBeNull();
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and deletes the upload", async () => {
+    signIn("u1");
+    objects.set(pathFor("u1", "c1"), PDF);
+    mockOwner.erased = true;
+    const res = await commit(
+      post(commitBody(pathFor("u1", "c1"))),
+      params("c1"),
+    );
+    expect(res.status).toBe(404);
+    expect(certs[0].fileStoragePath).toBeNull();
+    expect(objects.has(pathFor("u1", "c1"))).toBe(false);
+    expect(mockPurge).not.toHaveBeenCalled();
   });
 
   it("refuses another user's certification and deletes the uncommitted upload", async () => {

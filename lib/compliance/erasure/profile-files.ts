@@ -303,6 +303,26 @@ export async function purgeProfileFiles(
   userId: string,
   collected?: ErasedProfileFiles,
 ): Promise<string[]> {
+  const { failures, errors } = await purgeProfileFolders(db, userId, collected);
+  if (failures.length > 0) {
+    reportSentryError(
+      errors[0] ?? new Error("Profile files not confirmed deleted on erasure"),
+      {
+        subsystem: "compliance",
+        op: "scrubUser.purgeProfileFiles",
+        extra: { userId, failures },
+      },
+    );
+  }
+  return failures;
+}
+
+/** The purge without its report, for a caller that reports once for many users. */
+export async function purgeProfileFolders(
+  db: Db,
+  userId: string,
+  collected?: ErasedProfileFiles,
+): Promise<{ failures: string[]; errors: unknown[] }> {
   const failures: string[] = [];
   const errors: unknown[] = [];
   let folders: Record<PurgeBucket, string[]>;
@@ -347,17 +367,7 @@ export async function purgeProfileFiles(
       );
     }
   }
-  if (failures.length > 0) {
-    reportSentryError(
-      errors[0] ?? new Error("Profile files not confirmed deleted on erasure"),
-      {
-        subsystem: "compliance",
-        op: "scrubUser.purgeProfileFiles",
-        extra: { userId, failures },
-      },
-    );
-  }
-  return failures;
+  return { failures, errors };
 }
 
 /**

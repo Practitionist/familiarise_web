@@ -77,6 +77,8 @@ const db = {
       ...args.data,
     })),
   },
+  // The owner's share lock reads no row once erasure has stamped the user.
+  $queryRaw: jest.fn(async (..._a: unknown[]) => [{ id: "u1" }]),
   $transaction: jest.fn(),
 };
 db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) =>
@@ -217,6 +219,14 @@ describe("POST /api/verification/documents/commit", () => {
     expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: "Serializable",
     });
+    expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
+  });
+
+  it("writes no row for an owner erased while the commit was in flight, and deletes the object", async () => {
+    db.$queryRaw.mockResolvedValueOnce([]);
+    const res = await post(commit, { ...declared, storagePath: PATH });
+    expect(res.status).toBe(403);
+    expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
     expect(mockDeleteAsset).toHaveBeenCalledWith("documents", PATH);
   });
 

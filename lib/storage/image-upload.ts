@@ -1,6 +1,7 @@
 import "server-only";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   purgeDigitalProductSurfaces,
@@ -166,47 +167,70 @@ async function readPlanCover(
   }
 }
 
-/** Writes `next` only while the column still holds `previous`; false when another write won. */
+/** "won" wrote `next`; "lost" found another value; "erased" found the owning user erased. */
+type SwapOutcome = "won" | "lost" | "erased";
+
+/** A user-owned swap under the owner's share lock, so a commit never lands on an erased user. */
+async function swapForLiveUser(
+  userId: string,
+  swap: (tx: Tx) => Promise<{ count: number }>,
+): Promise<SwapOutcome> {
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockUnerasedUserTx(tx, userId))) return "erased";
+    return (await swap(tx)).count === 1 ? "won" : "lost";
+  });
+}
+
+/** Writes `next` only while the column still holds `previous`. */
 async function swapColumn(
   owner: ImageOwner,
   previous: string | null,
   next: string | null,
   storagePath: string | null,
-): Promise<boolean> {
+): Promise<SwapOutcome> {
+  const outcome = (won: boolean): SwapOutcome => (won ? "won" : "lost");
   switch (owner.target) {
-    case "AVATAR": {
-      const { count } = await prisma.user.updateMany({
-        where: { id: owner.userId, image: previous },
-        data: { image: next },
-      });
-      return count === 1;
-    }
-    case "DISPLAY_IMAGE": {
-      const { count } = await prisma.user.updateMany({
-        where: { id: owner.userId, profileDisplayImage: previous },
-        data: { profileDisplayImage: next },
-      });
-      return count === 1;
-    }
+    case "AVATAR":
+      return swapForLiveUser(owner.userId, (tx) =>
+        tx.user.updateMany({
+          where: { id: owner.userId, image: previous, erasedAt: null },
+          data: { image: next },
+        }),
+      );
+    case "DISPLAY_IMAGE":
+      return swapForLiveUser(owner.userId, (tx) =>
+        tx.user.updateMany({
+          where: {
+            id: owner.userId,
+            profileDisplayImage: previous,
+            erasedAt: null,
+          },
+          data: { profileDisplayImage: next },
+        }),
+      );
     case "CONSULTANT_COVER": {
       // The owner predicate rides in the same statement as the swap.
-      const { count } = await prisma.consultantProfile.updateMany({
-        where: {
-          id: owner.consultantProfileId,
-          userId: owner.userId,
-          coverImagePath: previous,
-        },
-        data: { coverImagePath: next },
-      });
-      if (count !== 1) return false;
-      purgeExpertSurfaces(owner.consultantProfileId);
-      return true;
+      const swapped = await swapForLiveUser(owner.userId, (tx) =>
+        tx.consultantProfile.updateMany({
+          where: {
+            id: owner.consultantProfileId,
+            userId: owner.userId,
+            coverImagePath: previous,
+            user: { erasedAt: null },
+          },
+          data: { coverImagePath: next },
+        }),
+      );
+      if (swapped === "won") purgeExpertSurfaces(owner.consultantProfileId);
+      return swapped;
     }
     case "PLAN_COVER":
-      return swapPlanCover(owner.planType, owner.planId, previous, next);
+      return outcome(
+        await swapPlanCover(owner.planType, owner.planId, previous, next),
+      );
     case "ORG_LOGO":
     case "ORG_BANNER":
-      return swapOrgBranding(owner, previous, next, storagePath);
+      return outcome(await swapOrgBranding(owner, previous, next, storagePath));
   }
 }
 
@@ -381,7 +405,14 @@ export async function commitImageUpload(
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
 
-  if (!(await swapColumn(owner, previous, url, path))) {
+  const swapped = await swapColumn(owner, previous, url, path);
+  if (swapped === "erased") {
+    // Erasure purges this folder; a commit that reaches it after the scrub removes its own copies.
+    await deleteAsset(bucket, path).catch(() => false);
+    await discardStaged(bucket, path);
+    return { ok: false, code: "FORBIDDEN" };
+  }
+  if (swapped === "lost") {
     // A loser deletes nothing: a retry of this key may have just won. The sweeps own both copies.
     return {
       ok: false,
@@ -411,7 +442,7 @@ export async function removeImage(
   if (path && !(await deleteAsset(bucketOf(owner), path))) {
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
-  if (!(await swapColumn(owner, current, null, null))) {
+  if ((await swapColumn(owner, current, null, null)) !== "won") {
     return { ok: false, code: "IMAGE_CHANGED" };
   }
   return { ok: true, removed: true };

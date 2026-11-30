@@ -23,6 +23,8 @@ const PATH_FRESH = `${FOLDER}/fresh.png`;
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]);
 
 let mockRows: Row[];
+// The committing user's share lock reads no row once erasure has stamped them.
+let mockCommitterErased = false;
 const mockRemove = jest.fn(async (..._args: unknown[]) => ({
   data: [],
   error: null,
@@ -75,7 +77,10 @@ jest.mock("@/lib/prisma", () => ({
       ),
     },
     $transaction: jest.fn(async (run: (tx: object) => Promise<unknown>) =>
-      run({ planMaterial: { updateMany: mockUpdateMany } }),
+      run({
+        $queryRaw: async () => (mockCommitterErased ? [] : [{ id: "expert" }]),
+        planMaterial: { updateMany: mockUpdateMany },
+      }),
     ),
   },
 }));
@@ -134,6 +139,7 @@ function replaceB(storagePath: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockRows = [row("material-a", PATH_A), row("material-b", PATH_B)];
+  mockCommitterErased = false;
   jest
     .spyOn(globalThis, "fetch")
     .mockImplementation(async () => new Response(PDF_BYTES));
@@ -172,4 +178,38 @@ it("still refuses a fresh upload whose bytes disagree with its type and deletes 
   });
   expect(mockRemove).toHaveBeenCalledWith([PATH_FRESH]);
   expect(mockUpdateMany).not.toHaveBeenCalled();
+});
+
+/** PUT for material B with a fresh PDF, whose bytes match its type. */
+function replaceBWithPdf(storagePath: string) {
+  return handleReplaceMaterial(
+    new Request("http://localhost/api/plans/materials/material-b", {
+      method: "PUT",
+      body: JSON.stringify({
+        storagePath,
+        originalName: "swap.pdf",
+        mimeType: "application/pdf",
+        fileSize: 100,
+      }),
+    }),
+    "material-b",
+  );
+}
+
+it("swaps in a fresh upload for a live owner", async () => {
+  const fresh = `${FOLDER}/fresh.pdf`;
+  const response = await replaceBWithPdf(fresh);
+  expect(response.status).toBe(200);
+  expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+  expect(deletePlanMaterial).not.toHaveBeenCalledWith(fresh);
+});
+
+it("attaches nothing when the committing owner is erased while the replace is in flight, and deletes the fresh object", async () => {
+  const fresh = `${FOLDER}/fresh.pdf`;
+  mockCommitterErased = true;
+  const response = await replaceBWithPdf(fresh);
+  expect(response.status).toBe(403);
+  expect(mockUpdateMany).not.toHaveBeenCalled();
+  expect(deletePlanMaterial).toHaveBeenCalledWith(fresh);
+  expect(deletePlanMaterial).not.toHaveBeenCalledWith(PATH_B);
 });

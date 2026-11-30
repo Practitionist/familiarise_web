@@ -49,6 +49,7 @@ import {
   type SessionPlanKind,
 } from "@/lib/plans/material-scope";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -738,6 +739,16 @@ async function discardUnreferencedMaterial(
   }
 }
 
+/**
+ * First in a commit's transaction: a personal plan's only manager is its owner,
+ * and erasure deletes that plan's materials, so an erased committer writes nothing.
+ */
+async function refuseErasedCommitter(tx: Tx, userId: string): Promise<void> {
+  if (!(await lockUnerasedUserTx(tx, userId))) {
+    throw new FileRouteError("FORBIDDEN");
+  }
+}
+
 /** Discards a refused commit's object: only under this plan's folder, never a referenced one. */
 async function discardRefusedMaterial(
   planType: PlanType,
@@ -783,6 +794,7 @@ export function handleUploadMaterial(
     try {
       const stored = await verifyMaterialObject(config.planType, planId, body);
       const outcome = await prisma.$transaction(async (tx) => {
+        await refuseErasedCommitter(tx, userId);
         await lockPlanRowForUpdate(tx, config.planModel, planId);
         // A replay of a commit whose response was lost returns the row the
         // first attempt wrote, instead of a duplicate or a deleted object.
@@ -1054,6 +1066,7 @@ export function handleReplaceMaterial(
     let swapped: boolean;
     try {
       swapped = await prisma.$transaction(async (tx) => {
+        await refuseErasedCommitter(tx, userId);
         const moved =
           body.scope === undefined
             ? {}
