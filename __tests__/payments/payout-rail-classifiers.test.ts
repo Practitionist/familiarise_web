@@ -30,6 +30,11 @@ jest.mock("../../lib/payments/payouts", () => ({
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
   applyOrgGatewayStatus: (...a: unknown[]) => applyOrgGatewayStatus(...a),
 }));
+// The consultant park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
+jest.mock("../../lib/payments/payouts/payout-service", () => ({
+  ...jest.requireActual("../../lib/payments/payouts/payout-service"),
+  parkConsultantPayoutForOperator: jest.fn(async () => "parked"),
+}));
 jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryMessage: jest.fn(),

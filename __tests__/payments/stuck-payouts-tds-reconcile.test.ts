@@ -36,6 +36,11 @@ jest.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutFailed: (...a: unknown[]) => markOrgPayoutFailed(...a),
   applyOrgGatewayStatus: jest.fn(async () => false),
 }));
+// The consultant park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
+jest.mock("../../lib/payments/payouts/payout-service", () => ({
+  ...jest.requireActual("../../lib/payments/payouts/payout-service"),
+  parkConsultantPayoutForOperator: jest.fn(async () => "parked"),
+}));
 
 // A held payout is reported once per run through the run failure reporter.
 const reportSentryError = jest.fn();
@@ -296,6 +301,7 @@ describe("a status read never fails a payout", () => {
     expect(prismaStub.consultantEarnings.updateMany).not.toHaveBeenCalled();
     expect(payoutRow.status).toBe("PROCESSING");
     expect(first.held).toEqual(["po_stuck_1"]);
+    expect(first.errors).toEqual([]);
     expect(reportSentryError).toHaveBeenCalledTimes(1);
     expect(reportSentryError.mock.calls[0][1]).toMatchObject({
       level: "error",
