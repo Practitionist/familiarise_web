@@ -43,10 +43,14 @@ const freezePlanForDispute = jest.fn(async (..._a: unknown[]) => ({
   waiters: { bells: [], emails: [] },
 }));
 const flushFreezeNotices = jest.fn(async (..._a: unknown[]) => undefined);
+const applyDisputeVerdictToBooking = jest.fn(
+  async (..._a: unknown[]) => undefined,
+);
 jest.mock("../../lib/booking/dispute-freeze", () => ({
   freezePlanForDispute: (...a: unknown[]) => freezePlanForDispute(...a),
   flushFreezeNotices: (...a: unknown[]) => flushFreezeNotices(...a),
-  applyDisputeVerdictToBooking: jest.fn(),
+  applyDisputeVerdictToBooking: (...a: unknown[]) =>
+    applyDisputeVerdictToBooking(...a),
 }));
 
 jest.mock("../../lib/payments/core/razorpay", () => ({
@@ -339,12 +343,34 @@ describe("a dispute freezes the booking its payment bought", () => {
     expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
   });
 
-  it("a dispute that arrives already decided freezes nothing", async () => {
+  it("a dispute that arrives already won freezes nothing and ends nothing", async () => {
     await open("disp_won", "won");
 
     expect(store.disputes).toHaveLength(1);
     expect(freezePlanForDispute).not.toHaveBeenCalled();
+    expect(applyDisputeVerdictToBooking).not.toHaveBeenCalled();
   });
+
+  it.each(["lost", "charge_refunded"])(
+    "a dispute first seen already %s ends the booking in the transaction that records it",
+    async (status) => {
+      await open("disp_decided", status);
+
+      expect(freezePlanForDispute).not.toHaveBeenCalled();
+      expect(applyDisputeVerdictToBooking).toHaveBeenCalledTimes(1);
+      expect(applyDisputeVerdictToBooking.mock.calls[0][1]).toMatchObject({
+        paymentId: "pay_db_f",
+        settledAs: "lost",
+      });
+      expect(
+        applyDisputeVerdictToBooking.mock.invocationCallOrder[0],
+      ).toBeLessThan(mockCommitted.mock.invocationCallOrder[0]);
+
+      // The replay finds the row and applies nothing again.
+      await open("disp_decided", status);
+      expect(applyDisputeVerdictToBooking).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("PM-13 — handleRefundCreated drops orphan refund.failed", () => {
