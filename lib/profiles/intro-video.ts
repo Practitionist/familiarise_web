@@ -9,14 +9,14 @@ import {
   storagePathFromPublicUrl,
 } from "@/lib/storage/public-object-url";
 import {
-  discardPublished,
   discardStaged,
   isGrantKey,
   isKeyOfGrant,
-  publishStaged,
-  readStagedObject,
-  signStagedRead,
+  settlePublishedWrite,
   signStagedUpload,
+  withStagedClaim,
+  type PublishedCopy,
+  type StagedClaim,
 } from "@/lib/storage/upload-staging";
 import {
   deleteAsset,
@@ -32,8 +32,8 @@ import {
 
 /**
  * A consultant's intro video: the browser PUTs an MP4 to the private staging
- * bucket at `profile-media/<path>`; the commit probes the staged object by
- * ranged reads, copies a passing file to a fresh key in `profile-media`, swaps
+ * bucket at `profile-media/<path>`; the commit probes a private claim copy of
+ * the staged object by ranged reads, copies a passing claim to a fresh key in `profile-media`, swaps
  * `videoIntroPath` by compare-and-swap, and deletes the staged and previous
  * objects only after a won write.
  */
@@ -83,7 +83,7 @@ async function readCurrent(owner: IntroVideoOwner) {
   });
 }
 
-/** Mints a single-use signed upload URL into staging; `path` is the key the video is published at. */
+/** Mints a signed upload URL into staging; `path` is the key the video is published at. */
 export async function createIntroVideoUpload(
   owner: IntroVideoOwner,
   file: IntroVideoUploadUrlRequest,
@@ -105,11 +105,14 @@ export async function createIntroVideoUpload(
 class RangeReadError extends Error {}
 
 /**
- * Probes the staged object through a 60-second signed link, one ranged GET per
+ * Probes the claim through a 60-second signed link, one ranged GET per
  * probe read. A response that is not the requested range is never read in full.
  */
-async function probeStagedVideo(path: string, size: number): Promise<Mp4Probe> {
-  const signedUrl = await signStagedRead(BUCKET, path, 60);
+async function probeClaimedVideo(
+  claim: StagedClaim,
+  size: number,
+): Promise<Mp4Probe> {
+  const signedUrl = await claim.signRead(60);
   if (!signedUrl) throw new RangeReadError("No signed link");
   const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
   return probeMp4({
@@ -133,8 +136,9 @@ async function probeStagedVideo(path: string, size: number): Promise<Mp4Probe> {
 
 /**
  * Commits a staged intro video: a grant key minted for this owner, at most
- * 50 MB, H.264 with AAC or no audio, at most 120 s. A refused staged object is
- * deleted; a commit whose write does not win deletes only the copy it made.
+ * 50 MB, H.264 with AAC or no audio, at most 120 s, checked on a private claim
+ * copy. A refused staged object is deleted; a commit whose write does not win
+ * deletes only the copy it made, and a write of unknown outcome keeps it.
  * A replay of the grant the column holds answers that video.
  */
 export async function commitIntroVideo(
@@ -162,66 +166,76 @@ export async function commitIntroVideo(
   if (replay) return replay;
   const previous = current.videoIntroPath;
 
-  const stored = await readStagedObject(BUCKET, path);
-  if (!stored.ok) {
-    // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
-    return {
-      ok: false,
-      code:
-        stored.code === "STORAGE_MISSING"
-          ? "VIDEO_NOT_UPLOADED"
-          : "STORAGE_UNAVAILABLE",
-    };
-  }
-  const { size } = stored;
-  if (size <= 0) {
-    await discardStaged(BUCKET, path);
-    return { ok: false, code: "VIDEO_NOT_UPLOADED" };
-  }
-  if (size > INTRO_VIDEO_MAX_BYTES) {
-    await discardStaged(BUCKET, path);
-    return { ok: false, code: "VIDEO_TOO_LARGE" };
-  }
+  const published = await withStagedClaim(
+    BUCKET,
+    path,
+    "commitIntroVideo",
+    async (
+      claim,
+    ): Promise<{ copy: PublishedCopy; durationSeconds: number } | Refusal> => {
+      const stored = await claim.readHead();
+      if (!stored.ok) {
+        // A missing object proves nothing is there to delete; a timeout keeps it for a retry.
+        return {
+          ok: false,
+          code:
+            stored.code === "STORAGE_MISSING"
+              ? "VIDEO_NOT_UPLOADED"
+              : "STORAGE_UNAVAILABLE",
+        };
+      }
+      const { size } = stored;
+      if (size <= 0) {
+        await discardStaged(BUCKET, path);
+        return { ok: false, code: "VIDEO_NOT_UPLOADED" };
+      }
+      if (size > INTRO_VIDEO_MAX_BYTES) {
+        await discardStaged(BUCKET, path);
+        return { ok: false, code: "VIDEO_TOO_LARGE" };
+      }
 
-  let probe: Mp4Probe;
-  try {
-    probe = await probeStagedVideo(path, size);
-  } catch {
-    // A failed read proves nothing about the file; keep it for a retried commit.
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  }
-  const refusal = judgeIntroVideo(probe, size);
-  if (refusal || !probe.ok) {
-    await discardStaged(BUCKET, path);
-    return { ok: false, ...(refusal ?? { code: "VIDEO_UNPLAYABLE" }) };
-  }
-  const durationSeconds = Math.round(probe.durationSeconds);
-  // A failed copy keeps the staged object so a retry can publish it.
-  const key = await publishStaged(BUCKET, path, "commitIntroVideo");
-  if (!key) return { ok: false, code: "STORAGE_UNAVAILABLE" };
-  const url = publicObjectUrl(supabaseUrl(), BUCKET, key);
+      let probe: Mp4Probe;
+      try {
+        probe = await probeClaimedVideo(claim, size);
+      } catch {
+        // A failed read proves nothing about the file; keep it for a retried commit.
+        return { ok: false, code: "STORAGE_UNAVAILABLE" };
+      }
+      const refusal = judgeIntroVideo(probe, size);
+      if (refusal || !probe.ok) {
+        await discardStaged(BUCKET, path);
+        return { ok: false, ...(refusal ?? { code: "VIDEO_UNPLAYABLE" }) };
+      }
+      // A failed copy keeps the staged object so a retry can publish it.
+      const copy = await claim.publish();
+      if (!copy) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+      return { copy, durationSeconds: Math.round(probe.durationSeconds) };
+    },
+  );
+  if (!("copy" in published)) return published;
+  const { copy, durationSeconds } = published;
+  const url = publicObjectUrl(supabaseUrl(), BUCKET, copy.key);
 
-  // Only this commit knows its fresh copy: a write it does not win deletes that copy and keeps the staged object.
-  let count: number;
-  try {
-    ({ count } = await prisma.consultantProfile.updateMany({
-      where: {
-        id: owner.consultantProfileId,
-        userId: owner.userId,
-        videoIntroPath: previous,
-      },
-      data: {
-        videoIntroPath: url,
-        videoIntroDurationSeconds: durationSeconds,
-        videoIntroUrl: null,
-      },
-    }));
-  } catch (error) {
-    await discardPublished(BUCKET, key);
-    throw error;
-  }
+  // A lost swap deletes only this commit's copy; a write of unknown outcome keeps it.
+  const { count } = await settlePublishedWrite(
+    copy,
+    [],
+    () =>
+      prisma.consultantProfile.updateMany({
+        where: {
+          id: owner.consultantProfileId,
+          userId: owner.userId,
+          videoIntroPath: previous,
+        },
+        data: {
+          videoIntroPath: url,
+          videoIntroDurationSeconds: durationSeconds,
+          videoIntroUrl: null,
+        },
+      }),
+    (result) => (result.count === 1 ? "written" : "lost"),
+  );
   if (count !== 1) {
-    await discardPublished(BUCKET, key);
     return (
       replayOf(await readCurrent(owner)) ?? {
         ok: false,
@@ -230,7 +244,6 @@ export async function commitIntroVideo(
     );
   }
   purgeExpertSurfaces(owner.consultantProfileId);
-  await discardStaged(BUCKET, path);
 
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath && !(await deleteAsset(BUCKET, previousPath))) {

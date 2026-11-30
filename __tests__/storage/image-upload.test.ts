@@ -261,8 +261,13 @@ describe("the upload-staging bucket", () => {
       ok: false,
       code: "IMAGE_TOO_LARGE",
     });
-    expect(calls).toEqual([`delete:upload-staging/${staged()}`]);
-    expect(mockCopy).not.toHaveBeenCalled();
+    const [claim] = claimKeys();
+    expect(calls).toEqual([
+      `copy:upload-staging/${staged()}->upload-staging/${claim}`,
+      `delete:upload-staging/${staged()}`,
+      `delete:upload-staging/${claim}`,
+    ]);
+    expect(copiedKeys()).toEqual([]);
   });
 
   it("refuses an image over its target's cap though under the bucket's, at grant and at commit", async () => {
