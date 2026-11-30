@@ -327,11 +327,11 @@ export interface AutoCompleteResult {
   classEndSeatsOwed: number;
   classEndOwedPaise: number;
   classEndCreditSeatsEscalated: number;
-  /** Minutes since the booked end of the oldest session with no outcome yet; null when none waits or the read failed. */
+  /** Minutes since the booked end of the oldest session with no outcome yet; null when none waits, the read failed, or the run had no time left for it. */
   oldestUndecidedSessionMinutes: number | null;
-  /** Sessions waiting for a person; null when the read failed. */
+  /** Sessions waiting for a person; null when the read failed or the run had no time left for it. */
   needsHumanSessions: number | null;
-  /** Minutes the oldest of them has waited; null when none waits or the read failed. */
+  /** Minutes the oldest of them has waited; null when none waits, the read failed, or the run had no time left for it. */
   oldestNeedsHumanMinutes: number | null;
   errors: string[];
   timestamp: string;
@@ -1508,20 +1508,23 @@ async function autoCompleteAppointmentsUnlocked(
         `Failed to escalate aged needs-human sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
     }
-    try {
-      // After the drain, so the summary states what this run left behind.
-      const now = new Date();
-      queueAge = await readOutcomeQueueAge(
-        prisma,
-        now,
-        undecidedSlotWhere(
-          new Date(now.getTime() - COMPLETION_BUFFER_HOURS * 60 * 60 * 1000),
-        ),
-      );
-    } catch (error) {
-      allErrors.push(
-        `Failed to read the outcome queue's age: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
+    // After the drain, so the summary states what this run left behind. The age is
+    // optional: a run whose start budget is spent returns its result and checkpoint without it.
+    if (!pastDeadline()) {
+      try {
+        const now = new Date();
+        queueAge = await readOutcomeQueueAge(
+          prisma,
+          now,
+          undecidedSlotWhere(
+            new Date(now.getTime() - COMPLETION_BUFFER_HOURS * 60 * 60 * 1000),
+          ),
+        );
+      } catch (error) {
+        allErrors.push(
+          `Failed to read the outcome queue's age: ${error instanceof Error ? error.message : "Unknown error"}`,
+        );
+      }
     }
   } finally {
     // Run-level reports survive a bite that throws.
@@ -1571,6 +1574,8 @@ async function autoCompleteAppointmentsUnlocked(
     console.log(
       `   Queue age: oldest undecided ${queueAge.oldestUndecidedMinutes ?? 0} min; ${queueAge.needsHuman} waiting for a person, oldest ${queueAge.oldestNeedsHumanMinutes ?? 0} min`,
     );
+  } else {
+    console.log("   Queue age: not read this run");
   }
   console.log(`   Webinars completed: ${completed("webinars")}`);
   console.log(`   Classes completed: ${completed("classes")}`);
