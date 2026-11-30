@@ -91,7 +91,7 @@ export function decidedDocumentWhere(
 /**
  * Deletes the documents matching `where`: the row first, guarded by the same
  * `where`, so a submit or carry-over that links it meanwhile keeps row and
- * object; then the object, only when that row went and no other row names it.
+ * object; then the object. Every commit publishes its own key, so no other row names it.
  */
 async function deleteDocumentsWhere(
   arm: "unlinked" | "decided",
@@ -116,10 +116,6 @@ async function deleteDocumentsWhere(
         });
         if (gone.count !== 1) continue;
         deleted += 1;
-        const named = await prisma.profileVerificationDocument.count({
-          where: { storagePath: row.storagePath },
-        });
-        if (named > 0) continue;
         if (!(await deleteAsset(DOCUMENT_BUCKET, row.storagePath))) {
           objectsNotDeleted += 1;
           throw new Error("Storage did not confirm the object is gone");

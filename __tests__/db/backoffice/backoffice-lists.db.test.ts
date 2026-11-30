@@ -51,7 +51,13 @@ describe("recordings needs attention", () => {
           recordedAt: room.startsAt,
           meetingId: room.meetingId,
           status: data.status,
-          storageType: data.status === "AVAILABLE" ? "PLATFORM" : "STREAM_S3",
+          // A PLATFORM row that is not EXPIRED must name its object (Recording_storage_and_publish_check).
+          ...(data.status === "AVAILABLE"
+            ? {
+                storageType: "PLATFORM" as const,
+                storagePath: `recordings/db-tier-${randomUUID()}/attempt-1.mp4`,
+              }
+            : { storageType: "STREAM_S3" as const }),
           transferAttempts: data.attempts ?? 0,
           streamUrlExpiresAt:
             data.expiresInDays === undefined

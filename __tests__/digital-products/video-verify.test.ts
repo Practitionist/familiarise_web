@@ -7,8 +7,9 @@
  * H.264 with AAC passes and stores its length, HEVC is rejected with a reason
  * that names the codec and the fix, the multipart session follows the
  * asset's verdict, and a replaced video keeps the lineage rules of any file.
- * A multipart file is published only when it wins its session's claim, so an
- * upload cancelled or aborted after the probe rolls the whole promotion back.
+ * A multipart file (above the threshold, by its stored size) is published only
+ * when it wins its session's claim, so an upload cancelled, aborted or deleted
+ * after the probe rolls the whole promotion back.
  */
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
@@ -19,14 +20,30 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductUploadLimiter: {},
 }));
-import { audio, concat, ftyp, mdat, moov, video } from "../fixtures/mp4";
+import {
+  ascii,
+  audio,
+  concat,
+  ftyp,
+  mdat,
+  moov,
+  u32,
+  video,
+} from "../fixtures/mp4";
 
 const objects = new Map<string, Uint8Array>();
+/** Objects R2 holds at a declared length beyond their stored bytes. */
+const mockLengths = new Map<string, number>();
 // Every r2-client call verification can make, so no run reaches R2.
 const mockR2 = {
   headR2Object: jest.fn(async ({ key }: { key: string }) => {
     const bytes = objects.get(key);
-    return bytes ? { contentLength: bytes.length, etag: `"${key}"` } : null;
+    return bytes
+      ? {
+          contentLength: mockLengths.get(key) ?? bytes.length,
+          etag: `"${key}"`,
+        }
+      : null;
   }),
   getR2ObjectRange: jest.fn(
     async (o: {
@@ -35,7 +52,17 @@ const mockR2 = {
       endInclusive: number;
       ifMatch?: string;
       bucket?: string;
-    }) => objects.get(o.key)?.slice(o.start, o.endInclusive + 1) ?? null,
+    }) => {
+      const bytes = objects.get(o.key);
+      if (!bytes) return null;
+      // Past the stored bytes, an object of a declared length reads as zeros.
+      const out = new Uint8Array(
+        Math.min(o.endInclusive + 1, mockLengths.get(o.key) ?? bytes.length) -
+          o.start,
+      );
+      out.set(bytes.slice(o.start, o.endInclusive + 1));
+      return out;
+    },
   ),
   deleteR2Object: jest.fn(async () => ({ success: true })),
 };
@@ -117,9 +144,6 @@ jest.mock("../../lib/prisma", () => {
         hits.forEach((h) => Object.assign(h, args.data));
         return { count: hits.length };
       },
-      findUnique: async ({ where }: { where: { productAssetId: string } }) =>
-        mockSessions.find((s) => s.productAssetId === where.productAssetId) ??
-        null,
     },
     $executeRaw: async () => 1,
   };
@@ -161,6 +185,7 @@ jest.mock("../../lib/prisma", () => {
 import { verifyDigitalProductAsset } from "../../lib/digital-products/verify-asset";
 import { describeRejectReason } from "../../lib/digital-products/reject-reasons";
 import { POST as commitRoute } from "../../app/api/digital-products/[productId]/assets/[assetId]/commit/route";
+import { DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES } from "../../lib/digital-products/constants";
 
 const h264 = concat(ftyp(), moov(video(), audio()), mdat(64));
 const hevc = concat(ftyp(), moov(video("hvc1"), audio()), mdat(64));
@@ -186,9 +211,31 @@ function put(
   return row;
 }
 
+/** An H.264 video of `sizeBytes`: its boxes, then an mdat that runs to that length. */
+function putSized(
+  id: string,
+  version: number,
+  sizeBytes: number,
+  status = "PENDING",
+) {
+  const boxes = concat(ftyp(), moov(video(), audio()));
+  const row = put(
+    id,
+    version,
+    concat(boxes, u32(sizeBytes - boxes.length), ascii("mdat")),
+    status,
+  );
+  row.sizeBytes = sizeBytes;
+  mockLengths.set(row.storageKey, sizeBytes);
+  return row;
+}
+/** Above the threshold: the file went up in parts. */
+const MULTIPART_BYTES = DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES + 1;
+
 beforeEach(() => {
   jest.clearAllMocks();
   objects.clear();
+  mockLengths.clear();
   mockAssets.length = 0;
   mockSessions.length = 0;
   mockSessionUpdates.length = 0;
@@ -196,7 +243,7 @@ beforeEach(() => {
 });
 
 it("verifies an H.264 video, stores its length and settles its session", async () => {
-  const row = put("as_1", 1, h264);
+  const row = putSized("as_1", 1, MULTIPART_BYTES);
   mockSessions.push({ productAssetId: "as_1", status: "ASSEMBLED" });
   expect(await verifyDigitalProductAsset(row)).toEqual({ status: "VERIFIED" });
   expect(mockSessions[0].status).toBe("DONE");
@@ -268,7 +315,7 @@ it("keeps lineage rules for a replaced video: the newer supersedes, an older one
 describe("the session claim", () => {
   it("publishes nothing when the upload is aborted after the probe, and the commit answers UPLOAD_CLOSED", async () => {
     const v1 = put("as_1", 1, h264, "VERIFIED");
-    const v2 = put("as_2", 2, h264);
+    const v2 = putSized("as_2", 2, MULTIPART_BYTES);
     mockSessions.push({ productAssetId: "as_2", status: "ASSEMBLED" });
     // An erasure or a cancel aborts the session while the probe reads R2.
     mockR2.getR2ObjectRange.mockImplementationOnce(async (o) => {
@@ -291,14 +338,41 @@ describe("the session claim", () => {
     expect([v1.status, v2.status]).toEqual(["VERIFIED", "PENDING"]);
   });
 
-  it("verifies a single-PUT file, which has no session, and settles a multipart one DONE", async () => {
-    const single = put("as_1", 1, h264);
+  it("publishes nothing when the session row is deleted after the probe, and the commit answers UPLOAD_CLOSED", async () => {
+    const v1 = put("as_1", 1, h264, "VERIFIED");
+    const v2 = putSized("as_2", 2, MULTIPART_BYTES);
+    mockSessions.push({ productAssetId: "as_2", status: "ASSEMBLED" });
+    // An erasure aborts, releases and deletes the session row while the probe reads R2.
+    mockR2.getR2ObjectRange.mockImplementationOnce(async (o) => {
+      mockSessions.length = 0;
+      return objects.get(o.key)?.slice(o.start, o.endInclusive + 1) ?? null;
+    });
+    expect(await verifyDigitalProductAsset(v2)).toEqual({ status: "CLOSED" });
+    expect(v1.status).toBe("VERIFIED");
+    expect(v1).not.toHaveProperty("supersededAt");
+    expect(v2.status).toBe("PENDING");
+    expect(v2).not.toHaveProperty("verifiedAt");
+    expect(mockR2.deleteR2Object).not.toHaveBeenCalled();
+
+    const res = await commitRoute(new Request("http://localhost/x"), {
+      params: Promise.resolve({ productId: "dp_1", assetId: "as_2" }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "UPLOAD_CLOSED" });
+    expect([v1.status, v2.status]).toEqual(["VERIFIED", "PENDING"]);
+  });
+
+  it("verifies a single-PUT file at the threshold with no session, and a multipart file with a live session", async () => {
+    const single = putSized(
+      "as_1",
+      1,
+      DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES,
+    );
     expect(await verifyDigitalProductAsset(single)).toEqual({
       status: "VERIFIED",
     });
-    expect(single.status).toBe("VERIFIED");
 
-    const multipart = put("as_2", 2, h264);
+    const multipart = putSized("as_2", 2, MULTIPART_BYTES);
     mockSessions.push({ productAssetId: "as_2", status: "ASSEMBLED" });
     expect(await verifyDigitalProductAsset(multipart)).toEqual({
       status: "VERIFIED",

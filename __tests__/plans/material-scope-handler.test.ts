@@ -112,6 +112,7 @@ jest.mock("../../lib/prisma", () => {
         })),
         count: jest.fn(async () => 0),
       },
+      user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
       $transaction: jest.fn(async (run: (client: typeof tx) => unknown) =>
         run(tx),
       ),
@@ -135,15 +136,27 @@ jest.mock("../../lib/documents/storage-verify", () => ({
 jest.mock("../../lib/supabase", () => ({
   deletePlanMaterial: jest.fn().mockResolvedValue(true),
 }));
+const MOCK_GRANT = "11111111-2222-4333-8444-555555555555.pdf";
+const mockDeleteAsset = jest.fn(async (_bucket: string, _path: string) => true);
+const mockCopy = jest.fn(
+  async (_from: string, to: string, _opts: { destinationBucket: string }) => ({
+    data: { path: to },
+    error: null,
+  }),
+);
 jest.mock("../../lib/supabase-storage-core", () => ({
-  generateStorageFileName: jest.fn(() => "upload.pdf"),
+  generateStorageFileName: jest.fn(() => MOCK_GRANT),
+  ensureBucketExists: jest.fn(async () => true),
+  deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   supabaseAdmin: {
     storage: {
       from: () => ({
         createSignedUploadUrl: async () => ({
-          data: { signedUrl: "https://storage.test/upload" },
+          data: { signedUrl: "https://storage.test/upload", token: "tok" },
           error: null,
         }),
+        copy: (from: string, to: string, opts: { destinationBucket: string }) =>
+          mockCopy(from, to, opts),
       }),
     },
   },
@@ -175,7 +188,7 @@ const SUBSCRIPTION: PlanMaterialsConfig = {
 };
 
 const file = (config: PlanMaterialsConfig) => ({
-  storagePath: `plans/${config.planType}-plans/plan-1/upload.pdf`,
+  storagePath: `plans/${config.planType}-plans/plan-1/${MOCK_GRANT}`,
   originalName: "Handout.pdf",
   mimeType: "application/pdf",
   fileSize: 100,
@@ -272,8 +285,13 @@ describe("a class commit with a scope", () => {
       },
     ]);
     expect(calls()).not.toContain("tx.create");
-    // A refused commit discards its own uploaded object.
-    expect(deletePlanMaterial).toHaveBeenCalledWith(file(CLASS).storagePath);
+    // A refused commit deletes its own fresh copy and its staged object, nothing else.
+    const [[, published]] = mockCopy.mock.calls;
+    expect(mockDeleteAsset.mock.calls).toEqual([
+      ["documents", published],
+      ["upload-staging", `documents/${file(CLASS).storagePath}`],
+    ]);
+    expect(deletePlanMaterial).not.toHaveBeenCalled();
   });
 
   it.each([

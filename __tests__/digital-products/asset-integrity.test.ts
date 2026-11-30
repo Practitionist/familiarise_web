@@ -171,8 +171,6 @@ jest.mock("../../lib/prisma", () => {
       createdAt: new Date(),
     }),
     updateMany: async () => ({ count: 0 }),
-    // Every file here goes up in one PUT, so none has a session.
-    findUnique: async () => null,
   };
   const tx = {
     digitalProductAsset: asset,

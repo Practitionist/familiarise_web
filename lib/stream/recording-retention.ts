@@ -35,6 +35,7 @@ import {
   expiredLiveUploadWhere,
   findRecordingUploads,
   reapExpiredUpload,
+  reconcileExpiredOpenUpload,
   releaseUploadStorage,
 } from "@/lib/storage/multipart-upload";
 import {
@@ -855,7 +856,10 @@ function settledUploadWhere(now: Date) {
   } satisfies Prisma.MultipartUploadWhereInput;
 }
 
-/** Expired OPEN or ASSEMBLED sessions: CAS to ABORTED, then release R2 outside any transaction. */
+/**
+ * Expired OPEN or ASSEMBLED sessions: CAS to ABORTED, then release R2 outside any
+ * transaction. An OPEN one is read back from R2 first; completed or inconclusive is not reaped.
+ */
 async function reapExpiredUploads(run: StorageRun): Promise<void> {
   const sessions = await findRecordingUploads(
     expiredLiveUploadWhere(run.now),
@@ -863,6 +867,11 @@ async function reapExpiredUploads(run: StorageRun): Promise<void> {
   );
   for (const session of sessions) {
     if (run.outOfTime()) return;
+    if (session.status === MultipartUploadStatus.OPEN) {
+      const check = await reconcileExpiredOpenUpload(session, run.deadline);
+      if (check.kind === "inconclusive") run.failures.push(check.failure);
+      if (check.kind === "inconclusive" || check.kind === "completed") continue;
+    }
     const { aborted, failures } = await reapExpiredUpload(
       session,
       run.now,
