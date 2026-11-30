@@ -237,6 +237,37 @@ describe("RecordingUploadControl", () => {
     expect(calls()).toEqual(["GET /s-1", "POST /s-1/verify"]);
   });
 
+  it("on open, the host's own upload R2 already assembled for this file goes to verify and sends no part", async () => {
+    const file = mp4();
+    const fingerprint = await fingerprintOf(file);
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/uploads")) {
+        return json({ code: "UPLOAD_IN_PROGRESS", uploadId: "s-1" }, 409);
+      }
+      if (url.endsWith("/verify")) {
+        return json({ status: "DONE", recordingId: "r-1" });
+      }
+      return json({
+        ...sessionJson("ASSEMBLED", [], fingerprint),
+        sizeBytes: file.size,
+      });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(calls()).toEqual(["POST ", "GET /s-1", "POST /s-1/verify"]);
+  });
+
   it("after a reload, refuses to resume a same-name same-size file with other bytes, and resumes the true file", async () => {
     const file = mp4();
     const fingerprint = await fingerprintOf(file);

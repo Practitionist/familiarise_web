@@ -294,10 +294,18 @@ export function useMultipartUpload(opts: {
           refuseOtherFile(session);
           return;
         }
+        // R2 already holds the whole file: only verify is left.
+        if (session.status === "ASSEMBLED") {
+          sessionRef.current = session;
+          fileRef.current = file;
+          setHasFile(true);
+          await finish(session).catch(fail);
+          return;
+        }
       }
       await drive(session, file, fingerprint);
     },
-    [drive, fail, fingerprintOf, occurrenceId, patch, refuseOtherFile],
+    [drive, fail, finish, fingerprintOf, occurrenceId, patch, refuseOtherFile],
   );
 
   /** Resumes from R2's part list; after a reload the host picks the same file again. */

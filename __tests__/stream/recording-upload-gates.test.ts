@@ -101,6 +101,8 @@ function oneToOne(over: Record<string, unknown> = {}) {
     multipartUploads: [] as Array<{
       id: string;
       uploadedById: string | null;
+      status?: string;
+      updatedAt?: Date;
       expiresAt?: Date;
       storageKey?: string;
       r2UploadId?: string;
@@ -476,32 +478,86 @@ describe("group attestation", () => {
 });
 
 describe("an expired live upload at open", () => {
-  const live = (expiresAt: Date, uploadedById = "host-2") => ({
+  const live = (
+    expiresAt: Date,
+    uploadedById = "host-2",
+    over: { status?: string; updatedAt?: Date } = {},
+  ) => ({
     id: "s-old",
     uploadedById,
+    status: "OPEN",
+    updatedAt: ago(2 * DAY),
     expiresAt,
     storageKey: "recordings/r-old/upload-s-old.mp4",
     r2UploadId: "u-old",
+    ...over,
   });
+  const expiredWhere = {
+    id: "s-old",
+    purpose: "SESSION_RECORDING",
+    OR: [
+      { status: "OPEN", expiresAt: { lte: expect.any(Date) } },
+      { status: "ASSEMBLED", updatedAt: { lte: expect.any(Date) } },
+    ],
+  };
 
   it("no longer blocks: it is CAS-aborted and released, then the new session opens", async () => {
     const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
     expect(res.status).toBe(201);
     expect(db.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "s-old",
-        purpose: "SESSION_RECORDING",
-        status: { in: ["OPEN", "ASSEMBLED"] },
-        expiresAt: { lte: expect.any(Date) },
-      },
+      where: expiredWhere,
       data: { status: "ABORTED" },
     });
     expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith({
       key: "recordings/r-old/upload-s-old.mp4",
       uploadId: "u-old",
+      signal: expect.any(AbortSignal),
     });
     expect(r2.deleteR2Object).toHaveBeenCalledWith({
       key: "recordings/r-old/upload-s-old.mp4",
+      signal: expect.any(AbortSignal),
+    });
+    expect(db.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("an assembled upload past its session TTL but inside its own window answers UPLOAD_IN_PROGRESS with its id, unreaped", async () => {
+    const res = await open(
+      oneToOne({
+        multipartUploads: [
+          live(ago(1000), "host-1", {
+            status: "ASSEMBLED",
+            updatedAt: ago(60 * 60 * 1000),
+          }),
+        ],
+      }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-old",
+      }),
+    });
+    expect(db.updateMany).not.toHaveBeenCalled();
+    expect(r2.deleteR2Object).not.toHaveBeenCalled();
+    expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
+  });
+
+  it("an assembled upload past its 3-day window is reaped, then the new session opens", async () => {
+    const res = await open(
+      oneToOne({
+        multipartUploads: [
+          live(ago(2 * DAY), "host-1", {
+            status: "ASSEMBLED",
+            updatedAt: ago(3 * DAY + 60_000),
+          }),
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(db.updateMany).toHaveBeenCalledWith({
+      where: expiredWhere,
+      data: { status: "ABORTED" },
     });
     expect(db.create).toHaveBeenCalledTimes(1);
   });

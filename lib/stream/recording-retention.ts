@@ -863,20 +863,20 @@ async function deleteTransferredStreamCopies(
   });
 }
 
-/** What the storage arms share in one run: the row bound, the time bound and the run's failure lines. */
+/** What the storage arms share in one run: the row bound, the time bound (epoch ms) and the run's failure lines. */
 interface StorageRun {
   now: Date;
   limit: number;
+  deadline: number;
   outOfTime: () => boolean;
   result: ExpireRecordingsResult;
   failures: string[];
 }
 
-/** An assembled upload whose browser went away after complete, still inside its session. */
+/** An assembled upload whose browser went away after complete; the reap arm ends it once its window passes. */
 function unverifiedUploadWhere(now: Date) {
   return {
     status: MultipartUploadStatus.ASSEMBLED,
-    expiresAt: { gt: now },
     updatedAt: { lt: new Date(now.getTime() - UNVERIFIED_UPLOAD_GRACE_MS) },
   } satisfies Prisma.MultipartUploadWhereInput;
 }
@@ -897,7 +897,11 @@ async function reapExpiredUploads(run: StorageRun): Promise<void> {
   );
   for (const session of sessions) {
     if (run.outOfTime()) return;
-    const { aborted, failures } = await reapExpiredUpload(session, run.now);
+    const { aborted, failures } = await reapExpiredUpload(
+      session,
+      run.now,
+      run.deadline,
+    );
     if (aborted) run.result.uploadsAborted++;
     run.failures.push(...failures);
   }
@@ -916,10 +920,11 @@ async function verifyAbandonedUploads(run: StorageRun): Promise<void> {
   for (const session of sessions) {
     if (run.outOfTime()) return;
     if (!session.uploadedById) {
-      const { aborted, failures } = await abortUploadWhere(session, {
-        status: MultipartUploadStatus.ASSEMBLED,
-        uploadedById: null,
-      });
+      const { aborted, failures } = await abortUploadWhere(
+        session,
+        { status: MultipartUploadStatus.ASSEMBLED, uploadedById: null },
+        run.deadline,
+      );
       if (aborted) run.result.uploadsAborted++;
       run.failures.push(...failures);
       continue;
@@ -960,7 +965,7 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
       continue;
     }
     if (run.outOfTime()) break;
-    const failures = await releaseUploadStorage([row]);
+    const failures = await releaseUploadStorage([row], run.deadline);
     if (failures.length === 0) {
       ids.push(row.id);
       continue;
@@ -1174,6 +1179,7 @@ async function expireRecordingsUnlocked(
     {
       now,
       limit,
+      deadline: runDeadline,
       outOfTime: () => Date.now() >= runDeadline,
       result,
       failures: storageFailures,

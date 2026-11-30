@@ -26,6 +26,7 @@ import prisma, { type PrismaLike } from "@/lib/prisma";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
   insertRecordingUpload,
+  isExpiredLiveUpload,
   reapExpiredUpload,
   recordingUploadKey,
   rejectReasonOf,
@@ -143,7 +144,9 @@ const uploadGateSelect = {
     select: {
       id: true,
       uploadedById: true,
+      status: true,
       expiresAt: true,
+      updatedAt: true,
       storageKey: true,
       r2UploadId: true,
     },
@@ -352,10 +355,10 @@ export async function openRecordingUpload(
     selfUploadId: null,
   };
   let refusal = uploadGateRefusal(row, gateInput);
-  // An expired session holds the live slot but can take no more bytes: reap it when nothing else blocks.
+  // An expired session holds the live slot but can go no further: reap it when nothing else blocks.
   if (
     refusal === "UPLOAD_IN_PROGRESS" &&
-    row.multipartUploads.every((u) => u.expiresAt <= now)
+    row.multipartUploads.every((u) => isExpiredLiveUpload(u, now))
   ) {
     refusal = uploadGateRefusal({ ...row, multipartUploads: [] }, gateInput);
     if (!refusal) await reapExpiredUploads(row.multipartUploads, now);

@@ -1,7 +1,8 @@
 /**
  * Upload sessions on real Postgres: the one-live-per-session index arbitrates
- * two opens racing an expired session's reap, and the appointment lock with the
- * pre-allocated recording id lets the sweep's verify lose cleanly to the route's.
+ * two opens racing an expired session's reap, the appointment lock with the
+ * pre-allocated recording id lets the sweep's verify lose cleanly to the route's,
+ * and an assembled upload lives by its own window, not its session TTL.
  */
 import { randomUUID } from "node:crypto";
 import { audio, concat, ftyp, moov, video } from "../../fixtures/mp4";
@@ -70,6 +71,8 @@ import {
 } from "../../../lib/stream/recording-upload";
 
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const FINGERPRINT = "0123456789abcdef".repeat(4);
 
 /** An ended 1:1 the host may upload to: recording on, its room ended, the learner's consent granted. */
 async function seedUploadableSession() {
@@ -113,6 +116,19 @@ async function seedUpload(
   });
 }
 
+/** Backdates the row's last change, which the CAS to ASSEMBLED sets. */
+const assembledAgo = (id: string, ms: number) =>
+  prisma.$executeRaw`UPDATE "MultipartUpload"
+    SET "updatedAt" = ${new Date(Date.now() - ms)} WHERE id = ${id}`;
+
+const statusOf = async (id: string) =>
+  (
+    await prisma.multipartUpload.findUniqueOrThrow({
+      where: { id },
+      select: { status: true },
+    })
+  ).status;
+
 const liveUploads = (occurrenceId: string) =>
   prisma.multipartUpload.findMany({
     where: { occurrenceId, status: { in: ["OPEN", "ASSEMBLED"] } },
@@ -136,6 +152,7 @@ describe("an expired upload at open", () => {
       originalName: "session.mp4",
       sizeBytes: FILE.length,
       attested: false,
+      contentFingerprint: FINGERPRINT,
     };
 
     const outcomes = await Promise.all([
@@ -172,6 +189,7 @@ describe("an expired upload at open", () => {
         originalName: "session.mp4",
         sizeBytes: FILE.length,
         attested: false,
+        contentFingerprint: FINGERPRINT,
       },
       room.hostId,
       new Date(),
@@ -224,5 +242,64 @@ describe("the sweep's verify of an assembled upload", () => {
     ).toEqual({ status: "DONE" });
     expect(result.uploadsVerified).toBe(0);
     expect(result.errors.filter((e) => e.includes(upload.id))).toEqual([]);
+  });
+});
+
+describe("an assembled upload past its session TTL", () => {
+  it("inside its window, still blocks a new open and answers its id to its uploader", async () => {
+    const room = await seedUploadableSession();
+    const upload = await seedUpload(room.occurrenceId, room.hostId, {
+      status: "ASSEMBLED",
+      expiresAt: new Date(Date.now() - MIN),
+    });
+    await assembledAgo(upload.id, 60 * MIN);
+
+    const outcome = await openRecordingUpload(
+      {
+        occurrenceId: room.occurrenceId,
+        originalName: "session.mp4",
+        sizeBytes: FILE.length,
+        attested: false,
+        contentFingerprint: FINGERPRINT,
+      },
+      room.hostId,
+      new Date(),
+    );
+
+    expect(outcome).toEqual({
+      kind: "refused",
+      code: "UPLOAD_IN_PROGRESS",
+      uploadId: upload.id,
+    });
+    expect(await statusOf(upload.id)).toBe("ASSEMBLED");
+  });
+
+  it("inside its window, is verified by the sweep rather than aborted", async () => {
+    const room = await seedUploadableSession();
+    const upload = await seedUpload(room.occurrenceId, room.hostId, {
+      status: "ASSEMBLED",
+      expiresAt: new Date(Date.now() - MIN),
+    });
+    await assembledAgo(upload.id, 60 * MIN);
+
+    await expireRecordings();
+
+    expect(await statusOf(upload.id)).toBe("DONE");
+    expect(
+      await prisma.recording.count({ where: { id: upload.recordingId ?? "" } }),
+    ).toBe(1);
+  });
+
+  it("assembled more than 3 days ago, is aborted by the sweep", async () => {
+    const room = await seedUploadableSession();
+    const upload = await seedUpload(room.occurrenceId, room.hostId, {
+      status: "ASSEMBLED",
+      expiresAt: new Date(Date.now() - 2 * DAY),
+    });
+    await assembledAgo(upload.id, 3 * DAY + 60 * MIN);
+
+    await expireRecordings();
+
+    expect(await statusOf(upload.id)).toBe("ABORTED");
   });
 });

@@ -333,6 +333,14 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
     expect(insideTx().some((e) => e.startsWith("r2:"))).toBe(false);
   });
 
+  it("verifies an ASSEMBLED session whose 24-hour session TTL has passed", async () => {
+    state.upload = upload({ expiresAt: new Date(Date.now() - 60_000) });
+    expect(await verify()).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+  });
+
   it("verify after abort answers closed and touches nothing", async () => {
     state.upload = upload({ status: "ABORTED" });
     expect((await verify()).json.code).toBe("UPLOAD_CLOSED");
