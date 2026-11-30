@@ -21,7 +21,7 @@ import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
 import { resolveAppointmentOrgId } from "@/lib/meetings/call-provisioning";
 import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
-import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
+import { findOrCreateOccurrenceMeetingTx } from "@/lib/meetings/occurrence-meeting";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
@@ -407,13 +407,13 @@ async function rejected(
 
 /**
  * HEAD and probe the assembled object, then in one transaction: lock the
- * appointment, re-check the gates, ensure the Meeting, create the Recording
- * and CAS the session ASSEMBLED → DONE. R2 is read before the transaction only.
+ * appointment, re-read the session and the gates at the clock read under the lock,
+ * ensure the Meeting, create the Recording and CAS the session ASSEMBLED → DONE.
+ * R2 is read before the transaction only.
  */
 export async function verifyRecordingUpload(
   session: UploadSession,
   userId: string,
-  now: Date,
 ): Promise<VerifyOutcome> {
   const { occurrenceId, recordingId } = session;
   if (!occurrenceId || !recordingId) return { kind: "closed" };
@@ -484,6 +484,15 @@ export async function verifyRecordingUpload(
   try {
     outcome = await prisma.$transaction(async (tx) => {
       await lockAppointment(tx, anchor.appointmentId);
+      // A concurrent verify of this upload may have committed while this one waited.
+      const current = await tx.multipartUpload.findUnique({
+        where: { id: session.id },
+        select: { status: true },
+      });
+      if (current?.status === MultipartUploadStatus.DONE) {
+        return { kind: "done", recordingId };
+      }
+      const now = new Date();
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
@@ -507,7 +516,7 @@ export async function verifyRecordingUpload(
       const meetingId =
         row.meeting?.id ??
         (
-          await findOrCreateOccurrenceMeeting(tx, {
+          await findOrCreateOccurrenceMeetingTx(tx, {
             appointmentOccurrenceId: row.id,
             streamCallId: canonicalCallId(row.id),
             organizationId: resolveAppointmentOrgId(row.appointment),
