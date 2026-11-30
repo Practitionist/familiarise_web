@@ -13,6 +13,7 @@ import {
   type UploadSessionView,
 } from "@/lib/stream/recording-upload-contract";
 
+const FINGERPRINT = "c".repeat(64);
 const session = (uploaded: number[] = []): UploadSessionView => ({
   id: "s-1",
   status: "OPEN",
@@ -24,6 +25,7 @@ const session = (uploaded: number[] = []): UploadSessionView => ({
   uploadedPartNumbers: uploaded,
   rejectReason: null,
   recordingId: null,
+  contentFingerprint: FINGERPRINT,
 });
 const file = new Blob([new Uint8Array(50)]);
 
@@ -70,6 +72,7 @@ describe("sendMissingParts", () => {
     const progress: number[] = [];
     await sendMissingParts(session([1, 3]), file, {
       signal: new AbortController().signal,
+      contentFingerprint: FINGERPRINT,
       onProgress: (b) => progress.push(b),
     });
     expect(
@@ -88,6 +91,7 @@ describe("sendMissingParts", () => {
     );
     await sendMissingParts(session(), file, {
       signal: new AbortController().signal,
+      contentFingerprint: FINGERPRINT,
       onProgress: () => undefined,
       backoffMs: 1,
     });
@@ -100,6 +104,7 @@ describe("sendMissingParts", () => {
     );
     await sendMissingParts(session([2, 3, 4, 5]), file, {
       signal: new AbortController().signal,
+      contentFingerprint: FINGERPRINT,
       onProgress: () => undefined,
       backoffMs: 1,
     });
@@ -111,6 +116,7 @@ describe("sendMissingParts", () => {
     await expect(
       sendMissingParts(session(), file, {
         signal: new AbortController().signal,
+        contentFingerprint: FINGERPRINT,
         onProgress: () => undefined,
         backoffMs: 1,
       }),
@@ -145,6 +151,7 @@ describe("sendMissingParts", () => {
     await expect(
       sendMissingParts(session(), file, {
         signal: controller.signal,
+        contentFingerprint: FINGERPRINT,
         onProgress: () => undefined,
       }),
     ).rejects.toThrow("paused");
@@ -167,6 +174,7 @@ describe("contract", () => {
       originalName: "talk.mp4",
       sizeBytes: 50,
       attested: true,
+      contentFingerprint: FINGERPRINT,
     }).catch((e: unknown) => e);
     expect(openUploadBodySchema.safeParse(sent[0]).success).toBe(true);
     expect(error).toBeInstanceOf(UploadRequestError);
@@ -181,11 +189,14 @@ describe("contract", () => {
     const big = { ...session(), sizeBytes: 450, partCount: 45 };
     await sendMissingParts(big, new Blob([new Uint8Array(450)]), {
       signal: new AbortController().signal,
+      contentFingerprint: FINGERPRINT,
       onProgress: () => undefined,
     });
     const presigns = api.calls.filter((c) => c.url.endsWith("/parts"));
     expect(presigns.length).toBeGreaterThan(1);
     for (const p of presigns)
-      expect(presignPartsBodySchema.safeParse(p.body).success).toBe(true);
+      expect(presignPartsBodySchema.parse(p.body).contentFingerprint).toBe(
+        FINGERPRINT,
+      );
   });
 });

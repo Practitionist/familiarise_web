@@ -1,12 +1,22 @@
+import { webcrypto } from "node:crypto";
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
+import { fingerprintLocalFile } from "@/lib/storage/multipart-client";
 import {
   openUploadBodySchema,
   presignPartsBodySchema,
+  UPLOAD_PART_SIZE_BYTES,
   type UploadSlot,
 } from "@/lib/stream/recording-upload-contract";
+
+// jsdom has no SubtleCrypto; the fingerprint digests through Node's.
+Object.defineProperty(globalThis, "crypto", {
+  configurable: true,
+  value: webcrypto,
+});
 
 import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
 
@@ -20,7 +30,11 @@ const slot = (over: Partial<UploadSlot> = {}): UploadSlot => ({
   ...over,
 });
 
-const sessionJson = (status: string, uploaded: number[] = []) => ({
+const sessionJson = (
+  status: string,
+  uploaded: number[] = [],
+  contentFingerprint: string | null = null,
+) => ({
   id: "s-1",
   status,
   originalName: "talk.mp4",
@@ -31,6 +45,7 @@ const sessionJson = (status: string, uploaded: number[] = []) => ({
   uploadedPartNumbers: uploaded,
   rejectReason: null,
   recordingId: null,
+  contentFingerprint,
 });
 
 interface Sent {
@@ -76,6 +91,17 @@ const mp4 = () =>
   new File([concat(ftyp(), moov(video(), audio()))], "talk.mp4", {
     type: "video/mp4",
   });
+/** The same name and size as `mp4()`, with its last byte changed. */
+const reExported = () => {
+  const bytes = concat(ftyp(), moov(video(), audio()));
+  bytes[bytes.length - 1] = (bytes[bytes.length - 1]! + 1) % 256;
+  return new File([bytes], "talk.mp4", { type: "video/mp4" });
+};
+const fingerprintOf = (file: File) =>
+  fingerprintLocalFile(file, UPLOAD_PART_SIZE_BYTES);
+const MISMATCH = /different from the one this upload was started with/;
+const calls = () =>
+  sent.map((s) => `${s.method} ${s.url.replace(/^.*uploads/, "")}`);
 
 describe("RecordingUploadControl", () => {
   it("a group upload needs the attestation, and what it sends parses under each route's schema", async () => {
@@ -96,14 +122,18 @@ describe("RecordingUploadControl", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
     );
     const open = sent.find((s) => s.url.endsWith("/uploads"));
+    const fingerprint = await fingerprintOf(file);
     expect(openUploadBodySchema.parse(open?.body)).toEqual({
       occurrenceId: "occ-1",
       originalName: "talk.mp4",
       sizeBytes: file.size,
       attested: true,
+      contentFingerprint: fingerprint,
     });
     for (const p of sent.filter((s) => s.url.endsWith("/parts"))) {
-      expect(presignPartsBodySchema.safeParse(p.body).success).toBe(true);
+      expect(presignPartsBodySchema.parse(p.body).contentFingerprint).toBe(
+        fingerprint,
+      );
     }
     expect(
       sent.map((s) => s.method + " " + s.url.replace(/^.*uploads/, "")),
@@ -156,6 +186,7 @@ describe("RecordingUploadControl", () => {
 
   it("resumes the host's own live upload on open, and gives an expired one back with a DELETE", async () => {
     const file = mp4();
+    const fingerprint = await fingerprintOf(file);
     sent.length = 0;
     global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
@@ -165,7 +196,10 @@ describe("RecordingUploadControl", () => {
       }
       if (url.endsWith("/parts")) return json({ code: "UPLOAD_EXPIRED" }, 410);
       if (method === "DELETE") return json({ status: "ABORTED" });
-      return json({ ...sessionJson("OPEN"), sizeBytes: file.size });
+      return json({
+        ...sessionJson("OPEN", [], fingerprint),
+        sizeBytes: file.size,
+      });
     }) as unknown as typeof fetch;
     renderControl(slot({ regime: "OPT_OUT" }));
     fireEvent.click(
@@ -184,6 +218,105 @@ describe("RecordingUploadControl", () => {
         sent.map((s) => `${s.method} ${s.url.replace(/^.*uploads/, "")}`),
       ).toEqual(["POST ", "GET /s-1", "POST /s-1/parts", "DELETE /s-1"]),
     );
+  });
+
+  it("after a reload, an upload R2 already assembled goes straight to verify and sends no part", async () => {
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/verify")) {
+        return json({ status: "DONE", recordingId: "r-1" });
+      }
+      return json({ ...sessionJson("ASSEMBLED"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(calls()).toEqual(["GET /s-1", "POST /s-1/verify"]);
+  });
+
+  it("after a reload, refuses to resume a same-name same-size file with other bytes, and resumes the true file", async () => {
+    const file = mp4();
+    const fingerprint = await fingerprintOf(file);
+    mockApi(file.size);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if ((init.method ?? "GET") === "GET") {
+        sent.push({ method: "GET", url, body: null });
+        return json({
+          ...sessionJson("OPEN", [], fingerprint),
+          sizeBytes: file.size,
+        });
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    const { container } = renderControl(slot({ liveUploadId: "s-1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+    const picker =
+      container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker) throw new Error("no resume picker");
+
+    fireEvent.change(picker, { target: { files: [reExported()] } });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(MISMATCH),
+    );
+    expect(calls()).toEqual(["GET /s-1"]);
+    expect(
+      screen.getByRole("button", { name: /cancel talk\.mp4/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(picker, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(calls()).toEqual([
+      "GET /s-1",
+      "GET /s-1",
+      "POST /s-1/parts",
+      "PUT https://r2/part/1",
+      "POST /s-1/complete",
+      "POST /s-1/verify",
+    ]);
+    const parts = sent.find((s) => s.url.endsWith("/parts"));
+    expect(presignPartsBodySchema.parse(parts?.body).contentFingerprint).toBe(
+      fingerprint,
+    );
+  });
+
+  it("does not reuse the host's own live upload for a different file, and Cancel gives it back", async () => {
+    const original = await fingerprintOf(mp4());
+    const other = reExported();
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/uploads")) {
+        return json({ code: "UPLOAD_IN_PROGRESS", uploadId: "s-1" }, 409);
+      }
+      if (method === "DELETE") return json({ status: "ABORTED" });
+      return json({
+        ...sessionJson("OPEN", [], original),
+        sizeBytes: other.size,
+      });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [other] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(MISMATCH),
+    );
+    expect(calls()).toEqual(["POST ", "GET /s-1"]);
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    expect(calls().some((c) => c.includes("/parts"))).toBe(false);
   });
 
   it("replaces the button with a reason that names nobody when the learner has not consented", () => {
