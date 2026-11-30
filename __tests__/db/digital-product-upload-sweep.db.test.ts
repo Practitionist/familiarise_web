@@ -9,26 +9,35 @@ import { randomUUID } from "node:crypto";
 
 const mockAborted: string[] = [];
 const mockDeleted: string[] = [];
-/** Runs while R2 answers the read-back of this key, before the sweep's claim. */
-const mockDuringListParts = new Map<string, () => Promise<unknown>>();
-jest.mock("../../lib/storage/r2-client", () => ({
-  R2NoSuchUploadError: class R2NoSuchUploadError extends Error {},
-  abortR2MultipartUpload: async (o: { uploadId: string }) => {
-    mockAborted.push(o.uploadId);
-    return { success: true };
-  },
-  deleteR2Object: async (o: { key: string }) => {
-    mockDeleted.push(o.key);
-    return { success: true };
-  },
-  listR2Keys: async () => ({ keys: [], truncated: false, objects: [] }),
-  // R2 still holds every expired upload unfinished.
-  listR2MultipartParts: async (o: { key: string }) => {
-    await mockDuringListParts.get(o.key)?.();
-    return [];
-  },
-  headR2Object: async () => null,
-}));
+/** Keys whose upload R2 completed: the object is there at the file's size. */
+const mockCompleted = new Set<string>();
+/** Runs as the sweep's abort of this key reaches R2, after its first listing. */
+const mockBeforeAbort = new Map<string, () => Promise<unknown>>();
+jest.mock("../../lib/storage/r2-client", () => {
+  class R2NoSuchUploadError extends Error {}
+  return {
+    R2NoSuchUploadError,
+    abortR2MultipartUpload: async (o: { key: string; uploadId: string }) => {
+      await mockBeforeAbort.get(o.key)?.();
+      mockAborted.push(o.uploadId);
+      return { success: true };
+    },
+    deleteR2Object: async (o: { key: string }) => {
+      mockDeleted.push(o.key);
+      return { success: true };
+    },
+    listR2Keys: async () => ({ keys: [], truncated: false, objects: [] }),
+    // R2 holds every expired upload unfinished until it is aborted or completed.
+    listR2MultipartParts: async (o: { key: string; uploadId: string }) => {
+      if (mockAborted.includes(o.uploadId) || mockCompleted.has(o.key)) {
+        throw new R2NoSuchUploadError(o.key);
+      }
+      return [];
+    },
+    headR2Object: async (o: { key: string }) =>
+      mockCompleted.has(o.key) ? { contentLength: 3 * 16 * 1024 * 1024 } : null,
+  };
+});
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
@@ -114,7 +123,8 @@ const sessionStatus = async (id: string) =>
 beforeEach(() => {
   mockAborted.length = 0;
   mockDeleted.length = 0;
-  mockDuringListParts.clear();
+  mockCompleted.clear();
+  mockBeforeAbort.clear();
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
 
@@ -159,26 +169,30 @@ describe("reconcile-digital-product-storage selection", () => {
     expect(mockAborted).not.toContain(waiting.session!.r2UploadId);
   });
 
-  it("keeps a file whose upload completed after the selection, claiming and deleting nothing", async () => {
+  it("keeps a file whose upload completed between the read-back's listing and its abort, claiming and deleting nothing", async () => {
     const product = await seedProduct();
     const racing = await seedFile(product.id, {
       status: "PENDING",
       createdAgo: 2 * DAY,
       session: { status: "OPEN", changedAgo: 2 * DAY },
     });
-    // The seller's complete lands between the read-back and the claim.
-    mockDuringListParts.set(racing.asset.storageKey, () =>
-      prisma.multipartUpload.updateMany({
+    // The seller's complete commits at R2 and moves the row just before the sweep's abort arrives.
+    mockBeforeAbort.set(racing.asset.storageKey, async () => {
+      mockCompleted.add(racing.asset.storageKey);
+      await prisma.multipartUpload.updateMany({
         where: { id: racing.session!.id, status: "OPEN" },
         data: { status: "ASSEMBLED" },
-      }),
-    );
+      });
+    });
 
     await reconcileDigitalProductStorage({ limit: 500 });
 
     expect(await assetStatus(racing.asset.id)).toBe("PENDING");
     expect(await sessionStatus(racing.session!.id)).toBe("ASSEMBLED");
-    expect(mockAborted).not.toContain(racing.session!.r2UploadId);
+    // Only the read-back's abort, which R2 answers for a completed upload without effect.
+    expect(
+      mockAborted.filter((id) => id === racing.session!.r2UploadId),
+    ).toHaveLength(1);
     expect(mockDeleted).not.toContain(racing.asset.storageKey);
   });
 
