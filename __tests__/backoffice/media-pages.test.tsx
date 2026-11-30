@@ -70,6 +70,10 @@ jest.mock("@/lib/backoffice/recordings-read", () => ({
   readRecordings: (...args: unknown[]) => mockReadRecordings(...args),
   readUploadSessions: (...args: unknown[]) => mockReadUploads(...args),
 }));
+const mockRefusedCursors = jest.fn();
+jest.mock("@/lib/backoffice/refused-orphan-pages", () => ({
+  refusedOrphanCursors: () => mockRefusedCursors(),
+}));
 const mockReadProducts = jest.fn();
 const mockReadDetail = jest.fn();
 jest.mock("@/lib/backoffice/products-read", () => ({
@@ -207,6 +211,7 @@ beforeEach(() => {
     page: 1,
   });
   mockReadUploads.mockResolvedValue([upload]);
+  mockRefusedCursors.mockResolvedValue([]);
   mockReadProducts.mockResolvedValue({ rows: [product], total: 1, page: 1 });
   mockReadDetail.mockResolvedValue(detail);
 });
@@ -314,6 +319,15 @@ describe("Recordings page", () => {
     expect(html).toContain(
       'href="/dashboard/staff/recordings?status=READY&amp;storage=STREAM_S3&amp;attention=1"',
     );
+  });
+
+  it("shows the refused-pages panel only while the sweep's checkpoint holds a refused page", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    expect(await recordingsPage()).not.toContain(
+      "Bucket pages the sweep refused",
+    );
+    mockRefusedCursors.mockResolvedValue([""]);
+    expect(await recordingsPage()).toContain("Bucket pages the sweep refused");
   });
 
   it("offers no playback and prints no storage location", async () => {

@@ -12,6 +12,7 @@ import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
 import { ListFilterForm } from "@/components/dashboard/backoffice/ListFilterForm";
 import { ListPager } from "@/components/dashboard/backoffice/ListPager";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { RefusedOrphanPagesPanel } from "@/components/dashboard/backoffice/recordings/RefusedOrphanPagesPanel";
 import {
   DashboardContent,
   PageHeader,
@@ -35,6 +36,7 @@ import {
   RECORDINGS_PAGE_SIZE,
   type RecordingAttention,
 } from "@/lib/backoffice/recordings-read";
+import { refusedOrphanCursors } from "@/lib/backoffice/refused-orphan-pages";
 import { formatFileSize } from "@/lib/documents/document-utils";
 import { keptUntilText } from "@/lib/stream/recording-copy";
 import { auditOperatorRecordingAccess } from "@/lib/stream/recording-operator-access";
@@ -100,7 +102,7 @@ const day = (iso: string) => formatOperatorInstant(iso, "date");
 const size = (bytes: number | null) =>
   bytes && bytes > 0 ? formatFileSize(bytes) : "—";
 
-/** Read-only state of every recording and upload session; playback stays on the audited route. */
+/** The state of every recording and upload session, read-only, and the refused bucket pages' review; playback stays on the audited route. */
 export default async function BackofficeRecordingsPage({
   params,
   searchParams,
@@ -127,6 +129,7 @@ export default async function BackofficeRecordingsPage({
   const now = new Date();
   const { rows, total } = await readRecordings({ filters, page }, now);
   const uploads = await readUploadSessions(now);
+  const refusedPages = await refusedOrphanCursors();
   const here = `${cap.basePath}/recordings`;
   const query = {
     status: filters.status,
@@ -139,9 +142,10 @@ export default async function BackofficeRecordingsPage({
     <>
       <PageHeader
         title="Recordings"
-        description="Every session recording, newest first, and the upload sessions in flight. Nothing can be changed or played here."
+        description="Every session recording, newest first, and the upload sessions in flight. No recording can be changed or played here."
       />
       <DashboardContent>
+        {refusedPages.length > 0 ? <RefusedOrphanPagesPanel /> : null}
         <ListFilterForm
           action={here}
           selects={[
