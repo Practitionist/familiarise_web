@@ -21,6 +21,8 @@ const r2State = {
   park: null as ReturnType<typeof gate> | null,
   /** Uploads R2 completed before the session's CAS ran: ListParts says no such upload. */
   completedKeys: new Set<string>(),
+  /** Uploads aborted at R2: ListParts says no such upload and no object was written. */
+  abortedKeys: new Set<string>(),
   deletedKeys: [] as string[],
 };
 
@@ -35,13 +37,18 @@ jest.mock("../../../lib/storage/r2-client", () => ({
     }
     return `r2-upload-${randomUUID()}`;
   },
-  abortR2MultipartUpload: async () => ({ success: true }),
+  abortR2MultipartUpload: async ({ key }: { key: string }) => {
+    r2State.abortedKeys.add(key);
+    return { success: true };
+  },
   deleteR2Object: async ({ key }: { key: string }) => {
     r2State.deletedKeys.push(key);
     return { success: true };
   },
   listR2MultipartParts: async ({ key }: { key: string }) => {
-    if (!r2State.completedKeys.has(key)) return [];
+    if (!r2State.completedKeys.has(key) && !r2State.abortedKeys.has(key)) {
+      return [];
+    }
     const { R2NoSuchUploadError } = jest.requireActual<
       typeof import("../../../lib/storage/r2-client")
     >("../../../lib/storage/r2-client");
@@ -52,6 +59,9 @@ jest.mock("../../../lib/storage/r2-client", () => ({
     if (key === r2State.parkKey && r2State.park) {
       r2State.parkKey = null;
       await r2State.park.park();
+    }
+    if (r2State.abortedKeys.has(key) && !r2State.completedKeys.has(key)) {
+      return null;
     }
     return { contentLength: FILE.length, etag: '"etag"' };
   },

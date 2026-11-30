@@ -1,0 +1,160 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * An image or intro video commit in flight while erasure purges the owner's
+ * folders. The purge empties the staged folders first, so a commit copying
+ * after that finds no source and publishes nothing, and a copy that landed
+ * before it is in the public listing that follows. Storage is the in-memory
+ * fake and Prisma a stub; nothing leaves the process.
+ */
+
+import { audio, box, concat, ftyp, mdat, mvhd, video } from "../fixtures/mp4";
+
+const mockState: { erased: boolean; writes: string[] } = {
+  erased: false,
+  writes: [],
+};
+
+jest.mock(
+  "@/lib/supabase-storage-core",
+  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+);
+jest.mock("@/lib/prisma", () => {
+  const none = { findMany: jest.fn(async () => []) };
+  const db: Record<string, unknown> = {
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockState.erased ? new Date(0) : null,
+        image: null,
+        profileDisplayImage: null,
+      })),
+      updateMany: jest.fn(async () => {
+        mockState.writes.push("user");
+        return { count: 1 };
+      }),
+    },
+    consultantProfile: {
+      findUnique: jest.fn(async () => ({ id: "cp1" })),
+      findFirst: jest.fn(async () => ({
+        videoIntroPath: null,
+        videoIntroDurationSeconds: null,
+      })),
+      updateMany: jest.fn(async () => {
+        mockState.writes.push("consultantProfile");
+        return { count: 1 };
+      }),
+    },
+    consultationPlan: none,
+    subscriptionPlan: none,
+    webinarPlan: none,
+    classPlan: none,
+    // The owner's share lock reads no row once the owner is erased.
+    $queryRaw: jest.fn(async () => (mockState.erased ? [] : [{ id: "u1" }])),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: db };
+});
+jest.mock("@/lib/data/public-cache", () => ({
+  purgeExpertSurfaces: jest.fn(),
+  purgeDigitalProductSurfaces: jest.fn(),
+}));
+jest.mock("@/lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
+}));
+
+import prisma from "@/lib/prisma";
+import { purgeProfileFiles } from "@/lib/compliance/erasure/profile-files";
+import { commitIntroVideo } from "@/lib/profiles/intro-video";
+import { commitImageUpload } from "@/lib/storage/image-upload";
+import { publishStaged } from "@/lib/storage/upload-staging";
+import { PNG_BYTES, fakeStorage } from "../fixtures/fake-object-storage";
+
+const USER = "u1";
+const PROFILE = "cp1";
+const G = "11111111-2222-4333-8444-555555555555";
+const AVATAR = `avatars/${USER}/${G}.png`;
+const INTRO = `intro/${PROFILE}/${G}.mp4`;
+const MP4 = concat(
+  ftyp(),
+  box("moov", mvhd(90_000, 1000), video("avc1"), audio()),
+  mdat(2048),
+);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  fakeStorage.reset();
+  mockState.erased = false;
+  mockState.writes.length = 0;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.co";
+  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe("purgeProfileFiles against a commit in flight", () => {
+  it.each([
+    ["profile-images", AVATAR, PNG_BYTES],
+    ["profile-media", INTRO, MP4],
+  ])(
+    "deletes a %s copy that lands as the staged purge deletes its source",
+    async (bucket, grant, bytes) => {
+      fakeStorage.put("upload-staging", `${bucket}/${grant}`, bytes);
+      // The commit's copy read the source before the staged delete and lands just as it runs.
+      let landed: string | null = null;
+      fakeStorage.hooks.beforeRemove = async (removing) => {
+        if (removing !== "upload-staging" || landed) return;
+        landed = await publishStaged(bucket, grant, "in-flight-commit");
+      };
+
+      const failures = await purgeProfileFiles(prisma, USER);
+
+      expect(landed).toMatch(new RegExp(`^${grant.slice(0, -4)}\\.`));
+      expect(failures).toEqual([]);
+      expect(fakeStorage.keys(bucket)).toEqual([]);
+      expect(fakeStorage.keys("upload-staging")).toEqual([]);
+    },
+  );
+});
+
+describe("a commit whose copy runs after the staged purge", () => {
+  /** Erasure scrubs and purges between the commit's staged read and its copy. */
+  function eraseBeforeCopy() {
+    fakeStorage.hooks.beforeCopy = async () => {
+      fakeStorage.hooks.beforeCopy = null;
+      mockState.erased = true;
+      await purgeProfileFiles(prisma, USER);
+    };
+  }
+
+  it("fails the avatar copy and publishes nothing", async () => {
+    fakeStorage.put("upload-staging", `profile-images/${AVATAR}`, PNG_BYTES);
+    eraseBeforeCopy();
+
+    const result = await commitImageUpload(
+      { target: "AVATAR", userId: USER },
+      AVATAR,
+    );
+
+    expect(result).toEqual({ ok: false, code: "STORAGE_UNAVAILABLE" });
+    expect(fakeStorage.keys("profile-images")).toEqual([]);
+    expect(fakeStorage.keys("upload-staging")).toEqual([]);
+    expect(mockState.writes).toEqual([]);
+  });
+
+  it("fails the intro video copy and publishes nothing", async () => {
+    fakeStorage.put("upload-staging", `profile-media/${INTRO}`, MP4);
+    eraseBeforeCopy();
+
+    const result = await commitIntroVideo(
+      { consultantProfileId: PROFILE, userId: USER },
+      INTRO,
+    );
+
+    expect(result).toEqual({ ok: false, code: "STORAGE_UNAVAILABLE" });
+    expect(fakeStorage.keys("profile-media")).toEqual([]);
+    expect(fakeStorage.keys("upload-staging")).toEqual([]);
+    expect(mockState.writes).toEqual([]);
+  });
+});
