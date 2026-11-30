@@ -60,7 +60,7 @@ import {
   getMeetingOwnershipInfo,
 } from "@/lib/stream/recording-utils";
 
-/** Uploaded recordings a session may hold, live upload sessions included. */
+/** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
 const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
 /** The server probe's whole budget; the edge times a request out near 26 s. */
 const PROBE_TIMEOUT_MS = 15_000;
@@ -132,7 +132,14 @@ const uploadGateSelect = {
         take: 1,
       },
       _count: {
-        select: { recordings: { where: { origin: RecordingOrigin.UPLOAD } } },
+        select: {
+          recordings: {
+            where: {
+              origin: RecordingOrigin.UPLOAD,
+              status: { not: RecordingStatus.EXPIRED },
+            },
+          },
+        },
       },
       recordingConsents: { select: { userId: true, decision: true } },
     },
