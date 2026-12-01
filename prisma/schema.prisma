@@ -6566,6 +6566,10 @@ model Dispute {
   /// and on a terminal row whose figure is not known; readers then count the
   /// whole `amountPaise` for LOST, CHARGE_REFUNDED and CLOSED.
   deductedAmountPaise BigInt?
+  /// When the dispute reached its terminal status. Edits to the row after that leave
+  /// it alone, so a deadline counted from the verdict does not restart. Reserved:
+  /// nothing writes or reads it yet.
+  decidedAt           DateTime?      @db.Timestamptz
   currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway
   status              DisputeStatus
