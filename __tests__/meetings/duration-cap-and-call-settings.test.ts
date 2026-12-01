@@ -552,6 +552,178 @@ describe("provisionAppointmentMeeting", () => {
     });
   });
 
+  it("refuses a room whose Meeting an upload's verify saved ended meanwhile, and takes the new members back out", async () => {
+    const startsAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const endsAt = new Date(startsAt.getTime() + 30 * 60 * 1000);
+    mockGetSession.mockResolvedValue({
+      user: {
+        id: "host-1",
+        role: "CONSULTANT",
+        consultantProfileId: "cp-host",
+      },
+    });
+    // The first read finds no room; the verify then saves its ended one first.
+    const sealed = {
+      id: "meeting-upload",
+      streamCallId: "occurrence-slot-1",
+      endedAt: endsAt,
+      endedReason: "stream_not_found",
+    };
+    mockMeetingFindUnique.mockResolvedValueOnce(null).mockResolvedValue(sealed);
+    mockMeetingFindFirst.mockResolvedValue(sealed);
+    mockAppointmentFindUnique.mockResolvedValue({ organizationId: null });
+    mockMeetingCreate.mockRejectedValue(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+    mockSlotFindUnique.mockResolvedValue({
+      id: "slot-1",
+      startsAt,
+      endsAt,
+      isTentative: false,
+      completionStatus: "SCHEDULED",
+      deletedAt: null,
+      appointmentId: "appt-1",
+      consultantProfileId: "cp-host",
+      appointment: {
+        appointmentType: "TRIAL",
+        organizationId: null,
+        deletedAt: null,
+        participants: [],
+        consultation: null,
+        subscription: null,
+        webinar: null,
+        class: null,
+        trial: {
+          status: "SCHEDULED",
+          subscriptionPlan: {
+            title: "Trial Session",
+            consultantProfile: {
+              id: "cp-host",
+              userId: "host-1",
+              user: { name: "Dr. Host" },
+            },
+          },
+        },
+      },
+    });
+    mockParticipantFindMany.mockResolvedValue([
+      { user: { id: "client-1", name: "Client" } },
+    ]);
+    mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
+    mockGetOrCreate.mockResolvedValue({});
+    mockUpdateCallMembers.mockResolvedValue({});
+
+    const res = await provisionAppointmentMeeting({
+      id: "slot-1",
+      startsAt,
+      endsAt,
+      isTentative: false,
+      appointmentId: "appt-1",
+    });
+
+    expect(res).toEqual({
+      ok: false,
+      refusal: "This session has already ended.",
+    });
+    expect(mockUpdateCallMembers).toHaveBeenCalledWith("occurrence-slot-1", {
+      remove_members: ["host-1", "client-1"],
+    });
+  });
+
+  it.each([
+    [
+      "an ended room an upload's verify saved",
+      { endedAt: new Date(), endedReason: "stream_not_found" },
+      true,
+    ],
+    [
+      "a live room a concurrent visit saved",
+      { endedAt: null, endedReason: null },
+      false,
+    ],
+  ])(
+    "when the recheck before the save refuses, %s decides whether the new members leave the call",
+    async (_label, meeting, removed) => {
+      const startsAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      const endsAt = new Date(startsAt.getTime() + 30 * 60 * 1000);
+      mockGetSession.mockResolvedValue({
+        user: {
+          id: "host-1",
+          role: "CONSULTANT",
+          consultantProfileId: "cp-host",
+        },
+      });
+      mockMeetingFindUnique.mockResolvedValue(null);
+      const saved = {
+        id: "meeting-x",
+        streamCallId: "occurrence-slot-1",
+        ...meeting,
+      };
+      mockMeetingFindFirst.mockResolvedValue(saved);
+      mockAppointmentFindUnique.mockResolvedValue({ organizationId: null });
+      const slot = (ended: boolean) => ({
+        id: "slot-1",
+        startsAt,
+        endsAt,
+        isTentative: false,
+        completionStatus: "SCHEDULED",
+        deletedAt: null,
+        appointmentId: "appt-1",
+        consultantProfileId: "cp-host",
+        meeting: ended
+          ? { endedAt: endsAt, endedReason: "stream_not_found" }
+          : null,
+        appointment: {
+          appointmentType: "TRIAL",
+          organizationId: null,
+          deletedAt: null,
+          participants: [],
+          consultation: null,
+          subscription: null,
+          webinar: null,
+          class: null,
+          trial: {
+            status: "SCHEDULED",
+            subscriptionPlan: {
+              title: "Trial Session",
+              consultantProfile: {
+                id: "cp-host",
+                userId: "host-1",
+                user: { name: "Dr. Host" },
+              },
+            },
+          },
+        },
+      });
+      // The occurrence reads as ended only once the call exists: the verify committed in between.
+      mockSlotFindUnique.mockImplementation(async () =>
+        slot(mockGetOrCreate.mock.calls.length > 0),
+      );
+      mockParticipantFindMany.mockResolvedValue([
+        { user: { id: "client-1", name: "Client" } },
+      ]);
+      mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
+      mockGetOrCreate.mockResolvedValue({});
+      mockUpdateCallMembers.mockResolvedValue({});
+
+      await expect(
+        provisionAppointmentMeeting({
+          id: "slot-1",
+          startsAt,
+          endsAt,
+          isTentative: false,
+          appointmentId: "appt-1",
+        }),
+      ).rejects.toThrow("This session has already ended.");
+
+      expect(mockUpdateCallMembers.mock.calls).toEqual(
+        removed
+          ? [["occurrence-slot-1", { remove_members: ["host-1", "client-1"] }]]
+          : [],
+      );
+    },
+  );
+
   it("caps a webinar room at the instance override plus headroom, excluding owner and presenter roles", async () => {
     const startsAt = new Date(Date.now() + 5 * 60 * 1000);
     const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);

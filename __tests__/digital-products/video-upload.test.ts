@@ -366,13 +366,17 @@ describe("category and caps", () => {
   });
 
   it("takes a 2 GiB video, refuses one byte more, and keeps 250 MB for other categories", async () => {
-    expect(
-      assetUploadRequestSchema.safeParse({
-        fileName: "a.mp4",
-        mimeType: "video/mp4",
-        sizeBytes: 2 * GiB + 1,
-      }).success,
-    ).toBe(false);
+    // A valid multipart request but for its size, so only the 2 GiB cap can refuse it.
+    const over = assetUploadRequestSchema.safeParse({
+      fileName: "a.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 2 * GiB + 1,
+      contentFingerprint: FP,
+    });
+    expect(over.success).toBe(false);
+    expect(over.error?.issues.map((i) => i.path.join("."))).toEqual([
+      "sizeBytes",
+    ]);
     const ok = await reservePendingAsset(video(2 * GiB));
     expect(ok.ok && ok.upload.kind).toBe("multipart");
 
@@ -787,5 +791,22 @@ describe("cancelling a product upload", () => {
       expect.objectContaining({ uploadId: "up_1", bucket: "digital-products" }),
     );
     expect(mockAssets.find((a) => a.id === assetId)).toBeUndefined();
+  });
+});
+
+describe("a product file's name", () => {
+  const request = (fileName: string) =>
+    assetUploadRequestSchema.safeParse({
+      fileName,
+      mimeType: "application/pdf",
+      sizeBytes: 1024,
+    }).success;
+
+  it("may not contain NUL, which Postgres cannot store", () => {
+    expect(request("guide\u0000.pdf")).toBe(false);
+  });
+
+  it("keeps any other Unicode name valid", () => {
+    expect(request("मार्गदर्शिका – 😀.pdf")).toBe(true);
   });
 });

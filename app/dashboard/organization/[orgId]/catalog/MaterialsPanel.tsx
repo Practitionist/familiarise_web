@@ -145,6 +145,8 @@ export function MaterialsPanel({
       />
       {selected && kind?.success ? (
         <MaterialsManager
+          // A fresh manager per plan, so no upload scope carries over between plans.
+          key={`${kind.data}:${selected.id}`}
           kind={kind.data}
           planId={selected.id}
           onChanged={() => {

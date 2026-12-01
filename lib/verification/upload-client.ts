@@ -45,6 +45,29 @@ async function postJson(url: string, body: unknown): Promise<unknown> {
   return json;
 }
 
+/** One commit call; null when a 5xx, no answer or an unreadable body may hide a saved row. */
+async function sendCommit(
+  body: unknown,
+  last: boolean,
+): Promise<CommittedVerificationDocument | null> {
+  const res = await fetch("/api/verification/documents/commit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch((error: unknown) => {
+    if (last) throw error;
+    return null;
+  });
+  if (!res) return null;
+  const json: unknown = await res.json().catch(() => null);
+  const committed = CommittedSchema.safeParse(json);
+  if (res.ok && committed.success) return committed.data.data;
+  if (last || (res.status >= 400 && res.status < 500)) {
+    throw new Error(errorMessageFromBody(json, "Upload failed"));
+  }
+  return null;
+}
+
 /** Uploads one verification document; `onboarding` lets the wizard upload before its profile exists. */
 export async function uploadVerificationDocument(
   file: File,
@@ -71,14 +94,14 @@ export async function uploadVerificationDocument(
     throw new Error("The upload didn't reach storage. Try again.");
   }
 
-  const committed = CommittedSchema.safeParse(
-    await postJson("/api/verification/documents/commit", {
-      storagePath: presign.data.storagePath,
-      originalName: file.name,
-      mimeType: file.type,
-      onboarding: options.onboarding,
-    }),
-  );
-  if (!committed.success) throw new Error("Upload failed");
-  return committed.data.data;
+  const commit = {
+    storagePath: presign.data.storagePath,
+    originalName: file.name,
+    mimeType: file.type,
+    onboarding: options.onboarding,
+  };
+  const document =
+    (await sendCommit(commit, false)) ?? (await sendCommit(commit, true));
+  if (!document) throw new Error("Upload failed");
+  return document;
 }

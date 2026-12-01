@@ -47,8 +47,18 @@ beforeEach(() => {
       },
     },
     occurrences: [
-      { id: "occ-1", ordinal: 1 },
-      { id: "occ-2", ordinal: 2 },
+      {
+        id: "occ-1",
+        ordinal: 1,
+        completionStatus: "SCHEDULED",
+        hostCancelledAt: null,
+      },
+      {
+        id: "occ-2",
+        ordinal: 2,
+        completionStatus: "SCHEDULED",
+        hostCancelledAt: null,
+      },
     ],
   } as never);
   jest
@@ -118,4 +128,43 @@ it("lets a batch-scoped file through only on a live seat on that batch, with the
   const batch = arms.find((a) => "class" in a) as { class: { is: unknown } };
   expect(planWide.classId).toBeNull();
   expect(batch.class.is).toBe(planWide.classPlan.classes.some);
+});
+
+it("binds a session to its live make-up, not the cancelled original that shares its ordinal", async () => {
+  jest.mocked(prisma.planMaterial.count).mockResolvedValue(0);
+  jest.mocked(prisma.appointment.findFirst).mockResolvedValueOnce({
+    consultation: null,
+    subscription: null,
+    trial: null,
+    webinar: null,
+    class: {
+      id: "batch-a",
+      classPlanId: "plan-1",
+      classPlan: { totalSessions: 3, classContents: [] },
+    },
+    occurrences: [
+      {
+        id: "occ-1",
+        ordinal: 1,
+        completionStatus: "COMPLETED",
+        hostCancelledAt: null,
+      },
+      {
+        id: "occ-2-cancelled",
+        ordinal: 2,
+        completionStatus: "CANCELLED",
+        hostCancelledAt: new Date("2026-10-10T04:00:00Z"),
+      },
+      {
+        id: "occ-2-makeup",
+        ordinal: 2,
+        completionStatus: "SCHEDULED",
+        hostCancelledAt: null,
+      },
+    ],
+  } as never);
+  const view = await readBookingMaterials("appt-a", "learner");
+  expect(view?.sessions.map((s) => [s.ordinal, s.occurrenceId])).toEqual([
+    [2, "occ-2-makeup"],
+  ]);
 });

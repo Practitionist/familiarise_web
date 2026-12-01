@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
+import type { OccurrenceCompletionStatus, Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { hostMaterialWhere, materialReaderWhere } from "./material-access";
@@ -69,6 +69,32 @@ function toMaterial(m: Row): BookingMaterial {
   };
 }
 
+const ENDED_UNHELD = new Set<OccurrenceCompletionStatus>([
+  "CANCELLED",
+  "RESCHEDULED",
+  "VOIDED",
+]);
+
+/**
+ * The session the learner attends at an ordinal: its one live row (a make-up
+ * shares the ordinal of the session it replaces), else the earliest row there.
+ */
+function attendedOccurrenceId(
+  occurrences: readonly {
+    id: string;
+    ordinal: number;
+    completionStatus: OccurrenceCompletionStatus;
+    hostCancelledAt: Date | null;
+  }[],
+  ordinal: number,
+): string | null {
+  const atOrdinal = occurrences.filter((o) => o.ordinal === ordinal);
+  const live = atOrdinal.find(
+    (o) => !ENDED_UNHELD.has(o.completionStatus) && o.hostCancelledAt === null,
+  );
+  return (live ?? atOrdinal[0])?.id ?? null;
+}
+
 /**
  * The plan materials of one booking that this viewer may open (host or paid
  * learner), in display order: whole-offering files, then each session's files
@@ -100,8 +126,13 @@ export async function readBookingMaterials(
       },
       occurrences: {
         where: { deletedAt: null },
-        orderBy: { ordinal: "asc" },
-        select: { id: true, ordinal: true },
+        orderBy: [{ ordinal: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          ordinal: true,
+          completionStatus: true,
+          hostCancelledAt: true,
+        },
       },
     },
   });
@@ -157,9 +188,7 @@ export async function readBookingMaterials(
       group = {
         ordinal,
         label: sessionLabel(ordinal, curriculumTitle(ordinal, contents)),
-        occurrenceId:
-          appointment.occurrences.find((o) => o.ordinal === ordinal)?.id ??
-          null,
+        occurrenceId: attendedOccurrenceId(appointment.occurrences, ordinal),
         scheduled,
         materials: [],
       };

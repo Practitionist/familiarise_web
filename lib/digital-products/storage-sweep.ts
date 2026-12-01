@@ -34,6 +34,8 @@ const ORPHAN_PAGE_KEYS = 200;
 const DELETE_CONCURRENCY = 10;
 /** R2 read-backs of expired uploads start only this long into a run; the rest wait for the next. */
 const READBACK_BUDGET_MS = 10_000;
+/** Pages of possibly dead files one run reads, each past the files the ones before could not clear. */
+const DEAD_UPLOAD_PAGES = 4;
 
 /** No verdict field: `failed > 0` makes the run partial. */
 export interface DigitalProductStorageSweepResult {
@@ -215,23 +217,16 @@ async function abortDeadMultipart(
   return held;
 }
 
-/**
- * Clear the dead files among REJECTED, abandoned PENDING and erased creators'
- * SUPERSEDED ones: abort the claimed upload in R2, retire PENDING to REJECTED by
- * CAS before any object delete, and remove a REJECTED row (with its session) only
- * once R2 confirms the abort and the delete. A file whose session was not claimed is
- * left untouched. An erased creator's SUPERSEDED file loses only its session; its object is the erasure purge's.
- */
-async function clearDeadUploads(
-  bucket: string,
+/** The oldest files that may be dead, leaving out `unsettled`: ones an earlier page of this run could not clear. */
+function findDeadUploadCandidates(
   limit: number,
   now: Date,
-  deadline: number,
-  failures: string[],
-): Promise<number> {
+  unsettled: string[],
+): Promise<DeadUploadRow[]> {
   const cutoff = new Date(now.getTime() - DAY_MS);
-  const rows: DeadUploadRow[] = await prisma.digitalProductAsset.findMany({
+  return prisma.digitalProductAsset.findMany({
     where: {
+      ...(unsettled.length > 0 ? { id: { notIn: unsettled } } : {}),
       createdAt: { lt: cutoff },
       OR: [
         { status: "REJECTED" },
@@ -266,6 +261,60 @@ async function clearDeadUploads(
       },
     },
   });
+}
+
+/**
+ * Clear the dead files among REJECTED, abandoned PENDING and erased creators'
+ * SUPERSEDED ones: abort the claimed upload in R2, retire PENDING to REJECTED by
+ * CAS before any object delete, and remove a REJECTED row (with its session) only
+ * once R2 confirms the abort and the delete. A file whose session was not claimed is
+ * left untouched. An erased creator's SUPERSEDED file loses only its session; its object is the erasure purge's.
+ * A full page with files it could not clear is followed by the next page without them, up to
+ * `DEAD_UPLOAD_PAGES`, so files R2 cannot answer for never hold back the ones behind.
+ */
+async function clearDeadUploads(
+  bucket: string,
+  limit: number,
+  now: Date,
+  deadline: number,
+  failures: string[],
+): Promise<number> {
+  const unsettled: string[] = [];
+  let cleared = 0;
+  let settled = 0;
+  for (let page = 0; page < DEAD_UPLOAD_PAGES; page++) {
+    const rows = await findDeadUploadCandidates(limit, now, unsettled);
+    const result = await clearDeadUploadPage(
+      bucket,
+      rows,
+      now,
+      deadline,
+      failures,
+    );
+    cleared += result.cleared;
+    settled += result.removed.size;
+    // A file whose cleanup R2 has not confirmed stays for the next run, and out of this run's later pages.
+    const left = rows.filter((r) => !result.removed.has(r.id)).map((r) => r.id);
+    unsettled.push(...left);
+    if (
+      rows.length < limit ||
+      left.length === 0 ||
+      settled >= limit ||
+      Date.now() >= deadline
+    ) {
+      break;
+    }
+  }
+  return cleared;
+}
+
+async function clearDeadUploadPage(
+  bucket: string,
+  rows: DeadUploadRow[],
+  now: Date,
+  deadline: number,
+  failures: string[],
+): Promise<{ removed: Set<string>; cleared: number }> {
   const { dead, release } = await claimDeadFiles(rows, now, deadline, failures);
   const unaborted = await abortDeadMultipart(bucket, release, failures);
   const deadRows = rows.filter((r) => dead.has(r.id));
@@ -309,7 +358,10 @@ async function clearDeadUploads(
           },
         }),
   ]);
-  return assets.count + sessions.count;
+  return {
+    removed: new Set([...ids, ...erased]),
+    cleared: assets.count + sessions.count,
+  };
 }
 
 async function deleteOrphanPage(

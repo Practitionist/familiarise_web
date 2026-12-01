@@ -187,10 +187,13 @@ export function ProductUploadItem({
     onReservedRef.current = onReserved;
   }, [onFinished, onReserved]);
 
+  /** The last commit's answer, which the list is given once the upload is done. */
+  const lastCommitRef = useRef<CommitResult | null>(null);
   const verifyMultipart = useCallback(async (): Promise<UploadVerdict> => {
     const assetId = assetIdRef.current;
     if (!assetId) return { status: "rejected", message: "Upload it again." };
     const result = await commit(productId, assetId);
+    lastCommitRef.current = result;
     if (result.status === "REJECTED") {
       onFinishedRef.current({
         kind: "judged",
@@ -205,7 +208,7 @@ export function ProductUploadItem({
     onFinishedRef.current({
       kind: "judged",
       name: file?.name ?? "",
-      result: { status: "VERIFIED", reason: null },
+      result: lastCommitRef.current ?? { status: "VERIFIED", reason: null },
     });
   }, [file]);
 
@@ -375,16 +378,21 @@ export function ProductUploadItem({
             : resumeInput.current?.click()
         }
         onCancel={() =>
-          void multipart.cancel().then(() => {
+          void multipart.cancel().then((cleared) => {
+            // A cancel the server did not confirm keeps the row, to cancel again.
+            if (!cleared) return;
             onFinishedRef.current({ kind: "stopped" });
             onDismiss();
           })
         }
         onRetry={() => void multipart.retry()}
+        onDismiss={onDismiss}
         onRemove={() => {
           // A multipart file that reserved its asset is cancelled, so its PENDING row and parts go too.
           if (multipart.row && assetIdRef.current) {
-            void multipart.cancel().then(onDismiss);
+            void multipart.cancel().then((cleared) => {
+              if (cleared) onDismiss();
+            });
             return;
           }
           if (resumeAssetId) {

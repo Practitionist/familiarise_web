@@ -76,7 +76,7 @@ function bucketOf(session: {
 }
 
 /** Assembled at or before this instant, an ASSEMBLED session is past its window. */
-const assembledCutoff = (now: Date) =>
+export const assembledCutoff = (now: Date) =>
   new Date(now.getTime() - ASSEMBLED_TTL_MS);
 
 /** A live upload past its window: OPEN past its session TTL, or ASSEMBLED past its own window. */
@@ -440,7 +440,18 @@ export async function completeUpload(
     return { kind: "assembled" };
   }
   if (session.status !== MultipartUploadStatus.OPEN) return { kind: "closed" };
-  if (session.expiresAt <= now) return { kind: "expired" };
+  if (session.expiresAt <= now) {
+    // A complete R2 committed before expiry whose answer was lost: the object is kept, not expired.
+    try {
+      await heldParts(session);
+    } catch (error) {
+      if (error instanceof R2NoSuchUploadError) {
+        return settleVanishedUpload(session);
+      }
+      throw error;
+    }
+    return { kind: "expired" };
+  }
 
   let parts: Awaited<ReturnType<typeof heldParts>>;
   try {

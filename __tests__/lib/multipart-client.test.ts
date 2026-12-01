@@ -125,6 +125,174 @@ describe("sendMissingParts", () => {
     ).rejects.toThrow(/refused/);
   });
 
+  /** The presign route answers `status` the first `times` times, then signs every asked part. */
+  function throttledPresign(status: number, code: string, times = 1) {
+    let presigns = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      if (!url.endsWith("/parts")) return new Response(null, { status: 200 });
+      presigns += 1;
+      if (presigns <= times) return Response.json({ code }, { status });
+      const { partNumbers } = presignPartsBodySchema.parse(
+        JSON.parse(String(init.body)),
+      );
+      return Response.json({
+        parts: partNumbers.map((n) => ({
+          partNumber: n,
+          url: `https://r2/part/${n}`,
+        })),
+      });
+    }) as unknown as typeof fetch;
+    return () => presigns;
+  }
+
+  it.each([
+    [429, "RATE_LIMITED"],
+    [408, "not-a-code"],
+  ])(
+    "backs off and retries a %s from the presign route instead of failing the upload",
+    async (status, code) => {
+      const presigns = throttledPresign(status, code);
+      await expect(
+        sendMissingParts(PATH, session(), file, {
+          signal: new AbortController().signal,
+          contentFingerprint: FINGERPRINT,
+          onProgress: () => undefined,
+          backoffMs: 1,
+        }),
+      ).resolves.toBeUndefined();
+      expect(presigns()).toBeGreaterThan(1);
+    },
+  );
+
+  it("fails at once on a presign refusal a retry cannot change", async () => {
+    throttledPresign(409, "UPLOAD_CLOSED", Infinity);
+    await expect(
+      sendMissingParts(PATH, session(), file, {
+        signal: new AbortController().signal,
+        contentFingerprint: FINGERPRINT,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      }),
+    ).rejects.toMatchObject({ code: "UPLOAD_CLOSED", status: 409 });
+  });
+
+  it("gives up a stalled part PUT at its deadline and retries it, without a pause", async () => {
+    jest.useFakeTimers();
+    try {
+      const puts: string[] = [];
+      let stalled = false;
+      global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/parts")) {
+          const { partNumbers } = presignPartsBodySchema.parse(
+            JSON.parse(String(init.body)),
+          );
+          return Response.json({
+            parts: partNumbers.map((n) => ({
+              partNumber: n,
+              url: `https://r2/part/${n}`,
+            })),
+          });
+        }
+        puts.push(url);
+        if (url.endsWith("/1") && !stalled) {
+          stalled = true;
+          return new Promise<Response>((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            ),
+          );
+        }
+        return new Response(null, { status: 200 });
+      }) as unknown as typeof fetch;
+      const outer = new AbortController();
+      const done = sendMissingParts(PATH, session(), file, {
+        signal: outer.signal,
+        contentFingerprint: FINGERPRINT,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      });
+      await jest.advanceTimersByTimeAsync(61_000);
+      expect(puts.filter((u) => u.endsWith("/1"))).toHaveLength(2);
+      await expect(done).resolves.toBeUndefined();
+      expect(outer.signal.aborted).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("starts no PUT once a pause lands while the part was being signed", async () => {
+    const controller = new AbortController();
+    const methods: string[] = [];
+    let signParts: () => void = () => undefined;
+    const signed = new Promise<void>((resolve) => {
+      signParts = resolve;
+    });
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      methods.push(init.method ?? "GET");
+      if (url.endsWith("/parts")) {
+        await signed;
+        const { partNumbers } = presignPartsBodySchema.parse(
+          JSON.parse(String(init.body)),
+        );
+        return Response.json({
+          parts: partNumbers.map((n) => ({
+            partNumber: n,
+            url: `https://r2/part/${n}`,
+          })),
+        });
+      }
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    const done = sendMissingParts(PATH, session(), file, {
+      signal: controller.signal,
+      contentFingerprint: FINGERPRINT,
+      onProgress: () => undefined,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    controller.abort(new Error("paused"));
+    signParts();
+    await expect(done).rejects.toThrow("paused");
+    expect(methods).not.toContain("PUT");
+  });
+
+  it("gives up a stalled part-signing request at its deadline and signs again", async () => {
+    jest.useFakeTimers();
+    try {
+      let presigns = 0;
+      global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/parts")) return new Response(null, { status: 200 });
+        presigns += 1;
+        if (presigns === 1) {
+          return new Promise<Response>((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            ),
+          );
+        }
+        const { partNumbers } = presignPartsBodySchema.parse(
+          JSON.parse(String(init.body)),
+        );
+        return Response.json({
+          parts: partNumbers.map((n) => ({
+            partNumber: n,
+            url: `https://r2/part/${n}`,
+          })),
+        });
+      }) as unknown as typeof fetch;
+      const done = sendMissingParts(PATH, session(), file, {
+        signal: new AbortController().signal,
+        contentFingerprint: FINGERPRINT,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      });
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(presigns).toBeGreaterThan(1);
+      await expect(done).resolves.toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("pausing aborts the in-flight PUTs and sends nothing that would close the session", async () => {
     const controller = new AbortController();
     const calls: string[] = [];

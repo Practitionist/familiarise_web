@@ -1,4 +1,4 @@
-import { putFileWithProgress } from "@/lib/documents/direct-upload";
+import { putFileWithProgress, sendCommit } from "@/lib/documents/direct-upload";
 import { probeLocalFile } from "@/lib/storage/multipart-client";
 import {
   INTRO_VIDEO_CONTENT_TYPE,
@@ -41,10 +41,10 @@ export class IntroVideoUploadError extends Error {
   }
 }
 
-async function send(url: string, init: RequestInit): Promise<unknown> {
+async function answer(request: Promise<Response>): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(url, init);
+    res = await request;
   } catch {
     throw new IntroVideoUploadError({ code: "SERVER_ERROR" });
   }
@@ -55,6 +55,8 @@ async function send(url: string, init: RequestInit): Promise<unknown> {
     parsed.success ? parsed.data : { code: "SERVER_ERROR" },
   );
 }
+
+const send = (url: string, init: RequestInit) => answer(fetch(url, init));
 
 const postJson = (url: string, body: unknown) =>
   send(url, {
@@ -100,9 +102,11 @@ export async function uploadIntroVideo(
 
   onStage({ kind: "verifying" });
   const committed = IntroVideoCommitResponseSchema.safeParse(
-    await postJson("/api/consultant/intro-video/commit", {
-      path: presign.data.path,
-    }),
+    await answer(
+      sendCommit("/api/consultant/intro-video/commit", {
+        path: presign.data.path,
+      }),
+    ),
   );
   if (!committed.success) {
     throw new IntroVideoUploadError({ code: "SERVER_ERROR" });
