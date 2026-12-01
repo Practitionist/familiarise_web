@@ -98,7 +98,10 @@ import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 // Late-bound cycle: reversal-engine imports applyRefundCascade from here.
 import { clawBackCompletedOrgPayout } from "./reversal-engine";
-import { retireSupersededPlaceholderTx } from "./refund-placeholder";
+import {
+  retireSupersededPlaceholderTx,
+  settleAdoptedLateSuccess,
+} from "./refund-placeholder";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -878,7 +881,11 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // step (settle cascade, result mapping) targets the surviving row.
   let boundRefundRowId = reserved.id;
   // An adopted webhook row's status, and the seat it decided as it inherited the reservation's intent.
-  let adopted: { status: RefundStatus; seat: SeatDecision } | null = null;
+  let adopted: {
+    status: RefundStatus;
+    seat: SeatDecision;
+    settlesLate: boolean;
+  } | null = null;
   if (gateway.refundId && gateway.refundId !== reserved.refundId) {
     try {
       await prisma.refund.updateMany({
@@ -916,12 +923,25 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       if (winner.id === reserved.id) {
         boundRefundRowId = reserved.id;
       } else {
+        // The create call's own answer: processed, or still pending (a declined refund never binds here).
+        const gatewaySays =
+          gateway.status === "SUCCEEDED" ? "processed" : "pending";
         adopted = await withSerializableRetry(() =>
           prisma.$transaction(
-            (tx) => retireSupersededPlaceholderTx(tx, reserved, winner.id),
+            (tx) =>
+              retireSupersededPlaceholderTx(
+                tx,
+                reserved,
+                winner.id,
+                gatewaySays,
+              ),
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
         );
+        if (adopted?.settlesLate) {
+          await settleAdoptedLateSuccess(winner.id, gateway.refundId);
+          adopted = { ...adopted, status: RefundStatus.SUCCEEDED };
+        }
         boundRefundRowId = winner.id;
         reportSentryMessage(
           `Refund bind race adopted webhook row ${winner.id} for payment ${input.paymentId}`,

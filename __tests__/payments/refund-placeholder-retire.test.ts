@@ -44,6 +44,7 @@ describe("retireSupersededPlaceholderTx", () => {
       tx as unknown as Tx,
       placeholder,
       "w-1",
+      "pending",
     );
     expect(tx.refund.deleteMany).toHaveBeenCalledWith({
       where: { id: "ph-1", status: "PENDING", cascadedAt: null },
@@ -57,6 +58,7 @@ describe("retireSupersededPlaceholderTx", () => {
       tx as unknown as Tx,
       placeholder,
       "w-1",
+      "pending",
     );
     expect(tx.refund.update).not.toHaveBeenCalled();
   });
@@ -64,7 +66,12 @@ describe("retireSupersededPlaceholderTx", () => {
   it("refuses when the placeholder survives in another state", async () => {
     const tx = fakeTx(0, { id: "ph-1" });
     await expect(
-      retireSupersededPlaceholderTx(tx as unknown as Tx, placeholder, "w-1"),
+      retireSupersededPlaceholderTx(
+        tx as unknown as Tx,
+        placeholder,
+        "w-1",
+        "pending",
+      ),
     ).rejects.toThrow(/refusing to retire/);
     expect(tx.refund.update).not.toHaveBeenCalled();
   });
@@ -99,6 +106,7 @@ describe("retireSupersededPlaceholderTx", () => {
         tx as unknown as Tx,
         { ...placeholder, metadata: { seatIntent: intent } },
         "w-1",
+        "processed",
       ),
     ).resolves.toMatchObject({ seat: { endsSeat: true } });
     expect(tx.refund.updateMany).toHaveBeenCalledWith({
@@ -118,11 +126,13 @@ describe("retireSupersededPlaceholderTx", () => {
   });
 
   it.each([
-    ["FAILED", 1],
-    ["PENDING", 0],
+    ["FAILED", "failed", 1, false],
+    ["FAILED", "processed", 0, true],
+    ["FAILED", "pending", 0, false],
+    ["PENDING", "failed", 0, false],
   ] as const)(
-    "a %s winner that inherits the placeholder's owed-refund claim gives it back and counts the drive, in the same transaction",
-    async (status, times) => {
+    "a %s winner the gateway says is %s: the owed-refund claim is given back %i times, and a late success is asked for: %s",
+    async (status, gatewaySays, times, settlesLate) => {
       const tx = fakeTx(1, null);
       tx.refund.findUniqueOrThrow.mockResolvedValue({ metadata: {}, status });
       const settledOwed = {
@@ -134,11 +144,14 @@ describe("retireSupersededPlaceholderTx", () => {
         note: "",
       };
 
-      await retireSupersededPlaceholderTx(
+      const retired = await retireSupersededPlaceholderTx(
         tx as unknown as Tx,
         { ...placeholder, metadata: { settledOwed } },
         "w-1",
+        gatewaySays,
       );
+
+      expect(retired?.settlesLate).toBe(settlesLate);
 
       expect(mockRestoreOwed.mock.calls).toEqual(
         Array(times).fill([tx, "w-1"]),

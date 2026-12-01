@@ -1,5 +1,5 @@
 import type { Prisma, RefundStatus } from "@prisma/client";
-import type { Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { settleRefundSeatTx, type SeatDecision } from "./refund-seat";
 import {
   countOwedDriveFailure,
@@ -12,10 +12,15 @@ function jsonObject(value: Prisma.JsonValue | null): Record<string, unknown> {
     : {};
 }
 
+/** What the gateway says now about the refund a webhook row records; the stored status alone decides nothing. */
+export type GatewayRefundAnswer = "processed" | "failed" | "pending";
+
 /**
  * Retires a `pending_` placeholder whose gateway refund id a webhook row already holds, re-pointing a bound support
- * recommendation first (its FK is Restrict). A winner already SUCCEEDED decides its seat here, from the inherited intent;
- * one already FAILED gives back the owed refund the placeholder settled and counts the marker's failed drive.
+ * recommendation first (its FK is Restrict). A winner already SUCCEEDED decides its seat here, from the inherited intent.
+ * A winner stored FAILED gives back the owed refund the placeholder settled, and counts the failed drive, only when the
+ * gateway says failed; when it says processed, `settlesLate` asks the caller to run {@link settleAdoptedLateSuccess}
+ * after this commits; when it says pending, nothing is given back and a later webhook or pass settles the row.
  */
 export async function retireSupersededPlaceholderTx(
   tx: Tx,
@@ -25,7 +30,12 @@ export async function retireSupersededPlaceholderTx(
     metadata: Prisma.JsonValue | null;
   },
   winnerId: string,
-): Promise<{ status: RefundStatus; seat: SeatDecision } | null> {
+  gatewaySays: GatewayRefundAnswer,
+): Promise<{
+  status: RefundStatus;
+  seat: SeatDecision;
+  settlesLate: boolean;
+} | null> {
   const winner = await tx.refund.findUniqueOrThrow({
     where: { id: winnerId },
     select: { metadata: true, status: true },
@@ -58,8 +68,8 @@ export async function retireSupersededPlaceholderTx(
       } as Prisma.InputJsonValue,
     },
   });
-  // A winner already FAILED now carries the placeholder's owed-refund claim: given back, and the drive counted.
-  if (winner.status === "FAILED") {
+  // A winner stored FAILED now carries the placeholder's owed-refund claim: given back only on the gateway's own failure.
+  if (winner.status === "FAILED" && gatewaySays === "failed") {
     await restoreOwedOnFailedRefund(tx, winnerId);
     await countOwedDriveFailure(tx, winnerId);
   }
@@ -67,5 +77,33 @@ export async function retireSupersededPlaceholderTx(
   return {
     status: winner.status,
     seat: await settleRefundSeatTx(tx, winnerId),
+    settlesLate: winner.status === "FAILED" && gatewaySays === "processed",
   };
+}
+
+/**
+ * A winner stored FAILED whose refund the gateway processed takes the webhook's late success, in its own transaction:
+ * it settles once (`cascadedAt`), takes any given-back owed refund off again, and decides the seat.
+ */
+export async function settleAdoptedLateSuccess(
+  winnerId: string,
+  gatewayRefundId: string,
+): Promise<void> {
+  const winner = await prisma.refund.findUniqueOrThrow({
+    where: { id: winnerId },
+    select: {
+      amountPaise: true,
+      currency: true,
+      payment: { select: { paymentIntent: true, gatewayPaymentId: true } },
+    },
+  });
+  const { handleRefundCreated } = await import("@/app/api/webhooks/utils");
+  await handleRefundCreated(
+    gatewayRefundId,
+    winner.payment.paymentIntent,
+    winner.amountPaise,
+    winner.currency,
+    "processed",
+    winner.payment.gatewayPaymentId ?? undefined,
+  );
 }
