@@ -49,6 +49,7 @@ import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isExclusionViolation, isWriteConflict } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
+import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import {
   isDeadOccurrence,
   liveOccurrenceWhere,
@@ -2107,6 +2108,10 @@ async function heldSeatRefusal(
     const first = sessions.find((s) => !isDeadOccurrence(s));
     if (!first) return "the webinar has no live session";
     if (first.endsAt < now) return "the webinar has ended";
+    // Checkout's own sale rule; a seat paid inside its hold skips it.
+    if (!args.paidInsideHold && webinarSaleClosed(first.startsAt, now)) {
+      return "the webinar has started";
+    }
   } else {
     const batch = await tx.class.findUnique({
       where: { id: eventId },

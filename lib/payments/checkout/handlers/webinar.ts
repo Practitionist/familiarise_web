@@ -8,6 +8,11 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  WEBINAR_STARTED_MESSAGE,
+  webinarSaleClosed,
+} from "@/lib/booking/webinar-sale";
 import {
   alreadyHeldSeatError,
   findPriorSeatPayment,
@@ -89,12 +94,10 @@ export async function handleWebinarCheckout(
     );
   }
 
-  // A webinar stays SCHEDULED while it runs: a late joiner may buy until its end time.
+  // Sales close when the session starts; a seat held before it and paid inside its hold is honoured at capture.
   const masterSlot = webinar.appointment.occurrences[0];
-  if (masterSlot.endsAt < new Date()) {
-    throw new Error(
-      "This webinar has already ended. It can no longer accept registrations.",
-    );
+  if (webinarSaleClosed(masterSlot.startsAt)) {
+    throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
   }
 
   // Check if user is already registered for this webinar

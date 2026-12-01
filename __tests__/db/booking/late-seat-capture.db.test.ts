@@ -143,6 +143,32 @@ describe("a capture on a HELD webinar seat", () => {
     expect(event?.message).toContain("the webinar has ended");
   });
 
+  it("after the session started, confirms a seat paid inside its hold and releases one paid after it lapsed", async () => {
+    // Both sessions started ten minutes ago and run another fifty.
+    const startedAt = new Date(Date.now() - 10 * 60_000);
+    const honoured = await heldSeatOn(startedAt);
+    const lapsed = await heldSeatOn(startedAt);
+
+    expect(
+      await capture(honoured.webinar.appointmentId, honoured.buyer.userId, {
+        paidInsideHold: true,
+      }),
+    ).toEqual({ capturedAfterTerminal: false });
+    expect(await seatStatus(honoured.seatId)).toBe("CONFIRMED");
+
+    expect(
+      await capture(lapsed.webinar.appointmentId, lapsed.buyer.userId, {
+        paidInsideHold: false,
+      }),
+    ).toEqual({ capturedAfterTerminal: true, seatReleased: true });
+    expect(await seatStatus(lapsed.seatId)).toBe("CANCELLED");
+    const event = await prisma.systemEvent.findFirst({
+      where: { correlationId: `capture-unseated-seat:${lapsed.seatId}` },
+      select: { message: true },
+    });
+    expect(event?.message).toContain("the webinar has started");
+  });
+
   it("releases the seat when the buyer holds a confirmed session at that time", async () => {
     const { webinar, buyer, seatId } = await heldSeatOn();
     await seedOneToOne(
