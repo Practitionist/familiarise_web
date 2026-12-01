@@ -176,6 +176,8 @@ async function stageStuck(
       retryCount: over.retryCount ?? 0,
     },
   });
+  // The first send recorded the fund account of the payout's account.
+  await prisma.$executeRaw`UPDATE "ConsultantPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
   // The account was last written before the first submission, and the row has sat a day past the stuck threshold.
   await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "consultantProfileId" = (SELECT "consultantProfileId" FROM "ConsultantPayout" WHERE id = ${payoutId})`;
   await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
@@ -434,6 +436,7 @@ describe("the organisation rail", () => {
         periodEnd: submittedAt,
         tdsDeductedAt: submittedAt,
         debitAccountHash: debitAccountFingerprint(),
+        sentFundAccountId: account.razorpayFundAccountId,
         retryCount: over.retryCount ?? 0,
         failureReason:
           over.status === "PROCESSING"
