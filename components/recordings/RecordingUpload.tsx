@@ -148,6 +148,7 @@ export function RecordingUploadControl({
           onCancel={() => void upload.cancel()}
           onRetry={() => void upload.retry()}
           onRemove={upload.remove}
+          onDismiss={upload.remove}
         />
       )}
       <input

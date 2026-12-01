@@ -101,4 +101,21 @@ describe("a product file's multipart row", () => {
     );
     expect(sent).not.toContain(`POST ${PATH}/parts`);
   }, 15_000);
+
+  it("a finished row is handed to the list to dismiss, sending no cancel", async () => {
+    mockRoutes("ASSEMBLED", (_method, url) =>
+      url === COMMIT
+        ? json({ data: { status: "VERIFIED", reason: null } })
+        : null,
+    );
+    const { onDismiss } = renderItem();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /dismiss course\.mp4/i }),
+    );
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(sent.some((s) => s.startsWith("DELETE"))).toBe(false);
+  });
 });

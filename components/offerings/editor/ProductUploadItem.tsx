@@ -383,6 +383,7 @@ export function ProductUploadItem({
           })
         }
         onRetry={() => void multipart.retry()}
+        onDismiss={onDismiss}
         onRemove={() => {
           // A multipart file that reserved its asset is cancelled, so its PENDING row and parts go too.
           if (multipart.row && assetIdRef.current) {

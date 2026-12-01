@@ -779,4 +779,20 @@ describe("upload row ownership", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
     );
   }, 20_000);
+
+  it("a finished row can be dismissed, and another part uploaded", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /dismiss talk\.mp4/i }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    ).toBeInTheDocument();
+    expect(calls()).not.toContain("DELETE /s-1");
+  });
 });
