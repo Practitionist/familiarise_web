@@ -2328,6 +2328,10 @@ model OrganizationPayout {
   /// an unknown gateway id, a changed debit account); cleared only by the operator's
   /// resolution. Reserved: nothing writes or reads it yet.
   needsReconciliationAt DateTime?           @db.Timestamptz
+  /// A hash of the debit account and credential scope this payout was first sent under,
+  /// so a retry or a lookup never runs under a different one. Reserved: nothing writes
+  /// or reads it yet.
+  debitAccountHash      String?
   mustPayByDate         DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
   paRouteProvider       PayoutRailProvider?
@@ -6790,6 +6794,10 @@ model ConsultantPayout {
   /// an unknown gateway id, a changed debit account); cleared only by the operator's
   /// resolution. Reserved: nothing writes or reads it yet.
   needsReconciliationAt DateTime? @db.Timestamptz
+  /// A hash of the debit account and credential scope this payout was first sent under,
+  /// so a retry or a lookup never runs under a different one. Reserved: nothing writes
+  /// or reads it yet.
+  debitAccountHash      String?
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
   // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
   // collected from earlier ones (−), and excess TDS credited back in cash.
