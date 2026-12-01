@@ -5501,7 +5501,7 @@ model PlanMaterial {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  // One session's material: its ordinal, optionally narrowed to one class or webinar. Reserved: nothing writes or reads them yet.
+  // One session's material: its ordinal, optionally narrowed to one class or webinar.
   sessionOrdinal Int?
   // Keyed with the plan column, so a narrowing class or webinar is always one of the row's own plan.
   class          Class?   @relation(fields: [classId, classPlanId], references: [id, classPlanId], onUpdate: Cascade, onDelete: Cascade)
@@ -5509,7 +5509,7 @@ model PlanMaterial {
   webinar        Webinar? @relation(fields: [webinarId, webinarPlanId], references: [id, webinarPlanId], onUpdate: Cascade, onDelete: Cascade)
   webinarId      String?
 
-  // The storage object is gone. Reserved: nothing writes or reads them yet.
+  // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
   missingDetectedAt DateTime?
 
