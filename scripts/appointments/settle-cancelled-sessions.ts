@@ -72,7 +72,9 @@ import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
+  awaitsDisputeFigure,
   driveRefundOwed,
+  stampOwedOrHeld,
   stampRefundOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
@@ -525,8 +527,6 @@ async function refundSeatForSession(
     joinedAt,
     sessionsPurchased,
   );
-  const amountPaise = await capToBalance(payment, unitPaise);
-  if (amountPaise <= 0) return false;
   const voided = session.completionStatus === OccurrenceCompletionStatus.VOIDED;
   const hostVoid =
     voided &&
@@ -535,17 +535,52 @@ async function refundSeatForSession(
   // A seat holder who cancelled the session themself is refunded under a reason that stays optional.
   const ownCancel =
     !voided && (await sessionCancelledBy(session.id)) === payment.userId;
-  return refundAndTell(session, payment, {
-    amountPaise,
-    dedupeKey,
-    reason: ownCancel
-      ? CLASS_SESSION_REFUND_REASON.OWN_CANCEL
-      : !voided
-        ? CLASS_SESSION_REFUND_REASON.HOST_CANCELLED
-        : hostVoid
-          ? CLASS_SESSION_REFUND_REASON.HOST_VOIDED
-          : CLASS_SESSION_REFUND_REASON.VOIDED,
-  });
+  const reason = ownCancel
+    ? CLASS_SESSION_REFUND_REASON.OWN_CANCEL
+    : !voided
+      ? CLASS_SESSION_REFUND_REASON.HOST_CANCELLED
+      : hostVoid
+        ? CLASS_SESSION_REFUND_REASON.HOST_VOIDED
+        : CLASS_SESSION_REFUND_REASON.VOIDED;
+  // While a dispute's figure is awaited the unit waits whole on a marker the figure nets, never capped to nothing.
+  if (await awaitsDisputeFigure(prisma, payment.id)) {
+    await stampSessionRefundWaiting(payment, unitPaise, dedupeKey, reason);
+    return false;
+  }
+  const amountPaise = await capToBalance(payment, unitPaise);
+  if (amountPaise <= 0) return false;
+  return refundAndTell(session, payment, { amountPaise, dedupeKey, reason });
+}
+
+/** The session's unit owed on the payment, on the balance that leaves a figure-less dispute out; another door's marker holds it for a person. */
+async function stampSessionRefundWaiting(
+  payment: SeatPayment,
+  unitPaise: number,
+  dedupeKey: string,
+  reason: string,
+): Promise<void> {
+  await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const balance = await tx.payment.findUnique({
+          where: { id: payment.id },
+          select: REFUNDABLE_BALANCE_SELECT,
+        });
+        const amountPaise = Math.min(
+          unitPaise,
+          balance ? owedBalancePaise(payment.amount, balance) : 0,
+        );
+        if (amountPaise <= 0) return;
+        await stampOwedOrHeld(tx, {
+          paymentId: payment.id,
+          amountPaise,
+          key: dedupeKey,
+          reason,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
 }
 
 /** Who cancelled the session, from its cancel's history row; null for a void or an unattributed cancel. */

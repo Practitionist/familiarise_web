@@ -225,6 +225,7 @@ export function releasedSeatOwedPaise(args: {
       deductedAmountPaise: number | null;
     }[];
   };
+  /** What else comes off: the bank's return no owed refund absorbed, and a session refund already owed. */
   lessReturnedPaise?: number;
 }): number {
   const { payment } = args;
@@ -517,14 +518,22 @@ const SEAT_REFUND_KEY_PREFIXES = [
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */
 const PAYMENT_KEYED_PREFIXES = ["occ:", ...SEAT_REFUND_KEY_PREFIXES] as const;
 
-/** Whether a refund on `paymentId` returns sessions of it: the one dedupe-key predicate. */
-function returnsSessionsOf(dedupeKey: string | null, paymentId: string) {
-  if (!dedupeKey) return false;
-  if (dedupeKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)) return true;
+/** Whether a key returns this payment's undelivered sessions, by one session or the seat: never an incident's delivered-session void. */
+export function returnsUndeliveredSessionsOf(
+  dedupeKey: string,
+  paymentId: string,
+): boolean {
   return (
     PAYMENT_KEYED_PREFIXES.some((prefix) => dedupeKey.startsWith(prefix)) &&
     dedupeKey.endsWith(`:pay:${paymentId}`)
   );
+}
+
+/** Whether a refund on `paymentId` returns sessions of it: the one dedupe-key predicate. */
+function returnsSessionsOf(dedupeKey: string | null, paymentId: string) {
+  if (!dedupeKey) return false;
+  if (dedupeKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)) return true;
+  return returnsUndeliveredSessionsOf(dedupeKey, paymentId);
 }
 
 /**

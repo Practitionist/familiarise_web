@@ -26,6 +26,7 @@ import { withFigureAwareRefundCap } from "./harness-refund-cap";
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 import { readDisputesAwaitingFigure } from "../../../lib/backoffice/needs-human";
+import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import {
   leaveEventSeat,
   quoteSeatLeave,
@@ -375,17 +376,16 @@ describe("a figure-less close that commits while the owed refund is being driven
 
     expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
-    // The seat's own 5,000 met the 3,000 left on the session refund: 2,000 is for a person, raised once.
-    const held = await prisma.systemEvent.findMany({
-      where: {
-        correlationId: {
-          startsWith: `${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:`,
+    // The session refund already owed is part of the seat's undelivered share: nothing more is raised for a person.
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          correlationId: {
+            startsWith: `${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:`,
+          },
         },
-      },
-      select: { context: true },
-    });
-    expect(held).toHaveLength(1);
-    expect(held[0].context).toMatchObject({ owedPaise: 200_000 });
+      }),
+    ).toBe(0);
     const participant = await prisma.appointmentParticipant.findFirstOrThrow({
       where: { paymentId: seat.paymentId },
       select: { id: true, status: true },
@@ -541,6 +541,66 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     await retryAutoRefunds({ limit: 50 });
 
     expect(await refundedPaise(seat.paymentId)).toBe(500_000);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
+});
+
+describe("a class session voided while the payment's dispute waits for its figure: an 8,000-rupee seat, 2 of 8 delivered, 1,000 a session", () => {
+  const OWNER = { price: 800_000, sessions: 8, delivered: 2 };
+  const DAY_MS = 86_400_000;
+
+  /** The dispute decided `status` with no figure, then the seat's third session voided by an outage and settled. */
+  async function voidedWhileWaiting(status: string) {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+    await handleDisputeUpdated(dispute.disputeId, status, null, null, null);
+    const startsAt = new Date(Date.now() - 16 * DAY_MS);
+    const voidedAt = new Date(Date.now() - 15 * DAY_MS);
+    const occurrenceId = cls.occurrenceIds[OWNER.delivered];
+    await prisma.appointmentOccurrence.update({
+      where: { id: occurrenceId },
+      data: {
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 60 * 60_000),
+        completionStatus: "VOIDED",
+        outcome: "PLATFORM_OUTAGE",
+        outcomeAt: voidedAt,
+        voidedAt,
+      },
+    });
+    await settleCancelledSessionForOne(occurrenceId);
+    await settleCancelledSessionForOne(occurrenceId);
+    return { paymentId: seat.paymentId, disputeId: dispute.disputeId };
+  }
+
+  const sweepTwice = async (paymentId: string) => {
+    await pastGrace(paymentId);
+    await retryAutoRefunds({ limit: 50 });
+    await retryAutoRefunds({ limit: 50 });
+  };
+
+  it("closed, then the figure is recorded as 0: the session's 1,000 waited whole and is refunded once", async () => {
+    const seat = await voidedWhileWaiting("closed");
+    expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(100_000);
+
+    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 0);
+    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 0);
+    await sweepTwice(seat.paymentId);
+
+    expect(await refundsOf(seat.paymentId)).toEqual([100_000]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("lost, then the figure is 3,000: the learner ends with the 3,000 left of the 6,000 undelivered, once", async () => {
+    const seat = await voidedWhileWaiting("lost");
+
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, 300_000);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, 300_000);
+    await sweepTwice(seat.paymentId);
+
+    expect(await refundedPaise(seat.paymentId)).toBe(300_000);
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
   });
 });

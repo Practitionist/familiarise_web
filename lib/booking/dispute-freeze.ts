@@ -29,6 +29,7 @@ import { releaseParticipant } from "@/lib/booking/participants";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
+import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import {
   netOwedOfDisputeReturn,
   stampOwedOrHeld,
@@ -452,7 +453,18 @@ export async function applyDisputeVerdictToBooking(
     args.settledAs === "lost"
   ) {
     // A refund the payment already owed comes off by the bank's return first,
-    // once; the seat's share then comes off by only what that refund did not absorb.
+    // once; the seat's share then comes off by only what that refund did not absorb,
+    // and by a refund still owed for its own undelivered sessions, which the share includes.
+    const owedBefore = await tx.payment.findUnique({
+      where: { id: payment.id },
+      select: { refundOwedKey: true, refundOwedPaise: true },
+    });
+    const sessionsOwed =
+      owedBefore?.refundOwedKey &&
+      owedBefore.refundOwedPaise !== null &&
+      returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
+        ? Number(owedBefore.refundOwedPaise)
+        : 0;
     const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
     const unabsorbed =
       dispute && !disputeAwaitsFigure(dispute)
@@ -470,7 +482,7 @@ export async function applyDisputeVerdictToBooking(
       booking.id,
       payment,
       args,
-      unabsorbed + otherReturns,
+      unabsorbed + otherReturns + sessionsOwed,
     );
   }
 }
