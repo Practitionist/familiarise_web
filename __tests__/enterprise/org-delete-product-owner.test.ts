@@ -16,11 +16,23 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({
     error: null,
-    member: { id: "mem_1", role: "OWNER" },
+    member: { id: "mem_1", role: "OWNER", userId: "owner_1" },
+    session: { user: { id: "owner_1", name: "Asha Rao", email: null } },
   })),
 }));
 jest.mock("../../lib/data/public-cache", () => ({
   purgeOrgSurfaces: jest.fn(),
+}));
+const mockStageBell = jest.fn(async (_tx: unknown, _args: unknown) => null);
+jest.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: (tx: unknown, args: unknown) => mockStageBell(tx, args),
+}));
+const mockStageEmail = jest.fn(async (_args: unknown, _tx: unknown) => ({
+  list: [],
+}));
+jest.mock("../../lib/email/senders/onboarding", () => ({
+  stageOrgMembershipChangedEmail: (args: unknown, tx: unknown) =>
+    mockStageEmail(args, tx),
 }));
 
 type Org = { id: string; status: string; deletedAt: Date | null };
@@ -55,12 +67,35 @@ const zeroCounts = {
   payouts: 0,
 };
 
+const managers = [
+  { id: "mem_1", userId: "owner_1", role: "OWNER" },
+  { id: "mem_2", userId: "manager_2", role: "MANAGER" },
+  { id: "mem_3", userId: "maintainer_3", role: "MAINTAINER" },
+];
 const mockDb = {
+  membership: {
+    findMany: jest.fn(
+      async ({
+        where,
+      }: {
+        where: { role: { in: string[] }; userId: { not: string } };
+      }) =>
+        managers.filter(
+          (m) =>
+            where.role.in.includes(m.role) && m.userId !== where.userId.not,
+        ),
+    ),
+  },
   organization: {
     findUnique: async ({ where }: { where: { id: string } }) => {
       const org = world.orgs.find((o) => o.id === where.id);
       return org
-        ? { deletedAt: org.deletedAt, billingAccount: null, _count: zeroCounts }
+        ? {
+            name: "Acme Learning",
+            deletedAt: org.deletedAt,
+            billingAccount: null,
+            _count: zeroCounts,
+          }
         : null;
     },
     findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
@@ -179,6 +214,36 @@ describe("DELETE /api/organizations/[orgId] for an organisation that owns produc
     expect(world.orgs[0]).toMatchObject({ status: "DEACTIVATED" });
     expect(world.orgs[0].deletedAt).toBeInstanceOf(Date);
     expect(world.products[0].organizationId).toBe("org_1");
+  });
+
+  it("tells the other catalogue managers, once each, that it was deactivated", async () => {
+    world.products = [product({ status: "PUBLISHED" })];
+
+    expect((await del()).status).toBe(200);
+
+    expect(mockStageBell).toHaveBeenCalledTimes(1);
+    expect(mockStageBell).toHaveBeenCalledWith(
+      mockDb,
+      expect.objectContaining({
+        workflowId: "org-deactivated",
+        recipients: ["manager_2", "maintainer_3"],
+        payload: expect.objectContaining({
+          orgName: "Acme Learning",
+          deactivatedByName: "Asha Rao",
+        }),
+        dedupeKey: "org-deactivated:org_1",
+      }),
+    );
+    expect(mockStageEmail.mock.calls.map(([args]) => args)).toEqual([
+      expect.objectContaining({ userId: "manager_2", kind: "ORG_DEACTIVATED" }),
+      expect.objectContaining({
+        userId: "maintainer_3",
+        kind: "ORG_DEACTIVATED",
+      }),
+    ]);
+    // A second DELETE is refused by the status CAS, so nothing is told twice.
+    await del();
+    expect(mockStageBell).toHaveBeenCalledTimes(1);
   });
 
   it("soft-deactivates an organisation whose free product was claimed, and the buyer keeps it", async () => {

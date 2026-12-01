@@ -207,6 +207,18 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.ORG_DEACTIVATED,
+    name: "Organisation deactivated",
+    description:
+      "The organisation's other catalogue managers, when an owner closes an organisation that is kept as deactivated.",
+    category: "orgMembership",
+    inApp: {
+      subject: "Organisation deactivated",
+      body: "{{payload.deactivatedByName}} closed {{payload.orgName}}. It is deactivated rather than deleted, so its records stay, its products stop selling and buyers keep what they bought.",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.ORG_EXPERT_REMOVED,
     name: "Removed from org",
     description: "The consultant whose EXPERT membership was removed.",

@@ -773,6 +773,30 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.RECORDING_EXPIRING,
+    name: "Recording expiring",
+    description:
+      "The host and the learners who can watch it, some days before a recording's retention ends.",
+    category: "appointments",
+    inApp: {
+      subject: "Recording expiring soon",
+      body: 'The recording "{{payload.recordingTitle}}" can be watched until {{payload.expiresOn}}. After that it is deleted.',
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.UPLOAD_CLOSED,
+    name: "Upload not finished",
+    description:
+      "The uploader, when a recording or product file upload expired or was rejected while they were away.",
+    category: "appointments",
+    inApp: {
+      subject: "Upload not finished",
+      body: "{% if payload.outcome == 'rejected' %}{{payload.fileName}} for {{payload.target}} could not be used{% if payload.reason %}: {{payload.reason}}{% else %}.{% endif %}{% else %}The upload of {{payload.fileName}} for {{payload.target}} stopped before it finished, so it was cancelled. Upload the file again to add it.{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.DOCUMENT_UPLOADED,
     name: "Document shared",
     description: "The other party, when a document is uploaded to a booking.",

@@ -14,7 +14,10 @@ export type DocumentAndRecordingEmailKind =
   | "DOCUMENT_REVIEWED"
   | "RECORDING_READY"
   | "RECORDING_FAILED"
-  | "RECORDING_REMOVED";
+  | "RECORDING_REMOVED"
+  | "RECORDING_EXPIRING"
+  | "UPLOAD_EXPIRED"
+  | "UPLOAD_REJECTED";
 
 export interface DocumentAndRecordingEmailProps {
   kind: DocumentAndRecordingEmailKind;
@@ -25,6 +28,12 @@ export interface DocumentAndRecordingEmailProps {
   reviewStatus?: string;
   reviewNotes?: string | null;
   appointmentType?: string;
+  /** What an upload was for: "your session on 3 Dec" or a product title. */
+  target?: string;
+  /** Why an upload was rejected, in the uploader's words. */
+  reason?: string;
+  /** The last day a recording can be watched. */
+  expiresOn?: string;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -46,8 +55,21 @@ export function documentAndRecordingSubject(
       return "Session recording could not be saved";
     case "RECORDING_REMOVED":
       return `Recording removed: ${args.fileName ?? "Session recording"}`;
+    case "RECORDING_EXPIRING":
+      return `Recording expiring soon: ${args.fileName ?? "Session recording"}`;
+    case "UPLOAD_EXPIRED":
+    case "UPLOAD_REJECTED":
+      return `Upload not finished: ${args.fileName ?? "your file"}`;
   }
 }
+
+/** The button's words, where they differ from "Open session". */
+const ACTION_LABEL: Partial<Record<DocumentAndRecordingEmailKind, string>> = {
+  RECORDING_READY: "Watch recording",
+  RECORDING_EXPIRING: "Watch recording",
+  UPLOAD_EXPIRED: "Upload again",
+  UPLOAD_REJECTED: "Upload again",
+};
 
 export function DocumentAndRecordingEmail({
   kind,
@@ -58,6 +80,9 @@ export function DocumentAndRecordingEmail({
   reviewStatus,
   reviewNotes,
   appointmentType = "session",
+  target = "your session",
+  reason,
+  expiresOn,
   dashboardUrl,
   unsubscribeUrl,
 }: Readonly<DocumentAndRecordingEmailProps>) {
@@ -67,8 +92,7 @@ export function DocumentAndRecordingEmail({
     appointmentType,
   });
 
-  const actionLabel =
-    kind === "RECORDING_READY" ? "Watch recording" : "Open session";
+  const actionLabel = ACTION_LABEL[kind] ?? "Open session";
 
   return (
     <EmailLayout preview={subject} unsubscribeUrl={unsubscribeUrl}>
@@ -127,6 +151,27 @@ export function DocumentAndRecordingEmail({
         <Text style={paragraph}>
           <strong>{actorName ?? "Your consultant"}</strong> removed the
           recording <strong>{fileName}</strong> from your session.
+        </Text>
+      ) : null}
+
+      {kind === "RECORDING_EXPIRING" ? (
+        <Text style={paragraph}>
+          The recording <strong>{fileName}</strong> can be watched until{" "}
+          <strong>{expiresOn ?? "soon"}</strong>. After that it is deleted.
+        </Text>
+      ) : null}
+
+      {kind === "UPLOAD_EXPIRED" ? (
+        <Text style={paragraph}>
+          The upload of <strong>{fileName}</strong> for {target} stopped before
+          it finished, so it was cancelled. Upload the file again to add it.
+        </Text>
+      ) : null}
+
+      {kind === "UPLOAD_REJECTED" ? (
+        <Text style={paragraph}>
+          <strong>{fileName}</strong> for {target} could not be used.
+          {reason ? ` ${reason}` : " Upload a different file to add it."}
         </Text>
       ) : null}
 
