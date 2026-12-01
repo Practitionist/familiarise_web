@@ -12,11 +12,7 @@ export async function POST(
   return answerFileRoute(async () => {
     const auth = await authorizeOwnUpload(params);
     if ("response" in auth) return auth.response;
-    const outcome = await verifyRecordingUpload(
-      auth.upload,
-      auth.userId,
-      new Date(),
-    );
+    const outcome = await verifyRecordingUpload(auth.upload, auth.userId);
     switch (outcome.kind) {
       case "done":
         return NextResponse.json({

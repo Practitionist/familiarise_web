@@ -60,6 +60,8 @@ const RETRYABLE = new Set([
   "UPLOAD_INCOMPLETE",
 ]);
 const VERIFY_ATTEMPTS = 3;
+/** Cancel answers that mean the session can take nothing more, so the row may go. */
+const CLOSED = new Set(["UPLOAD_CLOSED", "NOT_FOUND"]);
 
 function failureOf(error: unknown): { message: string; retryable: boolean } {
   const code =
@@ -95,12 +97,16 @@ export function useMultipartUpload(opts: {
   } | null>(null);
   const [hasFile, setHasFile] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  /** Cancels waiting for the server; while any is, nothing else may start on the row. */
+  const cancelling = useRef(0);
   const onDoneRef = useRef(onDone);
   const verifyRef = useRef(verify);
   useEffect(() => {
     onDoneRef.current = onDone;
     verifyRef.current = verify;
   }, [onDone, verify]);
+  // Leaving the page stops this tab's run; the server session stays for a later resume.
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   const patch = useCallback(
     (next: Partial<UploadRowModel>) =>
@@ -223,7 +229,9 @@ export function useMultipartUpload(opts: {
     let cancelled = false;
     void readUpload(livePath)
       .then(async (session) => {
-        if (cancelled) return;
+        // A run this tab started meanwhile owns the row.
+        const active = controllerRef.current;
+        if (cancelled || (active && !active.signal.aborted)) return;
         openedRef.current = { path: livePath, session };
         const base = {
           name: session.originalName,
@@ -278,7 +286,25 @@ export function useMultipartUpload(opts: {
       }
       if (signal.aborted) {
         if (!opened.joined) {
-          void cancelUpload(opened.path).catch(() => undefined);
+          const given = opened;
+          void cancelUpload(given.path).catch((error: unknown) => {
+            if (error instanceof UploadRequestError && CLOSED.has(error.code)) {
+              return;
+            }
+            // The server still holds it: show it paused, to cancel again, unless another run took the row.
+            if (controllerRef.current !== controller || openedRef.current) {
+              return;
+            }
+            openedRef.current = given;
+            const { session } = given;
+            setRow({
+              state: "resumable",
+              name: session.originalName,
+              sizeBytes: session.sizeBytes,
+              uploadedBytes: bytesOf(session, session.uploadedPartNumbers),
+              ...failureOf(error),
+            });
+          });
         }
         return;
       }
@@ -299,18 +325,31 @@ export function useMultipartUpload(opts: {
     [drive, fail, finish, fingerprintOf, refuseOtherFile],
   );
 
-  /** Resumes from R2's part list; after a reload the uploader picks the same file again. */
+  /**
+   * Resumes from R2's part list; after a reload the uploader picks the same file again.
+   * Without the file, a session past OPEN goes on to verify, and an OPEN one waits for the file.
+   */
   const resume = useCallback(
     async (picked?: File) => {
       const known = openedRef.current;
       const file = picked ?? fileRef.current;
-      if (!known || !file) return;
+      // A cancel waiting for the server owns the row until it answers.
+      if (!known || cancelling.current > 0) return;
       // Cancel aborts the check and gives the session back itself.
       const controller = new AbortController();
       controllerRef.current = controller;
       const { signal } = controller;
       patch({ state: "checking", message: null });
       try {
+        if (!file) {
+          const session = await readUpload(known.path);
+          if (signal.aborted) return;
+          const opened = { path: known.path, session };
+          openedRef.current = opened;
+          if (session.status === "OPEN") patch({ state: "resumable" });
+          else await finish(opened);
+          return;
+        }
         const fingerprint = await fingerprintOf(
           file,
           known.session.partSizeBytes,
@@ -342,15 +381,38 @@ export function useMultipartUpload(opts: {
     patch({ state: "resumable" });
   }, [patch]);
 
-  const cancel = useCallback(async () => {
+  /**
+   * The row goes once the server confirms; a failed cancel keeps the session paused, to cancel again.
+   * Answers whether the row went.
+   */
+  const cancel = useCallback(async (): Promise<boolean> => {
     controllerRef.current?.abort();
     const opened = openedRef.current;
-    if (opened) await cancelUpload(opened.path).catch(() => undefined);
+    if (opened) {
+      cancelling.current += 1;
+      try {
+        await cancelUpload(opened.path);
+      } catch (error) {
+        const closed =
+          error instanceof UploadRequestError && CLOSED.has(error.code);
+        if (!closed) {
+          if (openedRef.current?.path === opened.path) {
+            patch({ state: "resumable", ...failureOf(error) });
+          }
+          return false;
+        }
+      } finally {
+        cancelling.current -= 1;
+      }
+    }
+    // A newer upload took the row while this cancel waited.
+    if (openedRef.current?.path !== opened?.path) return false;
     openedRef.current = null;
     fileRef.current = null;
     setHasFile(false);
     setRow(null);
-  }, []);
+    return true;
+  }, [patch]);
 
   const remove = useCallback(() => {
     openedRef.current = null;

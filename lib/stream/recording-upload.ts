@@ -21,7 +21,7 @@ import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
 import { resolveAppointmentOrgId } from "@/lib/meetings/call-provisioning";
 import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
-import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
+import { findOrCreateOccurrenceMeetingTx } from "@/lib/meetings/occurrence-meeting";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
@@ -65,7 +65,7 @@ import {
   getMeetingOwnershipInfo,
 } from "@/lib/stream/recording-utils";
 
-/** Uploaded recordings a session may hold, live upload sessions included. */
+/** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
 const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
 /** The server probe's whole budget; the edge times a request out near 26 s. */
 const PROBE_TIMEOUT_MS = 15_000;
@@ -137,7 +137,14 @@ const uploadGateSelect = {
         take: 1,
       },
       _count: {
-        select: { recordings: { where: { origin: RecordingOrigin.UPLOAD } } },
+        select: {
+          recordings: {
+            where: {
+              origin: RecordingOrigin.UPLOAD,
+              status: { not: RecordingStatus.EXPIRED },
+            },
+          },
+        },
       },
       recordingConsents: { select: { userId: true, decision: true } },
     },
@@ -409,18 +416,25 @@ export async function openRecordingUpload(
     });
     return { kind: "unavailable" };
   }
-  const session = await insertRecordingUpload({
-    id: sessionId,
-    occurrenceId: row.id,
-    recordingId,
-    uploadedById: userId,
-    originalName: body.originalName,
-    sizeBytes: body.sizeBytes,
-    contentFingerprint: body.contentFingerprint,
-    storageKey,
-    r2UploadId,
-    now,
-  });
+  let session: Awaited<ReturnType<typeof insertRecordingUpload>>;
+  try {
+    session = await insertRecordingUpload({
+      id: sessionId,
+      occurrenceId: row.id,
+      recordingId,
+      uploadedById: userId,
+      originalName: body.originalName,
+      sizeBytes: body.sizeBytes,
+      contentFingerprint: body.contentFingerprint,
+      storageKey,
+      r2UploadId,
+      now,
+    });
+  } catch (error) {
+    // No row names this R2 upload, so no sweep could find it.
+    await abortR2MultipartUpload({ key: storageKey, uploadId: r2UploadId });
+    throw error;
+  }
   if (!session) {
     // Another open won the one live slot; R2's lifecycle rule is the backstop if this abort fails.
     await abortR2MultipartUpload({ key: storageKey, uploadId: r2UploadId });
@@ -466,13 +480,13 @@ async function rejected(
 
 /**
  * HEAD and probe the assembled object, then in one transaction: lock the
- * appointment, re-check the gates, ensure the Meeting, create the Recording
- * and CAS the session ASSEMBLED → DONE. R2 is read before the transaction only.
+ * appointment, re-read the session and the gates at the clock read under the lock,
+ * ensure the Meeting, create the Recording and CAS the session ASSEMBLED → DONE.
+ * R2 is read before the transaction only.
  */
 export async function verifyRecordingUpload(
   session: UploadSession,
   userId: string,
-  now: Date,
 ): Promise<VerifyOutcome> {
   const { occurrenceId, recordingId } = session;
   if (!occurrenceId || !recordingId) return { kind: "closed" };
@@ -543,6 +557,15 @@ export async function verifyRecordingUpload(
   try {
     outcome = await prisma.$transaction(async (tx) => {
       await lockAppointment(tx, anchor.appointmentId);
+      // A concurrent verify of this upload may have committed while this one waited.
+      const current = await tx.multipartUpload.findUnique({
+        where: { id: session.id },
+        select: { status: true },
+      });
+      if (current?.status === MultipartUploadStatus.DONE) {
+        return { kind: "done", recordingId };
+      }
+      const now = new Date();
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
@@ -566,7 +589,7 @@ export async function verifyRecordingUpload(
       const meetingId =
         row.meeting?.id ??
         (
-          await findOrCreateOccurrenceMeeting(tx, {
+          await findOrCreateOccurrenceMeetingTx(tx, {
             appointmentOccurrenceId: row.id,
             streamCallId: canonicalCallId(row.id),
             organizationId: resolveAppointmentOrgId(row.appointment),
