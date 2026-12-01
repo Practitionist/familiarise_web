@@ -3,13 +3,19 @@
  */
 
 /**
- * The public expert profile reads only plans a buyer can purchase and never
- * returns a strike or reliability figure, at any depth.
+ * The public expert profile reads only plans a buyer can purchase, never
+ * returns a strike or reliability figure at any depth, and says whether a
+ * certification has a document on file without ever reading its path.
  */
 import { Prisma } from "@prisma/client";
 
 type Select = Record<string, unknown>;
-type DmmfField = { name: string; kind: string; type: string; isList: boolean };
+type DmmfField = {
+  name: string;
+  kind: string;
+  type: string;
+  isList?: boolean;
+};
 const MODELS = new Map(
   (
     Prisma.dmmf.datamodel.models as unknown as {
@@ -75,11 +81,15 @@ function project(
     const nested = (inner === true ? {} : inner) as {
       select?: Select;
       include?: Select;
+      orderBy?: unknown;
+      where?: unknown;
     };
     const child = nested.select
       ? project(field.type, nested.select, false)
       : project(field.type, nested.include, true);
-    row[key] = field.isList ? [child] : child;
+    // This DMMF omits `isList`; list-only arguments mark a list relation.
+    const list = field.isList ?? ("orderBy" in nested || "where" in nested);
+    row[key] = list ? [child] : child;
   }
   return row;
 }
@@ -87,11 +97,17 @@ function project(
 const findUnique = jest.fn(async (args: { select: Select }) =>
   project("ConsultantProfile", args.select, false),
 );
+const certificationFindMany = jest.fn(async (_args: unknown) => [
+  { id: "id-value" },
+]);
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     consultantProfile: {
       findUnique: (args: { select: Select }) => findUnique(args),
+    },
+    certification: {
+      findMany: (args: unknown) => certificationFindMany(args),
     },
   },
 }));
@@ -154,5 +170,47 @@ it("lists only plans a buyer can purchase", async () => {
   expect(select.classPlans.include?.classes?.where).toMatchObject({
     status: "SCHEDULED",
     schedulingPeriodStartsAt: { gt: expect.any(Date) },
+  });
+});
+
+describe("certificate files on the public profile", () => {
+  it("the fixture would expose the file columns of a certification read whole", () => {
+    expect(
+      keysOf(
+        project(
+          "ConsultantProfile",
+          { user: { select: { certifications: { orderBy: {} } } } },
+          false,
+        ),
+      ),
+    ).toContain("fileStoragePath");
+  });
+
+  it("carries a documentOnFile boolean and no file column, and reads filed ids only", async () => {
+    certificationFindMany.mockClear();
+    const detail = await getConsultantDetail("cp-3");
+    const certifications = detail!.user.certifications;
+    expect(certifications).toHaveLength(1);
+    expect(certifications[0].documentOnFile).toBe(true);
+    expect(keysOf(detail).filter((key) => /^file/.test(key))).toEqual([]);
+    expect(JSON.stringify(detail)).not.toContain("fileStoragePath");
+    expect(certificationFindMany).toHaveBeenCalledWith({
+      where: { userId: "userId-value", fileStoragePath: { not: null } },
+      select: { id: true },
+    });
+    certificationFindMany.mockResolvedValueOnce([]);
+    const unfiled = await getConsultantDetail("cp-4");
+    expect(unfiled!.user.certifications[0].documentOnFile).toBe(false);
+  });
+
+  it("selects the cover image and intro video columns", async () => {
+    await getConsultantDetail("cp-5");
+    const select = findUnique.mock.calls.at(-1)![0].select;
+    expect(select).toMatchObject({
+      coverImagePath: true,
+      videoIntroPath: true,
+      videoIntroDurationSeconds: true,
+      videoIntroUrl: true,
+    });
   });
 });

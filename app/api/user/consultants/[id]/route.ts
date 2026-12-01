@@ -180,6 +180,10 @@ export async function GET(
         ...consultantPublicScalars,
         // The plan-client limit is the owner's private setting.
         maxActivePlanClients: isPrivilegedAccess,
+        // The settings uploaders show the current cover image and intro video.
+        coverImagePath: isPrivilegedAccess,
+        videoIntroPath: isPrivilegedAccess,
+        videoIntroDurationSeconds: isPrivilegedAccess,
         user: isPrivilegedAccess
           ? {
               // Full user data for own profile or admin

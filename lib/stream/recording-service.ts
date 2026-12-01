@@ -39,24 +39,6 @@ import { recordingWithAccessControlInclude } from "./recording-types";
 /** One composite file per call, the shape every reader of `Recording` expects. */
 const RECORDING_TYPE = "composite";
 
-/**
- * Check whether a presigned URL issued at `signedAtMs` with TTL `expiresSeconds`
- * has expired or is within its safety margin of expiring.
- */
-export function isPresignedUrlExpired(
-  signedAtMs: number,
-  expiresSeconds: number,
-  nowMs: number = Date.now(),
-): boolean {
-  if (!Number.isFinite(signedAtMs) || !Number.isFinite(expiresSeconds)) {
-    return true;
-  }
-  if (expiresSeconds <= 0) return true;
-  const expiresAtMs = signedAtMs + expiresSeconds * 1000;
-  const safetyBufferMs = Math.min(60_000, Math.floor(expiresSeconds * 500));
-  return nowMs >= expiresAtMs - safetyBufferMs;
-}
-
 // Types for Stream Recording API responses
 export interface StreamRecording {
   filename: string;

@@ -2,7 +2,7 @@
 
 - **Status**: Accepted on 2026-11-01 by the owner (Kaustav). Ships in the pull request that adds this record.
 - **Date**: 2026-11-01
-- **Amended**: 2026-11-02 by the owner: `EmailEvent` and `WebhookEvent` use calendar-year cutoffs, and `archive-webhook-events` deletes in whole batches (section 4). Also 2026-11-02: the CERT-In session trail moves to a `SessionAccessLog` row per session, and expired `Session` rows are deleted at expiry again; an app revocation inside a transaction stamps the log only after that transaction commits (section 7, issue #2506).
+- **Amended**: 2026-11-29: linked verification documents are deleted 180 days after the decision (section 10). 2026-11-02 by the owner: `EmailEvent` and `WebhookEvent` use calendar-year cutoffs, and `archive-webhook-events` deletes in whole batches (section 4). Also 2026-11-02: the CERT-In session trail moves to a `SessionAccessLog` row per session, and expired `Session` rows are deleted at expiry again; an app revocation inside a transaction stamps the log only after that transaction commits (section 7, issue #2506).
 - **Author**: Platform engineering
 - **Related**: [DPDP and privacy](../compliance/02-dpdp-and-privacy.md#retention-windows) (the retention table), [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md), [Admin background runs are durable requests](2026-11-01-admin-run-requests.md), issue #2496 (retention audit)
 
@@ -126,6 +126,17 @@ The hashed request and payer signals used for fraud review had no clock. The own
 
 The `Payment` row itself is still never pruned; only these two columns are cleared. The constants and predicates live in `lib/compliance/signal-retention.ts`.
 
+### 10. Verification documents (added 2026-11-29)
+
+Identity and credential documents an expert linked to a verification request had no end date. The owner decided they are deleted 180 days after the decision, inside the existing `sweep-verification` job rather than a new one:
+
+| Data                                    | Window                                                                                                                                                                                                                   | Driver                                                                                                                 | Enforced by                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `ProfileVerificationDocument`, linked   | 180 days after the request was decided `APPROVED` or `REJECTED`. The decision time is `reviewedAt`; the stale-request close keeps the reviewer's `reviewedAt` and moves `updatedAt`, so both must be older than 180 days | Minimisation. The verified status lives on `ConsultantProfile.verificationStatus`; no booking door reads the documents | `sweep-verification` (`decidedDocumentWhere`) |
+| `ProfileVerificationDocument`, unlinked | 7 days after upload                                                                                                                                                                                                      | Storage cost; an upload nobody submitted is not evidence                                                               | `sweep-verification` (`unlinkedUploadWhere`)  |
+
+Requests still `PENDING` or `NEEDS_INFO` keep their documents, and so do `SUPERSEDED` ones (a request that was answered or re-filed; its unflagged documents moved to the new request, and no window has been chosen for the flagged ones it keeps). Both arms delete the row first with the arm's own filter repeated, then, once that row went, the object through `removeObjects`, which confirms the key is gone (each commit publishes its own key, so no other row names it); a document linked meanwhile keeps both, and an object storage does not confirm is left to the storage reconciler's orphan sweep. Each run deletes at most five pages of 100 per arm and sends at most one Sentry event for all their failures. After the window, the admin review screen and the expert's status page show the request with no documents.
+
 ## Citations
 
 - DPDP Act 2023, s.8(7) and s.17(1)(a): <https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf>
@@ -151,6 +162,8 @@ The `Payment` row itself is still never pruned; only these two columns are clear
 | Keep `ActivityLog` with a one-year prune    | Rejected     | It has no reader and holds copied personal data that erasure never scrubbed.                                 |
 | Keep expired `Session` rows for 180 days    | Superseded   | The access log covers every session end; a kept row covered only sessions that lapsed unseen.                |
 | `deferSessionRefresh` to keep cookie rows   | Rejected     | It changes login behaviour; the `delete.after` hook records the expired-cookie delete instead.               |
+| Keep approved experts' documents for life   | Rejected     | Nothing reads them after the decision; `assertExpertVerified` reads the profile's status, not the documents. |
+| A new job for verification document expiry  | Rejected     | `sweep-verification` already runs daily over the same rows.                                                  |
 
 ## Consequences
 

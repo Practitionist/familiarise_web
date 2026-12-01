@@ -13,13 +13,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CertificationSchema } from "@/schemas/user";
-import { Certification } from "./CertificationsSection";
+import { CertificateFileRow } from "@/components/profile/CertificateFileRow";
+import type { Certification, CertificateFiles } from "./CertificationsSection";
 
 interface AddCertificationModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (certification: Certification | Omit<Certification, "id">) => void;
   certification?: Certification | null;
+  certificateFiles?: CertificateFiles;
 }
 
 export function AddCertificationModal({
@@ -27,6 +29,7 @@ export function AddCertificationModal({
   onClose,
   onSave,
   certification,
+  certificateFiles,
 }: AddCertificationModalProps) {
   const [formData, setFormData] = useState({
     name: "",
@@ -180,6 +183,33 @@ export function AddCertificationModal({
                 }
                 placeholder="https://..."
               />
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Certificate file</p>
+              {certification &&
+              certificateFiles &&
+              certification.id in certificateFiles.byId ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    File changes save straight away. Cancel only undoes changes
+                    to the details above.
+                  </p>
+                  <CertificateFileRow
+                    certificationId={certification.id}
+                    certificationName={certification.name}
+                    file={certificateFiles.byId[certification.id] ?? null}
+                    onChange={(file) =>
+                      certificateFiles.onChange(certification.id, file)
+                    }
+                  />
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {certificateFiles
+                    ? "Save your changes, then attach the certificate file."
+                    : "You can attach the certificate file from Settings, under Experience, once your profile is set up."}
+                </p>
+              )}
             </div>
           </div>
 
