@@ -139,7 +139,8 @@ async function probeClaimedVideo(
  * 50 MB, H.264 with AAC or no audio, at most 120 s, checked on a private claim
  * copy. A refused staged object is deleted; a commit whose write does not win
  * deletes only the copy it made, and a write of unknown outcome keeps it.
- * A replay of the grant the column holds answers that video.
+ * A replay of the grant the column holds answers that video and purges again,
+ * since the attempt that wrote it may have stopped before its purge.
  */
 export async function commitIntroVideo(
   owner: IntroVideoOwner,
@@ -163,7 +164,10 @@ export async function commitIntroVideo(
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
   const replay = replayOf(current);
-  if (replay) return replay;
+  if (replay) {
+    purgeExpertSurfaces(owner.consultantProfileId);
+    return replay;
+  }
   const previous = current.videoIntroPath;
 
   const published = await withStagedClaim(
@@ -236,12 +240,10 @@ export async function commitIntroVideo(
     (result) => (result.count === 1 ? "written" : "lost"),
   );
   if (count !== 1) {
-    return (
-      replayOf(await readCurrent(owner)) ?? {
-        ok: false,
-        code: "VIDEO_CHANGED",
-      }
-    );
+    const replayed = replayOf(await readCurrent(owner));
+    if (!replayed) return { ok: false, code: "VIDEO_CHANGED" };
+    purgeExpertSurfaces(owner.consultantProfileId);
+    return replayed;
   }
   purgeExpertSurfaces(owner.consultantProfileId);
 
@@ -260,13 +262,17 @@ export async function commitIntroVideo(
 /**
  * Clears the intro video's columns by compare-and-swap, then deletes the object.
  * VIDEO_CHANGED: the column moved and nothing was deleted; a failed delete is reported and left to the sweep.
+ * An already empty column still purges, since a removal may have stopped before its purge.
  */
 export async function removeIntroVideo(
   owner: IntroVideoOwner,
 ): Promise<{ ok: true; removed: boolean } | Refusal> {
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
-  if (!current.videoIntroPath) return { ok: true, removed: false };
+  if (!current.videoIntroPath) {
+    purgeExpertSurfaces(owner.consultantProfileId);
+    return { ok: true, removed: false };
+  }
   const { count } = await prisma.consultantProfile.updateMany({
     where: {
       id: owner.consultantProfileId,
