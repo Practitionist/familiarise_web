@@ -214,43 +214,41 @@ export async function listRecordingsScoped(
   // are reading other people's sessions, so both stop at metadata.
   const isParticipantScope =
     params.scope.kind === "personal" || params.scope.kind === "orgMember";
-  const pageWindow = {
-    orderBy: { recordedAt: "desc" },
-    take: perPage,
-    skip: (page - 1) * perPage,
-  } satisfies Prisma.RecordingFindManyArgs;
 
-  if (!isParticipantScope) {
-    const [total, items] = await prisma.$transaction([
-      prisma.recording.count({ where }),
-      prisma.recording.findMany({
-        where,
-        select: recordingMetadataSelect,
-        ...pageWindow,
-      }),
-    ]);
-    return { items, total, page, perPage };
-  }
-  const [total, rows] = await prisma.$transaction([
+  const [total, items] = await prisma.$transaction([
     prisma.recording.count({ where }),
     prisma.recording.findMany({
       where,
-      select: recordingParticipantSelect,
-      ...pageWindow,
+      select: isParticipantScope
+        ? recordingParticipantSelect
+        : recordingMetadataSelect,
+      orderBy: { recordedAt: "desc" },
+      take: perPage,
+      skip: (page - 1) * perPage,
     }),
   ]);
-  // A row the caller could not play is still listed, without its thumbnail.
+
+  if (!isParticipantScope) return { items, total, page, perPage };
+  // Only the participant select carries the session's ordinal; a row without it is not asked about and gets no preview.
   const access = await playbackAccess(
     params.userId,
-    rows.map((row) => ({
-      id: row.id,
-      appointmentId: row.meeting.occurrence.appointment.id,
-      ordinal: row.meeting.occurrence.ordinal,
-      expired: row.status === "EXPIRED",
-    })),
+    items.flatMap((row) => {
+      const { occurrence } = row.meeting;
+      return "ordinal" in occurrence && typeof occurrence.ordinal === "number"
+        ? [
+            {
+              id: row.id,
+              appointmentId: occurrence.appointment.id,
+              ordinal: occurrence.ordinal,
+              expired: row.status === "EXPIRED",
+            },
+          ]
+        : [];
+    }),
   );
+  // A row the caller could not play is still listed, without its thumbnail.
   return {
-    items: rows.map((row) =>
+    items: items.map((row) =>
       access.get(row.id)?.allowed ? row : stripMedia(row),
     ),
     total,
