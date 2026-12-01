@@ -15,6 +15,11 @@ import { SHORT_FORM_TEXT_MAX } from "@/schemas/user";
 import { Separator } from "components/ui/separator";
 import { Textarea } from "components/ui/textarea";
 import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
+import {
+  ProfileMediaSection,
+  type ProfileMediaChange,
+  type ProfileMediaValues,
+} from "@/components/profile/ProfileMediaSection";
 import { MultiSelect } from "../../../components/MultiSelect";
 import type { Domain, FormData } from "../settings";
 
@@ -35,11 +40,14 @@ interface ProfileSectionProps {
   onDomainChange: (value: string, e?: Event) => void;
   onSubDomainChange: (values: string[]) => void;
   onTagChange: (values: string[]) => void;
+  media: ProfileMediaValues;
+  onMediaChange: (change: ProfileMediaChange) => void;
 }
 
 /**
- * Profile tab of the consultant settings form — domain expertise,
- * professional background, enhanced profile (headline / socials / skills).
+ * Profile tab of the consultant settings form — photos and video, domain
+ * expertise, professional background, enhanced profile (headline / socials /
+ * skills). The media uploaders save on their own, outside the settings PUT.
  * Presentational only: form state lives in useConsultantSettingsForm so the combined
  * settings PUT payload is unchanged by the decomposition.
  */
@@ -53,6 +61,8 @@ export function ProfileSection({
   onDomainChange,
   onSubDomainChange,
   onTagChange,
+  media,
+  onMediaChange,
 }: ProfileSectionProps) {
   // Local raw-text state for the comma-separated inputs: binding the joined
   // array directly made typing a comma impossible (split+filter on every
@@ -72,6 +82,10 @@ export function ProfileSection({
 
   return (
     <>
+      <ProfileMediaSection values={media} onChange={onMediaChange} />
+
+      <Separator />
+
       {/* Professional Profile */}
       <div>
         <h2 className="text-2xl font-bold mb-3">Professional Profile</h2>
@@ -234,17 +248,30 @@ export function ProfileSection({
                 </div>
 
                 <div>
-                  <Label className="text-sm text-zinc-600">
+                  <Label
+                    htmlFor="videoIntroUrl"
+                    className="text-sm text-zinc-600"
+                  >
                     Video Introduction URL
                   </Label>
                   <Input
+                    id="videoIntroUrl"
                     name="videoIntroUrl"
                     value={formData.videoIntroUrl}
                     onChange={onInputChange}
                     placeholder="https://youtube.com/watch?v=..."
                     className="mt-1"
                     type="url"
+                    aria-describedby="videoIntroUrl-hint"
                   />
+                  <p
+                    id="videoIntroUrl-hint"
+                    className="mt-1 text-xs text-zinc-400"
+                  >
+                    {media.introVideo
+                      ? "Your uploaded intro video is shown instead of this link."
+                      : "Shown as a link when you haven't uploaded an intro video."}
+                  </p>
                 </div>
               </div>
             </div>

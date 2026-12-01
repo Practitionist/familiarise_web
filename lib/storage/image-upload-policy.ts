@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 
-import { BUCKET_POLICIES } from "./bucket-policies";
+import { BUCKET_POLICIES, IMAGE_TYPES } from "./bucket-policies";
 
 const MB = 1024 * 1024;
 
@@ -20,7 +20,7 @@ export const PLAN_IMAGE_TYPES = [
 export type PlanImageType = (typeof PLAN_IMAGE_TYPES)[number];
 
 export type ImageBucket =
-  "profile-images" | "plan-images" | "organization-images";
+  "profile-images" | "plan-images" | "organization-images" | "profile-media";
 
 export interface ImageTargetPolicy {
   bucket: ImageBucket;
@@ -38,6 +38,12 @@ export const IMAGE_TARGET_POLICY = {
     bucket: "profile-images",
     maxBytes: BUCKET_POLICIES["profile-images"].fileSizeLimit,
     mimeTypes: BUCKET_POLICIES["profile-images"].allowedMimeTypes,
+  },
+  // The bucket also holds intro videos; a cover takes images only, up to 5 MB.
+  CONSULTANT_COVER: {
+    bucket: "profile-media",
+    maxBytes: 5 * MB,
+    mimeTypes: IMAGE_TYPES,
   },
   PLAN_COVER: {
     bucket: "plan-images",
@@ -70,6 +76,11 @@ function targetUnion<T extends z.ZodRawShape>(extra: T) {
   return z.discriminatedUnion("target", [
     z.object({ target: z.literal("AVATAR"), ...extra }),
     z.object({ target: z.literal("DISPLAY_IMAGE"), ...extra }),
+    z.object({
+      target: z.literal("CONSULTANT_COVER"),
+      consultantProfileId: id,
+      ...extra,
+    }),
     z.object({
       target: z.literal("PLAN_COVER"),
       planType: z.enum(PLAN_IMAGE_TYPES),

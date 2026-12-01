@@ -108,6 +108,7 @@ const EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
+  "video/mp4": "mp4",
 };
 
 async function deleteAsset(bucket: string, path: string): Promise<boolean> {
@@ -138,8 +139,11 @@ export const fakeStorage = {
     hooks.failCopy = false;
     hooks.afterRead = null;
   },
-  /** Serves a signed read of a held object; anything else is a network call the test did not expect. */
-  fetch: async (input: string | URL | Request): Promise<Response> => {
+  /** Serves a signed read of a held object, by range when asked; anything else is a network call the test did not expect. */
+  fetch: async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const url =
       typeof input === "string"
         ? input
@@ -150,7 +154,19 @@ export const fakeStorage = {
     const object = decodeURIComponent(url.slice(SIGNED.length));
     const bytes = objects.get(object);
     if (!bytes) return new Response(null, { status: 404 });
-    const response = new Response(new Uint8Array(bytes));
+    const range = /bytes=(\d+)-(\d+)/.exec(
+      new Headers(init?.headers).get("range") ?? "",
+    );
+    const body = range
+      ? bytes.slice(
+          Number(range[1]),
+          Math.min(Number(range[2]), bytes.length - 1) + 1,
+        )
+      : new Uint8Array(bytes);
+    const response = new Response(body, {
+      status: range ? 206 : 200,
+      headers: { "content-length": String(body.length) },
+    });
     hooks.afterRead?.(object);
     return response;
   },

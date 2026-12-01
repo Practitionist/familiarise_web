@@ -167,10 +167,16 @@ function zoneOptions(current: string): string[] {
   return current && !zones.includes(current) ? [current, ...zones] : zones;
 }
 
-function AvatarEditor({
+/** The avatar picker; `onChange` hears the new public URL, or null once removed. */
+export function AvatarEditor({
   image,
   name,
-}: Readonly<{ image: string | null | undefined; name: string }>) {
+  onChange,
+}: Readonly<{
+  image: string | null | undefined;
+  name: string;
+  onChange?: (url: string | null) => void;
+}>) {
   const { toast } = useToast();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -217,7 +223,8 @@ function AvatarEditor({
     if (!file) return;
     setBusy("upload");
     try {
-      await uploadImage({ target: "AVATAR" }, file, setProgress);
+      const url = await uploadImage({ target: "AVATAR" }, file, setProgress);
+      onChange?.(url);
       finish("Profile picture updated");
     } catch {
       // The rejected state under the picker names the reason.
@@ -234,6 +241,7 @@ function AvatarEditor({
       if (!res.ok) {
         throw new Error(errorMessageFromBody(body, "That didn't go through."));
       }
+      onChange?.(null);
       finish("Profile picture removed");
     } catch (error) {
       toast({
