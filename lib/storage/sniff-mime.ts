@@ -1,16 +1,13 @@
 /**
- * Magic-byte sniff for the four document types the verification upload
- * accepts. The `Content-Type` a browser sends is whatever the client claims;
+ * Magic-byte sniff for the types the verification upload and the image commit
+ * accept. The `Content-Type` a browser sends is whatever the client claims;
  * a renamed executable arrives as `application/pdf`. The first bytes do not
  * lie, and for these four formats they are unambiguous, so no dependency is
  * needed. Returns the detected type or null when the bytes match none.
  */
 
 export type SniffedMime =
-  | "application/pdf"
-  | "image/png"
-  | "image/jpeg"
-  | "image/webp";
+  "application/pdf" | "image/png" | "image/jpeg" | "image/webp";
 
 const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

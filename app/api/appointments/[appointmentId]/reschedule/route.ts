@@ -18,7 +18,7 @@ import {
   AppointmentBusyError,
   BookingLockUnavailableError,
   renewAppointmentLock,
-  withAppointmentLock,
+  requestLockTiers,
 } from "@/utils/appointmentlock";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -336,6 +336,8 @@ async function requestReschedule(
       orgScope?.organizationId,
     );
 
+    // The door's whole lock wait, slow Redis calls included, ends at one deadline.
+    const { withAppointmentLock } = requestLockTiers();
     const result = await withAppointmentLock(appointmentId, (lock) =>
       bookingTransaction(
         async (tx) => {
@@ -820,9 +822,11 @@ async function requestReschedule(
             const rescheduledHoldUntil = new Date(
               anchorMs + holdHours * 60 * 60 * 1000,
             );
+            // A subscription tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
               holdUntil: { not: null, lt: rescheduledHoldUntil },
+              cycleOrdinal: null,
               payment: { appointmentId },
             };
             await tx.consultantEarnings?.updateMany?.({

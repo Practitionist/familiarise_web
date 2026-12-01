@@ -3,8 +3,8 @@
  */
 
 /**
- * The decision queue is one paged, sorted read over the unchanged NEEDS_HUMAN
- * predicate: one list, one count and one batched user read, each row naming
+ * The decision queue is one paged, sorted read over the needs-human
+ * predicate at the read's time: one list, one count and one batched user read, each row naming
  * its booking, expert and learner (or roster), with its age computed per row.
  */
 
@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 
 const mockFindMany = jest.fn();
 const mockCount = jest.fn(async (_args: unknown) => 41);
+const mockCases = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
 const mockUsers = jest.fn(async (_args: unknown) => [
   { id: "u-expert", name: "Asha", email: "a@x.test", image: null },
   { id: "u-learner", name: null, email: "r@x.test", image: null },
@@ -25,6 +26,7 @@ jest.mock("../../lib/prisma", () => ({
       count: (args: unknown) => mockCount(args),
     },
     user: { findMany: (args: unknown) => mockUsers(args) },
+    supportCase: { findMany: (args: unknown) => mockCases(args) },
   },
 }));
 // The overturn door in the same module takes the appointment lock; this suite never does.
@@ -37,7 +39,8 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-import { NEEDS_HUMAN } from "../../lib/booking/misses";
+import { needsHumanWhere } from "../../lib/booking/misses";
+import { matchesWhere } from "../fixtures/mem-db";
 import { readSessionsNeedingHuman } from "../../lib/backoffice/session-outcomes";
 import {
   needsHumanQuerySchema,
@@ -63,6 +66,7 @@ const rows = [
     startsAt: new Date("2026-11-01T10:00:00Z"),
     endsAt: new Date("2026-11-01T11:00:00Z"),
     outcomeAt: new Date("2026-11-01T12:00:00Z"),
+    outcomeConfirmedAt: null,
     completionStatus: "UNVERIFIED",
     outcome: "INCONCLUSIVE",
     deliveredMinutes: 20,
@@ -95,6 +99,7 @@ const rows = [
     startsAt: new Date("2026-11-15T10:00:00Z"),
     endsAt: new Date("2026-11-15T11:00:00Z"),
     outcomeAt: null,
+    outcomeConfirmedAt: null,
     completionStatus: "UNVERIFIED",
     outcome: null,
     deliveredMinutes: null,
@@ -126,7 +131,7 @@ beforeEach(() => {
   mockFindMany.mockResolvedValue(rows);
 });
 
-it("reads one page in three statements over the unchanged predicate, oldest first", async () => {
+it("reads one page in three statements over the predicate at its time, oldest first", async () => {
   const page = await readSessionsNeedingHuman({ now: NOW });
 
   expect(mockFindMany).toHaveBeenCalledTimes(1);
@@ -135,13 +140,17 @@ it("reads one page in three statements over the unchanged predicate, oldest firs
   const [list] = mockFindMany.mock.calls[0] as [Record<string, unknown>];
   expect(list).toMatchObject({
     relationLoadStrategy: "join",
-    where: NEEDS_HUMAN,
+    where: needsHumanWhere(NOW),
     orderBy: [{ endsAt: "asc" }, { id: "asc" }],
     skip: 0,
     take: 20,
   });
-  expect(mockCount.mock.calls[0][0]).toEqual({ where: NEEDS_HUMAN });
+  expect(mockCount.mock.calls[0][0]).toEqual({
+    where: needsHumanWhere(NOW),
+  });
   expect(page).toMatchObject({ total: 41, page: 1, pageSize: 20 });
+  // No negative verdict on the page, so no report read.
+  expect(mockCases).not.toHaveBeenCalled();
 });
 
 it("cuts the second page at the boundary and sorts a nullable column with nulls last", async () => {
@@ -234,4 +243,146 @@ it("the route refuses an unknown sort with 400 and reads a valid one", async () 
   const body = (await ok.json()) as { items: unknown[]; total: number };
   expect(body.items).toHaveLength(2);
   expect(body.total).toBe(41);
+});
+
+it("offers Confirm on an applied negative verdict nobody confirmed and on a consultation's proposed no-show", async () => {
+  const closed = {
+    ...rows[0],
+    completionStatus: "COMPLETED",
+    outcome: "LEARNER_ABSENT",
+  };
+  mockFindMany.mockResolvedValue([
+    closed,
+    { ...closed, id: "occ-done", outcomeConfirmedAt: NOW },
+    {
+      ...closed,
+      id: "occ-proposed",
+      completionStatus: "UNVERIFIED",
+      outcome: "HOST_ABSENT",
+    },
+    {
+      ...closed,
+      id: "occ-parked",
+      completionStatus: "UNVERIFIED",
+      outcome: "HOST_ABSENT",
+      appointment: { ...closed.appointment, appointmentType: "SUBSCRIPTION" },
+    },
+    rows[0],
+  ]);
+  const { items } = await readSessionsNeedingHuman({ now: NOW });
+  // Confirming the consultation's proposal runs the no-show claim; another parked row is decided through set-outcome.
+  expect(items.map((i) => i.canConfirm)).toEqual([
+    true,
+    false,
+    true,
+    false,
+    false,
+  ]);
+});
+
+it("lists a reported verdict and names each counted report by side, leaving out one that does not count", async () => {
+  const voided = {
+    ...rows[0],
+    id: "occ-void",
+    completionStatus: "VOIDED",
+    outcome: "HOST_ABSENT",
+    outcomeAt: new Date("2026-11-16T12:00:00Z"),
+  };
+  expect(
+    matchesWhere(
+      {
+        ...voided,
+        deletedAt: null,
+        isTentative: false,
+        supportCases: [
+          {
+            deletedAt: null,
+            ownershipScope: "PERSONAL",
+            flowReason: "provider_attended",
+          },
+        ],
+      },
+      needsHumanWhere(NOW),
+    ),
+  ).toBe(true);
+  mockFindMany.mockResolvedValue([voided]);
+  const parties = {
+    appointment: {
+      ...noPlans,
+      consultation: {
+        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+      },
+      participants: [{ userId: "u-learner" }],
+    },
+  };
+  const filed = new Date("2026-11-16T15:00:00Z");
+  // The shape the report read's select returns.
+  mockCases.mockResolvedValue([
+    {
+      id: "case-expert",
+      flowReason: "provider_attended",
+      requesterUserId: "u-expert",
+      ownershipScope: "PERSONAL",
+      flowReasonAt: filed,
+      deletedAt: null,
+      appointmentOccurrenceId: "occ-void",
+      occurrence: parties,
+    },
+    // A learner cannot file the expert's dispute.
+    {
+      id: "case-wrong-side",
+      flowReason: "provider_join_issue",
+      requesterUserId: "u-learner",
+      ownershipScope: "PERSONAL",
+      flowReasonAt: filed,
+      deletedAt: null,
+      appointmentOccurrenceId: "occ-void",
+      occurrence: parties,
+    },
+  ]);
+  const { items } = await readSessionsNeedingHuman({ now: NOW });
+  expect(mockCases.mock.calls[0][0]).toMatchObject({
+    where: { appointmentOccurrenceId: { in: ["occ-void"] } },
+  });
+  expect(items[0].reports).toEqual([
+    { caseId: "case-expert", side: "HOST", reason: "provider_attended" },
+  ]);
+});
+
+it("counts a paid trial's expert's 'I was there' as the host's dispute in the ops list", async () => {
+  const voided = {
+    ...rows[0],
+    id: "occ-trial",
+    completionStatus: "VOIDED",
+    outcome: "HOST_ABSENT",
+    outcomeAt: new Date("2026-11-16T12:00:00Z"),
+  };
+  mockFindMany.mockResolvedValue([voided]);
+  mockCases.mockResolvedValue([
+    {
+      id: "case-trial",
+      flowReason: "provider_attended",
+      requesterUserId: "u-trial-expert",
+      ownershipScope: "PERSONAL",
+      flowReasonAt: new Date("2026-11-16T15:00:00Z"),
+      deletedAt: null,
+      appointmentOccurrenceId: "occ-trial",
+      // The trial's own plan names its expert, as the report read's select returns it.
+      occurrence: {
+        appointment: {
+          ...noPlans,
+          trial: {
+            subscriptionPlan: {
+              consultantProfile: { userId: "u-trial-expert" },
+            },
+          },
+          participants: [{ userId: "u-learner" }],
+        },
+      },
+    },
+  ]);
+  const { items } = await readSessionsNeedingHuman({ now: NOW });
+  expect(items[0].reports).toEqual([
+    { caseId: "case-trial", side: "HOST", reason: "provider_attended" },
+  ]);
 });

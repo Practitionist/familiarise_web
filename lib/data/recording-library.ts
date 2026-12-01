@@ -310,6 +310,7 @@ async function purchasedReplays(userId: string): Promise<LibraryRecording[]> {
       state: "recorded",
       durationInMinutes: r.durationInMinutes,
       catchUp: null,
+      shared: null,
       removed: null,
       declinedBy: null,
       keptUntil: { kind: "NEVER" },

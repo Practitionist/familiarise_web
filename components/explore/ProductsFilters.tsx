@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { ChevronDown, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
+import {
+  DIGITAL_PRODUCT_CATEGORY_LABEL,
+  SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
+} from "@/lib/digital-products/constants";
 import {
   productsQueryString,
   type ProductsQuery,
@@ -132,13 +135,11 @@ export function ProductsFilters({
           defaultValue={query.category ?? ""}
         >
           <option value="">All categories</option>
-          {Object.entries(DIGITAL_PRODUCT_CATEGORY_LABEL).map(
-            ([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ),
-          )}
+          {SELECTABLE_DIGITAL_PRODUCT_CATEGORIES.map((value) => (
+            <option key={value} value={value}>
+              {DIGITAL_PRODUCT_CATEGORY_LABEL[value]}
+            </option>
+          ))}
         </SelectBox>
         <SelectBox
           id="products-price"
