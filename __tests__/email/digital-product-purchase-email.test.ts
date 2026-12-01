@@ -87,6 +87,10 @@ it("stages one receipt per purchase, linking the library and no file", async () 
   expect(message.html).toContain("/dashboard/go/library?tab=purchases");
   expect(message.html).toContain("₹499.00");
   expect(message.html).not.toContain("/download");
+  // The receipt states the same refund rule as the product page.
+  expect(message.html).toContain(
+    "You can ask for a refund until you first play or download a file.",
+  );
 
   // A re-run of the capture or claim stages nothing.
   expect(await stageDigitalProductPurchaseEmail(prisma, receipt)).toEqual([]);
