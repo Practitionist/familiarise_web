@@ -2322,15 +2322,16 @@ model OrganizationPayout {
   tdsRateAppliedBps     Int?
   tdsFinancialYear      String?
   tdsAmountPaise        BigInt?
-  /// When this payout's TDS was fixed, at its first submission. Reserved: nothing writes or reads it yet.
+  /// The TDS deduction date: stamped by the claim that first submits the payout, never moved by a
+  /// retry. The completion files the TDS record under this date's financial year and quarter.
   tdsDeductedAt         DateTime?           @db.Timestamptz
   /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
-  /// an unknown gateway id, a changed debit account); cleared only by the operator's
-  /// resolution. Reserved: nothing writes or reads it yet.
+  /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
+  /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
+  /// or by the gateway's own terminal answer for the payout.
   needsReconciliationAt DateTime?           @db.Timestamptz
-  /// A hash of the debit account and credential scope this payout was first sent under,
-  /// so a retry or a lookup never runs under a different one. Reserved: nothing writes
-  /// or reads it yet.
+  /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
+  /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
   debitAccountHash      String?
   mustPayByDate         DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
@@ -2349,7 +2350,9 @@ model OrganizationPayout {
 
   payoutReference            String?
   failureReason              String?
-  /// Sends attempted after the first. Reserved: nothing writes or reads it yet.
+  /// Sends attempted after the first. `retryStagedOrgPayout` increments it by compare-and-set to
+  /// record each retry in place; the stuck-payout job reads it against
+  /// PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS and parks the payout for an operator at the ceiling.
   retryCount                 Int       @default(0)
   processedAt                DateTime? @db.Timestamptz
   failedAt                   DateTime? @db.Timestamptz
@@ -6804,15 +6807,16 @@ model ConsultantPayout {
   netAmount             BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
   tdsRateAppliedBps     Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
   tdsFinancialYear      String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
-  /// When this payout's TDS was fixed, at its first submission. Reserved: nothing writes or reads it yet.
+  /// The TDS deduction date: stamped with the staged body at the first submission, never moved by
+  /// a retry. The completion files the TDS record under this date's financial year and quarter.
   tdsDeductedAt         DateTime? @db.Timestamptz
   /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
-  /// an unknown gateway id, a changed debit account); cleared only by the operator's
-  /// resolution. Reserved: nothing writes or reads it yet.
+  /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
+  /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
+  /// or by the gateway's own terminal answer for the payout.
   needsReconciliationAt DateTime? @db.Timestamptz
-  /// A hash of the debit account and credential scope this payout was first sent under,
-  /// so a retry or a lookup never runs under a different one. Reserved: nothing writes
-  /// or reads it yet.
+  /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
+  /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
   debitAccountHash      String?
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
   // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
