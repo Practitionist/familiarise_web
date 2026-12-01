@@ -118,4 +118,25 @@ describe("a product file's multipart row", () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(sent.some((s) => s.startsWith("DELETE"))).toBe(false);
   });
+
+  it("hands the list the commit's real outcome when a newer version superseded the file", async () => {
+    mockRoutes("ASSEMBLED", (_method, url) =>
+      url === COMMIT
+        ? json({ data: { status: "SUPERSEDED", reason: null } })
+        : null,
+    );
+    const { onFinished } = renderItem();
+    await waitFor(() =>
+      expect(onFinished).toHaveBeenCalledWith({
+        kind: "judged",
+        name: expect.any(String),
+        result: { status: "SUPERSEDED", reason: null },
+      }),
+    );
+    expect(onFinished).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: { status: "VERIFIED", reason: null },
+      }),
+    );
+  });
 });
