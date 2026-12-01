@@ -7,6 +7,7 @@ import {
 import prisma from "../../lib/prisma";
 import { verifyDirectUploadedObject } from "../../lib/documents/storage-verify";
 import { deletePlanMaterial } from "../../lib/supabase";
+import { deleteAsset } from "../../lib/supabase-storage-core";
 import { requireOrgAccess } from "../../lib/auth-helpers";
 import { matchesWhere } from "../fixtures/fake-object-storage";
 
@@ -19,6 +20,8 @@ let mockInTransaction: boolean;
 let mockMaterialCount: number;
 let mockPlanOrgId: string | null;
 let mockActiveExpert: boolean;
+// The committing user's share lock reads no row once erasure has stamped them.
+let mockCommitterErased: boolean;
 
 function mockFindMaterial(query: { where: Record<string, unknown> }) {
   return (
@@ -31,6 +34,7 @@ function mockFindMaterial(query: { where: Record<string, unknown> }) {
 jest.mock("../../lib/prisma", () => {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn(async () => (mockCommitterErased ? [] : [{ id: "x" }])),
     planMaterial: {
       findFirst: jest.fn(async (query: { where: Record<string, unknown> }) =>
         mockFindMaterial(query),
@@ -54,6 +58,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
+      user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
       consultationPlan: plan,
       subscriptionPlan: plan,
       webinarPlan: plan,
@@ -209,6 +214,7 @@ beforeEach(() => {
   mockMaterialCount = 1;
   mockPlanOrgId = null;
   mockActiveExpert = false;
+  mockCommitterErased = false;
   mockCreate.mockResolvedValue(material());
   jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
     ok: false,
@@ -377,6 +383,25 @@ it("creates a first attachment with verified storage metadata", async () => {
       }),
     }),
   );
+  expect(deletePlanMaterial).not.toHaveBeenCalled();
+});
+
+it("attaches nothing when the committing owner is erased while the commit is in flight, and deletes its fresh copy and staged object", async () => {
+  jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
+    ok: true,
+    fileName: "upload.pdf",
+    fileSize: 99,
+    mimeType: "application/pdf",
+  });
+  mockCommitterErased = true;
+  expect((await commit()).status).toBe(403);
+  expect(mockCreate).not.toHaveBeenCalled();
+  const [[, claim], [, published]] = mockCopy.mock.calls;
+  expect(jest.mocked(deleteAsset).mock.calls).toEqual([
+    ["upload-staging", claim],
+    ["documents", published],
+    ["upload-staging", `documents/${storagePath()}`],
+  ]);
   expect(deletePlanMaterial).not.toHaveBeenCalled();
 });
 
