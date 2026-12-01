@@ -4,8 +4,9 @@
  * replayed, no door places a session meanwhile, a verdict in the platform's
  * favour moves the plan's end out once by the time it was paused, and one
  * against it ends the plan once. A live dispute recorded without a freeze is
- * frozen by the next redelivery or by the poll of stored disputes, and one
- * first recorded as won disturbs nothing.
+ * frozen by the next redelivery or by the poll of stored disputes, unless its
+ * verdict commits first. One first recorded as won disturbs nothing, and one
+ * first recorded as lost ends the plan with everything placed on it.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -62,6 +63,10 @@ import { reconcileDisputes } from "../../../scripts/disputes/reconcile-disputes"
 import { guardAllocationInTx } from "../../../lib/booking/allocation/guards";
 import { DISPUTE_FREEZE_REASON } from "../../../lib/booking/released-sessions";
 import { freezePlanForDispute } from "../../../lib/booking/dispute-freeze";
+import {
+  createEarningsFromPayment,
+  resolvePaymentForEarnings,
+} from "../../../lib/payments/payouts";
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -96,12 +101,38 @@ async function seedRunningPlan() {
   await session(1, futureAt(-3, 10), true);
   await session(2, futureAt(3, 10), false);
   await session(3, futureAt(5, 10), false);
-  return { ...plan, chargeId, disputeId: `disp_dbtier_${randomUUID()}` };
+  return {
+    ...plan,
+    chargeId,
+    hostUserId: host.userId,
+    disputeId: `disp_dbtier_${randomUUID()}`,
+  };
 }
 
+/** The plan's earnings and its `booking:<paymentId>` journal, written by the production earnings path. */
+async function postBookingJournal(appointmentId: string) {
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId },
+    select: { id: true, createdAt: true },
+  });
+  const resolved = await resolvePaymentForEarnings(
+    { id: payment.id },
+    "SUBSCRIPTION",
+  );
+  if (!resolved) throw new Error("the seeded payment resolves no earnings");
+  await createEarningsFromPayment({
+    payment: resolved.paymentForEarnings,
+    appointmentType: resolved.earningsAppointmentType,
+    teamAt: payment.createdAt,
+  });
+  return payment.id;
+}
+
+/** The `payment.dispute.created` delivery; `deductedPaise` is the gateway's figure on a dispute that arrives decided. */
 const openDispute = (
   plan: { disputeId: string; chargeId: string },
   status = "open",
+  deductedPaise: number | null = null,
 ) =>
   handleDisputeCreated(
     plan.disputeId,
@@ -112,6 +143,7 @@ const openDispute = (
     status,
     null,
     true,
+    { amountDeductedPaise: deductedPaise },
   );
 
 /** A live dispute row as a writer with no freeze would have left it: recorded, nothing paused. */
@@ -160,9 +192,14 @@ const planEndOf = async (subscriptionId: string) =>
     })
   ).planEndsAt;
 
+/** History rows of sessions the dispute returned to the plan. */
 const freezeRows = (appointmentId: string) =>
   prisma.bookingStatusHistory.count({
-    where: { appointmentId, reason: DISPUTE_FREEZE_REASON },
+    where: {
+      appointmentId,
+      entity: "OCCURRENCE",
+      reason: DISPUTE_FREEZE_REASON,
+    },
   });
 
 it("releases the sessions placed ahead once, however often the webhook is replayed", async () => {
@@ -323,6 +360,57 @@ it("the poll reads a dispute as open and its verdict commits before the freeze: 
   expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
     endBefore?.getTime(),
   );
+});
+
+it("a dispute first recorded as lost ends a plan that was never paused: its sessions ahead and its open reschedule end once, with no pause, and a replay changes nothing", async () => {
+  const plan = await seedRunningPlan();
+  await postBookingJournal(plan.appointmentId);
+  // A whole-plan reschedule is open, so the plan waits in PENDING.
+  await prisma.subscription.update({
+    where: { id: plan.subscriptionId },
+    data: { status: "PENDING" },
+  });
+  const proposal = await prisma.rescheduleRequest.create({
+    data: {
+      appointmentId: plan.appointmentId,
+      initiatorRole: "CONSULTANT",
+      initiatedById: plan.hostUserId,
+      status: "PENDING_REVIEW",
+      originStatus: "APPROVED",
+      releasedOccurrenceIds: [],
+      expiresAt: new Date(Date.now() + DAY_MS),
+      openForAppointmentId: plan.appointmentId,
+    },
+    select: { id: true },
+  });
+  const before = Date.now();
+
+  await openDispute(plan, "lost", PRICE);
+  const endAfter = await planEndOf(plan.subscriptionId);
+  await openDispute(plan, "lost", PRICE);
+
+  expect(await statusesOf(plan.appointmentId)).toEqual([
+    "COMPLETED",
+    "CANCELLED",
+    "CANCELLED",
+  ]);
+  // One history row per session returned, not two.
+  expect(await freezeRows(plan.appointmentId)).toBe(2);
+  const closed = await prisma.rescheduleRequest.findUniqueOrThrow({
+    where: { id: proposal.id },
+    select: { status: true, openForAppointmentId: true },
+  });
+  expect(closed.status).toBe("EXPIRED");
+  expect(closed.openForAppointmentId).toBeNull();
+  expect(await pauseMarks(plan.appointmentId)).toBe(0);
+  expect(endAfter?.getTime()).toBeGreaterThanOrEqual(before);
+  expect(endAfter?.getTime()).toBeLessThanOrEqual(Date.now());
+  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+    endAfter?.getTime(),
+  );
+  expect(
+    await prisma.dispute.count({ where: { disputeId: plan.disputeId } }),
+  ).toBe(1);
 });
 
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {

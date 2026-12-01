@@ -139,6 +139,108 @@ export interface StagedFreezeNotices {
 }
 
 /**
+ * Returns to the plan everything placed on it: an open reschedule proposal is
+ * closed at no cost to either side's cap, every session placed in the future
+ * (and every one the proposal had released) is cancelled without a strike or
+ * a spent allowance, and the host's waiters are staged for the freed time.
+ */
+async function returnPlacedSessions(
+  tx: Tx,
+  plan: { id: string; organizationId: string | null },
+  now: Date,
+) {
+  const proposal = await tx.rescheduleRequest.findFirst({
+    where: { openForAppointmentId: plan.id },
+    select: {
+      id: true,
+      appointmentId: true,
+      createdAt: true,
+      originStatus: true,
+      releasedOccurrenceIds: true,
+      appointment: { select: { consultationId: true, subscriptionId: true } },
+    },
+  });
+  if (proposal) {
+    // The note is what the reschedule caps read: this close costs nobody a move.
+    await transitionRescheduleRequest(tx, {
+      where: { id: proposal.id },
+      to: "EXPIRED",
+      reason: DISPUTE_FREEZE_REASON,
+      data: { resolutionNote: DISPUTE_FREEZE_REASON },
+    });
+    await settleParentAfterReschedule(tx, proposal, {
+      actorUserId: null,
+      reason: DISPUTE_FREEZE_REASON,
+      op: "dispute-freeze",
+    });
+  }
+
+  const released = await tx.appointmentOccurrence.findMany({
+    where: {
+      appointmentId: plan.id,
+      deletedAt: null,
+      OR: [
+        {
+          completionStatus: OccurrenceCompletionStatus.SCHEDULED,
+          startsAt: { gt: now },
+        },
+        ...(proposal
+          ? [
+              {
+                id: { in: proposal.releasedOccurrenceIds },
+                completionStatus: OccurrenceCompletionStatus.RESCHEDULED,
+              },
+            ]
+          : []),
+      ],
+    },
+    orderBy: { startsAt: "asc" },
+    select: {
+      id: true,
+      startsAt: true,
+      endsAt: true,
+      consultantProfileId: true,
+    },
+  });
+  if (released.length > 0) {
+    await transitionOccurrenceCompletion(tx, {
+      where: {
+        id: { in: released.map((row) => row.id) },
+        appointmentId: plan.id,
+        deletedAt: null,
+      },
+      to: OccurrenceCompletionStatus.CANCELLED,
+      fromIn: [
+        OccurrenceCompletionStatus.SCHEDULED,
+        OccurrenceCompletionStatus.RESCHEDULED,
+      ],
+      actorUserId: null,
+      reason: DISPUTE_FREEZE_REASON,
+      organizationId: plan.organizationId,
+      appointmentId: plan.id,
+      allowZero: true,
+    });
+  }
+
+  const waiters: StagedBackupInterestNotices = { bells: [], emails: [] };
+  const byHost = new Map<string, typeof released>();
+  for (const row of released) {
+    if (!row.consultantProfileId) continue;
+    byHost.set(row.consultantProfileId, [
+      ...(byHost.get(row.consultantProfileId) ?? []),
+      row,
+    ]);
+  }
+  for (const [host, rows] of byHost) {
+    const staged = await stageNoticesForFreedWindows(tx, host, rows);
+    waiters.bells.push(...staged.bells);
+    waiters.emails.push(...staged.emails);
+  }
+
+  return { released, waiters };
+}
+
+/**
  * Freezes the plan a disputed payment bought. Safe to apply whenever a live
  * dispute is met: an open reschedule proposal is closed at no cost to either
  * side's cap, every session placed in the future (and every one the proposal
@@ -172,93 +274,11 @@ export async function freezePlanForDispute(
   }
   const alreadyPaused = (await pausedSince(tx, sub.id)) !== null;
 
-  const proposal = await tx.rescheduleRequest.findFirst({
-    where: { openForAppointmentId: wrapper.id },
-    select: {
-      id: true,
-      appointmentId: true,
-      createdAt: true,
-      originStatus: true,
-      releasedOccurrenceIds: true,
-      appointment: { select: { consultationId: true, subscriptionId: true } },
-    },
-  });
-  if (proposal) {
-    // The note is what the reschedule caps read: this close costs nobody a move.
-    await transitionRescheduleRequest(tx, {
-      where: { id: proposal.id },
-      to: "EXPIRED",
-      reason: DISPUTE_FREEZE_REASON,
-      data: { resolutionNote: DISPUTE_FREEZE_REASON },
-    });
-    await settleParentAfterReschedule(tx, proposal, {
-      actorUserId: null,
-      reason: DISPUTE_FREEZE_REASON,
-      op: "dispute-freeze",
-    });
-  }
-
-  const released = await tx.appointmentOccurrence.findMany({
-    where: {
-      appointmentId: wrapper.id,
-      deletedAt: null,
-      OR: [
-        {
-          completionStatus: OccurrenceCompletionStatus.SCHEDULED,
-          startsAt: { gt: args.now },
-        },
-        ...(proposal
-          ? [
-              {
-                id: { in: proposal.releasedOccurrenceIds },
-                completionStatus: OccurrenceCompletionStatus.RESCHEDULED,
-              },
-            ]
-          : []),
-      ],
-    },
-    orderBy: { startsAt: "asc" },
-    select: {
-      id: true,
-      startsAt: true,
-      endsAt: true,
-      consultantProfileId: true,
-    },
-  });
-  if (released.length > 0) {
-    await transitionOccurrenceCompletion(tx, {
-      where: {
-        id: { in: released.map((row) => row.id) },
-        appointmentId: wrapper.id,
-        deletedAt: null,
-      },
-      to: OccurrenceCompletionStatus.CANCELLED,
-      fromIn: [
-        OccurrenceCompletionStatus.SCHEDULED,
-        OccurrenceCompletionStatus.RESCHEDULED,
-      ],
-      actorUserId: null,
-      reason: DISPUTE_FREEZE_REASON,
-      organizationId: wrapper.organizationId,
-      appointmentId: wrapper.id,
-      allowZero: true,
-    });
-  }
-
-  const waiters: StagedBackupInterestNotices = { bells: [], emails: [] };
-  const byHost = new Map<string, typeof released>();
-  for (const row of released) {
-    if (!row.consultantProfileId) continue;
-    byHost.set(row.consultantProfileId, [
-      ...(byHost.get(row.consultantProfileId) ?? []),
-      row,
-    ]);
-  }
-  for (const [host, rows] of byHost) {
-    const staged = await stageNoticesForFreedWindows(tx, host, rows);
-    waiters.bells.push(...staged.bells);
-    waiters.emails.push(...staged.emails);
-  }
+  const { released, waiters } = await returnPlacedSessions(
+    tx,
+    wrapper,
+    args.now,
+  );
 
   if (alreadyPaused) {
     return released.length > 0 ? { bells: [], emails: [], waiters } : null;
@@ -446,10 +466,11 @@ export async function applyDisputeVerdictToBooking(
  * Settled in the platform's favour: a plan that was paused, and that no other
  * live dispute still holds, resumes with its end moved out by the time since
  * its pause mark, and both sides are told; a plan never paused is untouched.
- * Settled against it: the plan ends now whether or not it was paused, and the
- * plan-end pass pays only what is undelivered and still held, which is nothing
- * when the whole payment was lost. The rule for a partly lost dispute is this
- * branch.
+ * Settled against it: whether or not the plan was paused, its placed sessions
+ * and open proposal go back, with no pause recorded, and the plan ends now;
+ * the plan-end pass tells both sides and pays only what is undelivered and
+ * still held, which is nothing when the whole payment was lost. The rule for
+ * a partly lost dispute is this branch.
  */
 async function applyVerdictToPlan(
   tx: Tx,
@@ -467,10 +488,18 @@ async function applyVerdictToPlan(
   const paused = await pausedSince(tx, sub.id);
   const endsAt = subscriptionPlanEnd(sub);
   if (args.settledAs === "lost") {
+    // The plan-end pass waits for a placed session and an open proposal, so
+    // the loss returns both here; the relay delivers the waiters' notices.
+    await returnPlacedSessions(tx, booking, args.now);
     if (paused) await markPlan(tx, plan, PLAN_FREEZE_MARK.ended, args.now);
     if (endsAt.getTime() <= args.now.getTime()) return;
+    // Closing a whole-plan proposal moves the plan off PENDING, so the write asks only that it is still live.
     await tx.subscription.updateMany({
-      where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
+      where: {
+        id: sub.id,
+        status: { in: LIVE_SUBSCRIPTION_STATUSES },
+        planEndsAt: sub.planEndsAt,
+      },
       data: { planEndsAt: args.now },
     });
     return;

@@ -8,11 +8,31 @@
  */
 
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const transitionOccurrenceCompletion = jest.fn(async (..._a: unknown[]) => 1);
+const transitionRescheduleRequest = jest.fn(
+  async (..._a: unknown[]) => undefined,
+);
+jest.mock("@/lib/booking/transitions", () => ({
+  ...jest.requireActual("@/lib/booking/transitions"),
+  transitionOccurrenceCompletion: (...a: unknown[]) =>
+    transitionOccurrenceCompletion(...a),
+  transitionRescheduleRequest: (...a: unknown[]) =>
+    transitionRescheduleRequest(...a),
+}));
+const settleParentAfterReschedule = jest.fn(
+  async (..._a: unknown[]) => undefined,
+);
 jest.mock("@/lib/booking/reschedule-restore", () => ({
-  settleParentAfterReschedule: jest.fn(),
+  settleParentAfterReschedule: (...a: unknown[]) =>
+    settleParentAfterReschedule(...a),
+}));
+const stageNoticesForFreedWindows = jest.fn(async (..._a: unknown[]) => ({
+  bells: [],
+  emails: [],
 }));
 jest.mock("@/lib/booking/backup-interest", () => ({
-  stageNoticesForFreedWindows: jest.fn(),
+  stageNoticesForFreedWindows: (...a: unknown[]) =>
+    stageNoticesForFreedWindows(...a),
   flushBackupInterestNotices: jest.fn(),
 }));
 const stageBell = jest.fn(async (..._a: unknown[]) => null);
@@ -61,6 +81,7 @@ jest.mock("@/lib/email/senders/booking", () => ({}));
 import type { Tx } from "@/lib/prisma";
 import { applyDisputeVerdictToBooking } from "@/lib/booking/dispute-freeze";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
+import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2027-03-20T00:00:00.000Z");
@@ -74,6 +95,10 @@ function planTx(
     mark?: { reason: string; createdAt: Date } | null;
     /** Another dispute on the booking is still live. */
     stillDisputed?: boolean;
+    /** An open reschedule proposal on the plan. */
+    proposal?: Record<string, unknown>;
+    /** The sessions placed ahead, and the ones the proposal had released. */
+    sessions?: Record<string, unknown>[];
   } = { mark: { reason: "PAYMENT_DISPUTE_PAUSED", createdAt: PAUSED_AT } },
 ) {
   const updateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
@@ -102,9 +127,29 @@ function planTx(
         world.stillDisputed ? { id: "dispute-2" } : null,
       ),
     },
+    rescheduleRequest: {
+      findFirst: jest.fn(async () => world.proposal ?? null),
+    },
+    appointmentOccurrence: {
+      findMany: jest.fn(async () => world.sessions ?? []),
+    },
   } as unknown as Tx;
   return { tx, updateMany, writeMark };
 }
+const openProposal = {
+  id: "rr-1",
+  appointmentId: "apt-1",
+  createdAt: PAUSED_AT,
+  originStatus: "APPROVED",
+  releasedOccurrenceIds: ["occ-released"],
+  appointment: { consultationId: null, subscriptionId: "sub-1" },
+};
+const placed = (id: string, daysAhead: number) => ({
+  id,
+  startsAt: new Date(NOW.getTime() + daysAhead * DAY_MS),
+  endsAt: new Date(NOW.getTime() + daysAhead * DAY_MS + 3_600_000),
+  consultantProfileId: "cp-1",
+});
 const livePlan = (planEndsAt: Date = ENDS) => ({
   id: "sub-1",
   status: "APPROVED",
@@ -182,19 +227,87 @@ describe("the plan's half of a dispute verdict", () => {
   ])(
     "won on %s: no extension, no mark and no notice",
     async (_label, world) => {
-      const { tx, updateMany, writeMark } = planTx(livePlan(), world);
+      const { tx, updateMany, writeMark } = planTx(livePlan(), {
+        ...world,
+        proposal: openProposal,
+        sessions: [placed("occ-a", 4)],
+      });
       await verdict(tx, "won");
       expect(updateMany).not.toHaveBeenCalled();
       expect(writeMark).not.toHaveBeenCalled();
       expect(stageBell).not.toHaveBeenCalled();
+      // The sessions placed ahead and the open proposal stand.
+      expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+      expect(transitionRescheduleRequest).not.toHaveBeenCalled();
     },
   );
+
+  it("lost on a plan that was never paused: the open proposal is closed at nobody's cost, every session ahead goes back to the plan, and no pause is recorded or announced", async () => {
+    const { tx, updateMany, writeMark } = planTx(livePlan(), {
+      mark: null,
+      proposal: openProposal,
+      sessions: [placed("occ-released", 2), placed("occ-a", 4)],
+    });
+
+    await verdict(tx, "lost");
+
+    expect(transitionRescheduleRequest).toHaveBeenCalledTimes(1);
+    expect(transitionRescheduleRequest.mock.calls[0][1]).toEqual({
+      where: { id: "rr-1" },
+      to: "EXPIRED",
+      reason: DISPUTE_FREEZE_REASON,
+      data: { resolutionNote: DISPUTE_FREEZE_REASON },
+    });
+    expect(settleParentAfterReschedule).toHaveBeenCalledTimes(1);
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
+    expect(transitionOccurrenceCompletion.mock.calls[0][1]).toMatchObject({
+      where: { id: { in: ["occ-released", "occ-a"] }, appointmentId: "apt-1" },
+      to: "CANCELLED",
+      fromIn: ["SCHEDULED", "RESCHEDULED"],
+      reason: DISPUTE_FREEZE_REASON,
+      actorUserId: null,
+    });
+    // The host's waiters hear of the freed time; neither side hears of a pause.
+    expect(stageNoticesForFreedWindows).toHaveBeenCalledTimes(1);
+    expect(writeMark).not.toHaveBeenCalled();
+    expect(stageBell).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "sub-1",
+        status: { in: ["PENDING", "APPROVED"] },
+        planEndsAt: ENDS,
+      },
+      data: { planEndsAt: NOW },
+    });
+  });
+
+  it("lost on a paused plan: a session placed since the pause goes back too, and the only mark written closes the pause", async () => {
+    const { tx, writeMark } = planTx(livePlan(), {
+      mark: { reason: "PAYMENT_DISPUTE_PAUSED", createdAt: PAUSED_AT },
+      sessions: [placed("occ-late", 3)],
+    });
+
+    await verdict(tx, "lost");
+
+    expect(transitionOccurrenceCompletion.mock.calls[0][1]).toMatchObject({
+      where: { id: { in: ["occ-late"] } },
+      to: "CANCELLED",
+    });
+    expect(writeMark).toHaveBeenCalledTimes(1);
+    expect(writeMark).toHaveBeenCalledWith({
+      data: expect.objectContaining({ reason: "PAYMENT_DISPUTE_ENDED" }),
+    });
+  });
 
   it("lost on a plan that was never paused: the plan still ends now", async () => {
     const { tx, updateMany, writeMark } = planTx(livePlan(), { mark: null });
     await verdict(tx, "lost");
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "sub-1", status: "APPROVED", planEndsAt: ENDS },
+      where: {
+        id: "sub-1",
+        status: { in: ["PENDING", "APPROVED"] },
+        planEndsAt: ENDS,
+      },
       data: { planEndsAt: NOW },
     });
     expect(writeMark).not.toHaveBeenCalled();
@@ -212,7 +325,11 @@ describe("the plan's half of a dispute verdict", () => {
     const { tx, updateMany } = planTx(livePlan());
     await verdict(tx, "lost");
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "sub-1", status: "APPROVED", planEndsAt: ENDS },
+      where: {
+        id: "sub-1",
+        status: { in: ["PENDING", "APPROVED"] },
+        planEndsAt: ENDS,
+      },
       data: { planEndsAt: NOW },
     });
   });
