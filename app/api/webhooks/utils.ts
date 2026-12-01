@@ -21,6 +21,7 @@ import {
   recordedDeductionPaise,
   decidedStamp,
   disputeKeepsBookingFrozen,
+  DISPUTE_FIGURE_MISMATCH_PREFIX,
 } from "@/lib/payments/dispute-status";
 import {
   DisputeStatus,
@@ -1464,7 +1465,7 @@ export async function handleDisputeCreated(
             };
           } else {
             console.log(`Dispute ${disputeId} already exists`);
-            firstSeenSettlement = await fillUnrecordedDeduction(
+            const filled = await fillUnrecordedDeduction(
               tx,
               {
                 ...existingDispute,
@@ -1473,6 +1474,9 @@ export async function handleDisputeCreated(
               mapDisputeStatus(status),
               options?.amountDeductedPaise ?? null,
             );
+            if (filled?.kind === "settled") {
+              firstSeenSettlement = filled.settlement;
+            }
           }
           // A dispute that still keeps its booking frozen has the freeze applied
           // when met again; a plan already paused finds its mark and is told nothing.
@@ -1667,17 +1671,26 @@ export async function handleDisputeCreated(
  * it never recorded, by compare-and-set on the missing figure; a figure once
  * stored is never replaced. The fill that wins a verdict against the platform
  * runs its settlement on that figure in the same transaction, once, and makes
- * the refund owed on the payment due; null when nothing was settled.
+ * the refund owed on the payment due. A dispute an earlier runtime already
+ * settled (no decision stamp, or its chargeback journal posted) is only given
+ * its figure: nothing is settled again, and a figure other than the amount it
+ * booked raises one needs-human finding. Null when nothing was filled.
  */
 async function fillUnrecordedDeduction(
   tx: Tx,
   dispute: DisputeSettlementInput & {
     status: DisputeStatus;
     deductedAmountPaise: number | null;
+    decidedAt: Date | null;
+    updatedAt: Date;
   },
   replayedStatus: DisputeStatus | null,
   reportedPaise: number | null,
-): Promise<DisputeVerdictSettlement | null> {
+): Promise<
+  | { kind: "settled"; settlement: DisputeVerdictSettlement }
+  | { kind: "recorded" }
+  | null
+> {
   if (
     replayedStatus !== dispute.status ||
     !TERMINAL_DISPUTE_STATUSES.has(dispute.status) ||
@@ -1691,18 +1704,43 @@ async function fillUnrecordedDeduction(
     reportedPaise,
   );
   if (figure === null) return null;
+  const settledEarlier = await earlierSettlementOf(tx, dispute);
   const filled = await tx.dispute.updateMany({
     where: {
       id: dispute.id,
       status: dispute.status,
       deductedAmountPaise: null,
     },
-    data: { deductedAmountPaise: figure },
+    data: {
+      deductedAmountPaise: figure,
+      ...(dispute.decidedAt ? {} : { decidedAt: dispute.updatedAt }),
+    },
   });
   if (filled.count !== 1) return null;
   // A verdict in the platform's favour was settled when it was recorded.
   if (dispute.status === "WON" || dispute.status === "WARNING_CLOSED") {
-    return null;
+    return { kind: "recorded" };
+  }
+  if (settledEarlier) {
+    if (settledEarlier.bookedPaise !== figure) {
+      await recordSystemEvent({
+        db: tx,
+        strict: true,
+        category: "PAYMENT",
+        severity: "WARN",
+        message: `Dispute ${dispute.disputeId} was settled on ${settledEarlier.bookedPaise === null ? "an amount with no chargeback journal" : formatCurrencyAmount(settledEarlier.bookedPaise, "INR")}, and the bank reports it took ${formatCurrencyAmount(figure, "INR")}. Nothing was settled again: post the difference through the money doors.`,
+        context: {
+          disputeRowId: dispute.id,
+          disputeId: dispute.disputeId,
+          paymentId: dispute.paymentId,
+          bookedPaise: settledEarlier.bookedPaise,
+          figurePaise: figure,
+        },
+        correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${dispute.id}`,
+      });
+    }
+    await makeOwedRefundDue(tx, dispute.paymentId);
+    return { kind: "recorded" };
   }
   const settlement = await settleDisputeOnFigure(
     tx,
@@ -1712,7 +1750,33 @@ async function fillUnrecordedDeduction(
     reportedPaise,
   );
   await makeOwedRefundDue(tx, dispute.paymentId);
-  return settlement;
+  return { kind: "settled", settlement };
+}
+
+/**
+ * The settlement an earlier runtime already wrote for a decided dispute, read
+ * from what it left: a verdict written before the decision stamp existed was
+ * always settled with it, and a chargeback journal is only ever posted by a
+ * settlement. A deferred verdict carries the stamp and posts no journal. The
+ * booked amount is the journal's, or 0 for a closure settled as won.
+ */
+async function earlierSettlementOf(
+  tx: Tx,
+  dispute: { disputeId: string; status: DisputeStatus; decidedAt: Date | null },
+): Promise<{ bookedPaise: number | null } | null> {
+  const journal = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `chargeback:${dispute.disputeId}` },
+    select: { entries: { select: { direction: true, amountPaise: true } } },
+  });
+  if (journal) {
+    return {
+      bookedPaise: journal.entries
+        .filter((e) => e.direction === "CREDIT")
+        .reduce((sum, e) => sum + Number(e.amountPaise), 0),
+    };
+  }
+  if (dispute.decidedAt !== null) return null;
+  return { bookedPaise: dispute.status === "CLOSED" ? 0 : null };
 }
 
 /** Why an operator's figure for a dispute was not recorded. */
@@ -1752,10 +1816,13 @@ export async function recordDisputeDeductionTx(
   if (!dispute) {
     throw new DisputeDeductionRefusal("NOT_FOUND", "Dispute not found", 404);
   }
-  if (
-    !disputeKeepsBookingFrozen(dispute) ||
-    !TERMINAL_DISPUTE_STATUSES.has(dispute.status)
-  ) {
+  // Settled against the platform with no figure, whichever runtime decided it.
+  const awaitsFigure =
+    (dispute.status === "LOST" ||
+      dispute.status === "CHARGE_REFUNDED" ||
+      dispute.status === "CLOSED") &&
+    dispute.deductedAmountPaise === null;
+  if (!awaitsFigure) {
     throw new DisputeDeductionRefusal(
       dispute.deductedAmountPaise === null
         ? "NOT_AWAITING_FIGURE"
@@ -1780,20 +1847,26 @@ export async function recordDisputeDeductionTx(
       400,
     );
   }
-  const settlement = await fillUnrecordedDeduction(
+  const filled = await fillUnrecordedDeduction(
     tx,
     dispute,
     dispute.status,
     figurePaise,
   );
-  if (!settlement) {
+  if (!filled) {
     throw new DisputeDeductionRefusal(
       "FIGURE_ALREADY_RECORDED",
       "The amount the bank took was recorded meanwhile; nothing more was settled.",
       409,
     );
   }
-  return { deductedAmountPaise: figurePaise, settlement };
+  return {
+    deductedAmountPaise: figurePaise,
+    settlement:
+      filled.kind === "settled"
+        ? filled.settlement
+        : noMismatch(NO_CLAWBACK_PAGE),
+  };
 }
 
 /** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
@@ -2497,8 +2570,13 @@ export async function handleDisputeUpdated(
         const freezeIfHeld = (
           status: DisputeStatus,
           deducted: number | null,
+          decidedAt: Date | null,
         ) =>
-          disputeKeepsBookingFrozen({ status, deductedAmountPaise: deducted })
+          disputeKeepsBookingFrozen({
+            status,
+            deductedAmountPaise: deducted,
+            decidedAt,
+          })
             ? freezePlanForDispute(tx, {
                 paymentId: dispute.paymentId,
                 disputeRowId: dispute.id,
@@ -2521,11 +2599,21 @@ export async function handleDisputeUpdated(
           return {
             notification: null,
             emails: [] as StagedRecipientEmail[],
-            clawbackPage: filled?.consultantClawbackPage ?? null,
-            deductionMismatch: filled?.deductionMismatch ?? null,
+            clawbackPage:
+              filled?.kind === "settled"
+                ? filled.settlement.consultantClawbackPage
+                : null,
+            deductionMismatch:
+              filled?.kind === "settled"
+                ? filled.settlement.deductionMismatch
+                : null,
             freeze: filled
               ? null
-              : await freezeIfHeld(priorStatus, dispute.deductedAmountPaise),
+              : await freezeIfHeld(
+                  priorStatus,
+                  dispute.deductedAmountPaise,
+                  dispute.decidedAt,
+                ),
             unadopted: terminalChange
               ? ({
                   severity: "ERROR",
@@ -2594,6 +2682,7 @@ export async function handleDisputeUpdated(
           freeze: await freezeIfHeld(
             mappedStatus,
             updateData.deductedAmountPaise,
+            updateData.decidedAt ?? null,
           ),
         };
       },

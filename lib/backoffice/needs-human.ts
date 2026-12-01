@@ -17,7 +17,10 @@ import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 import { subscriptionIsOver } from "@/lib/booking/entitlement";
 import { handTopUpCopy } from "@/lib/payments/operations/refund-owed";
 import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
-import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
+import {
+  DISPUTE_FIGURE_MISMATCH_PREFIX,
+  DISPUTE_INACTIVE_FOR_GATING,
+} from "@/lib/payments/dispute-status";
 import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-plan-return";
@@ -240,7 +243,11 @@ function contextString(ctx: unknown, key: string): string | null {
 
 function toItem(
   e: EventRow,
-  kind: "credit" | "held-paid-seat" | "incident-no-show-claim",
+  kind:
+    | "credit"
+    | "held-paid-seat"
+    | "incident-no-show-claim"
+    | "dispute-figure-mismatch",
 ) {
   const unit = (e.context as { unitPaise?: unknown } | null)?.unitPaise;
   return {
@@ -715,6 +722,15 @@ export async function readRefundNeedsHuman() {
   const held = await dropAnsweredHeldSeats(
     heldEvents.map((e) => toItem(e, "held-paid-seat")),
   );
+  // A dispute settled earlier on an amount its figure contradicts: a person posts the difference; listed for 90 days.
+  const figureMismatches = await prisma.systemEvent.findMany({
+    where: {
+      correlationId: { startsWith: DISPUTE_FIGURE_MISMATCH_PREFIX },
+      createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: EVENT_SELECT,
+  });
   // A no-show claim refunded and struck inside an incident: reviewed by hand, listed for 30 days.
   const incidentClaims = await prisma.systemEvent.findMany({
     where: {
@@ -731,6 +747,10 @@ export async function readRefundNeedsHuman() {
     ...credit,
     ...held,
     ...incidentClaims.map((e) => toItem(e, "incident-no-show-claim")),
+    ...figureMismatches.map((e) => ({
+      ...toItem(e, "dispute-figure-mismatch"),
+      id: e.correlationId ?? e.id,
+    })),
     ...stuck,
     ...owedHeld,
     ...unsent,

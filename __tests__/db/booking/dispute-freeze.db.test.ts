@@ -73,7 +73,12 @@ import {
 } from "../../../lib/payments/refundable-balance";
 import { seedSeatBuyer } from "./harness-seats";
 import { bookingIsFrozen } from "../../../lib/payments/dispute-guard";
-import { recordDisputeDeductionTx } from "../../../app/api/webhooks/utils";
+import {
+  recordDisputeDeductionTx,
+  settleLostDispute,
+} from "../../../app/api/webhooks/utils";
+import { applyDisputeVerdictToBooking } from "../../../lib/booking/dispute-freeze";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { Prisma } from "@prisma/client";
 
@@ -682,6 +687,97 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       expect(settled.planEnd).toBeLessThanOrEqual(Date.now());
     },
   );
+
+  /**
+   * A loss as the runtime before the figure column settled it: the status
+   * written with no figure and no decision stamp, then the loss booked on
+   * `settledPaise` and the plan ended, in one transaction.
+   */
+  async function settledByOldRuntime(
+    plan: Awaited<ReturnType<typeof seedRunningPlan>>,
+    settledPaise: number,
+  ) {
+    await openDispute(plan);
+    const row = await prisma.dispute.findUniqueOrThrow({
+      where: { disputeId: plan.disputeId },
+      select: { id: true, paymentId: true, amountPaise: true },
+    });
+    await prisma.$transaction(async (tx) => {
+      await tx.dispute.updateMany({
+        where: { id: row.id, status: "NEEDS_RESPONSE" },
+        data: { status: "LOST" },
+      });
+      await settleLostDispute(
+        tx,
+        {
+          id: row.id,
+          disputeId: plan.disputeId,
+          amountPaise: Number(row.amountPaise),
+          paymentId: row.paymentId,
+          payment: { amount: PRICE },
+        },
+        settledPaise,
+      );
+      await applyDisputeVerdictToBooking(tx, {
+        paymentId: row.paymentId,
+        disputeRowId: row.id,
+        settledAs: "lost",
+        now: new Date(),
+      });
+    });
+    // The shares were paid out since, so a second settlement could still reverse them.
+    await prisma.consultantEarnings.updateMany({
+      where: { paymentId: row.paymentId },
+      data: { status: "PAID" },
+    });
+    return row;
+  }
+
+  const findings = async (disputeRowId: string) =>
+    (await readRefundNeedsHuman()).filter(
+      (item) => item.id === `dispute-figure-mismatch:${disputeRowId}`,
+    );
+
+  it("a partial loss the old runtime settled is not settled again when a replay brings its figure", async () => {
+    const plan = await seedRunningPlan();
+    await postBookingJournal(plan.appointmentId);
+    const row = await settledByOldRuntime(plan, TAKEN);
+    const before = await booked(plan);
+
+    await handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN);
+
+    const after = await booked(plan);
+    expect(after.earnings).toEqual(before.earnings);
+    expect(after.journals).toEqual([TAKEN]);
+    expect(after.creditNotes).toEqual(before.creditNotes);
+    expect(after.planEnd).toBe(before.planEnd);
+    const stored = await prisma.dispute.findUniqueOrThrow({
+      where: { id: row.id },
+      select: { deductedAmountPaise: true, decidedAt: true },
+    });
+    expect(stored.deductedAmountPaise).toBe(TAKEN);
+    expect(stored.decidedAt).not.toBeNull();
+    expect(await findings(row.id)).toHaveLength(0);
+  });
+
+  it("a loss the old runtime booked in full that the bank says took 3,000 changes no money and raises one finding with both numbers", async () => {
+    const plan = await seedRunningPlan();
+    await postBookingJournal(plan.appointmentId);
+    const row = await settledByOldRuntime(plan, PRICE);
+    const before = await booked(plan);
+
+    await handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN);
+    await handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN);
+
+    const after = await booked(plan);
+    expect(after.earnings).toEqual(before.earnings);
+    expect(after.journals).toEqual([PRICE]);
+    expect(after.creditNotes).toEqual(before.creditNotes);
+    const found = await findings(row.id);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain("₹4,000.00");
+    expect(found[0].message).toContain("₹3,000.00");
+  });
 
   it("the operator's door racing a webhook replay of the figure settles once", async () => {
     const plan = await seedRunningPlan();

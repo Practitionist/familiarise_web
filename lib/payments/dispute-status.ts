@@ -22,6 +22,9 @@ export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [
   "CLOSED",
 ];
 
+/** The needs-human finding a figure raises against a settlement an earlier runtime booked on another amount. */
+export const DISPUTE_FIGURE_MISMATCH_PREFIX = "dispute-figure-mismatch:";
+
 /** The decision stamp a write moving a dispute to `status` carries: only a verdict sets it, once. */
 export function decidedStamp(
   status: DisputeStatus,
@@ -51,12 +54,17 @@ const SETTLED_AGAINST: DisputeStatus[] = ["LOST", "CHARGE_REFUNDED", "CLOSED"];
 /**
  * A dispute keeps the booking it was raised on frozen while it is live, and
  * after a verdict against the platform until its deducted figure is known:
- * only the figure decides the booking.
+ * only the figure decides the booking. A verdict with no decision stamp was
+ * settled, booking included, by the runtime before the stamp, so it does not.
  */
 export const BOOKING_FROZEN_DISPUTE_WHERE = {
   OR: [
     { status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
-    { status: { in: SETTLED_AGAINST }, deductedAmountPaise: null },
+    {
+      status: { in: SETTLED_AGAINST },
+      deductedAmountPaise: null,
+      decidedAt: { not: null },
+    },
   ],
 } satisfies Prisma.DisputeWhereInput;
 
@@ -64,11 +72,13 @@ export const BOOKING_FROZEN_DISPUTE_WHERE = {
 export function disputeKeepsBookingFrozen(dispute: {
   status: DisputeStatus;
   deductedAmountPaise: number | null;
+  decidedAt: Date | null;
 }): boolean {
   return (
     !DISPUTE_INACTIVE_FOR_GATING.includes(dispute.status) ||
     (SETTLED_AGAINST.includes(dispute.status) &&
-      dispute.deductedAmountPaise === null)
+      dispute.deductedAmountPaise === null &&
+      dispute.decidedAt !== null)
   );
 }
 

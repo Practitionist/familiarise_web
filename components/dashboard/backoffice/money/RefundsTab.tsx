@@ -32,6 +32,7 @@ const NeedsHumanList = z.object({
           "credit",
           "held-paid-seat",
           "incident-no-show-claim",
+          "dispute-figure-mismatch",
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
@@ -197,6 +198,8 @@ export function RefundDoorsPanel() {
                   {item.kind !== "support-recommendation" &&
                     // The refund already went; ops review the strike and the earnings by hand.
                     item.kind !== "incident-no-show-claim" &&
+                    // The difference is posted through the money doors after checking both numbers.
+                    item.kind !== "dispute-figure-mismatch" &&
                     item.paymentId &&
                     // A settled top-up only waits for its hold release, on the earning.
                     !(

@@ -260,7 +260,7 @@ export async function freezePlanForDispute(
   // A verdict with its figure that committed first leaves nothing to pause; one racing this read conflicts under Serializable.
   const dispute = await tx.dispute.findUnique({
     where: { id: args.disputeRowId },
-    select: { status: true, deductedAmountPaise: true },
+    select: { status: true, deductedAmountPaise: true, decidedAt: true },
   });
   if (!dispute || !disputeKeepsBookingFrozen(dispute)) return null;
   const payment = await tx.payment.findUnique({

@@ -956,8 +956,12 @@ describe("the deduction a terminal dispute records", () => {
   });
 
   describe("a closed row whose figure was never stored", () => {
-    /** As an import before the column existed left it: 4,000 rupees taken, none recorded. */
-    function seedUnrecorded(): void {
+    /**
+     * A closed row with no figure: deferred by this runtime (decision stamp
+     * set), or left by the runtime before the column existed (no stamp),
+     * which settled a closure with no figure as won.
+     */
+    function seedUnrecorded(decidedAt: Date | null = new Date()): void {
       seedPayment("pay_ten", 1_000_000);
       const at = new Date();
       world.disputes.push({
@@ -967,6 +971,7 @@ describe("the deduction a terminal dispute records", () => {
         status: "CLOSED",
         amountPaise: 1_000_000,
         deductedAmountPaise: null,
+        decidedAt,
         currency: "INR",
         reason: "Goods not received",
         createdAt: at,
@@ -1021,6 +1026,40 @@ describe("the deduction a terminal dispute records", () => {
         quiet();
       },
     );
+
+    test("a row the old runtime settled as won takes its 4,000 figure with nothing settled again, and one finding shows both numbers", async () => {
+      seedUnrecorded(null);
+
+      await event("closed", "closed", 400_000);
+      await event("closed", "closed", 400_000);
+
+      expect(recorded()).toBe(400_000);
+      expect(chargebacks()).toEqual([]);
+      expect(mockMintRefundCreditNote).not.toHaveBeenCalled();
+      expect(verdicts()).toEqual([]);
+      const findings = world.events.filter(
+        (e) => e.correlationId === "dispute-figure-mismatch:dsp_row_old",
+      );
+      expect(findings).toHaveLength(1);
+      expect(findings[0].context).toMatchObject({
+        bookedPaise: 0,
+        figurePaise: 400_000,
+      });
+      quiet();
+    });
+
+    test("a row the old runtime settled as won whose figure is 0 is recorded with no finding", async () => {
+      seedUnrecorded(null);
+
+      await event("closed", "closed", 0);
+
+      expect(recorded()).toBe(0);
+      expect(
+        world.events.filter((e) =>
+          String(e.correlationId).startsWith("dispute-figure-mismatch:"),
+        ),
+      ).toHaveLength(0);
+    });
 
     test("a replay closed with nothing taken fills an explicit 0, and the whole payment is refundable", async () => {
       seedUnrecorded();

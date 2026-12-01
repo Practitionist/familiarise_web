@@ -45,6 +45,7 @@ describe("hasActiveDisputeForAppointment (#1008)", () => {
       {
         status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
         deductedAmountPaise: null,
+        decidedAt: { not: null },
       },
     ]);
     expect(DISPUTE_INACTIVE_FOR_GATING).toContain("WARNING_CLOSED");

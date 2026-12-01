@@ -415,6 +415,7 @@ async function reconcileDisputesUnlocked(opts: {
             dispute.amountPaise,
             gatewayDispute.amountDeductedPaise,
           ),
+          decidedAt: decidedStamp(newStatus).decidedAt ?? null,
         })
       ) {
         await ensurePlanFrozenForDispute({
