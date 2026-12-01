@@ -32,17 +32,19 @@ import {
 import {
   stageAppointmentCompletedEmails,
   stageSubscriptionLifecycleEmail,
-  stageTrialLifecycleEmail,
 } from "@/lib/email/senders/booking";
+import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import {
-  notifyAppointmentCompleted,
-  notifyTrialCompleted,
-} from "../../lib/novu/service";
+import { notifyAppointmentCompleted } from "../../lib/novu/service";
 import { notificationScope } from "../../lib/novu/workflows";
 import { notificationHref } from "../../lib/novu/resolve-href";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  SWEEP_START_DEADLINE_MS,
+  type RunDeadline,
+} from "@/lib/cron/run-deadline";
 import {
   EVENT_ALLOWED_FROM,
   REQUEST_ALLOWED_FROM,
@@ -62,30 +64,46 @@ import {
 } from "@/lib/booking/entitlement";
 import {
   alertStaleNeedsHuman,
-  createStreamWitnessBudget,
+  confirmableVerdictWhere,
+  confirmClosedOutcomes,
   escalateAgedNeedsHuman,
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
-  type StreamWitnessBudget,
   readOutageWindows,
+  readOutcomeQueueAge,
   staleNeedsHumanWhere,
+  type OutcomeQueueAge,
   type OutcomeSlot,
   type SlotDecision,
+  type StreamReadBudget,
 } from "@/lib/booking/session-outcome-sweep";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
-import { reportSentryMessage } from "@/lib/observability/report";
+import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { AWAITING_HUMAN, UNSETTLED_MISS } from "@/lib/booking/misses";
 import { sessionHostUserIds } from "@/lib/booking/session-hosts";
 import { recomputeMenteesHelped } from "@/lib/profiles/mentees-helped";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
+  AppointmentBusyError,
+  BookingLockUnavailableError,
+  SWEEP_LOCK_RETRY_CONFIG,
+  withAppointmentLock,
+} from "@/utils/appointmentlock";
+import {
+  ACCOUNTED_SESSION,
+  ClassNotFinishedError,
+  classIsFinished,
+  classMayBeFinished,
+} from "@/lib/booking/class-completion";
+import {
   stampClassEndRefundsOwed,
   type ClassEndSettlement,
 } from "@/lib/payments/operations/event-refunds";
+import { reportNoticesUnprepared } from "@/lib/booking/session-outcome-sweep";
 
 // Only complete appointments that ended at least 1 hour ago
 // This gives buffer time for any post-session activities
@@ -134,6 +152,11 @@ function endedAndSettled(
 
 const AUTO_COMPLETE_REASON = "auto-complete";
 
+// Every final CAS repeats it: a session parked after the cohort read keeps the booking open.
+const NO_PARKED_SESSION = {
+  appointment: { occurrences: { none: AWAITING_HUMAN } },
+};
+
 // The pass cohorts, shared by each pass's read and the ticker's idle probe.
 type SettledAnd = Prisma.AppointmentWhereInput["AND"];
 
@@ -144,6 +167,9 @@ function completableWebinarWhere(settled: SettledAnd) {
   } satisfies Prisma.WebinarWhereInput;
 }
 
+// Every placed session has ended. A class between batches matches too: the
+// pass skips it on the row it read (classMayBeFinished), and the completing
+// transaction decides the rest (classIsFinished).
 function completableClassWhere(settled: SettledAnd) {
   return {
     status: ClassStatus.SCHEDULED,
@@ -220,7 +246,7 @@ function undecidedSlotWhere(bufferTime: Date) {
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
 }
 
-/** Every pass and the needs-human alert; parents are probed as they stand, before any slot is decided. */
+/** Every pass, the window-close pass and the needs-human alert; parents are probed as they stand, before any slot is decided. */
 export async function hasAutoCompleteWork(
   db: PrismaLike,
   now: Date,
@@ -233,7 +259,11 @@ export async function hasAutoCompleteWork(
   if (outOfTime()) return true;
   const slot = await db.appointmentOccurrence.findFirst({
     where: {
-      OR: [undecidedSlotWhere(bufferTime), staleNeedsHumanWhere(now)],
+      OR: [
+        undecidedSlotWhere(bufferTime),
+        staleNeedsHumanWhere(now),
+        confirmableVerdictWhere(now),
+      ],
     },
     select: { id: true },
   });
@@ -297,22 +327,56 @@ export interface AutoCompleteResult {
   classEndSeatsOwed: number;
   classEndOwedPaise: number;
   classEndCreditSeatsEscalated: number;
+  /** Minutes since the booked end of the oldest session with no outcome yet; null when none waits or the read failed. */
+  oldestUndecidedSessionMinutes: number | null;
+  /** Sessions waiting for a person; null when the read failed. */
+  needsHumanSessions: number | null;
+  /** Minutes the oldest of them has waited; null when none waits or the read failed. */
+  oldestNeedsHumanMinutes: number | null;
   errors: string[];
   timestamp: string;
+  /** The window-close pass's resume cursor, kept by the run trail; absent when the pass was skipped. */
+  checkpoint?: string | null;
+}
+
+/** A pass's completion helper, its lock calls bounded by the pass's start deadline. */
+function lockedCompletion(deadline: RunDeadline) {
+  return (appointmentId: string | undefined, run: () => Promise<unknown>) =>
+    completeUnderLock(appointmentId, deadline, run);
 }
 
 /**
- * Run one guarded completion; false when the CAS matched nothing because the
- * row moved since the cohort read (the helper's throw IS the old count === 0).
+ * One guarded completion under the appointment lock the lifecycle doors and the
+ * ops outcome door hold, so a park through them either committed before the CAS
+ * reads or waits for it. False when the CAS matched nothing, or the lock was busy,
+ * stalled or unreachable: the booking waits for the next run.
  */
-async function completeThroughHelper(
+async function completeUnderLock(
+  appointmentId: string | undefined,
+  deadline: RunDeadline,
   run: () => Promise<unknown>,
 ): Promise<boolean> {
+  // The cohort requires the wrapper; a row without one is left alone.
+  if (!appointmentId) return false;
+  // Each Redis call gets the smaller of its own bound and the run's time left; a stall skips the booking.
+  const left = (deadline.until ?? Infinity) - Date.now();
+  const callTimeoutMs = Math.min(SWEEP_LOCK_RETRY_CONFIG.callTimeoutMs, left);
+  if (callTimeoutMs <= 0) return false;
   try {
-    await run();
+    await withAppointmentLock(appointmentId, run, {
+      ...SWEEP_LOCK_RETRY_CONFIG,
+      callTimeoutMs,
+      deadlineAt: deadline.until,
+    });
     return true;
   } catch (error) {
-    if (error instanceof IllegalTransitionError) return false;
+    if (
+      error instanceof IllegalTransitionError ||
+      error instanceof AppointmentBusyError ||
+      error instanceof BookingLockUnavailableError
+    ) {
+      return false;
+    }
     throw error;
   }
 }
@@ -326,6 +390,7 @@ async function completeWebinars(
   pastDeadline: () => boolean,
 ): Promise<PassBite> {
   const errors: string[] = [];
+  const completeThroughHelper = lockedCompletion(pastDeadline);
   let completed = 0;
 
   const bufferTime = new Date(
@@ -369,10 +434,11 @@ async function completeWebinars(
       // CAS (#1319): a webinar cancelled since the cohort read must not be
       // resurrected as COMPLETED — that would release earnings for nothing.
       // #1583 A-P1-03 — through the helper, so the history row rides along.
-      const moved = await completeThroughHelper(() =>
+      const moved = await completeThroughHelper(webinar.appointment?.id, () =>
         prisma.$transaction((tx) =>
           transitionWebinarEvent(tx, {
             where: { id: webinar.id },
+            whereAnd: NO_PARKED_SESSION,
             to: WebinarStatus.COMPLETED,
             fromIn: EVENT_ALLOWED_FROM.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
@@ -421,6 +487,7 @@ async function completeClasses(
   pastDeadline: () => boolean,
 ): Promise<PassBite> {
   const errors: string[] = [];
+  const completeThroughHelper = lockedCompletion(pastDeadline);
   let completed = 0;
   const classEnd: ClassEndSettlement = { owed: 0, owedPaise: 0, escalated: 0 };
 
@@ -430,33 +497,97 @@ async function completeClasses(
 
   // Find SCHEDULED classes where all slots have ended
   const classesToComplete = await prisma.class.findMany({
-    orderBy: { updatedAt: "asc" },
+    // A class whose period has ended is always finished, so those are read
+    // first and classes still between batches cannot hold them back.
+    orderBy: [
+      { schedulingPeriodEndsAt: { sort: "asc", nulls: "first" } },
+      { updatedAt: "asc" },
+    ],
     take: maxParents,
     where: {
       ...unseen(seen),
       ...completableClassWhere(endedAndSettled(bufferTime)),
     },
     include: {
-      classPlan: { select: { title: true } },
+      classPlan: { select: { title: true, totalSessions: true } },
       appointment: {
         include: {
           occurrences: {
             orderBy: { endsAt: "desc" },
             take: 1,
           },
+          _count: { select: { occurrences: { where: ACCOUNTED_SESSION } } },
         },
       },
     },
   });
 
-  console.log(`Found ${classesToComplete.length} classes to auto-complete`);
+  console.log(`Found ${classesToComplete.length} classes whose sessions ended`);
 
   for (const cls of classesToComplete) {
     if (pastDeadline()) break;
+    // A class between batches costs this pass nothing beyond the row above.
+    if (
+      !classMayBeFinished(
+        {
+          schedulingPeriodEndsAt: cls.schedulingPeriodEndsAt,
+          totalSessions: cls.classPlan.totalSessions,
+          accountedRows: cls.appointment?._count.occurrences ?? 0,
+        },
+        new Date(),
+      )
+    ) {
+      continue;
+    }
     try {
       // The latest occurrence end on the wrapper
       const latestEnd: Date | null =
         cls.appointment?.occurrences[0]?.endsAt ?? null;
+
+      // CAS first, so it holds the class row while the checks below read: a
+      // session placed since the cohort read is either seen here or refused by
+      // the CAS it meets. The completing commit also stamps each seat's refund
+      // for sessions sold but never placed.
+      let notFinished = false;
+      const wrapperId = cls.appointment?.id;
+      const moved = await completeThroughHelper(wrapperId, async () => {
+        try {
+          const settlement = await prisma.$transaction(
+            async (tx) => {
+              await transitionClassEvent(tx, {
+                where: { id: cls.id },
+                whereAnd: NO_PARKED_SESSION,
+                to: ClassStatus.COMPLETED,
+                fromIn: EVENT_ALLOWED_FROM.COMPLETED,
+                reason: AUTO_COMPLETE_REASON,
+              });
+              const stillEnded = await tx.appointment.findFirst({
+                where: { classId: cls.id, AND: endedAndSettled(bufferTime) },
+                select: { id: true },
+              });
+              if (
+                !stillEnded ||
+                !(await classIsFinished(tx, cls.id, new Date()))
+              ) {
+                throw new ClassNotFinishedError(cls.id);
+              }
+              return stampClassEndRefundsOwed(tx, cls.id);
+            },
+            { timeout: CLASS_END_TX_TIMEOUT_MS },
+          );
+          addSettlement(classEnd, settlement);
+        } catch (error) {
+          if (!(error instanceof ClassNotFinishedError)) throw error;
+          notFinished = true;
+        }
+      });
+      if (notFinished) continue;
+      if (!moved) {
+        console.log(
+          `\n⏭️ Class ${cls.id} skipped: status changed since the sweep read`,
+        );
+        continue;
+      }
 
       console.log(`\nCompleting class ${cls.id}`);
       console.log(`   Title: ${cls.classPlan.title}`);
@@ -464,28 +595,6 @@ async function completeClasses(
       console.log(
         `   Last slot ended: ${latestEnd?.toISOString() || "Unknown"}`,
       );
-
-      // CAS: same reasoning as the webinar arm above. The completing
-      // commit also stamps each seat's refund for sessions sold but never placed.
-      const moved = await completeThroughHelper(async () => {
-        const settlement = await prisma.$transaction(
-          async (tx) => {
-            await transitionClassEvent(tx, {
-              where: { id: cls.id },
-              to: ClassStatus.COMPLETED,
-              fromIn: EVENT_ALLOWED_FROM.COMPLETED,
-              reason: AUTO_COMPLETE_REASON,
-            });
-            return stampClassEndRefundsOwed(tx, cls.id);
-          },
-          { timeout: CLASS_END_TX_TIMEOUT_MS },
-        );
-        addSettlement(classEnd, settlement);
-      });
-      if (!moved) {
-        console.log(`   ⏭️ Skipped — status changed since the sweep read`);
-        continue;
-      }
 
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
@@ -513,6 +622,7 @@ async function completeConsultations(
   pastDeadline: () => boolean,
 ): Promise<PassBite> {
   const errors: string[] = [];
+  const completeThroughHelper = lockedCompletion(pastDeadline);
   let completed = 0;
 
   const bufferTime = new Date(
@@ -588,15 +698,17 @@ async function completeConsultations(
 
       // #836 — guard rides the WHERE: a cancel landing between the sweep's
       // read and this write must not be overwritten by COMPLETED.
-      const moved = await completeThroughHelper(() =>
-        prisma.$transaction((tx) =>
-          transitionConsultationRequest(tx, {
-            where: { id: consultation.id },
-            to: AppointmentStatus.COMPLETED,
-            fromIn: REQUEST_ALLOWED_FROM.COMPLETED,
-            reason: AUTO_COMPLETE_REASON,
-          }),
-        ),
+      const moved = await completeThroughHelper(
+        consultation.appointment?.id,
+        () =>
+          prisma.$transaction((tx) =>
+            transitionConsultationRequest(tx, {
+              where: { id: consultation.id, ...NO_PARKED_SESSION },
+              to: AppointmentStatus.COMPLETED,
+              fromIn: REQUEST_ALLOWED_FROM.COMPLETED,
+              reason: AUTO_COMPLETE_REASON,
+            }),
+          ),
       );
       if (!moved) {
         console.log(`   ⏭️ Skipped — status changed since sweep read`);
@@ -681,6 +793,7 @@ async function completeSubscriptions(
   pastDeadline: () => boolean,
 ): Promise<PassBite> {
   const errors: string[] = [];
+  const completeThroughHelper = lockedCompletion(pastDeadline);
   let completed = 0;
 
   const bufferTime = new Date(
@@ -766,7 +879,7 @@ async function completeSubscriptions(
       // holds are stamped first in the same commit: a session-count refund
       // can end the entitlement with no delivery left to stamp them.
       const appointmentId = subscription.appointment?.id;
-      const moved = await completeThroughHelper(() =>
+      const moved = await completeThroughHelper(appointmentId, () =>
         prisma.$transaction(async (tx) => {
           if (appointmentId)
             await settleSubscriptionCycle(tx, {
@@ -774,7 +887,7 @@ async function completeSubscriptions(
               now: new Date(),
             });
           return transitionSubscriptionRequest(tx, {
-            where: { id: subscription.id },
+            where: { id: subscription.id, ...NO_PARKED_SESSION },
             to: AppointmentStatus.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
           });
@@ -866,6 +979,7 @@ async function completeTrials(
   pastDeadline: () => boolean,
 ): Promise<PassBite> {
   const errors: string[] = [];
+  const completeThroughHelper = lockedCompletion(pastDeadline);
   let completed = 0;
 
   const bufferTime = new Date(
@@ -922,19 +1036,20 @@ async function completeTrials(
       );
 
       // CAS (#1319): a trial cancelled or converted since the read stays put.
-      try {
-        const completedAt = new Date();
-        await prisma.$transaction(async (tx) => {
+      const completedAt = new Date();
+      const moved = await completeThroughHelper(trial.appointment?.id, () =>
+        prisma.$transaction(async (tx) => {
           await transitionTrial(tx, {
             where: { id: trial.id },
+            whereAnd: NO_PARKED_SESSION,
             to: TrialStatus.COMPLETED,
             data: { completedAt },
           });
           // #1775 C-9 — delivery starts the paid trial's earnings hold.
           await stampTrialEarningsHold(tx, trial.paymentId, completedAt);
-        });
-      } catch (error) {
-        if (!(error instanceof IllegalTransitionError)) throw error;
+        }),
+      );
+      if (!moved) {
         console.log(`   ⏭️ Skipped — status changed since the sweep read`);
         continue;
       }
@@ -942,60 +1057,30 @@ async function completeTrials(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const trialUserIds = [
-        trial.subscriptionPlan?.consultantProfile?.userId,
-        trial.consulteeProfile?.user?.id,
-      ].filter((id): id is string => !!id);
-      if (trialUserIds.length > 0) {
-        const dashboardUrl = notificationHref(
-          trial.appointment?.organizationId,
-          "appointments",
-        );
-        const consultantName =
-          trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Consultant";
-        const consulteeName = trial.consulteeProfile?.user?.name ?? "Consultee";
-        const [bellResults, emailRows] = await Promise.all([
-          notifyTrialCompleted(
-            trialUserIds,
-            {
-              planTitle: trial.subscriptionPlan.title,
-              consultantName,
-              consulteeName,
-              status: "COMPLETED",
-              dateTime: lastSlot?.startsAt?.toISOString(),
-              dashboardUrl,
-            },
-            { deferAttempt: true },
-          ).catch((error) => {
-            console.error(
-              `[auto-complete] Failed to send trial completion notification:`,
-              error,
-            );
-            return [];
-          }),
-          stageTrialLifecycleEmail(prisma, {
-            trialId: trial.id,
-            userIds: trial.consulteeProfile?.user?.id
-              ? [trial.consulteeProfile.user.id]
-              : [],
-            kind: "TRIAL_COMPLETED",
-            planTitle: trial.subscriptionPlan.title,
-            consultantName,
-            consulteeName,
-            startsAt: lastSlot?.startsAt ?? null,
-            dashboardUrl,
-          }).catch((error) => {
-            console.error(
-              `[auto-complete] Failed to stage trial completion email:`,
-              error,
-            );
-            return [];
-          }),
-        ]);
+      const consultantUserId =
+        trial.subscriptionPlan?.consultantProfile?.userId;
+      const consulteeUserId = trial.consulteeProfile?.user?.id;
+      if (consultantUserId || consulteeUserId) {
+        const staged = await stageTrialCompletedNotices({
+          trialId: trial.id,
+          consultantUserId,
+          consulteeUserId,
+          consultantName:
+            trial.subscriptionPlan?.consultantProfile?.user?.name ??
+            "Consultant",
+          consulteeName: trial.consulteeProfile?.user?.name ?? "Consultee",
+          planTitle: trial.subscriptionPlan.title,
+          subscriptionPlanId: trial.subscriptionPlanId,
+          startsAt: lastSlot?.startsAt ?? null,
+          dashboardUrl: notificationHref(
+            trial.appointment?.organizationId,
+            "appointments",
+          ),
+        });
         await flushNotificationsAfter(
           {
-            bells: (bellResults ?? []).map((r) => r?.staged),
-            emails: [{ rows: emailRows, emailType: "TRIAL_COMPLETED" }],
+            bells: staged.bells,
+            emails: [{ list: staged.emails, emailType: "TRIAL_COMPLETED" }],
           },
           "auto-complete.trial",
         );
@@ -1115,20 +1200,30 @@ async function settleCycleBells(wrappers: Set<string>): Promise<void> {
 /** Decides one session and records what the bite's tail must settle. */
 async function decideOneSlot(
   slot: OutcomeSlot,
-  ctx: Omit<Parameters<typeof decideSlotOutcome>[1], "onFeedGap" | "witness">,
+  ctx: Omit<
+    Parameters<typeof decideSlotOutcome>[1],
+    | "onUnreadable"
+    | "onNoticesStuck"
+    | "failures"
+    | "settleDeadlineAt"
+    | "stream"
+  >,
   run: SlotRun,
   settle: { wrappers: Set<string>; decidedHosts: Set<string> },
 ): Promise<void> {
   const decision = await decideSlotOutcome(slot, {
     ...ctx,
-    onFeedGap: () => run.feedGaps++,
-    witness: run.witness,
+    onUnreadable: (id) => run.unreadable.push(id),
+    onNoticesStuck: (id) => run.noticesStuck.push(id),
+    failures: run.streamFailures,
+    settleDeadlineAt: run.settleDeadlineAt,
+    stream: run.stream,
   });
   if (tallyDecision(run.tally, decision) && slot.appointment.subscriptionId) {
     settle.wrappers.add(slot.appointmentId);
   }
   if (decision.kind === "written" && decision.moved) {
-    for (const id of sessionHostUserIds(slot.appointment)) {
+    for (const id of sessionHostUserIds(slot.appointment, slot)) {
       settle.decidedHosts.add(id);
     }
   }
@@ -1137,9 +1232,16 @@ async function decideOneSlot(
 /** What the slot pass carries across its bites; reported once per run. */
 interface SlotRun {
   tally: SlotTally;
-  feedGaps: number;
-  /** Bounds the Stream attendance reads across every bite of the run. */
-  witness: StreamWitnessBudget;
+  /** Sessions parked this run because Stream's record could not be read in time. */
+  unreadable: string[];
+  /** Sessions whose negative verdict has waited past the bound for its notices. */
+  noticesStuck: string[];
+  /** Stream read failures across every bite, reported once. */
+  streamFailures: RunFailureReporter;
+  /** Every session's Stream reads must answer by the end of the run's start budget. */
+  settleDeadlineAt: number;
+  /** Set by the first throttled read; every later session of the run waits without asking Stream. */
+  stream: StreamReadBudget;
   menteeFailures: RunFailureReporter;
 }
 
@@ -1240,13 +1342,15 @@ async function drainRounds(
     maxParents: number;
     maxSlotOutcomes: number;
     pastDeadline: () => boolean;
+    slotsPastDeadline: () => boolean;
   },
   slotRun: SlotRun,
   parents: ParentPassState[],
   allErrors: string[],
   classEnd: ClassEndSettlement,
 ): Promise<number> {
-  const { maxParents, maxSlotOutcomes, pastDeadline } = bites;
+  const { maxParents, maxSlotOutcomes, pastDeadline, slotsPastDeadline } =
+    bites;
   const slotSeen: string[] = [];
   let slotsOpen = true;
   let rounds = 0;
@@ -1257,12 +1361,13 @@ async function drainRounds(
       const bite = await completeIndividualSlots(
         maxSlotOutcomes,
         slotSeen,
-        pastDeadline,
+        slotsPastDeadline,
         slotRun,
       );
       allErrors.push(...bite.errors);
       slotSeen.push(...bite.read);
-      slotsOpen = bite.read.length === maxSlotOutcomes;
+      // Past its share the slot pass closes, so the parent passes get the rest; unread sessions wait for the next run.
+      slotsOpen = bite.read.length === maxSlotOutcomes && !slotsPastDeadline();
     }
     for (const pass of parents) {
       if (!startable(pass)) continue;
@@ -1285,6 +1390,9 @@ async function drainRounds(
 // Locked at the core so every entry shares one mutual exclusion; fail-closed
 // because the class pass stamps refunds owed.
 //
+/** The window-close pass's share of the start budget, so a weak backlog never starves the drain. */
+const OUTCOME_CONFIRM_BUDGET_SHARE = 0.25;
+
 // `maxParents` and `maxSlotOutcomes` are bite sizes: the run loops bites until
 // every pass reads a short cohort or `startedAt` + SWEEP_START_DEADLINE_MS passes.
 export async function autoCompleteAppointments(opts?: {
@@ -1306,6 +1414,15 @@ export async function autoCompleteAppointments(opts?: {
     pastDeadline: startDeadline(startedAt),
     // A class's commit holds every seat's stamps, so none starts after half the start budget.
     classesPastDeadline: startDeadlineShare(0.5, startedAt),
+    // Each session may spend several Stream reads settling, so sessions stop at half the budget too.
+    slotsPastDeadline: startDeadlineShare(0.5, startedAt),
+    // A session started near that cutoff still finishes its Stream reads inside the ticker's abort.
+    settleDeadlineAt: startedAt + SWEEP_START_DEADLINE_MS,
+    // From the request's start, like the shares above, so a slow start cannot push it into the drain's time.
+    confirmPastDeadline: startDeadlineShare(
+      OUTCOME_CONFIRM_BUDGET_SHARE,
+      startedAt,
+    ),
   };
   return withCronLock(
     "auto-complete-appointments",
@@ -1321,9 +1438,12 @@ async function autoCompleteAppointmentsUnlocked(
   deadlines: {
     pastDeadline: () => boolean;
     classesPastDeadline: () => boolean;
+    slotsPastDeadline: () => boolean;
+    settleDeadlineAt: number;
+    confirmPastDeadline: () => boolean;
   },
 ): Promise<AutoCompleteResult> {
-  const { pastDeadline, classesPastDeadline } = deadlines;
+  const { pastDeadline, classesPastDeadline, slotsPastDeadline } = deadlines;
   const allErrors: string[] = [];
 
   console.log("🔄 Starting auto-complete appointments scan...");
@@ -1336,8 +1456,11 @@ async function autoCompleteAppointmentsUnlocked(
 
   const slotRun: SlotRun = {
     tally: { completed: 0, unverified: 0, voided: 0, deferred: 0 },
-    feedGaps: 0,
-    witness: createStreamWitnessBudget(),
+    unreadable: [],
+    noticesStuck: [],
+    streamFailures: createRunFailureReporter("stream"),
+    settleDeadlineAt: deadlines.settleDeadlineAt,
+    stream: { throttled: false, deferred: 0 },
     menteeFailures: createRunFailureReporter("bookings"),
   };
   const parents: ParentPassState[] = PARENT_PASSES.map((pass) => ({
@@ -1349,9 +1472,21 @@ async function autoCompleteAppointmentsUnlocked(
   }));
   const classEnd: ClassEndSettlement = { owed: 0, owedPaise: 0, escalated: 0 };
   let rounds = 0;
+  let checkpoint: string | null | undefined;
+  let queueAge: OutcomeQueueAge | null = null;
   try {
+    // Before the drain, which can spend the whole budget, and before the alerts, so a confirmed verdict is not counted as waiting.
+    const confirms = await confirmClosedOutcomes(
+      new Date(),
+      deadlines.confirmPastDeadline,
+    );
+    checkpoint = confirms.checkpoint;
+    allErrors.push(...confirms.errors);
+    console.log(
+      `   Negative verdicts: ${confirms.confirmed} confirmed (${confirms.claimed} consultant no-shows claimed), ${confirms.weak} weak, ${confirms.disputed} disputed and ${confirms.declined} declined no-shows left for ops`,
+    );
     rounds = await drainRounds(
-      { maxParents, maxSlotOutcomes, pastDeadline },
+      { maxParents, maxSlotOutcomes, pastDeadline, slotsPastDeadline },
       slotRun,
       parents,
       allErrors,
@@ -1373,26 +1508,55 @@ async function autoCompleteAppointmentsUnlocked(
         `Failed to escalate aged needs-human sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
     }
+    try {
+      // After the drain, so the summary states what this run left behind.
+      const now = new Date();
+      queueAge = await readOutcomeQueueAge(
+        prisma,
+        now,
+        undecidedSlotWhere(
+          new Date(now.getTime() - COMPLETION_BUFFER_HOURS * 60 * 60 * 1000),
+        ),
+      );
+    } catch (error) {
+      allErrors.push(
+        `Failed to read the outcome queue's age: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    }
   } finally {
     // Run-level reports survive a bite that throws.
-    // #1543 — silence must not mean "fine": Stream saw people we recorded nobody for.
-    if (slotRun.feedGaps > 0) {
-      reportSentryMessage("attendance feed gap", {
-        subsystem: "stream",
-        op: "auto-complete-appointments",
-        level: "warning",
-        extra: { sessions: slotRun.feedGaps },
+    if (slotRun.unreadable.length > 0) {
+      await reportStandingFinding({
+        key: "session-outcome-sweep:attendance-unreadable",
+        ids: slotRun.unreadable,
+        message: `${slotRun.unreadable.length} session(s) parked INCONCLUSIVE: Stream's participant record could not be read within 72 hours`,
+      }).catch((error: unknown) => {
+        allErrors.push(
+          `Failed to report unreadable sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
+        );
       });
     }
-    // Each failed read left an interval open, so its session parked UNVERIFIED.
-    if (slotRun.witness.failures > 0) {
-      reportSentryMessage("attendance witness unavailable", {
-        subsystem: "stream",
-        op: "auto-complete-appointments",
-        level: "warning",
-        extra: { reads: slotRun.witness.failures },
-      });
+    if (slotRun.noticesStuck.length > 0) {
+      await reportNoticesUnprepared(slotRun.noticesStuck).catch(
+        (error: unknown) => {
+          allErrors.push(
+            `Failed to report sessions stuck on their notices: ${error instanceof Error ? error.message : "Unknown error"}`,
+          );
+        },
+      );
     }
+    // One report for the run, however many sessions the throttle left waiting.
+    if (slotRun.stream.throttled) {
+      slotRun.streamFailures.add(
+        "session-outcome-sweep.stream-throttled",
+        new Error(
+          "Stream throttled an attendance read; the run stopped reading Stream",
+        ),
+        { deferred: slotRun.stream.deferred },
+        { level: "warning" },
+      );
+    }
+    slotRun.streamFailures.flush();
     slotRun.menteeFailures.flush();
   }
 
@@ -1403,6 +1567,11 @@ async function autoCompleteAppointmentsUnlocked(
   // Summary
   console.log(`\n📊 Auto-Complete Summary (${rounds} round(s)):`);
   console.log(`   Sessions deferred: ${tally.deferred}`);
+  if (queueAge) {
+    console.log(
+      `   Queue age: oldest undecided ${queueAge.oldestUndecidedMinutes ?? 0} min; ${queueAge.needsHuman} waiting for a person, oldest ${queueAge.oldestNeedsHumanMinutes ?? 0} min`,
+    );
+  }
   console.log(`   Webinars completed: ${completed("webinars")}`);
   console.log(`   Classes completed: ${completed("classes")}`);
   console.log(`   Consultations completed: ${completed("consultations")}`);
@@ -1427,8 +1596,13 @@ async function autoCompleteAppointmentsUnlocked(
     classEndSeatsOwed: classEnd.owed,
     classEndOwedPaise: classEnd.owedPaise,
     classEndCreditSeatsEscalated: classEnd.escalated,
+    oldestUndecidedSessionMinutes: queueAge?.oldestUndecidedMinutes ?? null,
+    needsHumanSessions: queueAge?.needsHuman ?? null,
+    oldestNeedsHumanMinutes: queueAge?.oldestNeedsHumanMinutes ?? null,
     errors: allErrors,
     timestamp: new Date().toISOString(),
+    // The run trail keeps it for the window-close pass's next run; a skipped pass writes none.
+    ...(checkpoint !== undefined && { checkpoint }),
   };
 }
 

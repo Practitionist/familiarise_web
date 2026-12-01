@@ -16,8 +16,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { NewsletterSource, NewsletterStatus } from "@prisma/client";
-import { format } from "date-fns";
-import { Download, Mail, Search, Send, Users } from "lucide-react";
+import { z } from "zod";
+import { Download, Mail, Send, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,12 +36,21 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { DashboardHeader } from "@/components/dashboard/PageScaffold";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { newsletterStatusBadge } from "@/lib/labels/session-labels";
+import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import {
+  audiencePreviewSchema,
+  broadcastResultSchema,
+  subscriberPageSchema,
+  type SubscriberPage,
+} from "@/lib/backoffice/people-list-schemas";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { useToast } from "@/components/ui/use-toast";
 import {
   BROADCAST_AUDIENCE_LIMIT,
@@ -49,29 +58,13 @@ import {
   settledSendable,
   type BroadcastAudience,
 } from "@/lib/newsletter/broadcast-audience";
+import { broadcastSendBody } from "@/lib/backoffice/people-door-bodies";
 
 const ALL = "all";
 const PER_PAGE = 50;
 
-type Subscriber = {
-  id: string;
-  email: string;
-  name: string | null;
-  status: NewsletterStatus;
-  source: NewsletterSource;
-  tags: string[];
-  confirmedAt: string | null;
-  unsubscribedAt: string | null;
-  createdAt: string;
-};
-
-type SubscribersResponse = {
-  items: Subscriber[];
-  total: number;
-  page: number;
-  perPage: number;
-  stats: Record<NewsletterStatus, number>;
-};
+type SubscribersResponse = SubscriberPage;
+type Subscriber = SubscriberPage["items"][number];
 
 type Filters = {
   status: string;
@@ -94,18 +87,12 @@ async function fetchSubscribers(
   filters: Filters,
 ): Promise<SubscribersResponse> {
   const response = await fetch(`/api/admin/newsletter?${toQuery(filters)}`);
-  if (!response.ok) throw new Error("Failed to load subscribers");
-  return response.json();
+  return readListBody(
+    response,
+    subscriberPageSchema,
+    "Subscribers could not load.",
+  );
 }
-
-type AudiencePreview = {
-  matching: number;
-  sendable: number;
-  skippedNoConsent: number;
-  skippedSuppressed: number;
-  skippedHeld: number;
-  limit: number;
-};
 
 type SendMode = "test" | "warmup" | "all";
 
@@ -115,15 +102,24 @@ const ROLE_LABELS: Record<(typeof BROADCAST_ROLES)[number], string> = {
   NO_ACCOUNT: "No account",
 };
 
-async function postBroadcast<T>(body: unknown): Promise<T> {
+/** Posts to the broadcast route and parses its answer; a refusal throws with the route's copy. */
+async function postBroadcast<S extends z.ZodTypeAny>(
+  body: unknown,
+  schema: S,
+): Promise<z.infer<S>> {
   const response = await fetch("/api/admin/newsletter/broadcast", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error ?? "Failed to send");
-  return payload as T;
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const refusal = z.object({ error: z.string() }).safeParse(payload);
+    throw new Error(refusal.success ? refusal.data.error : "Failed to send");
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw new Error("The send's answer could not be read.");
+  return parsed.data;
 }
 
 function toAudience(
@@ -148,6 +144,29 @@ function humanize(value: string): string {
   const lower = value.toLowerCase().replaceAll("_", " ");
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
+
+const DEFAULT_FILTERS: Filters = {
+  status: ALL,
+  source: ALL,
+  search: "",
+  page: 1,
+};
+
+const STATUS_OPTIONS = [
+  { value: ALL, label: "All statuses" },
+  ...Object.values(NewsletterStatus).map((status) => ({
+    value: status,
+    label: humanize(status),
+  })),
+];
+
+const SOURCE_OPTIONS = [
+  { value: ALL, label: "All sources" },
+  ...Object.values(NewsletterSource).map((source) => ({
+    value: source,
+    label: humanize(source),
+  })),
+];
 
 const COLUMNS: ResponsiveColumn<Subscriber>[] = [
   {
@@ -194,13 +213,12 @@ const COLUMNS: ResponsiveColumn<Subscriber>[] = [
   {
     key: "joined",
     header: "Signed up",
-    cell: (row) => format(new Date(row.createdAt), "MMM d, yyyy"),
+    cell: (row) => <OperatorTime value={row.createdAt} kind="date" />,
   },
   {
     key: "confirmed",
     header: "Confirmed",
-    cell: (row) =>
-      row.confirmedAt ? format(new Date(row.confirmedAt), "MMM d, yyyy") : "—",
+    cell: (row) => <OperatorTime value={row.confirmedAt} kind="date" />,
   },
 ];
 
@@ -208,14 +226,7 @@ export function NewsletterManagement() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [filters, setFilters] = useState<Filters>({
-    status: ALL,
-    source: ALL,
-    search: "",
-    page: 1,
-  });
-  // Applied separately from the input so typing doesn't refetch per keystroke.
-  const [searchDraft, setSearchDraft] = useState("");
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
 
   const [subject, setSubject] = useState("");
   const [htmlBody, setHtmlBody] = useState("");
@@ -241,21 +252,25 @@ export function NewsletterManagement() {
   const preview = useQuery({
     queryKey: ["admin-newsletter-audience", audience],
     queryFn: () =>
-      postBroadcast<AudiencePreview>({ mode: "preview", audience }),
+      postBroadcast({ mode: "preview", audience }, audiencePreviewSchema),
     enabled: canSend,
     placeholderData: keepPreviousData,
   });
 
   const broadcast = useMutation({
-    mutationFn: (mode: SendMode) =>
-      postBroadcast<{ sent: number; failed: number; total: number }>({
-        mode,
-        subject,
-        htmlBody,
-        ...(mode === "test" ? {} : { audience }),
-        ...(mode === "warmup" ? { limit: warmupLimit } : {}),
-      }),
-    onSuccess: (result, mode) => {
+    mutationFn: ({ mode, reason }: { mode: SendMode; reason: string }) =>
+      postBroadcast(
+        broadcastSendBody({
+          mode,
+          subject,
+          htmlBody,
+          reason,
+          audience,
+          warmupLimit,
+        }),
+        broadcastResultSchema,
+      ),
+    onSuccess: (result, { mode }) => {
       toast({
         title: mode === "test" ? "Test sent to you" : "Newsletter sent",
         description: `${result.sent} delivered, ${result.failed} failed, ${result.total} addressed.`,
@@ -264,15 +279,6 @@ export function NewsletterManagement() {
       setSubject("");
       setHtmlBody("");
       queryClient.invalidateQueries({ queryKey: ["admin-newsletter"] });
-    },
-    onError: (failure, mode) => {
-      // Dialog sends show their failure inside the dialog, which stays open.
-      if (mode !== "test") return;
-      toast({
-        title: "Test not sent",
-        description: failure.message,
-        variant: "destructive",
-      });
     },
   });
 
@@ -470,15 +476,26 @@ export function NewsletterManagement() {
               </div>
 
               <div className="flex flex-wrap items-end gap-3">
-                <Button
-                  variant="outline"
-                  disabled={
-                    broadcast.isPending || !messageReady || !previewReady
+                {/* Every send is an audited door: each dialog asks for the reason. */}
+                <ConfirmDialog
+                  trigger={
+                    <Button
+                      variant="outline"
+                      disabled={
+                        broadcast.isPending || !messageReady || !previewReady
+                      }
+                    >
+                      <Mail className="mr-2 h-4 w-4" /> Send test to me
+                    </Button>
                   }
-                  onClick={() => broadcast.mutate("test")}
-                >
-                  <Mail className="mr-2 h-4 w-4" /> Send test to me
-                </Button>
+                  title="Send a test to yourself?"
+                  description={`"${subject.trim()}" goes to your own address only.`}
+                  confirmLabel="Send test"
+                  requireReason={{ label: "Reason" }}
+                  onConfirm={async ({ reason = "" }) => {
+                    await broadcast.mutateAsync({ mode: "test", reason });
+                  }}
+                />
 
                 <div className="flex items-end gap-2">
                   <div className="space-y-1">
@@ -519,8 +536,9 @@ export function NewsletterManagement() {
                     title={`Send to the ${warmupCount} most recently confirmed?`}
                     description={`"${subject.trim()}" goes out now to the ${warmupCount} subscribers in this audience who confirmed most recently. An email cannot be recalled.`}
                     confirmLabel="Send warm-up"
-                    onConfirm={async () => {
-                      await broadcast.mutateAsync("warmup");
+                    requireReason={{ label: "Reason" }}
+                    onConfirm={async ({ reason = "" }) => {
+                      await broadcast.mutateAsync({ mode: "warmup", reason });
                     }}
                   />
                 </div>
@@ -544,8 +562,9 @@ export function NewsletterManagement() {
                   title={`Send to ${sendable} subscribers?`}
                   description={`"${subject.trim()}" goes out now to every sendable subscriber in this audience. An email cannot be recalled.`}
                   confirmLabel="Send newsletter"
-                  onConfirm={async () => {
-                    await broadcast.mutateAsync("all");
+                  requireReason={{ label: "Reason" }}
+                  onConfirm={async ({ reason = "" }) => {
+                    await broadcast.mutateAsync({ mode: "all", reason });
                   }}
                 />
               </div>
@@ -565,66 +584,39 @@ export function NewsletterManagement() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-3">
-              <form
-                className="flex-1 flex gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setFilters((prev) => ({
-                    ...prev,
-                    search: searchDraft,
-                    page: 1,
-                  }));
-                }}
-              >
-                <Input
-                  placeholder="Search by email or name"
-                  value={searchDraft}
-                  onChange={(event) => setSearchDraft(event.target.value)}
-                />
-                <Button type="submit" variant="outline" size="icon">
-                  <Search className="h-4 w-4" />
-                </Button>
-              </form>
-
-              <Select
-                value={filters.status}
-                onValueChange={(value) =>
-                  setFilters((prev) => ({ ...prev, status: value, page: 1 }))
-                }
-              >
-                <SelectTrigger className="sm:w-48">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All statuses</SelectItem>
-                  {Object.values(NewsletterStatus).map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {humanize(status)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={filters.source}
-                onValueChange={(value) =>
-                  setFilters((prev) => ({ ...prev, source: value, page: 1 }))
-                }
-              >
-                <SelectTrigger className="sm:w-48">
-                  <SelectValue placeholder="Source" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All sources</SelectItem>
-                  {Object.values(NewsletterSource).map((source) => (
-                    <SelectItem key={source} value={source}>
-                      {humanize(source)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <FilterBar
+              search={{
+                label: "Search subscribers",
+                placeholder: "Search by email or name",
+                value: filters.search,
+                onChange: (search) =>
+                  setFilters((prev) => ({ ...prev, search, page: 1 })),
+              }}
+              selects={[
+                {
+                  key: "status",
+                  label: "Status",
+                  value: filters.status,
+                  options: STATUS_OPTIONS,
+                  onChange: (status) =>
+                    setFilters((prev) => ({ ...prev, status, page: 1 })),
+                },
+                {
+                  key: "source",
+                  label: "Source",
+                  value: filters.source,
+                  options: SOURCE_OPTIONS,
+                  onChange: (source) =>
+                    setFilters((prev) => ({ ...prev, source, page: 1 })),
+                },
+              ]}
+              onClear={() => setFilters(DEFAULT_FILTERS)}
+              canClear={
+                Boolean(filters.search) ||
+                filters.status !== ALL ||
+                filters.source !== ALL
+              }
+            />
 
             {renderSubscriberTable()}
 

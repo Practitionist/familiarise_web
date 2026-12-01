@@ -7,7 +7,6 @@ import prisma from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
 import { retimeWebinar } from "@/lib/booking/event-retime";
-import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -65,21 +64,14 @@ export async function POST(
     }
     if (host !== "consultant" && host !== "host-org") {
       return NextResponse.json(
-        { error: "Only the webinar's host can re-time it." },
+        {
+          error: "Only the webinar's host can re-time it.",
+          code: "RETIME_HOST_ONLY",
+        },
         { status: 404 },
       );
     }
-    if (await hasActiveDisputeForAppointment(appointmentId)) {
-      return NextResponse.json(
-        {
-          error:
-            "This webinar has an open payment dispute and can't be re-timed until it resolves.",
-          code: "DISPUTE_ACTIVE",
-        },
-        { status: 409 },
-      );
-    }
-
+    // One seat's payment dispute never freezes the webinar for every seat.
     const result = await retimeWebinar({
       appointmentId,
       startsAt: new Date(body.data.startsAt),

@@ -44,27 +44,6 @@ export interface ReportOpts {
   fingerprint?: string[];
 }
 
-type AfterCapture = () => unknown;
-
-let afterCapture: AfterCapture | null = null;
-
-/**
- * Installed by the server runtime on a serverless host (Netlify), where a
- * captured event must be flushed before the instance freezes. Runs after
- * every capture here; this module stays importable from client code.
- */
-export function setAfterCapture(hook: AfterCapture | null): void {
-  afterCapture = hook;
-}
-
-function runAfterCapture(): void {
-  try {
-    void afterCapture?.();
-  } catch {
-    // Delivery is best effort; a capture never throws.
-  }
-}
-
 function buildSentryCaptureContext(opts: ReportOpts) {
   const expected = opts.expected ?? false;
   // expected:true defaults to "info"; expected:false leaves level unset so
@@ -249,12 +228,35 @@ function safeJsonStringify(payload: Record<string, unknown>): string {
   }
 }
 
+// Fault captures by error object. An expected capture is not recorded: at info
+// it never reaches Sentry, so a later caller that judges it a fault still reports.
+const reportedFaults = new WeakMap<object, string>();
+
+/** The event id an error, or one it wraps as `cause` or `originalError`, was already reported under. */
+function reportedFaultId(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (
+    let depth = 0;
+    depth < 5 && current && typeof current === "object";
+    depth++
+  ) {
+    const id = reportedFaults.get(current);
+    if (id) return id;
+    const link = current as { cause?: unknown; originalError?: unknown };
+    current = link.cause ?? link.originalError;
+  }
+  return undefined;
+}
+
 /**
  * Report a caught fault or modelled outcome. Normalises non-Error throws and
  * returns the Sentry event ID (empty string if mocked/suppressed) so API
  * responses and UI error boundaries can surface a correlation reference.
  */
 export function reportSentryError(error: unknown, opts: ReportOpts): string {
+  // A fault is reported once: a rethrown or wrapped error answers with its first event id.
+  const prior = reportedFaultId(error);
+  if (prior) return prior;
   const normalised = normaliseError(error);
   const context = buildSentryCaptureContext(opts);
   const pgTags = extractPgErrorTags(error);
@@ -283,8 +285,11 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
     tags,
     extra: { ...(opts.extra ?? {}), thrown: error },
   });
-  runAfterCapture();
-  return typeof eventId === "string" ? eventId : "";
+  const id = typeof eventId === "string" ? eventId : "";
+  if (id && !opts.expected && error && typeof error === "object") {
+    reportedFaults.set(error, id);
+  }
+  return id;
 }
 
 /** Sibling of `reportSentryError` for sites with no exception object to attach — idempotency short-circuits, race-losses, malformed-input rejections. */
@@ -306,6 +311,5 @@ export function reportSentryMessage(message: string, opts: ReportOpts): string {
     );
   }
   const eventId = Sentry.captureMessage(message, context);
-  runAfterCapture();
   return typeof eventId === "string" ? eventId : "";
 }

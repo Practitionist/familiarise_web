@@ -14,7 +14,12 @@
  * for any consumer that has to compute or branch on it.
  */
 
-import type { CancellationReason, SupportCaseStatus } from "@prisma/client";
+import type {
+  CancellationReason,
+  CollaboratorRole,
+  SupportCaseStatus,
+} from "@prisma/client";
+import { ROLE_INFO } from "@/lib/collaborators/roles";
 import prisma, { type Db } from "@/lib/prisma";
 import { ZONE_ABBREVIATION } from "@/lib/time/viewer-zone";
 import {
@@ -225,7 +230,7 @@ function rawRefundReasonLabel(raw: string): string | undefined {
   // member or the cancel route's "cancelled" default (which would read
   // "cancelled (cancelled)" if kept).
   const whole = raw.match(
-    /^whole-event (class|webinar) cancellation \((.*)\)$/i,
+    /^whole-event (class|webinar) cancellation(?: by staff)? \((.*)\)$/i,
   );
   if (whole) {
     const kind = whole[1].toLowerCase();
@@ -268,6 +273,8 @@ function rawRefundReasonLabel(raw: string): string | undefined {
   const sweep: Record<string, string> = {
     SESSION_VOIDED_NOT_MADE_UP: "a voided session was never made up",
     HOST_SESSION_NOT_MADE_UP: "a cancelled session was never made up",
+    HOST_SESSION_VOIDED_NOT_MADE_UP: "a voided session was never made up",
+    OWN_SESSION_CANCEL_NOT_MADE_UP: "a cancelled session was never made up",
     PLAN_ENDED_UNUSED_SESSIONS: "sessions not used by the end of the plan",
   };
   // Own-key: `sweep["toString"]` would otherwise resolve the inherited
@@ -292,10 +299,9 @@ function rawRefundReasonLabel(raw: string): string | undefined {
 /**
  * Why a payment failed, as the sentence after "did not go through".
  *
- * `payment.description` is merchant-set prose in most flows but carries a
- * gateway code (`card_declined`, …) often enough that the bell must not
- * print it raw. Code-shaped input is mapped or spaced out; prose a human
- * wrote passes through verbatim.
+ * The gateway's failure reason is either a code (`card_declined`, …) or its
+ * own customer-facing prose. Codes are mapped or spaced out; prose passes
+ * through verbatim.
  */
 const PAYMENT_FAILURE_REASON_LABEL: Record<string, string> = {
   card_declined: "your card was declined",
@@ -382,28 +388,13 @@ export function disputeStatusLabel(
     : key.replace(/_/g, " ");
 }
 
-/**
- * A collaborator's role as prose ("Co-host", not "CO_HOST").
- *
- * The template downcases whatever it gets, so the payload carries Title
- * Case with real hyphens — `co host` (underscore replaced after the fact)
- * is what the raw enum produced.
- */
-const COLLABORATOR_ROLE_LABEL: Record<string, string> = {
-  CO_HOST: "Co-host",
-  MODERATOR: "Moderator",
-  GUEST_SPEAKER: "Guest speaker",
-  TECHNICAL_SUPPORT: "Technical support",
-  CO_INSTRUCTOR: "Co-instructor",
-  TEACHING_ASSISTANT: "Teaching assistant",
-};
-
+/** A collaborator's role as prose ("Co-host", not "CO_HOST"), from the one role table. */
 export function collaboratorRoleLabel(role: string | null | undefined): string {
   const raw = role?.trim();
   if (!raw) return "Collaborator";
   const key = raw.toUpperCase().replace(/[\s-]+/g, "_");
-  return Object.hasOwn(COLLABORATOR_ROLE_LABEL, key)
-    ? COLLABORATOR_ROLE_LABEL[key]
+  return Object.hasOwn(ROLE_INFO, key)
+    ? ROLE_INFO[key as CollaboratorRole].label
     : key
         .toLowerCase()
         .split("_")
@@ -481,14 +472,9 @@ export function planTitleOrSessionLabel(
 }
 
 /**
- * How long the recipient-timezone read may take before the send proceeds on the
- * default zone.
- *
- * A notification must never be the thing that hangs a request. `PG_POOL_MAX=1`
- * on Netlify means this read waits behind whatever else holds the connection,
- * and a caller that triggers from inside a transaction would otherwise wait for
- * a connection its own transaction is holding. Abandoning the wait degrades one
- * notification to the platform zone; blocking would degrade the request.
+ * How long a global-client recipient-timezone read may take before the send
+ * proceeds on the default zone. Under `PG_POOL_MAX=1` it can wait behind
+ * another holder of the one connection; a transaction's own read never races.
  */
 const TIMEZONE_LOOKUP_TIMEOUT_MS = 2_000;
 
@@ -499,27 +485,35 @@ const TIMEZONE_LOOKUP_TIMEOUT_MS = 2_000;
  * rendered date would be right for at most one of them. Callers group by the
  * value this returns and send one payload per distinct zone.
  *
- * Never throws and never blocks for long: on any failure every recipient falls
- * back to the platform default, which is the behaviour this layer had before
- * #536 anyway.
+ * On the global client it never throws and gives up after the timeout, leaving
+ * every recipient on the platform default. On a transaction client a failed
+ * read has aborted the transaction, so the read is awaited and its error thrown.
  */
 export async function resolveRecipientTimezones(
   userIds: string[],
-  /** The caller's transaction when the trigger is staged inside one (#1697). */
+  /** The caller's transaction when the trigger is staged inside one. */
   db: Pick<Db, "user"> = prisma,
 ): Promise<Map<string, string>> {
   const zones = new Map<string, string>();
   const unique = Array.from(new Set(userIds));
   for (const id of unique) zones.set(id, DEFAULT_NOTIFICATION_TIMEZONE);
   if (unique.length === 0) return zones;
+  const query = {
+    where: { id: { in: unique } },
+    select: { id: true, timezone: true },
+  } as const;
+
+  if (db !== prisma) {
+    for (const user of await db.user.findMany(query)) {
+      zones.set(user.id, resolveNotificationTimezone(user.timezone));
+    }
+    return zones;
+  }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const users = await Promise.race([
-      db.user.findMany({
-        where: { id: { in: unique } },
-        select: { id: true, timezone: true },
-      }),
+      db.user.findMany(query),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), TIMEZONE_LOOKUP_TIMEOUT_MS);
       }),

@@ -28,6 +28,9 @@ export const PUBLIC_RECORDINGS_TAG = "recordings";
 
 const EXPERTS_DIRECTORY = "/explore/experts";
 const ORGANISATIONS_DIRECTORY = "/explore/enterprise/organisations";
+const PROGRAMS_DIRECTORY = "/explore/programs";
+/** Next data-cache tag of the curated program sections and topic counts. */
+const PROGRAMS_TAG = "programs";
 
 /**
  * A consultant entered, left, or changed on the public surfaces — verification
@@ -44,8 +47,11 @@ export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
   // Product and replay cards carry the creator's name and avatar.
   revalidateTag(PUBLIC_PRODUCTS_TAG);
   revalidateTag(PUBLIC_RECORDINGS_TAG);
+  // A verification flip shows or hides the expert's programs (getCuratedPrograms, tag programs).
+  revalidateTag(PROGRAMS_TAG);
   revalidatePath("/");
   revalidatePath(EXPERTS_DIRECTORY);
+  revalidatePath(PROGRAMS_DIRECTORY);
   if (consultantProfileId) {
     revalidatePath(`${EXPERTS_DIRECTORY}/${consultantProfileId}`);
   }
@@ -53,11 +59,15 @@ export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
 
 /**
  * A review was written, edited, or removed. Reviews are rendered as testimonials
- * on the landing page and drive the denormalized `rating` that orders the
- * directory, so both the review tag and the expert surfaces have to go.
+ * on the landing page and the auth side panel, and drive the denormalized
+ * `rating` that orders the directory, so both the review tag and the expert
+ * surfaces have to go.
  */
 export function purgeReviewSurfaces(consultantProfileId?: string | null): void {
   revalidateTag("reviews");
+  // The sign-in and sign-up side panels show a featured review.
+  revalidatePath("/auth/signin");
+  revalidatePath("/auth/signup");
   purgeExpertSurfaces(consultantProfileId);
 }
 

@@ -1,15 +1,19 @@
 /**
- * Expert reliability strikes: one SystemEvent per expert-side cancel of a paid
- * booking or consultant no-show, on the `expert-reliability:` correlation (the
- * class-series flag keeps its own `class-reliability:` one). No money moves.
+ * Expert reliability strikes: one SystemEvent per expert-side cancel of a
+ * confirmed booking, free or paid, or consultant no-show, on the
+ * `expert-reliability:` correlation (the class-series flag keeps its own
+ * `class-reliability:` one). No money moves.
  */
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  EXPERT_STRIKE_WINDOW_DAYS,
   strikeWindowStart,
   type ExpertStrikeReviewRow,
+  type OwnStrikes,
 } from "./expert-reliability-rules";
 
 const PREFIX = "expert-reliability:";
@@ -159,6 +163,84 @@ export async function countExpertStrikes(
   });
   if (rows.length === 0) return 0;
   return (await countableStrikes(db, rows, since)).length;
+}
+
+const ownStrikeCauseSchema = z.object({
+  strike: z.enum(["EXPERT_CANCEL", "CONSULTANT_NO_SHOW"]),
+});
+const OWN_RECENT_LIMIT = 10;
+
+/** The expert's own strikes in the window, newest first, less those a declared incident voided. */
+export async function readOwnStrikes(
+  consultantProfileId: string,
+  opts: { now?: Date; db?: StrikeReader } = {},
+): Promise<OwnStrikes> {
+  const db = opts.db ?? prisma;
+  const since = strikeWindowStart(opts.now ?? new Date());
+  const rows = await db.systemEvent.findMany({
+    where: {
+      correlationId: expertReliabilityCorrelationId(consultantProfileId),
+      createdAt: { gte: since },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true, context: true },
+    take: STRIKE_READ_CAP,
+  });
+  const counted = await countableStrikes(db, rows, since);
+  const recent = counted.slice(0, OWN_RECENT_LIMIT).flatMap((row) => {
+    const parsed = ownStrikeCauseSchema.safeParse(row.context);
+    return parsed.success
+      ? [
+          {
+            at: row.createdAt,
+            cause: parsed.data.strike,
+            occurrenceIds: strikeContextOf(row.context)?.occurrenceIds ?? [],
+          },
+        ]
+      : [];
+  });
+  const sessionOf = await strikeSessions(
+    db,
+    recent.flatMap((r) => r.occurrenceIds),
+  );
+  return {
+    windowDays: EXPERT_STRIKE_WINDOW_DAYS,
+    count: counted.length,
+    recent: recent.map((strike) => {
+      const sessions = strike.occurrenceIds
+        .flatMap((id) => sessionOf.get(id) ?? [])
+        .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+      return {
+        at: strike.at.toISOString(),
+        cause: strike.cause,
+        planTitle: sessions[0]?.planTitle ?? null,
+        sessionAt: sessions[0]?.startsAt.toISOString() ?? null,
+      };
+    }),
+  };
+}
+
+/** The sessions the listed strikes name, with their plan's title, in one joined read. */
+async function strikeSessions(
+  db: Pick<Tx, "appointmentOccurrence">,
+  occurrenceIds: string[],
+): Promise<Map<string, { startsAt: Date; planTitle: string }>> {
+  if (occurrenceIds.length === 0) return new Map();
+  const rows = await db.appointmentOccurrence.findMany({
+    where: { id: { in: [...new Set(occurrenceIds)] } },
+    select: {
+      id: true,
+      startsAt: true,
+      appointment: { select: BOOKING_TITLE_SELECT },
+    },
+    relationLoadStrategy: "join",
+  });
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      { startsAt: r.startsAt, planTitle: bookingTitleOf(r.appointment) },
+    ]),
+  );
 }
 
 /** The ops review list: experts with strikes in the window, most first. */

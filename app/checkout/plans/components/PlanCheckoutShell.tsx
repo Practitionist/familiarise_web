@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { CreditCard as CreditCardIcon } from "lucide-react";
 
@@ -38,6 +41,7 @@ import {
   calculatePricing,
   type PricingBreakdown,
 } from "../math";
+import { PLAN_UNAVAILABLE_MESSAGE } from "../adapters/shared";
 import { useHandleApiError } from "../use-handle-api-error";
 import { useCheckoutTaxContext } from "../useCheckoutTaxContext";
 import { useReferralPricing } from "../useReferralPricing";
@@ -106,6 +110,12 @@ export type MockFlow =
       }) => string;
     };
 
+export interface CheckoutErrorRecovery {
+  title: string;
+  label: string;
+  href: string;
+}
+
 /**
  * Everything that differs between the four plan checkouts. Each plan type
  * supplies one adapter hook; the shell owns discount, credits, payer, billing
@@ -116,6 +126,8 @@ export interface CheckoutPlanAdapter {
   isLoading: boolean;
   /** A load or staleness error shown in place of the page. */
   error: string | null;
+  /** Replaces the error view's "Go back" with one action, e.g. back to the plan's grid. */
+  errorRecovery?: CheckoutErrorRecovery | null;
   /** Set when the loaded plan is incomplete; shown in place of the page. */
   missingMessage: string | null;
   consultantProfileId: string | undefined;
@@ -133,7 +145,8 @@ export interface CheckoutPlanAdapter {
   basePricePaise: number;
   pricingTitle: string;
   feeLabel: string;
-  includes: ReactNode;
+  /** Only what the plan states; an empty list hides the row. */
+  includes: string[];
   renderFooter: (ctx: FooterContext) => ReactNode;
   /** Null hides the Razorpay button (nothing to buy yet). */
   checkoutPlanFields: CheckoutPlanFields | null;
@@ -166,7 +179,17 @@ export function CheckoutDetailRow({
   );
 }
 
-function LoadError({ message }: Readonly<{ message: string }>) {
+const LOAD_ERROR_BUTTON =
+  "mt-5 inline-flex min-h-11 items-center rounded-lg bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors";
+
+export function LoadError({
+  message,
+  recovery,
+}: Readonly<{ message: string; recovery: CheckoutErrorRecovery | null }>) {
+  const unavailable = !recovery && message === PLAN_UNAVAILABLE_MESSAGE;
+  let title = "Unable to load checkout";
+  if (recovery) title = recovery.title;
+  else if (unavailable) title = "This plan isn't available";
   return (
     <div className="col-span-full flex items-center justify-center min-h-screen bg-muted">
       <div
@@ -188,14 +211,28 @@ function LoadError({ message }: Readonly<{ message: string }>) {
             />
           </svg>
         </div>
-        <p className="font-semibold text-lg mb-2">Unable to load checkout</p>
+        <p className="font-semibold text-lg mb-2">{title}</p>
         <p className="text-background/70 text-sm">{message}</p>
-        <button
-          onClick={() => window.history.back()}
-          className="mt-5 inline-flex items-center rounded-lg bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors"
-        >
-          Go back
-        </button>
+        {recovery ? (
+          <Link href={recovery.href} className={LOAD_ERROR_BUTTON}>
+            {recovery.label}
+          </Link>
+        ) : (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {unavailable && (
+              <Link href="/explore/experts" className={LOAD_ERROR_BUTTON}>
+                Browse experts
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => window.history.back()}
+              className={LOAD_ERROR_BUTTON}
+            >
+              Go back
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -285,7 +322,7 @@ function PaymentGatewayCards({
                   <div className="font-semibold text-foreground">
                     Credit/Debit Card
                   </div>
-                  <div className="text-sm text-muted-foreground/70">
+                  <div className="text-sm text-muted-foreground">
                     {gateway.description}
                   </div>
                 </div>
@@ -356,6 +393,7 @@ export function PlanCheckoutShell({
     checkoutTaxContext.referralCreditsPaise,
   );
   const adapter = useAdapter(planId, searchParams);
+  const queryClient = useQueryClient();
   const referralPricing = useReferralPricing(adapter.consultantProfileId);
 
   const [isCheckoutProcessing, setIsCheckoutProcessing] = useState(false);
@@ -466,6 +504,58 @@ export function PlanCheckoutShell({
     ],
   );
 
+  // Calculate pricing before any early return to keep hook order stable.
+  const pricing = useMemo(() => {
+    let discountPercent = 0;
+    let discountAmount = 0;
+    if (appliedDiscount) {
+      // The preview's own amount already includes the maxDiscount cap and the
+      // profitability floor.
+      if (appliedDiscount.discountAmount !== undefined) {
+        discountAmount = appliedDiscount.discountAmount;
+      } else if (appliedDiscount.discountType === "PERCENTAGE") {
+        discountPercent = appliedDiscount.discountValue / 100;
+      } else if (appliedDiscount.discountType === "FIXED_AMOUNT") {
+        discountAmount = appliedDiscount.discountValue;
+      }
+    }
+    return calculatePricing(adapter.basePricePaise, {
+      discountPercent: discountAmount > 0 ? 0 : discountPercent,
+      discountAmount,
+      creditsApplied: useReferralCredits ? availableCredits : 0,
+      welcomeDiscount:
+        appliedDiscount || selectedOrganizationId
+          ? null
+          : referralPricing?.welcomeDiscount,
+      creditCapBps: referralPricing?.creditCapBps,
+      promoFeeBps: referralPricing?.promoFeeBps,
+      isInternational: checkoutTaxContext.isInternational,
+      exportZeroRated: checkoutTaxContext.exportZeroRated,
+      gstRegistered: checkoutTaxContext.gstRegistered,
+    });
+  }, [
+    referralPricing,
+    selectedOrganizationId,
+    adapter.basePricePaise,
+    appliedDiscount,
+    useReferralCredits,
+    availableCredits,
+    checkoutTaxContext.isInternational,
+    checkoutTaxContext.exportZeroRated,
+    checkoutTaxContext.gstRegistered,
+  ]);
+
+  // The server's price when it answered a free-looking order with a payment.
+  const [priceChange, setPriceChange] = useState<{
+    amount: number;
+    currency: string;
+  } | null>(null);
+  // Nothing to pay and no credit spent: one confirm button, no payer, method or refund copy.
+  const isFree =
+    pricing.total === 0 && pricing.creditsApplied === 0 && priceChange === null;
+  // A free order is the buyer's own: a payer picked before the price fell to zero is cleared.
+  if (isFree && selectedOrganizationId) setSelectedOrganizationId(null);
+
   const buildCheckoutData = useCallback(
     (gateway: SupportedCheckoutGateway): CheckoutInput | null => {
       if (!adapter.checkoutPlanFields) return null;
@@ -474,15 +564,19 @@ export function PlanCheckoutShell({
         paymentGateway: gateway,
         discountCode: appliedDiscount?.code,
         displayCurrency: currency,
-        useReferralCredits: selectedOrganizationId ? false : useReferralCredits,
-        organizationId: selectedOrganizationId ?? undefined,
-        ...billingState.bodyField,
+        useReferralCredits:
+          isFree || selectedOrganizationId ? false : useReferralCredits,
+        organizationId: isFree
+          ? undefined
+          : (selectedOrganizationId ?? undefined),
+        ...(isFree ? {} : billingState.bodyField),
       });
     },
     [
       adapter.checkoutPlanFields,
       appliedDiscount?.code,
       currency,
+      isFree,
       selectedOrganizationId,
       useReferralCredits,
       billingState.bodyField,
@@ -536,7 +630,8 @@ export function PlanCheckoutShell({
                 clientIdempotencyKey: attemptKey(checkoutData),
               }),
             }),
-          (waitSeconds) => toast(busyRetryToast(waitSeconds)),
+          (waitSeconds, errorType) =>
+            toast(busyRetryToast(waitSeconds, errorType)),
         );
         if (!response.ok) {
           handleApiError(await response.json());
@@ -593,57 +688,23 @@ export function PlanCheckoutShell({
     ],
   );
 
-  // Calculate pricing before any early return to keep hook order stable.
-  const pricing = useMemo(() => {
-    let discountPercent = 0;
-    let discountAmount = 0;
-    if (appliedDiscount) {
-      // The preview's own amount already includes the maxDiscount cap and the
-      // profitability floor.
-      if (appliedDiscount.discountAmount !== undefined) {
-        discountAmount = appliedDiscount.discountAmount;
-      } else if (appliedDiscount.discountType === "PERCENTAGE") {
-        discountPercent = appliedDiscount.discountValue / 100;
-      } else if (appliedDiscount.discountType === "FIXED_AMOUNT") {
-        discountAmount = appliedDiscount.discountValue;
-      }
-    }
-    return calculatePricing(adapter.basePricePaise, {
-      discountPercent: discountAmount > 0 ? 0 : discountPercent,
-      discountAmount,
-      creditsApplied: useReferralCredits ? availableCredits : 0,
-      welcomeDiscount:
-        appliedDiscount || selectedOrganizationId
-          ? null
-          : referralPricing?.welcomeDiscount,
-      creditCapBps: referralPricing?.creditCapBps,
-      promoFeeBps: referralPricing?.promoFeeBps,
-      isInternational: checkoutTaxContext.isInternational,
-      exportZeroRated: checkoutTaxContext.exportZeroRated,
-      gstRegistered: checkoutTaxContext.gstRegistered,
-    });
-  }, [
-    referralPricing,
-    selectedOrganizationId,
-    adapter.basePricePaise,
-    appliedDiscount,
-    useReferralCredits,
-    availableCredits,
-    checkoutTaxContext.isInternational,
-    checkoutTaxContext.exportZeroRated,
-    checkoutTaxContext.gstRegistered,
-  ]);
-
   // Always declared, even when it will not render, so hook order is stable.
   const razorpayData = buildCheckoutData("RAZORPAY");
   const { beforePay } = adapter;
   const onBeforeCheckout = useCallback(async () => {
-    if (!validateBillingState()) return false;
+    if (!isFree && !validateBillingState()) return false;
     return beforePay ? await beforePay() : true;
-  }, [validateBillingState, beforePay]);
+  }, [isFree, validateBillingState, beforePay]);
 
   if (adapter.isLoading) return <CheckoutPlanSkeleton />;
-  if (adapter.error) return <LoadError message={adapter.error} />;
+  if (adapter.error) {
+    return (
+      <LoadError
+        message={adapter.error}
+        recovery={adapter.errorRecovery ?? null}
+      />
+    );
+  }
   if (adapter.missingMessage) {
     return (
       <div className="flex items-center justify-center h-screen">
@@ -672,34 +733,42 @@ export function PlanCheckoutShell({
         </div>
         {/* Shown before anyone picks who pays. */}
         {adapter.groupDisclosure && <GroupSessionDisclosure />}
-        <Separator className="bg-border" />
-        <OrgPayerSelector
-          selectedOrganizationId={selectedOrganizationId}
-          planType={adapter.appointmentType}
-          planId={planId}
-          onSelect={(id) => {
-            setSelectedOrganizationId(id);
-            // An organisation payer forces referral credits off.
-            if (id) setUseReferralCredits(false);
-          }}
-        />
-        <Separator className="bg-border" />
-        <BillingStateSelect {...billingState.selectProps} />
+        {!isFree && (
+          <>
+            <Separator className="bg-border" />
+            <OrgPayerSelector
+              selectedOrganizationId={selectedOrganizationId}
+              planType={adapter.appointmentType}
+              planId={planId}
+              onSelect={(id) => {
+                setSelectedOrganizationId(id);
+                // An organisation payer forces referral credits off.
+                if (id) setUseReferralCredits(false);
+              }}
+            />
+            <Separator className="bg-border" />
+            <BillingStateSelect {...billingState.selectProps} />
+          </>
+        )}
         <Separator className="bg-border" />
         <DiscountCodeField
           discount={discount}
           formatPrice={formatPriceExact}
           listPricePaise={adapter.basePricePaise}
         />
-        <Separator className="bg-border" />
-        <ReferralCreditsBlock
-          availableCredits={availableCredits}
-          isLoadingCredits={isLoadingCredits}
-          creditsLoadFailed={creditsLoadFailed}
-          useReferralCredits={useReferralCredits}
-          onCheckedChange={setUseReferralCredits}
-          formatPrice={formatPriceExact}
-        />
+        {!isFree && (
+          <>
+            <Separator className="bg-border" />
+            <ReferralCreditsBlock
+              availableCredits={availableCredits}
+              isLoadingCredits={isLoadingCredits}
+              creditsLoadFailed={creditsLoadFailed}
+              useReferralCredits={useReferralCredits}
+              onCheckedChange={setUseReferralCredits}
+              formatPrice={formatPriceExact}
+            />
+          </>
+        )}
       </div>
       <div className="flex min-w-0 flex-col gap-8 p-6 sm:p-8 bg-card">
         <Card className="border-border shadow-sm">
@@ -714,14 +783,20 @@ export function PlanCheckoutShell({
                 <div>{adapter.feeLabel}</div>
                 <div>{formatPriceExact(adapter.basePricePaise)}</div>
               </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center">
-                  <span className="font-semibold">Includes</span>
+              {adapter.includes.length > 0 && (
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center">
+                    <span className="font-semibold">Includes</span>
+                  </div>
+                  <div className="font-semibold">
+                    <ul className="list-disc">
+                      {adapter.includes.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
-                <div className="font-semibold">
-                  <ul className="list-disc">{adapter.includes}</ul>
-                </div>
-              </div>
+              )}
             </div>
             <Separator className="bg-border" />
             <div className="grid gap-2">
@@ -739,33 +814,72 @@ export function PlanCheckoutShell({
                   <div>-{formatPriceExact(pricing.discountAmount)}</div>
                 </div>
               )}
+              {priceChange && (
+                <p
+                  role="status"
+                  className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                >
+                  The price changed to{" "}
+                  {formatCurrencyAmount(
+                    priceChange.amount,
+                    priceChange.currency,
+                  )}
+                  .
+                </p>
+              )}
               <CheckoutTotals
                 pricing={pricing}
                 formatPrice={formatPriceExact}
                 taxContext={checkoutTaxContext}
               />
-              {adapter.renderFooter(footerCtx)}
+              {!isFree && adapter.renderFooter(footerCtx)}
             </div>
           </CardContent>
         </Card>
-        <PaymentGatewayCards
-          adapter={adapter}
-          isCheckoutProcessing={isCheckoutProcessing}
-          processingGateway={processingGateway}
-          isMaintenanceBlocked={isMaintenanceBlocked}
-          onMockPay={(gateway) => void handleMockCheckout(gateway)}
-          razorpay={
-            razorpayData ? (
+        {isFree ? (
+          <div className="flex justify-end">
+            {adapter.soldOut ? (
+              <Button variant="outline" disabled>
+                {adapter.soldOutLabel ?? "Sold out"}
+              </Button>
+            ) : razorpayData ? (
               <RazorpayCheckout
                 checkoutData={razorpayData}
                 onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
                 onPaymentError={onPaymentError}
                 onBeforeCheckout={onBeforeCheckout}
-                disabled={isMaintenanceBlocked || adapter.soldOut}
+                disabled={isMaintenanceBlocked}
+                label="Confirm booking"
+                onPaidWhenFree={(order) => {
+                  // Nothing opens: the buyer reads the new price and presses again.
+                  setPriceChange(order);
+                  void queryClient.invalidateQueries({
+                    queryKey: ["checkout-plan", planId],
+                  });
+                }}
               />
-            ) : null
-          }
-        />
+            ) : null}
+          </div>
+        ) : (
+          <PaymentGatewayCards
+            adapter={adapter}
+            isCheckoutProcessing={isCheckoutProcessing}
+            processingGateway={processingGateway}
+            isMaintenanceBlocked={isMaintenanceBlocked}
+            onMockPay={(gateway) => void handleMockCheckout(gateway)}
+            razorpay={
+              razorpayData ? (
+                <RazorpayCheckout
+                  checkoutData={razorpayData}
+                  onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
+                  onPaymentError={onPaymentError}
+                  onBeforeCheckout={onBeforeCheckout}
+                  disabled={isMaintenanceBlocked || adapter.soldOut}
+                />
+              ) : null
+            }
+          />
+        )}
       </div>
     </>
   );

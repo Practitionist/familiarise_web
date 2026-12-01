@@ -15,6 +15,8 @@ describe("Consultant group-event counterpart resolution", () => {
     const webinarAppointment = {
       id: "appt_webinar_1",
       appointmentType: "WEBINAR",
+      payment: [],
+      participants: [],
       occurrences: [
         {
           id: "occ_webinar_1",
@@ -41,6 +43,8 @@ describe("Consultant group-event counterpart resolution", () => {
     const classAppointment = {
       id: "appt_class_1",
       appointmentType: "CLASS",
+      payment: [],
+      participants: [],
       classId: "cls_1",
       occurrences: [
         {
@@ -95,12 +99,19 @@ describe("Consultant group-event counterpart resolution", () => {
 
     expect(consultantDetail.vm.counterpart.name).toBe("Registered attendees");
     expect(consulteeDetail.vm.counterpart.name).toBe("Aarav Anderson");
+    // The host's audience is a label the header and cancel dialog never address.
+    expect(webinarVm?.counterpart.audience).toBe(true);
+    expect(classVm?.counterpart.audience).toBe(true);
+    expect(consultantDetail.vm.counterpart.audience).toBe(true);
+    expect(consulteeDetail.vm.counterpart.audience).toBeUndefined();
   });
 
   it("preserves plan owner name as counterpart when viewing as a collaborator", () => {
     const collabWebinar = {
       id: "appt_webinar_collab",
       appointmentType: "WEBINAR",
+      payment: [],
+      participants: [],
       occurrences: [
         {
           id: "occ_webinar_collab",
@@ -155,19 +166,20 @@ describe("Consultant group-event counterpart resolution", () => {
     );
 
     expect(collaboratorDetail.vm.counterpart.name).toBe("Aarav Anderson");
+    expect(collaboratorDetail.vm.counterpart.audience).toBeUndefined();
     expect(ownerDetail.vm.counterpart.name).toBe("Registered attendees");
     expect(getConsumeeName(collabWebinar, "cp_guest_speaker")).toBe(
       "Aarav Anderson",
     );
-    expect(getConsumeeName(collabWebinar, "cp_owner")).toBe(
-      "Registered attendees",
-    );
+    expect(getConsumeeName(collabWebinar, "cp_owner")).toBeNull();
   });
 
   it("retains in-progress sessions in getUpcomingAppointments so Consultant Home renders 'Session in progress'", () => {
     const runningWebinar = {
       id: "appt_running_webinar",
       appointmentType: "WEBINAR",
+      payment: [],
+      participants: [],
       occurrences: [
         {
           id: "occ_running_1",

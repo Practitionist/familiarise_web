@@ -11,6 +11,7 @@
  * `deleteExistingAppointments` throws instead of quietly passing.
  */
 
+import "../fixtures/host-time-locks-free";
 import "./setup";
 
 // Mock prisma (relative path required — @/ aliases fail in jest.mock)
@@ -44,6 +45,7 @@ jest.mock("../../lib/prisma", () => ({
 
 // Mock appointmentlock to avoid the @upstash/redis ESM import under Jest.
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   // allocate() takes an existing booking's appointment lock first.
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
     fn({ key: "appointment-lock" }),
@@ -183,6 +185,8 @@ function makeSubscription(
  */
 function makeNoDeleteTx() {
   return {
+    // The expert-standing read under a share lock; no row reads as standing.
+    $queryRaw: jest.fn(async () => []),
     subscription: {
       findUnique: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -317,7 +321,10 @@ describe("#1206 top-up allocation", () => {
     // #1697 item 5 — the booked notice is staged INSIDE the write transaction
     // (the `tx` option), attempted after commit, and never leaks to the caller.
     expect(notifyBooked).toHaveBeenCalledTimes(1);
-    expect(notifyBooked.mock.calls[0][2]).toEqual({ tx: mockTx });
+    expect(notifyBooked.mock.calls[0][2]).toEqual({
+      tx: mockTx,
+      dedupeKey: expect.stringMatching(/^allocation:apt-sub-topup:/),
+    });
     expect(result).not.toHaveProperty("stagedNotices");
     expect(attemptTrigger).toHaveBeenCalledWith(STAGED_ROW);
   });

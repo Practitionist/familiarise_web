@@ -29,13 +29,15 @@ import {
   purgeExpiredSupportEvidence,
 } from "./evidence-retention";
 import { hasChatAccessWork, sweepSupportChatAccess } from "./chat-sweep";
-import { activeHolds, caseHoldEvents, releaseAllCaseHolds } from "./case-holds";
-import { endCaseChatAccessTx } from "./chat-access-end";
 import {
-  moneyDoorsRefusal,
-  openRecommendationTx,
-  recordLifecycleHoldReleaseTx,
-} from "./case-service";
+  hasConductRemovalLapse,
+  sweepConductRemovalDeadlines,
+} from "./conduct-removal-case";
+import {
+  releaseSystemClosedCaseTx,
+  systemCloseHoldRefusalTx,
+} from "./system-case-close";
+import { moneyDoorsRefusal } from "./case-service";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -57,6 +59,8 @@ const PROBLEM_CASCADE_CAP = 10;
 const EVIDENCE_PURGE_CAP = 5;
 // Each chat-access step is a Stream round trip or a short transaction per row.
 const CHAT_ACCESS_CAP = 10;
+// Each lapsed removal is a transaction, a refund and a Stream drive.
+const CONDUCT_REMOVAL_CAP = 5;
 // One run reads at most SLA_SCAN_PAGE_CAP pages of SLA_SCAN_PAGE_SIZE candidates, from the lowest id.
 const SLA_SCAN_PAGE_SIZE = 200;
 const SLA_SCAN_PAGE_CAP = 10;
@@ -117,6 +121,8 @@ export interface SupportSlaSweepResult {
   /** Channels whose support lock was re-applied or cleared. */
   chatBoundariesSynced: number;
   chatReviewNotices: number;
+  /** Conduct removals past their review deadline whose unrefunded balance became owed. */
+  conductRemovalsLapsed: number;
   disputeNoticesStaged: number;
   errors: string[];
 }
@@ -514,39 +520,14 @@ async function processCandidateSlaNotices(
   );
 }
 
-/** No human acts on an auto-close, so the system releases the case's payout holds and ends its chat grants without step-up. */
-async function releaseAutoClosedCaseTx(tx: Tx, caseId: string, now: Date) {
-  const note = "Released when the case was auto-closed";
-  await recordLifecycleHoldReleaseTx(tx, {
+/** No human acts on an auto-close, so the system releases the case's payout holds and ends its chat grants. */
+function releaseAutoClosedCaseTx(tx: Tx, caseId: string, now: Date) {
+  return releaseSystemClosedCaseTx(
+    tx,
     caseId,
-    actorId: null,
-    actorRole: "SYSTEM",
-    status: "CLOSED",
-    reason: note,
-    released: await releaseAllCaseHolds(tx, { caseId, actorId: null, note }),
-  });
-  // The chat arm later in this run clears Familiarise Support from any grant still seated.
-  await endCaseChatAccessTx(tx, {
-    caseId,
-    actorId: null,
-    reason: "CASE_RESOLVED",
     now,
-  });
-}
-
-/**
- * Why a case holding payouts may not auto-close yet: an undecided refund
- * recommendation or closed money doors. The doors gate is read lazily.
- */
-async function autoCloseRefusalTx(
-  tx: Tx,
-  caseId: string,
-  doors: () => Promise<string | null>,
-): Promise<string | null> {
-  const held = activeHolds(await caseHoldEvents(tx, [caseId]));
-  if (held.length === 0) return null;
-  if (await openRecommendationTx(tx, caseId)) return "RECOMMENDATION_OPEN";
-  return doors();
+    "Released when the case was auto-closed",
+  );
 }
 
 type AutoCloseResult = Pick<
@@ -585,7 +566,7 @@ async function attemptAutoCloseCase(
   if (stamped.count === 0) return 0;
   return prisma.$transaction(
     async (tx) => {
-      const refused = await autoCloseRefusalTx(tx, c.id, doors);
+      const refused = await systemCloseHoldRefusalTx(tx, c.id, doors);
       if (refused) return refused;
       const res = await tx.supportCase.updateMany({
         where: {
@@ -1003,6 +984,8 @@ export async function hasSupportSlaSweepWork(
   if (outOfTime()) return true;
   if (await hasChatAccessWork(db, now)) return true;
   if (outOfTime()) return true;
+  if (await hasConductRemovalLapse(db, now)) return true;
+  if (outOfTime()) return true;
   const dispute = await db.dispute.findFirst({
     where: { OR: [disputeDeadlineWhere(now), LIVE_DISPUTE_WHERE] },
     select: { id: true },
@@ -1025,6 +1008,7 @@ export async function hasSupportSlaSweepWork(
 /**
  * Single background sweep for support SLA warnings/breaches, 28-day RESOLVED auto-close,
  * resolved-problem incident cascade, 180-day evidence purge, chat-access expiry,
+ * the 72-hour conduct removal review deadline,
  * Stream join/leave retries and post-decision review notices,
  * T-72h / T-24h dispute deadlines and one page for disputes due within 12 h or past due.
  * Collects row errors and reports to Sentry at most once.
@@ -1195,6 +1179,11 @@ export async function runSupportSlaSweep(opts?: {
         );
       }
     }
+    const conductRemovals = await sweepConductRemovalDeadlines({
+      limit: Math.min(limit, CONDUCT_REMOVAL_CAP),
+      now,
+      errors,
+    });
     await flushNotificationsAfter(
       {
         bells: stagedBells,
@@ -1234,6 +1223,7 @@ export async function runSupportSlaSweep(opts?: {
       chatInterventionsLeft: chatAccess.left,
       chatBoundariesSynced: chatAccess.boundaries,
       chatReviewNotices: chatAccess.notices,
+      conductRemovalsLapsed: conductRemovals.lapsed,
       disputeNoticesStaged,
       errors,
     };

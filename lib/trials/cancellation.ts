@@ -14,6 +14,10 @@
  * the paid path needs.
  */
 
+import {
+  type CancelSide,
+  trialCancelRefundReason,
+} from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
@@ -22,6 +26,7 @@ import {
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
+import type { TrialCancelBody } from "@/schemas/trials";
 import type { Refusal } from "@/lib/errors/refusal";
 import { PaymentStatus, OccurrenceCompletionStatus } from "@prisma/client";
 
@@ -57,6 +62,8 @@ export type TrialRefundOutcome = {
   rail?: FundingRail | null;
   /** Set when the gateway leg failed; the cancellation still stands. */
   failed?: boolean;
+  /** The gateway is still settling the refund: notices say it has started. */
+  pending?: boolean;
 };
 
 /**
@@ -320,26 +327,47 @@ export class TrialRefundQuoteError extends Error {
   constructor(
     readonly code: "REFUND_QUOTE_REQUIRED" | "REFUND_QUOTE_CHANGED",
     readonly quote: TrialRefundQuote,
+    paymentLanded = false,
   ) {
-    super(
-      code === "REFUND_QUOTE_REQUIRED"
-        ? "Confirm the refund quote before cancelling this paid trial."
-        : "The refund for this trial has changed since you saw it. Check the new amount and confirm again.",
-    );
+    super(trialQuoteRefusalMessage(code, paymentLanded));
     this.name = "TrialRefundQuoteError";
   }
 }
 
-/** Throws unless `confirmedRefundPaise` matches the quote a paid trial has. */
+function trialQuoteRefusalMessage(
+  code: TrialRefundQuoteError["code"],
+  paymentLanded: boolean,
+): string {
+  if (code === "REFUND_QUOTE_REQUIRED") {
+    return "Confirm the refund quote before cancelling this paid trial.";
+  }
+  if (paymentLanded) {
+    return "Your payment just went through. Review the refund before you cancel.";
+  }
+  return "The refund for this trial has changed since you saw it. Check the new amount and confirm again.";
+}
+
+/**
+ * Throws unless the click confirmed the quote a paid trial has. A click that
+ * saw an unpaid trial (`expectedPaid: false`) never cancels a paid one, even at ₹0.
+ */
 export function assertTrialQuoteConfirmed(
   quote: TrialRefundQuote | null,
-  confirmedRefundPaise: number | undefined,
+  click: TrialCancelBody,
 ): void {
   if (!quote) return;
-  if (confirmedRefundPaise === undefined) {
+  if (click.expectedPaid === false) {
+    throw new TrialRefundQuoteError("REFUND_QUOTE_CHANGED", quote, true);
+  }
+  if (click.confirmedRefundPaise === undefined) {
     throw new TrialRefundQuoteError("REFUND_QUOTE_REQUIRED", quote);
   }
-  if (confirmedRefundPaise !== quote.estimatedRefundPaise) {
+  if (click.expectedPaid === undefined) {
+    console.info(
+      "[trial-cancel] no expectedPaid on the click; paid state unbound",
+    );
+  }
+  if (click.confirmedRefundPaise !== quote.estimatedRefundPaise) {
     throw new TrialRefundQuoteError("REFUND_QUOTE_CHANGED", quote);
   }
 }
@@ -351,11 +379,10 @@ export function assertTrialQuoteConfirmed(
 export function trialRefundOwed(args: {
   trialId: string;
   quote: TrialRefundQuote | null;
-  isConsultantInitiated: boolean;
+  side: CancelSide;
 }): RefundOwedMarker | null {
-  const { quote } = args;
+  const { quote, side } = args;
   if (!quote) return null;
-  const side = args.isConsultantInitiated ? "consultant" : "consultee";
   // The credits rail restores in full or not at all, so a credit
   // restore carries no amount; a 0% tier owes nothing on any rail.
   if (quote.creditRestoresInFull) {
@@ -363,7 +390,7 @@ export function trialRefundOwed(args: {
       paymentId: quote.paymentId,
       amountPaise: null,
       key: `trial-cancel:${args.trialId}:${quote.paymentId}`,
-      reason: `trial cancellation (credit-funded trial, credit restored in full from the ${quote.tierRefundPct}% tier, ${side}-initiated)`,
+      reason: trialCancelRefundReason(side, quote),
     };
   }
   if (quote.estimatedRefundPaise <= 0) return null;
@@ -371,7 +398,7 @@ export function trialRefundOwed(args: {
     paymentId: quote.paymentId,
     amountPaise: quote.estimatedRefundPaise,
     key: `trial-cancel:${args.trialId}:${quote.paymentId}`,
-    reason: `trial cancellation (${quote.tierRefundPct}% per booking-time policy, ${side}-initiated)`,
+    reason: trialCancelRefundReason(side, quote),
   };
 }
 
@@ -410,6 +437,7 @@ export async function refundCancelledTrial(args: {
       // A credit restore's Refund row is ₹0 by construction; `rail` says why.
       amountRefundedPaise: outcome.refund.amountRefundedPaise,
       rail: outcome.refund.rail ?? quote.fundingRail,
+      ...(outcome.refund.status === "PENDING" ? { pending: true } : {}),
     };
   }
   if (outcome.kind === "settled") {

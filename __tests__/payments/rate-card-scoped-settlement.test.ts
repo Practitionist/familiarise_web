@@ -50,7 +50,7 @@ interface Captured {
 const capturedConsultantEarnings: Captured[] = [];
 const capturedOrgEarnings: Captured[] = [];
 
-jest.mock("../../lib/collaborators/service", () => ({
+jest.mock("../../lib/collaborators/revenue-split", () => ({
   calculateRevenueSplit: jest.fn().mockResolvedValue([]),
 }));
 jest.mock("../../lib/feature-flags", () => ({
@@ -72,7 +72,6 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCase: { findMany: jest.fn(async () => []) },
     ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    paymentLeg: { findMany: jest.fn().mockResolvedValue([]) },
     consultantEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
@@ -82,6 +81,7 @@ jest.mock("../../lib/prisma", () => {
           return { id: "earn-1", ...data };
         }),
     },
+    ...jest.requireActual("../fixtures/no-member-overage").noMemberOverage(),
     consultantProfile: { update: jest.fn().mockResolvedValue({}) },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),

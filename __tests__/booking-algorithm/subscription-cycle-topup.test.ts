@@ -8,6 +8,7 @@
  * so a regression into the replan path throws instead of quietly passing.
  */
 
+import "../fixtures/host-time-locks-free";
 import "./setup";
 
 // The in-transaction availability re-read has its own suite; these isolate the allocator.
@@ -38,6 +39,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   lockAutoAllocate: jest
     .fn()
     .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
@@ -145,6 +147,8 @@ const subscription = {
 
 /** No `delete`, `deleteMany` or `appointmentOccurrence.deleteMany` anywhere. */
 const mockTx = {
+  // The expert-standing read under a share lock; no row reads as standing.
+  $queryRaw: jest.fn(async () => []),
   subscription: {
     findUnique: jest.fn().mockResolvedValue(subscription),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),

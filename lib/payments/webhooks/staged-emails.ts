@@ -31,7 +31,10 @@ import {
   notifyPaymentSuccess,
   type StagedTrigger,
 } from "@/lib/novu";
-import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
+import {
+  failureReasonLabel,
+  planTitleOrSessionLabel,
+} from "@/lib/novu/humanize";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { reportSentryError } from "@/lib/observability/report";
@@ -69,7 +72,10 @@ export type StagedOutboxEmail = {
  * live occurrences (earliest first) inside Phase 1 so both staged emails and
  * Phase 2 Novu notifications share a single query.
  */
-export async function loadAppointmentForEmails(tx: Tx, appointmentId: string) {
+export async function loadAppointmentForEmails(
+  tx: Pick<Tx, "appointment">,
+  appointmentId: string,
+) {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
     include: {
@@ -294,8 +300,13 @@ export async function stagePaymentSuccessEmail(
   return staged ? { staged, message } : null;
 }
 
+/** Who booked: the paying user, or a free seat's holder. */
+export type Booker = Pick<PaymentWithUser, "userId"> & {
+  user: Pick<PaymentWithUser["user"], "name">;
+};
+
 function bookedEmailArgs(
-  payment: PaymentWithUser,
+  payment: Booker,
   appointment: AppointmentForEmails,
   appointmentType: string,
 ): AppointmentBookedEmailArgs | null {
@@ -328,9 +339,9 @@ function bookedEmailArgs(
   };
 }
 
-/** Renders the booked notices before the capture transaction opens. */
+/** Renders the booked notices before the capture or free-seat commit opens. */
 export async function prepareBookedEmails(
-  payment: PaymentWithUser,
+  payment: Booker,
   appointment: AppointmentForEmails,
   appointmentType: string,
 ): Promise<PreparedSpecEmails | null> {
@@ -341,7 +352,7 @@ export async function prepareBookedEmails(
 /** Stages `pre` when the in-transaction booking still matches it, else renders here. */
 export async function stageBookedEmails(
   tx: Tx,
-  payment: PaymentWithUser,
+  payment: Booker,
   appointment: AppointmentForEmails,
   appointmentType: string,
   pre?: PreparedSpecEmails | null,
@@ -355,8 +366,9 @@ export interface PaymentFailedInput {
   appointmentId: string | null;
   amount: number;
   currency: string;
-  description: string | null;
   user: { email: string | null; name: string | null };
+  /** The gateway's reason (a code or its prose), never the plan description. */
+  failureReason?: string | null;
 }
 
 export async function preparePaymentFailedEmail(
@@ -424,7 +436,7 @@ export async function preparePaymentFailedEmail(
       amount: payment.amount,
       currency: payment.currency,
       retryUrl,
-      failureReason: payment.description || "Payment could not be processed",
+      failureReason: sentence(failureReasonLabel(payment.failureReason)),
       expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
     });
   } catch (error) {
@@ -432,6 +444,10 @@ export async function preparePaymentFailedEmail(
     console.error("Failed to render payment failure email:", error);
     return null;
   }
+}
+
+function sentence(clause: string): string {
+  return clause.charAt(0).toUpperCase() + clause.slice(1);
 }
 
 export async function stagePaymentFailedEmail(
@@ -460,7 +476,6 @@ export async function stagePaymentSuccessBells(
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
   const consultantName = plan?.consultantProfile?.user?.name || "Consultant";
-  const consultantUserId = plan?.consultantProfile?.user?.id;
   const resolvedPlanTitle =
     appointmentType === AppointmentsType.TRIAL
       ? "Trial session"
@@ -486,6 +501,34 @@ export async function stagePaymentSuccessBells(
     { tx, dedupeKey: payment.id },
   );
   if (paymentTrigger?.staged) staged.push(paymentTrigger.staged);
+  staged.push(
+    ...(await stageBookedBells(tx, payment, appointment, appointmentType)),
+  );
+  return staged;
+}
+
+/**
+ * The "you're booked" bell to the booker, the host and the presenters. A free
+ * seat passes its own key, so a rejoin is not taken for the first registration.
+ */
+export async function stageBookedBells(
+  tx: Tx,
+  payment: Booker,
+  appointment: AppointmentForEmails,
+  appointmentType: string,
+  dedupeKey?: string,
+): Promise<StagedTrigger[]> {
+  const plan = planForEmails(appointment);
+  const consultantName = plan?.consultantProfile?.user?.name || "Consultant";
+  const consultantUserId = plan?.consultantProfile?.user?.id;
+  const resolvedPlanTitle =
+    appointmentType === AppointmentsType.TRIAL
+      ? "Trial session"
+      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const orgId = appointment.organizationId ?? null;
+  const scope = notificationScope(orgId, appointment.organization?.name);
+  const dashboardUrl = notificationHref(orgId, "appointments");
+  const staged: StagedTrigger[] = [];
 
   const notifUserIds = [payment.userId];
   if (consultantUserId && consultantUserId !== payment.userId) {
@@ -508,7 +551,7 @@ export async function stagePaymentSuccessBells(
       JSON.stringify({
         event: "appointment_booked_notification_skipped_no_slots",
         appointmentId: appointment.id,
-        paymentId: payment.id,
+        bookerUserId: payment.userId,
         timestamp: new Date().toISOString(),
       }),
     );
@@ -525,10 +568,14 @@ export async function stagePaymentSuccessBells(
         planTitle: resolvedPlanTitle,
         dashboardUrl,
       },
+      dedupeKey,
       { tx },
     );
+    // One staged row comes back per recipient of a batch; return each row once.
     for (const item of bookedTriggers ?? []) {
-      if (item?.staged) staged.push(item.staged);
+      if (item?.staged && !staged.some((row) => row.id === item.staged?.id)) {
+        staged.push(item.staged);
+      }
     }
   }
 

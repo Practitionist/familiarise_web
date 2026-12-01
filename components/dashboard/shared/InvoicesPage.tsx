@@ -1,7 +1,7 @@
 "use client";
 
 import { httpsHref } from "@/schemas/url";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -11,7 +11,6 @@ import {
   Calendar,
   ExternalLink,
   RefreshCw,
-  Search,
 } from "lucide-react";
 
 import {
@@ -23,15 +22,17 @@ import { UrlTabs } from "@/components/dashboard/UrlTabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import type { BookingRef } from "@/lib/data/booking-title";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  consumerInvoiceStatus,
+  orgInvoiceStatus,
+} from "@/lib/labels/backoffice-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 function StatCard({
@@ -134,50 +135,15 @@ interface ConsumerInvoiceItem {
   issuedAt: string;
   status: "ISSUED" | "CREDIT_NOTED";
   creditNoteNumber: string | null;
+  /** The booking the invoice bills; null for a sale with no booking. */
+  booking: BookingRef | null;
   pdfUrl: string;
 }
 
-const INVOICE_STATUS_LABEL: Record<string, string> = {
-  PAID: "Paid",
-  ISSUED: "Issued",
-  OVERDUE: "Overdue",
-  DRAFT: "Draft",
-  CANCELLED: "Cancelled",
-  VOID: "Void",
-  REFUNDED: "Refunded",
-  CREDIT_NOTED: "Credit note issued",
-};
-
-function getStatusBadge(status: string) {
-  const styles: Record<string, string> = {
-    PAID: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
-    ISSUED: "bg-blue-500/10 text-blue-600 border-blue-500/20",
-    OVERDUE: "bg-red-500/10 text-red-600 border-red-500/20",
-    DRAFT: "bg-zinc-500/10 text-zinc-600 border-zinc-500/20",
-    CANCELLED: "bg-zinc-500/10 text-zinc-500 border-zinc-500/20",
-    VOID: "bg-zinc-500/10 text-zinc-500 border-zinc-500/20",
-    REFUNDED: "bg-amber-500/10 text-amber-600 border-amber-500/20",
-    CREDIT_NOTED: "bg-amber-500/10 text-amber-600 border-amber-500/20",
-  };
-  return (
-    <Badge variant="outline" className={styles[status] || ""}>
-      {INVOICE_STATUS_LABEL[status] ?? "Other"}
-    </Badge>
-  );
-}
-
-function useDebouncedInvoiceFilters() {
+function useInvoiceFilters() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
   const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQ(q.trim());
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [q]);
 
   const handleSearchChange = (value: string) => {
     setQ(value);
@@ -189,15 +155,74 @@ function useDebouncedInvoiceFilters() {
     setPage(1);
   };
 
+  const handleClear = () => {
+    setQ("");
+    setStatusFilter("ALL");
+    setPage(1);
+  };
+
   return {
     statusFilter,
     q,
-    debouncedQ,
+    query: q.trim(),
     page,
     setPage,
     handleSearchChange,
     handleStatusChange,
+    handleClear,
   };
+}
+
+interface OrgInvoiceSummary {
+  totalPaidPaise: number;
+  totalIssuedPaise: number;
+  totalOverduePaise: number;
+  counts: Record<string, number>;
+}
+
+interface ConsumerInvoiceSummary {
+  totalInvoices: number;
+  issuedCount: number;
+  creditNotedCount: number;
+  totalValuePaise: number;
+  taxableValuePaise: number;
+}
+
+/** One invoice tab's filters and its page of rows for `scope`. */
+function useInvoicePage<Item, Summary>({
+  scope,
+  apiEndpoint,
+  queryKeyPrefix,
+  failure,
+}: Readonly<{
+  scope: "b2b" | "b2c";
+  apiEndpoint: string;
+  queryKeyPrefix: string;
+  failure: string;
+}>) {
+  const filters = useInvoiceFilters();
+  const { statusFilter, query, page } = filters;
+  const result = useQuery<{
+    invoices: Item[];
+    pagination: InvoicePagination;
+    summary: Summary;
+  }>({
+    queryKey: [`${queryKeyPrefix}-${scope}`, statusFilter, query, page],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        scope,
+        page: page.toString(),
+        limit: "20",
+      });
+      if (statusFilter !== "ALL") params.set("status", statusFilter);
+      if (query) params.set("q", query);
+      const res = await fetch(`${apiEndpoint}?${params}`);
+      if (!res.ok) throw new Error(failure);
+      return res.json();
+    },
+    placeholderData: keepPreviousData,
+  });
+  return { ...filters, ...result };
 }
 
 function InvoiceAmountAndPdfAction({
@@ -251,6 +276,7 @@ function InvoicesTabScaffold<T extends { id: string }>({
   statusValue,
   statusOptions,
   onStatusChange,
+  onClear,
   isLoading,
   isError,
   onRetry,
@@ -275,6 +301,7 @@ function InvoicesTabScaffold<T extends { id: string }>({
   statusValue: string;
   statusOptions: Array<{ value: string; label: string }>;
   onStatusChange: (value: string) => void;
+  onClear: () => void;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -333,63 +360,38 @@ function InvoicesTabScaffold<T extends { id: string }>({
         ))}
       </DashboardGrid>
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            aria-label={searchAriaLabel}
-            className="pl-8"
-            placeholder={searchPlaceholder}
-            value={searchValue}
-            onChange={(e) => onSearchChange(e.target.value)}
-          />
-        </div>
-
-        <Select value={statusValue} onValueChange={onStatusChange}>
-          <SelectTrigger
-            aria-label={statusAriaLabel}
-            className="w-full sm:w-44"
-          >
-            <SelectValue placeholder="Filter status" />
-          </SelectTrigger>
-          <SelectContent>
-            {statusOptions.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      <FilterBar
+        search={{
+          label: searchAriaLabel,
+          placeholder: searchPlaceholder,
+          value: searchValue,
+          onChange: onSearchChange,
+        }}
+        selects={[
+          {
+            key: "status",
+            label: statusAriaLabel,
+            value: statusValue,
+            options: statusOptions,
+            onChange: onStatusChange,
+          },
+        ]}
+        canClear={Boolean(searchValue) || statusValue !== "ALL"}
+        onClear={onClear}
+      />
 
       <Card>
         <CardContent className="pt-6">
           {content}
 
-          {pagination && pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between pt-4 border-t mt-4">
-              <p className="text-xs text-muted-foreground">
-                Page {pagination.page} of {pagination.totalPages}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => onPageChange(page - 1)}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= pagination.totalPages}
-                  onClick={() => onPageChange(page + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
+          {pagination && (
+            <TablePagination
+              className="mt-4 border-t pt-4"
+              page={page}
+              pageSize={pagination.limit}
+              total={pagination.total}
+              onPageChange={onPageChange}
+            />
           )}
         </CardContent>
       </Card>
@@ -426,37 +428,20 @@ function OrganizationInvoicesTab({
   const {
     statusFilter,
     q,
-    debouncedQ,
     page,
     setPage,
     handleSearchChange,
     handleStatusChange,
-  } = useDebouncedInvoiceFilters();
-
-  const { data, isLoading, isError, refetch } = useQuery<{
-    invoices: OrgInvoiceItem[];
-    pagination: InvoicePagination;
-    summary: {
-      totalPaidPaise: number;
-      totalIssuedPaise: number;
-      totalOverduePaise: number;
-      counts: Record<string, number>;
-    };
-  }>({
-    queryKey: [`${queryKeyPrefix}-b2b`, statusFilter, debouncedQ, page],
-    queryFn: async () => {
-      const params = new URLSearchParams({
-        scope: "b2b",
-        page: page.toString(),
-        limit: "20",
-      });
-      if (statusFilter !== "ALL") params.set("status", statusFilter);
-      if (debouncedQ) params.set("q", debouncedQ);
-      const res = await fetch(`${apiEndpoint}?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch organization invoices");
-      return res.json();
-    },
-    placeholderData: keepPreviousData,
+    handleClear,
+    data,
+    isLoading,
+    isError,
+    refetch,
+  } = useInvoicePage<OrgInvoiceItem, OrgInvoiceSummary>({
+    scope: "b2b",
+    apiEndpoint,
+    queryKeyPrefix,
+    failure: "Failed to fetch organization invoices",
   });
 
   const invoices = data?.invoices ?? [];
@@ -497,6 +482,7 @@ function OrganizationInvoicesTab({
       statusValue={statusFilter}
       statusOptions={B2B_STATUS_OPTIONS}
       onStatusChange={handleStatusChange}
+      onClear={handleClear}
       isLoading={isLoading}
       isError={isError}
       onRetry={() => void refetch()}
@@ -521,7 +507,7 @@ function OrganizationInvoicesTab({
                 <span className="font-mono font-medium">
                   {inv.invoiceNumber}
                 </span>
-                {getStatusBadge(inv.status)}
+                <StatusBadge {...orgInvoiceStatus(inv.status)} size="sm" />
               </div>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
                 <a
@@ -535,12 +521,12 @@ function OrganizationInvoicesTab({
                 {inv.dueDate && (
                   <span className="flex items-center gap-1">
                     <Calendar className="h-3 w-3" />
-                    Due: {new Date(inv.dueDate).toLocaleDateString()}
+                    Due: <OperatorTime value={inv.dueDate} kind="date" />
                   </span>
                 )}
                 {inv.paidAt && (
                   <span className="text-emerald-600">
-                    Paid: {new Date(inv.paidAt).toLocaleDateString()}
+                    Paid: <OperatorTime value={inv.paidAt} kind="date" />
                   </span>
                 )}
               </div>
@@ -572,38 +558,20 @@ function ConsumerInvoicesTab({
   const {
     statusFilter,
     q,
-    debouncedQ,
     page,
     setPage,
     handleSearchChange,
     handleStatusChange,
-  } = useDebouncedInvoiceFilters();
-
-  const { data, isLoading, isError, refetch } = useQuery<{
-    invoices: ConsumerInvoiceItem[];
-    pagination: InvoicePagination;
-    summary: {
-      totalInvoices: number;
-      issuedCount: number;
-      creditNotedCount: number;
-      totalValuePaise: number;
-      taxableValuePaise: number;
-    };
-  }>({
-    queryKey: [`${queryKeyPrefix}-b2c`, statusFilter, debouncedQ, page],
-    queryFn: async () => {
-      const params = new URLSearchParams({
-        scope: "b2c",
-        page: page.toString(),
-        limit: "20",
-      });
-      if (statusFilter !== "ALL") params.set("status", statusFilter);
-      if (debouncedQ) params.set("q", debouncedQ);
-      const res = await fetch(`${apiEndpoint}?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch consumer invoices");
-      return res.json();
-    },
-    placeholderData: keepPreviousData,
+    handleClear,
+    data,
+    isLoading,
+    isError,
+    refetch,
+  } = useInvoicePage<ConsumerInvoiceItem, ConsumerInvoiceSummary>({
+    scope: "b2c",
+    apiEndpoint,
+    queryKeyPrefix,
+    failure: "Failed to fetch consumer invoices",
   });
 
   const invoices = data?.invoices ?? [];
@@ -642,6 +610,7 @@ function ConsumerInvoicesTab({
       statusValue={statusFilter}
       statusOptions={B2C_STATUS_OPTIONS}
       onStatusChange={handleStatusChange}
+      onClear={handleClear}
       isLoading={isLoading}
       isError={isError}
       onRetry={() => void refetch()}
@@ -662,7 +631,7 @@ function ConsumerInvoicesTab({
                 <span className="font-mono font-medium">
                   {inv.invoiceNumber}
                 </span>
-                {getStatusBadge(inv.status)}
+                <StatusBadge {...consumerInvoiceStatus(inv.status)} size="sm" />
                 {inv.creditNoteNumber && (
                   <Badge variant="outline" className="font-mono text-xs">
                     CN: {inv.creditNoteNumber}
@@ -678,15 +647,19 @@ function ConsumerInvoicesTab({
                   {inv.buyerEmail ? ` (${inv.buyerEmail})` : ""}
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
+                <BookingCell
+                  booking={inv.booking}
+                  basePath={dashboardBasePath}
+                />
                 <a
                   href={`${dashboardBasePath}/payments/${inv.paymentId}`}
                   className="font-mono hover:underline"
                 >
-                  Payment: {inv.paymentId.slice(0, 10)}…
+                  Payment
                 </a>
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
-                  Issued: {new Date(inv.issuedAt).toLocaleDateString()}
+                  Issued: <OperatorTime value={inv.issuedAt} kind="date" />
                 </span>
               </div>
             </div>

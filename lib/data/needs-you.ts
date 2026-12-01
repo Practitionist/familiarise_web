@@ -10,6 +10,8 @@ import {
   ANSWERABLE_SUBSCRIPTION,
 } from "@/lib/booking/request-cohort";
 import { runBounded } from "@/lib/db/bounded";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
+import { RESTORABLE_ORIGINS } from "@/lib/appointments/lapsed-move";
 import { requestHoldDeadline } from "@/lib/dashboard/money-state";
 import { readPayoutRequirements } from "@/lib/data/consultant-payout-setup";
 import type { PayoutRequirements } from "@/lib/payments/payouts/payout-requirements";
@@ -53,13 +55,38 @@ export interface NeedsYouSummary {
 export function pendingConsultationWhere(
   consultantProfileId: string,
   scope: Scope,
+  now: Date = new Date(),
 ): Prisma.ConsultationWhereInput {
   return {
     AND: [
       consultationRequestWhere(consultantProfileId, scope, "PENDING"),
       ANSWERABLE_CONSULTATION,
+      { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
   };
+}
+
+/**
+ * A booking whose open move passed its deadline and restores off PENDING: it
+ * reads as the original (withLapsedMoveRestored), so it is no request to answer.
+ */
+export function lapsedMoveWhere(now: Date): Prisma.AppointmentWhereInput {
+  return {
+    rescheduleRequests: {
+      some: {
+        status: { in: RESCHEDULE_OPEN_STATUSES },
+        NOT: answerableBy(now),
+        originStatus: { in: RESTORABLE_ORIGINS },
+      },
+    },
+  };
+}
+
+/** A proposal still inside its deadline: past it the original stands and nothing is left to answer. */
+export function answerableBy(now: Date) {
+  return {
+    expiresAt: { gt: now },
+  } satisfies Prisma.RescheduleRequestWhereInput;
 }
 
 /** The pending predicate at any status; Home's "Awaiting payment" row reads
@@ -80,11 +107,13 @@ export function consultationRequestWhere(
 export function pendingSubscriptionWhere(
   consultantProfileId: string,
   scope: Scope,
+  now: Date = new Date(),
 ): Prisma.SubscriptionWhereInput {
   return {
     AND: [
       subscriptionRequestWhere(consultantProfileId, scope, "PENDING"),
       ANSWERABLE_SUBSCRIPTION,
+      { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
     deletedAt: null,
   };
@@ -147,6 +176,18 @@ export async function countRequestsToAnswer(
   args: { consultantProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
 ): Promise<number> {
+  const { consultation, subscription } = await countRequestsToAnswerByTab(
+    args,
+    db,
+  );
+  return consultation + subscription;
+}
+
+/** The same number split by the Requests tab its rows are listed on. */
+export async function countRequestsToAnswerByTab(
+  args: { consultantProfileId: string; orgScope?: Scope },
+  db: RequestCounters = prisma,
+): Promise<{ consultation: number; subscription: number }> {
   const cp = args.consultantProfileId;
   const scope = args.orgScope ?? { kind: "personal" };
   const [consultations, subscriptions] = await runBounded([
@@ -165,7 +206,7 @@ export async function countRequestsToAnswer(
         },
       }),
   ] as const);
-  return consultations + subscriptions;
+  return { consultation: consultations, subscription: subscriptions };
 }
 
 /** A PENDING request asked for at or after this instant still holds its slots. */
@@ -175,6 +216,20 @@ export function holdingSince(
 ): Date {
   const releasesAt = requestHoldDeadline(kind, now) ?? now;
   return new Date(2 * now.getTime() - releasesAt.getTime());
+}
+
+/** A submitted 1:1 request still waiting on the expert inside its hold. */
+export function openConsultationRequestWhere(
+  consultantProfileId: string,
+  now: Date,
+): Prisma.ConsultationWhereInput {
+  return {
+    status: "PENDING",
+    bookingSource: "REQUEST_SUBMITTED",
+    consultationPlan: { consultantProfileId },
+    requestedAt: { gte: holdingSince("CONSULTATION", now) },
+    NOT: { appointment: BEING_MOVED },
+  };
 }
 
 /**
@@ -192,13 +247,7 @@ export async function countOpenRequestsForCap(
   const [consultations, subscriptions] = await runBounded([
     () =>
       db.consultation.count({
-        where: {
-          status: "PENDING",
-          bookingSource: "REQUEST_SUBMITTED",
-          consultationPlan: { consultantProfileId },
-          requestedAt: { gte: holdingSince("CONSULTATION", now) },
-          NOT: { appointment: BEING_MOVED },
-        },
+        where: openConsultationRequestWhere(consultantProfileId, now),
       }),
     () =>
       db.subscription.count({

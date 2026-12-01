@@ -23,7 +23,7 @@ jest.mock("../../lib/api/organizations/wallet", () => ({
     ownerOrgId: "org-iitm",
   })),
 }));
-jest.mock("../../lib/collaborators/service", () => ({
+jest.mock("../../lib/collaborators/revenue-split", () => ({
   calculateRevenueSplit: jest.fn(async () => []),
 }));
 jest.mock("../../lib/api/organizations/program-helpers", () => ({
@@ -144,6 +144,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
     },
     paymentLeg: {
       findMany: jest.fn(async () => legs),
+      findUnique: jest.fn(async () => null),
       upsert: jest.fn(async () => ({})),
     },
     payment: {
@@ -175,7 +176,10 @@ function makeWorld(rail: "CARD" | "WALLET") {
     },
     organizationInvoice: { findUnique: jest.fn(async () => null) },
     creditNote: { findUnique: jest.fn(async () => null) },
-    overageEvent: { findMany: jest.fn(async () => []) },
+    overageEvent: {
+      findMany: jest.fn(async () => []),
+      updateMany: jest.fn(async () => ({ count: 0 })),
+    },
     orgAuditLog: { create: jest.fn(async () => ({})) },
   };
 
@@ -189,6 +193,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
         typeof createEarningsFromPayment
       >[0]["payment"],
       appointmentType: "CONSULTATION",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx: txDouble(tx),
     });
   // A member overage carved after the booking journal: Dr DISCOUNT / Cr WALLET.

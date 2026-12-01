@@ -1,8 +1,9 @@
 "use server";
 
+import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import {
@@ -21,6 +22,7 @@ import {
   type MeetingEndReason,
 } from "@/lib/meetings/end-reasons";
 import { getMaintenanceState } from "@/lib/maintenance";
+import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
 import { Meeting } from "@prisma/client";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
@@ -29,11 +31,12 @@ import {
   isStreamConfigured,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
-import { STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
+import { canonicalCallId, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import {
   fenceSeatGrants,
   releaseUnsavedRoom,
+  removeNewRoomMembers,
 } from "@/lib/stream/access-revocation";
 
 interface MeetingSlot {
@@ -270,18 +273,19 @@ async function createDbMeeting(
       resolveAppointmentOrgId(authorized.appointment) ??
       (await readAppointmentOrganizationId(authorized.slot.appointmentId));
 
-    const meeting = await prisma.meeting.create({
-      data: {
-        streamCallId: validatedStreamCallId,
-        platform: "STREAM",
-        occurrence: {
-          connect: { id: slot.id },
-        },
-        ...(organizationId
-          ? { organization: { connect: { id: organizationId } } }
-          : {}),
-      },
+    const { meeting, created } = await findOrCreateOccurrenceMeeting(prisma, {
+      streamCallId: validatedStreamCallId,
+      appointmentOccurrenceId: slot.id,
+      organizationId: organizationId ?? null,
     });
+
+    if (!created) {
+      streamLogger.info(
+        "Meeting session already exists (concurrent creation), returning existing",
+        { slotId: slot.id },
+      );
+      return meeting;
+    }
 
     streamLogger.info("Meeting session created", {
       sessionId: meeting.id,
@@ -291,20 +295,6 @@ async function createDbMeeting(
 
     return meeting;
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      streamLogger.info(
-        "Meeting session already exists (concurrent creation), returning existing",
-        { slotId: slot.id },
-      );
-      const existing = await prisma.meeting.findUnique({
-        where: { appointmentOccurrenceId: slot.id },
-      });
-      if (existing) return existing;
-    }
-
     if (error instanceof MeetingRefusal) {
       streamLogger.warn("Refused to create meeting session", {
         slotId: slot.id,
@@ -363,7 +353,7 @@ function resolveStreamCallId(
   if (rebuildEndedEarly) {
     return `occurrence-${slotId}-r${Date.now().toString(36)}`;
   }
-  return existingMeeting?.streamCallId ?? `occurrence-${slotId}`;
+  return existingMeeting?.streamCallId ?? canonicalCallId(slotId);
 }
 
 async function provisionRoom(
@@ -377,9 +367,23 @@ async function provisionRoom(
   // An existing row re-asserts its call below, so a row whose call is missing heals here.
   const reuseExisting = !!existingMeeting && !rebuildEndedEarly;
 
-  const authorized = await readSlotForCaller(anchorSlot.id);
+  let authorized = await readSlotForCaller(anchorSlot.id);
   if (!authorized) {
     return { ok: false, refusal: "You are not a participant in this session." };
+  }
+  // A released session whose move has lapsed is the original again: end the
+  // move first. A session that is not released costs no extra read.
+  if (
+    isReleasedForReschedule(authorized.slot) &&
+    (await settleLapsedProposal(authorized.slot.appointmentId))
+  ) {
+    authorized = await readSlotForCaller(anchorSlot.id);
+    if (!authorized) {
+      return {
+        ok: false,
+        refusal: "You are not a participant in this session.",
+      };
+    }
   }
 
   const refusal = await getMeetingCreationRefusal(anchorSlot, reuseExisting);
@@ -462,8 +466,9 @@ async function provisionRoom(
     return { ok: true, streamCallId };
   }
 
+  let saved: Meeting;
   try {
-    await createDbMeeting(
+    saved = await createDbMeeting(
       { ...anchorSlot, appointmentId: resolvedAppointmentId },
       streamCallId,
     );
@@ -473,5 +478,12 @@ async function provisionRoom(
     throw error;
   }
 
-  return { ok: true, streamCallId };
+  // An upload's verify may have saved the occurrence's Meeting first, already ended: no one joins it.
+  if (endBlocksRejoin(saved)) {
+    await removeNewRoomMembers(streamCallId, granted.userIds);
+    return { ok: false, refusal: "This session has already ended." };
+  }
+
+  // A racing first visit may have saved the room first; its call is the room.
+  return { ok: true, streamCallId: saved.streamCallId };
 }

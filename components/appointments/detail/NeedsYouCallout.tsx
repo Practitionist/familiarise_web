@@ -25,9 +25,11 @@ import {
 import { toast } from "@/components/ui/use-toast";
 import type { AllocationAttemptKey } from "@/hooks/scheduling/useScheduling";
 import { useHoldCountdown } from "@/hooks/useHoldCountdown";
+import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import type { BookingPresentation } from "@/lib/dashboard/money-state";
 import {
   allocatedElsewhere,
+  alreadyScheduled,
   allocationFailed,
   allocationFailedWithCode,
   requestChangedElsewhere,
@@ -42,6 +44,8 @@ import {
 import { ApiResponseError } from "@/lib/fetch-helpers";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
+import type { RescheduleAnswer } from "@/lib/appointments/reschedule-answer";
+import type { RescheduleAnswerControl } from "./RescheduleProposalCard";
 
 /** The consultant's answer to a request, wired to the Requests page's mutations. */
 export interface RequestDecision {
@@ -60,6 +64,8 @@ export interface RequestDecision {
  * resolves on 2xx and throws an `ApiResponseError` otherwise.
  */
 export interface AwaitingPaymentActions {
+  /** The open pay order's expiry while the remind route would accept; null hides Remind. */
+  reminderExpiresAt: string | null;
   remind: () => Promise<{ nextAllowedAt: string }>;
   withdraw: () => Promise<unknown>;
   /** Refetch: the row moved (withdrawn here, or changed elsewhere). */
@@ -80,15 +86,19 @@ export interface NeedsYouCalloutProps {
   onPay?: () => void;
   /** #1780 E-5 — leave the class with a full refund of the remaining sessions. */
   onExitSeries?: () => Promise<void>;
-  requestAgainHref: string | null;
   decision?: RequestDecision;
   onHelp: () => void;
   /** Extra content for JOIN / RATE — the existing button or stars. */
   children?: ReactNode;
-  /** Drawn inside the page header, which already offers Get help in its menu. */
+  /** The detail page offers Get help in its own rail, so the banner omits it. */
   embedded?: boolean;
-  /** A trial is booked by the learner, so its pay line names no approval. */
-  trial?: boolean;
+  /** The answers the routes accept from this viewer on an open reschedule. */
+  moveAnswers?: {
+    answers: RescheduleAnswer[];
+    control: RescheduleAnswerControl;
+  };
+  /** A trial or a pay-first checkout: the learner's own hold, never an approval. */
+  payFirst?: "trial" | "checkout" | null;
 }
 
 const EmbeddedContext = createContext(false);
@@ -118,7 +128,7 @@ function Shell({
         "border",
         surface,
         embedded
-          ? "mt-5 scroll-mt-24 rounded-xl p-3.5 sm:p-4"
+          ? "scroll-mt-24 rounded-2xl p-4 sm:p-5"
           : "rounded-2xl p-4 shadow-sm sm:p-5",
       )}
     >
@@ -147,22 +157,36 @@ function Shell({
   );
 }
 
-/** "21h 40m left" against the pay link's clock; nothing once it has passed. */
-function TimeLeft({ deadline }: { deadline: Date }) {
+/** What a countdown's deadline is for: a held slot, a payment, placing sessions, or answering a move. */
+type CountdownPurpose = "held" | "pay" | "schedule" | "answer";
+
+/** The time left, worded for its deadline ("Slot held 21h 40m", "21h 40m to schedule"); nothing once it has passed. */
+function TimeLeft({
+  deadline,
+  purpose,
+}: {
+  deadline: Date;
+  purpose: CountdownPurpose;
+}) {
   const { minutesLeft, isExpired } = useHoldCountdown(deadline);
   if (isExpired) return null;
-  const h = Math.floor(minutesLeft / 60);
-  const m = minutesLeft % 60;
   return (
     <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-amber-800 dark:text-amber-300">
       <Timer className="h-3.5 w-3.5" />
-      {h > 0
-        ? `${h}h ${m}m left`
-        : m > 0
-          ? `${m}m left`
-          : "under a minute left"}
+      {countdownLabel(purpose, minutesLeft)}
     </span>
   );
+}
+
+function countdownLabel(purpose: CountdownPurpose, minutesLeft: number) {
+  const h = Math.floor(minutesLeft / 60);
+  const m = minutesLeft % 60;
+  let left = "under a minute";
+  if (h > 0) left = `${h}h ${m}m`;
+  else if (m > 0) left = `${m}m`;
+  if (purpose === "held") return `Slot held ${left}`;
+  const text = `${left} to ${purpose}`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** "₹6,000 + 18% GST" from the row's own split; the base alone when there is no tax. */
@@ -175,6 +199,8 @@ function gstSplit(
   const pct = Math.round((tax / base) * 100);
   return ` (${formatCurrencyAmount(base, pending.currency)} + ${pct}% GST)`;
 }
+
+const APPROVE_FAILED_TITLE = "Couldn't approve this request";
 
 function ApproveOrDecline({
   decision,
@@ -212,7 +238,11 @@ function ApproveOrDecline({
         return;
       }
       if (conflict === "genuine-conflict") {
-        toast(allocatedElsewhere());
+        toast(
+          decision.request.type === "CONSULTATION"
+            ? alreadyScheduled()
+            : allocatedElsewhere(),
+        );
         decision.onDecided();
         return;
       }
@@ -221,6 +251,7 @@ function ApproveOrDecline({
           allocationFailedWithCode(
             result.error ?? "Failed to allocate slots",
             result.errorCode,
+            APPROVE_FAILED_TITLE,
           ),
         );
         return;
@@ -233,8 +264,8 @@ function ApproveOrDecline({
         result.awaitingPayment
           ? {
               title: result.payExpiresAt
-                ? `Approved — the client has until ${format(result.payExpiresAt, "EEE d MMM HH:mm")} to pay`
-                : "Approved — waiting for the client to pay",
+                ? `Awaiting payment — the client has until ${format(result.payExpiresAt, "EEE d MMM HH:mm")} to pay`
+                : "Awaiting payment — the client was sent the pay link",
               description: `${names.payer} was sent the payment link; the times are held until it is paid.`,
             }
           : timesConfirmed(),
@@ -250,6 +281,7 @@ function ApproveOrDecline({
       toast(
         allocationFailed(
           error instanceof Error ? error.message : "Failed to allocate slots",
+          APPROVE_FAILED_TITLE,
         ),
       );
     } finally {
@@ -399,6 +431,17 @@ function RemindOrWithdraw({
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const cooling = !!nextAllowedAt && Date.parse(nextAllowedAt) > Date.now();
+  useRerenderAfter(actions.reminderExpiresAt);
+  useRerenderAfter(deadline ?? null);
+  const canRemind =
+    !!actions.reminderExpiresAt &&
+    Date.parse(actions.reminderExpiresAt) > Date.now();
+  // The live order Remind reuses names the link's deadline; else the hold's.
+  const linkDeadline = actions.reminderExpiresAt
+    ? new Date(actions.reminderExpiresAt)
+    : deadline;
+  const linkExpired =
+    !canRemind && !!linkDeadline && linkDeadline.getTime() <= Date.now();
 
   const remind = async () => {
     setReminding(true);
@@ -471,21 +514,28 @@ function RemindOrWithdraw({
       onHelp={onHelp}
       actions={
         <>
-          {deadline && <TimeLeft deadline={deadline} />}
-          <Button
-            size="sm"
-            disabled={busy || cooling}
-            onClick={() => void remind()}
-          >
-            {reminding ? (
-              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-            ) : (
-              <BellRing className="mr-1.5 h-4 w-4" />
-            )}
-            {cooling && nextAllowedAt
-              ? `Reminder sent · ${nextReminderIn(nextAllowedAt)}`
-              : "Remind"}
-          </Button>
+          {deadline && (
+            <TimeLeft
+              deadline={deadline}
+              purpose={heldCount > 0 ? "held" : "pay"}
+            />
+          )}
+          {canRemind && (
+            <Button
+              size="sm"
+              disabled={busy || cooling}
+              onClick={() => void remind()}
+            >
+              {reminding ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <BellRing className="mr-1.5 h-4 w-4" />
+              )}
+              {cooling && nextAllowedAt
+                ? `Reminder sent · ${nextReminderIn(nextAllowedAt)}`
+                : "Remind"}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -527,9 +577,17 @@ function RemindOrWithdraw({
         </>
       }
     >
-      {names.payer} has the payment link
-      {deadline ? ` until ${format(deadline, "EEE d MMM HH:mm")}` : ""}.
-      {heldLine}
+      {linkExpired ? (
+        <>The payment link sent to {names.payer} has expired.</>
+      ) : (
+        <>
+          {names.payer} has the payment link
+          {linkDeadline
+            ? ` until ${format(linkDeadline, "EEE d MMM HH:mm")}`
+            : ""}
+          .{heldLine}
+        </>
+      )}
     </Shell>
   );
 }
@@ -609,12 +667,11 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
     heldCount,
     pending,
     onPay,
-    requestAgainHref,
     decision,
     awaitingPayment,
     onHelp,
     children,
-    trial = false,
+    payFirst = null,
   } = props;
   const { nextAction, bookingState } = presentation;
   const deadline = nextAction.deadline;
@@ -658,6 +715,13 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
           leave the series and get the remaining sessions refunded in full.
         </Shell>
       );
+    // A void's verdict is still being confirmed, so the sentence stands in for the exit.
+    case "EXIT_SERIES_WAITS":
+      return (
+        <Shell onHelp={onHelp} actions={null} tone="neutral">
+          {nextAction.label}
+        </Shell>
+      );
     // #1775 C-5 — a paid plan waiting for cycle 1 (or its next cycle).
     case "ALLOCATE":
       if (!decision) return null;
@@ -666,7 +730,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
           onHelp={onHelp}
           actions={
             <>
-              {deadline && <TimeLeft deadline={deadline} />}
+              {deadline && <TimeLeft deadline={deadline} purpose="schedule" />}
               <Button size="sm" asChild>
                 <Link href={decision.allocateHref}>{nextAction.label}</Link>
               </Button>
@@ -677,17 +741,32 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
         </Shell>
       );
     case "PAY": {
-      if (!pending) return null;
-      const amount = formatCurrencyAmount(
-        Number(pending.amount),
-        pending.currency,
-      );
+      const amount = pending
+        ? `${formatCurrencyAmount(Number(pending.amount), pending.currency)}${gstSplit(pending)}`
+        : "";
+      const by = deadline ? format(deadline, "EEE d MMM HH:mm") : null;
+      let line: string;
+      if (payFirst) {
+        const what = payFirst === "trial" ? "trial time" : "time";
+        line = `Your ${what} is held${by ? ` until ${by}` : ""}. Pay${amount ? ` ${amount}` : ""} to confirm it.`;
+      } else {
+        const keep =
+          heldCount > 0
+            ? `to keep your ${heldCount === 1 ? "held slot" : `${heldCount} held slots`}.`
+            : "to confirm the booking.";
+        line = `Pay${amount ? ` ${amount}` : ""}${by ? ` by ${by}` : ""} ${keep}`;
+      }
       return (
         <Shell
           onHelp={onHelp}
           actions={
             <>
-              {deadline && <TimeLeft deadline={deadline} />}
+              {deadline && (
+                <TimeLeft
+                  deadline={deadline}
+                  purpose={payFirst || heldCount > 0 ? "held" : "pay"}
+                />
+              )}
               <Button
                 size="sm"
                 className="bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
@@ -700,38 +779,53 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
             </>
           }
         >
-          {trial ? (
-            `Your trial time is held${deadline ? ` until ${format(deadline, "EEE d MMM HH:mm")}` : ""}. Pay ${amount}${gstSplit(pending)} to confirm it.`
-          ) : (
-            <>
-              {names.consultant} approved. Pay {amount}
-              {gstSplit(pending)}
-              {deadline ? ` by ${format(deadline, "EEE d MMM HH:mm")}` : ""}
-              {heldCount > 0
-                ? ` to keep your ${heldCount === 1 ? "held slot" : `${heldCount} held slots`}.`
-                : " to confirm the booking."}
-            </>
-          )}
+          {line}
         </Shell>
       );
     }
-    case "REQUEST_AGAIN":
+    case "RESPOND_TO_MOVE": {
+      const move = props.moveAnswers;
+      if (!move) return null;
+      const { answers, control } = move;
       return (
         <Shell
           onHelp={onHelp}
           actions={
-            requestAgainHref ? (
-              <Button size="sm" variant="outline" asChild>
-                <Link href={requestAgainHref}>{nextAction.label}</Link>
-              </Button>
-            ) : null
+            <>
+              {deadline && <TimeLeft deadline={deadline} purpose="answer" />}
+              {answers.includes("accept") && (
+                <Button
+                  size="sm"
+                  disabled={control.busy}
+                  onClick={() => control.answer("accept")}
+                >
+                  {control.busy && (
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  )}
+                  {nextAction.label}
+                </Button>
+              )}
+              {answers.includes("decline") && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled={control.busy}
+                  onClick={() => control.answer("decline")}
+                >
+                  Decline…
+                </Button>
+              )}
+            </>
           }
         >
-          {bookingState.state === "PAYMENT_LAPSED"
-            ? `Your payment link expired${deadline ? ` on ${format(deadline, "EEE d MMM")}` : ""}.`
-            : `${names.consultant} declined this request.`}
+          {bookingState.why}
         </Shell>
       );
+    }
+    // Nothing to do: the badge's reason line explains, and "Book again" sits in the header.
+    case "REQUEST_AGAIN":
+      return null;
     case "JOIN":
     case "RATE":
       return children ? (
@@ -741,19 +835,8 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
             : "How did it go?"}
         </Shell>
       ) : null;
+    // The banner shows only when the viewer must act; a wait is the reason line's job.
     case "NONE":
-      // #1675 (owner decision 2026-09-20) — the consultee's own REQUESTED
-      // page had nothing here; that read as the request vanishing. A plain
-      // wait line, no button, replaces the silence without inviting an action.
-      if (bookingState.state === "REQUESTED") {
-        const consultantFirstName = names.consultant.split(" ")[0];
-        return (
-          <Shell tone="neutral" onHelp={onHelp} actions={null}>
-            Waiting for {consultantFirstName} to respond — usually within 48
-            hours.
-          </Shell>
-        );
-      }
       return null;
     default:
       return null;

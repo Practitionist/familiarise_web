@@ -11,9 +11,9 @@ import { PERSONAL_PLAN_HOST } from "@/lib/api/scope/parse";
 import {
   MAKEUP_WINDOW_DAYS,
   UNSETTLED_MISS,
-  missedAt,
+  makeUpWindowStart,
 } from "@/lib/booking/misses";
-import { countRequestsToAnswer } from "@/lib/data/needs-you";
+import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
 
 /**
@@ -65,11 +65,12 @@ const personalOneToOne = (
   ],
 });
 
-async function readRescheduleReplies(consultantProfileId: string) {
+async function readRescheduleReplies(consultantProfileId: string, now: Date) {
   const rows = await prisma.rescheduleRequest.findMany({
     where: {
       // Propose → accept or decline is the whole flow; the only open status.
       status: "PENDING_REVIEW",
+      ...answerableBy(now),
       initiatorRole: "CONSULTEE",
       appointment: personalOneToOne(consultantProfileId),
     },
@@ -87,7 +88,8 @@ async function readRescheduleReplies(consultantProfileId: string) {
 /**
  * The same pairing the class detail uses (ClassSessionControls): a miss is
  * owed until a live occurrence with its ordinal exists or the sweep settles
- * its seats; the window runs 14 days from the miss.
+ * its seats; the window runs 14 days from the miss, or from the confirmation
+ * of a void whose verdict waited for one (not owed until then).
  */
 async function readOwedMakeUps(consultantProfileId: string, now: Date) {
   const misses = await prisma.appointmentOccurrence.findMany({
@@ -105,6 +107,8 @@ async function readOwedMakeUps(consultantProfileId: string, now: Date) {
       ordinal: true,
       hostCancelledAt: true,
       voidedAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
       appointment: {
         select: {
           class: { select: { classPlan: { select: { title: true } } } },
@@ -128,7 +132,7 @@ async function readOwedMakeUps(consultantProfileId: string, now: Date) {
 
   return misses
     .flatMap((miss) => {
-      const at = missedAt(miss);
+      const at = makeUpWindowStart(miss);
       if (!at || covered.has(`${miss.appointmentId}:${miss.ordinal}`))
         return [];
       const deadline = new Date(at.getTime() + MAKEUP_WINDOW_DAYS * DAY_MS);
@@ -150,7 +154,10 @@ export async function readConsultantNeedsYou(
   now: Date = new Date(),
 ): Promise<ConsultantNeedsYou> {
   const requestsToAnswer = await countRequestsToAnswer({ consultantProfileId });
-  const rescheduleReplies = await readRescheduleReplies(consultantProfileId);
+  const rescheduleReplies = await readRescheduleReplies(
+    consultantProfileId,
+    now,
+  );
   const owedMakeUps = await readOwedMakeUps(consultantProfileId, now);
   const documentsAwaitingReview = await prisma.appointmentDocument.count({
     where: {

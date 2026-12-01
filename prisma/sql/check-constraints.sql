@@ -316,9 +316,9 @@ ALTER TABLE "RateCard" ADD CONSTRAINT "rate_card_bps_sum_is_whole"
   );
 
 -- SPLIT
--- A collaborator's share is a fraction of the whole, so it lives in [0, 10000].
--- The cross-row "shares on one plan sum to <= 10000" invariant cannot be a
--- CHECK; it is asserted by the ledger reconciler instead.
+-- One collaborator's share is between 1 and 9000 basis points. The cross-row
+-- rule, that a plan's live shares sum to at most 9000, cannot be a CHECK; the
+-- collaborator_plan_caps trigger below enforces it.
 ALTER TABLE "Collaborator" DROP CONSTRAINT IF EXISTS "collaborator_share_bps_in_range";
 -- SPLIT
 ALTER TABLE "Collaborator" ADD CONSTRAINT "collaborator_share_bps_in_range"
@@ -699,6 +699,164 @@ DROP INDEX IF EXISTS "collaborator_one_presenter_class";
 CREATE UNIQUE INDEX IF NOT EXISTS "collaborator_one_presenter_class"
   ON "Collaborator" ("classPlanId")
   WHERE "tier" = 'PRESENTER' AND "status" IN ('PENDING', 'ACCEPTED');
+-- SPLIT
+-- A row is one period on a plan's team, so an expert may hold many ended rows
+-- on a plan and at most one that is PENDING or ACCEPTED.
+DROP INDEX IF EXISTS "collaborator_one_active_webinar";
+-- SPLIT
+CREATE UNIQUE INDEX IF NOT EXISTS "collaborator_one_active_webinar"
+  ON "Collaborator" ("consultantProfileId", "webinarPlanId")
+  WHERE "status" IN ('PENDING', 'ACCEPTED');
+-- SPLIT
+DROP INDEX IF EXISTS "collaborator_one_active_class";
+-- SPLIT
+CREATE UNIQUE INDEX IF NOT EXISTS "collaborator_one_active_class"
+  ON "Collaborator" ("consultantProfileId", "classPlanId")
+  WHERE "status" IN ('PENDING', 'ACCEPTED');
+-- SPLIT
+-- Dropped before the backfill below and created after it, so the guard never
+-- judges rows written before the period columns existed.
+DROP TRIGGER IF EXISTS collaborator_transition_guard ON "Collaborator";
+-- SPLIT
+-- A row on the team carries its accepted time and no end; an ended row carries
+-- its end. Rows that predate the columns take the nearest recorded times.
+DO $$
+BEGIN
+  UPDATE "Collaborator"
+  SET "acceptedAt" = COALESCE("respondedAt", "createdAt") AT TIME ZONE 'UTC'
+  WHERE "acceptedAt" IS NULL
+    AND ("status" = 'ACCEPTED'
+      OR ("status" IN ('REMOVED', 'WITHDRAWN') AND "respondedAt" IS NOT NULL));
+
+  UPDATE "Collaborator"
+  SET "endedAt" = "updatedAt" AT TIME ZONE 'UTC'
+  WHERE "endedAt" IS NULL
+    AND "status" IN ('DECLINED', 'REMOVED', 'WITHDRAWN', 'EXPIRED');
+
+  ALTER TABLE "Collaborator" ADD CONSTRAINT "collaborator_period_is_coherent"
+    CHECK (
+      ("status" = 'PENDING' AND "acceptedAt" IS NULL AND "endedAt" IS NULL)
+      OR ("status" = 'ACCEPTED' AND "acceptedAt" IS NOT NULL AND "endedAt" IS NULL)
+      OR ("status" IN ('DECLINED', 'EXPIRED') AND "acceptedAt" IS NULL AND "endedAt" IS NOT NULL)
+      OR ("status" IN ('REMOVED', 'WITHDRAWN') AND "endedAt" IS NOT NULL)
+    );
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
+-- SPLIT
+-- The collaborator state machine, for every writer. A row is born PENDING. A
+-- PENDING row may change its terms or move to ACCEPTED, DECLINED, EXPIRED or
+-- REMOVED. An ACCEPTED row keeps its terms and may only move to REMOVED or
+-- WITHDRAWN. An ended row never changes again. The trigger stamps the period:
+-- writers cannot set acceptedAt or endedAt themselves.
+CREATE OR REPLACE FUNCTION assert_collaborator_transition() RETURNS trigger AS $$
+DECLARE
+  -- One reading of the wall clock per call: the time of this transition, on every stamp it writes.
+  stamp timestamptz := clock_timestamp();
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW."status" <> 'PENDING' THEN
+      RAISE EXCEPTION 'a collaboration starts as an invitation, not as %', NEW."status"
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'collaborator_transition_guard';
+    END IF;
+    NEW."acceptedAt" := NULL;
+    NEW."endedAt" := NULL;
+    RETURN NEW;
+  END IF;
+
+  IF NEW."consultantProfileId" <> OLD."consultantProfileId"
+     OR NEW."collaboratorType" <> OLD."collaboratorType"
+     OR NEW."webinarPlanId" IS DISTINCT FROM OLD."webinarPlanId"
+     OR NEW."classPlanId" IS DISTINCT FROM OLD."classPlanId" THEN
+    RAISE EXCEPTION 'collaboration % cannot move to another expert or plan', OLD."id"
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'collaborator_transition_guard';
+  END IF;
+
+  IF OLD."status" <> 'PENDING' AND (
+       NEW."role" <> OLD."role"
+       OR NEW."tier" <> OLD."tier"
+       OR NEW."revenueShareBps" <> OLD."revenueShareBps") THEN
+    RAISE EXCEPTION 'the terms of collaboration % were fixed when it was accepted or ended', OLD."id"
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'collaborator_transition_guard';
+  END IF;
+
+  NEW."acceptedAt" := OLD."acceptedAt";
+  NEW."endedAt" := OLD."endedAt";
+  IF NEW."status" = OLD."status" THEN
+    RETURN NEW;
+  END IF;
+
+  IF OLD."status" = 'PENDING' AND NEW."status" = 'ACCEPTED' THEN
+    NEW."acceptedAt" := stamp;
+    NEW."respondedAt" := stamp AT TIME ZONE 'UTC';
+  ELSIF OLD."status" = 'PENDING' AND NEW."status" IN ('DECLINED', 'EXPIRED', 'REMOVED') THEN
+    NEW."endedAt" := stamp;
+    IF NEW."status" = 'DECLINED' THEN
+      NEW."respondedAt" := stamp AT TIME ZONE 'UTC';
+    END IF;
+  ELSIF OLD."status" = 'ACCEPTED' AND NEW."status" IN ('REMOVED', 'WITHDRAWN') THEN
+    NEW."endedAt" := stamp;
+  ELSE
+    RAISE EXCEPTION 'collaboration % cannot go from % to %', OLD."id", OLD."status", NEW."status"
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'collaborator_transition_guard';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER collaborator_transition_guard
+  BEFORE INSERT OR UPDATE ON "Collaborator"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_collaborator_transition();
+-- SPLIT
+-- A plan carries at most three PENDING or ACCEPTED collaborators, whose shares
+-- sum to at most 9000 basis points, so its owner keeps at least a tenth. The
+-- plan row is locked first, which makes two concurrent invites on one plan
+-- queue instead of both passing the count. NO KEY UPDATE does not block the
+-- inserts of rows that reference the plan.
+DROP TRIGGER IF EXISTS collaborator_plan_caps ON "Collaborator";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_collaborator_plan_caps() RETURNS trigger AS $$
+DECLARE
+  live_count integer;
+  live_share integer;
+BEGIN
+  IF NEW."status" NOT IN ('PENDING', 'ACCEPTED') THEN
+    RETURN NULL;
+  END IF;
+
+  IF NEW."webinarPlanId" IS NOT NULL THEN
+    PERFORM 1 FROM "WebinarPlan" WHERE "id" = NEW."webinarPlanId" FOR NO KEY UPDATE;
+    SELECT count(*), COALESCE(sum("revenueShareBps"), 0)
+      INTO live_count, live_share
+      FROM "Collaborator"
+      WHERE "webinarPlanId" = NEW."webinarPlanId"
+        AND "status" IN ('PENDING', 'ACCEPTED');
+  ELSE
+    PERFORM 1 FROM "ClassPlan" WHERE "id" = NEW."classPlanId" FOR NO KEY UPDATE;
+    SELECT count(*), COALESCE(sum("revenueShareBps"), 0)
+      INTO live_count, live_share
+      FROM "Collaborator"
+      WHERE "classPlanId" = NEW."classPlanId"
+        AND "status" IN ('PENDING', 'ACCEPTED');
+  END IF;
+
+  IF live_count > 3 THEN
+    RAISE EXCEPTION 'a plan carries at most 3 pending or accepted collaborators'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'collaborator_plan_team_size';
+  END IF;
+  IF live_share > 9000 THEN
+    RAISE EXCEPTION 'collaborator shares on a plan sum to at most 9000 basis points, not %', live_share
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'collaborator_plan_share_total';
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER collaborator_plan_caps
+  AFTER INSERT OR UPDATE OF "status", "revenueShareBps" ON "Collaborator"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_collaborator_plan_caps();
 -- SPLIT
 -- #1551 — a review revision is an append-only record of what the review said.
 -- UPDATE never; DELETE only once the parent review row itself is gone (the
@@ -1164,12 +1322,23 @@ BEGIN
       ADD CONSTRAINT "AppointmentDocument_fileSize_positive_check"
       CHECK ("fileSize" > 0 AND "versionNo" >= 1);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'PlanMaterial_single_plan_fk_check') THEN
-    ALTER TABLE "PlanMaterial"
-      ADD CONSTRAINT "PlanMaterial_single_plan_fk_check"
-      CHECK (num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1 AND "fileSize" > 0);
-  END IF;
 END $$;
+
+-- SPLIT
+-- A material belongs to exactly one plan. A per-session row names a webinar or class plan and an
+-- ordinal from 1, and a class or webinar narrows it only on a session row of its own plan kind.
+ALTER TABLE "PlanMaterial"
+  DROP CONSTRAINT IF EXISTS "PlanMaterial_single_plan_fk_check",
+  ADD CONSTRAINT "PlanMaterial_single_plan_fk_check"
+    CHECK (
+      num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1
+      AND "fileSize" > 0
+      AND ("sessionOrdinal" IS NULL OR ("sessionOrdinal" >= 1 AND num_nonnulls("webinarPlanId", "classPlanId") = 1))
+      AND ("classId" IS NULL OR ("classPlanId" IS NOT NULL AND "sessionOrdinal" IS NOT NULL))
+      AND ("webinarId" IS NULL OR ("webinarPlanId" IS NOT NULL AND "sessionOrdinal" IS NOT NULL))
+    ) NOT VALID;
+-- SPLIT
+ALTER TABLE "PlanMaterial" VALIDATE CONSTRAINT "PlanMaterial_single_plan_fk_check";
 
 -- SPLIT
 -- Recording storage and marketplace listing invariants:
@@ -1556,11 +1725,13 @@ ALTER TABLE "DigitalProductPurchase" DROP CONSTRAINT IF EXISTS "digital_product_
 ALTER TABLE "DigitalProductPurchase" ADD CONSTRAINT "digital_product_purchase_free_has_no_order"
   CHECK ("amountPaise" >= 0 AND ("amountPaise" = 0) = ("gatewayOrderId" IS NULL));
 -- SPLIT
--- 250 MB per file (DIGITAL_PRODUCT_MAX_FILE_BYTES in lib/digital-products/constants.ts).
-ALTER TABLE "DigitalProductAsset" DROP CONSTRAINT IF EXISTS "digital_product_asset_size_cap";
+-- 2 GiB per file, the multipart ceiling; DIGITAL_PRODUCT_MAX_FILE_BYTES in lib/digital-products/constants.ts is the lower upload cap.
+ALTER TABLE "DigitalProductAsset"
+  DROP CONSTRAINT IF EXISTS "digital_product_asset_size_cap",
+  ADD CONSTRAINT "digital_product_asset_size_cap"
+    CHECK ("sizeBytes" >= 0 AND "sizeBytes" <= 2147483648) NOT VALID;
 -- SPLIT
-ALTER TABLE "DigitalProductAsset" ADD CONSTRAINT "digital_product_asset_size_cap"
-  CHECK ("sizeBytes" >= 0 AND "sizeBytes" <= 262144000);
+ALTER TABLE "DigitalProductAsset" VALIDATE CONSTRAINT "digital_product_asset_size_cap";
 -- SPLIT
 -- At most one current version per file lineage; verification retires the old one first.
 CREATE UNIQUE INDEX IF NOT EXISTS "digital_product_asset_one_verified_per_lineage"
@@ -1605,8 +1776,48 @@ ALTER TABLE "Trial" DROP CONSTRAINT IF EXISTS "trial_agreed_price_valid";
 ALTER TABLE "Trial" ADD CONSTRAINT "trial_agreed_price_valid"
   CHECK ("agreedPricePaise" IS NULL OR "agreedPricePaise" >= 0);
 -- SPLIT
+-- A pair keeps every trial, but at most one live or delivered trial; only CANCELLED
+-- frees the pair. The list is TRIAL_REQUEST_BLOCKING_STATUSES (lib/trials/eligibility.ts).
+DROP INDEX IF EXISTS "trial_one_blocking_per_pair_key";
+-- SPLIT
+CREATE UNIQUE INDEX IF NOT EXISTS "trial_one_blocking_per_pair_key"
+  ON "Trial" ("consulteeProfileId", "consultantProfileId")
+  WHERE "status" IN ('AWAITING_PAYMENT', 'SCHEDULED', 'COMPLETED', 'CONVERTED');
+-- SPLIT
 -- NULL means no limit on live 1:1 plan clients; a set limit is at least one.
 ALTER TABLE "ConsultantProfile" DROP CONSTRAINT IF EXISTS "consultant_profile_max_active_plan_clients_min";
 -- SPLIT
 ALTER TABLE "ConsultantProfile" ADD CONSTRAINT "consultant_profile_max_active_plan_clients_min"
   CHECK ("maxActivePlanClients" IS NULL OR "maxActivePlanClients" >= 1);
+-- SPLIT
+-- An upload is 1 byte to 2 GiB in parts of at least R2's 5 MiB, and targets either one session's
+-- recording (with the id the Recording row will take) or one product file, never both.
+ALTER TABLE "MultipartUpload" DROP CONSTRAINT IF EXISTS "multipart_upload_target_check";
+-- SPLIT
+ALTER TABLE "MultipartUpload" ADD CONSTRAINT "multipart_upload_target_check"
+  CHECK ("sizeBytes" BETWEEN 1 AND 2147483648
+    AND "partSizeBytes" >= 5242880
+    AND (
+      ("purpose" = 'SESSION_RECORDING' AND "occurrenceId" IS NOT NULL AND "recordingId" IS NOT NULL AND "productAssetId" IS NULL)
+      OR ("purpose" = 'PRODUCT_ASSET' AND "productAssetId" IS NOT NULL AND "occurrenceId" IS NULL AND "recordingId" IS NULL)
+    ));
+-- SPLIT
+-- One open or assembling upload per session; a settled one frees the session for the next.
+CREATE UNIQUE INDEX IF NOT EXISTS "multipart_upload_one_live_per_occurrence"
+  ON "MultipartUpload" ("occurrenceId")
+  WHERE "status" IN ('OPEN', 'ASSEMBLED');
+-- SPLIT
+-- A class or webinar never takes its own recordings as a shared source.
+ALTER TABLE "Class"
+  DROP CONSTRAINT IF EXISTS "class_shared_recordings_not_self",
+  ADD CONSTRAINT "class_shared_recordings_not_self"
+    CHECK ("sharedRecordingsFromId" IS NULL OR "sharedRecordingsFromId" <> "id") NOT VALID;
+-- SPLIT
+ALTER TABLE "Class" VALIDATE CONSTRAINT "class_shared_recordings_not_self";
+-- SPLIT
+ALTER TABLE "Webinar"
+  DROP CONSTRAINT IF EXISTS "webinar_shared_recordings_not_self",
+  ADD CONSTRAINT "webinar_shared_recordings_not_self"
+    CHECK ("sharedRecordingsFromId" IS NULL OR "sharedRecordingsFromId" <> "id") NOT VALID;
+-- SPLIT
+ALTER TABLE "Webinar" VALIDATE CONSTRAINT "webinar_shared_recordings_not_self";

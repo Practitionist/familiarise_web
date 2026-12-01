@@ -33,12 +33,23 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { allocate } from "@/lib/booking/allocation";
+import { slotStartsSchema } from "@/schemas/slotAllocation/validationSchemas";
+
+const OVERRIDE_REASON_MESSAGE =
+  "Give a reason of at least 5 characters for placing this booking.";
 
 const AllocateOrgBookingBodySchema = z
   .object({
     isAuto: z.boolean().optional().default(true),
-    slots: z.array(z.string().datetime()).min(1).optional(),
-    overrideReason: z.string().trim().min(5).max(500),
+    slots: slotStartsSchema.min(1).optional(),
+    overrideReason: z
+      .string({
+        required_error: OVERRIDE_REASON_MESSAGE,
+        invalid_type_error: OVERRIDE_REASON_MESSAGE,
+      })
+      .trim()
+      .min(5, OVERRIDE_REASON_MESSAGE)
+      .max(500),
   })
   .superRefine((val, ctx) => {
     if (!val.isAuto && (!val.slots || val.slots.length === 0)) {
@@ -164,6 +175,7 @@ export async function POST(
           allowPartial: false,
           topUp: false,
           approvableFrom: [AppointmentStatus.APPROVED],
+          actorUserId: access.session.user.id,
         }),
     );
 
@@ -174,8 +186,16 @@ export async function POST(
           code: result.errorCode,
           placeableSessions: result.placeableSessions,
           requiredSessions: result.requiredSessions,
+          takenSlotStarts: result.takenSlotStarts,
+          retryAfterSeconds: result.retryAfterSeconds,
         },
-        { status: result.httpStatus ?? 409 },
+        {
+          status: result.httpStatus ?? 409,
+          headers:
+            result.retryAfterSeconds === undefined
+              ? undefined
+              : { "Retry-After": String(result.retryAfterSeconds) },
+        },
       );
     }
 

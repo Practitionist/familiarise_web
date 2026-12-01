@@ -1,14 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  Search,
   RefreshCw,
   Loader2,
   CheckCircle,
-  Clock,
   XCircle,
   AlertTriangle,
   Users,
@@ -17,16 +15,13 @@ import {
 } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { subscriptionDisplayStatus } from "@/lib/labels/backoffice-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { bookingHref } from "@/lib/backoffice/booking-href";
+import { PagedListFilterCard, statusSelect } from "./paged-list-filters";
 import {
   Sheet,
   SheetContent,
@@ -44,7 +39,6 @@ import { BookingOpsPanel } from "@/components/dashboard/backoffice/money/Booking
 import { DoorDialog } from "@/components/dashboard/backoffice/money/DoorDialog";
 import { PlatformCancelDoor } from "@/components/dashboard/backoffice/money/PlatformCancelDoor";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { subscriptionStatusLabel } from "@/lib/labels/money-labels";
 import type {
   SubscriptionListItem,
   SubscriptionListResponse,
@@ -65,45 +59,8 @@ export interface EnrichedSubscriptionItem extends SubscriptionListItem {
   sessionsScheduled?: number;
 }
 
-const getStatusColor = (status: string) => {
-  switch (status.toLowerCase()) {
-    case "active":
-      return "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300";
-    case "expiring_soon":
-      return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300";
-    case "expired":
-    case "cancelled":
-      return "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
-};
-
-const getStatusIcon = (status: string) => {
-  switch (status.toLowerCase()) {
-    case "active":
-      return <CheckCircle className="h-3 w-3" />;
-    case "expiring_soon":
-      return <AlertTriangle className="h-3 w-3" />;
-    case "expired":
-    case "cancelled":
-      return <XCircle className="h-3 w-3" />;
-    default:
-      return <Clock className="h-3 w-3" />;
-  }
-};
-
 const formatCurrency = (amount: number, currency: string = "INR") =>
   formatCurrencyAmount(amount, currency);
-
-const formatDate = (dateString: string | null) => {
-  if (!dateString) return "-";
-  return new Date(dateString).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-};
 
 const EMPTY_STATS = { activeCount: 0, expiringCount: 0, expiredCount: 0 };
 const CANCEL_INVALIDATE = [["admin-subscriptions"], ["booking-ops"]];
@@ -185,13 +142,9 @@ function SubscriptionDetailSheet({
           <div className="divide-y rounded-lg border px-3">
             <div className="flex items-center justify-between py-2.5">
               <span className="text-muted-foreground">Status</span>
-              <Badge
-                className={`${getStatusColor(subscription.status)} gap-1`}
-                variant="secondary"
-              >
-                {getStatusIcon(subscription.status)}
-                {subscriptionStatusLabel(subscription.status)}
-              </Badge>
+              <StatusBadge
+                {...subscriptionDisplayStatus(subscription.status)}
+              />
             </div>
 
             <UserLinkRow
@@ -222,8 +175,10 @@ function SubscriptionDetailSheet({
               <span className="text-muted-foreground">Cycle Dates</span>
               <span className="flex items-center gap-1 text-xs">
                 <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                {formatDate(subscription.startDate)} →{" "}
-                {formatDate(subscription.endDate)}
+                <OperatorTime
+                  value={subscription.startDate}
+                  kind="date"
+                /> → <OperatorTime value={subscription.endDate} kind="date" />
               </span>
             </div>
 
@@ -261,13 +216,17 @@ function SubscriptionDetailSheet({
                   Cancel Subscription (Audited)
                 </h4>
                 <div className="flex items-center justify-between gap-2">
-                  <Button size="sm" variant="outline" asChild>
-                    <Link
-                      href={`${basePath}/bookings?search=${encodeURIComponent(subscription.id)}`}
-                    >
-                      Open in Bookings Ops
-                    </Link>
-                  </Button>
+                  {subscription.appointmentId ? (
+                    <Button size="sm" variant="outline" asChild>
+                      <Link
+                        href={bookingHref(basePath, subscription.appointmentId)}
+                      >
+                        Open the booking
+                      </Link>
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
                   <Button
                     size="sm"
                     variant="destructive"
@@ -373,9 +332,11 @@ const SUBSCRIPTION_COLUMNS: ResponsiveColumn<EnrichedSubscriptionItem>[] = [
     header: "Period",
     cell: (subscription) => (
       <div className="text-sm">
-        <p>{formatDate(subscription.startDate)}</p>
+        <p>
+          <OperatorTime value={subscription.startDate} kind="date" />
+        </p>
         <p className="text-muted-foreground/70">
-          to {formatDate(subscription.endDate)}
+          to <OperatorTime value={subscription.endDate} kind="date" />
         </p>
       </div>
     ),
@@ -384,13 +345,7 @@ const SUBSCRIPTION_COLUMNS: ResponsiveColumn<EnrichedSubscriptionItem>[] = [
     key: "status",
     header: "Status",
     cell: (subscription) => (
-      <Badge
-        className={`${getStatusColor(subscription.status)} gap-1`}
-        variant="secondary"
-      >
-        {getStatusIcon(subscription.status)}
-        {subscriptionStatusLabel(subscription.status)}
-      </Badge>
+      <StatusBadge {...subscriptionDisplayStatus(subscription.status)} />
     ),
   },
 ];
@@ -410,24 +365,15 @@ export function SubscriptionsPage({
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedSubscription, setSelectedSubscription] =
     useState<EnrichedSubscriptionItem | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
 
   const { data, isPending, isFetching, isError, refetch } = useQuery({
     queryKey: [
       "admin-subscriptions",
       apiEndpoint,
       page,
-      debouncedSearch,
+      searchQuery,
       statusFilter,
     ],
     queryFn: async (): Promise<
@@ -438,7 +384,7 @@ export function SubscriptionsPage({
       const params = new URLSearchParams();
       params.set("limit", LIMIT.toString());
       params.set("offset", ((page - 1) * LIMIT).toString());
-      if (debouncedSearch) params.set("search", debouncedSearch);
+      if (searchQuery) params.set("search", searchQuery);
       if (statusFilter !== "all") params.set("status", statusFilter);
 
       const response = await fetch(`${apiEndpoint}?${params}`);
@@ -447,12 +393,12 @@ export function SubscriptionsPage({
     },
     placeholderData: keepPreviousData,
   });
+  // A failed first read has no counts to show; never print its empty fallback as zero.
+  const shown = (count: number) => (isError && !data ? "—" : count);
 
   const subscriptions = data?.subscriptions ?? [];
   const stats = data?.stats ?? EMPTY_STATS;
   const total = data?.pagination.total ?? 0;
-  const hasMore = data?.pagination.hasMore ?? false;
-  const totalPages = Math.ceil(total / LIMIT);
 
   return (
     <div className="space-y-6">
@@ -480,7 +426,7 @@ export function SubscriptionsPage({
               <CheckCircle className="h-5 w-5 text-green-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{stats.activeCount}</p>
+              <p className="text-2xl font-bold">{shown(stats.activeCount)}</p>
               <p className="text-sm text-muted-foreground">Active</p>
             </div>
           </CardContent>
@@ -498,7 +444,7 @@ export function SubscriptionsPage({
             </div>
             <div>
               <p className="text-2xl font-bold text-yellow-600">
-                {stats.expiringCount}
+                {shown(stats.expiringCount)}
               </p>
               <p className="text-sm text-muted-foreground">Expiring Soon</p>
             </div>
@@ -510,7 +456,7 @@ export function SubscriptionsPage({
               <XCircle className="h-5 w-5 text-red-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{stats.expiredCount}</p>
+              <p className="text-2xl font-bold">{shown(stats.expiredCount)}</p>
               <p className="text-sm text-muted-foreground">Expired</p>
             </div>
           </CardContent>
@@ -521,7 +467,9 @@ export function SubscriptionsPage({
               <Users className="h-5 w-5 text-foreground" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground">{total}</p>
+              <p className="text-2xl font-bold text-foreground">
+                {shown(total)}
+              </p>
               <p className="text-sm text-muted-foreground">
                 Total Subscriptions
               </p>
@@ -530,39 +478,23 @@ export function SubscriptionsPage({
         </Card>
       </div>
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col sm:flex-row gap-4">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/70" />
-              <Input
-                placeholder="Search by user name or email..."
-                className="pl-9"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-44">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="expiring_soon">Expiring Soon</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
+      <PagedListFilterCard
+        search={{
+          label: "Search subscriptions",
+          placeholder: "Search by user name or email...",
+          value: searchQuery,
+          onChange: setSearchQuery,
+        }}
+        selects={[
+          statusSelect(statusFilter, setStatusFilter, [
+            { value: "active", label: "Active" },
+            { value: "expiring_soon", label: "Expiring Soon" },
+            { value: "expired", label: "Expired" },
+            { value: "cancelled", label: "Cancelled" },
+          ]),
+        ]}
+        setPage={setPage}
+      />
 
       <Card>
         <CardContent className="p-0 sm:p-6">
@@ -596,13 +528,14 @@ export function SubscriptionsPage({
               onRowClick={(s) => setSelectedSubscription(s)}
               rowActions={(s) => (
                 <div className="flex items-center justify-end gap-1">
-                  <Button size="sm" variant="ghost" asChild>
-                    <Link
-                      href={`${basePath}/bookings?search=${encodeURIComponent(s.id)}`}
-                    >
-                      Ops
-                    </Link>
-                  </Button>
+                  {/* A subscription with no booking yet has nothing to open on Appointments. */}
+                  {s.appointmentId && (
+                    <Button size="sm" variant="ghost" asChild>
+                      <Link href={bookingHref(basePath, s.appointmentId)}>
+                        Ops
+                      </Link>
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -623,30 +556,12 @@ export function SubscriptionsPage({
         </CardContent>
       </Card>
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <div className="text-sm text-muted-foreground">
-            Showing {(page - 1) * LIMIT + 1} to {Math.min(page * LIMIT, total)}{" "}
-            of {total}
-          </div>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={page <= 1}
-              onClick={() => setPage(page - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!hasMore}
-              onClick={() => setPage(page + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      )}
+      <TablePagination
+        page={page}
+        pageSize={LIMIT}
+        total={total}
+        onPageChange={setPage}
+      />
 
       <SubscriptionDetailSheet
         key={selectedSubscription?.id ?? "none"}

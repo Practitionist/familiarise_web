@@ -21,11 +21,18 @@ jest.mock("../../lib/auth-client", () => ({
 jest.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
-jest.mock("../../components/scheduling/SingleSessionPicker", () => ({
-  SingleSessionPicker: (props: { onChange: (iso: string | null) => void }) => (
+jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+  SingleTimePicker: (props: {
+    onChange: (value: { startsAt: string; endsAt: string } | null) => void;
+  }) => (
     <button
       type="button"
-      onClick={() => props.onChange("2099-12-10T06:00:00.000Z")}
+      onClick={() =>
+        props.onChange({
+          startsAt: "2099-12-10T06:00:00.000Z",
+          endsAt: "2099-12-10T07:30:00.000Z",
+        })
+      }
     >
       pick make-up time
     </button>
@@ -135,8 +142,13 @@ it("schedules a make-up at the picked instant, unchanged", async () => {
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "pick make-up time" }));
+  // The cancelled session's row opens the make-up dialog.
   fireEvent.click(screen.getByRole("button", { name: "Schedule make-up" }));
+  fireEvent.click(screen.getByRole("button", { name: "pick make-up time" }));
+  const scheduleButtons = screen.getAllByRole("button", {
+    name: "Schedule make-up",
+  });
+  fireEvent.click(scheduleButtons[scheduleButtons.length - 1]);
   await waitFor(() =>
     expect(mockFetchWithIdentity).toHaveBeenCalledWith(
       "/api/appointments/apt-1/occurrences/occ-1/make-up",
@@ -146,4 +158,28 @@ it("schedules a make-up at the picked instant, unchanged", async () => {
       }),
     ),
   );
+});
+
+it("names a confirmed void's make-up deadline 14 days from its confirmation, not from the void", () => {
+  const voidedAt = new Date("2099-11-01T12:00:00Z");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness
+        sessions={[
+          {
+            id: "occ-1",
+            ordinal: 1,
+            startsAt: voidedAt,
+            completionStatus: "VOIDED",
+            voidedAt,
+            outcome: "HOST_ABSENT",
+            outcomeConfirmedAt: new Date("2099-11-21T12:00:00Z"),
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Schedule make-up" }));
+  // 21 Nov plus 14 days.
+  expect(screen.getByText(/make up by .*5 Dec/)).toBeTruthy();
 });

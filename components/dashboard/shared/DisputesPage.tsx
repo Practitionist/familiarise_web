@@ -1,22 +1,33 @@
 "use client";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import {
+  disputeListPageSchema,
+  OPEN_DISPUTES_FILTER,
+  readListBody,
+  type DisputeListItem,
+  type DisputeStatusFilter,
+  type UrgentEvidence,
+} from "@/lib/backoffice/money-list-schemas";
+import { disputeStatus } from "@/lib/labels/backoffice-labels";
 import { gatewayLabel } from "@/lib/labels/money-labels";
-import { useState, useEffect } from "react";
+import { OperatorTimeStack } from "@/lib/time/operator-time";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  gatewaySelect,
+  PagedListFilterCard,
+  statusSelect,
+} from "./paged-list-filters";
 import {
   ResponsiveTable,
   type ResponsiveColumn,
@@ -26,73 +37,18 @@ import { DashboardHeader } from "@/components/dashboard/PageScaffold";
 // and rounded to whole rupees, so 12,345 paise printed as ₹123 rather than
 // ₹123.45, and any currency with different minor-unit rules was wrong too.
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { disputeStatusLabel } from "@/lib/labels/money-labels";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
-  Search,
   AlertTriangle,
   RefreshCw,
   Loader2,
   AlertCircle,
   Clock,
   CheckCircle,
-  XCircle,
   Eye,
 } from "lucide-react";
-import type { Dispute, DisputeListResponse } from "@/types/disputes";
 
-const getStatusColor = (status: string) => {
-  switch (status.toUpperCase()) {
-    case "WON":
-      return "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300";
-    case "LOST":
-      return "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300";
-    case "NEEDS_RESPONSE":
-    case "WARNING_NEEDS_RESPONSE":
-      return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300";
-    case "UNDER_REVIEW":
-    case "WARNING_UNDER_REVIEW":
-      return "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300";
-    case "CHARGE_REFUNDED":
-      return "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300";
-    case "CLOSED":
-    case "WARNING_CLOSED":
-      return "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
-};
-
-const getStatusIcon = (status: string) => {
-  switch (status.toUpperCase()) {
-    case "WON":
-    case "CHARGE_REFUNDED":
-      return <CheckCircle className="h-3 w-3" />;
-    case "LOST":
-      return <XCircle className="h-3 w-3" />;
-    case "NEEDS_RESPONSE":
-    case "WARNING_NEEDS_RESPONSE":
-      return <AlertTriangle className="h-3 w-3" />;
-    case "UNDER_REVIEW":
-    case "WARNING_UNDER_REVIEW":
-      return <Clock className="h-3 w-3" />;
-    case "CLOSED":
-    case "WARNING_CLOSED":
-      return <AlertCircle className="h-3 w-3" />;
-    default:
-      return null;
-  }
-};
-
-const formatDate = (dateString: string) => {
-  return new Date(dateString).toLocaleString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
+const PAGE_SIZE = 20;
 
 const getDaysUntilDue = (dueBy: string | null) => {
   if (!dueBy) return null;
@@ -129,8 +85,8 @@ function DisputeDueCell({
 
   return (
     <div className={getDueCellClassName(isOverdue, isUrgent)}>
-      <div className="flex items-center gap-1.5">
-        <span>{formatDate(dueBy)}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <OperatorTimeStack value={dueBy} />
         {isOverdue && (
           <Badge variant="destructive" className="text-[10px]">
             Overdue
@@ -156,14 +112,25 @@ function DisputeDueCell({
   );
 }
 
-const DISPUTE_COLUMNS: ResponsiveColumn<Dispute>[] = [
+const disputeColumns = (
+  basePath: string,
+): ResponsiveColumn<DisputeListItem>[] => [
   {
-    key: "disputeId",
-    header: "Dispute ID",
+    key: "buyer",
+    header: "Buyer",
     primary: true,
+    className: "max-w-[12rem]",
+    cell: (dispute) => <PersonCell person={dispute.payment?.buyer} />,
+  },
+  {
+    // The booking over the dispute's own ids, so the table fits its card.
+    key: "booking",
+    header: "Booking and dispute",
+    className: "max-w-[14rem]",
     cell: (dispute) => (
-      <div>
-        <p className="font-mono text-sm">
+      <div className="min-w-0 space-y-1">
+        <BookingCell booking={dispute.payment?.booking} basePath={basePath} />
+        <p className="break-all font-mono text-xs">
           {dispute.disputeId?.slice(-12) || dispute.id.slice(-8).toUpperCase()}
         </p>
         <p className="text-xs text-muted-foreground/70">
@@ -182,7 +149,7 @@ const DISPUTE_COLUMNS: ResponsiveColumn<Dispute>[] = [
           </button>
         </p>
         {dispute.payment && (
-          <p className="text-xs text-muted-foreground/70">
+          <p className="break-all text-xs text-muted-foreground/70">
             Payment: {dispute.payment.paymentIntent.slice(-12)}
           </p>
         )}
@@ -192,28 +159,22 @@ const DISPUTE_COLUMNS: ResponsiveColumn<Dispute>[] = [
   {
     key: "amount",
     header: "Amount",
-    className: "font-medium",
-    cell: (dispute) =>
-      formatCurrencyAmount(dispute.amountPaise, dispute.currency),
-  },
-  {
-    key: "gateway",
-    header: "Gateway",
-    className: "text-sm text-muted-foreground",
-    cell: (dispute) => gatewayLabel(dispute.paymentGateway),
+    className: "whitespace-nowrap",
+    cell: (dispute) => (
+      <div>
+        <p className="font-medium">
+          {formatCurrencyAmount(dispute.amountPaise, dispute.currency)}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {gatewayLabel(dispute.paymentGateway)}
+        </p>
+      </div>
+    ),
   },
   {
     key: "status",
     header: "Status",
-    cell: (dispute) => (
-      <Badge
-        className={`${getStatusColor(dispute.status)} gap-1`}
-        variant="secondary"
-      >
-        {getStatusIcon(dispute.status)}
-        {disputeStatusLabel(dispute.status)}
-      </Badge>
-    ),
+    cell: (dispute) => <StatusBadge {...disputeStatus(dispute.status)} />,
   },
   {
     key: "dueBy",
@@ -226,9 +187,44 @@ const DISPUTE_COLUMNS: ResponsiveColumn<Dispute>[] = [
     key: "created",
     header: "Created",
     className: "text-sm text-muted-foreground",
-    cell: (dispute) => formatDate(dispute.createdAt),
+    cell: (dispute) => <OperatorTimeStack value={dispute.createdAt} />,
   },
 ];
+
+/**
+ * What to do about the urgent disputes, from the evidence door's own answer
+ * for each: only the ones it would take are told to submit evidence.
+ */
+function urgentEvidenceLines(
+  counts: UrgentEvidence | undefined,
+  canSubmit: boolean,
+): string[] {
+  if (!counts) return [];
+  const lines: string[] = [];
+  if (counts.open > 0) {
+    lines.push(
+      canSubmit
+        ? `Submit evidence on ${counts.open} before the deadline.`
+        : `Please escalate ${counts.open} to an admin for evidence submission.`,
+    );
+  }
+  if (counts.deadlinePassed > 0) {
+    lines.push(
+      `${counts.deadlinePassed} past the evidence deadline: no evidence can be sent, so watch for the outcome.`,
+    );
+  }
+  if (counts.notOpen > 0) {
+    lines.push(
+      `${counts.notOpen} early warning: no evidence is taken until it becomes a dispute, so check its status.`,
+    );
+  }
+  if (counts.otherGateway > 0) {
+    lines.push(
+      `${counts.otherGateway} on another gateway: respond in that gateway's dashboard.`,
+    );
+  }
+  return lines;
+}
 
 export interface DisputesPageProps {
   /** API endpoint for fetching disputes */
@@ -237,58 +233,59 @@ export interface DisputesPageProps {
   title?: string;
   /** Page description */
   description?: string;
+  /** The status filter a link opened the list on */
+  initialStatus?: DisputeStatusFilter;
 }
 
 export function DisputesPage({
   apiEndpoint = "/api/admin/disputes",
   title = "Disputes",
   description = "View and track payment disputes",
+  initialStatus,
 }: DisputesPageProps) {
-  const { basePath } = useBackofficeCapability();
+  const { basePath, can } = useBackofficeCapability();
   const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<string>(
+    initialStatus ?? "all",
+  );
   const [gatewayFilter, setGatewayFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
   const { data, isPending, isFetching, isError, refetch } = useQuery({
     queryKey: [
       "admin-disputes",
       apiEndpoint,
       page,
-      debouncedSearch,
+      searchQuery,
       statusFilter,
       gatewayFilter,
     ],
-    queryFn: async (): Promise<DisputeListResponse> => {
+    queryFn: async () => {
       const params = new URLSearchParams();
       params.set("page", page.toString());
-      params.set("limit", "20");
-      if (debouncedSearch) params.set("search", debouncedSearch);
+      params.set("limit", String(PAGE_SIZE));
+      if (searchQuery) params.set("search", searchQuery);
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (gatewayFilter !== "all") params.set("gateway", gatewayFilter);
 
       const response = await fetch(`${apiEndpoint}?${params}`);
-      if (!response.ok) throw new Error("Failed to fetch disputes");
-      return response.json();
+      return readListBody(
+        response,
+        disputeListPageSchema,
+        "Failed to fetch disputes",
+      );
     },
     placeholderData: keepPreviousData,
   });
+  // A failed first read has no counts to show; never print its empty fallback as zero.
+  const shown = (count: number) => (isError && !data ? "—" : count);
 
+  const columns = useMemo(() => disputeColumns(basePath), [basePath]);
   const disputes = data?.disputes ?? [];
-  const totalPages = data?.totalPages ?? 1;
   const total = data?.total ?? 0;
   const urgentCount = data?.urgentDisputes ?? 0;
+  const urgentEvidence = data?.urgentEvidence;
   const underReviewCount = data?.stats?.underReviewCount ?? 0;
   const wonCount = data?.stats?.wonCount ?? 0;
 
@@ -296,7 +293,7 @@ export function DisputesPage({
     router.push(`${basePath}/disputes/${disputeId}`);
   };
 
-  const renderRowActions = (dispute: Dispute) => (
+  const renderRowActions = (dispute: DisputeListItem) => (
     <Button asChild variant="ghost" size="icon" className="h-8 w-8">
       <Link
         href={`${basePath}/disputes/${dispute.id}`}
@@ -338,7 +335,12 @@ export function DisputesPage({
           <AlertDescription>
             {urgentCount} dispute{urgentCount > 1 ? "s are" : " is"} overdue or
             require{urgentCount === 1 ? "s" : ""} an imminent response (&lt;= 3
-            days). Please escalate to admin for evidence submission.
+            days).
+            {urgentEvidenceLines(urgentEvidence, can("disputes.manage")).map(
+              (line) => (
+                <span key={line}> {line}</span>
+              ),
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -351,7 +353,7 @@ export function DisputesPage({
               <AlertTriangle className="h-5 w-5 text-foreground" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{total}</p>
+              <p className="text-2xl font-bold">{shown(total)}</p>
               <p className="text-sm text-muted-foreground">Total Disputes</p>
             </div>
           </CardContent>
@@ -366,7 +368,9 @@ export function DisputesPage({
               <AlertCircle className="h-5 w-5 text-red-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-red-600">{urgentCount}</p>
+              <p className="text-2xl font-bold text-red-600">
+                {shown(urgentCount)}
+              </p>
               <p className="text-sm text-muted-foreground">
                 Urgent / Overdue (Actionable)
               </p>
@@ -379,7 +383,7 @@ export function DisputesPage({
               <Clock className="h-5 w-5 text-yellow-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{underReviewCount}</p>
+              <p className="text-2xl font-bold">{shown(underReviewCount)}</p>
               <p className="text-sm text-muted-foreground">Under Review</p>
             </div>
           </CardContent>
@@ -390,7 +394,7 @@ export function DisputesPage({
               <CheckCircle className="h-5 w-5 text-green-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{wonCount}</p>
+              <p className="text-2xl font-bold">{shown(wonCount)}</p>
               <p className="text-sm text-muted-foreground">Won</p>
             </div>
           </CardContent>
@@ -398,64 +402,33 @@ export function DisputesPage({
       </div>
 
       {/* Filters */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col sm:flex-row gap-4">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/70" />
-              <Input
-                placeholder="Search by dispute ID..."
-                className="pl-9"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-48">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="NEEDS_RESPONSE">Needs Response</SelectItem>
-                <SelectItem value="WARNING_NEEDS_RESPONSE">
-                  Warning - Needs Response
-                </SelectItem>
-                <SelectItem value="UNDER_REVIEW">Under Review</SelectItem>
-                <SelectItem value="WARNING_UNDER_REVIEW">
-                  Warning - Under Review
-                </SelectItem>
-                <SelectItem value="CHARGE_REFUNDED">Charge Refunded</SelectItem>
-                <SelectItem value="WON">Won</SelectItem>
-                <SelectItem value="LOST">Lost</SelectItem>
-                <SelectItem value="CLOSED">Closed</SelectItem>
-                <SelectItem value="WARNING_CLOSED">Warning - Closed</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={gatewayFilter}
-              onValueChange={(v) => {
-                setGatewayFilter(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-40">
-                <SelectValue placeholder="Gateway" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Gateways</SelectItem>
-                <SelectItem value="STRIPE">Stripe</SelectItem>
-                <SelectItem value="RAZORPAY">Razorpay</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
+      <PagedListFilterCard
+        search={{
+          label: "Search disputes",
+          placeholder: "Search by dispute ID...",
+          value: searchQuery,
+          onChange: setSearchQuery,
+        }}
+        selects={[
+          statusSelect(statusFilter, setStatusFilter, [
+            { value: OPEN_DISPUTES_FILTER, label: "Open" },
+            { value: "NEEDS_RESPONSE", label: "Needs Response" },
+            {
+              value: "WARNING_NEEDS_RESPONSE",
+              label: "Warning - Needs Response",
+            },
+            { value: "UNDER_REVIEW", label: "Under Review" },
+            { value: "WARNING_UNDER_REVIEW", label: "Warning - Under Review" },
+            { value: "CHARGE_REFUNDED", label: "Charge Refunded" },
+            { value: "WON", label: "Won" },
+            { value: "LOST", label: "Lost" },
+            { value: "CLOSED", label: "Closed" },
+            { value: "WARNING_CLOSED", label: "Warning - Closed" },
+          ]),
+          gatewaySelect(gatewayFilter, setGatewayFilter),
+        ]}
+        setPage={setPage}
+      />
 
       {/* Disputes Table */}
       <Card>
@@ -483,8 +456,8 @@ export function DisputesPage({
             </div>
           )}
           {(!isError || Boolean(data)) && !isPending && (
-            <ResponsiveTable<Dispute>
-              columns={DISPUTE_COLUMNS}
+            <ResponsiveTable<DisputeListItem>
+              columns={columns}
               rows={disputes}
               getRowId={(d) => d.id}
               onRowClick={(d) => handleViewDispute(d.id)}
@@ -500,28 +473,12 @@ export function DisputesPage({
         </CardContent>
       </Card>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex justify-center gap-2">
-          <Button
-            variant="outline"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-          >
-            Previous
-          </Button>
-          <span className="flex items-center px-4 text-sm text-muted-foreground">
-            Page {page} of {totalPages}
-          </span>
-          <Button
-            variant="outline"
-            disabled={page >= totalPages}
-            onClick={() => setPage(page + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
+      <TablePagination
+        page={page}
+        pageSize={PAGE_SIZE}
+        total={total}
+        onPageChange={setPage}
+      />
     </div>
   );
 }

@@ -1,14 +1,19 @@
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import {
   planCollaboratorConsultantSelect,
+  planCollaboratorScalars,
   planConsultantSelect,
 } from "@/lib/api/plans/consultant-projection";
+import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
 import {
   parsePlanFilters,
   buildPlanWhereClause,
+  isOwnerListView,
+  planListCacheHeaders,
   buildPlanOrderBy,
   paginatedResponse,
   rankAndPaginate,
@@ -32,7 +37,11 @@ export async function GET(request: NextRequest) {
 
     const filters = parsePlanFilters(searchParams);
     const { sort, page, limit, skip } = filters;
-    const where = buildPlanWhereClause(filters) as Prisma.WebinarPlanWhereInput;
+    const ownerView = await isOwnerListView(filters);
+    const headers = planListCacheHeaders(filters);
+    const where = buildPlanWhereClause(filters, {
+      ownerView,
+    }) as Prisma.WebinarPlanWhereInput;
     const orderBy = buildPlanOrderBy(sort) as
       Prisma.WebinarPlanOrderByWithRelationInput | undefined;
 
@@ -41,8 +50,13 @@ export async function GET(request: NextRequest) {
       consultantProfile: { select: planConsultantSelect },
       topics: true,
       collaborators: {
-        where: { status: "ACCEPTED" },
-        include: {
+        // The owner's own list keeps the whole team; anyone else sees public profiles only.
+        where: {
+          status: "ACCEPTED",
+          ...(!ownerView && { consultantProfile: publicExpertProfileWhere }),
+        },
+        select: {
+          ...planCollaboratorScalars,
           consultantProfile: { select: planCollaboratorConsultantSelect },
         },
       },
@@ -54,7 +68,8 @@ export async function GET(request: NextRequest) {
     if (sort === "trending") {
       const ranked = await getWebinarTrendingRank(JSON.stringify(where));
 
-      return rankAndPaginate(
+      // Awaited so a failed page fetch reaches this catch and its capture.
+      return await rankAndPaginate(
         ranked,
         (ids) =>
           prisma.webinarPlan.findMany({
@@ -64,6 +79,7 @@ export async function GET(request: NextRequest) {
         skip,
         limit,
         page,
+        headers,
       );
     }
 
@@ -78,7 +94,7 @@ export async function GET(request: NextRequest) {
       prisma.webinarPlan.count({ where }),
     ]);
 
-    return paginatedResponse(webinarPlans, total, page, limit);
+    return paginatedResponse(webinarPlans, total, page, limit, headers);
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -98,7 +114,9 @@ export async function POST(request: NextRequest) {
   const { session } = authResult;
 
   try {
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const {
       title,
       description,

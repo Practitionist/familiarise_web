@@ -6,6 +6,10 @@
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+// The session-backed zone hook loads the auth client, which jsdom cannot import.
+jest.mock("@/lib/time/use-viewer-zone", () => ({
+  useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
+}));
 jest.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/consultee/c1/library",
   useSearchParams: () => new URLSearchParams(),
@@ -39,6 +43,7 @@ const recordingsPage = {
           state: "recorded",
           durationInMinutes: 30,
           catchUp: null,
+          shared: null,
           removed: null,
           declinedBy: null,
           keptUntil: null,

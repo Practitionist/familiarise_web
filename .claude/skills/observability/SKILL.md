@@ -33,7 +33,7 @@ The full reasoning for each rule is in `references/sentry.md` and `references/jo
 
 - **Name the rung of evidence you reached.** Calling `reportSentryError` proves intent, the wire envelope proves serialisation, and a queryable event proves the lot. Never collapse them.
 - **Worker helpers import `@sentry/core`.** Standalone Node ESM workers keep Core and the Next SDK at matching pinned versions, and `__tests__/observability/native-sentry-runtime.test.ts` runs with the real SDK; a 202 or an invocation receipt proves neither completion nor flush.
-- **Never hardcode a Sentry coordinate.** Read organisation, project and URLs from the environment, by slug. A DSN literal in source is a history-rewrite failure.
+- **Never hardcode a Sentry coordinate.** Read organisation, project and URLs from the environment, by slug. A DSN literal in source is a history-rewrite failure. The one exception is the synthetic, unroutable test DSN exported as `SYNTHETIC_DSN` from `__tests__/fixtures/sentry-fake-transport.ts`; tests import it rather than writing their own, and no real coordinate may appear anywhere.
 - **The org id is in the DSN host and the project id is the last path segment.** Both are sixteen digits. Slugs go in config and ids come out of the DSN.
 - **Unset token is off; empty token is broken on.** Gate token paths on presence, not truthiness.
 - **The SDK is not on `window`.** Attach a listener from a `<script>` in the page's main world, because a DevTools evaluation runs in an isolated world and looks identical to "Sentry is not initialised".
@@ -41,6 +41,7 @@ The full reasoning for each rule is in `references/sentry.md` and `references/jo
 - **The canary spends no error quota.** It reads `stats_v2` once a day with `SENTRY_STATS_TOKEN` (an Internal Integration token (Organization: Read)) and pages by email, plus an error-level Better Stack line when `ENABLE_BETTERSTACK_TELEMETRY=true` and the source token and ingest URL are set, on a `rate_limited` outcome, a `usage_exceeded` / `error_usage_exceeded` reason, or a failed read. An unset token is a config skip.
 - **A check that reports its own failure through the failing system is not a check.**
 - **Modelled refusals are warnings.** A `BUSINESS_ERROR_CODES` code is `expected: true`, re-levelled by `beforeSend`, and never an error event.
+- **Every 500 captures; a typed refusal does not.** A catch that answers 500 calls `reportSentryError(error, { subsystem, expected: false })` with its response unchanged; a catch that rethrows skips the capture for the refusals the outer catch maps to a 4xx; a browser call throws `ApiResponseError` so `isExpectedRefusal` can skip a 4xx. A money-path capture fix changes only the capture and its `expected` tag.
 - **A repetition is throttled; a set is aggregated.** Never aggregate a repetition, and remember that a shared `fingerprint` groups events without saving any.
 - **Never capture to Sentry per row.** Collect failures with `createRunFailureReporter` and flush once per run, with a stable fingerprint and a ten-id sample.
 - **Sentry fixes the system; the console fixes the customer.** Per-item remediation reads Postgres, never Sentry samples.

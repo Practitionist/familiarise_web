@@ -16,6 +16,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import {
   allowsRetime,
+  allowsAgreedShortNotice,
   rescheduleReleasable,
 } from "@/lib/booking/reschedule-proposals";
 import { newTimeDoor } from "@/lib/appointments/new-time-door";
@@ -28,6 +29,7 @@ import { useNowTick } from "@/hooks/use-now-tick";
 import { useSession } from "@/lib/auth-client";
 import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 import { getParticipantManagementUrl } from "./utils/participantHelpers";
+import { PRESENTER_ROLES } from "@/lib/collaborators/roles";
 import { useConsultantEventActions } from "./components/useConsultantEventActions";
 import { CancelConfirmationDialog } from "@/components/appointments/consultee/CancelConfirmationDialog";
 import {
@@ -63,6 +65,17 @@ function canManageBookingLifecycle(
     );
   }
   return true;
+}
+
+const PRESENTER_ROLE_NAMES: readonly string[] = PRESENTER_ROLES;
+
+/**
+ * The roster opens for the plan's host and a co-presenter; support crew are
+ * not sent it. A row with no collaborator role is the host's own.
+ */
+function canOpenRoster(vm: AppointmentVM): boolean {
+  const role = vm.collaboratorRole;
+  return !role || role === "HOST" || PRESENTER_ROLE_NAMES.includes(role);
 }
 
 function actionableRawSlots(vm: AppointmentVM) {
@@ -112,7 +125,9 @@ function canOfferReschedule(
     rescheduleStatusOk(vm.kind, vm.status) &&
     !timingsOk &&
     occurrencesAllowReschedule(rawOccurrences) &&
-    rescheduleReleasable(rawOccurrences),
+    rescheduleReleasable(rawOccurrences, new Date(), {
+      agreedShortNotice: allowsAgreedShortNotice(vm.kind),
+    }),
   );
 }
 
@@ -193,11 +208,9 @@ export function useConsultantAppointmentsAdapter(
     );
   };
 
-  /** The trial row's own id, which its cancel door and quote are keyed by. */
+  /** The trial row's own id, which its cancel door and quote are keyed by (list and detail alike). */
   const trialIdOf = (vm: AppointmentVM): string | null =>
-    vm.kind === "TRIAL"
-      ? ((vm.raw.source as ConsultantTrialLike | undefined)?.id ?? null)
-      : null;
+    vm.kind === "TRIAL" ? (vm.trialId ?? null) : null;
 
   const joinableSlotOf = (vm: AppointmentVM) =>
     getJoinableOccurrence(
@@ -370,7 +383,8 @@ export function useConsultantAppointmentsAdapter(
   const overflowItems = (vm: AppointmentVM): OverflowItem[] => {
     const items: OverflowItem[] = [];
     const appointment = vm.raw.appointment;
-    const inactive = isInactiveStatus(vm.status);
+    // A row the list files under Cancelled (a lapsed hold, a given-back seat) offers no live action.
+    const inactive = isInactiveStatus(vm.status) || vm.bucket === "cancelled";
     const rawOccurrences = actionableRawSlots(vm);
     const lifecycleOk = canManageBookingLifecycle(vm, consultantId);
     const timingsOk = allowsManageTimings(
@@ -386,9 +400,10 @@ export function useConsultantAppointmentsAdapter(
         onClick: () => openTimings(vm),
       });
     }
-    const participantsUrl = appointment
-      ? getParticipantManagementUrl(appointment, consultantId)
-      : null;
+    const participantsUrl =
+      appointment && canOpenRoster(vm)
+        ? getParticipantManagementUrl(appointment, consultantId)
+        : null;
     if (participantsUrl) {
       items.push({
         key: "participants",
@@ -522,7 +537,9 @@ export function useConsultantAppointmentsAdapter(
             }}
             onCancel={closeDialog}
             title={activeVm.title}
-            consultant={activeVm.counterpart.name}
+            consultant={
+              activeVm.counterpart.audience ? null : activeVm.counterpart.name
+            }
             appointmentType={typeLabel}
             isLoading={actions.isLoading}
             appointmentId={activeVm.appointmentId}

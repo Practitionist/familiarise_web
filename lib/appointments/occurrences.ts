@@ -24,8 +24,11 @@ import {
   type OccurrenceVM,
 } from "./view-model";
 import { normalizeOccurrences, type AnomalySink } from "./normalize";
-import { eventUnionStatusBadge, isConfirmedStatus } from "./status";
+import { bookingStatus, bookingStatusBadge } from "./booking-status";
+import { isCompletedOccurrence } from "@/lib/booking/entitlement";
+import { PARKED_OUTCOMES } from "@/lib/booking/misses";
 import type { StatusBadgeStyle } from "@/lib/labels/session-labels";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 /** The engine's unit of arithmetic: every interval and duration is a multiple. */
 export const SCHEDULING_INTERVAL_MS = 30 * 60 * 1000;
@@ -505,7 +508,32 @@ export function isOccurrenceOver(
   return occurrenceEnd(occurrence) + graceMs < now.getTime();
 }
 
-/** True when the timeline has occurrences and every live one is over. */
+/** A session's outcome is recorded: delivered, voided, or attended. One parked for ops on any booking is not held yet. */
+export function isOccurrenceHeld(o: {
+  completionStatus?: string | null;
+  outcome?: string | null;
+}): boolean {
+  if (o.completionStatus === "UNVERIFIED" && isParkedOutcome(o.outcome)) {
+    return false;
+  }
+  return (
+    isCompletedOccurrence(o) || o.completionStatus === "VOIDED" || !!o.outcome
+  );
+}
+
+const PARKED = new Set<string>(PARKED_OUTCOMES);
+const isParkedOutcome = (outcome?: string | null) =>
+  !!outcome && PARKED.has(outcome);
+
+/** True when every live session's outcome is recorded or its call was ended by the host. */
+export function allOccurrencesHeld(occurrences: OccurrenceVM[]): boolean {
+  const live = liveOccurrences(occurrences);
+  if (occurrences.length === 0) return false;
+  if (live.length === 0) return true;
+  return live.every((o) => isOccurrenceHeld(o) || meetingClosedAt(o) !== null);
+}
+
+/** True when the timeline has occurrences and every live one is over by the clock. */
 export function allOccurrencesOver(
   occurrences: OccurrenceVM[],
   now = new Date(),
@@ -530,13 +558,28 @@ export function getAnchorTime(
   return upcoming?.startsAt ?? live[live.length - 1]?.startsAt ?? null;
 }
 
+/** Calendar days from `now` to `anchor` in `zone`; every future-relative label counts days with it. */
+export function calendarDaysUntil(
+  anchor: Date,
+  zone: string,
+  now = new Date(),
+): number {
+  // Zone-local dates read as UTC dates, so no DST hour skews the count.
+  const dayIndex = (at: Date) =>
+    Date.parse(`${formatInViewerZone(at, zone, "yyyy-MM-dd")}T00:00:00Z`) /
+    86_400_000;
+  return dayIndex(anchor) - dayIndex(now);
+}
+
 /**
  * Short human proximity label for an upcoming anchor ("in 45 min", "Today",
- * "Tomorrow", "in 5 days"). Returns null for past/absent anchors — rows show
- * the absolute time regardless; this is the urgency accent next to it.
+ * "Tomorrow", "in 8 days", "in 2 weeks"), with days counted in the viewer's
+ * `zone`: days up to 13, then whole weeks rounded down. Null for past/absent
+ * anchors; rows show the absolute time regardless.
  */
 export function getProximityLabel(
   anchor: Date | null,
+  zone: string,
   now = new Date(),
 ): string | null {
   if (!anchor) return null;
@@ -546,46 +589,85 @@ export function getProximityLabel(
   const diffMinutes = Math.floor(diffMs / 60_000);
   if (diffMinutes < 60) return `in ${Math.max(diffMinutes, 1)} min`;
 
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  // Math.round, not floor: across a DST boundary a "day" between local
-  // midnights is 23/25h and floor would undercount it.
-  const dayDiff = Math.round(
-    (new Date(
-      anchor.getFullYear(),
-      anchor.getMonth(),
-      anchor.getDate(),
-    ).getTime() -
-      todayStart.getTime()) /
-      86_400_000,
-  );
+  const dayDiff = calendarDaysUntil(anchor, zone, now);
   if (dayDiff === 0) return "Today";
   if (dayDiff === 1) return "Tomorrow";
-  if (dayDiff < 7) return `in ${dayDiff} days`;
-  const weeks = Math.ceil(dayDiff / 7);
-  return `in ${weeks} ${weeks === 1 ? "week" : "weeks"}`;
+  if (dayDiff < 14) return `in ${dayDiff} days`;
+  return `in ${Math.floor(dayDiff / 7)} weeks`;
 }
 
-/**
- * The learner's chip on every surface: a booked webinar or class reads
- * "Registered" and a booked 1:1 "Confirmed".
- */
+/** Held when the outcome is recorded or the host ended the call; past-but-undecided is told apart. */
+function listSessions(occurrences: OccurrenceVM[], live: OccurrenceVM[]) {
+  const done = live.length > 0 && allOccurrencesHeld(occurrences);
+  return {
+    live: live.length,
+    allTentative: live.length > 0 && live.every((s) => s.isTentative),
+    done,
+    awaitingOutcome:
+      !done && live.length > 0 && allOccurrencesOver(occurrences),
+  };
+}
+
+type ChipVM = Pick<AppointmentVM, "status" | "kind"> &
+  Partial<
+    Pick<
+      AppointmentVM,
+      | "occurrences"
+      | "bookingSource"
+      | "seatStatus"
+      | "seatReleasedAt"
+      | "paid"
+      | "payDeadline"
+      | "payLapsed"
+      | "reschedule"
+      | "refunded"
+      | "unpaidLinkSeen"
+      | "history"
+      | "parkedSessions"
+      | "planEnded"
+    >
+  >;
+
+/** A list row's status, from the one status function and the facts the row carries. */
+function rowBookingStatus(vm: ChipVM, role: "consultee" | "consultant") {
+  const live = vm.occurrences ? liveOccurrences(vm.occurrences) : null;
+  return bookingStatus(
+    {
+      kind: vm.kind,
+      status: vm.status,
+      source: vm.bookingSource,
+      seatStatus: vm.seatStatus,
+      seatReleasedAt: vm.seatReleasedAt,
+      paid: vm.paid,
+      payDeadline: vm.payDeadline,
+      payLapsed: vm.payLapsed,
+      reschedule: vm.reschedule,
+      refunded: vm.refunded,
+      unpaidLinkSeen: vm.unpaidLinkSeen,
+      history: vm.history,
+      parkedSessions: vm.parkedSessions,
+      planEnded: vm.planEnded,
+      sessions:
+        vm.occurrences && live ? listSessions(vm.occurrences, live) : undefined,
+    },
+    role === "consultant" ? "CONSULTANT" : "CONSULTEE",
+  );
+}
+
+/** The status chip on every appointments surface, from the one status function. */
 export function appointmentStatusChip(
-  vm: Pick<AppointmentVM, "status" | "kind" | "bucket">,
+  vm: ChipVM,
   role: "consultee" | "consultant",
 ): StatusBadgeStyle {
-  const badge = eventUnionStatusBadge(vm.status);
-  if (
-    role !== "consultee" ||
-    vm.bucket !== "upcoming" ||
-    !isConfirmedStatus(vm.status)
-  ) {
-    return badge;
-  }
-  const group = vm.kind === "WEBINAR" || vm.kind === "CLASS";
-  return {
-    ...eventUnionStatusBadge("SCHEDULED"),
-    label: group ? "Registered" : "Confirmed",
-  };
+  return bookingStatusBadge(rowBookingStatus(vm, role));
+}
+
+/** The chip's reason line ("Payment was not completed in time."), empty when the word says it all. */
+export function appointmentStatusLine(
+  vm: ChipVM,
+  role: "consultee" | "consultant",
+): string {
+  return rowBookingStatus(vm, role).line;
 }
 
 export interface OccurrenceSourceAppointment {

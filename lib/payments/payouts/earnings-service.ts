@@ -39,7 +39,7 @@ import {
   holdHoursFor,
   resolveEarningsAnchor,
 } from "./earnings-hold";
-import { calculateRevenueSplit } from "@/lib/collaborators/service";
+import { calculateRevenueSplit } from "@/lib/collaborators/revenue-split";
 import {
   planB2cPlatformFeePaise,
   settleB2cPlatformFeePaise,
@@ -133,6 +133,11 @@ export interface CreateEarningsParams {
     } | null;
   };
   appointmentType: AppointmentType;
+  /**
+   * The instant whose team shares this sale: a seat's capture time, or for a
+   * replay the start of the recorded session. Never the time of a retry.
+   */
+  teamAt: Date;
   tx?: Tx;
   preplanned?: PreplannedEarningsContext | null;
 }
@@ -182,6 +187,7 @@ export {
 import { allocateCycleClawback } from "./earnings-reversal";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
+import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
   soldTermsOf,
   subscriptionTranches,
@@ -625,6 +631,52 @@ async function resolveOwnerlessOrgSplit(
   };
 }
 
+/** The payment and every plan owner an earnings split can need. */
+export const EARNINGS_PAYMENT_INCLUDE = {
+  appointment: {
+    include: {
+      consultation: {
+        include: {
+          consultationPlan: {
+            include: { consultantProfile: true },
+          },
+        },
+      },
+      subscription: {
+        include: {
+          subscriptionPlan: {
+            include: { consultantProfile: true },
+          },
+        },
+      },
+      webinar: {
+        select: {
+          id: true,
+          webinarPlanId: true,
+          webinarPlan: {
+            include: { consultantProfile: true },
+          },
+        },
+      },
+      class: {
+        select: {
+          id: true,
+          classPlanId: true,
+          classPlan: {
+            include: { consultantProfile: true },
+          },
+        },
+      },
+      trial: {
+        select: {
+          id: true,
+          subscriptionPlan: { include: { consultantProfile: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.PaymentInclude;
+
 export async function resolvePaymentForEarnings(
   where: Prisma.PaymentWhereUniqueInput,
   rawAppointmentType: string,
@@ -632,50 +684,9 @@ export async function resolvePaymentForEarnings(
 ): Promise<ResolvedEarningsPayment | null> {
   const paymentWithAppointment = await db.payment.findUnique({
     where,
-    include: {
-      appointment: {
-        include: {
-          consultation: {
-            include: {
-              consultationPlan: {
-                include: { consultantProfile: true },
-              },
-            },
-          },
-          subscription: {
-            include: {
-              subscriptionPlan: {
-                include: { consultantProfile: true },
-              },
-            },
-          },
-          webinar: {
-            select: {
-              id: true,
-              webinarPlanId: true,
-              webinarPlan: {
-                include: { consultantProfile: true },
-              },
-            },
-          },
-          class: {
-            select: {
-              id: true,
-              classPlanId: true,
-              classPlan: {
-                include: { consultantProfile: true },
-              },
-            },
-          },
-          trial: {
-            select: {
-              id: true,
-              subscriptionPlan: { include: { consultantProfile: true } },
-            },
-          },
-        },
-      },
-    },
+    // Six optional branches: one joined statement instead of one per relation.
+    relationLoadStrategy: "join",
+    include: EARNINGS_PAYMENT_INCLUDE,
   });
 
   if (!paymentWithAppointment?.appointment) return null;
@@ -1138,7 +1149,7 @@ async function resolveEffectiveSplits(
     scope: { id: string; kind: "webinar" | "class" } | null;
     consultantProfileId: string | null;
     grossAmount: number;
-    preplanned?: PreplannedEarningsContext | null;
+    teamAt: Date;
   },
 ): Promise<{ splits: RevenueSplit[]; missingOwnerOrg: boolean }> {
   const {
@@ -1148,16 +1159,17 @@ async function resolveEffectiveSplits(
     scope,
     consultantProfileId,
     grossAmount,
-    preplanned,
+    teamAt,
   } = params;
 
   let splits: RevenueSplit[] = [];
-  if (preplanned !== null && preplanned !== undefined) {
-    splits = preplanned.splits;
-  } else if (planType && planId) {
-    splits = await calculateRevenueSplit(planType, planId, grossAmount, db, {
-      excludeBuyerUserId: payment.userId,
-    });
+  if (planType && planId) {
+    splits = await calculateRevenueSplit(
+      { planType, planId },
+      grossAmount,
+      db,
+      { at: teamAt, excludeBuyerUserId: payment.userId },
+    );
   }
 
   if (!consultantProfileId && splits.length === 0) {
@@ -1184,6 +1196,8 @@ async function resolveEffectiveSplits(
 
 export async function planEarningsForPayment(
   whereOrId: string | Prisma.PaymentWhereUniqueInput,
+  /** The expected capture time. A forecast: the capture transaction reads the team again. */
+  teamAt: Date,
   rawAppointmentType: string = "CONSULTATION",
   db: Tx | typeof prisma = prisma,
 ): Promise<PreplannedEarningsContext | null> {
@@ -1222,6 +1236,7 @@ export async function planEarningsForPayment(
     scope,
     consultantProfileId,
     grossAmount,
+    teamAt,
   });
 
   const orgSplit =
@@ -1279,6 +1294,20 @@ export async function planEarningsForPayment(
     walletLegOrgId,
     orgOverageSurchargePaise,
   };
+}
+
+/** True when two splits name the same parties, roles and shares in the same order. */
+function sameSplits(a: RevenueSplit[], b: RevenueSplit[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (split, i) =>
+        split.consultantProfileId === b[i].consultantProfileId &&
+        (split.organizationId ?? null) === (b[i].organizationId ?? null) &&
+        split.share === b[i].share &&
+        split.role === b[i].role,
+    )
+  );
 }
 
 function computeShareBpsList(
@@ -1933,6 +1962,7 @@ async function settleSingleOwnerEarningsInTx(
     initialEarningStatus: EarningStatus;
     holdUntil: Date | null;
     preplanned?: PreplannedEarningsContext | null;
+    splitPlan: PreplannedEarningsContext | null;
   },
 ): Promise<string> {
   const {
@@ -1945,11 +1975,11 @@ async function settleSingleOwnerEarningsInTx(
     initialEarningStatus,
     holdUntil,
     preplanned,
+    splitPlan,
   } = params;
-  const hasPreplanned = preplanned !== null && preplanned !== undefined;
 
-  const orgSplit = hasPreplanned
-    ? preplanned.orgSplit
+  const orgSplit = splitPlan
+    ? splitPlan.orgSplit
     : await resolveOrgSplit(
         tx,
         consultantProfileId,
@@ -1975,7 +2005,7 @@ async function settleSingleOwnerEarningsInTx(
     tx,
     appointmentType,
     payment.appointmentId,
-    preplanned,
+    splitPlan,
   );
 
   const ownerId = await createSingleOwnerConsultantEarnings(tx, {
@@ -2028,6 +2058,7 @@ async function executeEarningsCreationInTx(
       appointmentOccurrenceId: string | null;
     };
     holdUntil: Date | null;
+    teamAt: Date;
     preplanned?: PreplannedEarningsContext | null;
   },
 ): Promise<string | null> {
@@ -2041,9 +2072,9 @@ async function executeEarningsCreationInTx(
     grossAmount,
     anchor,
     holdUntil,
+    teamAt,
     preplanned,
   } = params;
-  const hasPreplanned = preplanned !== null && preplanned !== undefined;
 
   if (await hasUnappliedReceipt(tx, payment.id)) {
     throw new ParkedCaptureEarningsError(payment.id);
@@ -2070,8 +2101,12 @@ async function executeEarningsCreationInTx(
     scope,
     consultantProfileId,
     grossAmount,
-    preplanned,
+    teamAt,
   });
+  // The pre-plan forecast the team before this transaction. What it derived
+  // from the split holds only when the transaction read the same split.
+  const splitPlan =
+    preplanned && sameSplits(preplanned.splits, splits) ? preplanned : null;
   if (missingOwnerOrg) {
     console.warn(
       `No consultant profile or owner organization found for payment ${payment.id}. Skipping earnings creation.`,
@@ -2090,8 +2125,10 @@ async function executeEarningsCreationInTx(
       initialEarningStatus,
       holdUntil,
       preplanned,
+      splitPlan,
     });
     await applyCaseHoldsToNewEarnings(tx, payment);
+    await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
     return ownerEarningsId;
   }
 
@@ -2099,12 +2136,8 @@ async function executeEarningsCreationInTx(
   let ownerId: string | null = null;
 
   if (splits.length > 0) {
-    partySettlements = hasPreplanned
-      ? await settlePreplannedPartyFees(
-          tx,
-          payment,
-          preplanned.partySettlements,
-        )
+    partySettlements = splitPlan
+      ? await settlePreplannedPartyFees(tx, payment, splitPlan.partySettlements)
       : (
           await resolvePartySettlements(tx, {
             payment,
@@ -2146,6 +2179,7 @@ async function executeEarningsCreationInTx(
     preplanned,
   });
   await applyCaseHoldsToNewEarnings(tx, payment);
+  await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
 
   return ownerId;
 }
@@ -2189,30 +2223,9 @@ async function runWithSavepointOrRetry<T>(
 }
 
 export async function createEarningsFromPayment(
-  payment: CreateEarningsParams["payment"],
-  appointmentTypeArg?: AppointmentType,
-  txArg?: Tx,
-  preplannedArg?: PreplannedEarningsContext | null,
-): Promise<string | null>;
-export async function createEarningsFromPayment(
   params: CreateEarningsParams,
-): Promise<string | null>;
-export async function createEarningsFromPayment(
-  paramsOrPayment: CreateEarningsParams | CreateEarningsParams["payment"],
-  appointmentTypeArg?: AppointmentType,
-  txArg?: Tx,
-  preplannedArg?: PreplannedEarningsContext | null,
 ): Promise<string | null> {
-  const normalized: CreateEarningsParams =
-    "payment" in paramsOrPayment && "appointmentType" in paramsOrPayment
-      ? paramsOrPayment
-      : {
-          payment: paramsOrPayment,
-          appointmentType: appointmentTypeArg ?? "CONSULTATION",
-          tx: txArg,
-          preplanned: preplannedArg,
-        };
-  const { payment, appointmentType, tx: outerTx, preplanned } = normalized;
+  const { payment, appointmentType, teamAt, tx: outerTx, preplanned } = params;
   const hasPreplanned = preplanned !== null && preplanned !== undefined;
 
   const consultantProfileId =
@@ -2256,6 +2269,7 @@ export async function createEarningsFromPayment(
         grossAmount,
         anchor,
         holdUntil,
+        teamAt,
         preplanned,
       }),
     );
@@ -2737,84 +2751,6 @@ export async function refundEarnings(
   }
 
   return true;
-}
-
-/**
- * Get earnings statistics for admin dashboard
- */
-export async function getEarningsStats() {
-  const [pending, ready, batched, paid, held, refunded] = await Promise.all([
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.PENDING },
-      _sum: { consultantSharePaise: true, platformFeePaise: true },
-      _count: true,
-    }),
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.READY },
-      _sum: { consultantSharePaise: true, platformFeePaise: true },
-      _count: true,
-    }),
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.BATCHED },
-      _sum: { consultantSharePaise: true, platformFeePaise: true },
-      _count: true,
-    }),
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.PAID },
-      _sum: { consultantSharePaise: true, platformFeePaise: true },
-      _count: true,
-    }),
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.HELD },
-      _sum: { consultantSharePaise: true, platformFeePaise: true },
-      _count: true,
-    }),
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.REFUNDED },
-      _sum: { consultantSharePaise: true, platformFeePaise: true },
-      _count: true,
-    }),
-  ]);
-
-  return {
-    pending: {
-      count: pending._count,
-      consultantSharePaise: sumPaise(pending._sum.consultantSharePaise),
-      platformFeePaise: sumPaise(pending._sum.platformFeePaise),
-    },
-    ready: {
-      count: ready._count,
-      consultantSharePaise: sumPaise(ready._sum.consultantSharePaise),
-      platformFeePaise: sumPaise(ready._sum.platformFeePaise),
-    },
-    // #837 — batched, cash not yet disbursed (was previously counted under ready).
-    batched: {
-      count: batched._count,
-      consultantSharePaise: sumPaise(batched._sum.consultantSharePaise),
-      platformFeePaise: sumPaise(batched._sum.platformFeePaise),
-    },
-    paid: {
-      count: paid._count,
-      consultantSharePaise: sumPaise(paid._sum.consultantSharePaise),
-      platformFeePaise: sumPaise(paid._sum.platformFeePaise),
-    },
-    held: {
-      count: held._count,
-      consultantSharePaise: sumPaise(held._sum.consultantSharePaise),
-      platformFeePaise: sumPaise(held._sum.platformFeePaise),
-    },
-    refunded: {
-      count: refunded._count,
-      consultantSharePaise: sumPaise(refunded._sum.consultantSharePaise),
-      platformFeePaise: sumPaise(refunded._sum.platformFeePaise),
-    },
-    // #837 — platform fee is earned once the sale settles (READY); batched/paid
-    // are downstream of READY, so include all three to keep recognized revenue whole.
-    totalPlatformRevenue:
-      sumPaise(paid._sum.platformFeePaise) +
-      sumPaise(batched._sum.platformFeePaise) +
-      sumPaise(ready._sum.platformFeePaise),
-  };
 }
 
 // ============================================

@@ -11,12 +11,13 @@ import {
 } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import {
-  CHECKOUT_WAIT_RETRY_CONFIG,
+  requestLockBudget,
   lockConsulteeBooking,
   unlockConsulteeBooking,
   unlockRequestCap,
   extendLock,
   extendSlotInterval,
+  slotGrantEntries,
   unlockSlotInterval,
   CHECKOUT_LOCK_TTL_MS,
   ApprovalLock,
@@ -31,13 +32,21 @@ import {
   SeatHoldLapsedError,
   SeatOrderMintFailure,
 } from "@/lib/payments/checkout/seat-pre-mint";
-import { isZeroAmountOrder } from "@/lib/payments/checkout/zero-amount";
+import {
+  hasBilledSupply,
+  isZeroAmountOrder,
+} from "@/lib/payments/checkout/zero-amount";
+import { prepareFreeSeatNotice } from "@/lib/payments/checkout/free-seat-notice";
 import {
   DIRECT_CHECKOUT_HOLD_MS,
   SEAT_CHECKOUT_HOLD_MS,
   seatGatewayDeadline,
 } from "@/lib/payments/constants";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
+import {
+  isQueryReadTimeout,
+  isRolledBackTransaction,
+} from "@/lib/db/pg-errors";
 import { getExchangeRates } from "@/lib/currency";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { asWelcomeDiscountConflict } from "@/lib/referrals/attribution";
@@ -177,15 +186,6 @@ export async function handleCheckout(
     assertOrgBillingAvailable(currentGstRegime());
   }
 
-  // A buyer-paid domestic supply gets a consumer tax invoice, which must carry
-  // the buyer's state; org rails bill on the org series and exports have none.
-  if (
-    buyerCountry === "IN" &&
-    (!fundingSource || fundingSource === "PERSONAL")
-  ) {
-    consumerBuyerStateSchema.parse(validatedData);
-  }
-
   try {
     // STEP 1: Calculate amount and fetch plan data (OUTSIDE LOCK - just pricing)
     const priced = await calculateAmountAndValidate(
@@ -208,6 +208,16 @@ export async function handleCheckout(
       creditsApplied,
       subscriptionSchedulingPeriod,
     } = priced;
+
+    // A buyer-paid domestic supply gets a consumer tax invoice, which must carry
+    // the buyer's state; org rails, exports and a free order with no credit get none.
+    if (
+      buyerCountry === "IN" &&
+      (!fundingSource || fundingSource === "PERSONAL") &&
+      hasBilledSupply(amount, creditsApplied)
+    ) {
+      consumerBuyerStateSchema.parse(validatedData);
+    }
 
     // INVOICE fundingSource: fast-fail on the credit limit before any lock is
     // taken. #1744 row 4 — the booking itself counts: `exposure >= limit` let
@@ -264,15 +274,16 @@ export async function handleCheckout(
       appointmentType === "SUBSCRIPTION"
         ? planData.consultantProfile?.id
         : undefined;
+    // One deadline for every lock tier below: a wait on one is not available to the next.
+    const lockBudget = requestLockBudget();
     if (isSlotBasedCheckout) {
       if (planSalesProfileId) {
-        planSalesLock = await lockExpertPlanSales(planSalesProfileId);
+        planSalesLock = await lockExpertPlanSales(
+          planSalesProfileId,
+          lockBudget,
+        );
       }
-      consulteeLock = await lockConsulteeBooking(
-        userId,
-        undefined,
-        CHECKOUT_WAIT_RETRY_CONFIG,
-      );
+      consulteeLock = await lockConsulteeBooking(userId, undefined, lockBudget);
     }
     const buyerProfile = isSlotBasedCheckout
       ? await prisma.consultantProfile.findUnique({
@@ -284,17 +295,17 @@ export async function handleCheckout(
       validatedData,
       planData,
       buyerProfile?.id ?? null,
+      lockBudget,
     );
     lockType = validatedData.startsAt ? "slot-based" : "event-based";
     if (!isSlotBasedCheckout) {
       if (planSalesProfileId) {
-        planSalesLock = await lockExpertPlanSales(planSalesProfileId);
+        planSalesLock = await lockExpertPlanSales(
+          planSalesProfileId,
+          lockBudget,
+        );
       }
-      consulteeLock = await lockConsulteeBooking(
-        userId,
-        undefined,
-        CHECKOUT_WAIT_RETRY_CONFIG,
-      );
+      consulteeLock = await lockConsulteeBooking(userId, undefined, lockBudget);
       if (
         (appointmentType === "WEBINAR" || appointmentType === "CLASS") &&
         validatedData.eventId
@@ -303,6 +314,7 @@ export async function handleCheckout(
           userId,
           appointmentType,
           validatedData.eventId,
+          lockBudget,
         );
       }
     }
@@ -607,6 +619,7 @@ export async function handleCheckout(
         if (paymentError instanceof PaymentError) throw paymentError;
         throw new Error(
           "Failed to create payment intent. Please try again later.",
+          { cause: paymentError },
         );
       }
     }
@@ -649,6 +662,19 @@ export async function handleCheckout(
       // connection deadlocks (#1435, see lib/prisma.ts).
       await ensurePlatformCancellationPolicy(prisma);
 
+      // A free seat's booked email renders here, on the global client, before the Serializable commit opens.
+      const seatType = validatedData.appointmentType;
+      const preparedSeatNotice =
+        isZeroAmountPayment &&
+        validatedData.eventId &&
+        (seatType === "WEBINAR" || seatType === "CLASS")
+          ? await prepareFreeSeatNotice({
+              appointmentType: seatType,
+              eventId: validatedData.eventId,
+              userId,
+            })
+          : null;
+
       const result = await commitCheckout({
         validatedData,
         userId,
@@ -656,6 +682,20 @@ export async function handleCheckout(
         mintedOrder,
         holdExpiresAt,
         renewOrAbort,
+        hostTimeEntries: [
+          ...(Array.isArray(lock) ? slotGrantEntries(lock) : []),
+          ...(buyerSeatGrant ? slotGrantEntries(buyerSeatGrant) : []),
+        ],
+        learnerTimes:
+          validatedData.startsAt && validatedData.endsAt
+            ? [
+                {
+                  userId,
+                  startsAt: validatedData.startsAt,
+                  endsAt: validatedData.endsAt,
+                },
+              ]
+            : [],
         perAttemptTtl,
         checkoutTxTimeoutMs,
         organizationId,
@@ -673,6 +713,7 @@ export async function handleCheckout(
         exchangeRateAtCheckout,
         exhaustedBell,
         priced,
+        preparedSeatNotice,
       }).catch(async (err) => {
         // #1435 — post-rollback delivery for the one bell whose news IS the
         // refusal. Nothing else below is reached when the transaction fails.
@@ -683,6 +724,14 @@ export async function handleCheckout(
         }
         throw err;
       });
+
+      // A rejoined free seat stands on its earlier payment, so the answer names that payment's intent.
+      if (result.reusedPaymentIntent) {
+        paymentResponse = {
+          id: result.reusedPaymentIntent,
+          client_secret: null,
+        };
+      }
 
       if (preMintSeat) {
         // The seat is committed: free the event and buyer keys for the next
@@ -746,9 +795,20 @@ export async function handleCheckout(
         // #1365 — these payments never see a capture webhook, so the tax
         // invoice has to be minted here too. Org-sponsored payments no-op
         // inside the minter by design; they are invoiced on the org series.
-        await mintConsumerInvoiceBestEffort({
-          paymentIntent: mintedOrder.id,
-        });
+        // A free order with no credit has no supply, so its reads are skipped.
+        if (hasBilledSupply(amount, creditsApplied)) {
+          await mintConsumerInvoiceBestEffort({
+            paymentIntent: mintedOrder.id,
+          });
+        }
+
+        // A free seat's booked notice was staged in the commit; it is sent here.
+        if (result.seatNotice) {
+          await flushNotificationsAfter(
+            result.seatNotice,
+            "checkout.free-seat-booked",
+          );
+        }
 
         const appointmentIdForChannels = result.appointmentId;
         if (appointmentIdForChannels) {
@@ -815,9 +875,13 @@ export async function handleCheckout(
         if (mintError instanceof PaymentError) throw mintError;
         throw new Error(
           "Failed to create payment intent. Please try again later.",
+          { cause: mintError },
         );
       }
       const dbError = asSeatPaymentConflict(asWelcomeDiscountConflict(caught));
+      // A conflict Postgres aborted or a transaction Prisma expired booked
+      // nothing; it passes through typed for the route to answer and report.
+      const rolledBack = isRolledBackTransaction(dbError);
       console.error("Failed to create payment record:", dbError);
       // Classification for Sentry tagging ONLY — deliberately NOT the same
       // list `preservedMessages` below uses for the rethrow decision, so
@@ -881,10 +945,12 @@ export async function handleCheckout(
             // "ended" match "unintended", tagging real faults as routine.
             new RegExp(`\\b${msg}\\b`, "i").test(dbError.message),
           ));
-      reportSentryError(dbError, {
-        subsystem: "payments",
-        expected: isModelledOutcome,
-      });
+      if (!rolledBack) {
+        reportSentryError(dbError, {
+          subsystem: "payments",
+          expected: isModelledOutcome,
+        });
+      }
 
       // CRITICAL: Cancel payment intent since DB operation failed
       // (Skip cleanup for zero-amount payments — they have no real gateway intent)
@@ -939,7 +1005,7 @@ export async function handleCheckout(
       // #837 — WalletFrozenError carries httpStatus=409 + an actionable reason;
       // don't let it collapse into the generic "Failed to record payment
       // information" below. Rethrow so the route surfaces the 409.
-      if (dbError instanceof WalletFrozenError) {
+      if (dbError instanceof WalletFrozenError || rolledBack) {
         throw dbError;
       }
 
@@ -990,8 +1056,11 @@ export async function handleCheckout(
         }
       }
 
+      // A read timeout stays wrapped: it may have cut off a COMMIT that landed,
+      // so the route must not answer it as uncharged.
       throw new Error(
         "Failed to record payment information. Please try again.",
+        { cause: dbError },
       );
     }
   } catch (error) {
@@ -1028,15 +1097,18 @@ export async function handleCheckout(
     );
     // #1583 C-P1-04 — the same-key collision the inner catch let through.
     const isKeyCollision = isUniqueViolationOn(error, "clientIdempotencyKey");
-    reportSentryError(error, {
-      subsystem: "payments",
-      expected:
-        isModeledLockRace ||
-        isConsulteeDoubleBook ||
-        isBusinessRefusal ||
-        isKeyCollision ||
-        error instanceof SlotTakenError,
-    });
+    // A bare rollback or database timeout is answered and reported once, by the route.
+    if (!isRolledBackTransaction(error) && !isQueryReadTimeout(error)) {
+      reportSentryError(error, {
+        subsystem: "payments",
+        expected:
+          isModeledLockRace ||
+          isConsulteeDoubleBook ||
+          isBusinessRefusal ||
+          isKeyCollision ||
+          error instanceof SlotTakenError,
+      });
+    }
     // Typed busy errors keep their 409 and retryAfter for the route and the client's retry.
     const isTypedBusy =
       error instanceof EventCheckoutBusyError ||

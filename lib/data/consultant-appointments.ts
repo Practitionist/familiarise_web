@@ -24,9 +24,19 @@
 
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
+import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
 import { toPlain } from "@/lib/data/serialize";
+import {
+  markParked,
+  PARKED_SESSIONS_COUNT,
+  parkedSessionIds,
+} from "@/lib/booking/awaiting-decision";
 import { exactKeysetBand } from "@/lib/db/exact-keyset";
 import {
   bookingAnomalies,
@@ -34,6 +44,7 @@ import {
 } from "@/lib/appointments/report-anomalies";
 import type { TAppointmentWithSeats } from "@/types/appointment";
 import type { Scope } from "@/lib/api/scope/parse";
+import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import {
   CONSULTANT_APPOINTMENTS_PAGE,
@@ -299,7 +310,11 @@ export async function readConsultantAppointmentsPage(
         },
         {
           participants: {
-            some: { ...liveParticipant(), user: { consulteeProfileId } },
+            some: {
+              ...liveParticipant(),
+              ...NOT_COLLABORATOR_ROW,
+              user: { consulteeProfileId },
+            },
           },
         },
       ],
@@ -308,7 +323,9 @@ export async function readConsultantAppointmentsPage(
 
   if (userId) {
     userFilterClauses.push({
-      participants: { some: liveParticipant(userId) },
+      participants: {
+        some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+      },
     });
   }
 
@@ -379,11 +396,35 @@ export async function readConsultantAppointmentsPage(
   // Host and co-host rows render name and image only, so no email is selected.
   const hostUserSelect = { id: true, name: true, image: true } as const;
 
+  // A co-host as a list row shows them: who and in what role. The share and
+  // the invitation stay between the experts.
+  const collaborators = {
+    where: { status: "ACCEPTED" as const },
+    select: {
+      ...planCollaboratorScalars,
+      consultantProfileId: true,
+      consultantProfile: {
+        select: { id: true, userId: true, user: { select: hostUserSelect } },
+      },
+    },
+  };
+
+  // A webinar or class has one payment per buyer: such a row carries only the
+  // payments of the buyer this read is filtered to, never another attendee's.
+  const groupEventPayer: Prisma.PaymentWhereInput[] = [
+    ...(userId ? [{ userId }] : []),
+    ...(consulteeProfileId
+      ? [{ user: { consulteeProfile: { id: consulteeProfileId } } }]
+      : []),
+  ];
+
   const include = {
     // Live buyer seats gate the host's Timings action on a webinar or class.
     _count: {
       select: {
         participants: { where: { ...liveParticipant(), role: "CONSULTEE" } },
+        // A session parked for ops: the row reads "Waiting on a decision".
+        ...PARKED_SESSIONS_COUNT,
       },
     },
     occurrences: {
@@ -393,6 +434,48 @@ export async function readConsultantAppointmentsPage(
         meeting: {
           select: { id: true, endedAt: true, endedReason: true },
         },
+      },
+    },
+    // Why an EXPIRED booking ended, read as its booking page reads it.
+    statusHistory: expiredEdgeInclude,
+    // The open move, so a booking being rescheduled reads "Being moved" here too.
+    rescheduleRequests: {
+      where: { status: { in: RESCHEDULE_OPEN_STATUSES } },
+      orderBy: { createdAt: "desc" },
+      take: 1,
+      select: {
+        id: true,
+        status: true,
+        reason: true,
+        expiresAt: true,
+        originStatus: true,
+        initiatorRole: true,
+        initiatedById: true,
+        proposedTimes: {
+          orderBy: { startsAt: "asc" },
+          take: 1,
+          select: { startsAt: true, endsAt: true },
+        },
+      },
+    },
+    // The newest payment rows, so a pay-first hold reads its own pay window.
+    payment: {
+      where: {
+        deletedAt: null,
+        OR: [
+          { appointment: { appointmentType: { notIn: ["WEBINAR", "CLASS"] } } },
+          ...groupEventPayer,
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+      select: {
+        id: true,
+        paymentStatus: true,
+        expiresAt: true,
+        amount: true,
+        currency: true,
+        createdAt: true,
       },
     },
     consultation: {
@@ -457,24 +540,7 @@ export async function readConsultantAppointmentsPage(
                 user: { select: hostUserSelect },
               },
             },
-            collaborators: {
-              where: { status: "ACCEPTED" },
-              include: {
-                consultantProfile: {
-                  select: {
-                    id: true,
-                    userId: true,
-                    user: {
-                      select: {
-                        id: true,
-                        name: true,
-                        image: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
+            collaborators,
           },
         },
       },
@@ -490,24 +556,7 @@ export async function readConsultantAppointmentsPage(
                 user: { select: hostUserSelect },
               },
             },
-            collaborators: {
-              where: { status: "ACCEPTED" },
-              include: {
-                consultantProfile: {
-                  select: {
-                    id: true,
-                    userId: true,
-                    user: {
-                      select: {
-                        id: true,
-                        name: true,
-                        image: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
+            collaborators,
           },
         },
       },
@@ -571,7 +620,17 @@ export async function readConsultantAppointmentsPage(
 
   // Sort appointments by slot start time
   // Include appointments with 0 slots (push them to the end)
-  const sorted = appointments.sort((a, b) => {
+  // A second read only for rows with a parked session, so each session can say so.
+  const parkedIds = await parkedSessionIds(
+    prisma,
+    appointments.filter((row) => row._count.occurrences > 0).map((r) => r.id),
+  );
+  const stamped = appointments.map((row) => ({
+    ...row,
+    parkedSessions: row._count.occurrences,
+    occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
+  }));
+  const sorted = stamped.sort((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;
     const bTime = b.occurrences?.[0]?.startsAt;
 

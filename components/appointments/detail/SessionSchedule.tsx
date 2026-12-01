@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { ChevronDown, Loader2, MoreHorizontal, Video } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,8 @@ export interface SessionRowAction {
   key: string;
   label: string;
   onSelect: () => void;
+  /** A page the action opens; the inline entry is then a real link. */
+  href?: string;
   disabled?: boolean;
   /** Why the action is unavailable, in words; shown under the label in the menu. */
   blockedBecause?: string;
@@ -48,6 +51,24 @@ export interface SessionRowAction {
 }
 
 type RowStatus = ReturnType<typeof slotStatus>;
+
+/** A row's first action beside the session, visible at rest at every width; a link when it opens a page. */
+export function InlineRowAction({
+  action,
+}: Readonly<{ action: SessionRowAction }>) {
+  if (action.href) {
+    return (
+      <Button variant="ghost" size="sm" className="h-8" asChild>
+        <Link href={action.href}>{action.label}</Link>
+      </Button>
+    );
+  }
+  return (
+    <Button variant="ghost" size="sm" className="h-8" onClick={action.onSelect}>
+      {action.label}
+    </Button>
+  );
+}
 
 /**
  * Upcoming is the default and says nothing; only states a reader must notice
@@ -58,6 +79,7 @@ const STATUS_TEXT: Partial<Record<RowStatus, string>> = {
   cutShort: "Cut short",
   noShow: "No-show",
   inconclusive: "Verifying",
+  waitingDecision: "Waiting on a decision",
   noRecord: "No record",
   joinable: "Live now",
 };
@@ -67,6 +89,7 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
   cutShort: "bg-amber-500",
   noShow: "bg-amber-500",
   inconclusive: "bg-sky-500",
+  waitingDecision: "bg-amber-500",
   noRecord: "bg-amber-500",
   joinable: "bg-emerald-500",
 };
@@ -75,6 +98,7 @@ const STATUS_TITLE: Partial<Record<RowStatus, string>> = {
   cutShort: "This session ended earlier than the scheduled duration.",
   noShow: "One or more participants did not attend this session.",
   inconclusive: "Session attendance is being verified.",
+  waitingDecision: "Our team is checking what happened in this session.",
   noRecord:
     "No meeting record found for this session. It may have been missed or held outside the platform.",
   joinable:
@@ -86,6 +110,7 @@ const PAST: ReadonlySet<RowStatus> = new Set([
   "cutShort",
   "noShow",
   "inconclusive",
+  "waitingDecision",
   "noRecord",
 ]);
 
@@ -107,6 +132,8 @@ interface SessionScheduleProps {
   profileZone?: string | null;
   /** Rendered under the list, e.g. a rule the row actions follow. */
   footnote?: ReactNode;
+  /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
+  cancelledNote?: (session: OccurrenceVM) => string | null;
 }
 
 /**
@@ -163,22 +190,34 @@ function ScheduleBody({
   rowActions,
   sessionsPerWeek,
   footnote,
+  cancelledNote,
   zone,
 }: Readonly<SessionScheduleProps & { zone: string }>) {
   const format = useZonedFormat();
   const now = useNowTick();
   const [showPast, setShowPast] = useState(false);
 
+  const noteOf = (s: OccurrenceVM) =>
+    isDeadOccurrence(s) ? (cancelledNote?.(s) ?? null) : null;
+  // A cancelled session the viewer must still read stays in the schedule.
   const live = useMemo(
-    () => occurrences.filter((s) => !isDeadOccurrence(s)),
-    [occurrences],
+    () =>
+      occurrences.filter((s) => !isDeadOccurrence(s) || !!cancelledNote?.(s)),
+    [occurrences, cancelledNote],
   );
-  const held = live.filter((s) => s.isTentative).map(toRow);
+  const held = live
+    .filter((s) => s.isTentative && !isDeadOccurrence(s))
+    .map(toRow);
   const model = useMemo(
     () =>
-      buildScheduleModel(live.filter((s) => !s.isTentative).map(toRow), zone, {
-        sessionsPerWeek,
-      }),
+      buildScheduleModel(
+        live.filter((s) => !s.isTentative || isDeadOccurrence(s)).map(toRow),
+        zone,
+        {
+          sessionsPerWeek,
+          counts: (row) => !isDeadOccurrence(row.vm),
+        },
+      ),
     [live, zone, sessionsPerWeek],
   );
 
@@ -186,7 +225,9 @@ function ScheduleBody({
     slotStatus(s.session.vm, joinWindowMs, now);
   const past = model.sessions.filter((s) => PAST.has(statusOf(s)));
   const ahead = model.sessions.filter((s) => !PAST.has(statusOf(s)));
-  const nextKey = ahead.find((s) => statusOf(s) === "upcoming")?.session.key;
+  const nextKey = ahead.find(
+    (s) => statusOf(s) === "upcoming" && !noteOf(s.session.vm),
+  )?.session.key;
   const aheadKeys = new Set(ahead.map((s) => s.session.key));
   // Weeks are listed from the first one still ahead, empty weeks included,
   // so a gap in the schedule is visible rather than silently skipped.
@@ -208,6 +249,7 @@ function ScheduleBody({
       onJoinSession={onJoinSession}
       renderSessionExtra={renderSessionExtra}
       actions={rowActions?.(s.session.vm) ?? []}
+      cancelledNote={noteOf(s.session.vm)}
       format={format}
       now={now}
     />
@@ -217,25 +259,30 @@ function ScheduleBody({
     <div className="space-y-4">
       {held.length > 0 && (
         <ul className="divide-y divide-amber-200/70 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/60 dark:divide-amber-900/40 dark:border-amber-900/40 dark:bg-amber-950/20">
-          {held.map((row) => (
-            <li key={row.key} className="flex items-center gap-4 px-4 py-3">
-              <DayTile date={row.startsAt} format={format} />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-foreground tabular-nums">
-                  <span className="sr-only">
-                    {format(row.startsAt, "EEEE d MMMM")},{" "}
-                  </span>
-                  {timeRangeLabel(format, row.startsAt, row.endsAt)}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Held for this booking
-                </p>
-              </div>
-              <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                {heldRowLabel ? heldRowLabel(row.vm) : "Held"}
-              </span>
-            </li>
-          ))}
+          {held.map((row) => {
+            const label = heldRowLabel ? heldRowLabel(row.vm) : "Held";
+            return (
+              <li key={row.key} className="flex items-center gap-4 px-4 py-3">
+                <DayTile date={row.startsAt} format={format} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-foreground tabular-nums">
+                    <span className="sr-only">
+                      {format(row.startsAt, "EEEE d MMMM")},{" "}
+                    </span>
+                    {timeRangeLabel(format, row.startsAt, row.endsAt)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {label.startsWith("Held")
+                      ? "Held for this booking"
+                      : "Was held for this booking"}
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                  {label}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -287,7 +334,7 @@ function ScheduleBody({
                         </span>
                       ) : w.short && sessionsPerWeek ? (
                         <span className="font-normal normal-case tracking-normal text-amber-700 dark:text-amber-400">
-                          · {w.sessions.length} of {sessionsPerWeek} this week
+                          · {w.counted} of {sessionsPerWeek} this week
                         </span>
                       ) : null}
                     </h3>
@@ -340,10 +387,12 @@ function SessionRow({
   onJoinSession,
   renderSessionExtra,
   actions,
+  cancelledNote,
   format,
   now,
 }: Readonly<{
   entry: ScheduleSession<Row>;
+  cancelledNote: string | null;
   status: RowStatus;
   isNext: boolean;
   showLength: boolean;
@@ -355,13 +404,15 @@ function SessionRow({
   now: Date;
 }>) {
   const { session: row } = entry;
-  const canJoin = status === "joinable" && !!onJoinSession;
+  const cancelled = cancelledNote !== null;
+  const canJoin = !cancelled && status === "joinable" && !!onJoinSession;
   const inline = actions.find((a) => !a.destructive && !a.disabled);
-  const isPast = PAST.has(status);
+  const isPast = !cancelled && PAST.has(status);
   const details = [
     `Session ${entry.number}`,
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
+    cancelledNote,
   ].filter(Boolean);
 
   return (
@@ -400,6 +451,14 @@ function SessionRow({
             )}
             {now.getTime() > row.startsAt.getTime() ? "Rejoin" : "Join"}
           </Button>
+        ) : cancelled ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span
+              aria-hidden
+              className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40"
+            />
+            Cancelled
+          </span>
         ) : isNext ? (
           <CountdownBadge
             targetDate={row.startsAt}
@@ -418,16 +477,7 @@ function SessionRow({
           </span>
         ) : null}
 
-        {inline && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-            onClick={inline.onSelect}
-          >
-            {inline.label}
-          </Button>
-        )}
+        {inline && <InlineRowAction action={inline} />}
         {actions.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

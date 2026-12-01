@@ -146,20 +146,16 @@ export interface AllocationRequest {
    * accept and auto-confirm): the allocator renews it instead of acquiring it.
    */
   heldAppointmentLock?: ApprovalLock;
-  /** The hourly top-up placing a plan's open week as the system, not a person. */
-  bySweep?: boolean;
-  /**
-   * The plan's own consultant placed the sessions. Only then can a first
-   * placement record the plan's Auto choice; any other caller (staff, a host
-   * or sponsor org operator, or a door that does not say) is a one-off.
-   */
-  byConsultant?: boolean;
+  /** The person who placed the times, recorded on the approval's history row. */
+  actorUserId?: string | null;
+  /** Manual mode: run every check before the locks' write and stop; nothing is written. */
+  checkOnly?: boolean;
 }
 
 /** The per-call extras every allocation mode threads into its transaction. */
 export type AllocationTxOptions = Pick<
   AllocationRequest,
-  "approvableFrom" | "inTx"
+  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly"
 > & {
   /** The `reason` the approval's history row records (`scheduleReason`). */
   historyReason?: string;
@@ -242,8 +238,11 @@ export type AllocationErrorCode =
   | "SUBSCRIPTION_UNPAID" // #1775 C-1 — a plan with no settled payment is never approved — 409
   | "CHECKOUT_IN_PROGRESS" // the buyer's own direct checkout is still being paid — 409
   | "TOO_CLOSE_TO_START" // an unpaid approval whose first session starts too soon to pay — 409
+  | "EXPERT_NOT_VERIFIED" // an unpaid request for an expert who is not verified is never approved — 409
   | "RESCHEDULE_NO_LONGER_OPEN" // the confirmed proposal was answered or expired mid-move — 409
   | "PROPOSAL_AWAITING_CLIENT" // the consultant's own proposal with times is still open — 409
+  | "PROPOSE_TIMES_REQUIRED" // the expert's bare release of a paid session is answered by proposed times only — 409
+  | "NEEDS_ACCEPTANCE" // a re-placed time under 24 hours away needs the other side's acceptance — 409
   | "SESSION_HAS_REMEDY" // a session to be re-planned carries an incident remedy — 409
   | "USE_RETIME" // a webinar or class with a live seat is re-timed, never re-planned — 409
   | "BOOKING_LOCK_UNAVAILABLE" // the locking service is down; retry shortly — 503

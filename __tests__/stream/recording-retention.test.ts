@@ -28,6 +28,11 @@ jest.mock("../../lib/prisma", () => {
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingAssets: jest.fn(),
 }));
+// Retention alone: the upload and bucket arms have their own suite.
+jest.mock("../../lib/storage/r2-client", () => ({
+  ...jest.requireActual("../../lib/storage/r2-client"),
+  isR2Configured: () => false,
+}));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),

@@ -29,6 +29,7 @@ import {
   hasAnyOrgPermission,
   type OrgSurface,
 } from "@/lib/auth/org-permissions";
+import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
 
 const SESSION_LOOKUP_REPORT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -138,32 +139,21 @@ async function requireRoleGate(
   predicate: (role: UserRole | undefined) => boolean,
   message: string,
   { expectUser = false }: ApiAuthOptions = {},
+  code?: string,
 ): Promise<ApiAuthResult> {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
   if (!predicate(auth.session.user.role as UserRole | undefined)) {
-    return { error: forbiddenResponse(message) };
+    return { error: forbiddenResponse(message, code) };
   }
   const changed = expectUser && (await identityChanged(auth.session.user.id));
   if (changed) return { error: changed };
   return { session: auth.session };
 }
 
-/** Strict ADMIN-only auth. */
-export async function requireAdminAuth(): Promise<ApiAuthResult> {
-  return requireRoleGate(
-    (role) => role === "ADMIN",
-    "Forbidden — admin access required",
-  );
-}
-
-/** Privileged operator auth — ADMIN or STAFF. */
-export async function requirePrivilegedAuth(): Promise<ApiAuthResult> {
-  return requireRoleGate(
-    (role) => isPrivileged(role),
-    "Forbidden — admin or staff access required",
-  );
-}
+/** The 403 sentence for a role that cannot open a back-office surface. */
+export const BACKOFFICE_FORBIDDEN_MESSAGE =
+  "Your role can't open this part of the back office.";
 
 /** Surface-scoped back-office auth. */
 export async function requireBackofficeSurface(
@@ -172,8 +162,9 @@ export async function requireBackofficeSurface(
 ): Promise<ApiAuthResult> {
   return requireRoleGate(
     (role) => !!role && hasBackofficePermission(role, surface),
-    "Forbidden — insufficient back-office permissions",
+    BACKOFFICE_FORBIDDEN_MESSAGE,
     options,
+    "FORBIDDEN",
   );
 }
 
@@ -195,9 +186,15 @@ export function checkOwnership(
   return session.user[profileKeyMap[profileType]] === resourceOwnerId;
 }
 
-/** Creates a standardized 403 Forbidden response. */
-export function forbiddenResponse(message = "Forbidden"): NextResponse {
-  return NextResponse.json({ error: message }, { status: 403 });
+/** Creates a standardized 403 Forbidden response; `code` is added when given. */
+export function forbiddenResponse(
+  message = "Forbidden",
+  code?: string,
+): NextResponse {
+  return NextResponse.json(
+    code ? { error: message, code } : { error: message },
+    { status: 403 },
+  );
 }
 
 async function hasOrgEventAccess(
@@ -296,9 +293,13 @@ async function authorizeGroupEvent(
   if (!row) return false;
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
+  // The plan's own expert, on an organisation's plan only while its active expert.
+  const managesAsNamedExpert =
+    !!consultantProfileId &&
+    consultantProfileId === plan.consultantProfileId &&
+    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
-    (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.consultantProfileId) ||
+    managesAsNamedExpert ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
@@ -649,5 +650,24 @@ export async function resolveEventHostActor(
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))
     ? "host-org"
+    : null;
+}
+
+/** The host-org membership a `host-org` actor acts through, for its audit row. */
+export async function resolveHostOrgMembership(
+  userId: string,
+  eventType: EventType,
+  eventId: string,
+): Promise<{ organizationId: string; membershipId: string } | null> {
+  const plan = await findEventPlanOwner(eventType, eventId);
+  if (!plan?.organizationId) return null;
+  const member = await prisma.membership.findUnique({
+    where: {
+      userId_organizationId: { userId, organizationId: plan.organizationId },
+    },
+    select: { id: true },
+  });
+  return member
+    ? { organizationId: plan.organizationId, membershipId: member.id }
     : null;
 }

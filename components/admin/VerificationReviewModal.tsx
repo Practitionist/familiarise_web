@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { z } from "zod";
 import Image from "next/image";
 import {
   Dialog,
@@ -44,64 +45,13 @@ import {
   VERIFICATION_DOCUMENT_ISSUE_LABEL,
   VERIFICATION_DOCUMENT_ISSUE_VALUES,
 } from "@/lib/labels/verification-labels";
-
-interface Document {
-  id: string;
-  fileName: string;
-  originalName: string;
-  fileUrl: string;
-  description?: string | null;
-  isValid?: boolean | null;
-  staffFeedback?: string | null;
-}
-
-interface ProfileVerification {
-  id: string;
-  status: string;
-  notes: string | null;
-  rejectionReason?: string | null;
-  feedbackDetails?: string | null;
-  submittedAt: string;
-  consultant: {
-    profileId: string;
-    userId: string;
-    name: string | null;
-    email: string;
-    image?: string | null;
-    linkedinUrl?: string | null;
-    bio?: string | null;
-    domain: string;
-    experience: number | null;
-    headline: string | null;
-    description?: string | null;
-    isVerified: boolean;
-    verificationStatus: string;
-    subDomains?: { id: string; name: string }[];
-    workExperiences?: {
-      id: string;
-      company: string;
-      title: string;
-      startDate: string;
-      endDate?: string | null;
-      current: boolean;
-    }[];
-    education?: {
-      id: string;
-      institution: string;
-      degree: string;
-      field: string;
-      startYear: number;
-      endYear?: number | null;
-    }[];
-    certifications?: {
-      id: string;
-      name: string;
-      issuer: string;
-      issueDate: string;
-    }[];
-  };
-  documents: Document[];
-}
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
+import { verificationReviewBody } from "@/lib/backoffice/people-door-bodies";
+import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
+import { verificationStatus } from "@/lib/labels/backoffice-labels";
+import { documentDownloadPath } from "@/lib/verification/documents";
+import { OperatorTime } from "@/lib/time/operator-time";
 
 interface DocumentFeedback {
   documentId: string;
@@ -112,7 +62,7 @@ interface DocumentFeedback {
 }
 
 interface VerificationReviewModalProps {
-  verification: ProfileVerification | null;
+  verification: VerificationItem | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onVerificationComplete: () => void;
@@ -129,6 +79,7 @@ export function VerificationReviewModal({
   const [submitting, setSubmitting] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
   const [feedbackDetails, setFeedbackDetails] = useState("");
+  const [auditReason, setAuditReason] = useState("");
   const [documentFeedback, setDocumentFeedback] = useState<
     Record<string, DocumentFeedback>
   >({});
@@ -138,9 +89,17 @@ export function VerificationReviewModal({
   const resetForm = () => {
     setRejectionReason("");
     setFeedbackDetails("");
+    setAuditReason("");
     setDocumentFeedback({});
     setShowDetailedFeedback(false);
   };
+
+  // A new applicant starts from an empty form, however the last one was dismissed.
+  const [formFor, setFormFor] = useState(verification?.id ?? null);
+  if ((verification?.id ?? null) !== formFor) {
+    setFormFor(verification?.id ?? null);
+    resetForm();
+  }
 
   const handleDocumentValidityChange = (docId: string, isValid: boolean) => {
     setDocumentFeedback((prev) => ({
@@ -181,6 +140,12 @@ export function VerificationReviewModal({
     }));
   };
 
+  // The decision doors stay off until their reasons would pass the server's checks.
+  const auditReasonReady = opsReasonSchema.safeParse(auditReason).success;
+  const applicantReasonReady = rejectionReason.trim().length > 0;
+  // The review door refuses to approve a request with no documents (NO_DOCUMENTS); Approve mirrors it.
+  const hasDocuments = (verification?.documents.length ?? 0) > 0;
+
   const handleVerification = async (
     status: "APPROVED" | "REJECTED" | "NEEDS_INFO",
   ) => {
@@ -200,22 +165,20 @@ export function VerificationReviewModal({
       return;
     }
 
+    const reason = opsReasonSchema.safeParse(auditReason);
+    if (!reason.success) {
+      toast({
+        title: "Reason Required",
+        description: reason.error.issues[0]?.message,
+        variant: "destructive",
+      });
+      return;
+    }
+
     try {
       setSubmitting(true);
 
-      const payload: Record<string, unknown> = {
-        status,
-      };
-
-      if (status === "REJECTED" || status === "NEEDS_INFO") {
-        payload.rejectionReason = rejectionReason.trim();
-        if (feedbackDetails.trim()) {
-          payload.feedbackDetails = feedbackDetails.trim();
-        }
-      }
-
-      // Include document feedback if any. Every flagged document needs a
-      // reason code — the server refuses otherwise (ISSUE_REQUIRED).
+      // Every flagged document needs a reason code; the server refuses otherwise.
       const docFeedbackArray = Object.values(documentFeedback).filter(
         (df) => df.documentId,
       );
@@ -232,9 +195,13 @@ export function VerificationReviewModal({
         setSubmitting(false);
         return;
       }
-      if (docFeedbackArray.length > 0) {
-        payload.documentFeedback = docFeedbackArray;
-      }
+      const payload = verificationReviewBody({
+        status,
+        reason: reason.data,
+        applicantReason: rejectionReason,
+        feedbackDetails,
+        documentFeedback: docFeedbackArray,
+      });
 
       const response = await fetch(`${apiBasePath}/${verification.id}`, {
         method: "PATCH",
@@ -243,8 +210,14 @@ export function VerificationReviewModal({
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to update verification");
+        const refusal = z
+          .object({ error: z.string() })
+          .safeParse(await response.json().catch(() => null));
+        throw new Error(
+          refusal.success
+            ? refusal.data.error
+            : "Failed to update verification",
+        );
       }
 
       const statusMessages = {
@@ -263,7 +236,7 @@ export function VerificationReviewModal({
       onVerificationComplete();
     } catch (error) {
       toast({
-        title: "Error",
+        title: "Couldn't save the review",
         description:
           error instanceof Error
             ? error.message
@@ -340,17 +313,7 @@ export function VerificationReviewModal({
                 )}
               </div>
             </div>
-            <Badge
-              className={
-                verification.status === "PENDING"
-                  ? "bg-amber-100 text-amber-700"
-                  : verification.status === "APPROVED"
-                    ? "bg-green-100 text-green-700"
-                    : "bg-red-100 text-red-700"
-              }
-            >
-              {verification.status}
-            </Badge>
+            <StatusBadge {...verificationStatus(verification.status)} />
           </div>
 
           {/* Applicant Notes */}
@@ -487,7 +450,7 @@ export function VerificationReviewModal({
                         <p className="text-sm text-zinc-500">{cert.issuer}</p>
                         <p className="text-xs text-zinc-400">
                           Issued:{" "}
-                          {new Date(cert.issueDate).toLocaleDateString()}
+                          <OperatorTime value={cert.issueDate} kind="date" />
                         </p>
                       </CardContent>
                     </Card>
@@ -504,6 +467,12 @@ export function VerificationReviewModal({
               <FileText className="h-4 w-4" />
               Verification Documents ({verification.documents.length})
             </Label>
+            {!hasDocuments && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                No documents are attached, so this request cannot be approved.
+                Use Request Changes to ask for them.
+              </p>
+            )}
             <div className="space-y-3 mt-2">
               {verification.documents.map((doc) => (
                 <Card key={doc.id}>
@@ -521,18 +490,11 @@ export function VerificationReviewModal({
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
-                              if (doc.fileUrl) {
-                                window.open(
-                                  doc.fileUrl,
-                                  "_blank",
-                                  "noopener,noreferrer",
-                                );
-                              } else {
-                                console.error(
-                                  "No document URL found for document",
-                                  doc.id,
-                                );
-                              }
+                              window.open(
+                                `${documentDownloadPath(doc.id)}?disposition=inline`,
+                                "_blank",
+                                "noopener,noreferrer",
+                              );
                             }}
                           >
                             <Eye className="h-3 w-3 mr-1" />
@@ -646,6 +608,24 @@ export function VerificationReviewModal({
                 />
               </CollapsibleContent>
             </Collapsible>
+
+            <div>
+              <Label htmlFor="auditReason">
+                Reason for the audit log{" "}
+                <span className="text-xs text-zinc-400">
+                  (required, at least 5 characters; the applicant does not see
+                  it)
+                </span>
+              </Label>
+              <Textarea
+                id="auditReason"
+                placeholder="e.g., ID and certificates match the profile"
+                value={auditReason}
+                onChange={(e) => setAuditReason(e.target.value)}
+                rows={2}
+                className="mt-1"
+              />
+            </div>
           </div>
         </div>
 
@@ -664,7 +644,7 @@ export function VerificationReviewModal({
             variant="outline"
             className="text-amber-600 border-amber-200 hover:bg-amber-50"
             onClick={() => handleVerification("NEEDS_INFO")}
-            disabled={submitting}
+            disabled={submitting || !auditReasonReady || !applicantReasonReady}
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -677,7 +657,7 @@ export function VerificationReviewModal({
             variant="outline"
             className="text-red-600 border-red-200 hover:bg-red-50"
             onClick={() => handleVerification("REJECTED")}
-            disabled={submitting}
+            disabled={submitting || !auditReasonReady || !applicantReasonReady}
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -689,7 +669,7 @@ export function VerificationReviewModal({
           <Button
             className="bg-green-600 hover:bg-green-700"
             onClick={() => handleVerification("APPROVED")}
-            disabled={submitting}
+            disabled={submitting || !auditReasonReady || !hasDocuments}
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />

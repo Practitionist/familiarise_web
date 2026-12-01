@@ -1,5 +1,16 @@
 import prisma, { type Tx } from "@/lib/prisma";
+import {
+  ATTENDANCE_SETTLE_DELAY_MS,
+  ATTENDANCE_SETTLE_WAIT_MS,
+  attendanceReadableAt,
+  SETTLE_MEETING_SELECT,
+  settleOccurrenceAttendance,
+} from "@/lib/meetings/settle-attendance";
 import { liveParticipant } from "@/lib/booking/participants";
+import {
+  isPublicExpertProfile,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
 import type {
   AppointmentsType,
   ReviewActor,
@@ -93,37 +104,14 @@ export function heldOccurrence(userId: string) {
     completionStatus: {
       notIn: ["CANCELLED", "RESCHEDULED"] as OccurrenceCompletionStatus[],
     },
-    // Not "the call happened" — "YOU were at the call". A COMPLETED slot the
-    // user never joined used to qualify, so a no-show could rate a session they
-    // did not attend and it fed the consultant's quality signal. Two ways in:
+    // Not "the call happened" — "YOU were at the call". Three ways in:
     OR: [
-      // 1. You were demonstrably there, AND the call is over. This cannot key
-      //    on `completionStatus` alone: that only flips when the
-      //    call.session_ended webhook lands, which fires after the LAST
-      //    participant leaves plus an inactivity timeout — so a post-call
-      //    prompt keyed on it shows nothing to whoever leaves first.
-      //
-      //    The attendance row alone is not enough either: it is written when a
-      //    participant JOINS, so on its own this qualified a slot that was
-      //    still running, and a consultee could rate mid-call — moving the
-      //    consultant's public ranking before the session had finished, since
-      //    the review route recomputes the published score immediately.
-      //    Testing `endedAt` rather than the clock keeps the property above:
-      //    the host closing the room releases everyone, including whoever left
-      //    first. The booked window is the fallback when nothing closed it.
-      //
-      //    #1554 — attendance is keyed to the call itself
-      //    (MeetingAttendance.appointmentOccurrenceId), so no Meeting join.
+      // 1. Stream's settled record of the call shows you in it. The record is
+      //    stored only once nobody can rejoin or reopen the room, so a learner
+      //    can never rate a call that is still running.
       {
-        AND: [
-          { attendances: { some: { userId } } },
-          {
-            OR: [
-              { meeting: { endedAt: { not: null } } },
-              { endsAt: { lt: new Date() } },
-            ],
-          },
-        ],
+        meeting: { attendanceSettledAt: { not: null } },
+        presences: { some: { userId } },
       },
       // 2. Nobody COULD have recorded it. UNVERIFIED means "past, with no
       //    Meeting", which is what an offline session looks like —
@@ -141,8 +129,80 @@ export function heldOccurrence(userId: string) {
           },
         ],
       },
+      // 3. A call held before attendance came from Stream's record, with your
+      //    MeetingAttendance row and a closed room. Nothing writes those rows now,
+      //    so this keeps every session the earlier rule accepted and admits no new one.
+      {
+        AND: [
+          { attendances: { some: { userId } } },
+          {
+            OR: [
+              { meeting: { endedAt: { not: null } } },
+              { endsAt: { lt: new Date() } },
+            ],
+          },
+        ],
+      },
     ],
   };
+}
+
+/** One room per page load; the sweep settles the rest. */
+const ON_DEMAND_SETTLE_LIMIT = 1;
+
+/** Candidate rooms read per page load; an extended room may not be readable yet, so a few are checked for one that is. */
+const ON_DEMAND_CANDIDATES = 5;
+
+/** The whole on-demand Stream read must answer within this, leaving the request's own queries room inside the ~26 s function limit. */
+export const ON_DEMAND_SETTLE_BUDGET_MS = 8_000;
+
+/**
+ * Stores Stream's record for this learner's recently ended sessions that the
+ * sweep has not settled yet, so the rating prompt appears once the record is readable (six hours after the room end).
+ * `occurrenceId` names the session a request is about; otherwise the newest
+ * readable room is taken. A session Stream cannot answer for yet is left for a later page load.
+ */
+export async function settleRecentAttendance(
+  userId: string,
+  scope: { appointmentId?: string; occurrenceId?: string } = {},
+  now: Date = new Date(),
+): Promise<void> {
+  const rooms = await prisma.meeting.findMany({
+    where: {
+      endedAt: { not: null },
+      attendanceSettledAt: null,
+      occurrence: {
+        ...(scope.appointmentId ? { appointmentId: scope.appointmentId } : {}),
+        ...(scope.occurrenceId ? { id: scope.occurrenceId } : {}),
+        deletedAt: null,
+        // No room is readable within six hours of its booked end; an extension is checked below.
+        endsAt: {
+          lt: new Date(now.getTime() - ATTENDANCE_SETTLE_DELAY_MS),
+          gt: new Date(now.getTime() - ATTENDANCE_SETTLE_WAIT_MS),
+        },
+        appointment: { participants: { some: { userId } } },
+      },
+    },
+    select: {
+      ...SETTLE_MEETING_SELECT,
+      occurrence: { select: { id: true, endsAt: true } },
+    },
+    orderBy: { occurrence: { endsAt: "desc" } },
+    take: ON_DEMAND_CANDIDATES,
+  });
+  // A room extended past the booked end and not yet readable never takes the one slot.
+  const readable = rooms
+    .map(({ occurrence, ...meeting }) => ({
+      occurrenceId: occurrence.id,
+      endsAt: occurrence.endsAt,
+      meeting,
+    }))
+    .filter((target) => attendanceReadableAt(target) <= now)
+    .slice(0, ON_DEMAND_SETTLE_LIMIT);
+  const deadlineAt = Date.now() + ON_DEMAND_SETTLE_BUDGET_MS;
+  for (const target of readable) {
+    await settleOccurrenceAttendance(target, { now, deadlineAt });
+  }
 }
 
 /** A review row, reduced to what the score needs. */
@@ -593,12 +653,15 @@ export interface ReviewableSession {
   title: string;
   heldAt: Date | null;
   reviewed: boolean;
+  /** Whether the expert's public profile is served, so the form promises only what is true. */
+  profileIsPublic: boolean;
   /** This consultee's own review of this session, if they have written one. */
   existingReview: {
     id: string;
     rating: number;
     reviewDescription: string | null;
     ratingCause: RatingCause | null;
+    isAnonymous: boolean;
   } | null;
 }
 
@@ -709,7 +772,10 @@ function loadReviewableAppointments(
               title: true,
               consultantProfileId: true,
               consultantProfile: {
-                select: { user: { select: { name: true } } },
+                select: {
+                  ...publicProfileFacts,
+                  user: { select: { name: true } },
+                },
               },
             },
           },
@@ -722,7 +788,10 @@ function loadReviewableAppointments(
               title: true,
               consultantProfileId: true,
               consultantProfile: {
-                select: { user: { select: { name: true } } },
+                select: {
+                  ...publicProfileFacts,
+                  user: { select: { name: true } },
+                },
               },
             },
           },
@@ -731,7 +800,9 @@ function loadReviewableAppointments(
       trial: {
         select: {
           consultantProfileId: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          consultantProfile: {
+            select: { ...publicProfileFacts, user: { select: { name: true } } },
+          },
         },
       },
       webinar: {
@@ -741,7 +812,10 @@ function loadReviewableAppointments(
               title: true,
               consultantProfileId: true,
               consultantProfile: {
-                select: { user: { select: { name: true } } },
+                select: {
+                  ...publicProfileFacts,
+                  user: { select: { name: true } },
+                },
               },
             },
           },
@@ -754,7 +828,10 @@ function loadReviewableAppointments(
               title: true,
               consultantProfileId: true,
               consultantProfile: {
-                select: { user: { select: { name: true } } },
+                select: {
+                  ...publicProfileFacts,
+                  user: { select: { name: true } },
+                },
               },
             },
           },
@@ -814,6 +891,14 @@ function describe(
   // Group plans may carry no consultant at all; there is nobody to review.
   if (!consultantProfileId) return null;
 
+  const profile =
+    row.consultation?.consultationPlan?.consultantProfile ??
+    row.subscription?.subscriptionPlan?.consultantProfile ??
+    row.trial?.consultantProfile ??
+    row.webinar?.webinarPlan?.consultantProfile ??
+    row.class?.classPlan?.consultantProfile ??
+    null;
+
   const track = trackForAppointment(row);
   // Group only. A 1:1 review is one data point by construction now, so a bucket
   // key for it would be a column that always holds exactly one row.
@@ -828,13 +913,7 @@ function describe(
   return {
     appointmentId: row.id,
     consultantProfileId,
-    consultantName:
-      row.consultation?.consultationPlan?.consultantProfile?.user?.name ??
-      row.subscription?.subscriptionPlan?.consultantProfile?.user?.name ??
-      row.trial?.consultantProfile?.user?.name ??
-      row.webinar?.webinarPlan?.consultantProfile?.user?.name ??
-      row.class?.classPlan?.consultantProfile?.user?.name ??
-      null,
+    consultantName: profile?.user?.name ?? null,
     track,
     ratingUnitId,
     appointmentType: row.appointmentType,
@@ -846,6 +925,7 @@ function describe(
       "Session",
     heldAt: row.occurrences[0]?.endsAt ?? null,
     reviewed: Boolean(existingReview),
+    profileIsPublic: profile ? isPublicExpertProfile(profile) : false,
     existingReview,
   };
 }
@@ -977,6 +1057,7 @@ export async function listReviewableSessions(
   consultantProfileId?: string,
   options?: { unreviewedOnly?: boolean },
 ): Promise<ReviewableSession[]> {
+  await settleRecentAttendance(userId);
   const rows = await loadReviewableAppointments(
     consulteeProfileId,
     userId,
@@ -1000,6 +1081,7 @@ export async function resolveReviewableSession(
   userId: string,
   appointmentId: string,
 ): Promise<ReviewableSession | null> {
+  await settleRecentAttendance(userId, { appointmentId });
   const rows = await loadReviewableAppointments(
     consulteeProfileId,
     userId,

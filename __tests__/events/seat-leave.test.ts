@@ -9,11 +9,18 @@
  * (decision 6); an organiser removal is untouched.
  */
 
-const refundSeat = jest.fn(async () => ({
-  amountRefundedPaise: 100_000,
-  refundPct: 100,
-  rail: "GATEWAY",
-}));
+const refundSeat = jest.fn(
+  async (): Promise<{
+    amountRefundedPaise: number;
+    refundPct: number;
+    rail: string;
+    pending?: boolean;
+  }> => ({
+    amountRefundedPaise: 100_000,
+    refundPct: 100,
+    rail: "GATEWAY",
+  }),
+);
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 jest.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
@@ -21,6 +28,10 @@ jest.mock("@/lib/booking/event-waitlist", () => ({
   markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
   expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
   hasLapsedEventWaitlist: jest.fn(async () => false),
+}));
+const notifySeatRemoved = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("@/lib/booking/seat-removed-notice", () => ({
+  notifySeatRemoved: (...a: unknown[]) => notifySeatRemoved(...a),
 }));
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: (...a: unknown[]) => refundSeat(...(a as [])),
@@ -46,18 +57,24 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 
 const joinedAt = new Date("2026-09-01T00:00:00Z");
 const slot = { startsAt: new Date(), movedAt: null as Date | null };
-const release = jest.fn(async () => ({ count: 1 }));
+// The CAS returns the moved seat, so its SEAT history row can be written.
+const release = jest.fn(async (_args?: unknown) => [
+  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "CONSULTEE" },
+]);
+const seatHistory = jest.fn(async (_args?: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
   const tx = {
     appointmentParticipant: {
       findFirst: jest.fn(async () => ({
         id: "part-1",
+        status: "CONFIRMED",
         appointmentId: "apt-1",
         createdAt: joinedAt,
         refundWindowHours: null,
       })),
-      updateMany: (...a: unknown[]) => release(...(a as [])),
+      updateManyAndReturn: (a: unknown) => release(a),
     },
+    bookingStatusHistory: { createMany: (a: unknown) => seatHistory(a) },
     webinar: {
       findUnique: jest.fn(async () => ({
         webinarPlan: { refundWindowHours: 24 },
@@ -68,6 +85,8 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => ({
         id: "pay-1",
         amount: 100_000,
+        originalAmount: 100_000,
+        paymentIntent: "order_1",
         currency: "INR",
         createdAt: joinedAt,
         refunds: [],
@@ -127,6 +146,43 @@ it("releases and refunds in full 30 h before, keyed on the seat", async () => {
     expect.objectContaining({ mode: "full", dedupeKey: "seat-leave:part-1" }),
   );
 });
+
+it.each([
+  ["a self-leave", true, "self_leave", "u-1", undefined],
+  ["an organiser removal", false, "organiser_removal", "u-host", "u-host"],
+])(
+  "%s writes its SEAT row on the release's CAS, and marks only a removal",
+  async (_label, isSelfLeave, reason, actor, removedBy) => {
+    slot.startsAt = inHours(30);
+    await leave(isSelfLeave);
+    expect(release).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          { id: "part-1", role: "CONSULTEE" },
+          { status: { in: ["CONFIRMED"] } },
+        ],
+      },
+      data: {
+        status: "CANCELLED",
+        ...(removedBy ? { removedByUserId: removedBy } : {}),
+      },
+      select: { id: true, appointmentId: true, userId: true, role: true },
+    });
+    expect(seatHistory).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          entity: "SEAT",
+          entityId: "part-1",
+          appointmentId: "apt-1",
+          fromStatus: "CONFIRMED",
+          toStatus: "CANCELLED",
+          reason,
+          actorUserId: actor,
+        }),
+      ],
+    });
+  },
+);
 
 it("stages the seat-opened notice in the release commit and finishes it after", async () => {
   slot.startsAt = inHours(30);
@@ -222,6 +278,59 @@ it("leaves an organiser removal untouched (full, organiser-initiated)", async ()
   );
 });
 
+it("tells an attendee removed from a free seat, who gets no refund notice", async () => {
+  slot.startsAt = inHours(1);
+  await leave(false);
+  expect(notifySeatRemoved).not.toHaveBeenCalled();
+  const { default: db } = jest.requireMock("../../lib/prisma") as {
+    default: {
+      $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
+    };
+  };
+  const tx = (await db.$transaction((t) => t)) as {
+    payment: { findFirst: jest.Mock };
+  };
+  tx.payment.findFirst.mockResolvedValueOnce({
+    id: "pay-free",
+    amount: 0,
+    originalAmount: 0,
+    paymentIntent: "free_1",
+    currency: "INR",
+    createdAt: joinedAt,
+    refunds: [],
+    disputes: [],
+    appointment: { cancellationPolicy: null },
+  });
+  refundSeat.mockResolvedValueOnce({
+    amountRefundedPaise: 0,
+    refundPct: 100,
+    rail: null as unknown as string,
+  });
+  await leave(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(notifySeatRemoved).toHaveBeenCalledWith(
+    expect.objectContaining({ attendeeUserId: "u-1" }),
+  );
+});
+
+it("a host removal whose refund is still settling says the refund has started", async () => {
+  slot.startsAt = inHours(1);
+  refundSeat.mockResolvedValueOnce({
+    amountRefundedPaise: 50_000,
+    refundPct: 100,
+    rail: "GATEWAY",
+    pending: true,
+  });
+  await leave(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(notifySeatRemoved).toHaveBeenCalledWith(
+    expect.objectContaining({
+      attendeeUserId: "u-1",
+      refundText: expect.stringContaining("refund has started"),
+    }),
+  );
+});
+
 it("a re-plan with unchanged times is not a move; a changed one is", () => {
   const prior = {
     ordinal: 3,
@@ -243,11 +352,12 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
         appointmentParticipant: {
           findFirst: async () => ({
             id: "part-1",
+            status: "CONFIRMED",
             appointmentId: "apt-1",
             createdAt: joinedAt,
             refundWindowHours: null,
           }),
-          updateMany: release,
+          updateManyAndReturn: release,
         },
         appointment: {
           findUnique: async () => ({
@@ -255,6 +365,8 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
           }),
         },
         appointmentOccurrence: { findMany: async () => [] },
+        // The leave reads the seat's payment once, before the rule runs.
+        payment: { findFirst: async () => null },
       }),
   );
   await expect(

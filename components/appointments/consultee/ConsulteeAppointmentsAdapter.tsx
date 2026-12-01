@@ -23,7 +23,10 @@ import {
   getJoinableOccurrence,
   occurrencesAllowReschedule,
 } from "@/lib/appointments/occurrences";
-import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
+import {
+  allowsAgreedShortNotice,
+  rescheduleReleasable,
+} from "@/lib/booking/reschedule-proposals";
 import {
   consulteeDestructiveAction,
   consulteeMayReschedule,
@@ -36,6 +39,8 @@ import {
   isConfirmedStatus,
   isInactiveStatus,
   isPendingPaymentStatus,
+  isUnpaidSeat,
+  seatLapsedOrReleased,
 } from "@/lib/appointments/status";
 import type {
   AppointmentVM,
@@ -43,7 +48,16 @@ import type {
 } from "@/lib/appointments/view-model";
 import { useEventActions } from "@/components/appointments/consultee/useEventActions";
 import { CancelConfirmationDialog } from "@/components/appointments/consultee/CancelConfirmationDialog";
-import type { ShownCancelQuote } from "@/lib/appointments/cancel-requote";
+import {
+  applyRefundRequote,
+  cancelPreviewQueryKey,
+  paymentLandedUnderClick,
+  readRefundQuoteChanged,
+  refundChangedToast,
+  type ShownCancelQuote,
+} from "@/lib/appointments/cancel-requote";
+import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { trialCancelRequest } from "@/schemas/trials";
 import { bookingPayHref } from "@/lib/appointments/trial-checkout-href";
 import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 import { OPS_HINT_LABEL } from "@/components/appointments/OperatorOpsHint";
@@ -391,7 +405,12 @@ export function useConsulteeAppointmentsAdapter(options?: {
       joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
       now,
     });
-    if (joinable && isConfirmedStatus(vm.status) && vm.raw.appointment) {
+    if (
+      joinable &&
+      isConfirmedStatus(vm.status) &&
+      !isUnpaidSeat(vm) &&
+      vm.raw.appointment
+    ) {
       return {
         kind: "join",
         label: "Join",
@@ -416,7 +435,10 @@ export function useConsulteeAppointmentsAdapter(options?: {
 
   const overflowItems = (vm: AppointmentVM): OverflowItem[] => {
     const items: OverflowItem[] = [];
-    const inactive = isInactiveStatus(vm.status);
+    // A seat that no longer holds a place offers no chat, calendar or leave.
+    if (seatLapsedOrReleased(vm)) return items;
+    // A row the list files under Cancelled (a lapsed hold, a given-back seat) offers no live action.
+    const inactive = isInactiveStatus(vm.status) || vm.bucket === "cancelled";
     const slots = vm.raw.rawOccurrences ?? [];
     // #1163 — a live proposal outranks every other action: until it is
     // answered the row just says "awaiting confirmation". Navigation, not a
@@ -443,7 +465,9 @@ export function useConsulteeAppointmentsAdapter(options?: {
       !inactive &&
       rescheduleStatusOk(vm.kind, vm.status) &&
       occurrencesAllowReschedule(slots) &&
-      rescheduleReleasable(slots),
+      rescheduleReleasable(slots, new Date(), {
+        agreedShortNotice: allowsAgreedShortNotice(vm.kind),
+      }),
     );
     const destructive = consulteeDestructiveAction(vm.kind);
     const mayCancel =
@@ -587,33 +611,54 @@ export function useConsulteeAppointmentsAdapter(options?: {
   // #1846 — the quoted cancel: DELETE carries the refund the dialog showed,
   // and the server refunds only that amount. A changed quote answers 409; the
   // preview refetches so the dialog shows the new number before a retry.
+  /** Resolves false when the dialog stays open: a re-quoted refund or a refusal to read. True closes it. */
   const cancelTrial = async (
     id: string,
     title: string,
-    quote?: { estimatedRefundPaise: number },
-  ) => {
-    const response = await fetch(`/api/trials/${id}`, {
+    quote?: ShownCancelQuote,
+  ): Promise<boolean> => {
+    const previewUrl = `/api/trials/${id}/cancel/preview`;
+    const { url, body } = trialCancelRequest(id, quote);
+    const response = await fetch(url, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        quote ? { confirmedRefundPaise: quote.estimatedRefundPaise } : {},
-      ),
+      body: JSON.stringify(body),
     });
-    const data = await response.json().catch(() => ({}));
+    const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
+      const requote =
+        response.status === 409 ? readRefundQuoteChanged(data) : null;
+      // Clicked on an unpaid screen and the payment has since landed: reopen on the paid quote.
+      if (requote && paymentLandedUnderClick(quote)) {
+        toast({
+          title: "Your payment just went through",
+          description: "Review the refund before you cancel.",
+        });
+        return true;
+      }
+      if (requote) {
+        const currency = applyRefundRequote(queryClient, previewUrl, requote);
+        toast(refundChangedToast(requote, currency));
+        return false;
+      }
       if (response.status === 409) {
         void queryClient.invalidateQueries({
-          queryKey: ["cancel-refund-preview"],
+          queryKey: cancelPreviewQueryKey(previewUrl),
         });
+        toast({
+          title: "This trial can't be cancelled right now",
+          description: errorMessageFromBody(data, "Failed to cancel trial"),
+          variant: "destructive",
+        });
+        return false;
       }
-      throw new Error(
-        (data as { error?: string }).error || "Failed to cancel trial",
-      );
+      throw new Error(errorMessageFromBody(data, "Failed to cancel trial"));
     }
     toast({
       title: "Trial cancelled",
       description: `Your trial "${title}" has been cancelled.`,
     });
+    return true;
   };
 
   const leaveEvent = async (
@@ -654,7 +699,10 @@ export function useConsulteeAppointmentsAdapter(options?: {
     const destructive = consulteeDestructiveAction(activeVm.kind);
 
     if (destructive === "cancel-booking") {
-      if (await actions.handleCancelConfirm(quote)) closeDialog();
+      if (await actions.handleCancelConfirm(quote)) {
+        invalidateBookings();
+        closeDialog();
+      }
       return;
     }
 
@@ -662,7 +710,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
     try {
       if (destructive === "cancel-trial") {
         if (!id) throw new Error("Trial id is missing");
-        await cancelTrial(id, activeVm.title, quote);
+        if (!(await cancelTrial(id, activeVm.title, quote))) return;
       } else if (destructive === "leave-event") {
         if (!id) throw new Error("Event id is missing");
         const userId = session?.user?.id;
@@ -671,13 +719,33 @@ export function useConsulteeAppointmentsAdapter(options?: {
           throw new Error("Only webinars and classes support leave-event");
         }
         await leaveEvent(activeVm.kind, id, userId, activeVm.title);
+        // The seat is released, so its detail page no longer answers: go to the list, drop it.
+        closeDialog();
+        if (consulteeId) {
+          router.push(
+            `/dashboard/consultee/${consulteeId}/appointments?tab=cancelled`,
+          );
+          void queryClient.invalidateQueries({
+            queryKey: ["consultee-events", consulteeId],
+          });
+        }
+        if (activeVm.appointmentId) {
+          queryClient.removeQueries({
+            queryKey: ["appointment-detail", activeVm.appointmentId],
+            exact: true,
+          });
+        }
+        return;
       }
       closeDialog();
       invalidateBookings();
     } catch (error) {
       Sentry.captureException(error);
       toast({
-        title: "Error",
+        title:
+          destructive === "leave-event"
+            ? "Couldn't leave this event"
+            : "Couldn't cancel this trial",
         description:
           error instanceof Error ? error.message : "Something went wrong",
         variant: "destructive",

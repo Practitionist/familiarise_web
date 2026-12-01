@@ -5,15 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -23,14 +15,18 @@ import {
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
 import { Label } from "@/components/ui/label";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { Stat, StatRow } from "@/components/dashboard/Stat";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { humanizeEnum, type Tone } from "@/lib/ui/tone";
+import { humanizeEnum } from "@/lib/ui/tone";
+import { bookingStatus } from "@/lib/appointments/booking-status";
+import { gatewayLabel } from "@/lib/labels/money-labels";
+import { paymentStatusBadge } from "@/lib/labels/session-labels";
 import { AwaitingPaymentPanel } from "./AwaitingPaymentPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Search,
   Calendar,
   Clock,
   AlertTriangle,
@@ -40,15 +36,17 @@ import {
   BookOpen,
   RefreshCw,
   Loader2,
+  Sparkles,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useListParams } from "@/hooks/useListParams";
 import { AppointmentTimeline } from "./AppointmentTimeline";
-import { useZonedFormat } from "@/lib/time/zoned-format";
-import type {
-  StaffAppointment,
-  StaffAppointmentsPayload,
-} from "@/lib/data/staff-appointments";
+import { OperatorTime } from "@/lib/time/operator-time";
+import {
+  staffAppointmentsPayloadSchema,
+  type StaffAppointment,
+  type StaffAppointmentsPayload,
+} from "@/lib/data/staff-appointments-schema";
 
 type Appointment = StaffAppointment;
 
@@ -62,18 +60,57 @@ const getTypeIcon = (type: string) => {
       return Monitor;
     case "class":
       return BookOpen;
+    case "trial":
+      return Sparkles;
     default:
       return Calendar;
   }
 };
 
-/** #1527 — display status → tone (the derived tabs: scheduled/completed/issue). */
-const STATUS_TONE: Record<string, Tone> = {
-  scheduled: "info",
-  in_progress: "info",
-  completed: "success",
-  cancelled: "neutral",
-};
+/** The row's one status: a 1:1 by its booking words, a webinar or class as an event. */
+export function staffStatus(appointment: StaffAppointment) {
+  const { label, tone } = staffBookingStatus(appointment);
+  return { label, tone };
+}
+
+/** The drawer's line under the badge, such as the sessions waiting on a decision. */
+export function staffStatusLine(appointment: StaffAppointment): string {
+  return staffBookingStatus(appointment).line;
+}
+
+function staffBookingStatus(appointment: StaffAppointment) {
+  return bookingStatus(
+    {
+      kind: appointment.type.toUpperCase(),
+      status: appointment.status.toUpperCase(),
+      source: appointment.bookingSource,
+      paid: appointment.payment?.status === "SUCCEEDED",
+      // A lapsed hold reads Cancelled only on evidence: its payment expired or failed.
+      payLapsed:
+        appointment.payment?.status === "EXPIRED" ||
+        appointment.payment?.status === "FAILED",
+      payDeadline:
+        appointment.payment?.status === "PENDING"
+          ? appointment.payment.expiresAt
+          : undefined,
+      eventView: true,
+      parkedSessions: appointment.parkedSessions,
+      planEnded: appointment.planEnded,
+      reschedule: appointment.reschedule
+        ? {
+            by:
+              appointment.reschedule.initiatorRole === "CONSULTANT"
+                ? "CONSULTANT"
+                : "REQUESTER",
+            proposedStartsAt: null,
+            originalStartsAt: null,
+            expiresAt: appointment.reschedule.expiresAt,
+          }
+        : null,
+    },
+    "STAFF",
+  );
+}
 
 const TABS = [
   "all",
@@ -82,11 +119,6 @@ const TABS = [
   "scheduled",
   "completed",
 ] as const;
-
-// #1527 QA — date-fns patterns in the page's display zone (DisplayZoneProvider
-// in OperatorAppointmentsPage), not toLocaleString in the runtime zone.
-const DATE_PATTERN = "d MMM, hh:mm a";
-const FULL_DATE_PATTERN = "EEE, d MMM yyyy, hh:mm a";
 
 const formatCurrency = (amount: number, currency: string = "INR") => {
   return new Intl.NumberFormat("en-IN", {
@@ -101,33 +133,45 @@ const formatCurrency = (amount: number, currency: string = "INR") => {
 // a fetch waterfall. Filtered/paged views fall back to a client fetch.
 const DEFAULT_TYPE = "all";
 const DEFAULT_TAB = "all";
-const TYPE_FILTERS = new Set([
-  "consultation",
-  "subscription",
-  "webinar",
-  "class",
-]);
+export const TYPE_OPTIONS = [
+  { value: "all", label: "All Types" },
+  { value: "consultation", label: "Consultation" },
+  { value: "subscription", label: "Subscription" },
+  { value: "trial", label: "Trial" },
+  { value: "webinar", label: "Webinar" },
+  { value: "class", label: "Class" },
+];
+const TYPE_FILTERS = new Set(TYPE_OPTIONS.map((option) => option.value));
 
-// #890 — queryKey is structural: [scope, { page, type, status, search }].
-// The page.tsx prefetch uses the identical default object below.
-function appointmentsKey(args: {
-  page: number;
-  type: string;
-  status: string;
-  search: string;
-}) {
+type ListArgs = { page: number; type: string; status: string; search: string };
+
+// The query key is structural; the page's server prefetch uses the default object.
+function appointmentsKey(args: ListArgs) {
   return ["staff-appointments", args] as const;
+}
+
+async function fetchAppointments(
+  args: ListArgs,
+): Promise<StaffAppointmentsPayload> {
+  const params = new URLSearchParams();
+  params.set("page", args.page.toString());
+  if (args.type !== "all") params.set("type", args.type.toUpperCase());
+  if (args.status !== "all") params.set("status", args.status);
+  if (args.search) params.set("search", args.search);
+  const response = await fetch(`/api/staff/appointments?${params}`);
+  if (!response.ok) throw new Error("Failed to fetch appointments");
+  return staffAppointmentsPayloadSchema.parse(await response.json());
 }
 
 export function OperatorAppointmentsClient({
   beforeContent,
   renderOps,
 }: Readonly<{
-  beforeContent?: ReactNode;
+  /** Drawn above the list; `openBooking` opens one booking's drawer. */
+  beforeContent?: (openBooking: (appointmentId: string) => void) => ReactNode;
   renderOps?: (appointmentId: string) => ReactNode;
 }>) {
   const { toast } = useToast();
-  const zoned = useZonedFormat();
   // Page, type, tab and search live in the URL, so reload and Back keep a
   // triager's place.
   const list = useListParams({ filterKeys: ["tab", "type", "open"] });
@@ -135,7 +179,7 @@ export function OperatorAppointmentsClient({
   // #1527 — a support case's booking card lands here as `?open=<id>`: search
   // for it on All, then open it. Consumed into `q` below.
   const linkedOpen = list.filters.open;
-  const debouncedSearch = linkedOpen ?? list.q;
+  const search = linkedOpen ?? list.q;
   const urlTab = list.filters.tab ?? DEFAULT_TAB;
   const activeTab =
     !linkedOpen && (TABS as readonly string[]).includes(urlTab)
@@ -148,7 +192,7 @@ export function OperatorAppointmentsClient({
   const setTypeFilter = (next: string) =>
     list.setFilter("type", next === DEFAULT_TYPE ? null : next);
 
-  // An Awaiting-payment row opens its booking: search by id, then open it.
+  // A booking to open: found on the list's page, or read on its own by id.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(linkedOpen);
   useEffect(() => {
     if (linkedOpen) {
@@ -158,62 +202,68 @@ export function OperatorAppointmentsClient({
   const [selectedAppointment, setSelectedAppointment] =
     useState<Appointment | null>(null);
 
-  // The input keeps its own draft; the URL gets it after a pause. An outside
-  // change (openBooking, Back) replaces the draft, but the echo of our own
-  // write does not, or it would eat keys typed since (same as FilterBar).
-  const [searchQuery, setSearchQuery] = useState(debouncedSearch);
-  const [seenSearch, setSeenSearch] = useState(debouncedSearch);
-  const [emittedSearch, setEmittedSearch] = useState<string | null>(null);
-  if (debouncedSearch !== seenSearch) {
-    setSeenSearch(debouncedSearch);
-    if (debouncedSearch !== emittedSearch) setSearchQuery(debouncedSearch);
-  }
-  useEffect(() => {
-    if (searchQuery.trim() === debouncedSearch) return;
-    const timer = setTimeout(() => {
-      setEmittedSearch(searchQuery.trim());
-      setParams({ q: searchQuery });
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, debouncedSearch, setParams]);
-
-  const { data, isLoading, isFetching, refetch, error } =
-    useQuery<StaffAppointmentsPayload>({
-      queryKey: appointmentsKey({
-        page,
-        type: typeFilter,
-        status: activeTab,
-        search: debouncedSearch,
-      }),
-      // Tab, type, page and search all live in the key, so each combination is
-      // its own query. Same fix as #346 on the appointments list.
-      placeholderData: keepPreviousData,
-      queryFn: async () => {
-        const params = new URLSearchParams();
-        params.set("page", page.toString());
-        if (typeFilter !== "all") params.set("type", typeFilter.toUpperCase());
-        if (activeTab !== "all") params.set("status", activeTab);
-        if (debouncedSearch) params.set("search", debouncedSearch);
-
-        const response = await fetch(`/api/staff/appointments?${params}`);
-        if (!response.ok) throw new Error("Failed to fetch appointments");
-        return response.json();
-      },
-      refetchOnWindowFocus: false,
-      // The Awaiting payment tab reads its own source (approval payments).
-      enabled: activeTab !== "awaiting-payment",
-    });
+  const listArgs: ListArgs = {
+    page,
+    type: typeFilter,
+    status: activeTab,
+    search,
+  };
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isError,
+    isPlaceholderData,
+    refetch,
+    error,
+  } = useQuery<StaffAppointmentsPayload>({
+    queryKey: appointmentsKey(listArgs),
+    // Tab, type, page and search all live in the key, so each combination is
+    // its own query.
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchAppointments(listArgs),
+    refetchOnWindowFocus: false,
+    // The Awaiting payment tab reads its own source (approval payments).
+    enabled: activeTab !== "awaiting-payment",
+  });
+  // Opening a booking from the queue or Awaiting payment leaves the list's
+  // q/tab/type alone: the booking is read by id beside it.
+  const linkedArgs: ListArgs = {
+    page: 1,
+    type: DEFAULT_TYPE,
+    status: DEFAULT_TAB,
+    search: pendingOpenId ?? "",
+  };
+  const linked = useQuery<StaffAppointmentsPayload>({
+    queryKey: appointmentsKey(linkedArgs),
+    queryFn: () => fetchAppointments(linkedArgs),
+    refetchOnWindowFocus: false,
+    enabled: pendingOpenId !== null,
+  });
 
   useEffect(() => {
     if (error) {
       console.error("Error fetching appointments:", error);
       toast({
-        title: "Error",
+        title: "Couldn't load bookings",
         description: "Failed to load appointments",
         variant: "destructive",
       });
     }
   }, [error, toast]);
+
+  // The linked read fails out of sight of the list, so it says so twice: a toast and a retry above the list.
+  const linkedError = pendingOpenId !== null ? linked.error : null;
+  useEffect(() => {
+    if (linkedError) {
+      console.error("Error opening appointment:", linkedError);
+      toast({
+        title: "Couldn't open the booking",
+        description: "Failed to open the booking",
+        variant: "destructive",
+      });
+    }
+  }, [linkedError, toast]);
 
   // `isFetching` still drives the refresh button's spinner — that is what it is
   // for. It must NOT drive the panel body: with keepPreviousData the rows are
@@ -229,21 +279,33 @@ export function OperatorAppointmentsClient({
     completed: 0,
   };
   const totalPages = data?.pagination.totalPages ?? 1;
+  // Counts come only from this filter's own successful read, never a zero or the last filter's.
+  const countsShown = data !== undefined && !isPlaceholderData;
+  const countOf = (n: number) => (countsShown ? n : "—");
 
   // Sonar S3358 — an if/else chain instead of a nested ternary for which
   // tab panel renders.
-  let tabPanelKind: "awaiting-payment" | "loading" | "empty" | "list";
+  let tabPanelKind: "awaiting-payment" | "loading" | "error" | "empty" | "list";
   if (activeTab === "awaiting-payment") tabPanelKind = "awaiting-payment";
   else if (showLoadingPanel) tabPanelKind = "loading";
+  // The last filter's empty list says nothing about this one.
+  else if (isPlaceholderData && appointments.length === 0)
+    tabPanelKind = "loading";
+  // "No appointments found" is only ever the answer of a read that succeeded.
+  else if (isError && appointments.length === 0) tabPanelKind = "error";
   else if (appointments.length === 0) tabPanelKind = "empty";
   else tabPanelKind = "list";
 
   const openBooking = (appointmentId: string) => {
-    setParams({ q: appointmentId, filters: { tab: null, type: null } });
+    // A second click on a booking whose read failed asks again.
+    if (appointmentId === pendingOpenId && linked.isError) {
+      void linked.refetch();
+    }
     setPendingOpenId(appointmentId);
   };
   const toOpen = pendingOpenId
-    ? appointments.find((a) => a.id === pendingOpenId)
+    ? (appointments.find((a) => a.id === pendingOpenId) ??
+      linked.data?.appointments.find((a) => a.id === pendingOpenId))
     : undefined;
   if (toOpen) {
     setPendingOpenId(null);
@@ -269,19 +331,40 @@ export function OperatorAppointmentsClient({
         }
       />
 
-      {beforeContent}
+      {beforeContent?.(openBooking)}
+
+      {linkedError && (
+        <ErrorState
+          title="Couldn't open that booking"
+          description="The list below is unchanged. Try again to open it."
+          onRetry={() => void linked.refetch()}
+          error={linkedError}
+        />
+      )}
 
       {/* Global counts within the filters (#897), not the current page. */}
       <StatRow>
-        <Stat label="Appointments" value={counts.all} icon={Calendar} />
+        <Stat
+          label="Appointments"
+          value={countOf(counts.all)}
+          icon={Calendar}
+        />
         <Stat
           label="Issues"
-          value={counts.issues}
+          value={countOf(counts.issues)}
           icon={AlertTriangle}
-          tone={counts.issues > 0 ? "warning" : "neutral"}
+          tone={countsShown && counts.issues > 0 ? "warning" : "neutral"}
         />
-        <Stat label="Scheduled" value={counts.scheduled} icon={Clock} />
-        <Stat label="Completed" value={counts.completed} icon={CheckCircle2} />
+        <Stat
+          label="Scheduled"
+          value={countOf(counts.scheduled)}
+          icon={Clock}
+        />
+        <Stat
+          label="Completed"
+          value={countOf(counts.completed)}
+          icon={CheckCircle2}
+        />
       </StatRow>
 
       {/* Tabs and Filters */}
@@ -292,7 +375,7 @@ export function OperatorAppointmentsClient({
               <TabsTrigger value="all">All</TabsTrigger>
               <TabsTrigger value="issue" className="gap-1">
                 Issues
-                {counts.issues > 0 && (
+                {countsShown && counts.issues > 0 && (
                   <Badge variant="destructive" className="ml-1 h-5 px-1.5">
                     {counts.issues}
                   </Badge>
@@ -305,30 +388,26 @@ export function OperatorAppointmentsClient({
               <TabsTrigger value="completed">Completed</TabsTrigger>
             </TabsList>
 
-            <div className="flex gap-2">
-              <div className="relative flex-1 min-w-0">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  aria-label="Search appointments"
-                  placeholder="Search..."
-                  className="pl-9"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="w-full max-w-[10rem] sm:w-40">
-                  <SelectValue placeholder="Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Types</SelectItem>
-                  <SelectItem value="consultation">Consultation</SelectItem>
-                  <SelectItem value="subscription">Subscription</SelectItem>
-                  <SelectItem value="webinar">Webinar</SelectItem>
-                  <SelectItem value="class">Class</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <FilterBar
+              search={{
+                label: "Search appointments",
+                placeholder: "Search...",
+                value: search,
+                onChange: list.setQ,
+              }}
+              selects={[
+                {
+                  key: "type",
+                  label: "Type",
+                  value: typeFilter,
+                  options: TYPE_OPTIONS,
+                  onChange: setTypeFilter,
+                },
+              ]}
+              onClear={() => setParams({ q: "", filters: { type: null } })}
+              canClear={Boolean(search) || typeFilter !== DEFAULT_TYPE}
+              className="min-w-0 flex-1"
+            />
           </div>
 
           {/* All Tabs Content */}
@@ -340,6 +419,18 @@ export function OperatorAppointmentsClient({
               <div className="flex items-center justify-center h-64">
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
               </div>
+            )}
+            {tabPanelKind === "error" && (
+              <Card>
+                <CardContent>
+                  <ErrorState
+                    title="Couldn't load appointments"
+                    description="The list did not load, so it is not shown. Try again."
+                    onRetry={() => void refetch()}
+                    error={error}
+                  />
+                </CardContent>
+              </Card>
             )}
             {tabPanelKind === "empty" && (
               <Card>
@@ -373,26 +464,11 @@ export function OperatorAppointmentsClient({
                                 <Badge variant="outline">
                                   {humanizeEnum(appointment.type)}
                                 </Badge>
-                                <StatusBadge
-                                  label={humanizeEnum(appointment.status)}
-                                  tone={
-                                    STATUS_TONE[appointment.status] ?? "neutral"
-                                  }
-                                />
+                                <StatusBadge {...staffStatus(appointment)} />
                                 {appointment.hasIssue && (
                                   <StatusBadge
                                     label={appointment.issueType ?? "Issue"}
                                     tone="warning"
-                                  />
-                                )}
-                                {/* #1486 — a reschedule waiting on a party.
-                                    One label, not two: the query filters to the
-                                    open statuses, and since the counter-round was
-                                    retired the only open status is PENDING_REVIEW. */}
-                                {appointment.reschedule && (
-                                  <StatusBadge
-                                    label="Reschedule proposed"
-                                    tone="caution"
                                   />
                                 )}
                               </div>
@@ -453,7 +529,9 @@ export function OperatorAppointmentsClient({
                               <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground/70">
                                 <span className="flex items-center gap-1">
                                   <Calendar className="h-3 w-3" />
-                                  {zoned(appointment.scheduledAt, DATE_PATTERN)}
+                                  <OperatorTime
+                                    value={appointment.scheduledAt}
+                                  />
                                 </span>
                                 {appointment.duration > 0 && (
                                   <span className="flex items-center gap-1">
@@ -461,13 +539,19 @@ export function OperatorAppointmentsClient({
                                     {appointment.duration} min
                                   </span>
                                 )}
-                                {appointment.payment && (
+                                {appointment.free && <span>Free</span>}
+                                {appointment.payment && !appointment.free && (
                                   <span>
                                     {formatCurrency(
                                       appointment.payment.amount,
                                       appointment.payment.currency,
                                     )}{" "}
-                                    • {appointment.payment.status.toLowerCase()}
+                                    •{" "}
+                                    {
+                                      paymentStatusBadge(
+                                        appointment.payment.status,
+                                      ).label
+                                    }
                                   </span>
                                 )}
                               </div>
@@ -533,10 +617,7 @@ export function OperatorAppointmentsClient({
               <div className="space-y-4">
                 {/* Status */}
                 <div className="flex items-center gap-2">
-                  <StatusBadge
-                    label={humanizeEnum(selectedAppointment.status)}
-                    tone={STATUS_TONE[selectedAppointment.status] ?? "neutral"}
-                  />
+                  <StatusBadge {...staffStatus(selectedAppointment)} />
                   <Badge variant="outline">
                     {humanizeEnum(selectedAppointment.type)}
                   </Badge>
@@ -547,6 +628,11 @@ export function OperatorAppointmentsClient({
                     />
                   )}
                 </div>
+                {staffStatusLine(selectedAppointment) && (
+                  <p className="text-sm text-muted-foreground">
+                    {staffStatusLine(selectedAppointment)}
+                  </p>
+                )}
 
                 {/* Participants */}
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -621,10 +707,7 @@ export function OperatorAppointmentsClient({
                       Scheduled At
                     </Label>
                     <p>
-                      {zoned(
-                        selectedAppointment.scheduledAt,
-                        FULL_DATE_PATTERN,
-                      )}
+                      <OperatorTime value={selectedAppointment.scheduledAt} />
                     </p>
                   </div>
                   {selectedAppointment.duration > 0 && (
@@ -654,13 +737,19 @@ export function OperatorAppointmentsClient({
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground">Status</p>
-                        <p className="capitalize">
-                          {selectedAppointment.payment.status.toLowerCase()}
+                        <p>
+                          {
+                            paymentStatusBadge(
+                              selectedAppointment.payment.status,
+                            ).label
+                          }
                         </p>
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground">Gateway</p>
-                        <p>{selectedAppointment.payment.gateway}</p>
+                        <p>
+                          {gatewayLabel(selectedAppointment.payment.gateway)}
+                        </p>
                       </div>
                     </div>
                   </div>

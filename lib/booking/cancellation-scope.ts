@@ -37,6 +37,7 @@ import {
   termsFromPolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
 import { occurrenceRefundsPaise } from "@/lib/booking/class-series";
+import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { countedReleases } from "@/lib/booking/released-sessions";
 import {
   cancelWindowState,
@@ -56,6 +57,13 @@ export const LIVE_SLOT_WHERE = {
   completionStatus: { in: [...LIVE_SLOT_STATUSES] },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** A live session in a voided one's place (the same ordinal) makes it up. */
+const MAKE_UP_STATUSES: ReadonlySet<string> = new Set([
+  "SCHEDULED",
+  "COMPLETED",
+  "UNVERIFIED",
+]);
+
 /** A payment that funds its booking now: captured and not retired. */
 export const LIVE_SUCCEEDED_PAYMENT_WHERE = {
   paymentStatus: "SUCCEEDED",
@@ -70,6 +78,8 @@ export type BookingRefundContext = {
     amountPaise: number;
     /** #1161 — free_ (credit-funded) detection for the restoration rail. */
     paymentIntent: string;
+    /** The plan price before discounts, credits and tax; zero on a free booking. */
+    listPricePaise: number;
     /**
      * Gross less anything already given back. Callers must clamp to this: a
      * percentage of the gross overshoots on a payment with an earlier partial
@@ -102,8 +112,15 @@ export type BookingRefundContext = {
   sessionsTotal: number | null;
   /** Sessions a support refund removed from the plan (0 for any other booking). */
   sessionsRefunded: number;
-  /** #1766 — start instants (epoch ms, ascending) of the sessions still scheduled. */
+  /**
+   * One start instant (epoch ms, ascending) per session a plan cancel prices
+   * at a notice tier: each confirmed session, and each session released for a
+   * move at its original start, capped by the notice the consultee gave when
+   * they released it.
+   */
   scheduledStarts: number[];
+  /** The instant `scheduledStarts` were measured at; the quote reads the same clock. */
+  quotedAtMs: number;
   /**
    * Subscriptions: what the payment already got back for single sessions
    * (voids, incidents) and money-only support remedies. A session-count remedy
@@ -121,6 +138,11 @@ export type BookingRefundContext = {
   confirmedSlotsTotal: number;
   /** Where the booking stands against the clock; the cancel doors refuse unless BEFORE. */
   windowState: SessionWindowState;
+  /**
+   * Voided sessions a consultation's cancel refunds in full and settles: not settled, any negative
+   * verdict on them confirmed, no make-up placed. Empty for a plan, whose voids settle with it.
+   */
+  unsettledVoidIds: string[];
 };
 
 /** Identifies a booking: the parent request/event, or a lone appointment. */
@@ -173,6 +195,9 @@ export async function resolveBookingRefundContext(
     // #1554 — one wrapper per booking: this is the row checkout created, so
     // it carries the payment and the frozen terms.
     where: { ...bookingAppointmentFilter(ref), deletedAt: null },
+    // The refund quote's inputs in one joined statement; "query" loads each
+    // relation separately. The selected columns and their values are unchanged.
+    relationLoadStrategy: "join",
     select: {
       id: true,
       cancellationPolicy: POLICY_TERMS_INCLUDE,
@@ -191,6 +216,7 @@ export async function resolveBookingRefundContext(
           // #1161 — free_ detection: a fully-credit-funded payment refunds as
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
+          originalAmount: true,
           ...REFUNDABLE_BALANCE_SELECT,
         },
         orderBy: { createdAt: "asc" },
@@ -209,11 +235,15 @@ export async function resolveBookingRefundContext(
         // filter lives on the payment lookup above.
         where: { deletedAt: null },
         select: {
+          id: true,
           startsAt: true,
           endsAt: true,
           ordinal: true,
           completionStatus: true,
           isTentative: true,
+          outcome: true,
+          outcomeConfirmedAt: true,
+          seatsSettledAt: true,
         },
       },
     },
@@ -250,6 +280,7 @@ export async function resolveBookingRefundContext(
         id: payment.id,
         amountPaise: Number(payment.amount),
         paymentIntent: payment.paymentIntent,
+        listPricePaise: Number(payment.originalAmount),
         refundablePaise: refundableBalancePaise(
           Number(payment.amount),
           payment,
@@ -268,13 +299,6 @@ export async function resolveBookingRefundContext(
       (LIVE_SLOT_STATUSES as readonly string[]).includes(s.completionStatus),
     )
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
-
-  // A RESCHEDULED row is the tombstone of a moved session, so it is not on the
-  // calendar twice; a tentative row is an unpaid hold, not an entitlement.
-  const scheduledStarts = slots
-    .filter((s) => s.completionStatus === "SCHEDULED" && !s.isTentative)
-    .map((s) => s.startsAt.getTime())
-    .sort((a, b) => a - b);
 
   const nowMs = Date.now();
   // A session that already ended but is not swept yet is not outstanding.
@@ -304,6 +328,23 @@ export async function resolveBookingRefundContext(
       ? Math.min(...outstanding.map((s) => noticeHoursOf(s)))
       : null;
 
+  // One start per session a plan cancel prices on the calendar: a confirmed
+  // session, or one released for a move (an unconfirmed SCHEDULED row is an
+  // unpaid hold, not an entitlement). A released or learner-moved session
+  // sits at its effective notice; every other session at its own start.
+  const scheduledStarts = slots
+    .filter((s) =>
+      s.completionStatus === "SCHEDULED"
+        ? !s.isTentative
+        : s.completionStatus === "RESCHEDULED",
+    )
+    .map((s) =>
+      s.completionStatus === "RESCHEDULED" || floors.has(s.ordinal)
+        ? nowMs + noticeHoursOf(s) * 3_600_000
+        : s.startsAt.getTime(),
+    )
+    .sort((a, b) => a - b);
+
   const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
   const alreadyRefundedPaise =
     row?.subscription && payment
@@ -323,6 +364,24 @@ export async function resolveBookingRefundContext(
       schedulable - sessionsCompleted - scheduledStarts.length > 0,
   });
 
+  // The day-14 sweep's own reading of a void: made up by a live session in its place, else owed.
+  const madeUpOrdinals = new Set(
+    slots
+      .filter((s) => MAKE_UP_STATUSES.has(s.completionStatus))
+      .map((s) => s.ordinal),
+  );
+  const unsettledVoidIds = row?.subscription
+    ? []
+    : slots
+        .filter(
+          (s) =>
+            s.completionStatus === "VOIDED" &&
+            s.seatsSettledAt === null &&
+            isSettleableVoidVerdict(s) &&
+            !madeUpOrdinals.has(s.ordinal),
+        )
+        .map((s) => s.id);
+
   return {
     paidPayment,
     policy,
@@ -334,8 +393,10 @@ export async function resolveBookingRefundContext(
     sessionsTotal,
     sessionsRefunded,
     scheduledStarts,
+    quotedAtMs: nowMs,
     alreadyRefundedPaise,
     windowState,
+    unsettledVoidIds,
   };
 }
 

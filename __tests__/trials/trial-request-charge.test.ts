@@ -26,38 +26,24 @@ jest.mock("../../lib/auth-helpers", () => ({
     },
   }),
 }));
-const trialRequestRefusal = jest.fn(async () => null);
-const spendTrialRequest = jest.fn(async () => undefined);
-jest.mock("../../lib/rate-limit", () => ({
-  trialRequestRefusal: (...a: unknown[]) => trialRequestRefusal(...(a as [])),
-  spendTrialRequest: (...a: unknown[]) => spendTrialRequest(...(a as [])),
-}));
-jest.mock("../../lib/email/senders/booking", () => ({
-  prepareTrialScheduledEmail: jest.fn(async () => ({
-    emailType: "TRIAL_SESSION_SCHEDULED",
-    entityRef: "trial:pending",
-    messages: [],
-    skipped: 0,
-    failed: 0,
-  })),
-}));
-const stageNotices = jest.fn(async () => ({
-  consulteeBell: null,
-  consultantBell: null,
+const prepared = { bells: [], emails: { prepared: {}, screened: [] } };
+const prepareNotices = jest.fn(async (..._args: unknown[]) => prepared);
+const stageNotices = jest.fn(async (..._args: unknown[]) => ({
+  bells: [],
   emails: [],
 }));
 jest.mock("../../lib/trials/schedule-notices", () => ({
-  stageTrialScheduledNotices: (...a: unknown[]) => stageNotices(...(a as [])),
+  prepareTrialScheduledNotices: (...a: unknown[]) => prepareNotices(...a),
+  stageTrialScheduledNotices: (...a: unknown[]) => stageNotices(...a),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  lockRequestCap: jest.fn(async () => ({ key: "request-cap" })),
-  unlockRequestCap: jest.fn(async () => undefined),
-  RequestCapBusyError: class extends Error {},
-  BookingLockUnavailableError: class extends Error {},
-}));
+jest.mock("../../lib/novu/stage-then-attempt", () =>
+  jest
+    .requireActual("../fixtures/trial-request-mocks")
+    .flushNotificationsModule(),
+);
+jest.mock("../../utils/appointmentlock", () =>
+  jest.requireActual("../fixtures/trial-request-mocks").requestCapLockModule(),
+);
 const release = jest.fn(async () => undefined);
 const lockPick = jest.fn(async () => release);
 const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
@@ -67,18 +53,28 @@ const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
   consulteeProfile: { user: { name: "B" } },
   consultantProfile: { user: { id: "u-expert", name: "E" } },
 }));
+class MockTrialDailyLimitError extends Error {
+  constructor(readonly retryAt: Date) {
+    super("You've reached today's trial request limit.");
+  }
+}
 jest.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockPick(...(a as [])),
+  lockTrialPickInTx: jest.fn(async () => undefined),
   bookTrialInTx: (...a: unknown[]) =>
     bookTrial(...(a as [unknown, { paid: boolean }])),
   TrialTimeRefusedError: class extends Error {},
+  TrialPairHeldError: class extends Error {},
+  get TrialDailyLimitError() {
+    return MockTrialDailyLimitError;
+  },
 }));
 
 const plan = { trialPriceInPaise: 0, acceptingRequests: true };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    trial: { findUnique: jest.fn(async () => null) },
+    trial: { findFirst: jest.fn(async () => null) },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     subscriptionPlan: {
       findUnique: jest.fn(async () => ({
@@ -88,8 +84,13 @@ jest.mock("../../lib/prisma", () => ({
         trialEnabled: true,
         trialDurationMinutes: 30,
         trialPriceInPaise: plan.trialPriceInPaise,
+        visibility: "PUBLIC",
+        organizationId: null,
+        archivedAt: null,
         consultantProfile: {
           acceptingRequests: plan.acceptingRequests,
+          verificationStatus: "VERIFIED",
+          deletedAt: null,
           maxOpenRequests: null,
           user: { id: "u-expert", name: "E" },
         },
@@ -100,7 +101,10 @@ jest.mock("../../lib/prisma", () => ({
         user: { id: "u-buyer", name: "B", image: null },
       })),
     },
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn({})),
+    // The standing read under a share lock is the only tx call this suite meets.
+    $transaction: jest.fn(async (fn: (t: unknown) => unknown) =>
+      fn({ $queryRaw: jest.fn(async () => []) }),
+    ),
   },
 }));
 
@@ -158,15 +162,30 @@ it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH
   expect(bookTrial).not.toHaveBeenCalled();
 });
 
-it("a refused request costs no attempt; only a created trial spends one", async () => {
-  plan.trialPriceInPaise = 0;
-  const refused = await post({ slot: slot(60) });
-  expect(refused.status).toBe(400);
-  expect(trialRequestRefusal).not.toHaveBeenCalled();
-  expect(spendTrialRequest).not.toHaveBeenCalled();
-  const created = await post();
-  expect(created.status).toBe(201);
-  expect(spendTrialRequest).toHaveBeenCalledTimes(1);
+it("a learner past today's trial limit is told so, and when to try again: 429, nothing minted", async () => {
+  plan.trialPriceInPaise = 50_000;
+  const retryAt = new Date(Date.now() + 90 * 60_000);
+  bookTrial.mockRejectedValueOnce(new MockTrialDailyLimitError(retryAt));
+  const res = await post();
+  expect(res.status).toBe(429);
+  expect(await res.json()).toMatchObject({
+    error: "You've reached today's trial request limit.",
+    code: "RATE_LIMITED",
+    retryAt: retryAt.toISOString(),
+  });
+  expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(5390);
+  expect(Number(res.headers.get("Retry-After"))).toBeLessThanOrEqual(5400);
+  expect(createIntent).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledTimes(1);
+});
+
+it("the daily limit has one mechanism: the request limiter pair is gone", () => {
+  const read = (rel: string) =>
+    jest
+      .requireActual<typeof import("fs")>("fs")
+      .readFileSync(`${process.cwd()}/${rel}`, "utf8");
+  expect(read("app/api/trials/route.ts")).not.toContain("lib/rate-limit");
+  expect(read("lib/rate-limit.ts")).not.toContain("rl:trial-request");
 });
 
 it("a paid pick inside the unpaid lead time answers 409 REQUEST_TOO_SOON", async () => {
@@ -198,6 +217,7 @@ it("a paid trial holds the picked time and mints the order against its appointme
   expect(createIntent).toHaveBeenCalledWith(
     expect.objectContaining({ trialId: "trial-1", appointmentId: "apt-1" }),
   );
+  expect(prepareNotices).not.toHaveBeenCalled();
   expect(stageNotices).not.toHaveBeenCalled();
   expect((await res.json()).checkoutUrl).toBe("/checkout/plans/trial/trial-1");
   expect(release).toHaveBeenCalledTimes(1);
@@ -211,12 +231,42 @@ it("a free trial is confirmed with the request: notices staged, nothing minted",
     expect.anything(),
     expect.objectContaining({ paid: false }),
   );
+  expect(prepareNotices).toHaveBeenCalledWith(
+    expect.objectContaining({ startsAt: start }),
+  );
   expect(stageNotices).toHaveBeenCalledWith(
     expect.anything(),
-    expect.objectContaining({ trialId: "trial-1", startsAt: start }),
+    "trial-1",
+    prepared,
   );
   expect(createIntent).not.toHaveBeenCalled();
   expect((await res.json()).data.status).toBe("SCHEDULED");
+});
+
+it("a busy consultee key answers its retryable 409, not a 500", async () => {
+  const { ConsulteeBookingBusyError } = jest.requireMock(
+    "../../utils/appointmentlock",
+  );
+  lockPick.mockRejectedValueOnce(new ConsulteeBookingBusyError("busy"));
+  const res = await post();
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "CONSULTEE_BOOKING_BUSY",
+    retryAfter: 30,
+  });
+  expect(bookTrial).not.toHaveBeenCalled();
+});
+
+it("a cap lease lost before the write answers the cap's busy 409, nothing booked", async () => {
+  const locks = jest.requireMock("../../utils/appointmentlock");
+  locks.renewRequestCap.mockRejectedValueOnce(new locks.RequestCapBusyError());
+  const res = await post();
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "REQUEST_CAP_BUSY",
+    retryAfter: 5,
+  });
+  expect(bookTrial).not.toHaveBeenCalled();
 });
 
 // Nothing accepts or declines a trial: its PATCH takes only COMPLETED, CONVERTED and CANCELLED.

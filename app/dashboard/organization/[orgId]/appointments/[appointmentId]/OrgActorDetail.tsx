@@ -16,7 +16,11 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
-import { appointmentStatusBadge } from "@/lib/labels/session-labels";
+import {
+  bookingStatusBadge,
+  type OpenRescheduleInput,
+} from "@/lib/appointments/booking-status";
+import { orgActorStatus } from "@/lib/appointments/org-actor-status";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
@@ -30,6 +34,7 @@ import {
   cancelRefusalFrom,
   CancelRefusedError,
   readRefundQuoteChanged,
+  refundNowSentence,
   shownQuoteBody,
 } from "@/lib/appointments/cancel-requote";
 import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
@@ -45,8 +50,20 @@ export interface OrgActorDetailProps {
     title: string;
     kind: AppointmentsType;
     status: AppointmentStatus | null;
+    /** DIRECT_CHECKOUT or REQUEST_SUBMITTED for a 1:1 or plan. */
+    source?: string | null;
+    paid?: boolean;
+    /** Sessions parked for ops. */
+    parkedSessions?: number;
+    /** A subscription's plan end has passed. */
+    planEnded?: boolean;
+    reschedule?: OpenRescheduleInput | null;
     expertName: string | null;
     learnerName: string | null;
+    learnerUserId: string | null;
+    /** The delivering expert and one session's length, for the allocate picker. */
+    consultantProfileId: string | null;
+    sessionMinutes: number | null;
     sessions: { id: string; startsAt: Date; endsAt: Date | null }[];
   };
   canCancel: boolean;
@@ -160,7 +177,8 @@ export function OrgActorDetail({
   const [rescheduleKeyFor] = useState(createSubmissionKeys);
   const showAllocate = Boolean(canAllocate);
   const acting = ((canCancel || canReschedule) && !opsHref) || showAllocate;
-  const status = meta.status ? appointmentStatusBadge(meta.status) : null;
+  const fullStatus = orgActorStatus(meta);
+  const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
 
   const queryClient = useQueryClient();
   const cancel = async () => {
@@ -193,9 +211,9 @@ export function OrgActorDetail({
     if (!res.ok) {
       const requote = res.status === 409 ? readRefundQuoteChanged(json) : null;
       if (requote) {
-        applyRefundRequote(queryClient, previewUrl, requote);
+        const currency = applyRefundRequote(queryClient, previewUrl, requote);
         throw new Error(
-          "The refund has changed. Check the new amount and confirm again.",
+          `The refund has changed. ${refundNowSentence(requote, currency)} Check it and confirm again.`,
         );
       }
       throw new Error(errorMessageFromBody(json, "That didn't go through."));
@@ -258,7 +276,18 @@ export function OrgActorDetail({
             items={[
               {
                 label: "Status",
-                value: status ? <StatusBadge {...status} /> : "—",
+                value: status ? (
+                  <div className="space-y-1">
+                    <StatusBadge {...status} />
+                    {fullStatus?.line && (
+                      <p className="text-xs text-muted-foreground">
+                        {fullStatus.line}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  "—"
+                ),
               },
               { label: "Expert", value: meta.expertName ?? "—" },
               { label: "Attendee", value: meta.learnerName ?? "—" },
@@ -275,15 +304,20 @@ export function OrgActorDetail({
 
         {acting && (
           <div className="flex flex-wrap gap-2">
-            {showAllocate && (
-              <AllocateOrgBookingDialog
-                orgId={orgId}
-                appointmentId={appointmentId}
-                planTitle={meta.title}
-                expertName={meta.expertName}
-                learnerName={meta.learnerName}
-              />
-            )}
+            {showAllocate &&
+              meta.consultantProfileId &&
+              meta.sessionMinutes !== null && (
+                <AllocateOrgBookingDialog
+                  orgId={orgId}
+                  appointmentId={appointmentId}
+                  planTitle={meta.title}
+                  expertName={meta.expertName}
+                  learnerName={meta.learnerName}
+                  learnerUserId={meta.learnerUserId}
+                  consultantProfileId={meta.consultantProfileId}
+                  sessionMinutes={meta.sessionMinutes}
+                />
+              )}
             {canReschedule && !opsHref && (
               <ConfirmDialog
                 title="Ask to reschedule?"

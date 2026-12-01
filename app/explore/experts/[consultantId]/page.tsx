@@ -7,12 +7,8 @@ import {
   getConsultantReviewTracks,
 } from "@/lib/data/consultant-detail";
 import { getConsultantDigitalProducts } from "@/lib/data/digital-products-public";
+import { runBounded } from "@/lib/db/bounded";
 import { TUserWithProfessionalBackground } from "@/types/user";
-import { countExpertStrikes } from "@/lib/booking/expert-reliability";
-import {
-  showsReliabilityNotice,
-  strikeWindowStart,
-} from "@/lib/booking/expert-reliability-rules";
 import { JsonLd } from "@/components/seo/JsonLd";
 import {
   expertProfileJsonLd,
@@ -74,14 +70,14 @@ export default async function ExpertProfile({
   // [], so a parameter being rendered for the first time has NO cached copy to
   // fall back on and its visitor gets the error boundary. Only a *revalidation*
   // of an already-cached profile keeps serving the last good copy.
-  const [consultant, reviews, reviewTracks, strikes, digitalProducts] =
-    await Promise.all([
-      getConsultantDetail(consultantId),
-      getConsultantReviews(consultantId),
-      getConsultantReviewTracks(consultantId),
-      countExpertStrikes(consultantId, strikeWindowStart(new Date())),
-      getConsultantDigitalProducts(consultantId),
-    ]);
+  const [consultant, reviews, reviewTracks, digitalProducts] = await runBounded(
+    [
+      () => getConsultantDetail(consultantId),
+      () => getConsultantReviews(consultantId),
+      () => getConsultantReviewTracks(consultantId),
+      () => getConsultantDigitalProducts(consultantId),
+    ] as const,
+  );
 
   if (!consultant || !consultant.user) {
     notFound();
@@ -95,7 +91,6 @@ export default async function ExpertProfile({
         userDetails={consultant.user as TUserWithProfessionalBackground}
         reviews={reviews}
         reviewTracks={reviewTracks}
-        reliabilityStrikes={showsReliabilityNotice(strikes) ? strikes : null}
         digitalProducts={digitalProducts}
       />
     </Suspense>

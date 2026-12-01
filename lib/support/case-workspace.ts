@@ -1,16 +1,27 @@
+import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
+import type { SupportCaseStatus } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
 import type {
   CaseBooking,
-  CasePayment,
+  CaseBookingFacts,
+  StaffCasePayment,
   CaseWorkspace,
 } from "@/types/support-case";
+import { listStatusFacts } from "@/lib/appointments/list-status-facts";
+import { PARKED_SESSIONS_COUNT } from "@/lib/booking/awaiting-decision";
+import type { OpenRescheduleProposal } from "@/lib/appointments/consultee-affordances";
+import { toDate } from "@/lib/appointments/view-model";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
+import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import { caseKeyOf, type CaseRef } from "./case-key";
 import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { PLAN_TITLE_SELECT, planTitle } from "./case-read";
 import { ticketTopic } from "./case-topic";
-import { slaStateOf } from "./sla";
+import { effectiveResolutionDueAt, slaStateOf } from "./sla";
+import { readableCaseEvent } from "./case-event-copy";
+import { fundingRailForIntent } from "@/lib/payments/funding-rail";
 export const TIMELINE_LIMIT = 200;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -20,6 +31,7 @@ const BOOKING_SELECT = {
   consultation: {
     select: {
       status: true,
+      bookingSource: true,
       requestedBy: { select: { user: { select: { name: true } } } },
       consultationPlan: {
         select: {
@@ -32,6 +44,7 @@ const BOOKING_SELECT = {
   subscription: {
     select: {
       status: true,
+      bookingSource: true,
       requestedBy: { select: { user: { select: { name: true } } } },
       subscriptionPlan: {
         select: {
@@ -77,7 +90,13 @@ const BOOKING_SELECT = {
   },
   occurrences: {
     orderBy: { startsAt: "asc" },
-    select: { startsAt: true },
+    // The release flags let a lapsed move read as the original.
+    select: {
+      startsAt: true,
+      isTentative: true,
+      completionStatus: true,
+      deletedAt: true,
+    },
   },
 } as const;
 
@@ -85,15 +104,68 @@ const BOOKING_SELECT = {
  * `requesterName` fills the learner for a class or webinar: those hold no
  * per-seat requester, and the case's requester is the attendee (#1527).
  */
-async function readBooking(
+export async function readCaseBooking(
   appointmentId: string,
-  requesterName: string | null,
+  requester: { id: string; name: string | null },
+  grants: { showPayment: boolean } = { showPayment: true },
 ): Promise<CaseBooking | null> {
-  const a = await prisma.appointment.findUnique({
+  const requesterName = requester.name;
+  const stored = await prisma.appointment.findUnique({
     where: { id: appointmentId },
-    select: BOOKING_SELECT,
+    select: {
+      ...BOOKING_SELECT,
+      _count: { select: PARKED_SESSIONS_COUNT },
+      // The requester's own seat: a removed or departed attendee's booking is not the event's.
+      participants: {
+        where: { userId: requester.id, role: "CONSULTEE" },
+        select: { status: true },
+        take: 1,
+      },
+      // The requester's own payment on a class or webinar; any payment on a 1:1.
+      payment: {
+        where: {
+          deletedAt: null,
+          OR: [
+            { userId: requester.id },
+            { appointment: { webinarId: null, classId: null } },
+          ],
+        },
+        select: {
+          paymentStatus: true,
+          expiresAt: true,
+          amount: true,
+          currency: true,
+          // Landed refunds only, as the lists read them.
+          refunds: {
+            where: { status: "SUCCEEDED", deletedAt: null },
+            select: { amountPaise: true, updatedAt: true },
+          },
+        },
+      },
+      rescheduleRequests: {
+        where: { status: { in: RESCHEDULE_OPEN_STATUSES } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          status: true,
+          reason: true,
+          expiresAt: true,
+          originStatus: true,
+          initiatorRole: true,
+          initiatedById: true,
+          proposedTimes: {
+            orderBy: { startsAt: "asc" },
+            take: 1,
+            select: { startsAt: true, endsAt: true },
+          },
+        },
+      },
+    },
   });
-  if (!a) return null;
+  if (!stored) return null;
+  // A lapsed open move reads as the original, as the lists restore it.
+  const a = withLapsedMoveRestored(stored);
   const expert =
     a.consultation?.consultationPlan.consultantProfile?.user?.name ??
     a.subscription?.subscriptionPlan.consultantProfile?.user?.name ??
@@ -121,12 +193,69 @@ async function readBooking(
       a.class?.status ??
       a.webinar?.status ??
       null,
+    seatStatus: a.participants[0]?.status ?? null,
+    facts: {
+      ...caseStatusFacts(a, grants.showPayment),
+      parkedSessions: a._count.occurrences,
+    },
+  };
+}
+
+/** The list-status facts the other screens read, serialised for the drawer. */
+function caseStatusFacts(
+  a: {
+    id: string;
+    consultation: { bookingSource: string } | null;
+    subscription: { bookingSource: string } | null;
+    payment: {
+      paymentStatus: string;
+      expiresAt: Date | null;
+      amount: number;
+      currency: string;
+      refunds: { amountPaise: number; updatedAt: Date }[];
+    }[];
+    rescheduleRequests: OpenRescheduleProposal[];
+  },
+  showPayment: boolean,
+): CaseBookingFacts {
+  const facts = listStatusFacts(a, []);
+  const r = facts.reschedule;
+  return {
+    source:
+      a.consultation?.bookingSource ?? a.subscription?.bookingSource ?? null,
+    // Payment state is payments.read only; without it the status derives from the rest.
+    ...(showPayment
+      ? {
+          paid: !!facts.paid,
+          payDeadline: facts.payDeadline
+            ? iso(toDate(facts.payDeadline))
+            : null,
+          payLapsed: !!facts.payLapsed,
+          refunded: facts.refunded
+            ? {
+                paise: facts.refunded.paise,
+                currency: facts.refunded.currency,
+                at: facts.refunded.at ? iso(toDate(facts.refunded.at)) : null,
+              }
+            : null,
+        }
+      : {}),
+    reschedule: r
+      ? {
+          by: r.by,
+          proposedStartsAt: r.proposedStartsAt
+            ? iso(toDate(r.proposedStartsAt))
+            : null,
+          originalStartsAt: null,
+          expiresAt: r.expiresAt ? iso(toDate(r.expiresAt)) : null,
+        }
+      : null,
   };
 }
 
 export async function readPayment(
   paymentId: string | null,
-): Promise<CasePayment | null> {
+): Promise<StaffCasePayment | null> {
   if (!paymentId) return null;
   const p = await prisma.payment.findUnique({
     where: { id: paymentId },
@@ -136,6 +265,7 @@ export async function readPayment(
       currency: true,
       paymentStatus: true,
       createdAt: true,
+      paymentIntent: true,
     },
   });
   return p
@@ -145,8 +275,24 @@ export async function readPayment(
         currency: p.currency,
         status: p.paymentStatus,
         createdAt: p.createdAt.toISOString(),
+        rail: fundingRailForIntent(p.paymentIntent),
       }
     : null;
+}
+
+/** A removal case's decision deadline, shown only while the case is open and undecided. */
+export function removalReviewDueAt(c: {
+  category: string | null;
+  status: SupportCaseStatus;
+  closedAt: Date | null;
+  statutoryDueAt: Date | null;
+  decisions: { id: string }[];
+}): string | null {
+  if (c.category !== CONDUCT_REMOVAL_CATEGORY) return null;
+  if (c.status === "CLOSED" || c.closedAt || c.decisions.length > 0) {
+    return null;
+  }
+  return iso(c.statutoryDueAt);
 }
 
 export interface WorkspaceGrants {
@@ -186,6 +332,7 @@ export async function readCaseWorkspace(
         take: 100,
         include: { actor: { select: { name: true } } },
       },
+      decisions: { select: { id: true }, take: 1 },
     },
   });
   if (!c) return null;
@@ -193,7 +340,13 @@ export async function readCaseWorkspace(
     c.subjects.find((s) => s.subjectType === "PAYMENT")?.subjectId ?? null;
   const [booking, payment, pastCases, sentryIssues, duplicates] =
     await Promise.all([
-      c.appointmentId ? readBooking(c.appointmentId, c.requester.name) : null,
+      c.appointmentId
+        ? readCaseBooking(
+            c.appointmentId,
+            { id: c.requesterUserId, name: c.requester.name },
+            { showPayment: grants.showPayment },
+          )
+        : null,
       grants.showPayment ? readPayment(paymentId) : null,
       prisma.supportCase.findMany({
         where: {
@@ -255,10 +408,12 @@ export async function readCaseWorkspace(
     status: c.status,
     priority: c.priority,
     channel: c.activeChannel,
+    effectiveResolutionDueAt: iso(effectiveResolutionDueAt(c)),
     assignee: c.assignedTo,
     sla: slaStateOf(c),
     ackDueAt: iso(c.ackDueAt),
     resolutionDueAt: iso(c.resolutionDueAt),
+    reviewDueAt: removalReviewDueAt(c),
     lastMessageAt: iso(c.lastMessageAt),
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
@@ -272,8 +427,7 @@ export async function readCaseWorkspace(
     events: c.events.reverse().map((e) => ({
       id: e.id,
       kind: e.kind,
-      fromValue: e.fromValue,
-      toValue: e.toValue,
+      ...readableCaseEvent(e),
       note: e.note,
       actorName: e.actor?.name ?? null,
       createdAt: e.createdAt.toISOString(),

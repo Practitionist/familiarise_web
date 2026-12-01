@@ -47,6 +47,8 @@ export type BackofficeSurface =
   | "engineering.escalate"
   // Operations — booking-side triage and user verification.
   | "appointments.manage"
+  // Lifting an organiser or conduct removal so the attendee may register again.
+  | "appointments.liftSeatRemoval"
   | "newsletter.manage"
   | "leads.manage"
   | "users.read"
@@ -91,6 +93,8 @@ export type BackofficeSurface =
   | "organizations.manage"
   | "announcements.manage"
   | "analytics.read"
+  // The platform trial-price floor every expert prices above.
+  | "trialPricing.manage"
   | "systemJobs.manage"
   | "maintenance.manage"
   // Call, screen-share and recording quality: a cost lever staff and admin both own.
@@ -127,6 +131,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   // `users.moderate` (ban / role change / delete) is the one exception:
   // irreversible and account-destroying, so admin-only.
   "appointments.manage": OPERATORS,
+  // Support's call on who may come back; it moves no money and records no verdict.
+  "appointments.liftSeatRemoval": OPERATORS,
   "newsletter.manage": OPERATORS,
   // #1230 wave-4c — enterprise sales pipeline triage. Admin-only (#1527
   // §17b): staff are support (#1771), and the merged tree would otherwise
@@ -187,6 +193,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "organizations.manage": ADMIN_ONLY,
   "announcements.manage": ADMIN_ONLY,
   "analytics.read": OPERATORS,
+  // A platform price rule, so admin's like the rest of platform config.
+  "trialPricing.manage": ADMIN_ONLY,
   "systemJobs.manage": ADMIN_ONLY,
   "maintenance.manage": ADMIN_ONLY,
   "videoConfig.manage": OPERATORS,

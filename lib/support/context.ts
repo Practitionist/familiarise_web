@@ -13,6 +13,11 @@ import {
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import { seatOrganizationId } from "@/lib/booking/participants";
+import {
+  currentSessionHostUserIds,
+  SESSION_HOSTS_SELECT,
+  sessionHostUserIds,
+} from "@/lib/booking/session-hosts";
 import type { SupportContext, SupportStage } from "./types";
 
 /**
@@ -29,6 +34,12 @@ import type { SupportContext, SupportStage } from "./types";
  * CANCEL_REFUND) or booking-level (PAYMENT_STATUS, DOCUMENTS, the org rails),
  * and for those the current-or-next session is the correct subject.
  */
+const USER_ID = { select: { userId: true } } as const;
+
+/** Every period a collaborator held on the team, as the host-side functions read it. */
+const HOST_PERIODS =
+  SESSION_HOSTS_SELECT.class.select.classPlan.select.collaborators;
+
 const RETROSPECTIVE_CATEGORIES = new Set([
   "NO_SHOW",
   "RECORDING_ACCESS",
@@ -49,6 +60,8 @@ export async function buildSupportContext(
    * callers keep the current-or-next behaviour.
    */
   category?: string | null,
+  /** The session the page or turn names; a retrospective intent is about it when it has ended. */
+  occurrenceId?: string,
 ): Promise<SupportContext | null> {
   const appt = await prisma.appointment.findUnique({
     where: { id: appointmentId },
@@ -91,15 +104,21 @@ export async function buildSupportContext(
       consultation: {
         select: {
           consultationPlan: {
-            select: { consultantProfileId: true, title: true },
+            select: { title: true, consultantProfile: USER_ID },
           },
         },
       },
       subscription: {
         select: {
           subscriptionPlan: {
-            select: { consultantProfileId: true, title: true },
+            select: { title: true, consultantProfile: USER_ID },
           },
+        },
+      },
+      // A paid trial's expert is its plan's author, as `sessionHostUserIds` reads it.
+      trial: {
+        select: {
+          subscriptionPlan: { select: { consultantProfile: USER_ID } },
         },
       },
       // #1580 C-P1-3 — an ACCEPTED collaborator is on the provider side too,
@@ -108,16 +127,9 @@ export async function buildSupportContext(
         select: {
           webinarPlan: {
             select: {
-              consultantProfileId: true,
               title: true,
-              collaborators: {
-                // A soft-deleted profile keeps its ACCEPTED row (#1593).
-                where: {
-                  status: "ACCEPTED",
-                  consultantProfile: { deletedAt: null },
-                },
-                select: { consultantProfileId: true },
-              },
+              consultantProfile: USER_ID,
+              collaborators: HOST_PERIODS,
             },
           },
         },
@@ -126,16 +138,9 @@ export async function buildSupportContext(
         select: {
           classPlan: {
             select: {
-              consultantProfileId: true,
               title: true,
-              collaborators: {
-                // A soft-deleted profile keeps its ACCEPTED row (#1593).
-                where: {
-                  status: "ACCEPTED",
-                  consultantProfile: { deletedAt: null },
-                },
-                select: { consultantProfileId: true },
-              },
+              consultantProfile: USER_ID,
+              collaborators: HOST_PERIODS,
             },
           },
         },
@@ -144,32 +149,9 @@ export async function buildSupportContext(
   });
   if (!appt) return null;
 
-  const me = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { consultantProfileId: true },
-  });
-
-  const planConsultantId =
-    appt.consultation?.consultationPlan?.consultantProfileId ??
-    appt.subscription?.subscriptionPlan?.consultantProfileId ??
-    appt.webinar?.webinarPlan?.consultantProfileId ??
-    appt.class?.classPlan?.consultantProfileId ??
-    null;
-  const providerProfileIds = [
-    planConsultantId,
-    ...(appt.webinar?.webinarPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfileId,
-    ),
-    ...(appt.class?.classPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfileId,
-    ),
-  ];
-  const isProvider =
-    !!me?.consultantProfileId &&
-    providerProfileIds.includes(me.consultantProfileId);
-
   const nowMs = Date.now();
   const runs = liveOccurrencesOf(appt.occurrences).map((row) => ({
+    id: row.id,
     startsAt: new Date(row.startsAt),
     endsAt: new Date(row.endsAt),
   }));
@@ -178,17 +160,48 @@ export async function buildSupportContext(
   /** The most recent call that has finished. */
   const lastEndedRun =
     [...runs].reverse().find((run) => run.endsAt.getTime() <= nowMs) ?? null;
+  /** Every call that has finished, newest first: the sessions a report can be about. */
+  const endedRuns = runs
+    .filter((run) => run.endsAt.getTime() <= nowMs)
+    .reverse();
+  const namedEnded = occurrenceId
+    ? (endedRuns.find((run) => run.id === occurrenceId) ?? null)
+    : null;
+  // A named session is reportable only once it has ended; otherwise every ended one is.
+  let reportSessions = endedRuns;
+  if (occurrenceId) reportSessions = namedEnded ? [namedEnded] : [];
 
   // A retrospective intent is ABOUT the finished call, so that is the session
   // the whole context describes. Everything else keeps the current-or-next
   // session, falling back to the last finished one so a delivered booking
   // still has a real clock for the recording window.
   const subjectRun = RETROSPECTIVE_CATEGORIES.has(category ?? "")
-    ? (lastEndedRun ?? activeRun)
+    ? (namedEnded ?? lastEndedRun ?? activeRun)
     : (activeRun ?? lastEndedRun);
 
   const startsAt = subjectRun?.startsAt ?? null;
   const endsAt: Date | null = subjectRun?.endsAt ?? null;
+
+  // A report on an ended session is judged by the hosts that session had (`sessionHostUserIds`),
+  // so its flow reads the same side; anything else is about today's team.
+  const reportedRun =
+    RETROSPECTIVE_CATEGORIES.has(category ?? "") &&
+    subjectRun &&
+    subjectRun.endsAt.getTime() <= nowMs
+      ? subjectRun
+      : null;
+  const isProvider = (
+    reportedRun
+      ? sessionHostUserIds(appt, reportedRun)
+      : currentSessionHostUserIds(appt)
+  ).includes(userId);
+  // The no-show offer reads the side its report's turn runs on: the hosts of the named ended session, else the last ended one.
+  const noShowRun = namedEnded ?? lastEndedRun;
+  const reportsAsHost = (
+    noShowRun
+      ? sessionHostUserIds(appt, noShowRun)
+      : currentSessionHostUserIds(appt)
+  ).includes(userId);
 
   // Session stage from the slot window. A past slot (or no live slot at all —
   // e.g. a booking whose every row was cancelled away) reads as COMPLETED; a
@@ -260,10 +273,14 @@ export async function buildSupportContext(
     appointmentType: appt.appointmentType,
     isOrgContext: seatOrgId !== null,
     isProvider,
+    reportsAsHost,
     isOrgOperator,
     stage,
     startsAt,
     endsAt,
+    reportSessions,
+    reportOccurrenceId:
+      reportSessions.length === 1 ? reportSessions[0].id : null,
     refundPctIfCancelledNow,
     paymentId: appt.payment[0]?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.

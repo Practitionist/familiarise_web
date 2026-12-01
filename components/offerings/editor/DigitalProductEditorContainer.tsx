@@ -22,11 +22,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 import { toast } from "@/components/ui/use-toast";
 import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import { OfferingEditor } from "./OfferingEditor";
 import { DIGITAL_PRODUCT_MANIFEST } from "./manifests";
 import {
@@ -107,6 +109,8 @@ export function DigitalProductEditorContainer({
   const [stagedImage, setStagedImage] = React.useState<StagedPlanImage | null>(
     null,
   );
+  const [imageProgress, setImageProgress] =
+    React.useState<ImageUploadProgress | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [archiveReason, setArchiveReason] = React.useState<string | null>(null);
@@ -141,7 +145,12 @@ export function DigitalProductEditorContainer({
     try {
       const id = await saveDigitalProduct(values, product?.id);
       if (stagedImage && product) {
-        await commitPlanImage("digital-products", id, stagedImage);
+        await commitPlanImage(
+          "digital-products",
+          id,
+          stagedImage,
+          setImageProgress,
+        );
         setStagedImage(null);
       }
       if (publish && status !== "PUBLISHED") {
@@ -177,10 +186,13 @@ export function DigitalProductEditorContainer({
       }
       router.push(listHref);
     } catch (error) {
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error)),
-        { tags: { subsystem: "digital-products" } },
-      );
+      // A 4xx is the server's answer, not a fault.
+      if (!isExpectedRefusal(error)) {
+        Sentry.captureException(
+          error instanceof Error ? error : new Error(String(error)),
+          { tags: { subsystem: "digital-products" } },
+        );
+      }
       toast({
         title: publish ? "Couldn't publish" : "Couldn't save",
         description:
@@ -283,8 +295,11 @@ export function DigitalProductEditorContainer({
             ? {
                 staged: stagedImage,
                 onStage: (image) => {
-                  if (savingAction === null) setStagedImage(image);
+                  if (savingAction !== null) return;
+                  setStagedImage(image);
+                  setImageProgress(null);
                 },
+                progress: imageProgress,
               }
             : undefined
         }

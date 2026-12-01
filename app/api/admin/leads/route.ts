@@ -1,42 +1,40 @@
 /**
  * GET /api/admin/leads
  *
- * Enterprise sales-pipeline list (#1230 wave-4c). Status filter + newest-
- * first cursor pagination, mirroring the admin route conventions
- * (requirePrivilegedAuth; nav surface `leads.manage` gates visibility).
+ * Enterprise sales-pipeline list, gated on `leads.manage`: an optional status
+ * filter and newest-first cursor pagination.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { LeadStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { z } from "zod";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { reportSentryError } from "@/lib/observability/report";
 
 const PAGE_SIZE = 50;
+const statusFilter = z.nativeEnum(LeadStatus).nullable();
 
 export async function GET(request: NextRequest): Promise<Response> {
   try {
-    const auth = await requirePrivilegedAuth();
+    const auth = await requireBackofficeSurface("leads.manage");
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(request.url);
-    const status = searchParams.get("status");
+    const rawStatus = searchParams.get("status");
     const cursor = searchParams.get("cursor");
 
-    // `in` accepts constructor/toString — validate against actual values.
-    if (
-      status &&
-      !Object.values(LeadStatus).includes(status as LeadStatus)
-    ) {
+    const parsedStatus = statusFilter.safeParse(rawStatus || null);
+    if (!parsedStatus.success) {
       return NextResponse.json(
-        { error: `Unknown lead status "${status}"` },
+        { error: `Unknown lead status "${rawStatus}"` },
         { status: 400 },
       );
     }
+    const status = parsedStatus.data;
 
     const leads = await prisma.lead.findMany({
-      where: {
-        ...(status ? { status: status as LeadStatus } : {}),
-      },
+      where: status ? { status } : {},
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: PAGE_SIZE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -59,12 +57,11 @@ export async function GET(request: NextRequest): Promise<Response> {
 
     return NextResponse.json({ leads, nextCursor });
   } catch (error) {
-    console.error(
-      JSON.stringify({
-        event: "admin_leads_list_failed",
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    );
+    reportSentryError(error, {
+      subsystem: "admin",
+      op: "admin.leads.list",
+      expected: false,
+    });
     return NextResponse.json(
       { error: "Failed to load leads" },
       { status: 500 },

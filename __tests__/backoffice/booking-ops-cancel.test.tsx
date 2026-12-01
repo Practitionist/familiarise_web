@@ -57,6 +57,7 @@ function session(
     endsAt: new Date(startsAt.getTime() + 30 * 60 * 1000).toISOString(),
     completionStatus,
     outcome: null,
+    parked: false,
   };
 }
 
@@ -68,6 +69,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     subscriptionId: null,
     sessions: [session("next-1", 3 * DAY)],
     payments: [],
+    removedSeats: [],
     ...overrides,
   };
 }
@@ -192,7 +194,10 @@ describe("BookingOpsPanel platform cancel", () => {
       fireEvent.click(confirmButton());
       await waitFor(() =>
         expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({ title: "Not done", description: copy }),
+          expect.objectContaining({
+            title: "Couldn't cancel booking",
+            description: copy,
+          }),
         ),
       );
     },

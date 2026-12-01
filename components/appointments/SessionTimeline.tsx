@@ -14,7 +14,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { useNowTick } from "@/hooks/use-now-tick";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
-import { TRIAL_STATUS_BADGE } from "@/lib/labels/session-labels";
+import { bookingStatus } from "@/lib/appointments/booking-status";
 import { CountdownBadge } from "./CountdownBadge";
 import { HeldSlotBadge } from "./HeldSlotBadge";
 
@@ -35,6 +35,7 @@ type SessionStatus =
   | "cutShort"
   | "noShow"
   | "inconclusive"
+  | "waitingDecision"
   | "noRecord"
   | "upcoming"
   | "joinable";
@@ -94,6 +95,13 @@ interface SessionGroup {
  * hour, dropping whoever clicked it into a fresh empty room. Routing through
  * the shared predicate makes an ended run non-joinable here too.
  */
+/** A session parked for ops takes no rating until ops decide; every other session follows the reviews rule (`heldOccurrence`). */
+export function sessionTakesRating(
+  slot: Pick<OccurrenceVM, "parked">,
+): boolean {
+  return !slot.parked;
+}
+
 export function slotStatus(
   slot: OccurrenceVM,
   joinWindowMs: number = CONSULTEE_JOIN_WINDOW_MS,
@@ -103,6 +111,8 @@ export function slotStatus(
   if (state === "joinable") return "joinable";
   if (state === "countdown") return "upcoming";
 
+  // Parked for ops, read from the database predicate the reader stamped.
+  if (slot.parked) return "waitingDecision";
   if (slot.outcome === "DELIVERED") return "completed";
   if (slot.outcome === "CUT_SHORT") return "cutShort";
   if (
@@ -160,6 +170,7 @@ const statusIcon: Record<SessionStatus, string> = {
   cutShort: "⚠️",
   noShow: "⚠️",
   inconclusive: "⏳",
+  waitingDecision: "⏳",
   noRecord: "⚠️",
   joinable: "◉",
   upcoming: "○",
@@ -177,6 +188,7 @@ const statusLabel: Record<SessionStatus, string> = {
   cutShort: "CUT SHORT",
   noShow: "NO-SHOW",
   inconclusive: "VERIFYING",
+  waitingDecision: "WAITING ON A DECISION",
   noRecord: "NO RECORD",
   joinable: "IN PROGRESS",
   upcoming: "upcoming",
@@ -190,6 +202,7 @@ const INERT_STATUS_TITLES: Partial<Record<SessionStatus, string>> = {
   cutShort: "This session ended earlier than the scheduled duration.",
   noShow: "One or more participants did not attend this session.",
   inconclusive: "Session attendance is being verified.",
+  waitingDecision: "Our team is checking what happened in this session.",
   noRecord:
     "No meeting record found for this session. It may have been missed or held outside the platform.",
   joinable:
@@ -302,7 +315,7 @@ export function SessionTimeline({
             <span className="font-medium text-foreground">
               {format(group.startTime, "MMM d")}
             </span>
-            <span className="text-muted-foreground/70 ml-2">
+            <span className="text-muted-foreground ml-2">
               {format(group.startTime, "h:mm a")}
               {" - "}
               {format(group.endTime, "h:mm a")}
@@ -323,14 +336,19 @@ export function SessionTimeline({
                   e.stopPropagation();
                   onCompletePayment();
                 }}
-                className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-semibold hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-700 text-white text-[10px] font-semibold hover:bg-amber-800 dark:bg-amber-700 dark:hover:bg-amber-600"
               >
                 <CreditCard className="h-3 w-3" />
                 Complete payment
               </button>
             ) : (
-              <span className="text-[10px] font-medium uppercase text-muted-foreground/70">
-                {TRIAL_STATUS_BADGE.AWAITING_PAYMENT.label}
+              <span className="text-[10px] font-medium uppercase text-muted-foreground">
+                {
+                  bookingStatus(
+                    { kind: "TRIAL", status: "AWAITING_PAYMENT" },
+                    "CONSULTEE",
+                  ).label
+                }
               </span>
             )}
           </div>
@@ -338,7 +356,7 @@ export function SessionTimeline({
       ))}
 
       {showExpand && !expanded && (
-        <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+        <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           {collapsedCaption}
         </p>
       )}
@@ -367,7 +385,8 @@ export function SessionTimeline({
               (status === "noRecord" ||
                 status === "cutShort" ||
                 status === "noShow" ||
-                status === "inconclusive") &&
+                status === "inconclusive" ||
+                status === "waitingDecision") &&
                 "opacity-80",
             )}
             onClick={joinable ? () => onJoinSession?.(joinable) : undefined}
@@ -395,7 +414,7 @@ export function SessionTimeline({
               <span className="font-medium text-foreground">
                 {format(group.startTime, "MMM d")}
               </span>
-              <span className="text-muted-foreground/70 ml-2">
+              <span className="text-muted-foreground ml-2">
                 {format(group.startTime, "h:mm a")}
                 {" - "}
                 {format(group.endTime, "h:mm a")}
@@ -423,7 +442,7 @@ export function SessionTimeline({
                   onJoinSession?.(joinable);
                 }}
                 disabled={isJoining}
-                className="flex items-center gap-1 px-2 py-0.5 rounded bg-green-600 text-white text-[10px] font-semibold hover:bg-green-700 disabled:opacity-50 dark:bg-green-600 dark:hover:bg-green-500"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-green-700 text-white text-[10px] font-semibold hover:bg-green-800 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
               >
                 {isJoining ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -440,12 +459,14 @@ export function SessionTimeline({
             ) : (
               <span
                 className={cn(
-                  "text-[10px] font-medium uppercase text-muted-foreground/70",
+                  "text-[10px] font-medium uppercase text-muted-foreground",
                   (status === "noRecord" ||
                     status === "cutShort" ||
                     status === "noShow") &&
-                    "text-amber-500 dark:text-amber-400",
+                    "text-amber-700 dark:text-amber-400",
                   status === "inconclusive" && "text-sky-600 dark:text-sky-400",
+                  status === "waitingDecision" &&
+                    "text-amber-600 dark:text-amber-400",
                 )}
                 title={INERT_STATUS_TITLES[status]}
               >

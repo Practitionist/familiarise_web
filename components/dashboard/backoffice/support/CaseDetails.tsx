@@ -10,21 +10,17 @@ import { Section } from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { caseStatus } from "@/lib/labels/backoffice-labels";
-import {
-  appointmentStatusBadge,
-  eventStatusBadge,
-  paymentStatusBadge,
-  trialStatusBadge,
-} from "@/lib/labels/session-labels";
+import { paymentStatusBadge } from "@/lib/labels/session-labels";
+import { caseBookingStatus } from "@/lib/support/case-booking-status";
 import { buildEngineeringEscalationHref } from "@/lib/support/callback-info";
-import { formatDateLabel } from "@/lib/time/display";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import type { CaseBooking, CaseWorkspace } from "@/types/support-case";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { CaseChatPanel } from "./CaseChatPanel";
 
 const day = (iso: string | null) =>
-  iso ? formatDateLabel(new Date(iso)) : "—";
+  iso ? <OperatorTime value={iso} kind="date" /> : "—";
 
 const linkClass =
   "text-sm font-medium text-foreground underline-offset-4 hover:underline";
@@ -43,12 +39,7 @@ function Facts({ items }: Readonly<{ items: [string, ReactNode][] }>) {
 }
 
 function bookingStatusLabel(booking: CaseBooking): string {
-  if (!booking.status) return "—";
-  if (booking.kind === "TRIAL") return trialStatusBadge(booking.status).label;
-  if (booking.kind === "CLASS" || booking.kind === "WEBINAR") {
-    return eventStatusBadge(booking.status).label;
-  }
-  return appointmentStatusBadge(booking.status).label;
+  return caseBookingStatus(booking)?.label ?? "—";
 }
 
 function SentryIssuesSection({
@@ -85,9 +76,15 @@ function SentryIssuesSection({
             <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
           </a>
           <p className="text-xs text-muted-foreground">
-            {[issue.culprit, issue.lastSeen ? day(issue.lastSeen) : null]
-              .filter(Boolean)
-              .join(" · ") || humanizeEnum(issue.level ?? "error")}
+            {issue.culprit || issue.lastSeen ? (
+              <>
+                {issue.culprit}
+                {issue.culprit && issue.lastSeen ? " · " : null}
+                {issue.lastSeen ? day(issue.lastSeen) : null}
+              </>
+            ) : (
+              humanizeEnum(issue.level ?? "error")
+            )}
           </p>
         </li>
       ))}
@@ -139,6 +136,7 @@ export function CaseDetails({ data }: Readonly<{ data: CaseWorkspace }>) {
       <StaffCaseResolution
         caseId={data.caseId}
         paymentId={data.payment?.id}
+        paymentRail={data.payment?.rail}
         basePath={basePath}
       />
       {can("supportChat.read") && <CaseChatPanel caseId={data.caseId} />}
@@ -156,9 +154,13 @@ export function CaseDetails({ data }: Readonly<{ data: CaseWorkspace }>) {
               [
                 "Dates",
                 booking.lastStartsAt &&
-                booking.lastStartsAt !== booking.firstStartsAt
-                  ? `${day(booking.firstStartsAt)} – ${day(booking.lastStartsAt)}`
-                  : day(booking.firstStartsAt),
+                booking.lastStartsAt !== booking.firstStartsAt ? (
+                  <>
+                    {day(booking.firstStartsAt)} – {day(booking.lastStartsAt)}
+                  </>
+                ) : (
+                  day(booking.firstStartsAt)
+                ),
               ],
               ["Status", bookingStatusLabel(booking)],
             ]}
@@ -234,10 +236,14 @@ export function CaseDetails({ data }: Readonly<{ data: CaseWorkspace }>) {
                   <p className="font-medium text-foreground">
                     {ev.actorName ?? "System"} · {humanizeEnum(ev.kind)}
                   </p>
-                  {(ev.fromValue || ev.toValue) && (
-                    <p className="text-muted-foreground">
-                      {ev.fromValue ?? "—"} → {ev.toValue ?? "—"}
-                    </p>
+                  {ev.summary ? (
+                    <p className="text-muted-foreground">{ev.summary}</p>
+                  ) : (
+                    (ev.fromValue || ev.toValue) && (
+                      <p className="text-muted-foreground">
+                        {ev.fromValue ?? "—"} → {ev.toValue ?? "—"}
+                      </p>
+                    )
                   )}
                   {ev.note && (
                     <p className="italic text-foreground">{ev.note}</p>

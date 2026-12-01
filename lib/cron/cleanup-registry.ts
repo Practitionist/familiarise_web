@@ -9,6 +9,7 @@ import {
   statusFor,
   type CleanupRouteHandlers,
 } from "@/lib/cron/cleanup-route";
+import { parseDateParam } from "@/lib/cron/date-param";
 import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
@@ -583,6 +584,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           classEndSeatsOwed: r.classEndSeatsOwed,
           classEndOwedPaise: r.classEndOwedPaise,
           classEndCreditSeatsEscalated: r.classEndCreditSeatsEscalated,
+          oldestUndecidedSessionMinutes: r.oldestUndecidedSessionMinutes,
+          needsHumanSessions: r.needsHumanSessions,
+          oldestNeedsHumanMinutes: r.oldestNeedsHumanMinutes,
         }),
         items: (r) => ({
           processed:
@@ -676,7 +680,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "detect-consultant-no-shows": {
     meta: {
       title: "Detect consultant no-shows",
-      description: "Cancel and refund sessions the consultant never joined",
+      description: "Propose a no-show on sessions the consultant never joined",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -703,8 +707,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           detected: r.detected,
-          refunded: r.refunded,
-          contradicted: r.contradicted,
+          unsettled: r.unsettled,
         }),
         items: (r) => ({ processed: r.detected }),
         failureMessage: "Failed to detect consultant no-shows",
@@ -903,13 +906,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "expire-recordings": {
     meta: {
       title: "Expire recordings",
-      description: "Queue recording retention and asset cleanup",
+      description:
+        "Queue recording retention, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Due three times a day in its window; a probe would save at most 90 calls a month.",
+        "Pages the recordings bucket, which no database probe can see; due three times a day in its window.",
     },
     build: () =>
       cleanupRoute({
@@ -1022,6 +1026,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           parkedConsultationsCancelled: r.parkedConsultationsCancelled,
           subscriptionsExpired: r.subscriptionsExpired,
           subscriptionNudgesSent: r.subscriptionNudgesSent,
+          requestExpiryAlertsSent: r.requestExpiryAlertsSent,
           paymentPendingExpired: r.paymentPendingExpired,
           unallocatedHasMore: r.unallocatedHasMore,
           unallocatedRefundsDeferred: r.unallocatedRefundsDeferred,
@@ -1072,7 +1077,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "expire-stale-collaborator-invites": {
     meta: {
       title: "Expire collaborator invites",
-      description: "Expire collaborator invitations nobody accepted",
+      description:
+        "Expire collaborator invitations nobody answered, and remind each invitee once before theirs lapses",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1089,7 +1095,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             parseLimitParamOrDefault(req, 50),
           );
         },
-        summarize: (r) => ({ expired: r.expired, scanned: r.scanned }),
+        summarize: (r) => ({
+          expired: r.expired,
+          reminded: r.reminded,
+          scanned: r.scanned,
+          failed: r.failed,
+          hasMore: r.hasMore,
+        }),
         failureMessage: "Failed to expire stale collaborator invites",
       }),
   },
@@ -1514,25 +1526,23 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile disputes",
       description:
-        "Sync dispute status with Razorpay and track urgent deadlines",
+        "Sync dispute status with Razorpay, track urgent deadlines and import disputes the database does not hold",
       category: "Disputes",
       manualRun: "inline",
     },
     idle: {
-      hasWork: async (db, now, outOfTime) => {
-        const { hasDisputeReconcileWork } =
-          await import("@/scripts/disputes/reconcile-disputes");
-        return hasDisputeReconcileWork(db, now, outOfTime);
-      },
+      alwaysRun:
+        "Lists Razorpay's disputes for ones missing or changed here; vendor state, no row marks it.",
     },
     build: () =>
       cleanupRoute({
         job: "reconcile-disputes",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { reconcileDisputes } =
             await import("@/scripts/disputes/reconcile-disputes");
           const result = await reconcileDisputes({
             limit: parseLimitParam(req),
+            startedAt,
           });
           if (result.urgentCount > 0) {
             console.warn(
@@ -1546,6 +1556,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           urgentCount: r.urgentCount,
           razorpayManualReviewCount: r.razorpayManualReviewCount,
+          discovery: r.discovery,
         }),
         failureMessage: "Failed to reconcile disputes",
       }),
@@ -1599,13 +1610,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-document-storage": {
     meta: {
       title: "Reconcile document storage",
-      description: "Find orphaned and missing files in Supabase storage",
+      description:
+        "Find orphaned and missing files in Supabase storage, and sweep orphaned public images",
       category: "Reconciliation",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Compares Supabase Storage objects with document rows; vendor state.",
+        "Compares Supabase Storage objects with document and image rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -1619,6 +1631,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orphanedFilesFound: r.orphanedFilesFound,
           orphanedFilesDeleted: r.orphanedFilesDeleted,
           missingFilesFound: r.missingFilesFound,
+          imageOrphansDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.deleted,
+            0,
+          ),
+          imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
+          imageUnparseableReferences: r.imageBuckets.reduce(
+            (n, b) => n + b.unparseableReferences,
+            0,
+          ),
+          stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
         items: (r) => ({
@@ -1644,16 +1666,28 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "reconcile-gateway-settlements",
-        run: async (_req, { startedAt }) => {
+        run: async (req, { startedAt }) => {
           const { runReconcileGatewaySettlements } =
             await import("@/jobs/reconcile/reconcile-gateway-settlements");
-          return runReconcileGatewaySettlements(startedAt);
+          // A manual caller may name one IST day (?date=YYYY-MM-DD) to read again.
+          const date = parseDateParam(req);
+          return runReconcileGatewaySettlements(
+            startedAt,
+            undefined,
+            date === undefined ? {} : { date },
+          );
         },
         needsAttention: (r) =>
           r.byStatus.AMOUNT_MISMATCH +
             r.byStatus.FEE_MISMATCH +
-            r.byStatus.UNMATCHED >
-          0,
+            r.byStatus.UNMATCHED +
+            r.rejectedRows +
+            r.settlementsHeld +
+            r.postedMismatches >
+            0 ||
+          r.daysBehind > 2 ||
+          r.failedDays.length > 0 ||
+          r.stoppedShort.some((s) => s.bound !== "deadline"),
         items: (r) => ({ processed: r.fetched }),
         failureMessage: "Failed to reconcile gateway settlements",
       }),
@@ -1769,15 +1803,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           tentativeFlagsCleared: r.tentativeFlagsCleared,
           doubleBookingsDetected: r.doubleBookingsDetected,
-          topUpsPlaced: r.topUps.placed,
-          topUpSessionsPlaced: r.topUps.sessionsPlaced,
         }),
         needsAttention: (r) => r.doubleBookingsDetected > 0,
         items: (r) => ({
-          processed:
-            r.tentativeFlagsCleared +
-            r.doubleBookingsDetected +
-            r.topUps.placed,
+          processed: r.tentativeFlagsCleared + r.doubleBookingsDetected,
         }),
         failureMessage: "Failed to reconcile slot availability",
       }),
@@ -1922,7 +1951,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile payment status",
       description:
-        "Query Razorpay for the actual status of stale pending payments",
+        "Query Razorpay for the actual status of stale pending payments and of orders closed in the last 72 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -1949,10 +1978,15 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           unresolvableCount: r.unresolvableCount,
           retiredCount: r.retiredCount,
           deadLettered: r.deadLettered,
+          closedOrdersRead: r.closedOrdersRead,
+          lateCaptures: r.lateCaptures,
           errors: r.errors.slice(0, 5),
         }),
         needsAttention: (r) =>
-          r.succeededCount > 0 || r.unresolvableCount > 0 || r.retiredCount > 0,
+          r.succeededCount > 0 ||
+          r.unresolvableCount > 0 ||
+          r.retiredCount > 0 ||
+          r.lateCaptures.length > 0,
         failureMessage: "Failed to reconcile payment status",
       }),
   },
@@ -1999,16 +2033,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-refunds": {
     meta: {
       title: "Reconcile pending refunds",
-      description: "Sync pending refund status with Razorpay",
+      description:
+        "Sync pending refund status with Razorpay and import gateway refunds the database does not hold",
       category: "Refunds",
       manualRun: "inline",
     },
     idle: {
-      hasWork: async (db, now, outOfTime) => {
-        const { hasPendingRefundWork } =
-          await import("@/scripts/refunds/reconcile-pending-refunds");
-        return hasPendingRefundWork(db, now, outOfTime);
-      },
+      alwaysRun:
+        "Lists Razorpay's refunds to find ones with no row here; vendor state, no row marks the work.",
     },
     build: () =>
       cleanupRoute({
@@ -2023,10 +2055,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           failedCount: r.failedCount,
           skippedCount: r.skippedCount,
-          failedUnknownId: r.failedUnknownId,
+          unknownAtGateway: r.unknownAtGateway,
           redrivenCount: r.redrivenCount,
           redriveFailedCount: r.redriveFailedCount,
           redriveDeadLettered: r.redriveDeadLettered,
+          discovery: r.discovery,
           errors: r.errors.slice(0, 5),
         }),
         failureMessage: "Failed to reconcile refunds",
@@ -2684,6 +2717,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           chatInterventionsLeft: r.chatInterventionsLeft,
           chatBoundariesSynced: r.chatBoundariesSynced,
           chatReviewNotices: r.chatReviewNotices,
+          conductRemovalsLapsed: r.conductRemovalsLapsed,
           disputeNoticesStaged: r.disputeNoticesStaged,
           errors: r.errors.length,
         }),

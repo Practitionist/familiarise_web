@@ -17,19 +17,25 @@ import { persistProfessionalBackground } from "@/utils/onboarding-server";
 import {
   derivePseudonym,
   eraseStreamPrincipalFootprint,
+  erasureBookingBlock,
+  ErasureBlockedByBookingsError,
   hasMoneyInFlight,
   moneyInFlightForUser,
   scrubUser,
   soleOwnerOrganizationsForUser,
+  type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
-import { checkActiveAppointments } from "@/app/api/user/consultants/utils/consultant-appointments";
 import { deleteSubscriber } from "@/lib/novu/subscriber";
-import { removeCollaboratorStanding } from "@/lib/collaborators/standing";
-import { revokeCollaboratorAccess } from "@/lib/collaborators/service";
+import {
+  afterCollaborationEnded,
+  endCollaborationsForUser,
+} from "@/lib/collaborators/ending";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { supportRetainedHistoryCount } from "@/lib/support/erasure";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
+import { readJsonBody } from "@/lib/api/parse";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
  * For enum fields, also validates against the allowed values.
@@ -142,7 +148,9 @@ export async function PUT(
     // role made any consultee an ADMIN, and an email rewrite skips
     // verification (an account-takeover primitive). Operator roles change on
     // the Team page; onboarding sets the role in its completion transaction.
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
     const {
       name,
       image,
@@ -258,7 +266,9 @@ export async function PATCH(
     if (auth.error) return auth.error;
     const { session, adminEdit } = auth;
 
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
 
     await prisma.$transaction(async (tx) => {
       if (adminEdit) {
@@ -284,49 +294,25 @@ export async function PATCH(
   }
 }
 
-async function checkConsulteeActiveBookingsBlock(
-  consulteeProfileId: string,
-): Promise<NextResponse | null> {
-  const activeBookingStatuses = [
-    "PENDING",
-    "APPROVED",
-    "APPROVED_PENDING_PAYMENT",
-  ] as const;
-  const [activeConsultations, activeSubscriptions, activeTrials] =
-    await Promise.all([
-      prisma.consultation.count({
-        where: {
-          requestedById: consulteeProfileId,
-          status: { in: [...activeBookingStatuses] },
-        },
-      }),
-      prisma.subscription.count({
-        where: {
-          requestedById: consulteeProfileId,
-          status: { in: [...activeBookingStatuses] },
-        },
-      }),
-      prisma.trial.count({
-        where: {
-          consulteeProfileId,
-          status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
-        },
-      }),
-    ]);
-  const totalActiveBookings =
-    activeConsultations + activeSubscriptions + activeTrials;
-  if (totalActiveBookings === 0) return null;
-
+/** The 409 a user who still hosts or holds a live booking gets. */
+function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
+  if (block.kind === "hosted") {
+    const { hosted } = block;
+    return NextResponse.json(
+      {
+        error: `Cannot delete account while you have active or upcoming appointments (${hosted.details ?? `${hosted.total} active`}). Please complete or cancel them first.`,
+        code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
+        breakdown: hosted.breakdown,
+      },
+      { status: 409 },
+    );
+  }
   return NextResponse.json(
     {
       error:
-        "Cannot delete account while you have active or upcoming consultations, subscriptions, or trials. Please complete or cancel your active bookings first.",
+        "Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.",
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
-      counts: {
-        activeConsultations,
-        activeSubscriptions,
-        activeTrials,
-      },
+      counts: block.held,
     },
     { status: 409 },
   );
@@ -342,10 +328,10 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     paymentCount,
     referralCreditCount,
     seatCount,
+    removedSeatCount,
     programAssignmentCount,
     erasureRequestCount,
     profile,
-    consulteeProfile,
     supportHistoryCount,
   ] = await Promise.all([
     soleOwnerOrganizationsForUser(prisma, id),
@@ -353,6 +339,8 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     prisma.payment.count({ where: { userId: id } }),
     prisma.referralCredit.count({ where: { userId: id } }),
     prisma.appointmentParticipant.count({ where: { userId: id } }),
+    // Seats this user removed keep their block through a Restrict foreign key.
+    prisma.appointmentParticipant.count({ where: { removedByUserId: id } }),
     typeof prisma.programAssignment?.count === "function"
       ? prisma.programAssignment.count({
           where: { membership: { userId: id } },
@@ -374,10 +362,6 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
           },
         },
       },
-    }),
-    prisma.consulteeProfile.findFirst({
-      where: { userId: id },
-      select: { id: true },
     }),
     supportRetainedHistoryCount(prisma, id),
   ]);
@@ -412,30 +396,12 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     };
   }
 
-  if (profile?.id) {
-    const activeAppointments = await checkActiveAppointments(profile.id);
-    if (activeAppointments.hasActive) {
-      return {
-        blockerResponse: NextResponse.json(
-          {
-            error: `Cannot delete account while you have active or upcoming appointments (${activeAppointments.details ?? `${activeAppointments.total} active`}). Please complete or cancel them first.`,
-            code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
-            breakdown: activeAppointments.breakdown,
-          },
-          { status: 409 },
-        ),
-        hasRetainedHistory: false,
-      };
-    }
-  }
-
-  if (consulteeProfile?.id) {
-    const bookingBlocker = await checkConsulteeActiveBookingsBlock(
-      consulteeProfile.id,
-    );
-    if (bookingBlocker) {
-      return { blockerResponse: bookingBlocker, hasRetainedHistory: false };
-    }
+  const block = await erasureBookingBlock(prisma, id);
+  if (block) {
+    return {
+      blockerResponse: bookingBlockResponse(block),
+      hasRetainedHistory: false,
+    };
   }
 
   const consultantMoneyCount = profile
@@ -450,6 +416,7 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
       paymentCount +
         referralCreditCount +
         seatCount +
+        removedSeatCount +
         programAssignmentCount +
         erasureRequestCount +
         consultantMoneyCount +
@@ -515,29 +482,49 @@ async function executeUserHardDeleteOrFallbackScrub(
   const auditRetainedUntil = new Date(now);
   auditRetainedUntil.setUTCFullYear(auditRetainedUntil.getUTCFullYear() + 7);
   let endedSessions: EndedSessions[] = [];
-  const removedCollaborations = await prisma.$transaction(async (tx) => {
-    const removed = await removeCollaboratorStanding(tx, id);
-    await tx.consentArtifact.updateMany({
-      where: { userId: id },
-      data: {
-        userId: null,
-        subjectPseudonymousId,
-        withdrawnAt: now,
-        auditRetainedUntil,
-      },
+  const removedCollaborations = await prisma
+    .$transaction(async (tx) => {
+      // Read first, before any write: a booking or hosted session that
+      // appeared since the door's check stops the delete with nothing changed.
+      const block = await erasureBookingBlock(tx, id);
+      if (block) throw new ErasureBlockedByBookingsError(block);
+      const removed = await endCollaborationsForUser(tx, id, {
+        endedByUserId: null,
+      });
+      await tx.consentArtifact.updateMany({
+        where: { userId: id },
+        data: {
+          userId: null,
+          subjectPseudonymousId,
+          withdrawnAt: now,
+          auditRetainedUntil,
+        },
+      });
+      endedSessions = (await revokeAllUserSessions(tx, id)).ended;
+      // The user row goes first: a concurrent end stamp then waits on it and links nothing.
+      await tx.user.delete({ where: { id } });
+      await detachSessionAccessLogs(tx, id);
+      return removed;
+    })
+    .catch((error: unknown) => {
+      // A record that must outlive the account was written since the check; nothing was deleted.
+      if (isForeignKeyViolation(error)) return null;
+      throw error;
     });
-    endedSessions = (await revokeAllUserSessions(tx, id)).ended;
-    // The user row goes first: a concurrent end stamp then waits on it and links nothing.
-    await tx.user.delete({ where: { id } });
-    await detachSessionAccessLogs(tx, id);
-    return removed;
-  });
+  if (removedCollaborations === null) {
+    return NextResponse.json(
+      {
+        error:
+          "Your account is linked to records we have to keep, so it could not be deleted just now. Try again, and it will be erased in place instead.",
+        code: "ERASURE_BLOCKED_RETAINED_RECORDS",
+      },
+      { status: 409 },
+    );
+  }
   // After commit, so a failed access-log write never fails the deletion.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 
-  for (const c of removedCollaborations) {
-    await revokeCollaboratorAccess(c.planType, c.planId, id);
-  }
+  await afterCollaborationEnded(removedCollaborations, "user.delete");
 
   const novuErased = await deleteSubscriber(id);
 
@@ -585,6 +572,10 @@ export async function DELETE(
 
     return await executeUserHardDeleteOrFallbackScrub(id);
   } catch (error) {
+    // A booking landed after the checks above: the scrub or the delete rolled back whole.
+    if (error instanceof ErasureBlockedByBookingsError) {
+      return bookingBlockResponse(error.block);
+    }
     console.error("Error deleting user:", error);
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

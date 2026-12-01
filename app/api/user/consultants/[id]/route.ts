@@ -22,16 +22,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { experienceValidation } from "@/schemas/shared";
 import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
-import { checkActiveAppointments } from "../utils/consultant-appointments";
+import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 import { getSession } from "@/lib/auth-server";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import {
-  removeCollaboratorStanding,
-  type CollaborationRef,
-} from "@/lib/collaborators/standing";
+  afterCollaborationEnded,
+  endCollaborationsForUser,
+} from "@/lib/collaborators/ending";
 import { apiError } from "@/lib/errors";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
-import * as Sentry from "@sentry/nextjs";
 import { dateToMinuteUtc } from "@/utils/scheduling-engine/slotTimeUtils";
 import {
   AVAILABILITY_REFUSAL_STATUS,
@@ -41,17 +40,22 @@ import {
 } from "@/lib/scheduling/availability-contract";
 import {
   NONE_UNCOVERED,
+  previewNewlyUncovered,
   settleAvailabilityWrite,
   type UncoveredUpcoming,
 } from "@/lib/scheduling/uncovered-upcoming";
-import type { ActiveAppointmentsResult } from "../utils/consultant-appointments";
+import type { ActiveAppointmentsResult } from "@/lib/booking/active-appointments";
 import {
   resolveWeeklyTimezone,
   resolveWeeklyUtcOffsetMinutes,
   WeeklyOffsetConflictError,
   weeklyLocalColumnsForSave,
 } from "@/lib/scheduling/weeklyUtcOffset";
-import { isKnownTimeZone } from "@/utils/schedule/weekly-projection";
+import {
+  isKnownTimeZone,
+  partitionWeeklyRows,
+} from "@/utils/schedule/weekly-projection";
+import { readJsonBody } from "@/lib/api/parse";
 // Zod schema for UUID validation
 const uuidSchema = z.string().uuid();
 
@@ -339,11 +343,7 @@ export async function GET(
       },
     );
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Consultant.GET]", error });
+    return apiError({ tag: "[Consultant.GET]", error, subsystem: "auth" });
   }
 }
 
@@ -356,7 +356,9 @@ export async function PUT(
     const ownerCheck = await authorizeOwner(id);
     if (ownerCheck instanceof NextResponse) return ownerCheck;
 
-    const requestData = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const requestData = read.body;
 
     // Validate request body using zod schema
     const validationResult = updateConsultantSchema.safeParse(requestData);
@@ -428,7 +430,11 @@ export async function PUT(
 
     // Pre-flight so the common refusal costs no transaction; re-checked in-tx.
     if (switching) {
-      const active = await checkActiveAppointments(id);
+      const active = await checkActiveAppointments(
+        id,
+        prisma,
+        "scheduleSwitch",
+      );
       if (active.hasActive) return switchBlocked(active);
     }
 
@@ -520,6 +526,26 @@ export async function PUT(
       mergedCustom = mergeAdjacentCustomRows(customSlotData);
     }
 
+    // The settings form asks first which bookings the new hours would leave
+    // outside, and how many custom dates a weekly save removes; nothing is written.
+    if (request.nextUrl.searchParams.get("preview") === "availability") {
+      return NextResponse.json({
+        preview: await previewNewlyUncovered(prisma, id, {
+          scheduleType,
+          weeklyRows: partitionWeeklyRows(
+            mergedWeekly.map((row) => ({
+              timezone: row.timezone ?? null,
+              localStartDay: row.localStartDay ?? null,
+              localStartMinutes: row.localStartMinutes ?? null,
+              localEndDay: row.localEndDay ?? null,
+              localEndMinutes: row.localEndMinutes ?? null,
+            })),
+          ).usable,
+          customRows: mergedCustom,
+        }),
+      });
+    }
+
     class SwitchBlockedInTx extends Error {
       constructor(readonly active: ActiveAppointmentsResult) {
         super("SCHEDULE_SWITCH_BLOCKED");
@@ -533,14 +559,20 @@ export async function PUT(
         prisma.$transaction(
           async (tx) => {
             if (switching) {
-              const active = await checkActiveAppointments(id, tx);
+              const active = await checkActiveAppointments(
+                id,
+                tx,
+                "scheduleSwitch",
+              );
               if (active.hasActive) throw new SwitchBlockedInTx(active);
-              const flipped = await tx.consultantProfile.updateMany({
-                where: { id, scheduleType: previousScheduleType },
-                data: { scheduleType },
-              });
-              if (flipped.count === 0) throw new SwitchConflictInTx();
             }
+            // Every save, same-type too: the rows below replace the type this
+            // request read, so a type changed since then must refuse, not erase.
+            const typeHeld = await tx.consultantProfile.updateMany({
+              where: { id, scheduleType: previousScheduleType },
+              data: { scheduleType },
+            });
+            if (typeHeld.count === 0) throw new SwitchConflictInTx();
 
             await tx.consultantProfile.update({
               where: { id },
@@ -623,11 +655,7 @@ export async function PUT(
 
     return NextResponse.json({ data: { id }, uncoveredUpcoming });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Consultant.PUT]", error });
+    return apiError({ tag: "[Consultant.PUT]", error, subsystem: "auth" });
   }
 }
 
@@ -645,7 +673,9 @@ export async function PATCH(
     const owner = await authorizeOwner(id);
     if (owner instanceof NextResponse) return owner;
 
-    const parsed = bookingRequestSettingsSchema.safeParse(await request.json());
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const parsed = bookingRequestSettingsSchema.safeParse(read.body);
     if (!parsed.success) {
       // The plan-client limit's own sentence; anything else is a stale or hand-built body.
       const limitIssue = parsed.error.issues.find((issue) =>
@@ -698,42 +728,11 @@ export async function PATCH(
     purgeExpertSurfaces(id);
     return NextResponse.json({ data });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultants" } },
-    );
-    return apiError({ tag: "[Consultant.PATCH]", error });
-  }
-}
-
-// Best-effort after commit, as erasure and the moderation ban do: the rows are
-// REMOVED either way and a Stream miss is reported.
-async function revokeRemovedCollaborations(
-  removed: CollaborationRef[],
-  userId: string,
-): Promise<void> {
-  if (removed.length === 0) return;
-  const { revokeCollaboratorAccess } =
-    await import("@/lib/collaborators/service");
-  for (const { planType, planId } of removed) {
-    try {
-      const { success } = await revokeCollaboratorAccess(
-        planType,
-        planId,
-        userId,
-      );
-      if (!success) {
-        Sentry.captureMessage(
-          "Collaborator Stream access not fully revoked on consultant delete",
-          { level: "warning", extra: { planType, planId } },
-        );
-      }
-    } catch (error) {
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error)),
-        { tags: { subsystem: "collaborators" }, extra: { planType, planId } },
-      );
-    }
+    return apiError({
+      tag: "[Consultant.PATCH]",
+      error,
+      subsystem: "consultants",
+    });
   }
 }
 
@@ -774,7 +773,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    const active = await checkActiveAppointments(id);
+    const active = await checkActiveAppointments(id, prisma, "removal");
     if (active.hasActive) {
       return NextResponse.json(
         {
@@ -812,9 +811,14 @@ export async function DELETE(
           where: { id },
           data: { deletedAt: new Date() },
         });
-        return removeCollaboratorStanding(tx, session.user.id);
+        return endCollaborationsForUser(tx, session.user.id, {
+          endedByUserId: session.user.id,
+        });
       });
-      await revokeRemovedCollaborations(collaborationsRemoved, session.user.id);
+      await afterCollaborationEnded(
+        collaborationsRemoved,
+        "consultant.deactivate",
+      );
       // deletedAt is one of the two public gates — the profile has just left
       // both public surfaces.
       purgeExpertSurfaces(id);
@@ -828,7 +832,9 @@ export async function DELETE(
     // cascade with the profile, so their plans are captured in the same
     // transaction as the deletes, before the profile goes (#1580).
     const hardRemoved = await prisma.$transaction(async (tx) => {
-      const removed = await removeCollaboratorStanding(tx, session.user.id);
+      const removed = await endCollaborationsForUser(tx, session.user.id, {
+        endedByUserId: session.user.id,
+      });
       await tx.availabilityWindowWeekly.deleteMany({
         where: { consultantProfileId: id },
       });
@@ -854,14 +860,10 @@ export async function DELETE(
       await tx.consultantProfile.delete({ where: { id } });
       return removed;
     });
-    await revokeRemovedCollaborations(hardRemoved, session.user.id);
+    await afterCollaborationEnded(hardRemoved, "consultant.delete");
     purgeExpertSurfaces(id);
     return NextResponse.json({ message: "Consultant deleted successfully" });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Consultant.DELETE]", error });
+    return apiError({ tag: "[Consultant.DELETE]", error, subsystem: "auth" });
   }
 }

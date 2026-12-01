@@ -71,6 +71,7 @@ model User {
   rescheduleRequestsInitiated RescheduleRequest[]      @relation("RescheduleInitiator")
   // #1319 — A9 participant edge, A12 status-history actor, cancelledBy FKs.
   appointmentParticipations   AppointmentParticipant[]
+  removedSeats                AppointmentParticipant[] @relation("AppointmentParticipantRemovedBy")
   bookingStatusActions        BookingStatusHistory[]   @relation("BookingStatusHistoryActor")
   consultationsCancelled      Consultation[]           @relation("ConsultationCancelledBy")
   subscriptionsCancelled      Subscription[]           @relation("SubscriptionCancelledBy")
@@ -166,12 +167,15 @@ model User {
   documentsDeleted               AppointmentDocument[]            @relation("DocumentDeleter")
   // #366 — publish-time redistribution-consent attestations made by consultants.
   recordingsConsentAttested      Recording[]                      @relation("RecordingConsentAttestor")
+  recordingsUploaded             Recording[]                      @relation("RecordingUploadedBy")
+  multipartUploads               MultipartUpload[]                @relation("MultipartUploadUploader")
   // #366 — replay purchases this user made.
   recordingPurchases             RecordingPurchase[]              @relation("RecordingPurchaseBuyer")
   digitalProductPurchases        DigitalProductPurchase[]         @relation("DigitalProductPurchaseBuyer")
   digitalProductReports          DigitalProductReport[]           @relation("DigitalProductReporter")
   // #1499 — cancellation-policy versions this OWNER published, for the audit trail.
   publishedCancellationPolicies  CancellationPolicy[]             @relation("CancellationPolicyPublisher")
+  collaborationsEnded            Collaborator[]                   @relation("CollaboratorEndedBy")
   // Verification documents this user uploaded (owner column, #1224).
   verificationDocumentsUploaded  ProfileVerificationDocument[]    @relation("VerificationDocumentUploader")
   // #1778 — the held windows this user asked to hear about when they free.
@@ -380,6 +384,10 @@ model SupportCase {
   category        String?           @db.VarChar(64)
   flowKey         String?           @db.VarChar(64)
   currentNodeId   String?           @db.VarChar(64)
+  /// The no-show flow terminal's reason (SupportFlowReasonEnum); a reason that counts for a verdict is never replaced.
+  flowReason      String?           @db.VarChar(64)
+  /// When `flowReason` was answered; it moves only with the reason, and the report window is judged on it.
+  flowReasonAt    DateTime?         @db.Timestamptz
   activeChannel   SupportChannel    @default(SELF_SERVE)
   issueType       SupportIssueType?
   priority        SupportPriority   @default(MEDIUM)
@@ -465,6 +473,7 @@ model SupportCase {
   @@index([requesterUserId, status])
   @@index([submitterUserId])
   @@index([appointmentId, requesterUserId])
+  @@index([appointmentOccurrenceId])
   @@index([organizationId, status])
   @@index([assignedToId, status])
   @@index([status, lastMessageAt])
@@ -687,6 +696,8 @@ enum SupportCaseEventKind {
   CHAT_ACCESS_ENDED
   CHAT_SUPPORT_MESSAGE
   CHAT_REVIEW_NOTIFIED
+  /// A conduct removal case reached its review deadline undecided; the seat's unrefunded balance became owed.
+  REMOVAL_REVIEW_LAPSED
 }
 
 /// A staff grant to one booking chat, linked to a case. READ opens the audited
@@ -3279,6 +3290,10 @@ model ConsultantProfile {
   twitterUrl                  String?
   githubUrl                   String?
   videoIntroUrl               String?
+  // Object paths in the public `profile-media` bucket. Reserved: nothing writes or reads them yet.
+  coverImagePath              String?
+  videoIntroPath              String?
+  videoIntroDurationSeconds   Int?
   languages                   String[]                     @default([])
   toolsAndTechnologies        String[]                     @default([])
   mentoringStyle              String?                      @db.Text
@@ -3838,6 +3853,12 @@ model Certification {
   credentialId        String?
   credentialUrl       String?
 
+  // An uploaded certificate in the private `documents` bucket. Reserved: nothing writes or reads them yet.
+  fileStoragePath  String? @unique
+  fileOriginalName String?
+  fileMimeType     String?
+  fileSize         Int?
+
   // Consolidated to User level (was ConsultantProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
@@ -4043,6 +4064,9 @@ model Consultation {
   /// Price (paise) the buyer agreed to at request; plan edits never move it.
   /// Null = read the plan (rows created before the column).
   agreedPricePaise      BigInt?
+  /// Hash of what the learner submitted with requestIdempotencyKey (plan, window,
+  /// org); a retry replays only on a match. Null = compare the held times (rows created before the column).
+  requestFingerprint    String?             @db.VarChar(64)
   // Cancellation tracking
   cancellationReason    CancellationReason?
   cancellationNotes     String?             @db.Text
@@ -4337,7 +4361,6 @@ model Trial {
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
-  // One trial per consultant per consultee
   consulteeProfile   ConsulteeProfile @relation(fields: [consulteeProfileId], references: [id])
   consulteeProfileId String
 
@@ -4395,10 +4418,9 @@ model Trial {
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  // One LIVE trial per consultant. The pair is unique, so re-requesting after
-  // a terminal outcome requires clearing the old row — see
-  // `TRIAL_REQUEST_BLOCKING_STATUSES` in lib/trials/eligibility.ts.
-  @@unique([consulteeProfileId, consultantProfileId])
+  // A pair keeps every trial; at most one blocks a new request, enforced by
+  // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
+  @@index([consulteeProfileId, consultantProfileId])
   @@index([consultantProfileId])
   @@index([subscriptionPlanId])
   @@index([organizationId])
@@ -4438,7 +4460,7 @@ model WebinarPlan {
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                     Int?
   recordingEnabled                Boolean   @default(false) // Allow consultant to record sessions
-  // Attendees see recordings of every run of this plan, not only the run they joined.
+  // An ended session of a run with no playable recording catches up from the same session of another run.
   shareRecordingsWithAllAttendees Boolean   @default(false)
   durationInHours                 Float     @default(1) // Duration in hours
   maxParticipants                 Int       @default(100)
@@ -4521,12 +4543,20 @@ model Webinar {
 
   appointment Appointment?
 
+  // A past webinar of the same plan whose recordings this one shares.
+  sharedRecordingsFrom   Webinar?  @relation("WebinarSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
+  sharedRecordingsFromId String?
+  sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
+
+  materials PlanMaterial[]
+
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
+  @@unique([id, webinarPlanId])
   @@index([webinarPlanId])
   @@index([status])
 }
@@ -4656,12 +4686,20 @@ model Class {
 
   appointment Appointment?
 
+  // A past class of the same plan whose recordings this one shares.
+  sharedRecordingsFrom   Class?  @relation("ClassSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
+  sharedRecordingsFromId String?
+  sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")
+
+  materials PlanMaterial[]
+
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
+  @@unique([id, classPlanId])
   @@index([classPlanId])
   @@index([status])
   // #1169 PR 9 — availability/allocation scans bound by the scheduling window.
@@ -5005,6 +5043,11 @@ model AppointmentParticipant {
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
 
+  /// Who removed this seat (an organiser removal or a conduct removal); a set value blocks a rejoin.
+  /// Cleared by compare-and-set when staff, the organiser or an overturn lifts it; Restrict keeps a remover's account from erasing it.
+  removedBy       User?   @relation("AppointmentParticipantRemovedBy", fields: [removedByUserId], references: [id], onDelete: Restrict)
+  removedByUserId String?
+
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
@@ -5014,6 +5057,7 @@ model AppointmentParticipant {
   // Prisma does not index FKs; without this the SetNull on Payment delete scans.
   @@index([paymentId])
   @@index([organizationId])
+  @@index([removedByUserId])
 }
 
 enum ParticipantRole {
@@ -5086,6 +5130,7 @@ enum BookingHistoryEntity {
   TRIAL
   RESCHEDULE_REQUEST
   OCCURRENCE
+  SEAT
 }
 
 enum AppointmentsType {
@@ -5456,6 +5501,18 @@ model PlanMaterial {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
+  // One session's material: its ordinal, optionally narrowed to one class or webinar. Reserved: nothing writes or reads them yet.
+  sessionOrdinal Int?
+  // Keyed with the plan column, so a narrowing class or webinar is always one of the row's own plan.
+  class          Class?   @relation(fields: [classId, classPlanId], references: [id, classPlanId], onUpdate: Cascade, onDelete: Cascade)
+  classId        String?
+  webinar        Webinar? @relation(fields: [webinarId, webinarPlanId], references: [id, webinarPlanId], onUpdate: Cascade, onDelete: Cascade)
+  webinarId      String?
+
+  // The storage object is gone. Reserved: nothing writes or reads them yet.
+  isStorageMissing  Boolean   @default(false)
+  missingDetectedAt DateTime?
+
   // Denormalized org tag mirrored from the owning plan's organizationId so org
   // dashboards can scope materials without polymorphic joins. Null = personal
   // (non-org) plan material. Management gated via catalog.manage; reads via
@@ -5473,6 +5530,10 @@ model PlanMaterial {
   @@index([order])
   @@index([organizationId])
   @@index([organizationId, uploadedAt(sort: Desc)])
+  @@index([classPlanId, sessionOrdinal])
+  @@index([webinarPlanId, sessionOrdinal])
+  @@index([classId])
+  @@index([webinarId])
 }
 
 // Buyer-facing Q&A on an offering. Polymorphic across the four plan types the
@@ -5548,12 +5609,14 @@ model AppointmentOccurrence {
 
   // #1569 — the end + 1 h sweep is the one writer of these. A void is a miss like a
   // host cancel: the row keeps its ordinal history and the make-up machine owes it.
-  voidedAt         DateTime?          @db.Timestamptz
-  outcome          OccurrenceOutcome?
-  outcomeAt        DateTime?          @db.Timestamptz
-  deliveredMinutes Int?
-  lostMinutes      Int?
-  presences        MeetingPresence[]
+  voidedAt           DateTime?          @db.Timestamptz
+  outcome            OccurrenceOutcome?
+  outcomeAt          DateTime?          @db.Timestamptz
+  /// A negative verdict (host or learner absent, cut short) confirmed by the window pass or ops; set once from null.
+  outcomeConfirmedAt DateTime?          @db.Timestamptz
+  deliveredMinutes   Int?
+  lostMinutes        Int?
+  presences          MeetingPresence[]
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
@@ -5562,6 +5625,8 @@ model AppointmentOccurrence {
 
   incidentRemedies IncidentRemedy[] @relation("IncidentRemedyVoided")
   incidentRebook   IncidentRemedy?  @relation("IncidentRemedyRebooked")
+
+  multipartUploads MultipartUpload[]
 
   // No @@unique/@@index on (appointmentId, ordinal): the live-row unique is the
   // partial index appointment_occurrence_live_ordinal_key in prisma/sql (#1268).
@@ -5625,6 +5690,17 @@ model Meeting {
   extendedSeconds Int @default(0)
   extensionsUsed  Int @default(0)
 
+  /// When Stream's final participant record was stored as this room's MeetingPresence rows; set once, by compare-and-set.
+  attendanceSettledAt              DateTime? @db.Timestamptz
+  /// Stream sessions of this occurrence whose stats report Stream announced ready (`call.stats_report_ready`); attendance settles only after them.
+  streamReportReadySessionIds      String[]  @default([])
+  /// Sessions the settled read accepted without Stream's ready announcement; written with attendanceSettledAt.
+  attendanceCorroboratedSessionIds String[]  @default([])
+  /// The latest Stream session the room-state webhooks (join, session end, call end) saw on the room's call.
+  lastStreamSessionId              String?
+  /// The latest participant join a webhook reported on the room's call; a non-deliberate end older than it never stamps.
+  lastJoinedAt                     DateTime? @db.Timestamptz
+
   /// Set after a maintenance channel freeze succeeds; cleared after unfreeze succeeds.
   maintenanceChannelFrozenAt    DateTime?          @db.Timestamptz
   /// Recovery includes meetings whose freeze acknowledgement was lost.
@@ -5633,9 +5709,9 @@ model Meeting {
   maintenanceWindow             MaintenanceWindow? @relation(fields: [maintenanceWindowId], references: [id], onDelete: Restrict)
 
   recordings        Recording[]
-  attendances       MeetingAttendance[] // STR-4 (#689) — per-participant join/leave audit
+  attendances       MeetingAttendance[] // Retired: nothing writes it; dropped at the next schema step
   recordingConsents RecordingConsent[] // #1134 P1-7
-  presences         MeetingPresence[] // #1569 — per-device join/leave intervals
+  presences         MeetingPresence[] // Stream's settled per-device record, written once with attendanceSettledAt
 
   occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentOccurrenceId String                @unique
@@ -5717,8 +5793,7 @@ model MeetingAttendance {
   id                      String                @id @default(cuid())
   meeting                 Meeting               @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   meetingId               String
-  // #1554 — the call this attendance belongs to, stamped by the participant
-  // webhook so the rating gate reads "you were at THIS call" without a join.
+  // Retired: nothing writes it; read only by the rating gate's pre-rollout arm and the retention prune; dropped at the next schema step.
   occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentOccurrenceId String
   userId                  String
@@ -5746,11 +5821,11 @@ model MeetingPresence {
   /// Stream user id, which equals User.id; stored plain like MeetingAttendance.userId.
   userId                  String
   userSessionId           String
-  /// The Stream call (room segment) this device stay belongs to; null on rows written before segments were recorded.
+  /// The Stream call this device stay belongs to; set on every settled row.
   streamCallId            String?
   joinedAt                DateTime              @db.Timestamptz
   leftAt                  DateTime?             @db.Timestamptz
-  /// True while leftAt is a room end stamp rather than a leave Stream reported; the outcome sweep resolves it from Stream.
+  /// Retired: always false on a settled row; dropped at the next schema step.
   closedByEnd             Boolean               @default(false)
 
   createdAt DateTime @default(now()) @db.Timestamptz
@@ -5779,6 +5854,11 @@ enum RecordingStatus {
   AVAILABLE // Copied to our bucket
   FAILED // Stream reported the recording failed
   EXPIRED // Deleted by retention, or Stream's copy lapsed before a copy
+}
+
+enum RecordingOrigin {
+  STREAM // Copied from a Stream call recording
+  UPLOAD // Uploaded by the host
 }
 
 // #366 curated marketplace listing lifecycle. DRAFT → PUBLISHED on consultant
@@ -5847,6 +5927,7 @@ enum DigitalProductCategory {
   ARCHIVE
   IMAGE
   AUDIO
+  VIDEO // Not accepted by the create or update schema yet
 }
 
 enum DigitalProductAssetStatus {
@@ -5880,6 +5961,8 @@ model DigitalProduct {
   status              DigitalProductStatus   @default(DRAFT)
   coverImagePath      String?
   previewAssetId      String?
+  // Whether a buyer may download a video file as well as stream it. Reserved: nothing writes or reads it yet.
+  allowVideoDownload  Boolean                @default(false)
   takenDownAt         DateTime?              @db.Timestamptz
   takedownReason      String?
   publishedAt         DateTime?              @db.Timestamptz
@@ -5898,28 +5981,31 @@ model DigitalProduct {
 
 // One file of a product. Buyers always get the latest VERIFIED version.
 model DigitalProductAsset {
-  id           String                    @id @default(cuid())
-  product      DigitalProduct            @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId    String
+  id              String                    @id @default(cuid())
+  product         DigitalProduct            @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productId       String
   // R2 key in R2_DIGITAL_PRODUCTS_BUCKET: products/<productId>/<lineageId>/<assetId>.<ext>, written once
-  storageKey   String                    @unique
+  storageKey      String                    @unique
   // Every version of one file shares this; versions are allocated under the product row lock.
-  lineageId    String                    @default(dbgenerated("(gen_random_uuid())::text"))
-  originalName String
-  mimeType     String
-  sizeBytes    BigInt
-  order        Int                       @default(0)
-  version      Int                       @default(1)
-  status       DigitalProductAssetStatus @default(PENDING)
-  rejectReason String?
-  sha256       String?
-  verifiedAt   DateTime?                 @db.Timestamptz
-  supersededAt DateTime?                 @db.Timestamptz
+  lineageId       String                    @default(dbgenerated("(gen_random_uuid())::text"))
+  originalName    String
+  mimeType        String
+  sizeBytes       BigInt
+  // A video file's length in seconds. Reserved: nothing writes or reads it yet.
+  durationSeconds Int?
+  order           Int                       @default(0)
+  version         Int                       @default(1)
+  status          DigitalProductAssetStatus @default(PENDING)
+  rejectReason    String?
+  sha256          String?
+  verifiedAt      DateTime?                 @db.Timestamptz
+  supersededAt    DateTime?                 @db.Timestamptz
   // When the storage sweep deleted this row's object; the row stays as download evidence.
-  purgedAt     DateTime?                 @db.Timestamptz
-  createdAt    DateTime                  @default(now()) @db.Timestamptz
+  purgedAt        DateTime?                 @db.Timestamptz
+  createdAt       DateTime                  @default(now()) @db.Timestamptz
 
-  downloads DigitalProductDownload[]
+  downloads       DigitalProductDownload[]
+  multipartUpload MultipartUpload?
 
   @@unique([lineageId, version])
   @@index([productId, status, order])
@@ -5964,6 +6050,8 @@ model DigitalProductDownload {
   purchaseId String
   asset      DigitalProductAsset    @relation(fields: [assetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   assetId    String
+  // A playback grant rather than a file download. Reserved: nothing writes or reads it yet.
+  streamed   Boolean                @default(false)
   createdAt  DateTime               @default(now()) @db.Timestamptz
 
   @@index([purchaseId, createdAt])
@@ -6003,6 +6091,13 @@ model Recording {
 
   // Object key in our recordings bucket once copied.
   storagePath String?
+
+  // Where the file came from and who uploaded it.
+  origin           RecordingOrigin @default(STREAM)
+  uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedById     String?
+  // The host's consent attestation for a group-session upload.
+  uploadAttestedAt DateTime?       @db.Timestamptz
 
   // Media metadata
   thumbnailUrl String?
@@ -6083,6 +6178,49 @@ enum RecordingRemovalReason {
   COPY_LAPSED
   SUPPORT_ACTION
   ORG_ACTION
+}
+
+// A browser upload to R2 in parts; a short-lived session, never the system of record.
+model MultipartUpload {
+  id             String                 @id @default(cuid())
+  purpose        MultipartUploadPurpose
+  status         MultipartUploadStatus  @default(OPEN)
+  storageKey     String                 @unique
+  r2UploadId     String
+  sizeBytes      BigInt
+  partSizeBytes  Int
+  originalName   String
+  uploadedBy     User?                  @relation("MultipartUploadUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedById   String?
+  occurrence     AppointmentOccurrence? @relation(fields: [occurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  occurrenceId   String?
+  // Pre-allocated id the Recording row will take.
+  recordingId    String?
+  productAsset   DigitalProductAsset?   @relation(fields: [productAssetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productAssetId String?                @unique
+  rejectReason   String?
+  expiresAt      DateTime               @db.Timestamptz
+  createdAt      DateTime               @default(now()) @db.Timestamptz
+  updatedAt      DateTime               @updatedAt @db.Timestamptz
+
+  // SHA-256 hex digest over the file's size and the SHA-256 of every part, set at open; a resumed upload must match it before sending parts.
+  contentFingerprint String?
+
+  @@index([status, expiresAt])
+  @@index([occurrenceId])
+}
+
+enum MultipartUploadPurpose {
+  SESSION_RECORDING
+  PRODUCT_ASSET
+}
+
+enum MultipartUploadStatus {
+  OPEN // Parts may still be uploaded
+  ASSEMBLED // R2 has completed the object; the server check has not finished
+  DONE
+  REJECTED // Failed the server check; its object is deleted
+  ABORTED
 }
 
 enum Platform {
@@ -7393,14 +7531,21 @@ model Collaborator {
   webinarPlanId       String?
   classPlanId         String?
   role                CollaboratorRole
-  // #1580 — what the role grants: PRESENTER (CO_HOST / CO_INSTRUCTOR) sees the
-  // roster and holds host controls; CREW does not. Derived from `role` on write.
+  // What the role grants: PRESENTER (CO_HOST / CO_INSTRUCTOR) sees the roster
+  // and holds host controls; CREW does not. Derived from `role` on write.
   tier                CollaboratorTier
-  // #772 B5 — basis points (e.g. 3000 = 30%) for integer money math.
+  // Basis points (3000 = 30%) for integer money math.
   revenueShareBps     Int
   status              CollaboratorStatus @default(PENDING)
-  // #1580 — SetNull: the inviting profile's departure must not delete the seat.
+  // SetNull: the inviting profile's departure must not delete the row.
   invitedById         String?
+  // One row is one period on the plan's team: on it from `acceptedAt` until
+  // `endedAt`. Both are stamped by the collaborator_transition_guard trigger.
+  acceptedAt          DateTime?          @db.Timestamptz
+  endedAt             DateTime?          @db.Timestamptz
+  // Who ended the row; null when the platform did (expiry, lost standing).
+  endedByUserId       String?
+  // When the invitee accepted or declined; kept for the mobile backend's reader.
   respondedAt         DateTime?
 
   createdAt DateTime @default(now())
@@ -7410,16 +7555,18 @@ model Collaborator {
   webinarPlan       WebinarPlan?       @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan         ClassPlan?         @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   invitedBy         ConsultantProfile? @relation("CollaboratorInvitedBy", fields: [invitedById], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  endedBy           User?              @relation("CollaboratorEndedBy", fields: [endedByUserId], references: [id], onDelete: SetNull)
 
-  // Postgres treats NULLs as distinct, so each unique only bites for its own plan type.
-  @@unique([consultantProfileId, webinarPlanId])
-  @@unique([consultantProfileId, classPlanId])
-  // One live PRESENTER per plan: the partial uniques collaborator_one_presenter_
-  // {webinar,class} in prisma/sql (#1580).
+  // An expert may hold many ended rows on a plan and one live one: the partial
+  // uniques collaborator_one_active_{webinar,class} in prisma/sql.
+  // One live PRESENTER per plan: collaborator_one_presenter_{webinar,class}.
+  @@index([consultantProfileId, webinarPlanId])
+  @@index([consultantProfileId, classPlanId])
   @@index([webinarPlanId])
   @@index([classPlanId])
   @@index([status])
   @@index([invitedById])
+  @@index([endedByUserId])
 }
 
 // #1580 — declared after the model that uses it.
@@ -7436,9 +7583,10 @@ enum CollaboratorType {
 enum CollaboratorStatus {
   PENDING
   ACCEPTED
-  DECLINED
-  REMOVED // the host took the seat away
-  WITHDRAWN // #1580 — the collaborator left of their own accord
+  DECLINED // the invitee said no
+  REMOVED // the host or the platform ended it
+  WITHDRAWN // the collaborator left of their own accord
+  EXPIRED // nobody answered within the invite window
 }
 
 // #784 — union of the old WebinarCollaboratorRole + ClassCollaboratorRole values.
@@ -8406,7 +8554,7 @@ model StreamRevocationRetry {
   nextRetryAt       DateTime?            @db.Timestamptz
   lastError         String?              @db.Text
   completedAt       DateTime?            @db.Timestamptz
-  /// SEAT_ACCESS_REVOKE only: the last Meeting id, in (createdAt, id) order, every room up to which the user is confirmed removed from.
+  /// SEAT_ACCESS_REVOKE and CONDUCT_CALL_BLOCK: the last Meeting id, in (createdAt, id) order, up to which every room is done for the user.
   resumeAfter       String?
   createdAt         DateTime             @default(now()) @db.Timestamptz
   updatedAt         DateTime             @updatedAt @db.Timestamptz
@@ -8425,6 +8573,8 @@ enum StreamRevocationKind {
   SEAT_ACCESS_REVOKE
   /// A refund's seats to revoke; planId is the Refund row, userId its payer.
   REFUND_ACCESS_REVOKE
+  /// The appointment's open rooms block the user while their conduct removal stands and unblock it once overturned; planId is the appointment.
+  CONDUCT_CALL_BLOCK
 }
 
 enum ErasureVendor {

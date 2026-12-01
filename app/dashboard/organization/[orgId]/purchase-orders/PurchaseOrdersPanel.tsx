@@ -15,8 +15,9 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Plus } from "lucide-react";
 
 import { useOrgRole } from "../useOrgRole";
+import { rolesHoldingLabel } from "@/lib/labels/org-labels";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Card,
   CardContent,
@@ -24,13 +25,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
 import { CreatePurchaseOrderDialog } from "./components/CreatePurchaseOrderDialog";
 import { EditPurchaseOrderDialog } from "./components/EditPurchaseOrderDialog";
@@ -43,6 +37,11 @@ import { PurchaseOrdersTable } from "./components/PurchaseOrdersTable";
 import { fetchPurchaseOrders } from "./utils/api";
 import { PO_STATUS, PO_STATUSES } from "./utils/formatting";
 import type { PoStatus, PurchaseOrderRow } from "./utils/types";
+
+const STATUS_OPTIONS = [
+  { value: "ALL", label: "All statuses" },
+  ...PO_STATUSES.map((value) => ({ value, label: PO_STATUS[value].label })),
+];
 
 export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
   // #1132 — PO mutations are `purchaseOrders.manage` (OWNER + BILLING_ADMIN).
@@ -118,8 +117,10 @@ export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Purchase orders back contracts and invoices. Cancel one to retire it
-          once it is no longer in use.
+          Purchase orders back contracts and invoices.{" "}
+          {canMutate
+            ? "Cancel one to retire it once it is no longer in use."
+            : `You can view them here; adding, editing or cancelling one needs the ${rolesHoldingLabel("purchaseOrders.manage")} role.`}
         </p>
         {canMutate && (
           <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -155,39 +156,36 @@ export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
                   : `${rows.length} purchase order${rows.length === 1 ? "" : "s"}`}
               </CardTitle>
               <CardDescription>
-                Caller-issued PO numbers; uniqueness enforced per org. POs with
-                attached contracts or invoices can only be cancelled, not
-                deleted.
+                PO numbers come from your accounts payable team, and each can be
+                used once in this organization.
+                {canMutate &&
+                  " A PO linked to a contract or invoice can be cancelled, not deleted."}
               </CardDescription>
             </div>
-            <div className="flex gap-2 flex-shrink-0">
-              <div className="w-40">
-                <Select
-                  value={statusFilter}
-                  onValueChange={(v) => setStatusFilter(v as PoStatus | "ALL")}
-                >
-                  <SelectTrigger aria-label="Filter by status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All statuses</SelectItem>
-                    {PO_STATUSES.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {PO_STATUS[value].label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="w-48">
-                <Input
-                  aria-label="Search PO number"
-                  placeholder="Search PO number…"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-              </div>
-            </div>
+            <FilterBar
+              className="md:min-w-[22rem]"
+              search={{
+                label: "Search PO number",
+                placeholder: "Search PO number…",
+                value: searchTerm,
+                onChange: setSearchTerm,
+              }}
+              selects={[
+                {
+                  key: "status",
+                  label: "Filter by status",
+                  value: statusFilter,
+                  options: STATUS_OPTIONS,
+                  onChange: (v) =>
+                    setStatusFilter(PO_STATUSES.find((s) => s === v) ?? "ALL"),
+                },
+              ]}
+              onClear={() => {
+                setSearchTerm("");
+                setStatusFilter("ALL");
+              }}
+              canClear={statusFilter !== "ALL" || searchTerm.trim() !== ""}
+            />
           </div>
         </CardHeader>
         <CardContent>

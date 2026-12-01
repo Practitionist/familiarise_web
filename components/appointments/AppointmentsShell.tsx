@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  useCallback,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import { CalendarDays, List } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -31,6 +38,10 @@ import {
   type DateRange,
   type TypeFilter,
 } from "./AppointmentsFilterBar";
+import {
+  dateRangeBounds,
+  type DateRangeDirection,
+} from "@/components/dashboard/DateRangeMenu";
 import { NextUpHero, type HeroStat } from "./NextUpHero";
 
 type TabValue = AppointmentBucket | "all";
@@ -38,8 +49,8 @@ type Viewer = "consultant" | "consultee";
 type View = "list" | "calendar";
 
 /**
- * Per-viewer tabs (#1527 §13b). The consultee's pending requests wait on the
- * expert, so they get their own tab instead of "Needs you"; the consultant's
+ * Per-viewer tabs. A row waiting on the other side (a request, or
+ * a move the viewer proposed) has its own Waiting tab; the consultant's other
  * pre-confirmation work lives in Requests and only appears under All.
  * "All" leads where it exists, matching the filter bar's "All types" chip.
  */
@@ -55,6 +66,7 @@ const TABS: Record<Viewer, Array<{ value: TabValue; label: string }>> = {
     { value: "all", label: "All" },
     { value: "upcoming", label: "Upcoming" },
     { value: "needsAction", label: "Needs action" },
+    { value: "waiting", label: "Waiting on client" },
     { value: "past", label: "Past" },
     { value: "cancelled", label: "Cancelled" },
   ],
@@ -62,12 +74,17 @@ const TABS: Record<Viewer, Array<{ value: TabValue; label: string }>> = {
 
 type EmptyCopy = { title: string; description: string };
 
-const EMPTY_COPY: Record<Exclude<TabValue, "needsAction">, EmptyCopy> & {
-  needsAction: Record<Viewer, EmptyCopy>;
-} = {
+/** Each tab's empty state, worded for the learner or the expert. */
+const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
   upcoming: {
-    title: "No upcoming appointments",
-    description: "Sessions you book will show up here.",
+    consultee: {
+      title: "No upcoming appointments",
+      description: "Sessions you book will show up here.",
+    },
+    consultant: {
+      title: "No upcoming sessions",
+      description: "Sessions learners book with you will show up here.",
+    },
   },
   needsAction: {
     consultee: {
@@ -81,32 +98,95 @@ const EMPTY_COPY: Record<Exclude<TabValue, "needsAction">, EmptyCopy> & {
     },
   },
   waiting: {
-    title: "Nothing waiting on an expert",
-    description: "Requests you send stay here until the expert approves them.",
+    consultee: {
+      title: "Nothing waiting on an expert",
+      description: "Requests you send stay here until the expert answers.",
+    },
+    consultant: {
+      title: "Nothing waiting on a client",
+      description:
+        "A new time you propose waits here until the client answers.",
+    },
   },
-  // Never a tab: consultant pre-confirmation rows show under All only.
   inRequests: {
-    title: "No requests",
-    description: "Pending requests live in Requests.",
+    consultee: {
+      title: "No requests",
+      description: "Requests you send stay here until the expert answers.",
+    },
+    consultant: {
+      title: "No requests",
+      description: "Requests waiting on you live in Requests.",
+    },
   },
   past: {
-    title: "No past appointments",
-    description: "Completed sessions will appear here.",
+    consultee: {
+      title: "No past appointments",
+      description: "Sessions you have attended will appear here.",
+    },
+    consultant: {
+      title: "No past sessions",
+      description: "Sessions you have delivered will appear here.",
+    },
   },
   cancelled: {
-    title: "No cancelled appointments",
-    description: "Cancelled or rejected bookings will appear here.",
+    consultee: {
+      title: "No cancelled appointments",
+      description:
+        "Bookings that ended without their session, and why, will appear here.",
+    },
+    consultant: {
+      title: "No cancelled sessions",
+      description:
+        "Bookings that ended without their session, and why, will appear here.",
+    },
   },
   all: {
-    title: "No appointments found",
-    description: "Try clearing the filters, or book a session to get started.",
+    consultee: {
+      title: "No appointments found",
+      description:
+        "Try clearing the filters, or book a session to get started.",
+    },
+    consultant: {
+      title: "No sessions found",
+      description: "Try clearing the filters.",
+    },
   },
 };
 
-function emptyCopyOf(value: TabValue, viewer: Viewer): EmptyCopy {
-  return value === "needsAction"
-    ? EMPTY_COPY.needsAction[viewer]
-    : EMPTY_COPY[value];
+/** The learner's empty states as an operator reads them: about the learner, not to them. */
+const OPERATOR_LEARNER_EMPTY_COPY: Partial<Record<TabValue, EmptyCopy>> = {
+  upcoming: {
+    title: "No upcoming appointments",
+    description: "Sessions they book will show up here.",
+  },
+  waiting: {
+    title: "Nothing waiting on an expert",
+    description: "Requests they send stay here until the expert answers.",
+  },
+  inRequests: {
+    title: "No requests",
+    description: "Requests they send stay here until the expert answers.",
+  },
+  past: {
+    title: "No past appointments",
+    description: "Sessions they have attended will appear here.",
+  },
+  all: {
+    title: "No appointments found",
+    description: "Try clearing the filters.",
+  },
+};
+
+function emptyCopyOf(
+  value: TabValue,
+  viewer: Viewer,
+  operatorView: boolean,
+): EmptyCopy {
+  const operatorCopy =
+    operatorView && viewer === "consultee"
+      ? OPERATOR_LEARNER_EMPTY_COPY[value]
+      : undefined;
+  return operatorCopy ?? EMPTY_COPY[value][viewer];
 }
 
 /** `?tab=` → a tab this viewer has; legacy values land somewhere sensible. */
@@ -136,6 +216,12 @@ function replaceQueryParam(name: string, value: string) {
   }
 }
 
+/** Date presets look forward on the to-do tabs and back on the done ones. */
+function dateDirectionOf(tab: TabValue, view: View): DateRangeDirection {
+  if (view === "calendar" || tab === "all") return "any";
+  return tab === "past" || tab === "cancelled" ? "past" : "future";
+}
+
 interface AppointmentsShellProps {
   vms: AppointmentVM[];
   adapter: AppointmentActionAdapter;
@@ -151,6 +237,10 @@ interface AppointmentsShellProps {
   requestsHref?: string;
   /** Under the bucket tabs: the consultant's window notice + "Load older". */
   footer?: ReactNode;
+  /** A compact strip right under the next appointment (the learner's alerts). */
+  afterHero?: ReactNode;
+  /** An operator reading a learner's list: empty states speak about them, not to them. */
+  operatorView?: boolean;
 }
 
 export function AppointmentsShell({
@@ -162,6 +252,8 @@ export function AppointmentsShell({
   highlightedId = null,
   requestsHref,
   footer,
+  afterHero,
+  operatorView = false,
 }: AppointmentsShellProps) {
   const searchParams = useSearchParams();
   const { data: session } = useSession();
@@ -188,15 +280,18 @@ export function AppointmentsShell({
       ? "calendar"
       : "list";
   const view = localView ?? urlView;
-  const setTab = (value: string) => {
-    const next = resolveTab(value, viewer);
-    setLocalTab(next);
-    replaceQueryParam("tab", next);
-  };
-  const setView = (value: View) => {
+  const setTab = useCallback(
+    (value: string) => {
+      const next = resolveTab(value, viewer);
+      setLocalTab(next);
+      replaceQueryParam("tab", next);
+    },
+    [viewer],
+  );
+  const setView = useCallback((value: View) => {
     setLocalView(value);
     replaceQueryParam("view", value);
-  };
+  }, []);
   const [sheetVm, setSheetVm] = useState<AppointmentVM | null>(null);
   const [chatTarget, setChatTarget] = useState<AppointmentChatTarget | null>(
     null,
@@ -227,14 +322,12 @@ export function AppointmentsShell({
   const resolveSponsoredLabel = (orgId: string | null) =>
     resolveSponsoringOrgName(orgId, orgMemberships);
 
-  // Chip/search/date filters apply to every tab (counts included) so the tab
+  // Type/search/date filters apply to every tab (counts included) so the tab
   // numbers always describe what the user would see on click.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const fromMs = dateRange.from ? new Date(dateRange.from).getTime() : null;
-    const toMs = dateRange.to
-      ? new Date(dateRange.to).getTime() + 86_400_000 - 1
-      : null;
+    // Range ends are calendar days in the zone the list groups by.
+    const { fromMs, toMs } = dateRangeBounds(dateRange, viewerZone.zone);
     return vms.filter((vm) => {
       if (!matchesTypeFilter(vm.kind, typeFilter)) return false;
       if (
@@ -252,7 +345,7 @@ export function AppointmentsShell({
       }
       return true;
     });
-  }, [vms, typeFilter, search, dateRange]);
+  }, [vms, typeFilter, search, dateRange, viewerZone.zone]);
 
   const byBucket = useMemo(() => {
     const map: Record<AppointmentBucket, AppointmentVM[]> = {
@@ -297,6 +390,14 @@ export function AppointmentsShell({
     );
   }, [vms]);
 
+  // The count is over every booking, so its tab opens as a list with no filter hiding them.
+  const openNeedsAction = useCallback(() => {
+    setTypeFilter("ALL");
+    setSearch("");
+    setDateRange({ from: "", to: "" });
+    setView("list");
+    setTab("needsAction");
+  }, [setTab, setView]);
   const stats: HeroStat[] = useMemo(() => {
     const weekEnd = Date.now() + 7 * 86_400_000;
     const thisWeek = vms.filter(
@@ -310,9 +411,13 @@ export function AppointmentsShell({
     const needsAction = vms.filter((vm) => vm.bucket === "needsAction").length;
     return [
       { value: thisWeek, label: "sessions this week" },
-      { value: needsAction, label: "need action" },
+      {
+        value: needsAction,
+        label: "need action",
+        onSelect: openNeedsAction,
+      },
     ];
-  }, [vms]);
+  }, [vms, openNeedsAction]);
 
   // Row/hero/calendar click → the summary Sheet. Track by id so the sheet
   // re-renders fresh data after a mutation invalidates the list query.
@@ -334,6 +439,7 @@ export function AppointmentsShell({
         stats={stats}
         onOpen={openVm}
       />
+      {afterHero}
 
       <Tabs value={tab} onValueChange={setTab}>
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -343,14 +449,37 @@ export function AppointmentsShell({
               view === "calendar" && "opacity-60",
             )}
           >
-            {tabs.map(({ value, label }) => (
-              <TabsTrigger key={value} value={value} className="gap-1.5">
-                {label}
-                <span className="text-[10px] tabular-nums text-muted-foreground">
-                  {countOf(value)}
-                </span>
-              </TabsTrigger>
-            ))}
+            {tabs.map(({ value, label }) => {
+              const count = countOf(value);
+              // Work waiting on the viewer stands out; an empty tab recedes.
+              const urgent = value === "needsAction" && count > 0;
+              return (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className={cn(
+                    "gap-1.5",
+                    // The calendar already dims the whole list.
+                    view === "list" &&
+                      count === 0 &&
+                      value !== tab &&
+                      "opacity-60",
+                  )}
+                >
+                  {label}
+                  <span
+                    className={cn(
+                      "text-[10px] tabular-nums",
+                      urgent
+                        ? "font-bold text-destructive"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {count}
+                  </span>
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
 
           {/* List / calendar view toggle */}
@@ -392,6 +521,8 @@ export function AppointmentsShell({
             onSearchChange={setSearch}
             dateRange={dateRange}
             onDateRangeChange={setDateRange}
+            zone={viewerZone.zone}
+            dateDirection={dateDirectionOf(tab, view)}
             orgFilterSlot={orgFilterSlot}
           />
         </div>
@@ -419,8 +550,10 @@ export function AppointmentsShell({
                   if (el) rowRefs.current.set(id, el);
                   else rowRefs.current.delete(id);
                 }}
-                emptyTitle={emptyCopyOf(value, viewer).title}
-                emptyDescription={emptyCopyOf(value, viewer).description}
+                emptyTitle={emptyCopyOf(value, viewer, operatorView).title}
+                emptyDescription={
+                  emptyCopyOf(value, viewer, operatorView).description
+                }
               />
             </TabsContent>
           ))

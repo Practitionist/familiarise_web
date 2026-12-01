@@ -1,3 +1,4 @@
+import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
   type SupportCase,
@@ -6,7 +7,7 @@ import {
   type UserRole,
 } from "@prisma/client";
 import { z } from "zod";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   hasBackofficePermission,
@@ -22,21 +23,24 @@ import {
 } from "./case-service";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
-import { supportRequestHref } from "@/lib/novu/resolve-href";
-import { caseKeyOf } from "./case-key";
+import { stageCaseNotice } from "./case-notice";
 import { stageExternalRequesterEmail } from "./external-requester";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { proposalStatusWhere } from "@/lib/backoffice/ops-proposals";
 import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
 import {
+  isDiscountFreeBooking,
+  REFUND_DOOR_SELECT,
+  refundDoorRefusal,
+  type RefundDoorPayment,
+  type RefundDoorRefusal,
+} from "@/lib/backoffice/refund-eligibility";
+import {
   CaseRefundReviewSchema,
   hasRefundablePreview,
   REFUNDABLE_PREVIEW_REQUIRED,
 } from "@/schemas/support-refund-review";
-import {
-  REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
-} from "@/lib/payments/refundable-balance";
+import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   fundingRailForIntent,
@@ -65,6 +69,17 @@ import {
   holdPaymentForCase,
   releaseCaseHoldRows,
 } from "./case-holds";
+import {
+  conductRemovalDecidedTx,
+  removalRejoinPathTx,
+  removalCaseRefundsPaymentTx,
+  removalRefundOutstandingTx,
+  settleDecidedRemoval,
+} from "./conduct-removal-case";
+import {
+  removalDecisionNotice,
+  reviewedRemovalCaseId,
+} from "./conduct-removal-state";
 
 const id = z.string().min(1).max(128);
 const reason = z.string().trim().min(1).max(10_000);
@@ -206,37 +221,6 @@ async function caseEvent(
   });
 }
 
-export async function stageCaseNotice(
-  tx: Tx,
-  supportCase: {
-    id: string;
-    referenceNumber: string;
-    title: string;
-    organizationId: string | null;
-  },
-  recipients: string[],
-  message: string,
-  key: string,
-) {
-  await stageBell(tx, {
-    workflowId: NOVU_WORKFLOWS.SUPPORT_TICKET_UPDATE,
-    recipients,
-    dedupeKey: key,
-    entityRef: key,
-    payload: {
-      ticketId: supportCase.id,
-      reference: supportCase.referenceNumber,
-      ticketTitle: supportCase.title,
-      status: message,
-      dashboardUrl: supportRequestHref(
-        caseKeyOf({ kind: "case", id: supportCase.id }),
-        supportCase.organizationId,
-      ),
-      ...notificationScope(supportCase.organizationId),
-    },
-  });
-}
-
 function financialPaymentScope(
   supportCase: Pick<
     SupportCase,
@@ -279,13 +263,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
       deletedAt: null,
       ...(!subject ? { appointmentId: supportCase.appointmentId ?? "" } : {}),
     },
-    select: {
-      id: true,
-      amount: true,
-      paymentIntent: true,
-      paymentStatus: true,
-      ...REFUNDABLE_BALANCE_SELECT,
-    },
+    select: { id: true, ...REFUND_DOOR_SELECT },
   });
   if (!payment)
     throw new CaseActionError(
@@ -552,10 +530,81 @@ export async function readCaseResolution(caseId: string, actor: CaseActor) {
     isAppeal: Boolean(
       supportCase.appealOfDecisionId || supportCase.appealOfModerationActionId,
     ),
+    /** A host's conduct removal is upheld or overturned, like an appeal. */
+    reviewsRemoval: supportCase.category === CONDUCT_REMOVAL_CATEGORY,
     legalHoldAt: staff ? supportCase.legalHoldAt : null,
     /** Supersede and legal hold are admin-only. */
     isAdmin: actor.role === "ADMIN",
   };
+}
+
+/** The refund door's refusals in the preview's words, completed by "This refund can't be sent. …". */
+const DOOR_BLOCK_REASON: Record<RefundDoorRefusal["code"], string> = {
+  PAYMENT_NOT_SUCCEEDED: "Payment is not captured",
+  PRICE_FREE_PAYMENT:
+    "This seat was free, so nothing was paid and there is nothing to refund",
+  ALREADY_FULLY_REFUNDED: "Nothing is left to refund on this payment",
+  REFUND_BLOCKED_BY_DISPUTE: "A gateway chargeback is active",
+};
+
+const INACTIVE_DISPUTE_STATUSES: ReadonlySet<string> = new Set(
+  DISPUTE_INACTIVE_FOR_GATING,
+);
+
+/** What stops Support refunding a payment: the refund door's refusal, then a live chargeback, which Support waits out on every rail. */
+function supportRefundBlocker(
+  payment: RefundDoorPayment,
+): { code: string; message: string; reason: string } | null {
+  const refusal = refundDoorRefusal(payment);
+  if (refusal) return { ...refusal, reason: DOOR_BLOCK_REASON[refusal.code] };
+  if (
+    payment.disputes.some(
+      (dispute) => !INACTIVE_DISPUTE_STATUSES.has(dispute.status),
+    )
+  )
+    return {
+      code: "REFUND_BLOCKED_BY_DISPUTE",
+      message:
+        "This payment has an active chargeback. Wait for its outcome before recommending a refund.",
+      reason: DOOR_BLOCK_REASON.REFUND_BLOCKED_BY_DISPUTE,
+    };
+  return null;
+}
+
+/** The preview's line for a 100% discount booking, which an approval ends at ₹0. */
+const DISCOUNT_FREE_NOTE =
+  "This booking was free with a discount code; ending it returns no money but reverses the expert's earnings.";
+
+/** A removal case never refunds the order of a sale made after its removal. */
+const AFTER_REMOVAL_BLOCK = {
+  code: "PAYMENT_AFTER_REMOVAL",
+  reason:
+    "This payment now carries an order bought after the removal this case reviews; the case for any later removal refunds it",
+};
+
+const caseScope = (db: Pick<Tx, "supportCase">, caseId: string) =>
+  db.supportCase.findUniqueOrThrow({
+    where: { id: caseId },
+    select: { id: true, category: true, appealOfDecisionId: true },
+  });
+
+/** Refuses a removal case's refund of a payment whose order was bought after its removal. */
+async function assertRemovalOrder(
+  db: PrismaLike,
+  caseId: string,
+  paymentId: string,
+) {
+  if (
+    !(await removalCaseRefundsPaymentTx(
+      db,
+      await caseScope(db, caseId),
+      paymentId,
+    ))
+  )
+    throw new CaseActionError(
+      AFTER_REMOVAL_BLOCK.code,
+      `${AFTER_REMOVAL_BLOCK.reason}.`,
+    );
 }
 
 /**
@@ -588,20 +637,16 @@ export async function quoteCaseRefund(
     .filter((other) => !isLiveRefund(other.refund))
     .reduce((sum, other) => sum + Number(other.amountPaise), 0);
   let blocked: { code: string; reason: string } | null = null;
-  if (payment.paymentStatus !== "SUCCEEDED")
-    blocked = {
-      code: "PAYMENT_NOT_SUCCEEDED",
-      reason: "Payment is not captured",
-    };
-  else if (
-    payment.disputes.some(
-      (dispute) => !DISPUTE_INACTIVE_FOR_GATING.includes(dispute.status),
-    )
+  const blocker = supportRefundBlocker(payment);
+  if (
+    !(await removalCaseRefundsPaymentTx(
+      tx,
+      await caseScope(tx, caseId),
+      payment.id,
+    ))
   )
-    blocked = {
-      code: "REFUND_BLOCKED_BY_DISPUTE",
-      reason: "A gateway chargeback is active",
-    };
+    blocked = AFTER_REMOVAL_BLOCK;
+  else if (blocker) blocked = { code: blocker.code, reason: blocker.reason };
   return {
     refundablePaise: Math.max(
       0,
@@ -610,6 +655,8 @@ export async function quoteCaseRefund(
     committedPaise,
     rail: fundingRailForIntent(payment.paymentIntent),
     blocked,
+    note:
+      !blocked && isDiscountFreeBooking(payment) ? DISCOUNT_FREE_NOTE : null,
   };
 }
 
@@ -773,6 +820,21 @@ async function replayCaseActionTx(
   return decision;
 }
 
+/** A removed learner hears of the decision on their removal whatever their switches say; null for any other case. */
+async function removalNoticeFor(
+  tx: Tx,
+  supportCase: SupportCase,
+  outcome: SupportCaseDecision["outcome"],
+) {
+  if (outcome !== "OVERTURNED" && outcome !== "UPHELD") return null;
+  if (!(await reviewedRemovalCaseId(tx, supportCase))) return null;
+  if (outcome === "UPHELD") return removalDecisionNotice(outcome);
+  return removalDecisionNotice(
+    outcome,
+    await removalRejoinPathTx(tx, supportCase),
+  );
+}
+
 async function stageDecisionNotificationsTx(
   tx: Tx,
   supportCase: SupportCase,
@@ -792,14 +854,17 @@ async function stageDecisionNotificationsTx(
       },
       tx,
     );
-  } else
+  } else {
+    const removal = await removalNoticeFor(tx, supportCase, decision.outcome);
     await stageCaseNotice(
       tx,
       supportCase,
       await caseCorrespondentIds(supportCase, tx),
-      "A decision is ready",
+      removal?.message ?? "A decision is ready",
       `decision:${decision.id}`,
+      removal?.required,
     );
+  }
   const affectedRequests = await tx.supportCaseEvidenceRequest.findMany({
     where: { caseId, cancelledAt: null },
     distinct: ["recipientUserId"],
@@ -857,6 +922,34 @@ async function assertDecisionMatchesMoney(
   }
 }
 
+/**
+ * An overturned removal is refunded first: a first decision through the recommendation and its
+ * bounded review, an admin's correction of a decided case through the admin Refunds door.
+ */
+async function assertRemovalRefundedFirst(
+  tx: Tx,
+  supportCase: SupportCase,
+  outcome: ActionInput<"DECIDE">["outcome"],
+  correcting: boolean,
+) {
+  if (outcome !== "OVERTURNED") return;
+  const outstanding = await removalRefundOutstandingTx(tx, supportCase);
+  if (!outstanding) return;
+  const { owed, paymentId } = outstanding;
+  const what =
+    owed === "credits"
+      ? "Restore this seat's credits"
+      : `Refund the ₹${(owed / 100).toFixed(2)} still unrefunded on this seat`;
+  throw new CaseActionError(
+    "REFUND_FIRST",
+    correcting
+      ? `${what} first with Issue refund on payment ${paymentId} (/dashboard/admin/payments/${paymentId}?refund=1, the admin Refunds door), then come back and record the overturn.`
+      : `${what} first: recommend it and have it approved (an admin approves above your limit), then record the overturn.`,
+    409,
+    { paymentId },
+  );
+}
+
 /** Deciding releases the case's payout holds, so every recommendation must be reviewed or voided first. */
 async function assertNoOpenRecommendation(tx: Tx, caseId: string) {
   const open = await tx.supportFinancialRecommendation.findFirst({
@@ -888,7 +981,7 @@ async function assertUndecidedForApproval(
 
 const APPEAL_OUTCOMES: ReadonlySet<string> = new Set(["UPHELD", "OVERTURNED"]);
 
-/** Problems are resolved, not decided; appeals are upheld or overturned; incidents get a remedy outcome. */
+/** Problems are resolved, not decided; appeals and conduct removals are upheld or overturned; incidents get a remedy outcome. */
 function assertDecisionFitsCase(
   supportCase: SupportCase,
   outcome: ActionInput<"DECIDE">["outcome"],
@@ -907,12 +1000,13 @@ function assertDecisionFitsCase(
   const appeal = Boolean(
     supportCase.appealOfDecisionId || supportCase.appealOfModerationActionId,
   );
-  if (appeal !== APPEAL_OUTCOMES.has(outcome))
+  const removal = supportCase.category === CONDUCT_REMOVAL_CATEGORY;
+  if ((appeal || removal) !== APPEAL_OUTCOMES.has(outcome))
     throw new CaseActionError(
       "OUTCOME_NOT_ALLOWED",
-      appeal
-        ? "An appeal is decided as upheld or overturned."
-        : "Upheld and overturned apply only to appeals.",
+      appeal || removal
+        ? "An appeal or a conduct removal is decided as upheld or overturned."
+        : "Upheld and overturned apply only to appeals and conduct removals.",
       400,
     );
 }
@@ -955,6 +1049,7 @@ async function recordCaseDecisionTx(
       caseDecidedDetail(latest),
     );
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
+  await assertRemovalRefundedFirst(tx, supportCase, input.outcome, false);
   await assertNoOpenRecommendation(tx, caseId);
   const restoredConsultantProfileId = await reverseModerationIfOverturned(
     tx,
@@ -995,6 +1090,7 @@ async function recordCaseDecisionTx(
     input.outcome,
   );
   await stageDecisionNotificationsTx(tx, supportCase, decision);
+  await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
   return { ...decision, restoredConsultantProfileId };
 }
 
@@ -1014,6 +1110,16 @@ async function assertSupersedeKeepsEffects(
     throw new CaseActionError(
       "COMPENSATING_ACTION_REQUIRED",
       "The moderation action was already reversed. Reinstate it from moderation first.",
+    );
+  // An overturned removal was refunded and unblocked; upholding it again cannot undo either.
+  if (
+    latest.outcome === "OVERTURNED" &&
+    outcome !== "OVERTURNED" &&
+    (await reviewedRemovalCaseId(tx, supportCase))
+  )
+    throw new CaseActionError(
+      "COMPENSATING_ACTION_REQUIRED",
+      "The removal was overturned: its seat was refunded and its call block lifted. It cannot be upheld again.",
     );
   if (latest.outcome !== "REFUND_APPROVED" || outcome === "REFUND_APPROVED")
     return;
@@ -1074,6 +1180,7 @@ async function supersedeDecisionTx(
     );
   await assertSupersedeKeepsEffects(tx, supportCase, latest, input.outcome);
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
+  await assertRemovalRefundedFirst(tx, supportCase, input.outcome, true);
   const restoredConsultantProfileId =
     latest.outcome === "OVERTURNED"
       ? undefined
@@ -1103,6 +1210,8 @@ async function supersedeDecisionTx(
     },
   });
   await stageDecisionNotificationsTx(tx, supportCase, decision);
+  if (latest.outcome !== "OVERTURNED")
+    await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
   return { ...decision, restoredConsultantProfileId };
 }
 
@@ -1198,7 +1307,18 @@ async function recommendRefundTx(
   input: ActionInput<"RECOMMEND_REFUND">,
 ) {
   const linked = await linkedPayment(tx, caseId, input.paymentId);
+  await assertRemovalOrder(tx, caseId, input.paymentId);
+  // The quote's own blockers, so a recommendation is never opened that approval must refuse.
+  const blocker = supportRefundBlocker(linked);
+  if (blocker) throw new CaseActionError(blocker.code, blocker.message);
   const creditFunded = linked.paymentIntent.startsWith("free_");
+  // The credits rail returns a booking whole, so approving it always ends the seat.
+  if (creditFunded && !input.releaseSeat)
+    throw new CaseActionError(
+      "SEAT_RELEASE_REQUIRED",
+      "A booking paid with credits is returned whole, so approving this refund ends the booking. Tick release seat to continue.",
+      400,
+    );
   if (
     (creditFunded && input.amountPaise !== 0) ||
     (!creditFunded && input.amountPaise <= 0)
@@ -1743,13 +1863,15 @@ export async function performCaseAction(
       );
     throw error;
   });
-  if (input.action === "DECIDE" && input.outcome === "OVERTURNED")
+  if (input.action === "DECIDE" && input.outcome === "OVERTURNED") {
+    await settleDecidedRemoval(caseId);
     purgeReviewSurfaces(
       "restoredConsultantProfileId" in result &&
         typeof result.restoredConsultantProfileId === "string"
         ? result.restoredConsultantProfileId
         : undefined,
     );
+  }
   if (input.action === "REVIEW_REFUND" && input.approve)
     return {
       ...result,
@@ -1778,23 +1900,32 @@ async function executeApprovedRefund(
       },
     });
   const wasLive = isLiveRefund(recommendation.refund);
+  // A live refund resumes under its key; a new one re-checks the order the approval saw.
+  if (!wasLive)
+    await assertRemovalOrder(prisma, caseId, recommendation.paymentId);
   const rail = fundingRailForIntent(recommendation.payment.paymentIntent);
   // Read before the restoration, which gives the consumed credit back.
   const movedPaise = wasLive
     ? 0
     : await remedyValuePaise(prisma, rail, recommendation);
   const dedupeKey = `case-recommendation:${recommendation.id}`;
+  const amountPaise =
+    rail === "CREDITS" ? undefined : Number(recommendation.amountPaise);
   const refund = await refundBookingPayment({
     paymentId: recommendation.paymentId,
-    ...(rail === "CREDITS"
-      ? {}
-      : { amountPaise: Number(recommendation.amountPaise) }),
+    ...(amountPaise === undefined ? {} : { amountPaise }),
     reason: `Support remedy ${recommendation.supportCase.referenceNumber}`,
     initiatedByUserId: actor.userId,
     dedupeKey,
     supportRecommendationId: recommendation.id,
-    keepSeat: !recommendation.releaseSeat,
+    // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
+    keepSeat: rail !== "CREDITS" && !recommendation.releaseSeat,
     settlesOwedByHand: true,
-  }).catch((error: unknown) => refundInFlightOr(error, dedupeKey));
+  }).catch((error: unknown) =>
+    refundInFlightOr(error, dedupeKey, {
+      paymentId: recommendation.paymentId,
+      amountPaise,
+    }),
+  );
   return { refund, movedPaise };
 }

@@ -27,13 +27,22 @@ import {
   requireApiAuth,
   authorizeEventAccess,
   resolveEventHostActor,
+  resolveHostOrgMembership,
 } from "@/lib/auth-helpers";
+import type { Tx } from "@/lib/prisma";
+import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
+import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
   approvalMintConflict,
   mintApprovalPaymentAfterCommit,
 } from "@/lib/booking/approve-request";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
+import {
+  flushBackupInterestNotices,
+  stageNoticesForFreedWindows,
+  type StagedBackupInterestNotices,
+} from "@/lib/booking/backup-interest";
 
 const LOG_LABEL: Record<EventType, string> = {
   consultation: "[Consultation Allocation]",
@@ -41,6 +50,48 @@ const LOG_LABEL: Record<EventType, string> = {
   webinar: "[Webinar Allocation]",
   class: "[Class Allocation]",
 };
+
+/**
+ * The operator row for an allocation made by staff or a host-org operator,
+ * written in the allocation's transaction; the plan's own consultant needs none.
+ */
+async function operatorAuditFor(
+  user: { id: string; role?: string | null },
+  hostActor: "staff" | "consultant" | "host-org",
+  eventType: EventType,
+  eventId: string,
+  mode: AllocationMode,
+): Promise<((tx: Tx) => Promise<void>) | undefined> {
+  if (hostActor === "staff") {
+    return async (tx) => {
+      await recordOpsAction(tx, {
+        actorUserId: user.id,
+        actorRole: String(user.role ?? "UNKNOWN"),
+        surface: "appointments.manage",
+        action: "booking.allocate",
+        targetKind: eventType,
+        targetId: eventId,
+        reason: "Set the booking's times",
+        after: { mode },
+      });
+    };
+  }
+  if (hostActor !== "host-org") return undefined;
+  const member = await resolveHostOrgMembership(user.id, eventType, eventId);
+  if (!member) return undefined;
+  return async (tx) => {
+    await tx.orgAuditLog.create({
+      data: {
+        organizationId: member.organizationId,
+        actorMembershipId: member.membershipId,
+        category: "MEMBER",
+        action: AUDIT_ACTIONS.MEMBER.APPOINTMENT_ALLOCATED_FOR_ORG,
+        description: "Set a booking's times for the organization",
+        details: { eventType, eventId, mode },
+      },
+    });
+  };
+}
 
 function resolveMode(body: {
   useRequestedSlots?: boolean;
@@ -128,6 +179,16 @@ export async function handleAllocate(
           ? 0
           : undefined);
 
+      const auditInTx = await operatorAuditFor(
+        authResult.session.user,
+        hostActor,
+        eventType,
+        eventId,
+        mode,
+      );
+      // A re-placed booking frees its old times: the learners waiting on them
+      // are told in the allocation's transaction and sent to after the commit.
+      let freedNotices: StagedBackupInterestNotices | null = null;
       const result = await Sentry.startSpan(
         { op: "booking.allocate", name: `allocate.${eventType}` },
         () =>
@@ -146,7 +207,16 @@ export async function handleAllocate(
             override: body.override === true && canOverride,
             allowPartial: body.allowPartial === true && canOverride,
             topUp: body.topUp === true && canOverride,
-            byConsultant: hostActor === "consultant",
+            actorUserId: authResult.session.user.id,
+            inTx: async (tx, moved) => {
+              await auditInTx?.(tx);
+              freedNotices = await stageNoticesForFreedWindows(
+                tx,
+                moved.consultantProfileId,
+                moved.freedWindows,
+                moved.placed,
+              );
+            },
           }),
       );
 
@@ -165,6 +235,9 @@ export async function handleAllocate(
             // dead end.
             placeableSessions: result.placeableSessions,
             requiredSessions: result.requiredSessions,
+            // Which picks another booking took, so the grid drops only those.
+            takenSlotStarts: result.takenSlotStarts,
+            retryAfterSeconds: result.retryAfterSeconds,
             details: {
               eventType,
               eventId,
@@ -173,13 +246,20 @@ export async function handleAllocate(
               duration,
             },
           },
-          { status: result.httpStatus ?? 500 },
+          {
+            status: result.httpStatus ?? 500,
+            headers:
+              result.retryAfterSeconds === undefined
+                ? undefined
+                : { "Retry-After": String(result.retryAfterSeconds) },
+          },
         );
       }
 
       console.log(
         `${label} Success after ${duration}ms. Created ${result.appointments?.length || 0} appointment(s)`,
       );
+      await flushBackupInterestNotices(freedNotices);
       if (result.warnings && result.warnings.length > 0) {
         console.warn(`${label} Warnings: ${result.warnings.join("; ")}`);
       }

@@ -3,7 +3,10 @@
 import { earliestWeekSessions } from "@/lib/booking/release-weeks";
 import { MobileAutoSchedule } from "./MobileAutoSchedule";
 import { rescheduleWindow } from "@/lib/booking/entitlement";
-import { leadMsFor } from "@/lib/booking/lead-time";
+import {
+  isShortNotice,
+  RESCHEDULE_MIN_LEAD_HOURS,
+} from "@/lib/booking/lead-time";
 import React from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -271,9 +274,30 @@ export function TimePicker({
     ? Math.max(selectedSessionCount, 1)
     : Math.max(sessions.length, 1);
 
+  // The clock the short-notice rule reads; the focus above stays pinned.
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const tick = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(tick);
+  }, []);
+  // A session under 24 hours away moves only with named times the other side accepts.
+  const movingShortNotice = React.useMemo(() => {
+    const moving = picksSpecificSessions
+      ? sessions.filter((session) =>
+          session.slots.every((slot) => selectedSlotIds.includes(slot.id)),
+        )
+      : sessions;
+    return moving.some(
+      (session) =>
+        session.startTime.getTime() > nowMs &&
+        isShortNotice(session.startTime.getTime(), nowMs),
+    );
+  }, [picksSpecificSessions, sessions, selectedSlotIds, nowMs]);
+  const offersAnyTime = policy.allowReleaseWithoutTime && !movingShortNotice;
+
   /** Group events never reach the proposal path, so they state no preference. */
   const canStatePreference =
-    policy.allowReleaseWithoutTime && acceptsSlotPreference(subject.eventType);
+    offersAnyTime && acceptsSlotPreference(subject.eventType);
 
   const preference = (): SlotPreference | undefined => {
     if (!canStatePreference) return undefined;
@@ -307,15 +331,14 @@ export function TimePicker({
     });
   };
 
-  /** The occurrences this submit would release, for the plan-limit overlay. */
-  const releasingIds = React.useMemo(() => {
+  /** The sessions this submit would move; a new time may overlap their own. */
+  const movingSessions = React.useMemo(() => {
     if (!isSelectMode || !policy.showReleasedSlots) return undefined;
-    const moving = picksSpecificSessions
+    return picksSpecificSessions
       ? sessions.filter((session) =>
           session.slots.every((slot) => selectedSlotIds.includes(slot.id)),
         )
       : sessions;
-    return moving.flatMap((session) => session.slots.map((slot) => slot.id));
   }, [
     isSelectMode,
     policy.showReleasedSlots,
@@ -323,6 +346,22 @@ export function TimePicker({
     sessions,
     selectedSlotIds,
   ]);
+  /** The occurrences this submit would release, for the plan-limit overlay. */
+  const releasingIds = React.useMemo(
+    () =>
+      movingSessions?.flatMap((session) =>
+        session.slots.map((slot) => slot.id),
+      ),
+    [movingSessions],
+  );
+  const movingTimes = React.useMemo(
+    () =>
+      movingSessions?.map((session) => ({
+        startsAt: session.startTime.toISOString(),
+        endsAt: session.endTime.toISOString(),
+      })),
+    [movingSessions],
+  );
   const isRecurring =
     subject.eventType === "subscription" || subject.eventType === "class";
   const dayCap = React.useMemo(
@@ -378,19 +417,19 @@ export function TimePicker({
   );
   const gridContextChips = React.useMemo<ContextChip[]>(
     () => [
-      ...(policy.minLeadHours > 0
+      ...(policy.showReleasedSlots
         ? [
             {
               key: "notice",
               label: "Moves",
-              value: `not within ${policy.minLeadHours} h of the start · not refunded`,
-              title: `Sessions cannot be moved within ${policy.minLeadHours} hours of their start time, and rescheduling is not refunded.`,
+              value: `within ${RESCHEDULE_MIN_LEAD_HOURS} h only if accepted · not refunded`,
+              title: `A move from or to a time within ${RESCHEDULE_MIN_LEAD_HOURS} hours happens only if the other person accepts it at least 15 minutes before the session starts. Rescheduling is not refunded.`,
             },
           ]
         : []),
       ...(contextChips ?? []),
     ],
-    [policy.minLeadHours, contextChips],
+    [policy.showReleasedSlots, contextChips],
   );
 
   const grid = (
@@ -490,11 +529,8 @@ export function TimePicker({
           timesNeeded={sessionsBeingMoved}
           allowedStart={allowed.start}
           allowedEnd={allowed.end}
-          minLeadHours={
-            leadMsFor(policy.lead.purpose, {
-              settled: policy.lead.unpaid !== true,
-            }) / 3_600_000
-          }
+          lead={policy.lead}
+          movingSessions={movingTimes}
           focusAt={focus.precision === "session" ? focus.at : undefined}
           value={mobilePicks}
           onChange={setMobilePicks}
@@ -516,6 +552,7 @@ export function TimePicker({
             selectedSlotIds={selectedSlotIds}
             onSelectionChange={setSelectedSlotIds}
             zone={listZone}
+            planWeek={subject.rescheduleEntitlement ?? undefined}
           />
         </div>
       )}
@@ -531,7 +568,9 @@ export function TimePicker({
         {/* The allocate page has no separate heading, so the hint names the client. */}
         {policy.kind === "ALLOCATE" && subject.consulteeName
           ? `Choose the times for ${subject.consulteeName}'s booking. Green is free for both of you; anything else is already taken.`
-          : policy.pickerHint}
+          : movingShortNotice && policy.shortNoticeHint
+            ? policy.shortNoticeHint
+            : policy.pickerHint}
       </p>
 
       {/* The grid carries the zone line in its context row; the day list needs its own. */}
@@ -609,7 +648,7 @@ export function TimePicker({
 
           {/* Naming a time is an option, never a requirement: releasing without
               one hands the counterparty a request to place. */}
-          {policy.allowReleaseWithoutTime && (
+          {offersAnyTime && (
             <Button
               variant="outline"
               onClick={() => submit(false)}
@@ -633,7 +672,7 @@ export function TimePicker({
               selectionIncomplete,
               pickedTimes,
               neededTimes: sessionsBeingMoved,
-              allowReleaseWithoutTime: policy.allowReleaseWithoutTime,
+              allowReleaseWithoutTime: offersAnyTime,
             })}
           >
             {isSubmitting ? (

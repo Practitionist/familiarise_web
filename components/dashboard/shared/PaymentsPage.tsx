@@ -1,19 +1,21 @@
 "use client";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
+import {
+  paymentListPageSchema,
+  readListBody,
+  type PaymentListItem,
+} from "@/lib/backoffice/money-list-schemas";
 import { gatewayLabel } from "@/lib/labels/money-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
-import { Button } from "@/components/ui/button";
+import { OperatorTimeStack } from "@/lib/time/operator-time";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ResponsiveTable,
@@ -21,15 +23,16 @@ import {
 } from "@/components/ui/responsive-table";
 import { DashboardHeader } from "@/components/dashboard/PageScaffold";
 import { useQuery } from "@tanstack/react-query";
+import { keepPreviousPageOnly } from "./paged-list-filters";
 import Link from "next/link";
 import { useState } from "react";
+import { z } from "zod";
 import {
   PaymentGateway,
   PaymentStatus,
   AppointmentsType,
 } from "@prisma/client";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import type { PaymentListResponse, Payment } from "@/types/payments";
 
 // Fetch payments with filters
 async function fetchPayments(params: {
@@ -39,7 +42,7 @@ async function fetchPayments(params: {
   gateway?: PaymentGateway;
   appointmentType?: AppointmentsType;
   search?: string;
-}): Promise<PaymentListResponse> {
+}) {
   const searchParams = new URLSearchParams({
     page: params.page.toString(),
     limit: params.limit.toString(),
@@ -50,10 +53,11 @@ async function fetchPayments(params: {
   });
 
   const response = await fetch(`/api/admin/payments?${searchParams}`);
-  if (!response.ok) {
-    throw new Error("Failed to fetch payments");
-  }
-  return response.json() as Promise<PaymentListResponse>;
+  return readListBody(
+    response,
+    paymentListPageSchema,
+    "Failed to fetch payments",
+  );
 }
 
 /**
@@ -62,7 +66,7 @@ async function fetchPayments(params: {
  * cell means the payment was org-funded and is invoiced to the organization
  * instead, which is the correct answer rather than a gap to chase.
  */
-function renderInvoiceCell(payment: Payment) {
+function renderInvoiceCell(payment: PaymentListItem) {
   if (!payment.consumerInvoice) {
     return <span className="text-muted-foreground/70">—</span>;
   }
@@ -76,104 +80,96 @@ function renderInvoiceCell(payment: Payment) {
   );
 }
 
-export function PaymentsPage() {
+const PAGE_SIZE = 20;
+
+export function PaymentsPage({
+  initialStatus,
+}: Readonly<{ initialStatus?: PaymentStatus }> = {}) {
   // #1527 — a staff-tree row must link inside the staff tree.
   const { basePath } = useBackofficeCapability();
   const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<PaymentStatus | undefined>();
+  const [status, setStatus] = useState<PaymentStatus | undefined>(
+    initialStatus,
+  );
   const [gateway, setGateway] = useState<PaymentGateway | undefined>();
   const [appointmentType, setAppointmentType] = useState<
     AppointmentsType | undefined
   >();
   const [search, setSearch] = useState("");
-  const limit = 20;
+  const limit = PAGE_SIZE;
 
+  const queryKey = [
+    "operator-payments",
+    page,
+    status,
+    gateway,
+    appointmentType,
+    search,
+  ];
   const { data, isLoading, error } = useQuery({
-    queryKey: [
-      "operator-payments",
-      page,
-      status,
-      gateway,
-      appointmentType,
-      search,
-    ],
+    queryKey,
     queryFn: () =>
       fetchPayments({ page, limit, status, gateway, appointmentType, search }),
-    staleTime: 30 * 1000, // 30 seconds
+    staleTime: 30 * 1000,
+    placeholderData: keepPreviousPageOnly(queryKey, 1),
   });
 
   const handleFilterChange = () => {
     setPage(1); // Reset to first page when filters change
   };
 
-  const columns: ResponsiveColumn<Payment>[] = [
+  const columns: ResponsiveColumn<PaymentListItem>[] = [
     {
-      key: "paymentId",
-      header: "Payment ID",
+      key: "buyer",
+      header: "Buyer",
       primary: true,
+      className: "max-w-[12rem]",
+      cell: (payment) => <PersonCell person={payment.buyer} />,
+    },
+    {
+      key: "booking",
+      header: "Booking",
+      className: "max-w-[14rem]",
       cell: (payment) => (
-        <span className="font-mono text-sm text-foreground">
-          {payment.paymentIntent?.substring(0, 20)}...
-        </span>
+        <div className="min-w-0 space-y-1">
+          <BookingCell booking={payment.booking} basePath={basePath} />
+          <p
+            className="break-all font-mono text-[11px] text-muted-foreground/70"
+            title={payment.paymentIntent}
+          >
+            {payment.paymentIntent}
+          </p>
+        </div>
       ),
     },
     {
       key: "amount",
       header: "Amount",
+      className: "whitespace-nowrap",
       cell: (payment) => (
-        <span className="text-sm text-foreground">
-          {formatCurrencyAmount(payment.amount, payment.currency)}
-        </span>
+        <div>
+          <p className="text-sm text-foreground">
+            {formatCurrencyAmount(payment.amount, payment.currency)}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {gatewayLabel(payment.paymentGateway)}
+          </p>
+        </div>
       ),
     },
     {
       key: "status",
       header: "Status",
       cell: (payment) => (
-        <span
-          className={`px-2 py-1 rounded text-xs font-medium ${
-            payment.paymentStatus === "SUCCEEDED"
-              ? "bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-400"
-              : payment.paymentStatus === "PENDING"
-                ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-400"
-                : payment.paymentStatus === "EXPIRED"
-                  ? "bg-muted text-muted-foreground"
-                  : "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-400"
-          }`}
-        >
-          {paymentStatusBadge(payment.paymentStatus).label}
-        </span>
+        <div className="flex flex-col items-start gap-1">
+          <StatusBadge {...paymentStatusBadge(payment.paymentStatus)} />
+          {payment.isMockPayment && (
+            <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+              Mock
+            </span>
+          )}
+        </div>
       ),
-    },
-    {
-      key: "gateway",
-      header: "Gateway",
-      cell: (payment) => (
-        <span className="text-sm text-foreground">
-          {gatewayLabel(payment.paymentGateway)}
-        </span>
-      ),
-    },
-    {
-      key: "type",
-      header: "Type",
-      cell: (payment) => (
-        <span className="text-sm text-foreground">
-          {payment.appointment?.appointmentType || "N/A"}
-        </span>
-      ),
-    },
-    {
-      key: "mock",
-      header: "Mock",
-      cell: (payment) =>
-        payment.isMockPayment ? (
-          <span className="px-2 py-1 rounded text-xs font-medium bg-muted text-foreground">
-            MOCK
-          </span>
-        ) : (
-          <span className="text-muted-foreground/70">—</span>
-        ),
     },
     {
       key: "invoice",
@@ -183,15 +179,12 @@ export function PaymentsPage() {
     {
       key: "date",
       header: "Date",
-      cell: (payment) => (
-        <span className="text-sm text-muted-foreground">
-          {new Date(payment.createdAt).toLocaleDateString()}
-        </span>
-      ),
+      className: "text-sm",
+      cell: (payment) => <OperatorTimeStack value={payment.createdAt} />,
     },
   ];
 
-  const renderRowActions = (payment: Payment) => (
+  const renderRowActions = (payment: PaymentListItem) => (
     <span className="flex gap-3">
       <Link
         href={`${basePath}/payments/${payment.id}`}
@@ -239,91 +232,77 @@ export function PaymentsPage() {
       {/* Filters */}
       <Card>
         <CardContent className="pt-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            <Input
-              placeholder="Search payment ID..."
-              className="min-w-0"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
+          <FilterBar
+            search={{
+              label: "Search payments",
+              placeholder: "Search payment ID...",
+              value: search,
+              onChange: (value) => {
+                setSearch(value);
                 handleFilterChange();
-              }}
-            />
-
-            <Select
-              value={status}
-              onValueChange={(value) => {
-                setStatus(
-                  value === "all" ? undefined : (value as PaymentStatus),
-                );
-                handleFilterChange();
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="PENDING">Pending</SelectItem>
-                <SelectItem value="SUCCEEDED">Succeeded</SelectItem>
-                <SelectItem value="FAILED">Failed</SelectItem>
-                <SelectItem value="EXPIRED">Expired</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={gateway}
-              onValueChange={(value) => {
-                setGateway(
-                  value === "all" ? undefined : (value as PaymentGateway),
-                );
-                handleFilterChange();
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Gateway" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Gateways</SelectItem>
-                <SelectItem value="STRIPE">Stripe</SelectItem>
-                <SelectItem value="RAZORPAY">Razorpay</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={appointmentType}
-              onValueChange={(value) => {
-                setAppointmentType(
-                  value === "all" ? undefined : (value as AppointmentsType),
-                );
-                handleFilterChange();
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="CONSULTATION">Consultation</SelectItem>
-                <SelectItem value="SUBSCRIPTION">Subscription</SelectItem>
-                <SelectItem value="WEBINAR">Webinar</SelectItem>
-                <SelectItem value="CLASS">Class</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Button
-              variant="outline"
-              onClick={() => {
-                setStatus(undefined);
-                setGateway(undefined);
-                setAppointmentType(undefined);
-                setSearch("");
-                setPage(1);
-              }}
-            >
-              Clear Filters
-            </Button>
-          </div>
+              },
+            }}
+            selects={[
+              {
+                key: "status",
+                label: "Status",
+                value: status ?? "all",
+                options: [
+                  { value: "all", label: "All Statuses" },
+                  { value: "PENDING", label: "Pending" },
+                  { value: "SUCCEEDED", label: "Succeeded" },
+                  { value: "FAILED", label: "Failed" },
+                  { value: "EXPIRED", label: "Expired" },
+                ],
+                onChange: (value) => {
+                  setStatus(z.nativeEnum(PaymentStatus).safeParse(value).data);
+                  handleFilterChange();
+                },
+              },
+              {
+                key: "gateway",
+                label: "Gateway",
+                value: gateway ?? "all",
+                options: [
+                  { value: "all", label: "All Gateways" },
+                  { value: "STRIPE", label: "Stripe" },
+                  { value: "RAZORPAY", label: "Razorpay" },
+                ],
+                onChange: (value) => {
+                  setGateway(
+                    z.nativeEnum(PaymentGateway).safeParse(value).data,
+                  );
+                  handleFilterChange();
+                },
+              },
+              {
+                key: "type",
+                label: "Type",
+                value: appointmentType ?? "all",
+                options: [
+                  { value: "all", label: "All Types" },
+                  { value: "CONSULTATION", label: "Consultation" },
+                  { value: "SUBSCRIPTION", label: "Subscription" },
+                  { value: "WEBINAR", label: "Webinar" },
+                  { value: "CLASS", label: "Class" },
+                ],
+                onChange: (value) => {
+                  setAppointmentType(
+                    z.nativeEnum(AppointmentsType).safeParse(value).data,
+                  );
+                  handleFilterChange();
+                },
+              },
+            ]}
+            canClear={Boolean(search || status || gateway || appointmentType)}
+            onClear={() => {
+              setStatus(undefined);
+              setGateway(undefined);
+              setAppointmentType(undefined);
+              setSearch("");
+              setPage(1);
+            }}
+          />
         </CardContent>
       </Card>
 
@@ -338,7 +317,7 @@ export function PaymentsPage() {
             </div>
           ) : (
             <div className="space-y-2">
-              <ResponsiveTable<Payment>
+              <ResponsiveTable<PaymentListItem>
                 columns={columns}
                 rows={data.payments}
                 getRowId={(p) => p.id}
@@ -350,34 +329,13 @@ export function PaymentsPage() {
                 }
               />
 
-              {/* Pagination */}
-              {data.payments.length > 0 && (
-                <div className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    Showing {(page - 1) * limit + 1} to{" "}
-                    {Math.min(page * limit, data.total)} of {data.total}{" "}
-                    payments
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => p + 1)}
-                      disabled={page * limit >= data.total}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </div>
-              )}
+              <TablePagination
+                className="pt-4"
+                page={page}
+                pageSize={limit}
+                total={data.total}
+                onPageChange={setPage}
+              />
             </div>
           )}
         </CardContent>

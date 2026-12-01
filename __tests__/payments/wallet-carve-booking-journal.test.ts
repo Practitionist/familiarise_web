@@ -30,7 +30,7 @@ jest.mock("../../lib/api/organizations/wallet", () => ({
     .fn()
     .mockResolvedValue({ balanceAfter: 0, ownerOrgId: "org-iitm" }),
 }));
-jest.mock("../../lib/collaborators/service", () => ({
+jest.mock("../../lib/collaborators/revenue-split", () => ({
   calculateRevenueSplit: jest.fn().mockResolvedValue([]),
 }));
 
@@ -54,6 +54,7 @@ function makeWorld(legPaise: number) {
   const leg = { source: "WALLET", amountPaise: legPaise };
   const payment = { amount: legPaise, taxAmount: TAX };
   const holds = createEarningsHoldStore();
+  const overageCreate = jest.fn().mockResolvedValue({ id: "ev-1" });
   const tx = {
     ...holds.db,
     consultantEarnings: {
@@ -146,7 +147,11 @@ function makeWorld(legPaise: number) {
       aggregate: jest
         .fn()
         .mockResolvedValue({ _sum: { basePaise: 0, surchargePaise: 0 } }),
-      create: jest.fn().mockResolvedValue({ id: "ev-1" }),
+      create: overageCreate,
+      // The member's side payment stays unpaid once the carve has minted it.
+      updateMany: jest.fn(async () => ({
+        count: overageCreate.mock.calls.length,
+      })),
     },
     bookingUtilization: {
       findUnique: jest.fn().mockResolvedValue({ id: "bu" }),
@@ -168,6 +173,7 @@ function makeWorld(legPaise: number) {
         typeof createEarningsFromPayment
       >[0]["payment"],
       appointmentType: "CONSULTATION",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx: txDouble(tx),
     });
   const carve = () =>
@@ -200,7 +206,7 @@ function makeWorld(legPaise: number) {
         0,
       );
   const balanced = () => txns.every((t) => sumSigned(t) === 0);
-  return { leg, journal, carve, net, balanced };
+  return { leg, journal, carve, net, balanced, holds };
 }
 
 function sumSigned(t: Txn): number {
@@ -229,6 +235,9 @@ describe("wallet-funded booking with a member overage carve", () => {
     expect(world.net("DISCOUNT|_|_|INR")).toBe(BASE);
     expect(world.net("PLATFORM_FEE|_|_|INR")).toBe(-228_014);
     expect(world.balanced()).toBe(true);
+    // Whichever runs first, the earning waits for the member's payment.
+    expect(world.holds.consultant[0]).toMatchObject({ status: "HELD" });
+    expect(world.holds.activeReasons("ce-0")).toEqual(["OVERAGE"]);
     expect(walletCredit).toHaveBeenCalledTimes(1);
     expect(walletCredit).toHaveBeenCalledWith(
       expect.anything(),

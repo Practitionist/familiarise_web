@@ -285,13 +285,21 @@ describe("placeholder pages and outbound links", () => {
   });
 
   it("links fields through their category pages, never a name in a query string", () => {
+    const read = (file: string) =>
+      readFileSync(path.join(process.cwd(), file), "utf8");
+    // The navbar chips and the landing field tiles link fields; the footer has none.
+    for (const file of [
+      "lib/navigation/public-nav.ts",
+      "components/home/CategoriesSection.tsx",
+    ]) {
+      expect(read(file)).toContain("domainPath(");
+    }
     for (const file of [
       "components/Footer.tsx",
       "lib/navigation/public-nav.ts",
+      "components/home/CategoriesSection.tsx",
     ]) {
-      const source = readFileSync(path.join(process.cwd(), file), "utf8");
-      expect(source).toContain("domainPath(");
-      expect(source).not.toContain("?domain=");
+      expect(read(file)).not.toContain("?domain=");
     }
   });
 

@@ -65,6 +65,9 @@ type IdemRow = Record<string, unknown> & { completedAt: Date | null };
 const idem = new Map<string, IdemRow>();
 const idemKey = (w: { scope_key_userId: Record<string, string> }) =>
   JSON.stringify(w.scope_key_userId);
+/** The same key from the flat identity a compare-and-set write carries. */
+const claimKey = (w: Record<string, unknown>) =>
+  JSON.stringify({ scope: w.scope, key: w.key, userId: w.userId });
 const idempotencyRecord = {
   create: jest.fn(async ({ data }: { data: Record<string, string> }) => {
     const k = JSON.stringify({
@@ -79,21 +82,23 @@ const idempotencyRecord = {
   findUnique: jest.fn(async ({ where }: { where: never }) =>
     idem.get(idemKey(where)),
   ),
-  update: jest.fn(
+  updateMany: jest.fn(
     async ({
       where,
       data,
     }: {
-      where: never;
+      where: Record<string, unknown>;
       data: Record<string, unknown>;
     }) => {
-      const row = idem.get(idemKey(where));
+      const row = idem.get(claimKey(where));
       if (row) Object.assign(row, data);
-      return row;
+      return { count: row ? 1 : 0 };
     },
   ),
-  delete: jest.fn(async ({ where }: { where: never }) =>
-    idem.delete(idemKey(where)),
+  deleteMany: jest.fn(
+    async ({ where }: { where: Record<string, unknown> }) => ({
+      count: idem.delete(claimKey(where)) ? 1 : 0,
+    }),
   ),
 };
 jest.mock("../../lib/prisma", () => ({
@@ -130,12 +135,12 @@ jest.mock("../../lib/email/senders/booking", () => ({
 
 import { returnSessionToPlan } from "@/lib/booking/session-return";
 import { subscriptionEntitlement } from "@/lib/booking/entitlement";
-import { recordExpertStrike } from "@/lib/booking/expert-reliability";
-import { POST as returnRoute } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/return/route";
 import {
-  showsReliabilityNotice,
-  strikeWindowStart,
-} from "@/lib/booking/expert-reliability-rules";
+  readOwnStrikes,
+  recordExpertStrike,
+} from "@/lib/booking/expert-reliability";
+import { POST as returnRoute } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/return/route";
+import { strikeWindowStart } from "@/lib/booking/expert-reliability-rules";
 import { NextRequest } from "next/server";
 
 const run = () =>
@@ -267,9 +272,7 @@ describe("the return route", () => {
 });
 
 describe("expert reliability strikes", () => {
-  it("shows the profile notice only at 3 or more strikes in 90 days", () => {
-    expect(showsReliabilityNotice(2)).toBe(false);
-    expect(showsReliabilityNotice(3)).toBe(true);
+  it("counts strikes over the last 90 days", () => {
     expect(strikeWindowStart(NOW)).toEqual(
       new Date(NOW.getTime() - 90 * 24 * HOUR),
     );
@@ -299,6 +302,68 @@ describe("expert reliability strikes", () => {
       }),
     });
   });
+  it("reads the expert's own record newest first, in the expert's words, with each strike's plan and session", async () => {
+    const strike = (
+      strike: string,
+      at: string,
+      context: { appointmentId: string; occurrenceIds?: string[] },
+    ) => ({ createdAt: new Date(at), context: { strike, ...context } });
+    const titled = (id: string, startsAt: string, title: string) => ({
+      id,
+      startsAt: new Date(startsAt),
+      appointment: {
+        id: "appt-1",
+        appointmentType: "CONSULTATION",
+        consultation: { consultationPlan: { title } },
+        subscription: null,
+        webinar: null,
+        class: null,
+        trial: null,
+      },
+    });
+    const occurrences = jest.fn(async () => [
+      titled("occ-1", "2026-10-21T04:30:00Z", "Career chat"),
+    ]);
+    const db = {
+      systemEvent: {
+        findMany: jest.fn(async () => [
+          strike("CONSULTANT_NO_SHOW", "2026-10-30T10:00:00Z", {
+            appointmentId: "appt-1",
+            occurrenceIds: ["occ-1"],
+          }),
+          strike("EXPERT_CANCEL", "2026-10-20T10:00:00Z", {
+            appointmentId: "appt-2",
+          }),
+        ]),
+      },
+      platformIncident: { findMany: jest.fn(async () => []) },
+      appointmentOccurrence: { findMany: occurrences },
+    } as never;
+    await expect(readOwnStrikes("cp-1", { now: NOW, db })).resolves.toEqual({
+      windowDays: 90,
+      count: 2,
+      recent: [
+        {
+          at: "2026-10-30T10:00:00.000Z",
+          cause: "CONSULTANT_NO_SHOW",
+          planTitle: "Career chat",
+          sessionAt: "2026-10-21T04:30:00.000Z",
+        },
+        {
+          at: "2026-10-20T10:00:00.000Z",
+          cause: "EXPERT_CANCEL",
+          planTitle: null,
+          sessionAt: null,
+        },
+      ],
+    });
+    // One batched read for every listed strike's sessions.
+    expect(occurrences).toHaveBeenCalledTimes(1);
+    expect(occurrences).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["occ-1"] } } }),
+    );
+  });
+
   it("records the judged occurrence on a no-show strike", async () => {
     const create = jest.fn(async () => ({}));
     await recordExpertStrike({ systemEvent: { create } } as never, {

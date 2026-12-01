@@ -14,6 +14,10 @@
  */
 
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import {
+  pendingVerdictMessage,
+  type PendingVoidVerdict,
+} from "@/lib/booking/pending-void-verdict";
 import type { StatusBadgeStyle } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import {
@@ -21,6 +25,7 @@ import {
   REJOIN_GRACE_MS,
   isDeadOccurrence,
   isDeliberateEnd,
+  isOccurrenceHeld,
 } from "@/lib/appointments/occurrences";
 import { isCompletedOccurrence } from "@/lib/booking/entitlement";
 import { normalizeStatus } from "@/lib/appointments/status";
@@ -34,23 +39,30 @@ import {
 } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { PLAN_END_REFUND_REASON } from "@/lib/payments/refund-reasons";
+import {
+  paymentsLapsed,
+  unpaidLinkSeen,
+} from "@/lib/appointments/list-status-facts";
+import {
+  BOOKING_STAGES,
+  bookingStatus,
+  expertApproval,
+  requestedAgainEdge,
+  type BookingStage,
+  type BookingStatusFacts,
+  type HistoryEdgeInput,
+  type OpenRescheduleInput,
+} from "@/lib/appointments/booking-status";
+
+export type { HistoryEdgeInput, OpenRescheduleInput };
 
 export type Viewer = "CONSULTANT" | "CONSULTEE" | "ORG_ADMIN";
 
 // The tones moved to lib/ui/tone.ts (#1527); re-exported so importers keep working.
 export { TONE_CLASS, type Tone } from "@/lib/ui/tone";
 
-export const BOOKING_STATE_KINDS = [
-  "REQUESTED",
-  "AWAITING_PAYMENT",
-  "PAYMENT_LAPSED",
-  "CONFIRMED",
-  "AWAITING_ALLOCATION",
-  "COMPLETED",
-  "CANCELLED",
-  "DECLINED",
-] as const;
-export type BookingStateKind = (typeof BOOKING_STATE_KINDS)[number];
+export const BOOKING_STATE_KINDS = BOOKING_STAGES;
+export type BookingStateKind = BookingStage;
 
 export const MONEY_STATE_KINDS = [
   "NOT_DUE",
@@ -73,6 +85,10 @@ export type NextActionKind =
   | "ALLOCATE"
   /** #1780 row 6 — the host's misses give the learner a full-refund exit. */
   | "EXIT_SERIES"
+  /** The exit waits for an unconfirmed void's verdict; the label is the learner's sentence. */
+  | "EXIT_SERIES_WAITS"
+  /** The other side's proposed new times wait on this viewer. */
+  | "RESPOND_TO_MOVE"
   | "PAY"
   | "REQUEST_AGAIN"
   | "JOIN"
@@ -120,10 +136,12 @@ export type RefundTimelineKind =
   | "refund-failed";
 
 export type OccurrenceInput = {
+  id?: string;
   startsAt: Date | string;
   endsAt?: Date | string | null;
   isTentative: boolean;
   completionStatus?: string | null;
+  outcome?: string | null;
   deletedAt?: Date | string | null;
   meeting?: {
     endedAt: Date | string | null;
@@ -139,6 +157,8 @@ export type PaymentInput = PaymentDisplayLike & {
   expiresAt?: Date | string | null;
   /** #1775 C-2 — the capture clock; a read without it falls back to createdAt. */
   capturedAt?: Date | string | null;
+  /** False only for a pre-mint placeholder no gateway ever saw; absent reads as minted. */
+  gatewayOrderMinted?: boolean;
 };
 
 export type RefundInput = {
@@ -163,7 +183,10 @@ export interface BookingPresentationInput {
   request: {
     status: string | null | undefined;
     kind: string;
+    /** The hold clock: a reschedule restarts it, so it is not when the booking was made. */
     requestedAt?: Date | string | null;
+    /** When the booking was made (the row's creation). */
+    bookedAt?: Date | string | null;
   } | null;
   occurrences: OccurrenceInput[];
   /** The booking's own Payment rows (an attendee's own seat on a group event). */
@@ -176,8 +199,6 @@ export interface BookingPresentationInput {
   sponsorOrgName: string | null;
   /** When the held slots or the pay link release; null when nothing is held. */
   holdExpiresAt: Date | string | null;
-  /** Optional explicit IANA timezone when derived outside browser runtime. */
-  viewerZone?: string | null;
   /**
    * #1760 — the EXPIRED history edge tells a lapsed pay link apart from a
    * request nobody answered. Optional: a read without history falls back to
@@ -191,7 +212,15 @@ export interface BookingPresentationInput {
    * and `toStatus` without it cannot tell them apart, which is why the readers
    * widen their `where` as well as their `select` where a reason matters.
    */
-  history?: { fromStatus: string; toStatus: string; reason?: string | null }[];
+  history?: HistoryEdgeInput[];
+  /** Sessions parked for ops, counted by the reader with `AWAITING_HUMAN`. */
+  parkedSessions?: number;
+  /** How the booking began: a pay-first checkout hold or a submitted request. */
+  source?: string | null;
+  /** The open reschedule proposal; null when none is open. */
+  reschedule?: OpenRescheduleInput | null;
+  /** The viewer's own seat on a webinar or class; null for a host or a 1:1. */
+  seatStatus?: string | null;
   /** Plan price for the not-due arithmetic line; null when the read lacks it. */
   plan?: {
     pricePaise: bigint | number | string;
@@ -214,6 +243,8 @@ export interface BookingPresentationInput {
     N: number;
     exitRight: boolean;
     undelivered: number;
+    /** A void's verdict still being confirmed: the exit waits for it. */
+    exitWait?: PendingVoidVerdict | null;
   } | null;
 }
 
@@ -242,8 +273,10 @@ export interface DeriveOptions {
   now?: Date;
   /** How early before `startsAt` a session counts as joinable. */
   joinWindowMs?: number;
-  /** Explicit IANA timezone when rendered server-side outside browser runtime. */
-  viewerZone?: string | null;
+  /** The viewer's profile zone (`ViewerZone.zone`); every printed time reads in it. */
+  viewerZone: string;
+  /** Sessions the server says this viewer attended (the rating gate). */
+  heldOccurrenceIds?: ReadonlySet<string>;
 }
 
 const toDate = (v: Date | string): Date =>
@@ -269,11 +302,9 @@ export function requestHoldDeadline(
   return new Date(toDate(requestedAt).getTime() + ms);
 }
 
-const PRE_APPROVAL = new Set(["PENDING", "APPROVED_PENDING_PAYMENT"]);
-
 // #1775 C-3 — a paid plan's cycle 1 must be allocated within 48 h of capture.
 // Mirrored, not imported: expire-stale-requests.ts loads Prisma.
-const ALLOCATE_WINDOW_MS = 48 * 60 * 60 * 1000;
+export const ALLOCATE_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 /** capturedAt (or createdAt) of the settled payment + 48 h; null when unpaid. */
 export function allocateDeadline(
@@ -335,25 +366,18 @@ function planEndedShortWhy(input: BookingPresentationInput): string | null {
   }
   return head;
 }
-const CONFIRMED_FAMILY = new Set(["APPROVED", "SCHEDULED"]);
-const COMPLETED_FAMILY = new Set(["COMPLETED", "CONVERTED"]);
+/** Stored statuses a late capture still confirms, while the booked time is free. */
+const CAPTURE_CAN_CONFIRM = new Set([
+  "PENDING",
+  "APPROVED_PENDING_PAYMENT",
+  "AWAITING_PAYMENT",
+]);
 const OPEN_DISPUTES = new Set([
   "WARNING_NEEDS_RESPONSE",
   "WARNING_UNDER_REVIEW",
   "NEEDS_RESPONSE",
   "UNDER_REVIEW",
 ]);
-
-const BOOKING_LABEL: Record<BookingStateKind, { label: string; tone: Tone }> = {
-  REQUESTED: { label: "Requested", tone: "caution" },
-  AWAITING_PAYMENT: { label: "Awaiting payment", tone: "warning" },
-  PAYMENT_LAPSED: { label: "Payment lapsed", tone: "neutral" },
-  CONFIRMED: { label: "Confirmed", tone: "success" },
-  AWAITING_ALLOCATION: { label: "Awaiting schedule", tone: "info" },
-  COMPLETED: { label: "Completed", tone: "success" },
-  CANCELLED: { label: "Cancelled", tone: "neutral" },
-  DECLINED: { label: "Declined", tone: "critical" },
-};
 
 const MONEY_TONE: Record<MoneyStateKind, Tone> = {
   NOT_DUE: "neutral",
@@ -406,12 +430,15 @@ function rowLabel(
   booking: BookingStateKind,
   holdExpiresAt: Date | null,
   now: Date,
+  payFirst: boolean,
 ): string {
   if (o.deletedAt || normalizeStatus(o.completionStatus) === "CANCELLED")
     return "Cancelled";
   if (normalizeStatus(o.completionStatus) === "RESCHEDULED") return "Released";
   if (o.isTentative) {
-    if (booking === "AWAITING_PAYMENT") return "Held · link sent";
+    // A pay-first hold is the learner's own checkout; only an approval sends a link.
+    if (booking === "AWAITING_PAYMENT")
+      return payFirst ? "Held" : "Held · link sent";
     if (
       booking === "PAYMENT_LAPSED" ||
       booking === "CANCELLED" ||
@@ -429,146 +456,88 @@ function rowLabel(
   return isOccurrencePastGrace(o, now) ? "Completed" : "Scheduled";
 }
 
-function deriveBooking(
+const paidOf = (input: BookingPresentationInput) =>
+  input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
+
+/** The stored facts the one status function reads, from the presentation input. */
+function statusFacts(
   input: BookingPresentationInput,
   live: OccurrenceInput[],
   paid: boolean,
-  holdExpiresAt: Date | null,
   now: Date,
-  zone?: string | null,
-): { state: BookingStateKind; label?: string; why: string } {
-  const status = normalizeStatus(input.request?.status);
-  const kind = normalizeStatus(input.request?.kind || input.appointmentType);
-  const c = input.names.consultant;
-  const p = input.names.payer;
-  if (status === "REJECTED")
-    return { state: "DECLINED", why: `${c} declined this request.` };
-  if (status === "CANCELLED") {
-    // #1846 — the consultant's Withdraw approval ends a live, still-payable
-    // approval in CANCELLED (`lib/booking/lapse-approved-request.ts`), where it
-    // used to land on EXPIRED and so arrive here through the lapsed-pay-link
-    // arm below. CANCELLED is the honest word for it, but the generic sentence
-    // — "This booking was cancelled." — then hides WHO ended a booking the buyer
-    // is looking for an explanation of, and reads as though they or the
-    // consultant had cancelled a paid session. So the withdrawal is named.
-    //
-    // Read off the history edge's `reason` rather than inferred from the
-    // status: CANCELLED is also written by the buyer's abandon and by a
-    // decline's restore, and guessing between them would put a false accusation
-    // in front of one of them. `WITHDRAWN_BY_CONSULTANT` is the `LapseReason`
-    // the writer passes; the literal is repeated rather than imported because
-    // importing that module would pull prisma into a client-safe file.
-    const withdrawn = input.history?.some(
-      (h) =>
-        normalizeStatus(h.toStatus) === "CANCELLED" &&
-        h.reason === "WITHDRAWN_BY_CONSULTANT",
-    );
-    return withdrawn
-      ? {
-          state: "CANCELLED",
-          label: "Withdrawn",
-          why: `${c} withdrew this approval before it was paid, so the held times were released. No payment was taken.`,
-        }
-      : { state: "CANCELLED", why: "This booking was cancelled." };
-  }
-  if (status === "EXPIRED") {
-    const edges =
-      input.history?.filter((h) => normalizeStatus(h.toStatus) === "EXPIRED") ??
-      [];
-    const lapsedLink =
-      edges.length > 0
-        ? edges.some(
-            (h) => normalizeStatus(h.fromStatus) === "APPROVED_PENDING_PAYMENT",
-          )
-        : input.payments.some(
-            (x) => x.paymentStatus !== "SUCCEEDED" && !!x.expiresAt,
-          );
-    return lapsedLink
-      ? {
-          state: "PAYMENT_LAPSED",
-          why: "The payment link expired before it was paid.",
-        }
-      : {
-          state: "CANCELLED",
-          label: "Expired",
-          why: "The request lapsed unanswered.",
-        };
-  }
-  if (COMPLETED_FAMILY.has(status))
-    return {
-      state: "COMPLETED",
-      why: planEndedShortWhy(input) ?? "Every session has been held.",
-    };
-  const wait = allocationWait(input, live, paid, now);
-  if (wait === "CYCLE_1") {
-    const by = allocateDeadline(input.payments);
-    return {
-      state: "AWAITING_ALLOCATION",
-      why: `Paid · ${c} has until ${by ? dayTime(by, zone) : "48 h after payment"} to schedule cycle 1.`,
-    };
-  }
-  if (wait === "NEXT_CYCLE") {
-    return {
-      state: "AWAITING_ALLOCATION",
-      why: `Week done · the next ${input.entitlement?.nextBatch ?? 0} to be scheduled.`,
-    };
-  }
-  if (status === "DRAFT")
-    return {
-      state: "AWAITING_ALLOCATION",
-      label: "Not published",
-      why: "Publish it once a session is set.",
-    };
-  if (PRE_APPROVAL.has(status) || status === "AWAITING_PAYMENT") {
-    if (paid)
-      return {
-        state: "REQUESTED",
-        why: `Paid; ${c} is asked to approve next.`,
-      };
-    if (status === "PENDING")
-      return { state: "REQUESTED", why: `${p} is waiting for ${c} to answer.` };
-    if (holdExpiresAt && holdExpiresAt <= now) {
-      return {
-        state: "PAYMENT_LAPSED",
-        why: "The payment link expired before it was paid.",
-      };
-    }
-    return {
-      state: "AWAITING_PAYMENT",
-      why: `${c} approved; the booking confirms once it is paid.`,
-    };
-  }
-  if (live.length === 0) {
-    return {
-      state: "AWAITING_ALLOCATION",
-      why: `${c} has not placed the sessions on the calendar yet.`,
-    };
-  }
-  if (CONFIRMED_FAMILY.has(status) || status === "") {
-    if (live.every((o) => o.isTentative)) {
-      return paid
+  held?: ReadonlySet<string>,
+): BookingStatusFacts {
+  const paidRow = paidOf(input);
+  const landed =
+    paidRow && !isFreePayment(paidRow)
+      ? input.refunds.filter((r) => normalizeStatus(r.status) === "SUCCEEDED")
+      : [];
+  // Completed by evidence, never by the clock: a recorded outcome, the host
+  // ending the call, the viewer's attendance (the rating gate) or the plan's end.
+  const done =
+    live.length > 0 &&
+    (!!input.entitlement?.planEnded ||
+      live.every(
+        (o) =>
+          isOccurrenceHeld(o) ||
+          isDeliberateEnd(o.meeting) ||
+          (!!o.id && !!held?.has(o.id)),
+      ));
+  const landedAt = landed
+    .map((r) => toDateOrNull(r.updatedAt ?? r.createdAt))
+    .filter((d): d is Date => d !== null)
+    .sort((a, b) => b.getTime() - a.getTime())[0];
+  return {
+    kind: input.request?.kind || input.appointmentType,
+    status: input.request?.status,
+    source: input.source,
+    seatStatus: input.seatStatus,
+    paid,
+    payDeadline: input.holdExpiresAt,
+    payLapsed: paymentsLapsed(input.payments),
+    unpaidLinkSeen: unpaidLinkSeen(input.payments),
+    reschedule: input.reschedule,
+    refunded:
+      landed.length > 0 && paidRow
         ? {
-            state: "CONFIRMED",
-            why: "Payment received; the sessions are being locked in.",
+            paise: landed.reduce((t, r) => t + Number(r.amountPaise), 0),
+            currency: paidRow.currency,
+            at: landedAt ?? null,
           }
-        : {
-            state: "AWAITING_PAYMENT",
-            why: "The slots are held until the booking is paid.",
-          };
-    }
-    if (live.every((o) => isOccurrencePastGrace(o, now))) {
-      return {
-        state: "COMPLETED",
-        why: planEndedShortWhy(input) ?? "Every session has been held.",
-      };
-    }
-    const noun =
-      kind === "CONSULTATION" || kind === "TRIAL"
-        ? "session is"
-        : "sessions are";
-    return { state: "CONFIRMED", why: `The ${noun} on the calendar.` };
-  }
-  return { state: "CONFIRMED", why: "" };
+        : null,
+    sessions: {
+      live: live.length,
+      allTentative: live.length > 0 && live.every((o) => o.isTentative),
+      done,
+      awaitingOutcome:
+        !done &&
+        live.length > 0 &&
+        live.every((o) => isOccurrencePastGrace(o, now)),
+    },
+    planEnded: !!input.entitlement?.planEnded,
+    planWait: allocationWait(input, live, paid, now),
+    allocateBy: allocateDeadline(input.payments),
+    nextBatch: input.entitlement?.nextBatch ?? 0,
+    history: input.history,
+    parkedSessions: input.parkedSessions,
+    completedNote: planEndedShortWhy(input),
+    names: input.names,
+  };
+}
+
+/**
+ * An open order means the buyer is paying now, so a request with one is not
+ * "not due": it is due while its window is open and lapsed once it closes.
+ */
+function moneyStage(
+  input: BookingPresentationInput,
+  booking: BookingStateKind,
+  now: Date,
+): BookingStateKind {
+  const open = input.payments.find((x) => x.paymentStatus === "PENDING");
+  if (booking !== "REQUESTED" || !open) return booking;
+  const closes = toDateOrNull(open.expiresAt);
+  return closes && closes <= now ? "PAYMENT_LAPSED" : "AWAITING_PAYMENT";
 }
 
 function deriveMoney(
@@ -576,6 +545,7 @@ function deriveMoney(
   booking: BookingStateKind,
   viewer: Viewer,
   holdExpiresAt: Date | null,
+  now: Date,
   zone?: string | null,
 ): MoneyState {
   const c = input.names.consultant;
@@ -583,6 +553,21 @@ function deriveMoney(
   const you = viewer === "CONSULTEE";
   const paid = input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
   const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
+  // A gateway order that existed can still capture late, and that capture is
+  // refunded; only rows that never reached a gateway prove nothing was charged.
+  const unpaid = input.payments.filter((x) => x.paymentStatus !== "SUCCEEDED");
+  const mayHaveCharged = unpaid.some((x) => x.gatewayOrderMinted !== false);
+  const declined =
+    unpaid.length > 0 && unpaid.every((x) => x.paymentStatus === "FAILED");
+  const chargedWho = you ? "you were" : `${p} was`;
+  const ifCharged = `If ${chargedWho} charged, the money is refunded automatically.`;
+  // Only an EXPIRED or FAILED order, or a booking that has ended, refunds a late
+  // capture; a PENDING order on an open booking confirms it instead.
+  const lateCaptureMayConfirm =
+    !!pending &&
+    pending.gatewayOrderMinted !== false &&
+    (CAPTURE_CAN_CONFIRM.has(normalizeStatus(input.request?.status)) ||
+      normalizeStatus(input.seatStatus) === "HELD");
   // A CHARGE_ORG overage child is the organisation's charge, never a co-pay.
   const coPay = input.childPayments.filter(
     (x) => x.paymentStatus === "SUCCEEDED" && !isSponsoredPayment(x),
@@ -680,7 +665,8 @@ function deriveMoney(
     );
   }
 
-  if (booking === "AWAITING_PAYMENT" && pending) {
+  const stage = moneyStage(input, booking, now);
+  if (stage === "AWAITING_PAYMENT" && pending) {
     const rail = paymentRailLabel(pending);
     const until = holdExpiresAt
       ? ` · link valid until ${dayTime(holdExpiresAt, zone)}`
@@ -691,15 +677,45 @@ function deriveMoney(
       `${money(pending.amount, pending.currency)} due${rail ? ` · ${rail}` : ""}${until}`,
     );
   }
-  if (booking === "PAYMENT_LAPSED") {
-    const on = holdExpiresAt ? ` on ${day(holdExpiresAt, zone)}` : "";
+  // A held trial or checkout whose order is minted only on the pay page.
+  if (
+    stage === "AWAITING_PAYMENT" &&
+    input.plan &&
+    Number(input.plan.pricePaise) > 0
+  ) {
+    const until = holdExpiresAt
+      ? ` · pay by ${dayTime(holdExpiresAt, zone)}`
+      : "";
     return build(
-      "NOT_DUE",
-      "Not charged",
-      `Nothing was charged — the payment link expired${on}.`,
+      "DUE",
+      "Due",
+      `${money(input.plan.pricePaise, input.plan.currency)} due${until}`,
     );
   }
-  if (booking === "REQUESTED") {
+  if (stage === "PAYMENT_LAPSED") {
+    const on = holdExpiresAt ? ` on ${day(holdExpiresAt, zone)}` : "";
+    if (!mayHaveCharged) {
+      return build(
+        "NOT_DUE",
+        "Not charged",
+        `Nothing was charged — the payment link expired${on}.`,
+      );
+    }
+    if (lateCaptureMayConfirm) {
+      const whose = you ? "your" : `${p}'s`;
+      const what = input.seatStatus ? "a place" : "the time";
+      return build(
+        "NOT_DUE",
+        "Not completed",
+        `The payment window closed${on}. If ${whose} payment still goes through, the booking is confirmed while ${what} can still be booked; otherwise the money is refunded automatically.`,
+      );
+    }
+    const what = declined
+      ? "The payment did not go through."
+      : `The payment link expired${on}.`;
+    return build("NOT_DUE", "Not completed", `${what} ${ifCharged}`);
+  }
+  if (stage === "REQUESTED") {
     // #1675 — one session-count story: the header owns "<held> of <plan>
     // sessions"; this line only prices the plan, so it no longer repeats a
     // second, differently-worded count.
@@ -721,6 +737,7 @@ function deriveMoney(
     input.sponsorOrgName &&
     (booking === "CONFIRMED" ||
       booking === "COMPLETED" ||
+      booking === "AWAITING_DECISION" ||
       booking === "AWAITING_ALLOCATION")
   ) {
     return build(
@@ -729,15 +746,18 @@ function deriveMoney(
       `Sponsored by ${input.sponsorOrgName}${coPayLine}`,
     );
   }
+  if (mayHaveCharged) {
+    const what = declined
+      ? "The payment did not go through."
+      : "This order was cancelled.";
+    return build("NOT_DUE", "Not completed", `${what} ${ifCharged}`);
+  }
   return build(
     "NOT_DUE",
     "Not charged",
     "Nothing was charged for this booking.",
   );
 }
-
-const paidOf = (input: BookingPresentationInput) =>
-  input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
 
 function deriveNext(
   input: BookingPresentationInput,
@@ -748,6 +768,7 @@ function deriveNext(
   holdExpiresAt: Date | null,
   now: Date,
   joinWindowMs: number,
+  zone: string,
 ): NextAction {
   const none: NextAction = { kind: "NONE", label: "" };
   const deadline = holdExpiresAt ?? undefined;
@@ -759,12 +780,29 @@ function deriveNext(
       !isOccurrencePastGrace(o, now)
     );
   });
+  const move = input.reschedule;
+  if (booking === "BEING_MOVED" && move) {
+    const counterparty =
+      (move.by === "REQUESTER" && viewer === "CONSULTANT") ||
+      (move.by === "CONSULTANT" && viewer === "CONSULTEE");
+    return counterparty
+      ? {
+          kind: "RESPOND_TO_MOVE",
+          label: "Accept new times",
+          deadline: toDateOrNull(move.expiresAt) ?? undefined,
+        }
+      : none;
+  }
   if (viewer === "CONSULTANT") {
     if (booking === "REQUESTED")
       return { kind: "APPROVE_OR_DECLINE", label: "Approve", deadline };
     // #1775 — the deadline is the pay order's own clock (the live PENDING
     // row's expiresAt), the same one the consultee's PAY carries.
-    if (booking === "AWAITING_PAYMENT")
+    // An approved request's pay link; a pay-first checkout hold is the buyer's own.
+    if (
+      booking === "AWAITING_PAYMENT" &&
+      normalizeStatus(input.source) !== "DIRECT_CHECKOUT"
+    )
       return { kind: "REMIND_OR_WITHDRAW", label: "Remind", deadline };
     const wait = allocationWait(input, live, !!paidOf(input), now);
     if (booking === "AWAITING_ALLOCATION" && wait === "CYCLE_1")
@@ -785,7 +823,10 @@ function deriveNext(
   if (viewer === "CONSULTEE") {
     if (booking === "AWAITING_PAYMENT" && moneyState.state === "DUE") {
       const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
-      const amount = pending ? money(pending.amount, pending.currency) : "";
+      let amount = "";
+      if (pending) amount = money(pending.amount, pending.currency);
+      else if (input.plan)
+        amount = money(input.plan.pricePaise, input.plan.currency);
       return {
         kind: "PAY",
         label: amount ? `Pay ${amount}` : "Pay now",
@@ -802,6 +843,18 @@ function deriveNext(
       normalizeStatus(input.appointmentType) === "CLASS" &&
       input.series?.exitRight
     ) {
+      // The door refuses the exit with the same sentence while a verdict is confirmed.
+      if (input.series.exitWait) {
+        return {
+          kind: "EXIT_SERIES_WAITS",
+          label: pendingVerdictMessage(
+            input.series.exitWait,
+            zone,
+            now,
+            "leave",
+          ),
+        };
+      }
       return {
         kind: "EXIT_SERIES",
         label: `Leave the series with a full refund of the remaining ${input.series.undelivered} sessions`,
@@ -813,6 +866,34 @@ function deriveNext(
   return none;
 }
 
+/** A lapsed hold ends at its window, unless the learner closed it by requesting again. */
+function lapsedTimelineEvent(
+  input: BookingPresentationInput,
+  viewer: Viewer,
+  holdExpiresAt: Date | null,
+): TimelineEvent {
+  const again = requestedAgainEdge({
+    history: input.history,
+    status: input.request?.status,
+  });
+  if (!again) {
+    return {
+      at: holdExpiresAt,
+      actor: "",
+      label: "Payment link expired",
+      done: true,
+    };
+  }
+  const p = input.names.payer;
+  return {
+    at: toDateOrNull(again.createdAt),
+    actor: p,
+    label:
+      viewer === "CONSULTEE" ? "You requested again" : `${p} requested again`,
+    done: true,
+  };
+}
+
 function deriveTimeline(
   input: BookingPresentationInput,
   booking: BookingStateKind,
@@ -820,7 +901,8 @@ function deriveTimeline(
   viewer: Viewer,
   paidAt: Date | null,
   holdExpiresAt: Date | null,
-  zone?: string | null,
+  zone: string | null | undefined,
+  now: Date,
 ): TimelineEvent[] {
   const c = input.names.consultant;
   const p = input.names.payer;
@@ -828,24 +910,33 @@ function deriveTimeline(
   const payer = me(p, viewer === "CONSULTEE");
   const consultant = me(c, viewer === "CONSULTANT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const requestedAt = toDateOrNull(input.request?.requestedAt);
+  // The timeline names when the booking was made, not the hold clock a move restarts.
+  const requestedAt = toDateOrNull(
+    input.request?.bookedAt ?? input.request?.requestedAt,
+  );
   const requested: TimelineEvent = {
     at: requestedAt,
     actor: p,
     label: viewer === "CONSULTEE" ? "Requested (you)" : `Requested by ${p}`,
     done: true,
   };
-  const approvedDone =
-    !["REQUESTED", "DECLINED"].includes(booking) &&
-    !(booking === "CANCELLED" && !paidAt);
-  const approved: TimelineEvent = {
-    at: null,
-    actor: c,
-    label: approvedDone
-      ? `Approved (${consultant})`
-      : `${cap(consultant)} approve${consultant === "you" ? "" : "s"}`,
-    done: approvedDone,
-  };
+  // "Approved" only when the history shows the expert approving a request.
+  const approval = expertApproval(input);
+  const approved: TimelineEvent | null = approval
+    ? {
+        at: toDateOrNull(approval.createdAt),
+        actor: c,
+        label: `Approved (${consultant})`,
+        done: true,
+      }
+    : booking === "REQUESTED"
+      ? {
+          at: null,
+          actor: c,
+          label: `${cap(consultant)} approve${consultant === "you" ? "" : "s"}`,
+          done: false,
+        }
+      : null;
   const paidDone = [
     "PAID",
     "SPONSORED",
@@ -871,12 +962,18 @@ function deriveTimeline(
     at: null,
     actor: c,
     label: single ? "Session confirmed" : "Sessions confirmed",
-    done: booking === "CONFIRMED" || booking === "COMPLETED",
+    done:
+      booking === "CONFIRMED" ||
+      booking === "AWAITING_DECISION" ||
+      booking === "COMPLETED",
   };
   const completed: TimelineEvent = {
     at: null,
-    actor: c,
-    label: "Completed",
+    actor: booking === "AWAITING_DECISION" ? "" : c,
+    label:
+      booking === "AWAITING_DECISION"
+        ? "Our team decides what happened"
+        : "Completed",
     done: booking === "COMPLETED",
   };
 
@@ -886,35 +983,70 @@ function deriveTimeline(
       : booking === "CANCELLED"
         ? { at: null, actor: "", label: "Cancelled", done: true }
         : booking === "PAYMENT_LAPSED"
-          ? {
-              at: holdExpiresAt,
-              actor: "",
-              label: "Payment link expired",
-              done: true,
-            }
+          ? lapsedTimelineEvent(input, viewer, holdExpiresAt)
           : null;
   const refunds = refundTimeline(input);
 
-  // A trial is booked by the learner: one entry, never a request or an approval.
+  // A trial or a pay-first checkout is booked by the learner: no request, no approval.
   const booked: TimelineEvent = {
     ...requested,
     label: viewer === "CONSULTEE" ? "Booked (you)" : `Booked by ${p}`,
   };
-  // Pay-first checkout (#1586): the money landed before the answer.
-  const steps =
-    normalizeStatus(input.appointmentType) === "TRIAL"
-      ? [booked, paid]
-      : paidDone && booking === "REQUESTED"
-        ? [requested, paid, approved]
-        : [requested, approved, paid];
+  const payFirst =
+    normalizeStatus(input.appointmentType) === "TRIAL" ||
+    normalizeStatus(input.source) === "DIRECT_CHECKOUT";
+  const requestSteps =
+    paidDone && booking === "REQUESTED"
+      ? [requested, paid, approved]
+      : [requested, approved, paid];
+  const steps = payFirst
+    ? [booked, paid]
+    : requestSteps.filter((e): e is TimelineEvent => e !== null);
   if (moneyState.state === "FREE") steps.splice(steps.indexOf(paid), 1);
   const events = [
     ...steps.filter((e) => e.done || !terminal),
     confirmed,
-    completed,
+    ...(terminal ? [completed] : finalSteps(input, booking, completed, now)),
   ];
   const kept = terminal ? events.filter((e) => e.done) : events;
   return [...kept, ...(terminal ? [terminal] : []), ...refunds];
+}
+
+/**
+ * A live booking with parked sessions does not show Completed as next: its next
+ * session, when one is ahead, then ops deciding the parked ones.
+ */
+function finalSteps(
+  input: BookingPresentationInput,
+  booking: BookingStateKind,
+  completed: TimelineEvent,
+  now: Date,
+): TimelineEvent[] {
+  const parked = input.parkedSessions ?? 0;
+  if (
+    parked === 0 ||
+    booking === "AWAITING_DECISION" ||
+    booking === "COMPLETED"
+  ) {
+    return [completed];
+  }
+  const next = input.occurrences
+    .filter((o) => !isDeadOccurrence(o) && !o.isTentative)
+    .map((o) => toDate(o.startsAt))
+    .filter((at) => at.getTime() > now.getTime())
+    .sort((a, b) => a.getTime() - b.getTime())[0];
+  const decides: TimelineEvent = {
+    at: null,
+    actor: "",
+    label:
+      parked === 1
+        ? "Our team decides 1 session"
+        : `Our team decides ${parked} sessions`,
+    done: false,
+  };
+  return next
+    ? [{ at: next, actor: "", label: "Next session", done: false }, decides]
+    : [decides];
 }
 
 // Razorpay (rfnd_) and Stripe (re_) ids; the front doors stamp a placeholder first.
@@ -997,24 +1129,36 @@ function refundTimeline(input: BookingPresentationInput): TimelineEvent[] {
 export function deriveBookingPresentation(
   input: BookingPresentationInput,
   viewer: Viewer,
-  options: DeriveOptions = {},
+  options: DeriveOptions,
 ): BookingPresentation {
   const now = options.now ?? new Date();
   const joinWindowMs = options.joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
-  const zone = options.viewerZone ?? input.viewerZone ?? null;
+  const zone = options.viewerZone;
   const live = input.occurrences.filter((o) => !isDeadOccurrence(o));
   const paidRow =
     input.payments.find((x) => x.paymentStatus === "SUCCEEDED") ?? null;
   const holdExpiresAt = toDateOrNull(input.holdExpiresAt);
 
-  const b = deriveBooking(input, live, !!paidRow, holdExpiresAt, now, zone);
+  const status = bookingStatus(
+    statusFacts(input, live, !!paidRow, now, options.heldOccurrenceIds),
+    viewer,
+    { now, zone },
+  );
+  const b = { state: status.stage };
   const bookingState: BookingState = {
-    state: b.state,
-    label: b.label ?? BOOKING_LABEL[b.state].label,
-    tone: BOOKING_LABEL[b.state].tone,
-    why: b.why,
+    state: status.stage,
+    label: status.label,
+    tone: status.tone,
+    why: status.line,
   };
-  const moneyState = deriveMoney(input, b.state, viewer, holdExpiresAt, zone);
+  const moneyState = deriveMoney(
+    input,
+    b.state,
+    viewer,
+    holdExpiresAt,
+    now,
+    zone,
+  );
   const nextAction = deriveNext(
     input,
     b.state,
@@ -1024,6 +1168,7 @@ export function deriveBookingPresentation(
     holdExpiresAt,
     now,
     joinWindowMs,
+    zone,
   );
   const timeline = deriveTimeline(
     input,
@@ -1033,6 +1178,7 @@ export function deriveBookingPresentation(
     paidRow ? toDate(paidRow.createdAt) : null,
     holdExpiresAt,
     zone,
+    now,
   );
   // Money in but nothing confirmed: rows still tentative, or a single-sitting
   // kind with no live row at all (a subscription/class allocates lazily).
@@ -1048,7 +1194,11 @@ export function deriveBookingPresentation(
   // #1766 — the plan size is the frozen entitlement; delivered sessions are
   // named once they exist (COMPLETED and UNVERIFIED both count as held).
   const planSessions = input.plan?.sessions;
-  const completedCount = live.filter(isCompletedOccurrence).length;
+  // A parked session is UNVERIFIED, so it is held for the entitlement but not completed here.
+  const completedCount = Math.max(
+    0,
+    live.filter(isCompletedOccurrence).length - (input.parkedSessions ?? 0),
+  );
   const sessionProgress =
     (planSessions && planSessions > 1
       ? `${live.length} of ${planSessions} sessions scheduled`
@@ -1060,7 +1210,14 @@ export function deriveBookingPresentation(
     moneyState,
     nextAction,
     timeline,
-    sessionRowLabel: (o) => rowLabel(o, b.state, holdExpiresAt, now),
+    sessionRowLabel: (o) =>
+      rowLabel(
+        o,
+        b.state,
+        holdExpiresAt,
+        now,
+        normalizeStatus(input.source) === "DIRECT_CHECKOUT",
+      ),
     sessionProgress,
     settled,
   };
@@ -1074,7 +1231,7 @@ export type PaymentRowInput = Omit<BookingPresentationInput, "occurrences">;
 export function derivePaymentPresentation(
   input: PaymentRowInput,
   viewer: Viewer,
-  options?: DeriveOptions,
+  options: DeriveOptions,
 ): Pick<BookingPresentation, "moneyState" | "nextAction" | "settled"> {
   const { moneyState, nextAction, settled } = deriveBookingPresentation(
     { ...input, occurrences: [] },

@@ -6,7 +6,10 @@ import {
   loadPublishedCoverage,
   windowAtoms,
 } from "@/utils/scheduling-engine/availabilityCoverage";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { Prisma } from "@prisma/client";
@@ -255,7 +258,10 @@ export async function validateSlotAvailability(
                     {
                       appointment: {
                         participants: {
-                          some: liveParticipant(consultantUserId),
+                          some: {
+                            ...liveParticipant(consultantUserId),
+                            ...NOT_COLLABORATOR_ROW,
+                          },
                         },
                       },
                     },
@@ -307,7 +313,12 @@ export async function validateSlotAvailability(
             ? [
                 {
                   appointment: {
-                    participants: { some: liveParticipant(consultantUserId) },
+                    participants: {
+                      some: {
+                        ...liveParticipant(consultantUserId),
+                        ...NOT_COLLABORATOR_ROW,
+                      },
+                    },
                   },
                 },
               ]
@@ -362,8 +373,13 @@ export async function assertConsulteeHasNoOverlappingSession(
   window: ConsulteeWindow,
 ): Promise<void> {
   if (await consulteeHasOverlappingSession(tx, window)) {
-    throw new Error("You already have a session booked during this time.");
+    throw consulteeOverlapError();
   }
+}
+
+/** The buyer's own calendar is taken at this time: the checkout's existing refusal. */
+export function consulteeOverlapError(): Error {
+  return new Error("You already have a session booked during this time.");
 }
 
 type ConsulteeWindow = {

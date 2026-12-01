@@ -93,8 +93,9 @@ jest.mock("../../lib/novu/outbox", () => ({
 }));
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  sendUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
-    success: true,
+  stageUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
+    staged: [],
+    renderFailures: 0,
   }),
 }));
 
@@ -132,11 +133,9 @@ const rfaRoute = readFileSync(
 
 describe("RFA route lock order", () => {
   it("takes the request cap, then the consultee lock, then the slot atoms", () => {
-    const capAt = rfaRoute.indexOf("lockRequestCap(consultantProfileId)");
-    const consulteeAt = rfaRoute.indexOf(
-      "lockConsulteeBooking(session.user.id)",
-    );
-    const atomsAt = rfaRoute.indexOf("lockSlotBatch([");
+    const capAt = rfaRoute.indexOf("await lockRequestCap(");
+    const consulteeAt = rfaRoute.indexOf("await lockConsulteeBooking(");
+    const atomsAt = rfaRoute.indexOf("await lockSlotBatch(");
     expect(capAt).toBeGreaterThan(-1);
     expect(consulteeAt).toBeGreaterThan(capAt);
     expect(atomsAt).toBeGreaterThan(consulteeAt);
@@ -199,6 +198,8 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     (prisma.consultation.findMany as jest.Mock).mockImplementation(
       async ({ where, select }: ConsultationExpiryRead) => {
         if (isIdOnlyProjection(select)) return [];
+        // The request-expiring alert's window read: nothing lapses soon here.
+        if (JSON.stringify(where).includes('"requestedAt":{"gte"')) return [];
         return where.status === "PENDING" ? expiredRows : [];
       },
     );

@@ -2,6 +2,12 @@ import type { DisputeStatus, ErasureStatus, Prisma } from "@prisma/client";
 
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";
 import { EXPECTED_REFUSAL_PREFIXES } from "@/lib/email/replay-policy";
+import {
+  AUTO_REFUND_STUCK_PREFIX,
+  MANUAL_RECOVERY_PREFIX,
+  REFUND_STATUSES_RETURNING_MONEY,
+  unreturnedCaptureWhere,
+} from "@/lib/payments/webhooks/auto-refund-marker";
 
 /**
  * #1527 Q12 — the `where` behind every back-office queue, shared by the page's
@@ -43,6 +49,36 @@ export const OPEN_DISPUTE_STATUSES: DisputeStatus[] = [
 export const OPEN_DISPUTE_WHERE: Prisma.DisputeWhereInput = {
   status: { in: OPEN_DISPUTE_STATUSES },
 };
+
+/** Captures parked for manual recovery and not returned; the Stuck work queue and its gauge read this. */
+export const PARKED_CAPTURE_WHERE: Prisma.PaymentWhereInput = {
+  paymentStatus: "SUCCEEDED",
+  deletedAt: null,
+  description: { startsWith: MANUAL_RECOVERY_PREFIX },
+  ...unreturnedCaptureWhere,
+};
+
+/** Captures whose automatic refund gave up and waits for an operator, until a refund is pending or paid. */
+export const STUCK_AUTO_REFUND_WHERE: Prisma.PaymentWhereInput = {
+  paymentStatus: "SUCCEEDED",
+  deletedAt: null,
+  description: { startsWith: AUTO_REFUND_STUCK_PREFIX },
+  refunds: { none: { status: { in: REFUND_STATUSES_RETURNING_MONEY } } },
+};
+
+/** The queue's order; the gauge reads its first row. */
+export const parkedCaptureOrder = (
+  order: Prisma.SortOrder,
+): Prisma.PaymentOrderByWithRelationInput[] => [
+  { createdAt: order },
+  { id: order },
+];
+
+/** A parked capture waits from its capture. */
+export const parkedCaptureSince = (p: {
+  capturedAt: Date | null;
+  createdAt: Date;
+}): Date => p.capturedAt ?? p.createdAt;
 
 // Payouts: `payoutListWhere({ status: "PENDING" })` in
 // lib/api/operators/payouts.ts, the Awaiting approval tab's own builder.

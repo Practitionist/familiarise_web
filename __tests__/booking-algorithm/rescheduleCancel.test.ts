@@ -75,24 +75,27 @@ jest.mock("../../lib/prisma", () => ({
           async ({ where }: { where: Parameters<typeof keyOf>[0] }) =>
             rows.get(keyOf(where)) ?? null,
         ),
-        update: jest.fn(
+        // Completion and release address the claim by its flat identity.
+        updateMany: jest.fn(
           async ({
             where,
             data,
           }: {
-            where: Parameters<typeof keyOf>[0];
+            where: Record<string, string>;
             data: Record<string, unknown>;
           }) => {
-            const k = keyOf(where);
+            const k = `${where.scope}|${where.key}|${where.userId}`;
+            if (!rows.has(k)) return { count: 0 };
             rows.set(k, { ...rows.get(k), ...data });
-            return rows.get(k);
+            return { count: 1 };
           },
         ),
-        delete: jest.fn(
-          async ({ where }: { where: Parameters<typeof keyOf>[0] }) => {
-            rows.delete(keyOf(where));
-            return {};
-          },
+        deleteMany: jest.fn(
+          async ({ where }: { where: Record<string, string> }) => ({
+            count: rows.delete(`${where.scope}|${where.key}|${where.userId}`)
+              ? 1
+              : 0,
+          }),
         ),
       };
     })(),
@@ -113,12 +116,17 @@ jest.mock("../../lib/rate-limit", () => ({
   rescheduleAppointmentLimiter: {},
 }));
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   __esModule: true,
   withAppointmentLock: jest.fn(
     async (_id: string, fn: () => Promise<unknown>) => fn(),
   ),
+  renewAppointmentLock: jest.fn(async () => undefined),
   withEventCheckoutLock: jest.fn(
-    async (_key: unknown, fn: () => Promise<unknown>) => fn(),
+    async (
+      _key: unknown,
+      fn: (renew: () => Promise<void>) => Promise<unknown>,
+    ) => fn(async () => undefined),
   ),
   BookingLockUnavailableError: class extends Error {},
   AppointmentBusyError: class extends Error {},
@@ -151,7 +159,6 @@ jest.mock("../../lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: jest.fn(async () => seatGeneration),
   revokeEndedSeatAccess: jest.fn().mockResolvedValue(undefined),
   fenceSeatGrants: jest.fn().mockResolvedValue({ verified: true, lost: [] }),
-  enqueueCollaboratorRevocationRetry: jest.fn().mockResolvedValue(undefined),
 }));
 
 // ─── Imports ────────────────────────────────────────────────────────────────
@@ -354,9 +361,12 @@ function makeMockTx() {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       // B2 — the cancel/reschedule CAS guards use updateMany.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // Paid unless a case says otherwise (the proposal lead reads it).
+      count: jest.fn().mockResolvedValue(1),
     },
     subscription: {
       update: jest.fn(),
+      count: jest.fn().mockResolvedValue(1),
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       // B2 — the cancel/reschedule CAS guards use updateMany.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -400,6 +410,8 @@ function makeMockTx() {
       // The reschedule caps count past release acts.
       groupBy: jest.fn().mockResolvedValue([]),
     },
+    // An expert's cancel of a confirmed booking records a reliability strike.
+    systemEvent: { create: jest.fn().mockResolvedValue({}) },
     // Cancel closes any live reschedule proposal so the appointment's
     // openForAppointmentId reservation is released and the expiry cron cannot
     // act on a cancelled booking. Reschedule creates one when times are proposed.
@@ -431,9 +443,12 @@ describe("RescheduleErrors", () => {
       expect(err.message).toContain("5 hours");
     });
 
-    it("should clamp negative hours to 0", () => {
+    it("a session that has started is no longer movable, whatever the notice rule", () => {
       const err = new ReschedulePolicyError(-2, 24);
-      expect(err.message).toContain("0 hours");
+      expect(err.message).toBe(
+        "This session has already started, so it can no longer be moved.",
+      );
+      expect(err.message).not.toContain("24 hours");
     });
 
     it("should expose hoursUntilSlot and minimumHoursRequired properties", () => {
@@ -690,6 +705,126 @@ describe("Reschedule Route Handler - POST", () => {
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
     expect(res.status).toBe(409);
+  });
+
+  it.each([
+    ["learner", { consultantProfileId: undefined }],
+    ["expert", { consulteeProfileId: undefined }],
+  ])(
+    "lets the %s propose times inside 24 hours; the proposal lapses when the join window opens",
+    async (_side, profile) => {
+      (getSession as jest.Mock).mockResolvedValue({
+        user: {
+          id: "user-1",
+          consulteeProfileId: "ce-1",
+          consultantProfileId: "cp-1",
+          ...profile,
+        },
+      });
+      mockTx.appointment.findUnique.mockResolvedValue(
+        makeConsultationAppointment({
+          occurrences: [makeSlot("slot-1", NEAR_DATE)],
+        }),
+      );
+      const startsAt = new Date(NEAR_DATE.getTime() + 2 * 60 * 60 * 1000);
+      const res = await rescheduleHandler(
+        makeRescheduleRequest("apt-1", "CONSULTATION", {
+          proposedSlots: [
+            {
+              startsAt: startsAt.toISOString(),
+              endsAt: new Date(
+                startsAt.getTime() + 30 * 60 * 1000,
+              ).toISOString(),
+            },
+          ],
+        }),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mockTx.rescheduleRequest.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            expiresAt: new Date(NEAR_DATE.getTime() - 15 * 60 * 1000),
+          }),
+        }),
+      );
+    },
+  );
+
+  it("refuses a proposed time an unpaid booking's acceptance could not place", async () => {
+    mockTx.consultation.count.mockResolvedValue(0);
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment({
+        occurrences: [makeSlot("slot-1", NEAR_DATE)],
+      }),
+    );
+    const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+    const res = await rescheduleHandler(
+      makeRescheduleRequest("apt-1", "CONSULTATION", {
+        proposedSlots: [
+          {
+            startsAt: startsAt.toISOString(),
+            endsAt: new Date(startsAt.getTime() + 30 * 60 * 1000).toISOString(),
+          },
+        ],
+      }),
+      makeParams("apt-1"),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: "PROPOSAL_TOO_SOON",
+      error: "New times must be at least 2 hours away.",
+    });
+    expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses to move a 1:1 to a time past the booking horizon", async () => {
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment({
+        occurrences: [makeSlot("slot-1", NEAR_DATE)],
+      }),
+    );
+    const startsAt = new Date(Date.now() + 91 * 24 * 60 * 60 * 1000);
+    startsAt.setUTCMinutes(0, 0, 0);
+    const res = await rescheduleHandler(
+      makeRescheduleRequest("apt-1", "CONSULTATION", {
+        proposedSlots: [
+          {
+            startsAt: startsAt.toISOString(),
+            endsAt: new Date(startsAt.getTime() + 30 * 60 * 1000).toISOString(),
+          },
+        ],
+      }),
+      makeParams("apt-1"),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: "SLOT_TOO_FAR",
+      error: "Bookings open up to 90 days ahead. Pick an earlier time.",
+    });
+    expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
+  });
+
+  it("judges the horizon by the session's start, so an hour starting on it may run past it", async () => {
+    const HALF_HOUR = 30 * 60 * 1000;
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment(),
+    );
+    const start =
+      Math.floor((Date.now() + 90 * 24 * 60 * 60 * 1000) / HALF_HOUR) *
+      HALF_HOUR;
+    const res = await rescheduleHandler(
+      makeRescheduleRequest("apt-1", "CONSULTATION", {
+        proposedSlots: [start, start + HALF_HOUR].map((at) => ({
+          startsAt: new Date(at).toISOString(),
+          endsAt: new Date(at + HALF_HOUR).toISOString(),
+        })),
+      }),
+      makeParams("apt-1"),
+    );
+    expect(res.status).toBe(200);
+    expect(mockTx.rescheduleRequest.create).toHaveBeenCalled();
   });
 
   // ─── CONSULTATION Reschedule ────────────────────────────────────────────
@@ -1286,13 +1421,12 @@ describe("Cancel Route Handler - POST", () => {
         expect.objectContaining({
           // RESCHEDULED counts too: a slot released by a pending reschedule is
           // not SCHEDULED, and skipping it left non-terminal rows on a booking
-          // that no longer exists. UNVERIFIED counts as well: auto-complete
-          // stamps past-no-meeting sessions UNVERIFIED, and leaving them live
-          // keeps a non-tombstoned row on the calendar of a dead booking.
+          // that no longer exists. UNVERIFIED stays out: the quote counted it
+          // delivered and it waits for an ops verdict.
           where: {
             appointmentId: "apt-1",
             completionStatus: {
-              in: ["SCHEDULED", "RESCHEDULED", "UNVERIFIED"],
+              in: ["SCHEDULED", "RESCHEDULED"],
             },
           },
           // The tombstone is the other half of the soft-cancel (#676 A10).
@@ -1399,6 +1533,56 @@ describe("Cancel Route Handler - POST", () => {
     });
   });
 
+  // ─── A live payment dispute ─────────────────────────────────────────────
+
+  describe("an open payment dispute", () => {
+    beforeEach(() => {
+      (prisma.dispute.findFirst as jest.Mock).mockResolvedValue({ id: "dp-1" });
+    });
+    afterEach(() => {
+      (prisma.dispute.findFirst as jest.Mock).mockResolvedValue(null);
+    });
+
+    it("refuses to cancel a 1:1 booking", async () => {
+      const res = await cancelHandler(
+        makeCancelRequest("apt-1"),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("DISPUTE_ACTIVE");
+      expect(mockTx.consultation.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("on one seat does not block cancelling the class for every seat", async () => {
+      (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+        makeClassAppointment(),
+      );
+
+      const res = await cancelHandler(
+        makeCancelRequest("apt-1"),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mockTx.class.updateMany).toHaveBeenCalled();
+    });
+
+    it("on one seat does not block cancelling the webinar", async () => {
+      (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+        makeWebinarAppointment(),
+      );
+
+      const res = await cancelHandler(
+        makeCancelRequest("apt-1"),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mockTx.webinar.updateMany).toHaveBeenCalled();
+    });
+  });
+
   // ─── No Body ───────────────────────────────────────────────────────────
 
   it("should cancel without reason when no body provided", async () => {
@@ -1445,6 +1629,7 @@ describe("Cancel Route Handler - POST", () => {
         appointmentType: "CONSULTATION",
         reason: "OTHER",
       }),
+      undefined,
     );
   });
 
@@ -1525,6 +1710,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.arrayContaining(["consultant-1", "attendee-9"]),
       expect.objectContaining({ appointmentType: "CLASS" }),
+      undefined,
     );
   });
 
@@ -1644,6 +1830,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.arrayContaining(["attendee-credit", "attendee-free"]),
       expect.objectContaining({ appointmentType: "CLASS" }),
+      undefined,
     );
   });
 
@@ -1696,6 +1883,8 @@ describe("Cancel Route Handler - POST", () => {
       expect.objectContaining({
         cancelledBy: "consultant",
       }),
+      // The host side cancelled: the buyer hears it whatever their switches say.
+      { required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] } },
     );
   });
 
@@ -1720,6 +1909,7 @@ describe("Cancel Route Handler - POST", () => {
       expect.objectContaining({
         cancelledBy: "consultee",
       }),
+      undefined,
     );
   });
 });

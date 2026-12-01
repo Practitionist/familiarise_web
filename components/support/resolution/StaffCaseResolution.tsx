@@ -12,7 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { formatDateTimeLabel } from "@/lib/time/display";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { CaseAttachments } from "../CaseAttachments";
 import { FinancialPanel } from "./FinancialPanel";
 import { ReasonAction } from "./ReasonAction";
@@ -20,7 +20,7 @@ import {
   DECISION_APPEAL_DAYS,
   decisionInForce,
   Outcome,
-  OUTCOME_LABEL,
+  outcomeLabel,
   outcomesFor,
   useCaseAction,
   useCaseResolution,
@@ -29,9 +29,10 @@ import {
   type CaseResolution,
   type DecisionOutcome,
 } from "./resolution-data";
+import type { FundingRail } from "@/lib/payments/funding-rail";
 
 type Run = RunCaseAction;
-const when = (iso: string) => formatDateTimeLabel(new Date(iso));
+const when = (iso: string) => <OperatorTime value={iso} />;
 
 /**
  * Records the case's decision. Once one exists only an admin may supersede it,
@@ -84,7 +85,7 @@ function DecisionDialog({
         >
           {outcomes.map((value) => (
             <option key={value} value={value}>
-              {OUTCOME_LABEL[value]}
+              {outcomeLabel(data, value)}
             </option>
           ))}
         </select>
@@ -102,7 +103,7 @@ function DecisionDialog({
           placeholder="Private operator rationale (optional)"
         />
         <Button size="sm" disabled={busy || !explanation.trim()}>
-          Review decision
+          {current ? "Review decision" : "Record decision"}
         </Button>
       </form>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
@@ -120,7 +121,7 @@ function DecisionDialog({
           <dl className="space-y-2 text-sm">
             <div>
               <dt className="text-xs text-muted-foreground">Outcome</dt>
-              <dd className="font-medium">{OUTCOME_LABEL[outcome]}</dd>
+              <dd className="font-medium">{outcomeLabel(data, outcome)}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">
@@ -134,7 +135,7 @@ function DecisionDialog({
               <dt className="text-xs text-muted-foreground">Appeal window</dt>
               <dd>
                 The customer can appeal until {current ? "" : "about "}
-                {formatDateTimeLabel(appealUntil)}.
+                <OperatorTime value={appealUntil} />.
               </dd>
             </div>
           </dl>
@@ -178,9 +179,14 @@ function LegalHoldToggle({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
       <p className="text-muted-foreground">
-        {legalHoldAt
-          ? `Legal hold since ${when(legalHoldAt)}: evidence is kept past the retention period.`
-          : "No legal hold: evidence is deleted 180 days after the case closes."}
+        {legalHoldAt ? (
+          <>
+            Legal hold since {when(legalHoldAt)}: evidence is kept past the
+            retention period.
+          </>
+        ) : (
+          "No legal hold: evidence is deleted 180 days after the case closes."
+        )}
       </p>
       <Button
         size="sm"
@@ -307,8 +313,14 @@ function EvidenceRequestsPanel({
 export function StaffCaseResolution({
   caseId,
   paymentId,
+  paymentRail,
   basePath,
-}: Readonly<{ caseId: string; paymentId?: string; basePath: string }>) {
+}: Readonly<{
+  caseId: string;
+  paymentId?: string;
+  paymentRail?: FundingRail;
+  basePath: string;
+}>) {
   const query = useCaseResolution(caseId);
   const action = useCaseAction(caseId);
   if (query.isPending)
@@ -346,7 +358,7 @@ export function StaffCaseResolution({
           className="space-y-2 border-b border-border pb-3"
         >
           <p className="font-medium">
-            {OUTCOME_LABEL[decision.outcome]}
+            {outcomeLabel(data, decision.outcome)}
             {superseded.has(decision.id) ? " · Superseded" : ""}
           </p>
           <p className="whitespace-pre-wrap">{decision.explanation}</p>
@@ -357,9 +369,9 @@ export function StaffCaseResolution({
           )}
           <p className="text-xs text-muted-foreground">
             Decided {when(decision.createdAt)}
-            {decision.appealUntil
-              ? ` · Appealable until ${when(decision.appealUntil)}`
-              : ""}
+            {decision.appealUntil && (
+              <> · Appealable until {when(decision.appealUntil)}</>
+            )}
           </p>
         </div>
       ))}
@@ -380,6 +392,7 @@ export function StaffCaseResolution({
       <FinancialPanel
         caseId={caseId}
         paymentId={paymentId}
+        paymentRail={paymentRail}
         basePath={basePath}
         data={data}
         busy={busy}

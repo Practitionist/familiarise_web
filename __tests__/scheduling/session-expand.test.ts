@@ -1,7 +1,11 @@
-import { splitIntoSessions } from "@/lib/scheduling/calendarUtils";
+import {
+  atomsOfConflictedSessions,
+  splitIntoSessions,
+} from "@/lib/scheduling/calendarUtils";
 import {
   expandToSession,
   fitLabel,
+  ownHoldStarts,
   sessionsThatFit,
   weekDayFits,
 } from "@/lib/scheduling/week-grid-model";
@@ -117,5 +121,65 @@ describe("weekDayFits", () => {
 
   it("labels the count the way the header prints it", () => {
     expect([0, 1, 4].map(fitLabel)).toEqual(["None fit", "1 fits", "4 fit"]);
+  });
+});
+
+describe("ownHoldStarts: a request's own hold stays pickable", () => {
+  const at = "2026-12-01T09:00:00.000Z";
+  const plus = (minutes: number) =>
+    new Date(Date.parse(at) + minutes * 60_000).toISOString();
+  it.each([30, 60])("covers every atom of a %i-minute hold", (minutes) => {
+    const starts = ownHoldStarts([
+      {
+        startsAt: at,
+        endsAt: plus(minutes),
+        isTentative: true,
+        completionStatus: "SCHEDULED",
+      },
+      // A released session and a confirmed one are not holds.
+      {
+        startsAt: plus(120),
+        endsAt: plus(150),
+        isTentative: true,
+        completionStatus: "RESCHEDULED",
+      },
+      {
+        startsAt: plus(240),
+        endsAt: plus(270),
+        isTentative: false,
+        completionStatus: "SCHEDULED",
+      },
+    ]);
+    expect([...starts]).toEqual(
+      Array.from({ length: minutes / 30 }, (_, i) => Date.parse(plus(i * 30))),
+    );
+  });
+});
+
+describe("atomsOfConflictedSessions", () => {
+  const atom = (offset: number) => ({
+    startTime: new Date(T0 + offset * ATOM),
+    endTime: new Date(T0 + (offset + 1) * ATOM),
+    isAvailable: true,
+    isBooked: false,
+  });
+
+  it("drops only the conflicting session from a back-to-back run", () => {
+    // Two one-hour sessions picked back to back: 10:00–11:00 and 11:00–12:00.
+    const picks = [atom(0), atom(1), atom(2), atom(3)];
+    const conflicts = new Set([T0 + 3 * ATOM]);
+    expect(
+      offsets(
+        atomsOfConflictedSessions(picks, 2, conflicts).map((slot) =>
+          slot.startTime.getTime(),
+        ),
+      ),
+    ).toEqual([2, 3]);
+  });
+
+  it("drops nothing when no pick conflicts", () => {
+    expect(atomsOfConflictedSessions([atom(0), atom(1)], 2, new Set())).toEqual(
+      [],
+    );
   });
 });

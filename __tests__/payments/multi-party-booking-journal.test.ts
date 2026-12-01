@@ -28,11 +28,16 @@ const COLLAB_INDEP_PROFILE = "consultant-collab-independent";
 const PLAN_ID = "plan-webinar-1";
 const PAYMENT_ID = "payment-1";
 
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryMessage: jest.fn(),
+}));
+
 jest.mock("../../lib/feature-flags", () => ({
   ENABLE_HOST_ORGS: true,
 }));
 
-jest.mock("../../lib/collaborators/service", () => ({
+jest.mock("../../lib/collaborators/revenue-split", () => ({
   calculateRevenueSplit: jest.fn(),
 }));
 
@@ -99,9 +104,15 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue(null),
     },
     payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    paymentLeg: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentLeg: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     // #1458 — only read when an OVERAGE_INVOICE_ACCRUAL leg funded the payment.
-    overageEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    overageEvent: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     consultantEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
@@ -153,9 +164,10 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import prisma from "@/lib/prisma";
-import { calculateRevenueSplit } from "@/lib/collaborators/service";
+import { calculateRevenueSplit } from "@/lib/collaborators/revenue-split";
 import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
 import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-service";
+import { reportSentryMessage } from "@/lib/observability/report";
 
 const mockedTx = (
   prisma as unknown as {
@@ -169,6 +181,7 @@ const mockedTx = (
   }
 ).__mockTx;
 
+const mockedReport = jest.mocked(reportSentryMessage);
 const mockedCalculateSplit = calculateRevenueSplit as jest.MockedFunction<
   typeof calculateRevenueSplit
 >;
@@ -289,6 +302,7 @@ describe("#773 multi-party booking journal", () => {
     await createEarningsFromPayment({
       payment: makePayment(),
       appointmentType: "WEBINAR",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
     // Exactly ONE booking txn, keyed booking:<paymentId>.
@@ -395,6 +409,7 @@ describe("#773 multi-party booking journal", () => {
         taxAmount: 0,
       }),
       appointmentType: "WEBINAR",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
     expect(capturedLedgerTxns).toHaveLength(1);
@@ -434,20 +449,44 @@ describe("#773 multi-party booking journal", () => {
         role: "CO_HOST",
       },
     ]);
-    // Crash-recovery shape: the journal txn survived but the earnings tx is
-    // being replayed — postLedgerTxn's fast-path must dedupe on the key.
+    const deliver = () =>
+      createEarningsFromPayment({
+        payment: makePayment(),
+        appointmentType: "WEBINAR",
+        teamAt: new Date("2026-10-09T10:00:00Z"),
+      });
+
+    // The first delivery posts the journal.
+    await deliver();
+    expect(capturedLedgerTxns).toHaveLength(1);
+    const posted = capturedLedgerTxns[0].entries.create;
+    expect(
+      legAmount(capturedLedgerTxns[0], "DEBIT", "GATEWAY_CLEARING|_|_|INR"),
+    ).toBe(118_000);
+
+    // Crash-recovery shape: that journal survived and the earnings
+    // transaction is replayed, asking to post the same lines again.
     mockedTx.ledgerTransaction.findUnique.mockResolvedValue({
       id: "ltxn-existing",
+      entries: posted,
     });
+    mockedTx.ledgerTransaction.create.mockClear();
+    capturedLedgerTxns = [];
+    mockedReport.mockClear();
 
-    const ownerId = await createEarningsFromPayment({
-      payment: makePayment(),
-      appointmentType: "WEBINAR",
-    });
+    const ownerId = await deliver();
 
     expect(ownerId).not.toBeNull();
     expect(mockedTx.ledgerTransaction.create).not.toHaveBeenCalled();
     expect(capturedLedgerTxns).toHaveLength(0);
+    // The replay matched the stored journal: the quiet short-circuit, no mismatch report.
+    expect(mockedReport.mock.calls.map(([message]) => message)).toEqual([
+      "Ledger posting idempotency short-circuit",
+    ]);
+    expect(mockedReport.mock.calls[0][1]).toMatchObject({
+      expected: true,
+      extra: { idempotencyKey: `booking:${PAYMENT_ID}` },
+    });
   });
 
   it("is idempotent on redelivery — existing earnings short-circuit before any journal work", async () => {
@@ -460,6 +499,7 @@ describe("#773 multi-party booking journal", () => {
     const result = await createEarningsFromPayment({
       payment: makePayment(),
       appointmentType: "WEBINAR",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
     expect(result).toBe("earn-existing");
@@ -495,6 +535,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
         taxAmount: 39_406,
       }),
       appointmentType: "CONSULTATION",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
     const txn = capturedLedgerTxns[0];
@@ -536,6 +577,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
         taxAmount: 0,
       }),
       appointmentType: "CONSULTATION",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
     const txn = capturedLedgerTxns[0];
@@ -573,6 +615,7 @@ describe("a LICENSE-funded booking", () => {
         taxAmount: 0,
       }),
       appointmentType: "CONSULTATION",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
     const txn = capturedLedgerTxns[0];

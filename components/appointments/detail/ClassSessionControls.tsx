@@ -4,11 +4,24 @@ import { useMutation } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { SingleSessionPicker } from "@/components/scheduling/SingleSessionPicker";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  SingleTimePicker,
+  type SingleTimeValue,
+} from "@/components/scheduling/SingleTimePicker";
 import { useToast } from "@/hooks/use-toast";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
 
 import {
   SessionConfirmDialog,
@@ -28,6 +41,8 @@ export interface ClassSessionRow {
   hostCancelledAt?: NullableDate;
   /** #1569 — a held session that lost too much time; owed a make-up like a cancel. */
   voidedAt?: NullableDate;
+  outcome?: string | null;
+  outcomeConfirmedAt?: NullableDate;
   seatsSettledAt?: NullableDate;
   deletedAt?: NullableDate;
 }
@@ -48,6 +63,17 @@ async function post(url: string, body?: unknown) {
 }
 
 const missedAt = (s: ClassSessionRow) => s.hostCancelledAt ?? s.voidedAt;
+
+const NEEDS_CONFIRMATION: readonly string[] = NEGATIVE_MONEY_OUTCOMES;
+
+/** The client twin of `makeUpWindowStart` (lib/booking/misses.ts): null while a void's verdict waits for its confirmation. */
+const makeUpWindowStart = (s: ClassSessionRow): NullableDate => {
+  if (s.hostCancelledAt) return s.hostCancelledAt;
+  if (!s.voidedAt) return null;
+  return s.outcome && NEEDS_CONFIRMATION.includes(s.outcome)
+    ? (s.outcomeConfirmedAt ?? null)
+    : s.voidedAt;
+};
 
 /** A make-up keeps its source's length; 60 minutes when the read lacks an end. */
 function sessionMinutesOf(s: ClassSessionRow): number {
@@ -82,8 +108,8 @@ function pairs(sessions: ClassSessionRow[]) {
  * #1780 row 4 — the per-session controls of a class. The host cancels one
  * future session from that session's row and schedules its make-up within
  * 14 days (E-6); a seat holder who cannot make a make-up takes that session
- * back (E-3b). Row actions go to the session list; the make-up work, which
- * needs a time or a decision, renders as notices above it.
+ * back (E-3b). Row actions go to the session list: the host schedules a
+ * make-up from the cancelled session's row in a dialog.
  */
 export function useClassSessionActions({
   appointmentId,
@@ -111,35 +137,34 @@ export function useClassSessionActions({
 } {
   const { toast } = useToast();
   const viewer = useViewerZone();
-  const [makeUpAt, setMakeUpAt] = useState<Record<string, string>>({});
+  const [makeUpAt, setMakeUpAt] = useState<
+    Record<string, SingleTimeValue | null>
+  >({});
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  const [makeUpFor, setMakeUpFor] = useState<string | null>(null);
   const base = `/api/appointments/${appointmentId}/occurrences`;
   const done = (title: string) => () => {
     toast({ title });
     onChanged();
   };
-  const failed = (error: Error) =>
-    toast({
-      title: "Not done",
-      description: error.message,
-      variant: "destructive",
-    });
+  const failed = (title: string) => (error: Error) =>
+    toast({ title, description: error.message, variant: "destructive" });
 
   const cancel = useMutation({
     mutationFn: (id: string) => post(`${base}/${id}/cancel`),
     onSuccess: done("Session cancelled"),
-    onError: failed,
+    onError: failed("Couldn't cancel this session"),
   });
   const makeUp = useMutation({
     mutationFn: (args: { id: string; startsAt: string }) =>
       post(`${base}/${args.id}/make-up`, { startsAt: args.startsAt }),
     onSuccess: done("Make-up scheduled"),
-    onError: failed,
+    onError: failed("Couldn't book the make-up"),
   });
   const skip = useMutation({
     mutationFn: (id: string) => post(`${base}/${id}/skip-make-up`),
     onSuccess: done("Session refunded"),
-    onError: failed,
+    onError: failed("Couldn't refund this session"),
   });
 
   const now = Date.now();
@@ -204,73 +229,109 @@ export function useClassSessionActions({
       )
       .map((s) => s.id),
   );
-  const rowActions = (occurrenceId: string): SessionRowAction[] =>
-    cancellable.has(occurrenceId)
-      ? [
-          {
-            key: "cancel-session",
-            label: "Cancel this session",
-            destructive: true,
-            disabled: cancel.isPending,
-            onSelect: () =>
-              setPending({
-                title: "Cancel this session?",
-                body: `Learners are told; you have ${MAKEUP_WINDOW_DAYS} days to schedule a make-up or each seat is refunded${refundUnit}.`,
-                confirmLabel: "Cancel this session",
-                onConfirm: () => cancel.mutate(occurrenceId),
-              }),
-          },
-        ]
-      : [];
+  const owed = new Map(
+    open.filter((p) => !p.makeUp).map((p) => [p.source.id, p.source]),
+  );
+  const rowActions = (occurrenceId: string): SessionRowAction[] => {
+    const actions: SessionRowAction[] = [];
+    if (owed.has(occurrenceId)) {
+      actions.push({
+        key: "make-up",
+        label: "Schedule make-up",
+        disabled: makeUp.isPending,
+        onSelect: () => setMakeUpFor(occurrenceId),
+      });
+    }
+    if (cancellable.has(occurrenceId)) {
+      actions.push({
+        key: "cancel-session",
+        label: "Cancel this session",
+        destructive: true,
+        disabled: cancel.isPending,
+        onSelect: () =>
+          setPending({
+            title: "Cancel this session?",
+            body: `Learners are told; you have ${MAKEUP_WINDOW_DAYS} days to schedule a make-up or each seat is refunded${refundUnit}.`,
+            confirmLabel: "Cancel this session",
+            onConfirm: () => cancel.mutate(occurrenceId),
+          }),
+      });
+    }
+    return actions;
+  };
 
-  const owed = open.filter((p) => !p.makeUp);
-  const notices =
-    owed.length === 0 ? null : (
-      <div className="space-y-2">
-        {owed.map(({ source }) => {
-          const by = new Date(
-            toDate(missedAt(source)!).getTime() + MAKEUP_WINDOW_DAYS * DAY_MS,
-          );
-          return (
-            <div
-              key={source.id}
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm dark:border-amber-900/40 dark:bg-amber-950/20"
-            >
-              <span className="flex-1">
-                {source.voidedAt ? "Missed" : "Cancelled"}{" "}
-                {when(source.startsAt)} — make up by {when(by)}.
-              </span>
-              {consultantProfileId && (
-                <SingleSessionPicker
-                  className="w-full"
-                  consultantId={consultantProfileId}
-                  zone={viewer.zone}
-                  sessionMinutes={sessionMinutesOf(source)}
-                  purpose="makeup"
-                  event={classId ? { classId } : undefined}
-                  allowedEnd={by}
-                  value={makeUpAt[source.id] ?? null}
-                  onChange={(iso) =>
-                    setMakeUpAt((m) => ({ ...m, [source.id]: iso ?? "" }))
-                  }
-                />
-              )}
-              <Button
-                size="sm"
-                disabled={!makeUpAt[source.id] || makeUp.isPending}
-                onClick={() =>
-                  makeUp.mutate({
-                    id: source.id,
-                    startsAt: makeUpAt[source.id],
-                  })
+  const source = makeUpFor ? owed.get(makeUpFor) : undefined;
+  const windowStart = source ? makeUpWindowStart(source) : null;
+  // Before a void's confirmation the window has not started: 14 days from now, as the server counts it.
+  const by = source
+    ? new Date(
+        (windowStart ? toDate(windowStart).getTime() : now) +
+          MAKEUP_WINDOW_DAYS * DAY_MS,
+      )
+    : null;
+  const picked = source ? (makeUpAt[source.id] ?? null) : null;
+  const makeUpDialog = (
+    <Dialog
+      open={!!source}
+      onOpenChange={(isOpen) => !isOpen && setMakeUpFor(null)}
+    >
+      {source && by && (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Schedule a make-up</DialogTitle>
+            <DialogDescription>
+              {source.voidedAt ? "Missed" : "Cancelled"} {when(source.startsAt)}{" "}
+              — make up by {when(by)}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            {consultantProfileId && (
+              <SingleTimePicker
+                className="w-full"
+                consultantId={consultantProfileId}
+                zone={viewer.zone}
+                theme="light"
+                audience="host"
+                sessionMinutes={sessionMinutesOf(source)}
+                purpose="makeup"
+                event={classId ? { classId } : undefined}
+                allowedEnd={by}
+                value={picked}
+                onChange={(next) =>
+                  setMakeUpAt((m) => ({ ...m, [source.id]: next }))
                 }
-              >
-                Schedule make-up
-              </Button>
-            </div>
-          );
-        })}
-      </div>
-    );
-  return { rowActions, notices, dialog };
+              />
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMakeUpFor(null)}>
+              Not now
+            </Button>
+            <Button
+              disabled={!picked || makeUp.isPending}
+              onClick={() => {
+                if (!picked) return;
+                makeUp.mutate(
+                  { id: source.id, startsAt: picked.startsAt },
+                  { onSuccess: () => setMakeUpFor(null) },
+                );
+              }}
+            >
+              Schedule make-up
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+  return {
+    rowActions,
+    notices: null,
+    dialog: (
+      <>
+        {dialog}
+        {makeUpDialog}
+      </>
+    ),
+  };
 }

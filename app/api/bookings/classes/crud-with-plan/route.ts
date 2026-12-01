@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
@@ -44,7 +45,10 @@ import { getSession } from "@/lib/auth-server";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { seriesStartsFrom } from "@/lib/booking/class-pattern";
 import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
-import { buildOccurrence } from "@/lib/appointments/occurrences";
+import {
+  buildOccurrence,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
 import {
   assertCollaboratorsAvailableForWindows,
   assertConsultantAvailableForWindows,
@@ -61,7 +65,10 @@ import {
 } from "@/utils/appointmentlock";
 import {
   acceptedCohostProfileIds,
+  assertBatchCoversSessions,
   hostBatchEntries,
+  lockHostBatchInTx,
+  lockPlanForMove,
   withHostSlotBatch,
 } from "@/lib/booking/host-slot-batch";
 import {
@@ -162,7 +169,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
 
     // Verification check - consultant must be verified to create classes
     if (body.consultantProfileId) {
@@ -325,10 +334,15 @@ export async function POST(request: NextRequest) {
     const result = await withHostSlotBatch(
       hostBatchEntries([consultantProfileId], hostWindows),
       (renewHostBatch) =>
-        withSerializableRetry(() =>
-          prisma.$transaction(
+        withSerializableRetry(async () => {
+          // Re-armed ahead of each attempt, outside the transaction: a lost grant writes nothing.
+          await renewHostBatch();
+          return prisma.$transaction(
             async (tx) => {
-              await renewHostBatch();
+              await lockHostBatchInTx(
+                tx,
+                hostBatchEntries([consultantProfileId], hostWindows),
+              );
               // 1. Create the class plan using validated data
               const classPlan = await tx.classPlan.create({
                 data: {
@@ -472,8 +486,8 @@ export async function POST(request: NextRequest) {
               maxWait: 5000,
               isolationLevel: "Serializable",
             },
-          ),
-        ),
+          );
+        }),
     );
 
     // Transform topics to strings in response
@@ -565,7 +579,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     console.log(
       "Received class update request body:",
       JSON.stringify(body, null, 2),
@@ -735,6 +751,26 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    // A class goes live only once it has sessions.
+    if (
+      status === "SCHEDULED" &&
+      classToUpdate?.status === "DRAFT" &&
+      (await prisma.appointmentOccurrence.count({
+        where: {
+          ...liveOccurrenceWhere,
+          appointment: { classId: classToUpdate.id, deletedAt: null },
+        },
+      })) === 0
+    ) {
+      return NextResponse.json(
+        {
+          error: "Set the class's times before you publish it.",
+          code: "EVENT_TIME_INVALID",
+        },
+        { status: 400 },
+      );
+    }
+
     // Update class plan and related data in a transaction. Serializable +
     // retry to match the POST arm; the callback touches `tx` only.
     // Host time this edit can make busy: the live sessions of a class being
@@ -747,13 +783,16 @@ export async function PATCH(request: NextRequest) {
       endDateString !== undefined ||
       (consultantProfileId !== undefined &&
         consultantProfileId !== existingPlan.consultantProfileId);
+    const liveSessionsWhere = classToUpdate
+      ? {
+          appointment: { classId: classToUpdate.id, deletedAt: null },
+          deletedAt: null,
+        }
+      : null;
     const batchWindows =
-      classToUpdate && touchesHostTime
+      liveSessionsWhere && touchesHostTime
         ? await prisma.appointmentOccurrence.findMany({
-            where: {
-              appointment: { classId: classToUpdate.id, deletedAt: null },
-              deletedAt: null,
-            },
+            where: liveSessionsWhere,
             select: { startsAt: true, endsAt: true },
           })
         : [];
@@ -771,11 +810,29 @@ export async function PATCH(request: NextRequest) {
         withHostSlotBatch(
           hostBatchEntries(batchProfiles, batchWindows),
           (renewHostBatch) =>
-            withSerializableRetry(() =>
-              prisma.$transaction(
+            withSerializableRetry(async () => {
+              // Re-armed ahead of each attempt, outside the transaction: a lost grant writes nothing.
+              await renewEventLock();
+              await renewHostBatch();
+              return prisma.$transaction(
                 async (tx) => {
-                  await renewEventLock();
-                  await renewHostBatch();
+                  await lockHostBatchInTx(
+                    tx,
+                    hostBatchEntries(batchProfiles, batchWindows),
+                  );
+                  // An edit that takes host time queues behind a team change on
+                  // the plan, then refuses a team its batch did not cover.
+                  if (batchProfiles.length > 0) {
+                    await lockPlanForMove(tx, "CLASS", id, batchProfiles);
+                    // The sessions this edit publishes are the ones its batch holds.
+                    if (liveSessionsWhere) {
+                      await assertBatchCoversSessions(
+                        tx,
+                        liveSessionsWhere,
+                        batchWindows,
+                      );
+                    }
+                  }
                   // Use topics from existingPlan fetched *before* the transaction
                   const currentTopicIdsFromOuterScope = existingPlan.topics.map(
                     (t) => t.id,
@@ -1248,8 +1305,8 @@ export async function PATCH(request: NextRequest) {
                   maxWait: 5000, // 5 second max wait
                   isolationLevel: "Serializable", // Highest isolation level
                 },
-              ),
-            ),
+              );
+            }),
         ),
     );
 

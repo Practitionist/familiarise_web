@@ -4,7 +4,8 @@ import { UserRole } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -15,9 +16,23 @@ interface RouteParams {
   }>;
 }
 
+/** Attendance evidence in words; a session still waiting on Stream's record is pending, never absence. */
+function attendanceSummary(present: number, pending: number): string {
+  const pendingNote =
+    pending > 0
+      ? ` Attendance for ${pending} session(s) is still being read from Stream, so absence cannot be inferred for them yet.`
+      : "";
+  if (present > 0) {
+    return `${present} participant attendance telemetry record(s) logged across session occurrences.${pendingNote}`;
+  }
+  return pending > 0
+    ? pendingNote.trim()
+    : "No meeting attendance telemetry records were recorded for this booking.";
+}
+
 export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
-    const auth = await requirePrivilegedAuth();
+    const auth = await requireBackofficeSurface("disputes.read");
     if (auth.error) return auth.error;
 
     const parsedRole = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
@@ -28,6 +43,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const resolvedParams = await params;
 
     const dispute = await prisma.dispute.findUnique({
+      relationLoadStrategy: "join",
       where: { id: resolvedParams.disputeId },
       select: {
         id: true,
@@ -65,8 +81,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             },
             appointment: {
               select: {
-                id: true,
-                appointmentType: true,
+                ...BOOKING_TITLE_SELECT,
                 createdAt: true,
                 occurrences: {
                   where: { deletedAt: null },
@@ -77,12 +92,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     endsAt: true,
                     completionStatus: true,
                     outcome: true,
-                    attendances: {
-                      select: {
-                        userId: true,
-                        firstJoinedAt: true,
-                        lastLeftAt: true,
+                    meeting: { select: { attendanceSettledAt: true } },
+                    // Stream's settled record: one row per device stay.
+                    presences: {
+                      where: {
+                        meeting: { attendanceSettledAt: { not: null } },
                       },
+                      select: { userId: true },
                     },
                   },
                 },
@@ -110,7 +126,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const appt = dispute.payment?.appointment ?? null;
     const occurrences = appt?.occurrences ?? [];
-    const allAttendances = occurrences.flatMap((o) => o.attendances);
+    // A call whose Stream record is not stored yet says nothing about who attended.
+    const pendingSessions = occurrences.filter(
+      (o) => o.meeting && !o.meeting.attendanceSettledAt,
+    ).length;
+    // One per person per session, however many devices they joined from.
+    const allAttendances = occurrences.flatMap((o) => [
+      ...new Set(o.presences.map((p) => p.userId)),
+    ]);
     const supportCases = appt?.supportCases ?? [];
 
     const mergedSupportThreads = [
@@ -152,10 +175,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       attendance: {
         presentCount: allAttendances.length,
         recordsFound: allAttendances.length > 0,
-        summary:
-          allAttendances.length > 0
-            ? `${allAttendances.length} participant attendance telemetry record(s) logged across session occurrences.`
-            : "No meeting attendance telemetry records were recorded for this booking.",
+        pendingSessions,
+        summary: attendanceSummary(allAttendances.length, pendingSessions),
       },
       supportHistory: {
         ticketCount: mergedSupportThreads.length,
@@ -187,6 +208,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         ? {
             ...dispute.payment,
             appointment: sanitizedAppointment,
+            booking: bookingRefOf(appt),
           }
         : null,
       evidencePack: canManageDisputes ? evidencePack : null,

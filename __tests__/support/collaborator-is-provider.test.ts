@@ -3,10 +3,9 @@
  */
 
 /**
- * #1580 C-P1-3 — `isProvider` used to equal "is the plan owner", so an
- * ACCEPTED co-host opening a support thread on their own webinar was offered
- * the attendee "the expert didn't join" flow. The seat predicate now reads
- * the owner plus every ACCEPTED collaborator.
+ * `isProvider` is the host identity reports are judged by (`sessionHostUserIds`):
+ * the plan's owner, every ACCEPTED collaborator, and a paid trial's expert. The
+ * report itself follows the ended session the page names.
  */
 
 jest.mock("../../lib/prisma", () => ({
@@ -51,17 +50,36 @@ beforeEach(() => {
     payment: [],
     consultation: null,
     subscription: null,
+    trial: null,
     webinar: {
       webinarPlan: {
-        consultantProfileId: "cp-owner",
         title: "W",
-        collaborators: [{ consultantProfileId: "cp-cohost" }],
+        consultantProfile: { userId: "u-owner" },
+        collaborators: [
+          {
+            status: "ACCEPTED",
+            acceptedAt: new Date(PAST_START.getTime() - 86_400_000),
+            endedAt: null,
+            consultantProfile: { userId: "u-cohost", deletedAt: null },
+          },
+          // On the team for the ended session, removed an hour after it.
+          {
+            status: "REMOVED",
+            acceptedAt: new Date(PAST_START.getTime() - 86_400_000),
+            endedAt: new Date(PAST_END.getTime() + 3_600_000),
+            consultantProfile: { userId: "u-cohost-then", deletedAt: null },
+          },
+          // Joined the team an hour after the ended session.
+          {
+            status: "ACCEPTED",
+            acceptedAt: new Date(PAST_END.getTime() + 3_600_000),
+            endedAt: null,
+            consultantProfile: { userId: "u-cohost-later", deletedAt: null },
+          },
+        ],
       },
     },
     class: null,
-  });
-  mockPrisma.user.findUnique.mockResolvedValue({
-    consultantProfileId: "cp-cohost",
   });
 });
 
@@ -73,17 +91,155 @@ it("treats an ACCEPTED collaborator as a provider and withholds the attendee NO_
   expect(noShow.map((f) => f.title)).toEqual(["The participant didn't join"]);
 });
 
-it("reads only ACCEPTED collaborators whose profile is not soft-deleted", async () => {
-  await buildSupportContext("t1", "appt1", "u-cohost", "NO_SHOW");
+it("a report on an ended session is the host's from whoever hosted it then, and today's team decides everything else", async () => {
+  const isProvider = async (userId: string, category: string) =>
+    (await buildSupportContext("t1", "appt1", userId, category))?.isProvider;
+
+  // The report follows the session's own hosts, as the verdict's judgement does.
+  expect(await isProvider("u-cohost-then", "NO_SHOW")).toBe(true);
+  expect(await isProvider("u-cohost-later", "NO_SHOW")).toBe(false);
+  // A forward-looking intent is about today's team.
+  expect(await isProvider("u-cohost-then", "RESCHEDULE")).toBe(false);
+  expect(await isProvider("u-cohost-later", "RESCHEDULE")).toBe(true);
+});
+
+it("the page of an ended session offers each user the no-show report its turn will run: by the hosts that session had", async () => {
+  const offered = async (userId: string, category?: string) =>
+    flowsForContext(
+      (await buildSupportContext("t1", "appt1", userId, category, "slot-a"))!,
+    ).map((f) => f.title);
+  const noShow = (titles: string[]) =>
+    titles.filter((t) => t.endsWith("didn't join"));
+
+  for (const [userId, title] of [
+    ["u-cohost-then", "The participant didn't join"],
+    ["u-cohost-later", "The expert didn't join"],
+  ]) {
+    // The list the page reads, and the context the report's turn is judged in.
+    expect(noShow(await offered(userId))).toEqual([title]);
+    expect(noShow(await offered(userId, "NO_SHOW"))).toEqual([title]);
+  }
+  // A forward-looking intent on the same page still follows today's team.
+  expect(await offered("u-cohost-then")).toContain("Payment or refund status");
+  expect(await offered("u-cohost-later")).not.toContain(
+    "Payment or refund status",
+  );
+});
+
+const reasonsOffered = (
+  ctx: NonNullable<Awaited<ReturnType<typeof buildSupportContext>>>,
+) =>
+  flowsForContext(ctx)
+    .filter((f) => f.category === "NO_SHOW")
+    .flatMap((f) =>
+      Object.values(f.nodes).flatMap((n) =>
+        n.kind === "TERMINAL" && n.reason ? [n.reason] : [],
+      ),
+    );
+
+it("gives a paid trial's expert the host flow, so 'I was there' is the host's dispute", async () => {
+  mockPrisma.appointment.findUnique.mockResolvedValueOnce({
+    ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
+    appointmentType: "SUBSCRIPTION",
+    webinar: null,
+    trial: {
+      subscriptionPlan: { consultantProfile: { userId: "u-trial-expert" } },
+    },
+  });
+  const ctx = await buildSupportContext(
+    "t1",
+    "appt1",
+    "u-trial-expert",
+    "NO_SHOW",
+  );
+  expect(ctx?.isProvider).toBe(true);
+  // The read asks for the trial plan's author, as the report judgement does.
   const select = mockPrisma.appointment.findUnique.mock.calls[0][0].select;
-  const expected = {
-    status: "ACCEPTED",
-    consultantProfile: { deletedAt: null },
-  };
-  expect(select.webinar.select.webinarPlan.select.collaborators.where).toEqual(
-    expected,
+  expect(select.trial).toEqual({
+    select: {
+      subscriptionPlan: {
+        select: { consultantProfile: { select: { userId: true } } },
+      },
+    },
+  });
+  expect(reasonsOffered(ctx!)).toContain("provider_attended");
+  expect(reasonsOffered(ctx!)).not.toContain("attendee_attended");
+});
+
+it("offers the report for the ended session the page names while upcoming actions keep the next session", async () => {
+  const future = new Date(Date.now() + 24 * 3_600_000);
+  mockPrisma.appointment.findUnique.mockResolvedValue({
+    ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
+    appointmentType: "SUBSCRIPTION",
+    webinar: null,
+    subscription: {
+      subscriptionPlan: { title: "S", consultantProfile: { userId: "u-host" } },
+    },
+    occurrences: [
+      {
+        id: "slot-a",
+        startsAt: PAST_START,
+        endsAt: PAST_END,
+        isTentative: false,
+        completionStatus: "COMPLETED",
+      },
+      {
+        id: "slot-b",
+        startsAt: future,
+        endsAt: new Date(future.getTime() + 3_600_000),
+        isTentative: false,
+        completionStatus: "SCHEDULED",
+      },
+    ],
+  });
+  const onA = await buildSupportContext(
+    "t1",
+    "appt1",
+    "u-learner",
+    undefined,
+    "slot-a",
   );
-  expect(select.class.select.classPlan.select.collaborators.where).toEqual(
-    expected,
+  expect(onA).toMatchObject({
+    stage: "UPCOMING",
+    reportOccurrenceId: "slot-a",
+  });
+  expect(onA!.reportSessions.map((r) => r.id)).toEqual(["slot-a"]);
+  expect(reasonsOffered(onA!)).toContain("attendee_attended");
+
+  // The future session cannot be reported on, so its page offers no report.
+  const onB = await buildSupportContext(
+    "t1",
+    "appt1",
+    "u-learner",
+    undefined,
+    "slot-b",
   );
+  expect(onB!.reportSessions).toEqual([]);
+  expect(reasonsOffered(onB!)).toEqual([]);
+});
+
+it("picks the only ended session for a report, and none when several ended and none is named", async () => {
+  const earlier = new Date(PAST_START.getTime() - 48 * 3_600_000);
+  mockPrisma.appointment.findUnique.mockResolvedValue({
+    ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
+    occurrences: [
+      {
+        id: "slot-old",
+        startsAt: earlier,
+        endsAt: new Date(earlier.getTime() + 3_600_000),
+        isTentative: false,
+        completionStatus: "COMPLETED",
+      },
+      {
+        id: "slot-a",
+        startsAt: PAST_START,
+        endsAt: PAST_END,
+        isTentative: false,
+        completionStatus: "COMPLETED",
+      },
+    ],
+  });
+  const ctx = await buildSupportContext("t1", "appt1", "u-learner", "NO_SHOW");
+  expect(ctx!.reportSessions.map((r) => r.id)).toEqual(["slot-a", "slot-old"]);
+  expect(ctx!.reportOccurrenceId).toBeNull();
 });

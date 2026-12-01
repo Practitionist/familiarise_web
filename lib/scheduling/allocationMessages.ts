@@ -8,9 +8,15 @@
  * the scheduling bucket and translate its span onto the viewer's clock.
  */
 
-import { formatClockTime, formatDayLabel } from "@/lib/time/display";
+import {
+  formatClockTime,
+  formatDateTimeLabel,
+  formatDayLabel,
+  type DisplayOpts,
+} from "@/lib/time/display";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { REQUEST_INDETERMINATE_ERROR } from "./allocationService";
+import type { JustTakenReason } from "./week-grid-model";
 
 export interface AllocationToast {
   title: string;
@@ -214,6 +220,41 @@ export const sessionBeingRescheduled = (): AllocationToast => ({
     "This is the session you're rescheduling — pick a new available time for it.",
 });
 
+export const otherSessionOfBooking = (): AllocationToast => ({
+  variant: "default",
+  title: "Another session of this booking",
+  description:
+    "That time is a session of this booking you are not moving. Pick a free time, or choose that session to move it as well.",
+});
+
+/** A pick the latest data no longer allows was removed: says which rule removed it. */
+export function selectionDropped(
+  reasons: readonly JustTakenReason[],
+): AllocationToast {
+  if (reasons.includes("taken")) {
+    return {
+      variant: "destructive",
+      title: "One of your chosen times was just taken",
+      description:
+        "That time is no longer free, so it has been removed — pick another time.",
+    };
+  }
+  if (reasons.includes("ownSession")) {
+    return {
+      variant: "destructive",
+      title: "One of your chosen times is another session of this booking",
+      description:
+        "That session is not being moved, so the time has been removed — pick another time.",
+    };
+  }
+  return {
+    variant: "destructive",
+    title: "One of your chosen times can't be booked any more",
+    description:
+      "It is now too close to its start or past this plan's limit. It has been removed — pick another time.",
+  };
+}
+
 export const slotUnavailable = (isBooked: boolean): AllocationToast => ({
   variant: "destructive",
   title: "Slot unavailable",
@@ -256,11 +297,27 @@ export const keepGoing = (
 // #1705 — one title for every "it worked" outcome. Manual, auto and
 // requested-times approvals used to answer with three different headlines
 // for the same fact; the description carries what differs.
-export const timingsSaved = (): AllocationToast => ({
-  variant: "default",
-  title: "Sessions scheduled",
-  description: "The times you picked are confirmed.",
-});
+// An unpaid request is held, not confirmed: the toast names the pay link's end
+// when this call minted one, and otherwise only that the learner must pay.
+export const timingsSaved = (
+  result: { awaitingPayment?: boolean; payExpiresAt?: Date | null } = {},
+  opts?: DisplayOpts,
+): AllocationToast => {
+  if (result.awaitingPayment !== true) {
+    return {
+      variant: "default",
+      title: "Sessions scheduled",
+      description: "The times you picked are confirmed.",
+    };
+  }
+  return {
+    variant: "default",
+    title: "Times held",
+    description: result.payExpiresAt
+      ? `The learner has until ${formatDateTimeLabel(result.payExpiresAt, opts)} to pay. The sessions are confirmed once they do.`
+      : "The learner has to pay before the sessions are confirmed.",
+  };
+};
 
 export const autoScheduled = (): AllocationToast => ({
   variant: "default",
@@ -294,9 +351,13 @@ export const partiallyScheduled = (
   };
 };
 
-export const allocationFailed = (reason: string): AllocationToast => ({
+/** `title` names the action that failed; the Timings page's is the default. */
+export const allocationFailed = (
+  reason: string,
+  title = "Couldn't save timings",
+): AllocationToast => ({
   variant: "destructive",
-  title: "Couldn't save timings",
+  title,
   description: reason,
 });
 
@@ -388,6 +449,7 @@ export const rateLimited = (retryAfterSecs?: number): AllocationToast => ({
 export const allocationFailedWithCode = (
   reason: string,
   errorCode?: string,
+  title?: string,
 ): AllocationToast => {
   if (errorCode && ALLOCATION_ERROR_TOASTS[errorCode]) {
     return {
@@ -395,16 +457,45 @@ export const allocationFailedWithCode = (
       description: reason,
     } as AllocationToast;
   }
-  return allocationFailed(reason);
+  return allocationFailed(reason, title);
 };
 
-/** Client-side gate when the event PK is not UUID/CUID (mock/hand-crafted rows).
- * Friendly copy only — the offending id is Sentry-logged at the call site,
- * never rendered. (Dead today: no callers. Kept for the fail-closed path.) */
-export const invalidEventId = (): AllocationToast => ({
+/**
+ * Why a sold webinar or class is not re-planned on Timings, and what moves it:
+ * the event page's move control, which is not offered inside the reschedule lead.
+ */
+export function soldEventMoveCopy(
+  eventType: "webinar" | "class",
+  /** `RESCHEDULE_MIN_LEAD_HOURS`, passed in to keep this module free of the payments imports. */
+  leadHours: number,
+  liveSeats?: number,
+): string {
+  const plural = liveSeats === 1 ? "" : "s";
+  const seats =
+    liveSeats === undefined
+      ? "booked seats"
+      : `${liveSeats} booked seat${plural}`;
+  const control =
+    eventType === "class" ? "Move upcoming sessions" : "Move to a new date";
+  const inside =
+    eventType === "class"
+      ? `A session that starts within ${leadHours} hours can't be moved: cancel that session and schedule a make-up instead.`
+      : `Inside ${leadHours} hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full.`;
+  return (
+    `This ${eventType} already has ${seats}, so its times can't be re-planned here. ` +
+    `Use "${control}" on the event page: attendees are told and may leave with a full refund. ${inside}`
+  );
+}
+
+/** A consultation with a confirmed time moves only through Reschedule. */
+export const ALREADY_SCHEDULED_COPY =
+  "This booking already has a time. Use Reschedule to move it.";
+
+/** 409 on a consultation: it already has a confirmed time, however it got one. */
+export const alreadyScheduled = (): AllocationToast => ({
   variant: "destructive",
-  title: "Couldn't save timings",
-  description: "This booking can't be scheduled as shown. Please reload.",
+  title: "Already has a time",
+  description: ALREADY_SCHEDULED_COPY,
 });
 
 /** 409 — another tab or teammate already allocated this request. "Session"

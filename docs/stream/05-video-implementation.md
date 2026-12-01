@@ -117,10 +117,8 @@ sequenceDiagram
     alt Pre-Start Device Test (now < startsAt)
         DB->>DB: CAS classify endedReason = "ended_early", keep occurrence SCHEDULED
         DB->>DB: Stamp endedAt, rotate streamCallId = "occurrence-uuid-rBase36", next join rebuilds the room
-        DB->>DB: Close the old segment's open MeetingPresence (closedByEnd) & MeetingAttendance
     else Live Session End (now >= startsAt)
         DB->>DB: CAS set endedAt = now, endedReason = "call_ended", isRecording = false
-        DB->>DB: Close this segment's open MeetingPresence (leftAt = now, closedByEnd) & MeetingAttendance (lastLeftAt = now)
     end
     alt No Meeting matched
         EndAPI-->>Host: HTTP 404 { code: "MEETING_NOT_FOUND" }
@@ -135,9 +133,9 @@ sequenceDiagram
 
 1. **Pre-Start Device Check (`endedAt < startsAt`)**:
    - A consultant testing audio/camera at `startsAt - 12m` and clicking **End session for everyone** has **not** delivered the scheduled session.
-   - `recordMeetingEndedSynchronously` classifies the event as `"ended_early"`, keeps `AppointmentOccurrence.completionStatus = "SCHEDULED"`, and stamps `endedAt` with `endedReason = "ended_early"` and rotates `Meeting.streamCallId` to a fresh `occurrence-<uuid>-r<base36>` id, closing the old segment's open presence and attendance rows in the same transaction. Because `ended_early` is rejoinable, the access gate lets both sides in, and the provisioner (`provisionAppointmentMeeting`) creates a clean call on a new id and clears `endedAt` and `endedReason`. Both consultant and consultee still see an active `Join` button on their dashboards and enter an un-ended room at start time.
+   - `recordMeetingEndedSynchronously` classifies the event as `"ended_early"`, keeps `AppointmentOccurrence.completionStatus = "SCHEDULED"`, and stamps `endedAt` with `endedReason = "ended_early"` and rotates `Meeting.streamCallId` to a fresh `occurrence-<uuid>-r<base36>` id by compare-and-set; it writes no attendance (the settle step later reads both call ids from Stream). Because `ended_early` is rejoinable, the access gate lets both sides in, and the provisioner (`provisionAppointmentMeeting`) creates a clean call on a new id and clears `endedAt` and `endedReason`. Both consultant and consultee still see an active `Join` button on their dashboards and enter an un-ended room at start time.
 2. **Live Session Termination (`endedAt >= startsAt`)**:
-   - Atomically stamps `Meeting.endedAt = now`, `Meeting.endedReason = "call_ended"`, `Meeting.isRecording = false` via CAS (`where: { id: meeting.id, endedAt: meeting.endedAt }`), closes the segment's open `MeetingPresence` rows (marked `closedByEnd`, an assumption the outcome sweep checks against Stream's participant sessions) and open `MeetingAttendance` rows, and prevents attendee rejoin unless reopened by the host.
+   - Atomically stamps `Meeting.endedAt = now`, `Meeting.endedReason = "call_ended"`, `Meeting.isRecording = false` by compare-and-set on the call id and the end it read (`where: { id, streamCallId, endedAt, endedReason }`), re-deciding once against the row on a miss (`endSupersedes`). No end writes attendance: the outcome sweep reads Stream's settled record later (`settleOccurrenceAttendance`).
 3. **Explicit HTTP `500` Error Propagation**:
    - If `recordMeetingEndedSynchronously` rejects after `call.end()`, the route captures the exception via `reportSentryError` and returns HTTP `500` rather than silently succeeding with HTTP `200`.
 4. **Result Shape & Rate Limit**:
@@ -162,6 +160,8 @@ Once `call.end()` executes on `default:occurrence-<uuid>`, Stream permanently ma
        id: meeting.id,
        streamCallId: meeting.streamCallId,
        endedAt: meeting.endedAt,
+       // A room whose attendance settled meanwhile stays closed.
+       attendanceSettledAt: null,
      },
      data: {
        streamCallId: nextCallId,
@@ -177,9 +177,10 @@ Once `call.end()` executes on `default:occurrence-<uuid>`, Stream permanently ma
 
 Rotating `Meeting.streamCallId` from segment 1 (`occurrence-<uuid>`) to segment 2 (`occurrence-<uuid>-r<base36>`) requires **strictly asymmetric webhook resolution** across `lib/stream/session-handlers.ts` and `lib/stream/recording-handlers.ts`:
 
-- **Artifact & Presence Events (`call.recording_ready`, `call.recording_failed`, `call.session_participant_joined`, `call.session_participant_left`)**:
+- **Artifact Events (`call.recording_ready`, `call.recording_failed`)**:
   - Query exact `where: { streamCallId }` first, **then fall back to `where: { appointmentOccurrenceId }`** extracted via `parseOccurrenceIdFromCallId(call_cid)`.
-  - **Why**: Composite MP4 transcoding (`recording_ready`) and final participant leave duration events from segment 1 arrive asynchronously **after** segment 2 is already live. Falling back to `appointmentOccurrenceId` guarantees zero orphaned recordings and 100% accurate attendance durations.
+  - **Why**: Composite MP4 transcoding (`recording_ready`) from segment 1 arrives asynchronously **after** segment 2 is already live. Falling back to `appointmentOccurrenceId` guarantees zero orphaned recordings.
+- **The join event (`call.session_participant_joined`)**: strict `where: { streamCallId }`; it only clears a non-deliberate, rejoinable end older than the join, because Stream resumed that call. Attendance for every segment comes from Stream's settled record, which lists every call id of the occurrence.
 - **Termination Events (`call.ended`, `call.session_ended`)**:
   - Match **strictly and exclusively on `where: { streamCallId }`** with **zero fallback to `appointmentOccurrenceId`**.
   - **Why**: A delayed `call.ended` or 5-minute SFU inactivity `call.session_ended` webhook from closed segment 1 carries `call_cid = "default:occurrence-<uuid>"`. Because `Meeting.streamCallId` is now `"occurrence-<uuid>-r<base36>"`, strict equality misses cleanly (`null`) and drops the stale termination event without closing the live reopened room.
@@ -273,9 +274,23 @@ The room, lobby, gate and status screens use `dvh` units rather than `vh`, and t
 
 ### 4. Host Mute-All (`MuteAllButton.tsx`)
 
-Hosts holding the `mute-users` capability (`useHasPermissions(OwnCapability.MUTE_USERS)`) see **Mute everyone** in the control bar. It asks for confirmation, calls `call.muteAllUsers("audio")`, and reports the result in a toast. On the `default` call type the call creator (the plan owner, `created_by_id = hostUserIds[0]`) holds the `-owner` variants of `mute-users`, `kick-user` and `block-user` through the `call_member` role, and the `co_presenter` role holds `mute-users` but not `kick-user` or `block-user`. The SDK participants list therefore renders Mute, Kick and Block for the creator, Mute only for an accepted presenter collaborator, and nothing for a second host who is neither the creator nor a `co_presenter`; the button hides itself for that last case. There is no waiting room: backstage-until-live covers admission for webinars and classes.
+Hosts holding the `mute-users` capability (`useHasPermissions(OwnCapability.MUTE_USERS)`) see **Mute everyone** in the control bar. It asks for confirmation, calls `call.muteAllUsers("audio")`, and reports the result in a toast. On the `default` call type the call creator (the plan owner, `created_by_id = hostUserIds[0]`) holds the `-owner` variant of `mute-users` through the `call_member` role, and the `co_presenter` role holds `mute-users`. The SDK participants list therefore renders Mute for the creator and an accepted presenter collaborator, and nothing for a second host who is neither; the button hides itself for that last case. There is no waiting room: backstage-until-live covers admission for webinars and classes.
 
-### 5. Recording Control Resilience
+### 5. Removing an Attendee for Conduct (`AttendeeModeration.tsx`)
+
+The People tab of a webinar or class room lists the attendees to the call creator and a `co_presenter`, each with a **Remove** button that opens the shared reason dialog (`components/events/RemoveParticipantDialog.tsx`). It posts `{ targetUserId, reason, note }` to `POST /api/meetings/[meetingId]/remove`, which runs the same rule and transaction as the roster's and the event chat's door (`removeAttendeeForConduct`, see [the conduct removal record](../decisions/2026-11-15-conduct-removal.md)). The seat ends and a support case opens in one transaction that also writes two revocation intents: `SEAT_ACCESS_REVOKE` (channel, DMs, membership) and `CONDUCT_CALL_BLOCK`. `driveConductCallBlock` (`lib/stream/conduct-call-block.ts`) reads the removal from Postgres, then pages through every room of the appointment whose `Meeting.endedAt` is null, resuming from the intent's `resumeAfter`, and calls `kickUser({ user_id, block: true })` (or `blockUser({ user_id })` when the user is not in the call); once support overturns the removal the same kind is written again and the drive calls `unblockUser({ user_id })`. A drive whose direction went stale during its writes, or whose timed-out call lands late, writes a fresh intent for the sweep. The People tab also carries **Report a concern** for everyone in the room, which opens the booking's support request page in the caller's own dashboard (`GET /api/meetings/[meetingId]/support`: the expert tree for a host, the client tree for an attendee). The tab opens inside the click, so a slow lookup cannot lose the browser's permission to open it.
+
+#### The kick and block grants (owner-run, not yet applied)
+
+The live `default` call type, read on 2026-11-15, still grants `kick-user-owner` and `block-user-owner` to the `call_member` and `user` roles, so the creator's SDK participant list still shows Kick and Block, which bypass the support review and leave no record. `intendedDefaultCallTypeGrants` (`lib/stream/control-plane-contract.ts`) now strips `kick-user` and `block-user` in every scope from those two roles (`SERVER_ONLY_CALL_MODERATION`). `co_presenter` holds neither. Nothing in the app depends on those grants: the server's own `kickUser` calls (`revokeCollaboratorAccess` and the conduct drive) run as the server client. Until the steps below run, the control-plane drift check reports `call_type:default` as differing.
+
+1. Deploy the release that carries the conduct removal routes, and confirm `POST /api/meetings/[meetingId]/remove` answers 401 to a signed-out request on production.
+2. Dry run: `npx tsx scripts/stream/ensure-call-type-grants.ts`. The plan must remove exactly `kick-user-owner` and `block-user-owner` from `call_member` and `user` and change nothing else; it writes the pre-image to a temp file.
+3. Apply: `npx tsx scripts/stream/ensure-call-type-grants.ts --apply --routes-are-deployed`.
+4. Verify: a second dry run plans no change, and in a test room the creator's participant menu shows Mute only.
+5. Rollback, only if a room breaks: re-grant the two permissions to `call_member` and `user` from the saved pre-image.
+
+### 6. Recording Control Resilience
 
 `useMeetingRecording` keeps the last known meeting and flag through a 5xx, a 429, a timeout or a network error and retries with `min(1 s * 2^n, 30 s)` backoff until it succeeds or the room unmounts. A 404 or an auth refusal is a verdict and clears the flag. In `RecordingControls`, a start or stop that succeeds leaves the button loading until Stream's recording event arrives; the `RECORDING_ACK_TIMEOUT_MS = 15 s` wait starts only once the POST is accepted, and after it the control re-reads the call state and releases the button. A failed re-read keeps the button pending and re-reads again, so the control never shows a cached state as confirmed.
 

@@ -1,13 +1,18 @@
+import { readJsonBody } from "@/lib/api/parse";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { CollaboratorStatus, PlanEmailSupport, Prisma } from "@prisma/client";
 import {
   planCollaboratorConsultantSelect,
+  planCollaboratorScalars,
   planConsultantSelect,
 } from "@/lib/api/plans/consultant-projection";
+import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
 import {
   parsePlanFilters,
   buildPlanWhereClause,
+  isOwnerListView,
+  planListCacheHeaders,
   buildPlanOrderBy,
   paginatedResponse,
   rankAndPaginate,
@@ -20,6 +25,7 @@ import {
 } from "@/lib/auth-helpers";
 import { maxParticipantsSchema, PlanCadenceSchema } from "@/schemas/plans";
 import { planTotalSessions } from "@/lib/booking/entitlement";
+import { reportSentryError } from "@/lib/observability/report";
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,7 +34,11 @@ export async function GET(request: NextRequest) {
 
     const filters = parsePlanFilters(searchParams);
     const { sort, page, limit, skip } = filters;
-    const where = buildPlanWhereClause(filters) as Prisma.ClassPlanWhereInput;
+    const ownerView = await isOwnerListView(filters);
+    const headers = planListCacheHeaders(filters);
+    const where = buildPlanWhereClause(filters, {
+      ownerView,
+    }) as Prisma.ClassPlanWhereInput;
     const orderBy = buildPlanOrderBy(sort) as
       Prisma.ClassPlanOrderByWithRelationInput | undefined;
 
@@ -37,8 +47,13 @@ export async function GET(request: NextRequest) {
       topics: true,
       classContents: true,
       collaborators: {
-        where: { status: CollaboratorStatus.ACCEPTED },
-        include: {
+        // The owner's own list keeps the whole team; anyone else sees public profiles only.
+        where: {
+          status: CollaboratorStatus.ACCEPTED,
+          ...(!ownerView && { consultantProfile: publicExpertProfileWhere }),
+        },
+        select: {
+          ...planCollaboratorScalars,
           consultantProfile: { select: planCollaboratorConsultantSelect },
         },
       },
@@ -51,7 +66,8 @@ export async function GET(request: NextRequest) {
     if (sort === "trending") {
       const ranked = await getClassTrendingRank(JSON.stringify(where));
 
-      return rankAndPaginate(
+      // Awaited so a failed page fetch reaches this catch and its capture.
+      return await rankAndPaginate(
         ranked,
         (ids) =>
           prisma.classPlan.findMany({
@@ -61,6 +77,7 @@ export async function GET(request: NextRequest) {
         skip,
         limit,
         page,
+        headers,
       );
     }
 
@@ -75,9 +92,13 @@ export async function GET(request: NextRequest) {
       prisma.classPlan.count({ where }),
     ]);
 
-    return paginatedResponse(classPlans, total, page, limit);
+    return paginatedResponse(classPlans, total, page, limit, headers);
   } catch (error) {
-    console.error("Error fetching class plans:", error);
+    reportSentryError(error, {
+      subsystem: "plans",
+      op: "class-plans.list",
+      expected: false,
+    });
     return NextResponse.json(
       { error: "An error occurred while fetching class plans" },
       { status: 500 },
@@ -92,7 +113,9 @@ export async function POST(request: NextRequest) {
     if (authResult.error) return authResult.error;
     const { session } = authResult;
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const {
       title,
       description,
@@ -237,7 +260,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ data: newClassPlan }, { status: 201 });
   } catch (error) {
-    console.error("Error creating class plan:", error);
+    reportSentryError(error, {
+      subsystem: "plans",
+      op: "class-plans.create",
+      expected: false,
+    });
     return NextResponse.json(
       { error: "An error occurred while creating the class plan" },
       { status: 500 },

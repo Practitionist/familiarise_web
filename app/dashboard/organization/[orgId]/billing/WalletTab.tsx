@@ -43,6 +43,8 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { FUNDING_SOURCE_LABEL } from "@/lib/labels/org-labels";
 import { walletReasonLabel } from "@/lib/labels/money-labels";
 
+import { ZonedDay } from "./ZonedDay";
+
 const walletResponseSchema = z.object({
   billingAccount: z.object({
     id: z.string(),
@@ -57,7 +59,6 @@ const walletResponseSchema = z.object({
       deltaPaise: z.number(),
       reason: z.string(),
       balanceAfter: z.number(),
-      notes: z.string().nullable(),
       createdAt: z.string(),
     }),
   ),
@@ -460,22 +461,13 @@ export function WalletTab({
       header: "When",
       primary: true,
       className: "text-xs text-muted-foreground",
-      cell: (row) => new Date(row.createdAt).toLocaleString(),
+      cell: (row) => <ZonedDay at={row.createdAt} withTime />,
     },
     {
       key: "reason",
       header: "Reason",
       className: "text-sm",
-      cell: (row) => (
-        <>
-          {walletReasonLabel(row.reason)}
-          {row.notes && (
-            <span className="text-xs text-muted-foreground block">
-              {row.notes}
-            </span>
-          )}
-        </>
-      ),
+      cell: (row) => walletReasonLabel(row.reason),
     },
     {
       key: "delta",

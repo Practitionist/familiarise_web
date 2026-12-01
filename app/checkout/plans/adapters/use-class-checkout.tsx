@@ -7,6 +7,7 @@ import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { deriveBatchCards } from "@/lib/booking/batch-cards";
 import { sessionsBoughtLabel } from "@/lib/booking/class-enrolment";
+import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { searchParamsSchema, type SearchParams } from "@/schemas/checkout";
@@ -31,10 +32,12 @@ import {
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
-import { reportPaymentsError } from "../utils";
 import {
   eventMockErrorCopy,
   loadErrorMessage,
+  planIncludes,
+  fetchCheckoutPlan,
+  useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
 
@@ -104,29 +107,15 @@ export function useClassCheckout(
     queryKey: ["checkout-plan", planId, searchParamsString],
     staleTime: 60_000,
     retry: false,
-    queryFn: async (): Promise<PlanResponse> => {
-      const response = await fetch(`/api/plans/classes/${planId}`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      if (!data.data?.consultantProfile?.user) {
-        throw new Error("Consultant details not found");
-      }
-      return data;
-    },
+    queryFn: () =>
+      fetchCheckoutPlan<PlanResponse>(`/api/plans/classes/${planId}`),
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
   const consultantDetails = planDetails?.consultantProfile;
   const userDetails = consultantDetails?.user;
 
-  useEffect(() => {
-    if (checkoutPlanQuery.error) {
-      reportPaymentsError(checkoutPlanQuery.error);
-      console.error("Error fetching plan data:", checkoutPlanQuery.error);
-    }
-  }, [checkoutPlanQuery.error]);
+  useReportPlanLoadError(checkoutPlanQuery.error);
 
   // The batch named by ?eventId= (never silently another one), else the first
   // joinable batch; its card carries the late-join price.
@@ -260,7 +249,7 @@ export function useClassCheckout(
             <CheckoutDetailRow label="Time">
               {formatForViewer(nextClassSession.startsAt, viewer, "h:mm a")}
               {" - "}
-              {formatForViewer(nextClassSession.endsAt, viewer, "h:mm a zzz")}
+              {formatForViewer(nextClassSession.endsAt, viewer, "h:mm a")}
             </CheckoutDetailRow>
           </>
         )}
@@ -279,7 +268,7 @@ export function useClassCheckout(
           {planDetails?.language || "English"}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Level">
-          {planDetails?.level || "All Levels"}
+          {planLevelLabel(planDetails?.level)}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Prerequisites">
           {planDetails?.prerequisites || "None"}
@@ -293,21 +282,15 @@ export function useClassCheckout(
     basePricePaise: batchPricePaise,
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
-    includes: (
-      <>
-        <li>
-          {totalSessions || sessionsPerWeek * durationInMonths * 4} total
-          sessions (
-          {planDetails?.totalHours || sessionsPerWeek * durationInMonths * 4}{" "}
-          hours)
-        </li>
-        <li>{sessionsPerWeek} sessions per week</li>
-        {planDetails?.materialProvided &&
-          planDetails.materialProvided !== "None" && <li>Course materials</li>}
-        {planDetails?.recordingEnabled && <li>Session recordings</li>}
-        {planDetails?.certificateProvided && <li>Certificate of completion</li>}
-      </>
-    ),
+    includes: planIncludes(planDetails?.whatsIncluded, [
+      `${totalSessions || sessionsPerWeek * durationInMonths * 4} total sessions (${planDetails?.totalHours || sessionsPerWeek * durationInMonths * 4} hours)`,
+      `${sessionsPerWeek} sessions per week`,
+      planDetails?.materialProvided &&
+        planDetails.materialProvided !== "None" &&
+        "Course materials",
+      planDetails?.recordingEnabled && "Session recordings",
+      planDetails?.certificateProvided && "Certificate of completion",
+    ]),
     renderFooter: (ctx) => (
       <>
         {/* The host's free-cancellation window. */}

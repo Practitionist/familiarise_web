@@ -4,8 +4,7 @@
 
 /**
  * A session parked for ops more than 7 days is escalated once per new id per
- * day, naming how many hold an ended plan's settlement, and the ops list shows
- * those sessions first so its cap never hides them. No money moves.
+ * day, naming how many hold an ended plan's settlement. No money moves.
  */
 
 const mockStanding = jest.fn(
@@ -15,7 +14,6 @@ const mockStanding = jest.fn(
   },
 );
 const mockSentry = jest.fn();
-const mockFindMany = jest.fn();
 
 jest.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (args: unknown, report?: () => void) =>
@@ -25,22 +23,17 @@ jest.mock("../../lib/observability/report", () => ({
   ...jest.requireActual("../../lib/observability/report"),
   reportSentryMessage: (...a: unknown[]) => mockSentry(...a),
 }));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    appointmentOccurrence: {
-      findMany: (...a: unknown[]) => mockFindMany(...a),
-    },
-  },
-}));
 
 import {
   agedNeedsHumanWhere,
-  NEEDS_HUMAN,
+  isAgedNeedsHuman,
+  needsHumanWhere,
   NEEDS_HUMAN_ESCALATE_DAYS,
 } from "@/lib/booking/misses";
-import { escalateAgedNeedsHuman } from "@/lib/booking/session-outcome-sweep";
-import { readSessionsNeedingHuman } from "@/lib/backoffice/session-outcomes";
+import {
+  escalateAgedNeedsHuman,
+  readOutcomeQueueAge,
+} from "@/lib/booking/session-outcome-sweep";
 
 const NOW = new Date("2026-11-09T12:00:00Z");
 const CUTOFF = new Date(NOW.getTime() - 7 * 24 * 3_600_000);
@@ -51,7 +44,7 @@ it("ages from the verdict, or from the call's end when none was written", () => 
   expect(NEEDS_HUMAN_ESCALATE_DAYS).toBe(7);
   expect(agedNeedsHumanWhere(NOW)).toEqual({
     AND: [
-      NEEDS_HUMAN,
+      needsHumanWhere(NOW),
       {
         OR: [
           { outcomeAt: { lt: CUTOFF } },
@@ -60,6 +53,10 @@ it("ages from the verdict, or from the call's end when none was written", () => 
       },
     ],
   });
+  const before = new Date(CUTOFF.getTime() - 1);
+  expect(isAgedNeedsHuman({ outcomeAt: before, endsAt: NOW }, NOW)).toBe(true);
+  expect(isAgedNeedsHuman({ outcomeAt: null, endsAt: before }, NOW)).toBe(true);
+  expect(isAgedNeedsHuman({ outcomeAt: NOW, endsAt: before }, NOW)).toBe(false);
 });
 
 it("escalates aged sessions as a standing finding with one Sentry warning", async () => {
@@ -106,28 +103,40 @@ it("reports nothing when no session has waited 7 days", async () => {
   expect(mockStanding).not.toHaveBeenCalled();
 });
 
-it("lists aged sessions first, so the cap never hides them", async () => {
-  mockFindMany
-    .mockResolvedValueOnce([{ id: "old-1" }])
-    .mockResolvedValueOnce([{ id: "new-1" }, { id: "new-2" }]);
+it("reports the queue's age: the oldest undecided session, and how many wait for a person and for how long", async () => {
+  const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
+  const undecided = { completionStatus: "SCHEDULED" as const };
+  const findFirst = jest.fn(
+    async ({
+      where,
+    }: {
+      where: { AND?: [unknown, { outcomeAt: unknown }] };
+    }) => {
+      if (where === undecided) return { endsAt: minutesAgo(400) };
+      // The waiting list splits on whether a verdict was written.
+      return where.AND?.[1].outcomeAt === null
+        ? { endsAt: minutesAgo(9000) }
+        : { outcomeAt: minutesAgo(3000) };
+    },
+  );
+  const db = { appointmentOccurrence: { findFirst, count: async () => 7 } };
 
-  const items = await readSessionsNeedingHuman(3, NOW);
-
-  expect(items.map((i) => [i.id, i.aged])).toEqual([
-    ["old-1", true],
-    ["new-1", false],
-    ["new-2", false],
-  ]);
-  const calls = mockFindMany.mock.calls as unknown as [
-    { where: unknown; orderBy: unknown; take: number },
-  ][];
-  expect(calls[0][0]).toMatchObject({
-    where: agedNeedsHumanWhere(NOW),
-    orderBy: { endsAt: "asc" },
-    take: 3,
+  expect(await readOutcomeQueueAge(db as never, NOW, undecided)).toEqual({
+    oldestUndecidedMinutes: 400,
+    needsHuman: 7,
+    // A session with no verdict waits from its booked end.
+    oldestNeedsHumanMinutes: 9000,
   });
-  expect(calls[1][0]).toMatchObject({
-    where: { AND: [NEEDS_HUMAN, { id: { notIn: ["old-1"] } }] },
-    take: 2,
+
+  const empty = {
+    appointmentOccurrence: {
+      findFirst: async () => null,
+      count: async () => 0,
+    },
+  };
+  expect(await readOutcomeQueueAge(empty as never, NOW, undecided)).toEqual({
+    oldestUndecidedMinutes: null,
+    needsHuman: 0,
+    oldestNeedsHumanMinutes: null,
   });
 });

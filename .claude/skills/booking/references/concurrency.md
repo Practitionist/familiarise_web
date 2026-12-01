@@ -86,7 +86,7 @@ atom before it opens its transaction. That includes the reschedule withdraw
 (#1583) and, as of #1846, the abandon door, the reschedule expiry sweep (which
 expires and restores in one transaction under it), trial DELETE (which moves
 the status and tombstones the session in one transaction on its own client),
-and moderation's bulk cancel, which takes the lock per engagement. A request or trial with no appointment yet has no atom, so its CAS
+and moderation's bulk cancel, which takes the lock per engagement. Auto-complete takes it around each booking's completing transaction, waiting at most about 0.9 s (`SWEEP_LOCK_RETRY_CONFIG`) and leaving a busy booking for the next run, so a park through the ops outcome door is seen by its CAS (`docs/decisions/2026-11-24-parked-sessions-hold-the-booking-status.md`). A request or trial with no appointment yet has no atom, so its CAS
 alone decides. Offering DELETE takes the `event-checkout:` key checkout takes
 for the same webinar, class or subscription plan, with an explicit 75-second
 TTL and one retry so the lock outlives every attempt; a consultation plan has
@@ -107,9 +107,11 @@ with NX semantics, or sets none and returns the keys that were held. It never
 waits. All keys share one value, so `extendSlotInterval` re-arms the whole batch
 and `unlockSlotInterval` releases it in one compare-value call each; a failed
 re-arm means ownership was lost, so the caller aborts before writing. Every
-batch call has a 1.5-second Redis timeout: a slow Redis is an unavailable Redis,
-and the booking fails closed with `BookingLockUnavailableError` (503). An
-acquire that timed out gives back whatever it may still have set under its value.
+Redis call a lock makes (health probe, `SET`, release, renewal, batch script)
+is cut at `REDIS_CALL_TIMEOUT_MS`, 1.5 seconds: a slow Redis is an unavailable
+Redis, an acquire fails closed with `BookingLockUnavailableError` (503), and a
+renewal that got no answer reads as a lost grant. An acquire that timed out
+gives back whatever it may still have set under its value.
 
 Who waits and who does not:
 
@@ -122,14 +124,38 @@ Who waits and who does not:
   Auto mode adds each held time to its exclusions and re-searches, at most
   `MAX_ALLOCATION_RESEARCHES` (2) times inside one shared search budget, then
   answers 409 `ALLOCATION_RACE` (retryable after 5 seconds). The batch is taken
-  after the search and before the write, and renewed at the top of the write
-  (`renewAllocationBatch`).
+  after the search and before the write, and renewed with the consultee key
+  ahead of every write attempt in `bookingTransaction`'s `beforeAttempt`, never
+  inside the transaction.
 - **Host-time writers never wait.** Webinar and class create, publish and
   re-time, class make-up, co-host accept and meeting extension run inside
   `withHostSlotBatch` (`lib/booking/host-slot-batch.ts`) over the host and every
   ACCEPTED co-host; a held atom is `HostTimeHeldError`, a schedule conflict. A
   meeting extension holds its extra minutes before it is saved and refuses when
   it cannot.
+
+**Postgres arbitrates the same atoms.** Redis is the fast refusal; the database
+decides. Every writer above calls `lockHostTimeInTx`
+(`lib/booking/allocation/host-time-locks.ts`), or its door's wrapper
+(`lockAllocationTimesInTx`, `lockHostBatchInTx`, `lockTrialPickInTx`), as the
+**first statement of its write transaction**, before the event's advisory lock
+and every row lock, then runs its conflict re-check. No Redis call runs inside
+that transaction: renew a grant ahead of each attempt, outside it
+(`beforeAttempt`, or the body of the Serializable retry loop). It takes one
+`pg_try_advisory_xact_lock` per slot key (`hashtextextended(key, 42)`), walks
+the sorted keys and stops at the first held one, never waits, and throws the
+door's existing slot-taken 409. The locks end with the transaction. A new
+writer that makes an expert's time busy must take the Redis batch and this call
+with the same entries; `__tests__/booking/host-time-writers.test.ts` lists every
+writer and fails on one that takes the batch without the call. A 1:1 writer
+passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
+Postgres only), so one learner cannot be booked twice at one time by two 1:1
+writers; a webinar or class seat passes none, because seats may clash by
+design. Order inside a
+transaction: host-time try-locks, then waiting advisory locks (the per-event
+allocation lock, the per-plan tranche lock), then row locks, then
+compare-and-set writes. Writer table, atom rules and limits:
+`docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host time".
 
 ## 3. Acquisition fails closed
 
@@ -157,6 +183,20 @@ request-path acquisition is bounded unless a caller opts out.
 budget; `DEFAULT` remains only for callers
 that run outside a request.
 
+A door that takes several tiers does not get that budget per tier. Checkout,
+the request door, the trial door and the incident rebook mint one
+`requestLockBudget()` (`REQUEST_LOCK_BUDGET_MS`, 8 seconds) and pass it to every
+tier (`lockRequestCap`, `lockExpertPlanSales`, `lockConsulteeBooking`,
+`lockSlotBatch`, `lockEventCheckout`, `withAppointmentLock`). Past the deadline a
+tier makes no Redis call and starts no wait, and answers its own busy 409. A
+call the deadline cuts short, the health probe and the slot batch's acquire
+included, is out of time too: the tier's busy answer, never the 503 of an
+unavailable Redis. A
+lifecycle door that takes the event key and then the appointment key (cancel,
+webinar re-time, class series re-time) or the appointment key alone
+(reschedule) takes them from `requestLockTiers()`, which mints the deadline
+when the door starts acquiring. A new multi-tier door must do the same.
+
 Treat the ceiling as an observed figure, not a configured one: there is no
 `26000` constant and no `[functions]` timeout block in `netlify.toml`, only
 comments, and `lib/prisma.ts` explicitly disowns the old arithmetic around it.
@@ -167,7 +207,10 @@ A lock TTL is sized above the transaction it protects, then reduced by the drift
 factor (`effectiveTTL = floor(ttl * (1 - driftFactor))`). `APPROVAL_LOCK_TTL_MS`
 is 45 s against a 30 s Serializable transaction; `APPOINTMENT_LOCK_TTL_MS` is
 75 s against a 60 s reschedule transaction plus its maxWait; `lockAutoAllocate`
-and `lockConsulteeBooking` default to 150 s. Per checkout type,
+defaults to 150 s. The consultee key lives one attempt plus slack
+(`CONSULTEE_LOCK_TTL_MS`, 60 s) and is re-armed ahead of each write attempt
+with `renewConsulteeBooking`, so a crashed request blocks its user for at most
+a minute. Per checkout type,
 `CHECKOUT_LOCK_TTL_MS` is `CONSULTATION` 60 s and `SUBSCRIPTION`, `WEBINAR` and
 `CLASS` 45 s each: one checkout attempt plus slack, renewed per attempt, because
 seat checkout holds the event key only around its commit (§11). Lifecycle doors
@@ -244,10 +287,21 @@ validation error, a 409) propagates immediately, by design: a business rejection
 must never be retried into accidental success. Because the callback runs up to
 four times, nothing inside it may be non-idempotent; gateway calls,
 notifications, emails and pay-link mints belong after the commit, and a lock
-grant taken before the loop must be renewed inside it (see §5).
+grant taken before the loop must be renewed inside it (see §5). A Read Committed
+booking transaction runs through `bookingTransaction`
+(`lib/db/booking-transaction.ts`), which replays a deadlock victim once: pass
+the lock renewals as its `beforeAttempt` hook (it runs ahead of every attempt,
+outside the transaction), as the cancel and reschedule routes do, so a replay
+never writes under a lapsed grant.
 
 Exhausted retries surface as a 409 — checkout answers `errorType:
-"SERIALIZATION_CONFLICT"` with `yourCardWasNotCharged: true` — never a 500. An
+"SERIALIZATION_CONFLICT"` with `yourCardWasNotCharged: true` — never a 500. A
+database timeout before the booking commits (an expired transaction, P2028, or
+the driver's `Query read timeout`; `isTransactionExpired` and
+`isQueryReadTimeout`) answers a 503 `DATABASE_BUSY` with the same body. A read
+timeout at the booking transaction stays a 500 without that claim, because the
+COMMIT it cut off may have landed, and so does a failed idempotency-key replay
+lookup, because the key may name a checkout that was already paid. An
 exclusion-constraint violation is the backstop working, so it is a 409 too:
 detect it with `isExclusionViolation` from `lib/db/pg-errors.ts` (SQLSTATE
 `23P01` structurally, with a narrow text fallback only because Prisma does not
@@ -343,6 +397,29 @@ PENDING past its window stops counting for capacity and for the buyer's own
 calendar at once, before any sweep releases it. A seat leave or removal stamps
 its refund owed in the commit that releases the seat, so the
 `retry-auto-refunds` sweep re-drives a crash.
+
+A free seat rejoin is a seat checkout like any other: it takes the same key and
+the same Serializable recount, so two rejoins, or a rejoin and a new buyer, for
+the last seat seat exactly one and refuse the other `EVENT_FULL`. The handler
+reads the buyer's prior payment before `recordParticipants` revives the row and
+revives only `CANCELLED`; a removed seat never revives
+(`removedByUserId: null` in the revive's WHERE), and the handler's
+`stampRecordedSeat` refuses the commit when the seat write did not reach an
+unmarked row in the checkout's status. Lifting a removal clears the mark by
+compare-and-set (staff on `removedByUserId: { not: null }`, the organiser on
+`removedByUserId` equal to themselves), so a second lift and an overturn that
+lands after a lift change nothing. A leave's Stream removal is driven only by
+its durable revoker, which re-reads the seats after its vendor calls and
+re-syncs anyone a rejoin re-admitted meanwhile, inside its budget; deferred
+work leaves the intent owed for the sweep's re-drive to re-grant. A removal the
+drive could not confirm (it timed out or failed) may still land after that
+re-grant, so its user's intent stays owed through it, and a removal that lands
+after its budget (`withinBudget`'s `onLate`) re-reads the join gate and re-arms
+the intent of anyone it admits (`rearmReadmittedSeats`), the seat twin of the
+conduct block's `repairIfStale`. Every event
+seat move writes its SEAT history row on the same `tx` as the move
+(`lib/booking/seat-history.ts`); a caller whose CAS pins one from-status skips
+the pre-read.
 
 ## Deprecated & Superseded Approaches
 

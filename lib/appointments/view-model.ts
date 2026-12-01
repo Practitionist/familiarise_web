@@ -1,4 +1,5 @@
 import type { TAppointment } from "@/types/appointment";
+import type { BookingStatusFacts, OpenRescheduleInput } from "./booking-status";
 
 /**
  * Normalized appointment view-model shared by the consultant and consultee
@@ -27,7 +28,9 @@ export type NeedsActionReason =
   /** Approved, and no session has been placed yet (a plan awaiting its first cycle). */
   | "AWAITING_SCHEDULING"
   /** Approved, but every session it had was released or cancelled. */
-  | "NEEDS_RESCHEDULING";
+  | "NEEDS_RESCHEDULING"
+  /** The other side proposed a move; the viewer answers it. */
+  | "ANSWER_MOVE";
 
 /**
  * Minimal structural occurrence shape. Both Prisma's bare AppointmentOccurrence
@@ -44,6 +47,8 @@ export interface OccurrenceLike {
   outcome?: string | null;
   /** A10 soft-delete tombstone (#676) — a set value means the row is gone. */
   deletedAt?: Date | string | null;
+  /** Stamped by the reader: the session is parked for ops (`AWAITING_HUMAN`). */
+  parked?: boolean;
   meeting?: {
     id: string;
     endedAt: Date | string | null;
@@ -95,11 +100,15 @@ export interface OccurrenceVM {
    * people out of their own booking mid-hour.
    */
   meetingEndedReason: string | null;
+  /** Parked for ops: the session reads "Waiting on a decision". */
+  parked: boolean;
 }
 
 export interface PersonVM {
   name: string;
   image: string | null;
+  /** A host's webinar or class audience: a label, never a person to address. */
+  audience?: boolean;
 }
 
 export interface AppointmentVMRaw {
@@ -136,6 +145,8 @@ export interface AppointmentVM {
    * rather than as a bug.
    */
   consultantProfileId: string | null;
+  /** Whether that expert's public profile is served; set by the detail mapper, absent on list rows. */
+  expertProfileIsPublic?: boolean;
   /** Normalized (uppercase) lifecycle status from the owning event's enum. */
   status: string;
   bucket: AppointmentBucket;
@@ -153,6 +164,31 @@ export interface AppointmentVM {
   /** #1775 P-1 — the payable Payment behind the pay-link; keys the pay page. */
   pendingPaymentId?: string | null;
   collaborators: Array<PersonVM & { role: string }>;
+  /** The Trial row's id, for its branded checkout page; null for other kinds. */
+  trialId?: string | null;
+  /** DIRECT_CHECKOUT or REQUEST_SUBMITTED, where the read carries it. */
+  bookingSource?: string | null;
+  /** The viewer's own seat on a webinar or class. */
+  seatStatus?: string | null;
+  /** When the learner's own seat was released, for its Cancelled line. */
+  seatReleasedAt?: Date | string | null;
+  /** A charge on the booking succeeded; undefined when the read does not say. */
+  paid?: boolean;
+  /** When the unpaid pay window closes; null when none is open, undefined when not read. */
+  payDeadline?: Date | null;
+  /** The hold lapsed on evidence: its payment expired or failed with nothing payable left. */
+  payLapsed?: boolean;
+  reschedule?: OpenRescheduleInput | null;
+  /** Refunds that have landed on the booking, summed; null when none. */
+  refunded?: BookingStatusFacts["refunded"];
+  /** An unpaid pay link was minted at some point, so a history-less EXPIRED row lapsed unpaid. */
+  unpaidLinkSeen?: boolean;
+  /** The booking's EXPIRED edge, where the read carries it, for its end reason. */
+  history?: BookingStatusFacts["history"];
+  /** Sessions parked for ops, counted by the reader with `AWAITING_HUMAN`. */
+  parkedSessions?: number;
+  /** A subscription's plan end has passed; until then it never reads finished. */
+  planEnded?: boolean;
   /** Consultant view: the viewer's own role on a collaborative event. */
   collaboratorRole: string | null;
   raw: AppointmentVMRaw;
@@ -179,6 +215,7 @@ export function toOccurrenceVM(row: OccurrenceLike): OccurrenceVM {
     outcome: row.outcome ?? null,
     meetingEndedAt: toDateOrNull(row.meeting?.endedAt),
     meetingEndedReason: row.meeting?.endedReason ?? null,
+    parked: row.parked === true,
   };
 }
 

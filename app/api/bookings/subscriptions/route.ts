@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
@@ -258,11 +259,17 @@ export async function PATCH(request: NextRequest) {
     const rl = await applyRateLimit(eventMutationLimiter, session.user.id);
     if (rl) return rl;
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const result = UpdateSubscriptionStatusSchema.safeParse(body);
     if (!result.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: result.error.issues },
+        {
+          error: "Validation failed",
+          code: "VALIDATION_FAILED",
+          details: result.error.issues,
+        },
         { status: 400 },
       );
     }

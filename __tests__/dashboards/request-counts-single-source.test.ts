@@ -114,6 +114,67 @@ describe("one requests-to-answer number", () => {
   });
 });
 
+/** The where-fragment a lapsed move restoring away from PENDING is excluded by. */
+const LAPSED =
+  /"originStatus":\{"in":\["APPROVED","APPROVED_PENDING_PAYMENT"\]\}/;
+
+describe("a move past its deadline is not a request to answer", () => {
+  it("both counts exclude it, with one statement each", async () => {
+    await countRequestsToAnswer({ consultantProfileId: "cp-1" });
+    expect(m.consultation.count).toHaveBeenCalledTimes(1);
+    expect(m.subscription.count).toHaveBeenCalledTimes(1);
+    for (const model of [m.consultation, m.subscription]) {
+      const [{ where }] = model.count.mock.calls[0];
+      const shape = JSON.stringify(where);
+      expect(shape).toMatch(LAPSED);
+      expect(shape).toContain('"NOT":{"expiresAt":{"gt"');
+    }
+  });
+});
+
+it("Home's reschedule replies leave out a proposal past its deadline", async () => {
+  const now = new Date("2026-11-15T12:00:00Z");
+  await readConsultantNeedsYou("cp-1", now);
+  const [{ where }] = m.rescheduleRequest.findMany.mock.calls[0];
+  expect(where).toMatchObject({
+    status: "PENDING_REVIEW",
+    initiatorRole: "CONSULTEE",
+    expiresAt: { gt: now },
+  });
+  expect(m.rescheduleRequest.findMany).toHaveBeenCalledTimes(1);
+});
+
+it("Home's owed make-ups count a confirmed void's 14 days from its confirmation and leave out one still waiting for it", async () => {
+  const now = new Date("2026-11-25T12:00:00Z");
+  const voided = (id: string, outcomeConfirmedAt: Date | null) => ({
+    id,
+    appointmentId: `apt-${id}`,
+    ordinal: 1,
+    hostCancelledAt: null,
+    voidedAt: new Date("2026-11-01T12:00:00Z"),
+    outcome: "HOST_ABSENT",
+    outcomeConfirmedAt,
+    appointment: { class: { classPlan: { title: "Python" } } },
+  });
+  m.appointmentOccurrence.findMany
+    .mockResolvedValueOnce([
+      voided("confirmed", new Date("2026-11-20T12:00:00Z")),
+      voided("pending", null),
+    ])
+    .mockResolvedValueOnce([]);
+
+  const home = await readConsultantNeedsYou("cp-1", now);
+
+  expect(home.owedMakeUps).toEqual([
+    {
+      appointmentId: "apt-confirmed",
+      occurrenceId: "confirmed",
+      title: "Python",
+      deadline: "2026-12-04T12:00:00.000Z",
+    },
+  ]);
+});
+
 describe("countOpenRequestsForCap", () => {
   it("counts real submitted requests in every tenant, inside their hold; a trial is never one", async () => {
     const now = new Date("2026-10-27T12:00:00Z");

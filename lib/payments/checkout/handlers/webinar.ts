@@ -1,13 +1,20 @@
 // Seats a registrant on the webinar's shared appointment.
 
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { recordParticipants } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
-import { alreadyHeldSeatError } from "@/lib/payments/checkout/seats";
+import {
+  alreadyHeldSeatError,
+  findPriorSeatPayment,
+  seatRegistrationFor,
+  stampRecordedSeat,
+  type PriorSeatPayment,
+} from "@/lib/payments/checkout/seats";
 
 export async function handleWebinarCheckout(
   tx: Tx,
@@ -19,6 +26,8 @@ export async function handleWebinarCheckout(
 ) {
   const webinar = await tx.webinar.findUnique({
     where: { id: data.eventId },
+    // One joined statement inside the Serializable commit, not one per relation.
+    relationLoadStrategy: "join",
     include: {
       webinarPlan: {
         include: {
@@ -27,7 +36,11 @@ export async function handleWebinarCheckout(
       },
       appointment: {
         include: {
-          occurrences: true,
+          // Live sessions only, earliest first: a moved time leaves a RESCHEDULED row behind.
+          occurrences: {
+            where: liveOccurrenceWhere,
+            orderBy: { startsAt: "asc" },
+          },
           participants: {
             where: seatHoldingParticipant(new Date()),
             select: { userId: true },
@@ -57,14 +70,6 @@ export async function handleWebinarCheckout(
     });
   }
 
-  // FIX Issue #5: Validate webinar is scheduled before allowing booking
-  // Prevents slot timing from defaulting to new Date()
-  if (!webinar.appointment?.occurrences?.[0]) {
-    throw new Error(
-      "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
-    );
-  }
-
   // Block booking for COMPLETED or CANCELLED webinars
   const blockedStatuses = ["COMPLETED", "CANCELLED"] as const;
   if (
@@ -75,6 +80,13 @@ export async function handleWebinarCheckout(
         ? "This webinar has already ended."
         : "This webinar has been cancelled.";
     throw new Error(message);
+  }
+
+  // A webinar with no live session is not on sale: its slot timing would default to now.
+  if (!webinar.appointment?.occurrences?.[0]) {
+    throw new Error(
+      "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
+    );
   }
 
   // A webinar stays SCHEDULED while it runs: a late joiner may buy until its end time.
@@ -93,6 +105,8 @@ export async function handleWebinarCheckout(
 
   // Create or reuse appointment
   let appointment = webinar.appointment;
+  // Read before the revive below, which would make a left seat look held again.
+  let priorSeat: PriorSeatPayment | null = null;
   if (!appointment) {
     // Webinar appointments are SHARED across registrants — multiple
     // attendees from different orgs can join the same webinar. So we
@@ -128,6 +142,7 @@ export async function handleWebinarCheckout(
     // #1852 — the seat carries its OWN payer org, not the host's: one
     // webinar can seat B2C attendees and members of several orgs, and each
     // org sees, pays for and reports on only its own seats.
+    priorSeat = await findPriorSeatPayment(tx, userId, appointment.id);
     await recordParticipants(
       tx,
       appointment.id,
@@ -135,14 +150,18 @@ export async function handleWebinarCheckout(
       {
         status: _skipPayment ? "CONFIRMED" : "HELD",
         organizationId: payerOrganizationId,
+        seatRegistration: seatRegistrationFor(priorSeat, userId, "WEBINAR"),
       },
     );
     // #1780 row 2 — the seat keeps the refund window it was sold under.
-    await tx.appointmentParticipant.updateMany({
-      where: { appointmentId: appointment.id, userId },
+    await stampRecordedSeat(tx, {
+      appointmentId: appointment.id,
+      userId,
+      status: _skipPayment ? "CONFIRMED" : "HELD",
+      kind: "WEBINAR",
       data: { refundWindowHours: plan.refundWindowHours },
     });
   }
 
-  return { appointment, plan, amount: plan.price };
+  return { appointment, plan, amount: plan.price, priorSeat };
 }

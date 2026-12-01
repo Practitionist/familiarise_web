@@ -4,6 +4,7 @@
  * seat opened.
  */
 
+import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
@@ -34,6 +35,8 @@ import TrialAndSubscriptionEmail, {
 } from "@/emails/booking/TrialAndSubscriptionEmail";
 import TrialScheduledEmail from "@/emails/booking/TrialScheduledEmail";
 import WindowOpenedEmail from "@/emails/booking/WindowOpenedEmail";
+import SessionOutcomeNoticeEmail from "@/emails/booking/SessionOutcomeNoticeEmail";
+import type { NoticeCopy } from "@/lib/booking/outcome-notice-copy";
 import { EmailLayout } from "@/emails/components/EmailLayout";
 import {
   button,
@@ -41,15 +44,21 @@ import {
   heading,
   paragraph,
 } from "@/emails/components/styles";
-import type { EmailRecipient } from "../preferences";
+import { shownMoves, type SessionMove } from "@/lib/booking/session-moves";
+import { SENDERS } from "../config";
+import { loadEmailRecipients, type EmailRecipient } from "../preferences";
 import {
   attemptStaged,
+  prepareRecipientEmails,
+  screenPreparedEmails,
+  type ScreenedRecipientEmails,
   type SendToRecipientsResult,
   type StagedRecipientEmail,
 } from "../send-to-recipients";
 import {
   absolute,
   defineBudgetedEmailSender,
+  defineLifecyclePreparer,
   defineLifecycleStager,
   greet,
   money,
@@ -58,6 +67,7 @@ import {
   stageBuiltSpec,
   stageSpecGuarded,
   stageSpecOncePerRecipient,
+  stageSpecOncePerRecipientQuietly,
   whenText,
   type PreparedRecipientEmails,
   type PreparedSpecEmails,
@@ -72,8 +82,12 @@ export {
   type StagedRecipientEmail,
 };
 
+/** A send required for anyone traces its render failure instead of losing it. */
+const isRequired = (requiredFor: readonly string[] | undefined) =>
+  (requiredFor?.length ?? 0) > 0;
+
 export function refundOnItsWay(amountPaise: number, currency: string): string {
-  return `A refund of ${money(amountPaise, currency)} is on its way`;
+  return refundNoticeText(amountPaise, currency, false);
 }
 
 function humanType(appointmentType: string): string {
@@ -173,6 +187,10 @@ export interface AppointmentCancelledEmailArgs {
   reason?: string | null;
   refundText?: string;
   refundUserIds?: string[];
+  /** Recipients the other party's change makes this a required notice for. */
+  requiredFor?: readonly string[];
+  /** A host removed this one seat from a class or webinar; nothing was cancelled. */
+  removedFrom?: { eventLabel: string; planTitle: string };
   dashboardUrl: string;
 }
 
@@ -188,11 +206,15 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
     spec: {
       emailType: "APPOINTMENT_CANCELLED",
       category: "appointments",
+      requiredFor: args.requiredFor,
+      traceRenderFailure: isRequired(args.requiredFor),
       entityRef: `appointment:${args.appointmentId}`,
       subject: (r) =>
-        args.startsAt
-          ? `Your session on ${whenText(args.startsAt, r.zone)} was cancelled`
-          : "Your session was cancelled",
+        args.removedFrom
+          ? `You were removed from ${args.removedFrom.planTitle}`
+          : args.startsAt
+            ? `Your session on ${whenText(args.startsAt, r.zone)} was cancelled`
+            : "Your session was cancelled",
       render: (r) =>
         React.createElement(AppointmentCancelledEmail, {
           recipientName: greet(r),
@@ -202,6 +224,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
           cancelledBy: args.cancelledBy,
           reason: args.reason ?? undefined,
           refundText: showRefund(r) ? args.refundText : undefined,
+          removedFrom: args.removedFrom,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -230,6 +253,10 @@ export interface AppointmentRescheduledEmailArgs {
   leaveBy?: Date | null;
   /** MOVED: these recipients already hold another session at the new time. */
   clash?: boolean;
+  /** A series move: every moved session, old time and new. */
+  moves?: readonly SessionMove[];
+  /** Recipients the other party's change makes this a required notice for. */
+  requiredFor?: readonly string[];
   dashboardUrl: string;
 }
 
@@ -251,6 +278,8 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
     spec: {
       emailType: "APPOINTMENT_RESCHEDULED",
       category: "appointments",
+      requiredFor: args.requiredFor,
+      traceRenderFailure: isRequired(args.requiredFor),
       entityRef: `appointment:${args.appointmentId}`,
       subject: () => subjects[args.outcome],
       render: (r) =>
@@ -274,10 +303,25 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
               ? whenText(args.leaveBy, r.zone)
               : undefined,
           clash: args.outcome === "MOVED" && args.clash === true,
+          ...movesProps(args, r.zone),
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
     },
+  };
+}
+
+function movesProps(args: AppointmentRescheduledEmailArgs, zone: string) {
+  if (args.outcome !== "MOVED" || !args.moves || args.moves.length < 2) {
+    return {};
+  }
+  const { shown, more } = shownMoves(args.moves);
+  return {
+    moves: shown.map((m) => ({
+      fromText: whenText(m.from, zone),
+      toText: whenText(m.to, zone),
+    })),
+    moreMoves: more,
   };
 }
 
@@ -485,6 +529,14 @@ export const stageNewBookingRequestEmail =
     buildNewBookingRequestEmail,
   );
 
+/** Renders the new-request notice outside any transaction; `screenPreparedEmails` reads its verdicts before staging. */
+export function prepareNewBookingRequestEmail(
+  args: NewBookingRequestEmailArgs,
+): Promise<PreparedRecipientEmails> {
+  const { userIds, spec } = buildNewBookingRequestEmail(args);
+  return prepareSpecEmails(spec, userIds);
+}
+
 // ── Unscheduled-subscription nudge ─────────────────────────────────────────
 
 export interface UnscheduledSubscriptionNudgeEmailArgs {
@@ -493,6 +545,8 @@ export interface UnscheduledSubscriptionNudgeEmailArgs {
   consulteeName: string;
   planTitle: string;
   nudgeHours: number;
+  /** When the buyer is refunded in full if cycle 1 is still unplaced. */
+  refundAt: Date;
   timingsUrl: string;
 }
 
@@ -506,30 +560,104 @@ export function unscheduledNudgeEntityRef(
   return `subscription:${subscriptionId}:h${nudgeHours}`;
 }
 
-export const sendUnscheduledSubscriptionNudgeEmail =
-  defineBudgetedEmailSender<UnscheduledSubscriptionNudgeEmailArgs>((args) => ({
-    userIds: [args.consultantUserId],
-    spec: {
-      emailType: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
-      category: "appointments",
-      entityRef: unscheduledNudgeEntityRef(
-        args.subscriptionId,
-        args.nudgeHours,
-      ),
-      subject: () =>
-        `${args.consulteeName}'s subscription is waiting for session times`,
-      render: (r) =>
-        React.createElement(NewBookingRequestEmail, {
-          consultantName: greet(r),
-          consulteeName: args.consulteeName,
-          planTitle: args.planTitle,
-          appointmentType: "subscription",
-          reviewUrl: absolute(args.timingsUrl),
-          unsubscribeUrl: r.unsubscribeUrl,
-          nudgeHours: args.nudgeHours,
-        }),
+function unscheduledNudgeSpec(
+  args: UnscheduledSubscriptionNudgeEmailArgs,
+): RecipientEmailSpec {
+  return {
+    emailType: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
+    category: "appointments",
+    entityRef: unscheduledNudgeEntityRef(args.subscriptionId, args.nudgeHours),
+    subject: () =>
+      `${args.consulteeName}'s subscription is waiting for session times`,
+    render: (r) =>
+      React.createElement(NewBookingRequestEmail, {
+        consultantName: greet(r),
+        consulteeName: args.consulteeName,
+        planTitle: args.planTitle,
+        appointmentType: "subscription",
+        reviewUrl: absolute(args.timingsUrl),
+        unsubscribeUrl: r.unsubscribeUrl,
+        nudgeHours: args.nudgeHours,
+        refundAtText: whenText(args.refundAt, r.zone),
+      }),
+  };
+}
+
+/** A sweep's deadline email claim lasts past the deadline it announces. */
+const DEADLINE_EMAIL_CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Stages the nudge once per stage; the claim commits with the row. */
+export function stageUnscheduledSubscriptionNudgeEmail(
+  args: UnscheduledSubscriptionNudgeEmailArgs,
+) {
+  const entityRef = unscheduledNudgeEntityRef(
+    args.subscriptionId,
+    args.nudgeHours,
+  );
+  return stageSpecOncePerRecipientQuietly(
+    unscheduledNudgeSpec(args),
+    [args.consultantUserId],
+    {
+      scope: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
+      key: (userId) => `${entityRef}:${userId}`,
+      ttlMs: DEADLINE_EMAIL_CLAIM_MS,
     },
-  }));
+  );
+}
+
+// ── Request about to lapse ──────────────────────────────────────────────────
+
+export interface RequestExpiringEmailArgs {
+  consultationId: string;
+  consultantUserId: string;
+  consulteeName: string;
+  planTitle: string;
+  expiresAt: Date;
+  reviewUrl: string;
+}
+
+export const REQUEST_EXPIRING_EMAIL_TYPE = "REQUEST_EXPIRING_SOON";
+
+/** One alert per request: the guard and the sender share this entityRef. */
+export function requestExpiringEntityRef(consultationId: string): string {
+  return `request:${consultationId}:expiring`;
+}
+
+function requestExpiringSpec(
+  args: RequestExpiringEmailArgs,
+): RecipientEmailSpec {
+  return {
+    emailType: REQUEST_EXPIRING_EMAIL_TYPE,
+    category: "appointments",
+    entityRef: requestExpiringEntityRef(args.consultationId),
+    subject: (r) =>
+      `${args.consulteeName}'s request lapses at ${whenText(args.expiresAt, r.zone)}`,
+    render: (r) =>
+      React.createElement(NewBookingRequestEmail, {
+        consultantName: greet(r),
+        consulteeName: args.consulteeName,
+        planTitle: args.planTitle,
+        appointmentType: "consultation",
+        reviewUrl: absolute(args.reviewUrl),
+        unsubscribeUrl: r.unsubscribeUrl,
+        expiresAtText: whenText(args.expiresAt, r.zone),
+      }),
+  };
+}
+
+/** Stages the alert once per request; the claim commits with the row. */
+export function stageRequestExpiringEmail(args: RequestExpiringEmailArgs) {
+  const entityRef = requestExpiringEntityRef(args.consultationId);
+  return stageSpecOncePerRecipientQuietly(
+    requestExpiringSpec(args),
+    [args.consultantUserId],
+    {
+      scope: REQUEST_EXPIRING_EMAIL_TYPE,
+      key: (userId) => `${entityRef}:${userId}`,
+      ttlMs: DEADLINE_EMAIL_CLAIM_MS,
+    },
+  );
+}
 
 export interface UnplacedWeekNudgeEmailArgs {
   consultantProfileId: string;
@@ -633,7 +761,7 @@ function buildTrialScheduledEmail(args: TrialScheduledEmailArgs): {
   };
 }
 
-/** Renders the scheduled notice outside any transaction; stage it with `stagePreparedEmails`. */
+/** Renders the scheduled notice outside any transaction; `screenPreparedEmails` reads its verdicts before staging. */
 export function prepareTrialScheduledEmail(
   args: TrialScheduledEmailArgs,
 ): Promise<PreparedRecipientEmails> {
@@ -735,7 +863,6 @@ export interface ClassSessionLifecycleEmailArgs {
   missedCount?: number;
   voided?: boolean;
   recordingUrl?: string | null;
-  supportUrl?: string | null;
   dashboardUrl: string;
 }
 
@@ -779,7 +906,6 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
           recordingUrl: args.recordingUrl
             ? absolute(args.recordingUrl)
             : undefined,
-          supportUrl: args.supportUrl ? absolute(args.supportUrl) : undefined,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -810,11 +936,10 @@ export const stageClassExitAvailableEmails =
 export interface SessionOutcomeEmailArgs {
   appointmentId: string;
   userIds: string[];
-  outcome: "NO_SHOW" | "MISSED_RECORDING";
+  outcome: "MISSED_RECORDING";
   planTitle: string;
   startsAt?: EmailTimestampInput;
   recordingUrl?: string | null;
-  supportUrl?: string | null;
   dashboardUrl: string;
 }
 
@@ -826,7 +951,6 @@ function buildSessionOutcomeEmail(args: SessionOutcomeEmailArgs) {
     planTitle: args.planTitle,
     startsAt: args.startsAt,
     recordingUrl: args.recordingUrl ? absolute(args.recordingUrl) : undefined,
-    supportUrl: args.supportUrl ? absolute(args.supportUrl) : undefined,
     dashboardUrl: absolute(args.dashboardUrl),
   });
 }
@@ -837,7 +961,6 @@ export function prepareSessionOutcomeEmails(
   const { userIds, spec } = buildSessionOutcomeEmail({
     ...args,
     recordingUrl: args.recordingUrl ? absolute(args.recordingUrl) : undefined,
-    supportUrl: args.supportUrl ? absolute(args.supportUrl) : undefined,
     dashboardUrl: absolute(args.dashboardUrl),
   });
   return prepareSpecEmails(spec, userIds);
@@ -845,6 +968,62 @@ export function prepareSessionOutcomeEmails(
 
 export const stageSessionOutcomeEmails =
   defineLifecycleStager<SessionOutcomeEmailArgs>(buildSessionOutcomeEmail);
+
+export interface SessionOutcomeNoticeEmailArgs {
+  emailType: "SESSION_OUTCOME_PROPOSED" | "SESSION_OUTCOME_REVIEWED";
+  appointmentId: string;
+  userIds: string[];
+  /** One recipient's words and link, built in their own zone. */
+  noticeFor: (
+    userId: string,
+    zone: string,
+  ) => { copy: NoticeCopy; href: string };
+}
+
+/**
+ * Renders and screens a session-outcome notice before the verdict's transaction
+ * stages it. A render failure for any recipient the email may reach throws, with
+ * no per-row Sentry event, so the caller defers the write and reports once.
+ */
+export async function prepareSessionOutcomeNoticeEmails(
+  args: SessionOutcomeNoticeEmailArgs,
+): Promise<ScreenedRecipientEmails> {
+  const spec: RecipientEmailSpec = {
+    emailType: args.emailType,
+    category: "appointments",
+    entityRef: `appointment:${args.appointmentId}`,
+    subject: (r) => args.noticeFor(r.userId, r.zone).copy.subject,
+    render: (r) => {
+      const { copy, href } = args.noticeFor(r.userId, r.zone);
+      return React.createElement(SessionOutcomeNoticeEmail, {
+        recipientName: greet(r),
+        subject: copy.subject,
+        lines: copy.lines,
+        actionLabel: copy.actionLabel,
+        actionHref: absolute(href),
+        unsubscribeUrl: r.unsubscribeUrl,
+      });
+    },
+  };
+  const recipients = await loadEmailRecipients(args.userIds, spec.category);
+  const prepared = await prepareRecipientEmails(
+    {
+      recipients,
+      emailType: spec.emailType,
+      from: SENDERS.notifications,
+      subject: spec.subject,
+      render: spec.render,
+      entityRef: spec.entityRef,
+    },
+    { reportToSentry: false },
+  );
+  if (prepared.failed > 0) {
+    throw new Error(
+      `${spec.emailType}: ${prepared.failed} of ${recipients.length} email(s) failed to render`,
+    );
+  }
+  return screenPreparedEmails(prepared);
+}
 
 export interface AppointmentCompletedEmailArgs {
   appointmentId: string;
@@ -885,6 +1064,8 @@ export interface TrialLifecycleEmailArgs {
   consultantName?: string;
   consulteeName?: string;
   startsAt?: EmailTimestampInput;
+  /** Recipients a change someone else made makes this a required notice for. */
+  requiredFor?: readonly string[];
   dashboardUrl: string;
 }
 
@@ -897,6 +1078,8 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
     spec: {
       emailType: args.kind,
       category: "trials",
+      requiredFor: args.requiredFor,
+      traceRenderFailure: isRequired(args.requiredFor),
       entityRef: `trial:${args.trialId}`,
       subject: () =>
         trialAndSubscriptionSubject({
@@ -932,6 +1115,10 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
 
 export const stageTrialLifecycleEmail =
   defineLifecycleStager<TrialLifecycleEmailArgs>(buildTrialLifecycleEmail);
+
+/** Renders a trial lifecycle email before the transaction that stages it. */
+export const prepareTrialLifecycleEmail =
+  defineLifecyclePreparer<TrialLifecycleEmailArgs>(buildTrialLifecycleEmail);
 
 export interface SubscriptionLifecycleEmailArgs {
   subscriptionId: string;

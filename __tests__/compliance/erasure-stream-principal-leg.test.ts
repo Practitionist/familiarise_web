@@ -2,6 +2,11 @@
  * @jest-environment node
  */
 
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));
@@ -14,8 +19,8 @@ jest.mock("../../lib/api/organizations/seat-count", () => ({
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
-jest.mock("../../lib/collaborators/service", () => ({
-  revokeCollaboratorAccess: jest.fn(async () => ({ success: true })),
+jest.mock("../../lib/stream/collaborator-access", () => ({
+  driveCollaboratorRevocation: jest.fn(async () => null),
 }));
 jest.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
@@ -33,9 +38,11 @@ jest.mock("../../lib/stream/recording-stream-delete", () => ({
 
 const mockPurge = jest.fn();
 const mockPurgeProduct = jest.fn();
+const mockPurgeReviews = jest.fn();
 jest.mock("../../lib/data/public-cache", () => ({
   purgeRecordingSurfaces: (slugs: string[]) => mockPurge(slugs),
   purgeDigitalProductSurfaces: (p: unknown) => mockPurgeProduct(p),
+  purgeReviewSurfaces: () => mockPurgeReviews(),
 }));
 
 const mockRevokeUserToken = jest.fn(async () => ({}));
@@ -70,11 +77,23 @@ const tx = {
     update: jest.fn(async () => ({})),
     findUnique: jest.fn(async () => ({ consultantProfileId: null })),
   },
-  consultantProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
+  consultantProfile: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    findFirst: jest.fn(async () => null),
+  },
   consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  trial: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  consultation: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  collaborator: { updateManyAndReturn: jest.fn(async () => []) },
+  trial: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    count: jest.fn(async () => 0),
+  },
+  consultation: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    count: jest.fn(async () => 0),
+  },
+  subscription: { count: jest.fn(async () => 0) },
+  appointment: { count: jest.fn(async () => 0) },
+  collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -320,6 +339,36 @@ describe("erasure purges the public replays cache", () => {
       slug: "pack",
     });
     expect(mockPurge).not.toHaveBeenCalled();
+  });
+
+  it("purges the review surfaces when the erased user has reviews", async () => {
+    const reviewCount = jest.fn(async () => 1);
+    await scrubUser(
+      { ...dbWithReplays, consultantReview: { count: reviewCount } } as never,
+      "u-erased-1",
+    );
+
+    expect(reviewCount).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { consulteeProfile: { userId: "u-erased-1" } },
+          { consultantProfile: { userId: "u-erased-1" } },
+        ],
+      },
+    });
+    expect(mockPurgeReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not purge the review surfaces when the user has no reviews", async () => {
+    await scrubUser(
+      {
+        ...dbWithReplays,
+        consultantReview: { count: jest.fn(async () => 0) },
+      } as never,
+      "u-erased-1",
+    );
+
+    expect(mockPurgeReviews).not.toHaveBeenCalled();
   });
 
   it("does not purge products when the transaction throws", async () => {

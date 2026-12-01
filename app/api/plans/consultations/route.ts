@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
@@ -7,7 +8,7 @@ import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds
 import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
 import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
 import {
-  oneOnOnePlanListCacheControl,
+  oneOnOnePlanListCacheHeaders,
   oneOnOnePlanListWhere,
 } from "@/lib/api/plans/visibility";
 import { faqCreateNested, planContentInclude } from "@/lib/api/plans/content";
@@ -77,9 +78,7 @@ export async function GET(request: NextRequest) {
         // Public marketplace list — same convention as the sibling
         // webinars/classes lists (paginatedResponse): CDN-cached 60s with
         // background revalidation instead of hitting Postgres per visit.
-        headers: {
-          "Cache-Control": oneOnOnePlanListCacheControl(consultantId),
-        },
+        headers: oneOnOnePlanListCacheHeaders(consultantId),
       },
     );
   } catch (error) {
@@ -106,7 +105,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const { consultantProfileId, ...planData } = body;
 
     if (!consultantProfileId) {

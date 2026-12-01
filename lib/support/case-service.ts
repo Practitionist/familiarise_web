@@ -52,6 +52,7 @@ import {
   caseTransitionRefusal,
 } from "./case-transitions";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
+import { learnerCaseEventValues } from "./case-event-copy";
 import {
   openWaitSeconds,
   reopenedClockPatch,
@@ -397,6 +398,7 @@ async function appendOpenScopeTurn(
   if (!result.ok) throw new SupportCaseValidationError(result.error);
   let refreshed = await tx.supportCase.findUniqueOrThrow({
     where: { id: existingOpen.id },
+    relationLoadStrategy: "join",
     include: CASE_RELATIONS_INCLUDE,
   });
   // A decided case only takes follow-ups; an undecided guided answer may still go to a person.
@@ -460,6 +462,7 @@ async function appendOpenScopeTurn(
     });
     refreshed = await tx.supportCase.findUniqueOrThrow({
       where: { id: existingOpen.id },
+      relationLoadStrategy: "join",
       include: CASE_RELATIONS_INCLUDE,
     });
     await stageSupportCaseIntakeTx(tx, refreshed, input.initialSender);
@@ -516,6 +519,7 @@ async function executeCreateOrReuseCaseTx(
         clientIntakeId: input.clientIntakeId,
         submitterUserId: input.submitterUserId,
       },
+      relationLoadStrategy: "join",
       include: CASE_RELATIONS_INCLUDE,
     });
     if (replayed) {
@@ -540,6 +544,7 @@ async function executeCreateOrReuseCaseTx(
       closedAt: null,
       deletedAt: null,
     },
+    relationLoadStrategy: "join",
     include: CASE_RELATIONS_INCLUDE,
   });
   if (existingOpen) return appendOpenScopeTurn(tx, existingOpen, input, now);
@@ -623,6 +628,7 @@ async function executeCreateOrReuseCaseTx(
         ],
       },
     },
+    relationLoadStrategy: "join",
     include: CASE_RELATIONS_INCLUDE,
   });
 
@@ -1898,6 +1904,7 @@ export async function executePatchLifecycleTx(
 
   const refreshed = await tx.supportCase.findUniqueOrThrow({
     where: { id: input.caseId },
+    relationLoadStrategy: "join",
     include: CASE_RELATIONS_INCLUDE,
   });
 
@@ -2082,8 +2089,7 @@ export async function readSupportCaseForViewer(
       .map((event) => ({
         id: event.id,
         kind: event.kind,
-        fromValue: event.fromValue,
-        toValue: event.toValue,
+        ...learnerCaseEventValues(event),
         createdAt: event.createdAt,
         actorId: null,
         note: null,

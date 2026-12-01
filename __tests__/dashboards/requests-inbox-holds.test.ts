@@ -86,6 +86,7 @@ const inFlight = {
         taxAmount: 0,
         currency: "INR",
         paymentStatus: "PENDING",
+        paymentIntent: "order_checkout",
         paymentMethod: "CARD",
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
@@ -155,7 +156,7 @@ describe("direct checkout holds", () => {
     const presentation = deriveBookingPresentation(
       row.presentation,
       "CONSULTANT",
-      { now: NOW },
+      { viewerZone: "UTC", now: NOW },
     );
     expect(rowActions(row, presentation)).toEqual({
       primary: null,
@@ -221,7 +222,7 @@ describe("approving a request's own times", () => {
       const presentation = deriveBookingPresentation(
         row.presentation,
         "CONSULTANT",
-        { now: NOW },
+        { viewerZone: "UTC", now: NOW },
       );
       expect(rowActions(row, presentation).primary).toEqual({
         kind: "approve",

@@ -2,8 +2,13 @@
 // one unit through utils/appointmentlock, and the in-lock plan re-read.
 
 import { Refusal } from "@/lib/errors/refusal";
-import { assertExpertTakesDirectCheckout } from "@/lib/booking/booking-rule-error";
-import type { BookingMode } from "@prisma/client";
+import { EVENT_SEAT_TIMES_SENT_MESSAGE } from "@/lib/errors/classification/payment-error-classification";
+import {
+  assertExpertTakesDirectCheckout,
+  assertExpertVerified,
+} from "@/lib/booking/booking-rule-error";
+import { CHECKOUT_LABEL } from "@/lib/booking/expert-standing";
+import type { BookingMode, ConsultantVerificationStatus } from "@prisma/client";
 import {
   OCCUPYING_OCCURRENCE_WHERE,
   seatHoldingParticipant,
@@ -22,6 +27,7 @@ import {
   EventCheckoutBusyError,
   CHECKOUT_LOCK_TTL_MS,
   ApprovalLock,
+  type LockRetryConfig,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
@@ -35,6 +41,7 @@ export async function lockBuyerSeatAtoms(
   userId: string,
   appointmentType: "WEBINAR" | "CLASS",
   eventId: string,
+  lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<SlotBatchGrant | null> {
   const buyer = await prisma.consultantProfile.findUnique({
     where: { userId },
@@ -56,7 +63,7 @@ export async function lockBuyerSeatAtoms(
   return lockSlotBatch(
     sessions.map((s) => ({ consultantProfileId: buyer.id, ...s })),
     CHECKOUT_LOCK_TTL_MS[appointmentType],
-    CHECKOUT_WAIT_RETRY_CONFIG,
+    lockBudget,
   );
 }
 
@@ -67,11 +74,13 @@ export async function lockBuyerSeatAtoms(
  */
 export async function lockExpertPlanSales(
   consultantProfileId: string,
+  lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
   try {
     return await lockRequestCap(
       consultantProfileId,
       CHECKOUT_LOCK_TTL_MS.SUBSCRIPTION,
+      lockBudget,
     );
   } catch (error) {
     if (error instanceof RequestCapBusyError) {
@@ -139,6 +148,7 @@ export async function readEventCapacity(
   if (appointmentType === "WEBINAR") {
     const webinar = await prisma.webinar.findUnique({
       where: { id: eventId },
+      relationLoadStrategy: "join",
       include: {
         webinarPlan: { include: { consultantProfile: true } },
         appointment: {
@@ -192,6 +202,8 @@ export async function acquireCheckoutLock(
   planData: { consultantProfile?: { id: string } },
   /** The buyer's own expert profile: an expert booking another expert is busy on both calendars. */
   buyerConsultantProfileId: string | null = null,
+  /** The checkout's shared lock deadline across its tiers. */
+  lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<ApprovalLock | ApprovalLock[] | null> {
   const appointmentType = data.appointmentType;
 
@@ -206,10 +218,13 @@ export async function acquireCheckoutLock(
     ) {
       consultantProfileId = planData.consultantProfile!.id;
     } else {
-      // For WEBINAR/CLASS with slots (shouldn't happen but handle gracefully)
-      throw new Error(
-        "Invalid checkout configuration: slot-based checkout for event type",
-      );
+      // The schema refuses this first; a direct caller gets the same 400.
+      throw new Refusal({
+        code: "EVENT_SEAT_TIMES_SENT",
+        httpStatus: 400,
+        userMessage: EVENT_SEAT_TIMES_SENT_MESSAGE,
+        devMessage: `${appointmentType} checkout carried startsAt/endsAt`,
+      });
     }
 
     console.log(
@@ -236,6 +251,7 @@ export async function acquireCheckoutLock(
           : []),
       ],
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
+      lockBudget,
     );
   }
 
@@ -271,7 +287,7 @@ export async function acquireCheckoutLock(
       appointmentType,
       data.eventId,
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
-      CHECKOUT_WAIT_RETRY_CONFIG, // B4 — fail fast, never queue past the ceiling
+      lockBudget, // B4 — fail fast, never queue past the ceiling
     );
   }
 
@@ -291,7 +307,7 @@ export async function acquireCheckoutLock(
       appointmentType,
       data.planId,
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
-      CHECKOUT_WAIT_RETRY_CONFIG,
+      lockBudget,
     );
   }
 
@@ -337,6 +353,7 @@ export async function releaseCheckoutLock(
  * BUG-E: Verify plan still exists inside lock
  * Prevents race condition where plan is deleted between initial validation and checkout
  */
+
 export async function verifyPlanExistsInsideLock(
   tx: Tx,
   appointmentType: string,
@@ -348,11 +365,16 @@ export async function verifyPlanExistsInsideLock(
   /** ACCEPTED collaborators' profile ids; only webinar and class plans have any. */
   collaboratorProfileIds: string[];
 }> {
-  const select = { consultantProfileId: true, organizationId: true } as const;
-  // A 1:1's expert switches are re-read under the lock, before any gateway order exists.
-  const switches = {
+  // The expert's verification and a 1:1's switches are re-read under the lock, before any gateway order exists.
+  const select = {
+    consultantProfileId: true,
+    organizationId: true,
     consultantProfile: {
-      select: { acceptingRequests: true, bookingMode: true },
+      select: {
+        verificationStatus: true,
+        acceptingRequests: true,
+        bookingMode: true,
+      },
     },
   } as const;
   const collaborators = {
@@ -363,7 +385,8 @@ export async function verifyPlanExistsInsideLock(
     consultantProfileId: string | null;
     organizationId: string | null;
     collaborators?: { consultantProfileId: string }[];
-    consultantProfile?: {
+    consultantProfile: {
+      verificationStatus: ConsultantVerificationStatus;
       acceptingRequests: boolean;
       bookingMode: BookingMode;
     } | null;
@@ -373,13 +396,13 @@ export async function verifyPlanExistsInsideLock(
     case "CONSULTATION":
       plan = await tx.consultationPlan.findUnique({
         where: { id: planId },
-        select: { ...select, ...switches },
+        select,
       });
       break;
     case "SUBSCRIPTION":
       plan = await tx.subscriptionPlan.findUnique({
         where: { id: planId },
-        select: { ...select, ...switches },
+        select,
       });
       break;
     case "WEBINAR":
@@ -401,9 +424,10 @@ export async function verifyPlanExistsInsideLock(
       "This plan is no longer available. Please refresh and try again.",
     );
   }
-  assertExpertTakesDirectCheckout(
-    appointmentType,
-    plan.consultantProfile ?? null,
+  assertExpertTakesDirectCheckout(appointmentType, plan.consultantProfile);
+  assertExpertVerified(
+    plan.consultantProfile,
+    CHECKOUT_LABEL[appointmentType] ?? "This booking",
   );
   // A seat is sold from the event; the plan the self-booking and related-party
   // rules read must be that event's plan, never a client-chosen one.

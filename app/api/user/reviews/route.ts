@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
@@ -26,6 +25,11 @@ import {
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { z } from "zod";
+import { readJsonBody } from "@/lib/api/parse";
+import {
+  isPublicExpertProfile,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
 
 /** The CDN keys on exactly the query keys GET reads; bounded so junk values cannot mint cache entries. */
 const LIST_CACHE_HEADERS = publicCacheHeaders({
@@ -150,11 +154,7 @@ export async function GET(req: NextRequest) {
       },
     );
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Reviews.GET]", error });
+    return apiError({ tag: "[Reviews.GET]", error, subsystem: "auth" });
   }
 }
 
@@ -172,7 +172,9 @@ export async function POST(req: NextRequest) {
     );
     if (rl) return rl;
 
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
     const result = CreateReviewSchema.safeParse(body);
     if (!result.success) {
       return NextResponse.json(
@@ -266,7 +268,11 @@ export async function POST(req: NextRequest) {
             ...publicReviewSelect,
             updatedAt: true,
             consultantProfile: {
-              select: { userId: true, user: { select: { name: true } } },
+              select: {
+                userId: true,
+                ...publicProfileFacts,
+                user: { select: { name: true } },
+              },
             },
             consulteeProfile: {
               select: { user: { select: { name: true, image: true } } },
@@ -398,10 +404,14 @@ export async function POST(req: NextRequest) {
       ...publicRow
     } = newReview;
     return NextResponse.json(
-      sanitisePublicReview({
-        ...publicRow,
-        consultantProfile: { user: consultantProfile.user },
-      }),
+      {
+        ...sanitisePublicReview({
+          ...publicRow,
+          consultantProfile: { user: consultantProfile.user },
+        }),
+        // The author is told whether the review shows yet.
+        profileIsPublic: isPublicExpertProfile(consultantProfile),
+      },
       { status: isNew ? 201 : 200 },
     );
   } catch (error) {
@@ -428,10 +438,6 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       );
     }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Reviews.POST]", error });
+    return apiError({ tag: "[Reviews.POST]", error, subsystem: "auth" });
   }
 }

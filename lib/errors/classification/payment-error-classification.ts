@@ -5,13 +5,11 @@
  * from *infrastructure failures* (unexpected, full stack trace for debugging).
  *
  * Usage:
- *   import { classifyError, logClassifiedError } from "@/lib/payments/error-classification";
+ *   import { classifyError, logClassifiedError } from "@/lib/errors/classification/payment-error-classification";
  *
  *   const classified = classifyError(error);
  *   logClassifiedError("Checkout", classified, error);
  */
-
-import * as Sentry from "@sentry/nextjs";
 
 // ============================================================================
 // Error Types — used by both server routes and frontend toast mapping
@@ -115,6 +113,8 @@ export const ErrorTypes = {
   // so this map is what the SECOND failure reads — the one the buyer actually
   // sees, because the first one already toasted "someone is one step ahead".
   SERIALIZATION_CONFLICT: "SERIALIZATION_CONFLICT",
+  // An expired transaction or a driver read timeout before the booking commits; 503 + retryAfter.
+  DATABASE_BUSY: "DATABASE_BUSY",
   EVENT_SOLD_OUT: "EVENT_SOLD_OUT",
   EVENT_CHECKOUT_LOCK_UNAVAILABLE: "EVENT_CHECKOUT_LOCK_UNAVAILABLE",
   BOOKING_LOCK_UNAVAILABLE: "BOOKING_LOCK_UNAVAILABLE",
@@ -127,12 +127,18 @@ export const ErrorTypes = {
   // exactly this reason.
   SLOT_TOO_SOON: "SLOT_TOO_SOON",
   SLOT_NOT_ON_GRID: "SLOT_NOT_ON_GRID",
+  SLOT_TOO_FAR: "SLOT_TOO_FAR",
   // Another buyer took this 1:1 time first; rides as `code` beside AVAILABILITY_ERROR.
   SLOT_TAKEN: "SLOT_TAKEN",
   // A seat checkout whose hold ended before its gateway order was filled in.
   SEAT_HOLD_LAPSED: "SEAT_HOLD_LAPSED",
   // A replay of a seat checkout whose order is still being minted; 409 + retryAfter.
   CHECKOUT_IN_PROGRESS: "CHECKOUT_IN_PROGRESS",
+  // A same-key replay of a paid checkout that ended without a live booking; 409, terminal.
+  CHECKOUT_REFUNDED: "CHECKOUT_REFUNDED",
+  CHECKOUT_REFUND_IN_PROGRESS: "CHECKOUT_REFUND_IN_PROGRESS",
+  CHECKOUT_NEEDS_SUPPORT: "CHECKOUT_NEEDS_SUPPORT",
+  CHECKOUT_BOOKING_ENDED: "CHECKOUT_BOOKING_ENDED",
   // A platform code on an order whose take cannot fund promo (fee waiver, host org).
   DISCOUNT_NOT_APPLICABLE: "DISCOUNT_NOT_APPLICABLE_ERROR",
   // Organisation-funded rails while the platform is not GST-registered.
@@ -145,6 +151,22 @@ export const ErrorTypes = {
 } as const;
 
 export type ErrorType = (typeof ErrorTypes)[keyof typeof ErrorTypes];
+
+/**
+ * Refusals that mean the chosen 1:1 time can never be bought as picked, so the
+ * buyer is sent back to the plan's grid. Lock contention, busy retries and
+ * payment failures are not here: the same time may still succeed.
+ */
+const TERMINAL_SLOT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  ErrorTypes.SLOT_TAKEN,
+  ErrorTypes.SLOT_TOO_SOON,
+  ErrorTypes.SLOT_NOT_ON_GRID,
+  ErrorTypes.SLOT_TOO_FAR,
+]);
+
+export function isTerminalSlotRefusal(code: string | undefined): boolean {
+  return code !== undefined && TERMINAL_SLOT_REFUSAL_CODES.has(code);
+}
 
 // ============================================================================
 // Business-logic error patterns
@@ -282,6 +304,10 @@ interface BusinessErrorEntry {
   /** Replaces the thrown message when that message names ids or internals. */
   userMessage?: string;
 }
+
+/** A webinar or class seat runs at its event's time, so checkout never takes one. */
+export const EVENT_SEAT_TIMES_SENT_MESSAGE =
+  "This seat runs at the event's own time. Refresh the page and try again.";
 
 const BUSINESS_ERROR_ENTRIES = [
   {
@@ -566,6 +592,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "MAKEUP_EXISTS",
       "MAKEUP_NOT_SKIPPABLE",
       "EXIT_NOT_AVAILABLE",
+      "EXIT_WAITS_FOR_VERDICT",
+      "MAKEUP_SKIP_WAITS_FOR_VERDICT",
       "BACKUP_INTEREST_CAP",
       // #1819 — class batch enrolment closed, or re-priced mid-checkout.
       "ENROLMENT_CLOSED",
@@ -634,6 +662,13 @@ const BUSINESS_ERROR_ENTRIES = [
     errorType: ErrorTypes.BOOKING_RULE,
     httpStatus: 400,
   },
+  // A seat checkout that sent its own start or end time; the event sets the time.
+  {
+    code: "EVENT_SEAT_TIMES_SENT",
+    errorType: ErrorTypes.BOOKING_RULE,
+    httpStatus: 400,
+    userMessage: EVENT_SEAT_TIMES_SENT_MESSAGE,
+  },
   // A seat checkout whose event is not on the plan it names.
   {
     code: "PLAN_EVENT_MISMATCH",
@@ -648,6 +683,13 @@ const BUSINESS_ERROR_ENTRIES = [
     errorType: ErrorTypes.BOOKING_RULE,
     httpStatus: 409,
     userMessage: "This plan isn't available to book right now.",
+  },
+  // A new sale against an archived plan.
+  {
+    code: "PLAN_ARCHIVED",
+    errorType: ErrorTypes.BOOKING_RULE,
+    httpStatus: 409,
+    userMessage: "This plan is no longer offered, so it can't be booked.",
   },
   // A non-marketplace plan bought outside the org that offers it.
   {
@@ -762,6 +804,18 @@ export interface ClassifiedError {
   httpStatus: number;
 }
 
+/** The copy an unrecognised failure answers with; its own message never reaches the client. */
+export const UNEXPECTED_ERROR_MESSAGE =
+  "Something went wrong. Please try again.";
+
+/** A reported fault's copy with the first eight characters of its Sentry event id. */
+export function withErrorReference(
+  message: string,
+  errorId: string | undefined,
+): string {
+  return errorId ? `${message} Reference: ${errorId.slice(0, 8)}.` : message;
+}
+
 /**
  * Classify an Error into a structured result for logging and response.
  *
@@ -817,9 +871,9 @@ export function classifyError(
     }
   }
 
-  // 4. Unrecognised — treat as unexpected
+  // 4. Unrecognised: the raw message stays in the server log and Sentry.
   return {
-    errorMessage: msg,
+    errorMessage: UNEXPECTED_ERROR_MESSAGE,
     errorType: ErrorTypes.UNKNOWN,
     isBusinessError: false,
     httpStatus: 500,
@@ -831,7 +885,8 @@ export function classifyError(
 // ============================================================================
 
 /**
- * Log a classified error with the right severity.
+ * Log a classified error with the right severity. Console only: the caller
+ * reports the fault to Sentry once, through `reportSentryError`.
  *
  * @param tag     - Short route identifier, e.g. "Checkout", "Refunds"
  * @param result  - Output from classifyError()
@@ -845,10 +900,6 @@ export function logClassifiedError(
   if (result.isBusinessError) {
     console.warn(`[${tag}] Business rule blocked: ${result.errorMessage}`);
   } else {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "payments" } },
-    );
     console.error(`[${tag}] Unexpected error:`, error);
   }
 }

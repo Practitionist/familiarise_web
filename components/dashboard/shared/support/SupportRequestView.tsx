@@ -34,6 +34,7 @@ import {
   CASE_TOPIC_LABEL,
   threadTopic,
   type CaseTopic,
+  caseBookingLink,
 } from "@/lib/support/case-topic";
 import { throwSupportError } from "@/lib/support/error-copy";
 import {
@@ -42,7 +43,7 @@ import {
   type RequestStage,
 } from "@/lib/support/request-stage";
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";
-import { formatDateLabel } from "@/lib/time/display";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { humanizeEnum } from "@/lib/ui/tone";
 import type { ArticleLink } from "@/types/support-case";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -66,11 +67,16 @@ export interface SupportRequestViewProps {
   paymentsBase?: string;
   /** A thread category to start the flow on ("Problem with this charge"). */
   intent?: string;
+  /** The session a retrospective report is about (`?occurrence=`). */
+  occurrence?: string;
   articles: Record<CaseTopic, ArticleLink[]>;
 }
 
-const day = (iso: string | null | undefined) =>
-  iso ? formatDateLabel(new Date(iso)) : null;
+/** A date in the viewer's zone (the page's DisplayZoneProvider), or null. */
+function useDay() {
+  const clock = useZoneClock();
+  return (iso: string | null | undefined) => (iso ? clock.date(iso) : null);
+}
 
 function StatusTimeline({ stage }: Readonly<{ stage: RequestStage }>) {
   const steps = [...REQUEST_STEPS.slice(0, 2), stage.settledLabel];
@@ -172,8 +178,18 @@ function SessionRequest({
   appointmentId,
   props,
 }: Readonly<{ appointmentId: string; props: SupportRequestViewProps }>) {
-  const t = useSupportThread(appointmentId, { seedCategory: props.intent });
+  const t = useSupportThread(appointmentId, {
+    seedCategory: props.intent,
+    occurrenceId: props.occurrence,
+  });
+  const day = useDay();
+  const clock = useZoneClock();
   const booking = t.data?.booking ?? null;
+  // A report is about one session: the card names it, not the booking's next session.
+  const reportedId = props.occurrence ?? t.thread?.appointmentOccurrenceId;
+  const reported = reportedId
+    ? t.reportSessions.find((s) => s.id === reportedId)
+    : undefined;
   const category = t.thread?.category ?? props.intent;
   const topic: CaseTopic = category ? threadTopic(category) : "session";
   const title = `Help with ${booking?.title ?? "your session"}`;
@@ -213,9 +229,13 @@ function SessionRequest({
             <ContextCard
               icon={CalendarDays}
               title={booking.title ?? "Session"}
-              detail={[humanizeEnum(booking.kind), day(booking.startsAt)]
-                .filter(Boolean)
-                .join(" · ")}
+              detail={
+                reported
+                  ? `Report about your ${clock.dateTime(reported.startsAt)} session`
+                  : [humanizeEnum(booking.kind), day(booking.startsAt)]
+                      .filter(Boolean)
+                      .join(" · ")
+              }
               href={
                 props.appointmentsBase
                   ? `${props.appointmentsBase}/${appointmentId}`
@@ -330,6 +350,8 @@ function TicketRequest({
 }: Readonly<{ ticketId: string; props: SupportRequestViewProps }>) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const clock = useZoneClock();
+  const day = useDay();
   const [draft, setDraft] = useState("");
   const [offline, setOffline] = useState(false);
   const pendingTurns = useRef(new Map<string, string>());
@@ -410,11 +432,16 @@ function TicketRequest({
     history.timeline.length,
   );
   const appointmentId = data?.appointmentId ?? null;
+  const bookingLink =
+    appointmentId && data
+      ? caseBookingLink(data.topic, props.appointmentsBase ?? "", appointmentId)
+      : null;
   const booking = useQuery({
     queryKey: supportKeys.thread(appointmentId ?? ""),
     queryFn: () => fetchSupportThread(appointmentId ?? ""),
     enabled:
       appointmentId !== null &&
+      bookingLink?.readsBooking === true &&
       data?.canReply === true &&
       data?.viewerIsPresenter !== true,
     select: (thread) => thread.booking,
@@ -506,7 +533,7 @@ function TicketRequest({
               </div>
               {replyOwed && (
                 <p className="text-center text-[11px] text-muted-foreground">
-                  {describeWait(data.ackDueAt)}
+                  {describeWait(data.ackDueAt, clock.zone)}
                 </p>
               )}
               {data.canReply && !data.viewerIsPresenter && (
@@ -575,7 +602,7 @@ function TicketRequest({
             />
             {replyOwed && (
               <p className="text-muted-foreground">
-                {describeWait(data.ackDueAt)}
+                {describeWait(data.ackDueAt, clock.zone)}
               </p>
             )}
             {data.organization && <p>{data.organization.name}</p>}
@@ -595,11 +622,15 @@ function TicketRequest({
                   : null
               }
               href={
-                props.appointmentsBase
-                  ? `${props.appointmentsBase}/${appointmentId}`
+                props.appointmentsBase && bookingLink
+                  ? bookingLink.href
                   : undefined
               }
-              hrefLabel="Go to booking"
+              hrefLabel={
+                bookingLink?.readsBooking === false
+                  ? "Go to your cancelled bookings"
+                  : "Go to booking"
+              }
             />
           )}
           {data.payment && (

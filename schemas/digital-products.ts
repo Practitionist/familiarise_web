@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { DigitalProductCategory } from "@prisma/client";
 import {
   DIGITAL_PRODUCT_MAX_FILE_BYTES,
   DIGITAL_PRODUCT_MAX_FILES,
   DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
+  SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
   isDigitalProductMime,
   type DigitalProductMimeType,
 } from "@/lib/digital-products/constants";
@@ -14,12 +14,12 @@ const MAX_PRICE_PAISE = 50_000_000;
 /** The one wording of the price rule, for the editor and the API alike. */
 export const DIGITAL_PRODUCT_PRICE_RULE = "Free (₹0), or at least ₹1";
 
-/** The cover is written only by /api/plans/image, so it always names a plan-images object. */
+/** The cover is written only by the image commit route, so it always names a plan-images object. */
 const productFields = {
   title: z.string().trim().min(3).max(120),
   subtitle: z.string().trim().max(200).nullable().optional(),
   description: z.string().trim().min(10).max(10_000),
-  category: z.nativeEnum(DigitalProductCategory),
+  category: z.enum(SELECTABLE_DIGITAL_PRODUCT_CATEGORIES),
   pricePaise: z
     .number()
     .int()

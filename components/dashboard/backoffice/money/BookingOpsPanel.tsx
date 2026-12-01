@@ -11,12 +11,15 @@ import {
   SESSION_OUTCOME_LABEL,
   slotStatusBadge,
 } from "@/lib/labels/session-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { operatorEndKind } from "@/lib/time/operator-zone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingDocumentsOps } from "./BookingDocumentsOps";
 import { ClassSeriesDoors } from "./ClassSeriesDoors";
 import { DoorDialog, type Door } from "./DoorDialog";
 import { PlatformCancelDoor } from "./PlatformCancelDoor";
+import { seatLiftDoor } from "./seat-lift-door";
 import { SetOutcomeDialog } from "./SetOutcomeDialog";
 
 type Session = BookingOpsView["sessions"][number];
@@ -26,10 +29,14 @@ const DECIDED = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
 // The reschedule door releases only a session that still holds a future time.
 const RESCHEDULABLE = new Set(["SCHEDULED", "RESCHEDULED"]);
 
-const when = (iso: string) => new Date(iso).toLocaleString();
+const REMOVAL_WORDS = {
+  ORGANISER: "removed by the organiser",
+  CONDUCT: "removed for conduct",
+  LEGACY: "left with no recorded leave",
+} as const;
 
 const RESCHEDULE_COPY =
-  "This only releases the time: the customer picks the new times, and both parties are notified. Nothing is refunded now, and a session within 24 hours cannot be moved.";
+  "This only releases the time: the expert places the new time, and both parties are notified. The original time is not put back on its own, so follow up until a new one is placed. Nothing is refunded now, and a session within 24 hours cannot be moved.";
 
 /**
  * #1771 — a booking's Ops actions, by type. Every booking lists its sessions
@@ -91,8 +98,15 @@ export function BookingOpsPanel({
               className="flex flex-wrap items-center justify-between gap-2 p-2"
             >
               <span className="min-w-0 flex-1">
-                #{s.ordinal} · {when(s.startsAt)} ·{" "}
-                {slotStatusBadge(s.completionStatus).label}
+                #{s.ordinal} · <OperatorTime value={s.startsAt} /> –{" "}
+                <OperatorTime
+                  value={s.endsAt}
+                  kind={operatorEndKind(s.startsAt, s.endsAt)}
+                />{" "}
+                ·{" "}
+                {s.parked
+                  ? "Waiting on a decision"
+                  : slotStatusBadge(s.completionStatus).label}
                 {s.outcome ? ` · ${SESSION_OUTCOME_LABEL[s.outcome]}` : ""}
               </span>
               {DECIDED.has(s.completionStatus) &&
@@ -154,6 +168,34 @@ export function BookingOpsPanel({
         </div>
       </div>
 
+      {v.removedSeats.length > 0 && (
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">Removed attendees</p>
+          <ul className="divide-y divide-border rounded-md border">
+            {v.removedSeats.map((seat) => (
+              <li
+                key={seat.userId}
+                className="flex flex-wrap items-center justify-between gap-2 p-2"
+              >
+                <span className="min-w-0 flex-1">
+                  {seat.name || "Attendee"} · {REMOVAL_WORDS[seat.removal]}
+                  {seat.paidSeat && " · paid seat: support rejoins them"}
+                </span>
+                {can("appointments.liftSeatRemoval") && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDoor(seatLiftDoor(appointmentId, seat))}
+                  >
+                    Allow back
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="space-y-1 text-sm">
         <p className="font-medium">Money</p>
         {v.payments.length === 0 && (
@@ -175,7 +217,7 @@ export function BookingOpsPanel({
                   ? ` · ${formatCurrencyAmount(p.pendingRefundPaise, p.currency)} refund pending`
                   : ""}
               </span>
-              {can("refunds.manage") && (
+              {can("refunds.manage") && p.refundable && (
                 <Button size="sm" variant="outline" asChild>
                   <Link
                     href={`${basePath}/money/refunds?door=issue&paymentId=${encodeURIComponent(p.id)}`}

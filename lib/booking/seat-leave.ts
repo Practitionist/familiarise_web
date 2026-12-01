@@ -33,6 +33,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { refundRemovedAttendeeSeat } from "@/lib/payments/operations/event-refunds";
+import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import {
   driveRefundOwed,
   heldMarkerRefusal,
@@ -48,7 +49,10 @@ import {
   revokeEndedSeatAccess,
 } from "@/lib/stream/access-revocation";
 import { scheduleAfter } from "@/lib/api/after-safe";
+import { notifySeatRemoved } from "./seat-removed-notice";
+import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { BookingRuleError } from "./booking-rule-error";
+import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   occurrenceRefundsPaise,
   seatLedger,
@@ -132,10 +136,16 @@ async function planWindowHours(
   return c?.classPlan?.refundWindowHours ?? null;
 }
 
-/** The seat's paid order on this event, read on the transaction client. */
+/**
+ * The seat's paid order on this event, read once per transaction and passed to
+ * the rule and the owed marker; a release never changes the payment row.
+ */
 function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
   return tx.payment.findFirst({
     orderBy: { createdAt: "asc" },
+    // One joined statement where "query" loads refunds, disputes and the policy
+    // tiers separately. A free seat is read too: the refund door tells it apart.
+    relationLoadStrategy: "join",
     where: {
       userId,
       appointment: eventFilter(kind, eventId),
@@ -145,6 +155,8 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
     select: {
       id: true,
       amount: true,
+      originalAmount: true,
+      paymentIntent: true,
       currency: true,
       createdAt: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -152,6 +164,8 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
     },
   });
 }
+
+type SeatPayment = NonNullable<Awaited<ReturnType<typeof seatPayment>>>;
 
 /**
  * The class quote for a seat under way (D-4), from its ledger. A next session
@@ -161,7 +175,7 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
 export async function classSeatQuote(
   tx: Tx,
   ledger: SeatLedger,
-  payment: NonNullable<Awaited<ReturnType<typeof seatPayment>>>,
+  payment: SeatPayment,
   joinedAt: Date,
   now: Date,
   movesForgive: boolean,
@@ -185,12 +199,31 @@ export async function classSeatQuote(
 }
 
 /** The self-leave rule, inside the caller's transaction. Throws to refuse. */
+/** A class void whose verdict is unconfirmed may yet be held, so a paid leave or exit waits rather than price it; a free seat leaves at once. */
+async function refuseWhileVoidPending(
+  tx: Tx,
+  seat: Seat,
+  payment: SeatPayment | null,
+  userId: string,
+  now: Date,
+): Promise<void> {
+  if (!seatCarriesMoney(payment)) return;
+  const message = await pendingVoidRefusal(tx, {
+    appointmentId: seat.appointmentId,
+    readerUserId: userId,
+    action: "leave",
+    now,
+  });
+  if (message) throw new BookingRuleError("EXIT_WAITS_FOR_VERDICT", message);
+}
+
 export async function planSelfLeave(
   tx: Tx,
   kind: EventKind,
   eventId: string,
-  userId: string,
   seat: Seat,
+  payment: SeatPayment | null,
+  userId: string,
   now = new Date(),
 ): Promise<SeatRefundPlan> {
   const windowHours = eventRefundWindowHours(
@@ -199,7 +232,6 @@ export async function planSelfLeave(
   );
   if (kind === "webinar") {
     // An order captured after a move still bought the old time.
-    const payment = await seatPayment(tx, kind, eventId, userId);
     const joinedAt =
       payment && payment.createdAt < seat.createdAt
         ? payment.createdAt
@@ -221,7 +253,7 @@ export async function planSelfLeave(
     assertOutsideWindow(next, joinedAt, windowHours, now, !event?.retimeBy);
     return { mode: "full" };
   }
-  const payment = await seatPayment(tx, kind, eventId, userId);
+  await refuseWhileVoidPending(tx, seat, payment, userId, now);
   if (!payment) return { mode: "full" };
   // A re-bought seat reuses its row, so the later of the two is the purchase.
   const joinedAt = new Date(
@@ -283,9 +315,9 @@ export async function planSelfLeave(
  */
 async function planSeriesExit(
   tx: Tx,
-  classId: string,
-  userId: string,
   seat: Seat,
+  payment: SeatPayment | null,
+  userId: string,
   now = new Date(),
 ): Promise<SeatRefundPlan> {
   const series = await seriesLedger(tx, seat.appointmentId, now);
@@ -295,7 +327,7 @@ async function planSeriesExit(
       "This class has not missed enough sessions for a full-refund exit.",
     );
   }
-  const payment = await seatPayment(tx, "class", classId, userId);
+  await refuseWhileVoidPending(tx, seat, payment, userId, now);
   if (!payment) return { mode: "full" };
   const joinedAt = new Date(
     Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
@@ -320,7 +352,7 @@ async function planSeriesExit(
 async function fullUndeliveredQuote(
   tx: Tx,
   ledger: SeatLedger,
-  payment: NonNullable<Awaited<ReturnType<typeof seatPayment>>>,
+  payment: SeatPayment,
   now: Date,
 ): Promise<number> {
   const quote = quoteClassSeatRefund({
@@ -347,6 +379,8 @@ export type SeatLeaveQuote =
       /** Class sessions the seat gives up; null for a webinar. */
       remainingSessions: number | null;
       currency: string;
+      /** Nothing was paid for the seat, so leaving refunds nothing (`seatRefundOwed`'s rule). */
+      freeBooking: boolean;
     };
 
 /**
@@ -382,9 +416,23 @@ export async function quoteSeatLeave(
       seated: true as const,
       currency: payment?.currency ?? "INR",
       remainingSessions: null as number | null,
+      freeBooking:
+        payment !== null &&
+        isPriceFreePayment({
+          paymentIntent: payment.paymentIntent,
+          amountPaise: Number(payment.amount),
+          listPricePaise: Number(payment.originalAmount),
+        }),
     };
     try {
-      const plan = await planSelfLeave(tx, kind, eventId, userId, seat);
+      const plan = await planSelfLeave(
+        tx,
+        kind,
+        eventId,
+        seat,
+        payment,
+        userId,
+      );
       return {
         ...base,
         refused: false,
@@ -442,6 +490,7 @@ export async function leaveEventSeat(args: {
             },
             select: {
               id: true,
+              status: true,
               appointmentId: true,
               createdAt: true,
               refundWindowHours: true,
@@ -449,34 +498,46 @@ export async function leaveEventSeat(args: {
             },
           });
           if (!seat) return null;
-          let plan: SeatRefundPlan = { mode: "full" };
-          if (args.exit) {
-            plan = await planSeriesExit(tx, args.eventId, args.userId, seat);
-          } else if (args.isSelfLeave) {
-            plan = await planSelfLeave(
-              tx,
-              args.kind,
-              args.eventId,
-              args.userId,
-              seat,
-            );
-          }
-          const count = await releaseParticipant(tx, {
-            appointment: filter,
-            userId: args.userId,
-            role: "CONSULTEE",
-          });
-          if (count === 0) return null;
-          const seatRevocation = await persistSeatRevocationInTx(
-            tx,
-            eventAppointment.id,
-            [args.userId],
-          );
           const payment = await seatPayment(
             tx,
             args.kind,
             args.eventId,
             args.userId,
+          );
+          let plan: SeatRefundPlan = { mode: "full" };
+          if (args.exit) {
+            plan = await planSeriesExit(tx, seat, payment, args.userId);
+          } else if (args.isSelfLeave) {
+            plan = await planSelfLeave(
+              tx,
+              args.kind,
+              args.eventId,
+              seat,
+              payment,
+              args.userId,
+            );
+          }
+          // The status read above pins the CAS, so the history needs no second read.
+          const count = await releaseParticipant(
+            tx,
+            { id: seat.id, role: "CONSULTEE" },
+            {
+              fromIn: [seat.status],
+              // An organiser removal marks the seat, which blocks a rejoin until the block is lifted.
+              ...(args.isSelfLeave
+                ? {}
+                : { data: { removedByUserId: args.actorUserId } }),
+              history: {
+                reason: args.isSelfLeave ? "self_leave" : "organiser_removal",
+                actorUserId: args.actorUserId,
+              },
+            },
+          );
+          if (count === 0) return null;
+          const seatRevocation = await persistSeatRevocationInTx(
+            tx,
+            eventAppointment.id,
+            [args.userId],
           );
           const owed = payment
             ? seatRefundOwed(payment, plan, `${keyPrefix}:${seat.id}`)
@@ -537,6 +598,30 @@ export async function leaveEventSeat(args: {
     [args.userId],
     released.seatRevocation,
   );
+  // A free removal, or a refund still settling, has no refund notice yet: tell the attendee here.
+  const pendingRefund =
+    refund?.pending === true && refund.amountRefundedPaise > 0;
+  if (
+    !args.isSelfLeave &&
+    ((!released.owed && !refund?.rail) || pendingRefund)
+  ) {
+    await scheduleAfter(
+      () =>
+        notifySeatRemoved({
+          appointmentId: eventAppointment.id,
+          attendeeUserId: args.userId,
+          ...(pendingRefund && refund
+            ? {
+                refundText: refundStartedText(
+                  refund.amountRefundedPaise,
+                  "INR",
+                ),
+              }
+            : {}),
+        }),
+      "seat-leave.removed-notice",
+    );
+  }
   return { refund };
 }
 
@@ -545,10 +630,19 @@ export async function leaveEventSeat(args: {
  * carries (`<key>:pay:<paymentId>`); null when nothing is owed.
  */
 function seatRefundOwed(
-  payment: NonNullable<Awaited<ReturnType<typeof seatPayment>>>,
+  payment: SeatPayment,
   plan: SeatRefundPlan,
   key: string,
 ): RefundOwedMarker | null {
+  // A free seat owes nothing and writes no refund record.
+  if (
+    isPriceFreePayment({
+      paymentIntent: payment.paymentIntent,
+      amountPaise: Number(payment.amount),
+      listPricePaise: Number(payment.originalAmount),
+    })
+  )
+    return null;
   const balance = refundableBalancePaise(Number(payment.amount), payment);
   const amountPaise =
     "mode" in plan ? null : Math.min(plan.amountPaise, balance);

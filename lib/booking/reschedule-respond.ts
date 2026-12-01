@@ -40,6 +40,7 @@ import {
 import { transitionRescheduleRequest } from "@/lib/booking/transitions";
 import { closeConfirmedProposal } from "@/lib/booking/reschedule-confirm";
 import { stageNoticesForFreedWindows } from "@/lib/booking/backup-interest";
+import { restoreEarningsHold } from "@/lib/payments/payouts/earnings-hold";
 import {
   isRestoreMiss,
   parkParentForUnrestoredEnding,
@@ -77,6 +78,18 @@ export type RespondOutcome = { done: true } | { done: false; reason: string };
 export type DeclineOutcome =
   { done: true; restoredFully: boolean } | { done: false; reason: string };
 
+/** Still unanswered past its deadline: an acceptance that moved nothing missed on the deadline. */
+async function lapsedUnanswered(rescheduleRequestId: string): Promise<boolean> {
+  const after = await prisma.rescheduleRequest.findUnique({
+    where: { id: rescheduleRequestId },
+    select: { status: true, expiresAt: true },
+  });
+  return (
+    after?.status === "PENDING_REVIEW" &&
+    after.expiresAt.getTime() <= Date.now()
+  );
+}
+
 export async function acceptProposal(args: {
   rescheduleRequestId: string;
   eventType: EventType;
@@ -89,6 +102,7 @@ export async function acceptProposal(args: {
     where: { id: args.rescheduleRequestId },
     select: {
       id: true,
+      appointmentId: true,
       status: true,
       expiresAt: true,
       proposedTimes: {
@@ -130,13 +144,19 @@ export async function acceptProposal(args: {
     // proposal these released slots carry, and this one is being ACCEPTED, not
     // superseded.
     excludeRescheduleRequestId: request.id,
+    actorUserId: args.resolvedById,
     // ACCEPTED commits with the move or not at all.
     inTx: async (tx, moved) => {
       await closeConfirmedProposal(tx, {
         where: { id: request.id },
         to: "ACCEPTED",
         data: { resolvedById: args.resolvedById },
+        // The deadline is part of the write: an acceptance that reaches its
+        // commit after the proposal lapsed moves nothing.
+        whereAnd: { expiresAt: { gt: new Date() } },
       });
+      // The reallocation buffer lasts only while the proposal is open.
+      await restoreEarningsHold(tx, request.appointmentId);
       // The original times are free now; waitlisters hear in this commit.
       await stageNoticesForFreedWindows(
         tx,
@@ -148,6 +168,12 @@ export async function acceptProposal(args: {
   });
   if (!result.success) {
     // Nothing was written; the proposal stays open unless it was closed under us.
+    if (
+      result.errorCode === "RESCHEDULE_NO_LONGER_OPEN" &&
+      (await lapsedUnanswered(request.id))
+    ) {
+      return { done: false, reason: "PROPOSAL_EXPIRED" };
+    }
     return { done: false, reason: result.errorCode ?? "VALIDATION_FAILED" };
   }
 
@@ -502,21 +528,28 @@ export async function declineProposal(args: {
         select: { startsAt: true },
       });
       const outcome = restoredFully ? "DECLINED" : "RELEASED";
-      await notifyAppointmentRescheduled(declinedUserIds, {
-        ...notificationScope(appt.organizationId),
-        appointmentType: appt.appointmentType,
-        consultantName: consultantUser.name || "Consultant",
-        consulteeName: consulteeUser.name || "Consultee",
-        planTitle,
-        dashboardUrl: notificationHref(appt.organizationId, "appointments"),
-        outcome,
-        ...(earliest ? { oldDateTime: earliest.startsAt.toISOString() } : {}),
-      });
+      // The proposer's request was declined by someone else: required for them.
+      const proposerIds = declinedUserIds.filter((id) => id !== resolvedById);
+      await notifyAppointmentRescheduled(
+        declinedUserIds,
+        {
+          ...notificationScope(appt.organizationId),
+          appointmentType: appt.appointmentType,
+          consultantName: consultantUser.name || "Consultant",
+          consulteeName: consulteeUser.name || "Consultee",
+          planTitle,
+          dashboardUrl: notificationHref(appt.organizationId, "appointments"),
+          outcome,
+          ...(earliest ? { oldDateTime: earliest.startsAt.toISOString() } : {}),
+        },
+        { required: { kind: "REQUEST_DECLINED", recipients: proposerIds } },
+      );
       // #1653 — the email twin; the sender never throws.
       await sendAppointmentRescheduledEmail(
         {
           appointmentId: appt.id,
           userIds: declinedUserIds,
+          requiredFor: proposerIds,
           outcome,
           appointmentType: appt.appointmentType,
           oldStartsAt: earliest?.startsAt ?? null,

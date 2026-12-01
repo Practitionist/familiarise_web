@@ -9,10 +9,11 @@ import {
   transitionRescheduleRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { restoreEarningsHold } from "@/lib/payments/payouts/earnings-hold";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 
 /** Open, preference-bearing reschedules that released any of these slots. */
-export function openPreferenceRequestWhere(
+function openPreferenceRequestWhere(
   releasedOccurrenceIds: string[],
 ): Prisma.RescheduleRequestWhereInput {
   return {
@@ -55,27 +56,19 @@ export async function findAllocationPreference(
 }
 
 /**
- * Close the preference-only reschedule this allocation just answered.
+ * Close the open reschedule requests this allocation answered.
  *
- * Placing replacement times IS the answer to "move these, ideally mornings",
- * so leaving the row PENDING_REVIEW would both mislabel it in the audit trail
- * — it was fulfilled, not lapsed unanswered — and keep its
- * openForAppointmentId reservation held until the hourly expiry sweep, which
- * would block the consultee from rescheduling the same booking again for up
- * to 72 hours.
- *
- * Deliberately scoped to rows carrying NO proposed times. A request that
- * named times and got different ones back has not been accepted, and how that
- * case resolves is existing behaviour (it lapses to EXPIRED) that this change
- * has no business rewriting.
+ * A request that named no times asked for any new time, with or without a
+ * stated preference, so placing one fulfils it: it closes ACCEPTED. A request
+ * that named times and got different ones back closes DECLINED. Either ending
+ * frees `openForAppointmentId`, so the booking can be moved again.
  *
  * resolvedById is left null: the allocator is reached from routes, crons and
  * the auto-confirm path, and inventing an actor here would be worse than
  * recording none.
  *
- * @param excludeRescheduleRequestId #1340 — the proposal this allocation is
- * confirming, which must survive the supersede sweep below so its caller can
- * close it as AUTO_ACCEPTED/ACCEPTED.
+ * @param excludeRescheduleRequestId The proposal this allocation is
+ * confirming, which its caller closes as AUTO_ACCEPTED/ACCEPTED itself.
  */
 export async function resolveConsumedPreferenceRequests(
   tx: Tx,
@@ -84,49 +77,9 @@ export async function resolveConsumedPreferenceRequests(
 ): Promise<void> {
   if (releasedOccurrenceIds.length === 0) return;
 
-  const consumed = await tx.rescheduleRequest.findMany({
-    where: {
-      ...openPreferenceRequestWhere(releasedOccurrenceIds),
-      proposedTimes: { none: {} },
-    },
-    select: { id: true },
-  });
-
-  for (const request of consumed) {
-    try {
-      // The shared transition helper rather than a bare update: reaching a
-      // terminal state is what releases openForAppointmentId and stamps
-      // resolvedAt, and callers must not have to remember that.
-      await transitionRescheduleRequest(tx, {
-        where: { id: request.id },
-        to: "ACCEPTED",
-      });
-    } catch (err) {
-      // Losing the CAS means the initiator withdrew (or the sweep expired the
-      // row) between the read above and here. That is a perfectly good ending
-      // for the request and no reason to roll back an allocation that has
-      // already placed real times — closing the row is bookkeeping, the
-      // booking is the outcome.
-      if (!(err instanceof IllegalTransitionError)) throw err;
-    }
-  }
-
-  // E2E-audit P1 fix — times-bearing proposals must not dangle when the
-  // consultant answers a concrete-times proposal by placing DIFFERENT times
-  // directly on the calendar grid. The proposal used to stay PENDING_REVIEW
-  // for up to its 72h lifetime with openForAppointmentId reserved — and a
-  // stale Accept still passed every guard, re-ran the allocator at the
-  // originally proposed times, and silently deleted the just-placed
-  // confirmed slots. The manual placement IS the answer: close these as
-  // DECLINED so the reschedule machine releases the reservation.
-  //
-  // #1340 — "superseded" means every OTHER open proposal. A confirmation
-  // (auto-confirm or an explicit accept) places the proposal's OWN times, so
-  // without this exclusion the sweep declined the very row its caller was
-  // about to close as AUTO_ACCEPTED/ACCEPTED: the CAS matched zero rows, the
-  // booking moved, and the paperwork said the consultee's request had been
-  // refused.
-  const superseded = await tx.rescheduleRequest.findMany({
+  // Placing times answers every open request on these sessions; the proposal
+  // this allocation confirms is excluded.
+  const answered = await tx.rescheduleRequest.findMany({
     where: {
       releasedOccurrenceIds: { hasSome: releasedOccurrenceIds },
       status: { in: [...RESCHEDULE_OPEN_STATUSES] },
@@ -137,13 +90,14 @@ export async function resolveConsumedPreferenceRequests(
     select: {
       id: true,
       initiatorRole: true,
+      appointmentId: true,
       _count: { select: { proposedTimes: true } },
     },
   });
   // The consultant's own proposal waits on the client's consent; placing other
   // times over it would move the booking without asking.
   if (
-    superseded.some(
+    answered.some(
       (r) => r.initiatorRole === "CONSULTANT" && r._count.proposedTimes > 0,
     )
   ) {
@@ -152,13 +106,42 @@ export async function resolveConsumedPreferenceRequests(
       "PROPOSAL_AWAITING_CLIENT",
     );
   }
-  for (const request of superseded) {
+  // The expert's bare release of a paid session is never placed by the expert
+  // side: the client accepts proposed times, or the expiry restores the original.
+  const bareExpertRelease = answered.filter(
+    (r) => r.initiatorRole === "CONSULTANT" && r._count.proposedTimes === 0,
+  );
+  if (
+    bareExpertRelease.length > 0 &&
+    (await tx.payment.count({
+      where: {
+        appointmentId: { in: bareExpertRelease.map((r) => r.appointmentId) },
+        paymentStatus: "SUCCEEDED",
+      },
+    })) > 0
+  ) {
+    throw new AllocationConflictError(
+      "Propose new times so your client can accept one.",
+      "PROPOSE_TIMES_REQUIRED",
+    );
+  }
+
+  for (const request of answered) {
     try {
+      // The shared transition helper rather than a bare update: reaching a
+      // terminal state is what releases openForAppointmentId and stamps
+      // resolvedAt, and callers must not have to remember that.
       await transitionRescheduleRequest(tx, {
         where: { id: request.id },
-        to: "DECLINED",
+        to: request._count.proposedTimes === 0 ? "ACCEPTED" : "DECLINED",
       });
+      // Placed times end the reallocation buffer: the hold follows the new sessions.
+      await restoreEarningsHold(tx, request.appointmentId);
     } catch (err) {
+      // Losing the CAS means the initiator withdrew (or the sweep expired the
+      // row) between the read above and here. That is a perfectly good ending
+      // for the request and no reason to roll back an allocation that has
+      // already placed real times.
       if (!(err instanceof IllegalTransitionError)) throw err;
     }
   }

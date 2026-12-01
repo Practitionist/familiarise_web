@@ -8,8 +8,8 @@ import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
-  withAppointmentLock,
-  withEventCheckoutLock,
+  renewAppointmentLock,
+  requestLockTiers,
 } from "@/utils/appointmentlock";
 import {
   cancelGatewayOrders,
@@ -28,6 +28,7 @@ import { type AppointmentStatus, CancellationReason } from "@prisma/client";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { refundOnItsWay } from "@/lib/email";
+import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
@@ -52,6 +53,7 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import {
   isFreeCreditIntent,
   isInternalFundedIntent,
+  isPriceFreePayment,
   type FundingRail,
 } from "@/lib/payments/funding-rail";
 import {
@@ -72,7 +74,12 @@ import {
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
-import { isRefusal } from "@/lib/errors/refusal";
+import { isRefusal, Refusal } from "@/lib/errors/refusal";
+import {
+  anySeatCarriesMoney,
+  pendingVoidCancelAction,
+  pendingVoidRefusal,
+} from "@/lib/booking/pending-void-gate";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import {
   classSeriesLedgers,
@@ -80,6 +87,12 @@ import {
   stampWholeEventRefundsOwed,
   type WholeEventRefundSummary,
 } from "@/lib/payments/operations/event-refunds";
+import {
+  cancelRefundReason,
+  type CancelSide,
+  creditCancelRefundReason,
+  wholeEventCancelRefundReason,
+} from "@/lib/payments/operations/refund-cause";
 import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
 import {
   quoteBookingRefund,
@@ -219,6 +232,18 @@ class PlanRefundLandedError extends Error {
       "A refund changed this plan while you were cancelling it. Check the new amount and confirm again.",
     );
     this.name = "PlanRefundLandedError";
+  }
+}
+
+/** Another door settled a voided session this cancel had priced; nothing commits and the next click re-quotes. */
+class VoidSettledElsewhereError extends Error {
+  readonly httpStatus = 409 as const;
+  readonly code = "BOOKING_CHANGED" as const;
+  constructor() {
+    super(
+      "This booking changed while you were cancelling it. Refresh to see where it stands, then try again.",
+    );
+    this.name = "VoidSettledElsewhereError";
   }
 }
 
@@ -365,23 +390,22 @@ function cancelRefundOwed(
   appointmentId: string,
   paymentId: string,
   quote: BookingRefundQuote,
-  isConsultantInitiated: boolean,
+  side: CancelSide,
 ): RefundOwedMarker | null {
   if (quote.creditRestoresInFull) {
     return {
       paymentId,
       amountPaise: null,
       key: cancelRefundKey(appointmentId, paymentId),
-      reason: `cancellation (credit-funded booking, credit restored in full from the ${quote.tierRefundPct}% tier)`,
+      reason: creditCancelRefundReason(quote.tierRefundPct, side),
     };
   }
   if (quote.refundPaise <= 0) return null;
-  const side = isConsultantInitiated ? "consultant" : "consultee";
   return {
     paymentId,
     amountPaise: quote.refundPaise,
     key: cancelRefundKey(appointmentId, paymentId),
-    reason: `cancellation (${quote.refundPct}% per booking-time policy, ${side}-initiated)`,
+    reason: cancelRefundReason(quote.refundPct, side),
   };
 }
 
@@ -479,21 +503,17 @@ type AttendeesByRail = {
   payerOf: Map<string, string>;
 };
 
-/**
- * #1780 R-3 — every attendee of a group event, sorted by how their seat was
- * funded: a paid seat by its payment's rail, a seat with no payment as free.
- * Read off the seats as well as the payments, so a free seat is not skipped.
- */
-/** A seat still held under a SUCCEEDED payment, read on the cancel's own transaction. */
-async function hasPaidLiveSeat(
+/** A buyer seat that is confirmed, or held under a SUCCEEDED payment, read on the cancel's own transaction. */
+async function hasConfirmedSeat(
   tx: Tx,
   appointmentId: string,
 ): Promise<boolean> {
   const seats = await tx.appointmentParticipant.findMany({
     where: { appointmentId, role: "CONSULTEE", ...liveParticipant() },
-    select: { userId: true },
+    select: { userId: true, status: true },
   });
   if (seats.length === 0) return false;
+  if (seats.some((seat) => seat.status !== "HELD")) return true;
   const paid = await tx.payment.count({
     where: {
       appointmentId,
@@ -504,13 +524,24 @@ async function hasPaidLiveSeat(
   return paid > 0;
 }
 
+/**
+ * Every attendee of a group event, sorted by how their seat was
+ * funded: a paid seat by its payment's rail, a seat with no payment as free.
+ * Read off the seats as well as the payments, so a free seat is not skipped.
+ */
 async function eventAttendeesByRail(
   appointmentId: string,
 ): Promise<AttendeesByRail> {
   const [payments, seats] = await Promise.all([
     prisma.payment.findMany({
       where: { appointmentId, ...LIVE_SUCCEEDED_PAYMENT_WHERE },
-      select: { id: true, userId: true, paymentIntent: true },
+      select: {
+        id: true,
+        userId: true,
+        paymentIntent: true,
+        amount: true,
+        originalAmount: true,
+      },
     }),
     prisma.appointmentParticipant.findMany({
       where: { appointmentId, role: "CONSULTEE", ...liveParticipant() },
@@ -530,6 +561,14 @@ async function eventAttendeesByRail(
   for (const p of payments) {
     // A seat given back earlier was already told (and refunded) when it left.
     if (!seated.has(p.userId)) continue;
+    if (
+      isPriceFreePayment({
+        paymentIntent: p.paymentIntent,
+        amountPaise: Number(p.amount),
+        listPricePaise: Number(p.originalAmount),
+      })
+    )
+      continue;
     paid.add(p.userId);
     out.payerOf.set(p.id, p.userId);
     if (isFreeCreditIntent(p.paymentIntent)) out.credits.push(p.userId);
@@ -558,8 +597,8 @@ function attendeeEmailGroups(
   );
   const ok = (ids: string[]) => uniq(ids).filter((id) => !failed.has(id));
   const cash = isClass
-    ? "The sessions not yet held are being refunded to you."
-    : "Your payment for this event is being refunded in full.";
+    ? "Your refund for the sessions not yet held has started and usually reaches you in 5–7 working days."
+    : "Your full refund for this event has started and usually reaches you in 5–7 working days.";
   return [
     { userIds: ok(a.gateway), refundText: cash },
     {
@@ -627,7 +666,11 @@ export async function POST(
         const result = CancelAppointmentSchema.safeParse(parsed);
         if (!result.success) {
           return NextResponse.json(
-            { error: "Validation failed", details: result.error.issues },
+            {
+              error: "Validation failed",
+              code: "VALIDATION_FAILED",
+              details: result.error.issues,
+            },
             { status: 400 },
           );
         }
@@ -640,6 +683,8 @@ export async function POST(
     // Fetch appointment BEFORE transaction to avoid timeout on heavy queries
     const appointment = await prisma.appointment.findUnique({
       where: { id: appointmentId },
+      // Four optional booking branches: one joined statement, not one per level.
+      relationLoadStrategy: "join",
       include: {
         consultation: {
           include: {
@@ -697,7 +742,7 @@ export async function POST(
 
     if (!appointment) {
       return NextResponse.json(
-        { error: "Appointment not found" },
+        { error: "Appointment not found", code: "NOT_FOUND" },
         { status: 404 },
       );
     }
@@ -716,7 +761,10 @@ export async function POST(
 
     if (!actor.authorized) {
       return NextResponse.json(
-        { error: "You are not authorized to cancel this appointment" },
+        {
+          error: "You are not authorized to cancel this appointment",
+          code: "FORBIDDEN",
+        },
         { status: 403 },
       );
     }
@@ -774,9 +822,14 @@ export async function POST(
       planTitle = plan?.title;
     }
 
-    // #1008 — refuse to cancel while a dispute is live on this appointment: the
-    // cancel would fire refunds that double-pay against a gateway chargeback.
-    if (await hasActiveDisputeForAppointment(appointmentId)) {
+    // A live dispute freezes a 1:1 booking: its refund could pay twice against
+    // the chargeback. A class or webinar carries every seat's payment, so one
+    // seat's dispute never blocks the event; that seat's owed refund waits.
+    if (
+      !appointment.class &&
+      !appointment.webinar &&
+      (await hasActiveDisputeForAppointment(appointmentId))
+    ) {
       return NextResponse.json(
         {
           error:
@@ -847,7 +900,18 @@ export async function POST(
     if (appointment.class) eventKind = "class";
     else if (appointment.webinar) eventKind = "webinar";
     const eventId = appointment.class?.id ?? appointment.webinar?.id ?? null;
-    const eventRefundReason = `whole-event ${eventKind ?? "event"} cancellation (${validatedData.reason ?? "cancelled"})`;
+    // Platform staff who are not a party cancel for the platform, not for a side.
+    const staffCancel = isPrivilegedUser && !isParticipant;
+    const cancelSide: CancelSide = staffCancel
+      ? "staff"
+      : isConsultantInitiated
+        ? "consultant"
+        : "consultee";
+    const eventRefundReason = wholeEventCancelRefundReason(
+      eventKind ?? "event",
+      validatedData.reason ?? "cancelled",
+      staffCancel,
+    );
 
     // Transaction for critical database operations only (with increased timeout)
     // #1319 — serialize lifecycle mutations per appointment (lock order:
@@ -861,9 +925,11 @@ export async function POST(
             eventId,
           }
         : null;
+    // Both lock tiers of a run share one deadline, minted when the run starts.
+    const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
     const runCancel = (captureLanded: boolean) =>
-      withEventCheckoutLock(eventCheckoutKey, () =>
-        withAppointmentLock(appointmentId, () =>
+      withEventCheckoutLock(eventCheckoutKey, (renewEventLock) =>
+        withAppointmentLock(appointmentId, (lock) =>
           bookingTransaction(
             async (tx) => {
               // The CAS below is pinned to this read, so a capture committing
@@ -886,7 +952,28 @@ export async function POST(
                 isConsultantInitiated ? "host" : "buyer",
               );
               if (windowRefusal) throw windowRefusal;
+              // A void whose negative verdict is unconfirmed may yet be held, so a class's, a
+              // consultation's or a plan's cancel waits for it; a booking that cost nothing cancels.
               const paidPayment = bookingCtx?.paidPayment ?? null;
+              const waitsOnVerdict = appointment.class
+                ? await anySeatCarriesMoney(tx, appointmentId)
+                : isExclusiveType &&
+                  paidPayment !== null &&
+                  !isPriceFreePayment(paidPayment);
+              if (waitsOnVerdict) {
+                const pending = await pendingVoidRefusal(tx, {
+                  appointmentId,
+                  readerUserId: session.user.id,
+                  action: pendingVoidCancelAction(appointment),
+                });
+                if (pending) {
+                  throw new Refusal({
+                    code: "CANCEL_WAITS_FOR_VERDICT",
+                    userMessage: pending,
+                    context: { appointmentId },
+                  });
+                }
+              }
               // The quote is pure and runs before the CAS, so a click bound to a
               // stale figure is refused with nothing committed.
               const quoted =
@@ -900,7 +987,9 @@ export async function POST(
                       sessionsRefunded: bookingCtx.sessionsRefunded,
                       sessionsCompleted: bookingCtx.sessionsCompleted,
                       scheduledStarts: bookingCtx.scheduledStarts,
+                      nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isSubscription: !!appointment.subscription,
                       isConsultantInitiated,
                       // Both halves are load-bearing: `free_` with a
@@ -1045,14 +1134,15 @@ export async function POST(
               }
 
               // The refund this cancel owes commits with the cancel, so a death
-              // before the refund leaves a marker the retry sweep drives.
+              // before the refund leaves a marker the retry sweep drives. A free
+              // booking owes none: no refund record and no refund notice.
               const owed =
-                quote && paidPayment
+                quote && paidPayment && !isPriceFreePayment(paidPayment)
                   ? cancelRefundOwed(
                       appointmentId,
                       paidPayment.id,
                       quote,
-                      isConsultantInitiated,
+                      cancelSide,
                     )
                   : null;
               // Only the door that owns the marker drives it; a payment already
@@ -1062,6 +1152,23 @@ export async function POST(
                 throw await heldMarkerRefusal(tx, owed.paymentId, {
                   appointmentId,
                 });
+              }
+              // The voided session this cancel priced in full is settled in the same
+              // commit, so the day-14 sweep and the ops door pay nothing more for it.
+              const voidIds = bookingCtx?.unsettledVoidIds ?? [];
+              if (voidIds.length > 0) {
+                const settled = await tx.appointmentOccurrence.updateMany({
+                  where: {
+                    id: { in: voidIds },
+                    completionStatus: "VOIDED",
+                    seatsSettledAt: null,
+                    deletedAt: null,
+                  },
+                  data: { seatsSettledAt: cancellationData.cancelledAt },
+                });
+                if (settled.count !== voidIds.length) {
+                  throw new VoidSettledElsewhereError();
+                }
               }
               // The undelivered share of a credit-funded plan is returned by
               // hand; the durable row commits with the cancel.
@@ -1096,14 +1203,15 @@ export async function POST(
                   now: cancellationData.cancelledAt,
                 });
               }
-              // An expert's own cancel of a paid booking or paid live seat records a
-              // strike; strikes are private to the expert and to operations.
+              // An expert's own cancel of a confirmed booking or seat, free or paid,
+              // records a strike; strikes are private to the expert and to operations.
               if (
                 isExpertSideCancel &&
                 hostProfileId &&
                 (paidPayment !== null ||
+                  observedStatus === "APPROVED" ||
                   (eventKind !== null &&
-                    (await hasPaidLiveSeat(tx, appointmentId))))
+                    (await hasConfirmedSeat(tx, appointmentId))))
               ) {
                 const cancelledSessions =
                   await tx.appointmentOccurrence.findMany({
@@ -1162,10 +1270,9 @@ export async function POST(
                 // filters on `deletedAt: null` (#676 A10, the shape
                 // cleanup-abandoned-payments already writes).
                 data: { deletedAt: new Date() },
-                // Cancel must also sweep UNVERIFIED slots: auto-complete stamps
-                // past-no-meeting sessions UNVERIFIED, and leaving them live keeps
-                // a non-tombstoned row occupying the calendar on a dead booking.
-                fromIn: [...SLOT_RESCHEDULABLE_FROM, "UNVERIFIED"],
+                // An UNVERIFIED session stays as it is: the quote counted it
+                // delivered and it waits on the ops review list for a verdict.
+                fromIn: SLOT_RESCHEDULABLE_FROM,
                 // A booking whose sessions are all delivered or already terminal
                 // is still cancellable; matching no live slot is not a conflict.
                 allowZero: true,
@@ -1215,6 +1322,10 @@ export async function POST(
             {
               maxWait: 10000, // Max time to wait for connection
               timeout: 30000, // 30 second transaction timeout (was 5s default)
+              beforeAttempt: async () => {
+                await renewEventLock();
+                await renewAppointmentLock(lock);
+              },
             },
           ),
         ),
@@ -1378,7 +1489,20 @@ export async function POST(
         ].filter((id): id is string => !!id),
       ),
     );
+    // The host side cancelled: the buyer and every attendee hear it whatever
+    // their switches say; a staff cancel reaches every party but the actor.
+    const hostCancelled =
+      notificationMeta.cancelledBy === notificationMeta.consultantUserId ||
+      (isHostOrgOperator && session.user.id !== consulteeUserId);
+    const bookedUserIds = staffCancel
+      ? userIds.filter((id) => id !== session.user.id)
+      : hostCancelled
+        ? [consulteeUserId, ...attendeeUserIds].filter(
+            (id): id is string => !!id && id !== session.user.id,
+          )
+        : [];
     if (userIds.length > 0) {
+      // A refund still pending at the gateway has started; only a settled one is on its way.
       const refundText =
         refund?.status === "REFUNDED"
           ? refund.rail === "CREDITS"
@@ -1387,7 +1511,9 @@ export async function POST(
               ? "The amount has been returned to the sponsoring organisation's balance."
               : // The amount is in paise, so the currency is INR by construction.
                 refundOnItsWay(refund.amountRefundedPaise, "INR")
-          : undefined;
+          : refund?.status === "PENDING" && refund.amountRefundedPaise > 0
+            ? refundStartedText(refund.amountRefundedPaise, "INR")
+            : undefined;
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
@@ -1407,31 +1533,41 @@ export async function POST(
             )
           : [];
       const [bellResults, ...stagedEmailBatches] = await Promise.all([
-        notifyAppointmentCancelled(userIds, {
-          ...notificationScope(appointment.organizationId),
-          appointmentId,
-          appointmentType: notificationMeta.appointmentType,
-          consultantName: notificationMeta.consultantName || "Consultant",
-          consulteeName: notificationMeta.consulteeName || "Consultee",
-          planTitle: planTitleOrSessionLabel(
-            notificationMeta.planTitle,
-            notificationMeta.appointmentType,
-          ),
-          dateTime: notificationMeta.dateTime,
-          dashboardUrl: notificationHref(
-            appointment.organizationId,
-            "appointments",
-          ),
-          reason: validatedData.reason || undefined,
-          cancelledBy:
-            notificationMeta.cancelledBy ===
-              notificationMeta.consultantUserId ||
-            (isHostOrgOperator && session.user.id !== consulteeUserId)
+        notifyAppointmentCancelled(
+          userIds,
+          {
+            ...notificationScope(appointment.organizationId),
+            appointmentId,
+            appointmentType: notificationMeta.appointmentType,
+            consultantName: notificationMeta.consultantName || "Consultant",
+            consulteeName: notificationMeta.consulteeName || "Consultee",
+            planTitle: planTitleOrSessionLabel(
+              notificationMeta.planTitle,
+              notificationMeta.appointmentType,
+            ),
+            dateTime: notificationMeta.dateTime,
+            dashboardUrl: notificationHref(
+              appointment.organizationId,
+              "appointments",
+            ),
+            reason: validatedData.reason || undefined,
+            cancelledBy: hostCancelled
               ? "consultant"
               : notificationMeta.cancelledBy === consulteeUserId
                 ? "consultee"
                 : "system",
-        }).catch((err) => {
+          },
+          bookedUserIds.length > 0
+            ? {
+                required: {
+                  kind: staffCancel
+                    ? "CANCELLED_BY_STAFF"
+                    : "CANCELLED_BY_HOST",
+                  recipients: bookedUserIds,
+                },
+              }
+            : undefined,
+        ).catch((err) => {
           console.error(
             "Failed to send appointment cancellation notification:",
             err,
@@ -1444,6 +1580,7 @@ export async function POST(
             userIds: group.userIds,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
+            requiredFor: bookedUserIds,
           }).catch(() => []),
         ),
         stageAppointmentCancelledEmail(prisma, {
@@ -1461,6 +1598,7 @@ export async function POST(
           refundUserIds: refund
             ? [consulteeUserId].filter((id): id is string => !!id)
             : [],
+          requiredFor: bookedUserIds,
           dashboardUrl: notificationHref(
             appointment.organizationId,
             "appointments",
@@ -1533,7 +1671,7 @@ export async function POST(
     }
     if (error instanceof Error && error.message === "Appointment not found") {
       return NextResponse.json(
-        { error: "Appointment not found" },
+        { error: "Appointment not found", code: "NOT_FOUND" },
         { status: 404 },
       );
     }

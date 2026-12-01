@@ -53,11 +53,20 @@ const week = (placeable: number) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   (getSession as jest.Mock).mockResolvedValue({ user: { id: "buyer" } });
+  // The route's select: a published public plan of a verified expert.
   db.subscriptionPlan.findUnique.mockResolvedValue({
+    status: "PUBLISHED",
+    visibility: "PUBLIC",
+    organizationId: null,
+    archivedAt: null,
     consultantProfileId: "profile-1",
     sessionsPerWeek: 3,
     sessionDurationInHours: 1,
-    consultantProfile: { user: { timezone: "Asia/Kolkata" } },
+    consultantProfile: {
+      verificationStatus: "VERIFIED",
+      deletedAt: null,
+      user: { timezone: "Asia/Kolkata" },
+    },
   });
 });
 
@@ -83,6 +92,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
     notice:
       "This expert currently has room for about 1 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded.",
     fullyBooked: false,
+    zone: "Asia/Kolkata",
   });
   expect(assessExpertFeasibility).toHaveBeenCalledWith(
     expect.anything(),

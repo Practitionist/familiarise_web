@@ -4,12 +4,13 @@ import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useProvidedZone, useZonedFormat } from "@/lib/time/zoned-format";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 import {
   formatInViewerZone,
   isValidTimeZone,
   zoneLabel,
 } from "@/lib/time/viewer-zone";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarClock,
@@ -20,7 +21,6 @@ import {
   Video,
   MessageSquare,
   Receipt,
-  Star,
   Users,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -30,7 +30,6 @@ import { EmptyState } from "@/components/dashboard/DataCard";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { AppointmentDetailSkeleton } from "@/components/dashboard/DashboardSkeletons";
-import { throwSupportError } from "@/lib/support/error-copy";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { formatRole } from "@/components/collaborators/format";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
@@ -73,17 +72,18 @@ import {
   paymentFundingBreakdown,
   paymentRailLabel,
   receiptHref,
+  viewerWasCharged,
   type PaymentDisplayLike,
 } from "@/lib/appointments/payment-display";
 import {
   paymentDisplayStatus,
+  seatPaymentBadge,
   seatPaymentsByUser,
   summarizeSeatPayments,
 } from "@/lib/appointments/seat-payments";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
   CONSULTEE_JOIN_WINDOW_MS,
-  appointmentStatusChip,
   getOccurrenceVMJoinState,
   isDeadOccurrence,
   isDeliberateEnd,
@@ -98,15 +98,31 @@ import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
 import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
+import { sessionTakesRating } from "@/components/appointments/SessionTimeline";
 import { SessionAttendance } from "./SessionAttendance";
-import { RescheduleProposalCard } from "./RescheduleProposalCard";
+import {
+  RescheduleProposalCard,
+  useRescheduleAnswer,
+} from "./RescheduleProposalCard";
+import {
+  rescheduleAnswersFor,
+  type RescheduleSide,
+} from "@/lib/appointments/reschedule-answer";
 import { LazyAppointmentChatSheet } from "../LazyAppointmentChatSheet";
 import { caseKeyOf } from "@/lib/support/case-key";
+import { sessionReportHref } from "@/lib/support/report-link";
 import { AppointmentSupportStatusCard } from "@/components/support/AppointmentSupportStatusCard";
 import { SessionRatingRow } from "@/components/reviews/SessionRatingRow";
+import { SessionReviewCard } from "@/components/reviews/SessionReviewCard";
 import { useSessionFeedback } from "@/hooks/useSessionFeedback";
-import { ResourceSnapshot, type ResourceHrefs } from "./ResourceSnapshot";
+import {
+  ResourceSnapshot,
+  type ResourceHrefs,
+  type ResourcesWithheld,
+} from "./ResourceSnapshot";
 import { cn } from "@/utils/tailwind";
+import { SeatTrailNote } from "./SeatTrailNote";
+import { useAppointmentDetailQuery } from "./use-appointment-detail-query";
 
 const PARTICIPANTS_PREVIEW = 5;
 
@@ -119,8 +135,30 @@ const SCHEDULE_KEYS = new Set(["reschedule", "new-time", "retime", "timings"]);
 const POST_APPROVAL = new Set<BookingStateKind>([
   "CONFIRMED",
   "AWAITING_ALLOCATION",
+  "BEING_MOVED",
+  "AWAITING_DECISION",
   "COMPLETED",
 ]);
+
+/** Only a booking still waiting on approval or payment holds its sessions; an ended one has released them. */
+const HOLDING_STATES = new Set<BookingStateKind>([
+  "REQUESTED",
+  "AWAITING_PAYMENT",
+]);
+
+/** Before confirmation a trial or a pay-first hold is cancelled; a submitted request is withdrawn. */
+function preApprovalCancelLabel(vm: AppointmentVM): string {
+  if (vm.kind === "TRIAL") return "Cancel trial";
+  return vm.bookingSource === "DIRECT_CHECKOUT"
+    ? "Cancel booking"
+    : "Withdraw request";
+}
+
+/** A trial or a pay-first checkout is the learner's own hold, never an approval. */
+function payFirstKind(vm: AppointmentVM): "trial" | "checkout" | null {
+  if (vm.kind === "TRIAL") return "trial";
+  return vm.bookingSource === "DIRECT_CHECKOUT" ? "checkout" : null;
+}
 
 function initials(name: string): string {
   return name
@@ -271,6 +309,8 @@ interface AppointmentDetailClientProps {
   renderNotices?: (vm: AppointmentVM) => ReactNode;
   /** `<tree>/support/requests` — "Get help" opens this booking's request page (#1527). */
   supportRequestsBase: string;
+  /** Staff viewing someone else's personal dashboard: the owner-only resource reads are not sent. */
+  operatorView: boolean;
 }
 
 export function AppointmentDetailClient({
@@ -285,6 +325,7 @@ export function AppointmentDetailClient({
   renderExtraActions,
   renderNotices,
   supportRequestsBase,
+  operatorView,
 }: AppointmentDetailClientProps) {
   const format = useZonedFormat();
   const { data: session } = useSession();
@@ -303,15 +344,7 @@ export function AppointmentDetailClient({
     isLoading,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ["appointment-detail", appointmentId] as const,
-    queryFn: async (): Promise<TAppointmentDetail> => {
-      const res = await fetch(`/api/appointments/${appointmentId}`);
-      if (!res.ok) await throwSupportError(res, "appointment detail load");
-      const { data } = await res.json();
-      return data;
-    },
-  });
+  } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
 
   // The consultant's two actions on an unpaid approval, which only a 1:1 can be;
   // the callout reads the 429 / 409 answers off the ApiResponseError these throw.
@@ -332,13 +365,21 @@ export function AppointmentDetailClient({
   });
 
   const mapped = detail
-    ? mapAppointmentDetail(detail, role, new Date(), consultantId)
+    ? mapAppointmentDetail(
+        detail,
+        role,
+        new Date(),
+        consultantId,
+        session?.user?.id ?? null,
+      )
     : null;
   // #1540 — which calls of this booking the viewer has already rated, in ONE
   // request; #1554 made the booking one Appointment, so that is one row.
   const sessionFeedback = useSessionFeedback(appointmentId);
   useSetBreadcrumbLabel(mapped?.vm.title);
   const viewerZone = useProvidedZone();
+  // The provided zone, else the browser's once hydrated: what every printed hold time reads in.
+  const { zone: clockZone } = useZoneClock();
   const now = useNowTick();
   const refreshDetail = () => {
     void queryClient.invalidateQueries({
@@ -369,12 +410,38 @@ export function AppointmentDetailClient({
       detail?.appointment.subscription?.status === "APPROVED",
   });
 
+  const moveControl = useRescheduleAnswer(appointmentId, role);
   const payments = detail?.appointment.payment ?? [];
   // #1527 — one request page, two doors: "Get help" opens on the intent
   // options, "Problem with this charge" already on PAYMENT_STATUS.
   const supportHref = `${supportRequestsBase}/${caseKeyOf({ kind: "booking", id: appointmentId })}`;
   const openHelp = (intent?: string) =>
     router.push(intent ? `${supportHref}?intent=${intent}` : supportHref);
+  // Each ended session has its own report, opened on that session whatever else is open on the booking.
+  const reportRowAction = (session: {
+    occurrenceId: string;
+    appointmentId: string | null;
+    endsAt: Date | null;
+    isTentative: boolean;
+    completionStatus: string | null;
+  }): SessionRowAction[] => {
+    const href = sessionReportHref(
+      supportRequestsBase,
+      appointmentId,
+      session,
+      new Date(),
+    );
+    return href
+      ? [
+          {
+            key: `report-${session.occurrenceId}`,
+            label: "Report a problem with this session",
+            href,
+            onSelect: () => router.push(href),
+          },
+        ]
+      : [];
+  };
 
   if (isLoading && !detail) {
     return <AppointmentDetailSkeleton />;
@@ -442,15 +509,16 @@ export function AppointmentDetailClient({
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
     role === "consultant" ? "CONSULTANT" : "CONSULTEE",
-    { joinWindowMs },
+    // Every deadline and time on the page reads in the viewer's profile zone.
+    {
+      joinWindowMs,
+      viewerZone: clockZone,
+      heldOccurrenceIds: sessionFeedback.rateable,
+    },
   );
   const { bookingState, moneyState, nextAction } = presentation;
   const postApproval = POST_APPROVAL.has(bookingState.state);
-  // A confirmed booking wears the learner's Appointments chip; other states say why.
-  const headerChip =
-    role === "consultee" && bookingState.state === "CONFIRMED"
-      ? appointmentStatusChip(vm, role)
-      : toneBadge(bookingState.tone, bookingState.label);
+  const headerChip = toneBadge(bookingState.tone, bookingState.label);
   // #1163 — the proposal card below IS the answer surface; the adapter's
   // "Review reschedule request" list affordance would only link back here.
   // "Report issue" opens the same per-appointment support thread as the
@@ -465,12 +533,14 @@ export function AppointmentDetailClient({
     .filter(
       (item) => item.key !== "cancel" || postApproval || role === "consultee",
     )
+    // A hold whose pay window closed is over; the sweep ends it.
+    .filter(
+      (item) =>
+        item.key !== "cancel" || bookingState.state !== "PAYMENT_LAPSED",
+    )
     .map((item) =>
       item.key === "cancel" && !postApproval
-        ? {
-            ...item,
-            label: vm.kind === "TRIAL" ? "Cancel trial" : "Withdraw request",
-          }
+        ? { ...item, label: preApprovalCancelLabel(vm) }
         : item,
     );
   const heldCount = detail.appointment.occurrences.filter(
@@ -486,6 +556,10 @@ export function AppointmentDetailClient({
   const groupCountLine = usesSessionProgress
     ? presentation.sessionProgress
     : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+  const headerFacts = [
+    vm.meta,
+    vm.group && vm.group.total > 0 ? groupCountLine : null,
+  ].filter((fact): fact is string => Boolean(fact));
   // The consultant's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
@@ -516,9 +590,12 @@ export function AppointmentDetailClient({
           },
         }
       : undefined;
+  // Attendees only: the host and co-hosts sit on the roster but hold no seat.
   const participants = Array.from(
     new Map(
-      detail.appointment.participants.map((seat) => [seat.user.id, seat.user]),
+      detail.appointment.participants
+        .filter((seat) => seat.role === "CONSULTEE")
+        .map((seat) => [seat.user.id, seat.user]),
     ).values(),
   );
   const previewParticipants = participants.slice(0, PARTICIPANTS_PREVIEW);
@@ -526,7 +603,12 @@ export function AppointmentDetailClient({
     0,
     participants.length - PARTICIPANTS_PREVIEW,
   );
-  const manageHref = participantsHref?.(detail) ?? null;
+  // The roster and the seat payments are drawn only when the detail carries
+  // them whole; a list withheld from this viewer is not an empty list.
+  const { rosterVisible, paymentsVisible } = detail;
+  const manageHref = rosterVisible
+    ? (participantsHref?.(detail) ?? null)
+    : null;
   // A group event's money is one row per attendee. The host reads it as a
   // status on each seat plus a total; an attendee's `payments` is already
   // just their own (scopeAppointmentDetail).
@@ -545,18 +627,41 @@ export function AppointmentDetailClient({
   // confirmation" never offered.
   const openProposal = detail.appointment.rescheduleRequests?.[0] ?? null;
   const showSeatSummary = role === "consultant" && isGroup;
+  // Which side of a 1:1 the viewer is a party to; an operator is neither.
+  const requesterUserId =
+    detail.appointment.consultation?.requestedBy?.userId ??
+    detail.appointment.subscription?.requestedBy?.userId ??
+    detail.appointment.trial?.consulteeProfile?.userId;
+  const hostUserId =
+    detail.appointment.consultation?.consultationPlan?.consultantProfile
+      ?.userId ??
+    detail.appointment.subscription?.subscriptionPlan?.consultantProfile
+      ?.userId ??
+    detail.appointment.trial?.consultantProfile?.userId ??
+    detail.appointment.trial?.subscriptionPlan?.consultantProfile?.userId;
+  let viewerSide: RescheduleSide | null = null;
+  if (viewerId && viewerId === requesterUserId) viewerSide = "CONSULTEE";
+  else if (viewerId && viewerId === hostUserId) viewerSide = "CONSULTANT";
+  const moveAnswers = openProposal
+    ? rescheduleAnswersFor({
+        viewerId,
+        viewerSide,
+        proposal: openProposal,
+        readOnly: adapter.readOnly,
+      })
+    : [];
   // Sponsorship is what the money says, not the org tag: checkout stamps
   // `Appointment.organizationId` on a PERSONAL-funded booking too, and that
   // member paid their own card. A group event keeps the tag as its label.
   const sponsoredBy =
     orgName && (isGroup || payments.some(isSponsoredPayment)) ? orgName : null;
-  // Did the viewer pay anything on this page themselves? Names the money door.
-  const hasOwnCharge = payments.some(
-    (p) =>
-      !isSponsoredPayment(p) ||
-      p.childPayments.some((c) => c.userId === viewerId),
-  );
+  // Names the money door: "charge" only where the money state says money was taken.
+  const hasOwnCharge = viewerWasCharged(moneyState.state, payments, viewerId);
   const liveVmOccurrences = vm.occurrences.filter((s) => !isDeadOccurrence(s));
+  // An open move keeps its released session's time until the new one is accepted.
+  const keptSession = openProposal
+    ? vm.occurrences.find((s) => isReleasedForReschedule(s))
+    : undefined;
   // A single-sitting booking's one confirmed session is already the header's
   // date line; the Sessions card stays only while it carries something the
   // header cannot — a held row awaiting payment, or an open proposal.
@@ -594,6 +699,8 @@ export function AppointmentDetailClient({
   const payHref = bookingPayHref(vm);
   const openPendingPayment = () => {
     if (!payHref) return;
+    // Coming back from the pay page reads the paid state, not this cache.
+    refreshDetail();
     if (isExternalPayHref(payHref)) {
       window.open(payHref, "_blank", "noopener,noreferrer");
       return;
@@ -604,7 +711,7 @@ export function AppointmentDetailClient({
   // Each overflow action is placed where it belongs on the page; items the
   // page already covers (Resources, Participants, the Set schedule button) drop.
   const coveredKeys = new Set<string>(["documents"]);
-  if (manageHref) coveredKeys.add("participants");
+  if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
@@ -635,13 +742,6 @@ export function AppointmentDetailClient({
         {scheduleItems.map(renderActionButton)}
       </div>
     ) : null;
-  const showReviewCard =
-    role === "consultee" &&
-    !!vm.consultantProfileId &&
-    (bookingState.state === "COMPLETED" ||
-      detail.appointment.occurrences.some(
-        (o) => o.completionStatus === "COMPLETED",
-      ));
   const showProgress =
     !!vm.group && vm.group.total > 0 && postApproval && !usesSessionProgress;
   const hasDetails =
@@ -700,7 +800,7 @@ export function AppointmentDetailClient({
         : "Session";
 
   let stickyCta: ReactNode = null;
-  if (nextAction.kind === "PAY" && pendingRow && payHref) {
+  if (nextAction.kind === "PAY" && payHref) {
     stickyCta = (
       <Button
         className="w-full bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
@@ -718,6 +818,25 @@ export function AppointmentDetailClient({
     stickyCta = <RowPrimaryAction action={action} size="default" />;
   }
 
+  // A class session the host cancelled stays listed with its make-up state.
+  const classRows = detail.appointment.class
+    ? detail.appointment.occurrences
+    : [];
+  const classCancelledNote = (session: { occurrenceId: string }) => {
+    const row = classRows.find((r) => r.id === session.occurrenceId);
+    if (!row?.hostCancelledAt || row.deletedAt) return null;
+    if (row.seatsSettledAt) return "Cancelled by the host · refunded instead";
+    const makeUp = classRows.find(
+      (r) =>
+        r.ordinal === row.ordinal &&
+        r.id !== row.id &&
+        !isDeadOccurrence(r) &&
+        r.completionStatus !== "VOIDED",
+    );
+    return makeUp
+      ? `Cancelled by the host · make-up ${format(new Date(makeUp.startsAt), "EEE d MMM, h:mm a")}`
+      : "Cancelled by the host · make-up owed";
+  };
   // The plan's weekly count, so the schedule can call out a short week.
   const sessionsPerWeek =
     detail.appointment.subscription?.sessionsPerWeek ??
@@ -745,7 +864,7 @@ export function AppointmentDetailClient({
   const sessionsCard = !soleSession && (
     <Section
       title={
-        heldCount > 0 && !postApproval
+        heldCount > 0 && !postApproval && HOLDING_STATES.has(bookingState.state)
           ? `Sessions · ${heldCount} held`
           : "Sessions"
       }
@@ -784,7 +903,9 @@ export function AppointmentDetailClient({
       {classControls && classActions.notices && (
         <div className="mb-4">{classActions.notices}</div>
       )}
-      {hasConfirmedSessions || hasTentativeSessions ? (
+      {hasConfirmedSessions ||
+      hasTentativeSessions ||
+      vm.occurrences.some((o) => classCancelledNote(o) !== null) ? (
         <SessionSchedule
           renderSessionExtra={(session) => {
             // The host side sees who attended each session.
@@ -803,6 +924,7 @@ export function AppointmentDetailClient({
             // A failing read leaves every row looking unrated; the notice
             // above explains instead.
             if (sessionFeedback.isError) return attendance;
+            if (!sessionTakesRating(session)) return attendance;
             if (role === "consultee" && !canRate && rating === null) {
               return attendance;
             }
@@ -835,10 +957,19 @@ export function AppointmentDetailClient({
               ? classActions.rowActions(session.occurrenceId)
               : []),
             ...returnActions.rowActions(session.occurrenceId),
+            ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
           footnote={returnActions.footnote}
+          cancelledNote={classCancelledNote}
         />
+      ) : keptSession ? (
+        <p className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground tabular-nums">
+            {format(keptSession.startsAt, "EEE d MMM, h:mm a")}
+          </span>
+          {" · "}Being moved: this time stands until the new one is accepted.
+        </p>
       ) : (
         <p className="text-sm text-muted-foreground">
           No sessions scheduled yet.
@@ -847,7 +978,7 @@ export function AppointmentDetailClient({
     </Section>
   );
 
-  const participantsCard = role === "consultant" && (
+  const participantsCard = role === "consultant" && rosterVisible && (
     <Section
       title={
         participants.length > 0
@@ -856,7 +987,12 @@ export function AppointmentDetailClient({
       }
       action={
         manageHref ? (
-          <Button variant="ghost" size="sm" className="-my-1.5 h-8" asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-my-1.5 h-8 min-h-9 sm:min-h-0"
+            asChild
+          >
             <Link href={manageHref}>
               <Users className="mr-1.5 h-3.5 w-3.5" />
               Manage
@@ -874,9 +1010,7 @@ export function AppointmentDetailClient({
           {previewParticipants.map((u) => {
             const seat = isGroup ? seatPayments.get(u.id) : undefined;
             const seatStatus = seat ? paymentDisplayStatus(seat) : null;
-            const seatBadge = seatStatus
-              ? paymentStatusBadge(seatStatus)
-              : null;
+            const seatBadge = seat ? seatPaymentBadge(seat) : null;
             return (
               <span
                 key={u.id}
@@ -914,13 +1048,19 @@ export function AppointmentDetailClient({
 
   // A paid seat that cost nothing (a free event, a full discount) is why a
   // host can read "1 of 2 seats paid" beside nothing collected; name it.
-  const freeSeats = Array.from(seatPayments.values()).filter((row) => {
-    const status = paymentDisplayStatus(row);
-    return (
-      (status === "SUCCEEDED" || status === "PARTIALLY_REFUNDED") &&
-      Number(row.amount) === 0
-    );
-  }).length;
+  // Paid and free seats count live attendee seats only, the same seats "Participants" counts.
+  const liveSeatIds = new Set(participants.map((u) => u.id));
+  const settledLiveSeats = Array.from(seatPayments.entries())
+    .filter(([userId]) => liveSeatIds.has(userId))
+    .map(([, row]) => row)
+    .filter((row) => {
+      const status = paymentDisplayStatus(row);
+      return status === "SUCCEEDED" || status === "PARTIALLY_REFUNDED";
+    });
+  const freeSeats = settledLiveSeats.filter(
+    (row) => Number(row.amount) === 0,
+  ).length;
+  const paidSeats = settledLiveSeats.length - freeSeats;
   const seatRows: Array<[string, number]> = [
     ["Free seats", freeSeats],
     ["Awaiting payment", seatSummary.pending],
@@ -938,126 +1078,131 @@ export function AppointmentDetailClient({
     showBreakdown || creditNotes.length > 0 || ownCoPays.length > 0;
   const paidReceipt = paidRow ? receiptHref(paidRow) : null;
 
-  const paymentCard = (
-    <Section title={showSeatSummary ? "Payments" : "Payment"}>
-      {showSeatSummary ? (
-        payments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No seat has been paid for yet.
-          </p>
-        ) : (
-          <dl className="space-y-1.5 text-sm">
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-muted-foreground">Seats paid</dt>
-              <dd className="font-medium text-foreground tabular-nums">
-                {seatSummary.paid} of {participants.length} seat
-                {participants.length === 1 ? "" : "s"} paid
-              </dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-muted-foreground">Collected</dt>
-              <dd className="font-medium text-foreground tabular-nums">
-                {seatSummary.collectedPaise === 0 &&
-                seatSummary.paid > 0 &&
-                freeSeats === seatSummary.paid
-                  ? "Nothing — every paid seat was free"
-                  : `${formatCurrencyAmount(
-                      seatSummary.collectedPaise,
-                      seatSummary.currency,
-                    )} collected`}
-              </dd>
-            </div>
-            {seatRows
-              .filter(([, count]) => count > 0)
-              .map(([label, count]) => (
-                <div
-                  key={label}
-                  className="flex items-baseline justify-between gap-3"
-                >
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="text-foreground tabular-nums">{count}</dd>
-                </div>
-              ))}
-          </dl>
-        )
-      ) : (
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-foreground">
-              {moneyState.line}
+  // A group event's seat money is drawn only for a viewer who is sent it.
+  const paymentCard =
+    showSeatSummary && !paymentsVisible ? null : (
+      <Section title={showSeatSummary ? "Payments" : "Payment"}>
+        {showSeatSummary ? (
+          payments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No seat has been paid for yet.
             </p>
-            {moneyState.detail && (
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {moneyState.detail}
+          ) : (
+            <dl className="space-y-1.5 text-sm">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground">Seats paid</dt>
+                <dd className="font-medium text-foreground tabular-nums">
+                  {paidSeats} of {participants.length} seat
+                  {participants.length === 1 ? "" : "s"} paid
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground">Collected</dt>
+                <dd className="font-medium text-foreground tabular-nums">
+                  {seatSummary.collectedPaise === 0 &&
+                  freeSeats > 0 &&
+                  paidSeats === 0
+                    ? "Nothing — every paid seat was free"
+                    : `${formatCurrencyAmount(
+                        seatSummary.collectedPaise,
+                        seatSummary.currency,
+                      )} collected`}
+                </dd>
+              </div>
+              {seatRows
+                .filter(([, count]) => count > 0)
+                .map(([label, count]) => (
+                  <div
+                    key={label}
+                    className="flex items-baseline justify-between gap-3"
+                  >
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="text-foreground tabular-nums">{count}</dd>
+                  </div>
+                ))}
+            </dl>
+          )
+        ) : (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">
+                {moneyState.line}
               </p>
+              {moneyState.detail && (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {moneyState.detail}
+                </p>
+              )}
+            </div>
+            {role === "consultee" && isGroup && (
+              <SeatTrailNote appointmentId={appointmentId} />
+            )}
+            {(paidReceipt || role === "consultee") && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                {paidReceipt && (
+                  <a
+                    href={paidReceipt}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
+                  >
+                    <Receipt className="h-3.5 w-3.5" />
+                    View receipt
+                  </a>
+                )}
+                {role === "consultee" && (
+                  <button
+                    type="button"
+                    className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    onClick={() => openHelp("PAYMENT_STATUS")}
+                  >
+                    {hasOwnCharge
+                      ? "Problem with this charge"
+                      : "Problem with this booking"}
+                  </button>
+                )}
+              </div>
+            )}
+            {hasPaymentDetails && (
+              <details className="group border-t border-border pt-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  Payment details
+                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-2 space-y-2">
+                  {showBreakdown && paidRow && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Paid with{" "}
+                      {formatFundingBreakdown(
+                        paidBreakdown,
+                        paidRow.currency ?? "INR",
+                      )}
+                    </p>
+                  )}
+                  {/* A refund's credit note sits beside the charge it reverses. */}
+                  {paidRow &&
+                    creditNotes.map((note) => (
+                      <a
+                        key={note.id}
+                        href={`/api/payments/${paidRow.id}/credit-note/${note.id}/pdf`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block text-xs font-medium text-foreground underline underline-offset-4"
+                      >
+                        Credit note {note.creditNoteNumber}
+                      </a>
+                    ))}
+                  {/* A co-pay the viewer paid themselves keeps its own receipt. */}
+                  {ownCoPays.map((c) => (
+                    <MoneyLine key={c.id} payment={c} />
+                  ))}
+                </div>
+              </details>
             )}
           </div>
-          {(paidReceipt || role === "consultee") && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-              {paidReceipt && (
-                <a
-                  href={paidReceipt}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
-                >
-                  <Receipt className="h-3.5 w-3.5" />
-                  View receipt
-                </a>
-              )}
-              {role === "consultee" && (
-                <button
-                  type="button"
-                  className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                  onClick={() => openHelp("PAYMENT_STATUS")}
-                >
-                  {hasOwnCharge
-                    ? "Problem with this charge"
-                    : "Problem with this booking"}
-                </button>
-              )}
-            </div>
-          )}
-          {hasPaymentDetails && (
-            <details className="group border-t border-border pt-3">
-              <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                Payment details
-                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="mt-2 space-y-2">
-                {showBreakdown && paidRow && (
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    Paid with{" "}
-                    {formatFundingBreakdown(
-                      paidBreakdown,
-                      paidRow.currency ?? "INR",
-                    )}
-                  </p>
-                )}
-                {/* A refund's credit note sits beside the charge it reverses. */}
-                {paidRow &&
-                  creditNotes.map((note) => (
-                    <a
-                      key={note.id}
-                      href={`/api/payments/${paidRow.id}/credit-note/${note.id}/pdf`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block text-xs font-medium text-foreground underline underline-offset-4"
-                    >
-                      Credit note {note.creditNoteNumber}
-                    </a>
-                  ))}
-                {/* A co-pay the viewer paid themselves keeps its own receipt. */}
-                {ownCoPays.map((c) => (
-                  <MoneyLine key={c.id} payment={c} />
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
-      )}
-    </Section>
-  );
+        )}
+      </Section>
+    );
 
   const detailsCard = hasDetails && (
     <Section title="Details">
@@ -1099,12 +1244,20 @@ export function AppointmentDetailClient({
     </Section>
   );
 
+  // Every resource route refuses a closed (soft-deleted) booking and a non-party.
+  let resourcesWithheld: ResourcesWithheld | null = null;
+  if (operatorView) resourcesWithheld = "operator";
+  else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const resourcesCard = (
     <Section title="Resources">
       <ResourceSnapshot
         appointmentId={appointmentId}
         supportsDocuments={supportsDocuments(vm.kind)}
         hrefs={resourceHrefs}
+        withheld={resourcesWithheld}
+        endedRefunded={
+          vm.bucket === "cancelled" && (vm.refunded?.paise ?? 0) > 0
+        }
       />
     </Section>
   );
@@ -1145,13 +1298,66 @@ export function AppointmentDetailClient({
   return (
     <DashboardErrorBoundary>
       <div className={cn("w-full space-y-4", stickyCta && "pb-24 md:pb-0")}>
-        <Button variant="ghost" size="sm" className="-ml-2" asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2 min-h-9 sm:min-h-0"
+          asChild
+        >
           <Link href={backHref}>
             <ArrowLeft className="mr-1.5 h-4 w-4" />
             All appointments
           </Link>
         </Button>
 
+        {/* The one banner: shown whenever this viewer must act. */}
+        <NeedsYouCallout
+          embedded
+          payFirst={payFirstKind(vm)}
+          presentation={presentation}
+          names={names}
+          heldCount={heldCount}
+          pending={pendingRow}
+          onPay={payHref ? openPendingPayment : undefined}
+          onExitSeries={
+            role === "consultee" && detail.appointment.class && viewerId
+              ? () =>
+                  exitClassSeries(detail.appointment.class!.id, viewerId).then(
+                    refreshDetail,
+                  )
+              : undefined
+          }
+          decision={decision}
+          awaitingPayment={
+            role === "consultant" && requestPath
+              ? {
+                  reminderExpiresAt: detail.reminderExpiresAt,
+                  remind: remindMutation.mutateAsync,
+                  withdraw: withdrawMutation.mutateAsync,
+                  onChanged: refreshDetail,
+                }
+              : undefined
+          }
+          moveAnswers={
+            moveAnswers.length > 0
+              ? { answers: moveAnswers, control: moveControl }
+              : undefined
+          }
+          onHelp={() => openHelp()}
+        >
+          {/* The Next up panel carries Join; without a next session time
+              the callout keeps it. */}
+          {nextAction.kind === "JOIN" && canJoinNow && !vm.nextAt ? (
+            <RowPrimaryAction action={action} size="default" />
+          ) : nextAction.kind === "RATE" && rateableSole ? (
+            <SoleSessionRating
+              appointmentId={appointmentId}
+              session={rateableSole}
+              role={role}
+              feedback={sessionFeedback}
+            />
+          ) : null}
+        </NeedsYouCallout>
         <header className="rounded-2xl border border-border/80 bg-card p-5 sm:p-7">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -1159,30 +1365,43 @@ export function AppointmentDetailClient({
             </span>
             <StatusBadge {...headerChip} withDot size="sm" />
           </div>
+          {bookingState.why && (
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {bookingState.why}
+            </p>
+          )}
           <h1 className="mt-2 text-xl font-semibold leading-tight tracking-tight text-foreground sm:text-2xl">
             {vm.title}
           </h1>
-          <div className="mt-3 flex items-center gap-2.5 text-sm text-muted-foreground">
-            <Avatar className="h-7 w-7 shrink-0 border border-border">
-              <AvatarImage
-                src={vm.counterpart.image ?? undefined}
-                alt={vm.counterpart.name}
-              />
-              <AvatarFallback className="text-[11px] font-medium">
-                {initials(vm.counterpart.name) || "?"}
-              </AvatarFallback>
-            </Avatar>
-            {/* The kind is a fact about the booking, so it reads in the
+          {vm.counterpart.audience ? (
+            // A host's webinar or class has no one person to be "with".
+            headerFacts.length > 0 && (
+              <p className="mt-3 text-sm text-muted-foreground">
+                {headerFacts.join(" · ")}
+              </p>
+            )
+          ) : (
+            <div className="mt-3 flex items-center gap-2.5 text-sm text-muted-foreground">
+              <Avatar className="h-7 w-7 shrink-0 border border-border">
+                <AvatarImage
+                  src={vm.counterpart.image ?? undefined}
+                  alt={vm.counterpart.name}
+                />
+                <AvatarFallback className="text-[11px] font-medium">
+                  {initials(vm.counterpart.name) || "?"}
+                </AvatarFallback>
+              </Avatar>
+              {/* The kind is a fact about the booking, so it reads in the
                 eyebrow rather than as a second chip beside the status. */}
-            <p className="min-w-0">
-              with{" "}
-              <span className="font-medium text-foreground">
-                {vm.counterpart.name}
-              </span>
-              {vm.meta ? ` · ${vm.meta}` : ""}
-              {vm.group && vm.group.total > 0 ? ` · ${groupCountLine}` : ""}
-            </p>
-          </div>
+              <p className="min-w-0">
+                with{" "}
+                <span className="font-medium text-foreground">
+                  {vm.counterpart.name}
+                </span>
+                {headerFacts.map((fact) => ` · ${fact}`).join("")}
+              </p>
+            </div>
+          )}
 
           {vm.nextAt && (
             <div className="mt-5 flex flex-wrap items-center gap-4 rounded-xl border border-border/80 bg-muted/40 p-4">
@@ -1200,7 +1419,8 @@ export function AppointmentDetailClient({
                   {format(vm.nextAt, "MMM")}
                 </span>
               </div>
-              <div className="min-w-0 flex-1">
+              {/* A base width: on a phone the countdown and Join wrap below, not beside it. */}
+              <div className="min-w-0 flex-1 basis-44">
                 <p className="text-xs font-medium text-muted-foreground">
                   {heroCaption}
                 </p>
@@ -1294,6 +1514,13 @@ export function AppointmentDetailClient({
               </Button>
             ))}
             {soleSession && scheduleItems.map(renderActionButton)}
+            {/* With the Sessions card folded away, the one session's report sits in the header. */}
+            {soleSession &&
+              reportRowAction(soleSession).map((report) => (
+                <Button key={report.key} variant="outline" size="sm" asChild>
+                  <Link href={report.href ?? "#"}>{report.label}</Link>
+                </Button>
+              ))}
             {renderExtraActions?.(vm, { openChat: setChatTarget })}
           </div>
 
@@ -1302,54 +1529,6 @@ export function AppointmentDetailClient({
               <RatingsUnavailable onRetry={() => sessionFeedback.retry()} />
             </div>
           )}
-
-          <NeedsYouCallout
-            embedded
-            trial={vm.kind === "TRIAL"}
-            presentation={presentation}
-            names={names}
-            heldCount={heldCount}
-            pending={pendingRow}
-            onPay={payHref ? openPendingPayment : undefined}
-            onExitSeries={
-              role === "consultee" && detail.appointment.class && viewerId
-                ? () =>
-                    exitClassSeries(
-                      detail.appointment.class!.id,
-                      viewerId,
-                    ).then(refreshDetail)
-                : undefined
-            }
-            requestAgainHref={
-              vm.consultantProfileId
-                ? `/explore/experts/${vm.consultantProfileId}`
-                : null
-            }
-            decision={decision}
-            awaitingPayment={
-              role === "consultant" && requestPath
-                ? {
-                    remind: remindMutation.mutateAsync,
-                    withdraw: withdrawMutation.mutateAsync,
-                    onChanged: refreshDetail,
-                  }
-                : undefined
-            }
-            onHelp={() => openHelp()}
-          >
-            {/* The Next up panel carries Join; without a next session time
-                the callout keeps it. */}
-            {nextAction.kind === "JOIN" && canJoinNow && !vm.nextAt ? (
-              <RowPrimaryAction action={action} size="default" />
-            ) : nextAction.kind === "RATE" && rateableSole ? (
-              <SoleSessionRating
-                appointmentId={appointmentId}
-                session={rateableSole}
-                role={role}
-                feedback={sessionFeedback}
-              />
-            ) : null}
-          </NeedsYouCallout>
         </header>
 
         <div
@@ -1369,36 +1548,19 @@ export function AppointmentDetailClient({
             {renderNotices?.(vm)}
             {openProposal && (
               <RescheduleProposalCard
-                appointmentId={appointmentId}
                 proposal={openProposal}
                 role={role}
+                answers={moveAnswers}
+                control={moveControl}
                 readOnly={adapter.readOnly}
               />
             )}
-            {/* The public review lives on the expert's profile; this card only
-                links there, and waits until a session has actually run. */}
-            {showReviewCard && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 shadow-sm">
-                <div className="flex min-w-0 items-start gap-3">
-                  <Star className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">
-                      Reviewed this expert?
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Share a public review on {vm.counterpart.name}&apos;s
-                      profile.
-                    </p>
-                  </div>
-                </div>
-                <Button variant="outline" size="sm" asChild>
-                  <Link
-                    href={`/explore/experts/${vm.consultantProfileId}#reviews`}
-                  >
-                    Write or update your review
-                  </Link>
-                </Button>
-              </div>
+            {/* The review route decides whether this learner may review this session. */}
+            {role === "consultee" && (
+              <SessionReviewCard
+                appointmentId={appointmentId}
+                consultantName={vm.counterpart.name}
+              />
             )}
             {sessionsCard}
             {participantsCard}
@@ -1407,22 +1569,22 @@ export function AppointmentDetailClient({
           {compactLayout ? (
             <>
               <div className="flex min-w-0 flex-col gap-4">
-                {paymentCard}
                 {detailsCard}
                 {timelineCard}
               </div>
               <div className="flex min-w-0 flex-col gap-4">
                 {resourcesCard}
                 {helpCard}
+                {paymentCard}
               </div>
             </>
           ) : (
             <aside className="flex min-w-0 flex-col gap-4">
-              {paymentCard}
               {detailsCard}
               {resourcesCard}
-              {timelineCard}
               {helpCard}
+              {paymentCard}
+              {timelineCard}
             </aside>
           )}
         </div>
@@ -1439,6 +1601,7 @@ export function AppointmentDetailClient({
       {/* Mounted HERE, not by each caller: this component renders the
           actions whose clicks open these dialogs. */}
       {adapter.renderDialogs()}
+      {moveControl.dialog}
       {classActions.dialog}
       {returnActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />

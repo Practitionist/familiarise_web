@@ -1,5 +1,5 @@
+import { readJsonBody } from "@/lib/api/parse";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
   applyRateLimit,
@@ -28,15 +28,14 @@ import {
 } from "@/utils/appointmentlock";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import { confirmTrialProposal } from "@/lib/booking/trial-reschedule";
-
-const RespondSchema = z.object({ action: z.enum(["accept", "decline"]) });
+import { RescheduleRespondSchema } from "@/schemas/appointments";
 
 /** Why an accept was refused, in the counterparty's words. */
 const ACCEPT_FAILURE_COPY: Record<string, string> = {
   NO_PROPOSED_TIMES:
     "This request proposes no concrete times — place times on the calendar instead.",
   PROPOSAL_EXPIRED:
-    "This proposal has expired. The released times are back with the consultant to place.",
+    "This proposal has expired, so the session keeps its original time.",
   RESCHEDULE_NO_LONGER_OPEN:
     "This proposal was answered or expired while it was being accepted, so the booking did not move.",
   TIMES_TAKEN:
@@ -80,7 +79,9 @@ export async function POST(
       `${session.user.id}:${appointmentId}`,
     );
     if (apptLimited) return apptLimited;
-    const parsed = RespondSchema.safeParse(await request.json());
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const parsed = RescheduleRespondSchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'action must be "accept" or "decline"' },

@@ -50,6 +50,15 @@ const RETRYABLE = new Set([
   "RATE_LIMITED",
 ]);
 
+function errorCode(error: unknown): string {
+  return error instanceof FileActionError ? error.code : "SERVER_ERROR";
+}
+
+/** Only a failure a second try can cure is retried; a refusal answers the same again. */
+function retryTransient(failures: number, error: unknown): boolean {
+  return failures < 2 && RETRYABLE.has(errorCode(error));
+}
+
 async function getJson<T>(url: string): Promise<T> {
   let res: Response;
   try {
@@ -60,6 +69,9 @@ async function getJson<T>(url: string): Promise<T> {
   if (!res.ok) throw new FileActionError(await friendlyErrorFromResponse(res));
   return res.json();
 }
+
+/** Why the cards are not read: the booking was closed before it ran, or an operator is viewing someone else's booking. */
+export type ResourcesWithheld = "closed" | "operator";
 
 export interface ResourceHrefs {
   documents: string;
@@ -87,7 +99,7 @@ function CardError({
   onRetry,
   notFoundCopy,
 }: Readonly<{ error: unknown; onRetry: () => void; notFoundCopy: string }>) {
-  const code = error instanceof FileActionError ? error.code : "SERVER_ERROR";
+  const code = errorCode(error);
   const copy =
     code === "NOT_FOUND"
       ? notFoundCopy
@@ -101,7 +113,7 @@ function CardError({
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 px-2"
+          className="h-7 px-2 min-h-9 sm:min-h-0"
           onClick={onRetry}
         >
           Retry
@@ -138,6 +150,7 @@ function DocumentsCard({
         `/api/appointments/${encodeURIComponent(appointmentId)}/documents`,
       ),
     staleTime: 30_000,
+    retry: retryTransient,
   });
   if (isLoading) return <Skeleton className="h-16 w-full" />;
   if (error || !data) {
@@ -210,6 +223,7 @@ function MaterialsCard({ appointmentId }: Readonly<{ appointmentId: string }>) {
         `/api/appointments/${encodeURIComponent(appointmentId)}/materials`,
       ),
     staleTime: 60_000,
+    retry: retryTransient,
   });
   if (isLoading) return <Skeleton className="h-12 w-full" />;
   if (error || !data) {
@@ -248,7 +262,12 @@ function MaterialsCard({ appointmentId }: Readonly<{ appointmentId: string }>) {
               </span>
             </span>
             <span className="flex shrink-0 items-center">
-              <Button asChild size="sm" variant="ghost" className="h-7 px-2">
+              <Button
+                asChild
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 min-h-9 sm:min-h-0"
+              >
                 <a
                   href={getMaterialViewerUrl(m.id)}
                   target="_blank"
@@ -263,7 +282,7 @@ function MaterialsCard({ appointmentId }: Readonly<{ appointmentId: string }>) {
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-7 px-2"
+                className="h-7 px-2 min-h-9 sm:min-h-0"
                 aria-label={`Download ${m.name}`}
                 onClick={() => void downloadMaterial(m.id)}
               >
@@ -278,7 +297,7 @@ function MaterialsCard({ appointmentId }: Readonly<{ appointmentId: string }>) {
           type="button"
           size="sm"
           variant="ghost"
-          className="h-7 px-2 text-xs"
+          className="h-7 px-2 text-xs min-h-9 sm:min-h-0"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
         >
@@ -294,7 +313,8 @@ function MaterialsCard({ appointmentId }: Readonly<{ appointmentId: string }>) {
 function RecordingsCard({
   appointmentId,
   href,
-}: Readonly<{ appointmentId: string; href: string }>) {
+  endedRefunded,
+}: Readonly<{ appointmentId: string; href: string; endedRefunded: boolean }>) {
   const format = useZonedFormat();
   const day = (iso: string) => format(iso, "d MMM yyyy");
   const { data, error, isLoading, refetch } = useQuery({
@@ -304,6 +324,7 @@ function RecordingsCard({
         `/api/appointments/${encodeURIComponent(appointmentId)}/recordings`,
       ),
     staleTime: 30_000,
+    retry: retryTransient,
   });
   if (isLoading) return <Skeleton className="h-12 w-full" />;
   if (error || !data) {
@@ -311,16 +332,21 @@ function RecordingsCard({
       <CardError
         error={error}
         onRetry={() => void refetch()}
-        notFoundCopy="Recordings are available to this booking's attendees."
+        notFoundCopy={
+          endedRefunded
+            ? "Recordings are no longer available because this booking was cancelled and refunded."
+            : "Recordings are available to this booking's attendees."
+        }
       />
     );
   }
   const withParts = data.slots.filter((s) => s.parts.length > 0);
   const latest = withParts.at(-1);
   const latestPart = latest?.parts.at(-1);
+  // A cancelled or released session has no recording to explain; the schedule shows it.
   const lastEnded = [...data.slots]
     .reverse()
-    .find((s) => s.state !== "upcoming");
+    .find((s) => s.state !== "upcoming" && s.state !== "cancelled");
   return (
     <div className="space-y-1.5 text-xs">
       <p className="text-foreground">
@@ -345,7 +371,12 @@ function RecordingsCard({
       )}
       <div className="flex flex-wrap items-center gap-2">
         {latest && latestPart && (
-          <Button asChild size="sm" variant="outline" className="h-7">
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="h-7 min-h-9 sm:min-h-0"
+          >
             <Link
               href={`${href}?slot=${latest.ordinal}&r=${encodeURIComponent(latestPart.recordingId)}`}
             >
@@ -365,11 +396,28 @@ export function ResourceSnapshot({
   appointmentId,
   supportsDocuments,
   hrefs,
+  withheld,
+  endedRefunded = false,
 }: Readonly<{
   appointmentId: string;
   supportsDocuments: boolean;
   hrefs: ResourceHrefs;
+  /** Set when the three reads would only be refused: nothing is requested. */
+  withheld: ResourcesWithheld | null;
+  /** The booking was cancelled and money came back: a refused recordings read says why. */
+  endedRefunded?: boolean;
 }>) {
+  if (withheld) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {withheld === "closed"
+          ? "No resources for this booking."
+          : supportsDocuments
+            ? "Only the learner and the expert can open this booking's resources."
+            : "Only the attendees and the host can open this booking's resources."}
+      </p>
+    );
+  }
   return (
     <div className="space-y-5">
       {supportsDocuments && (
@@ -388,7 +436,11 @@ export function ResourceSnapshot({
       </Card>
       <div className="border-t border-border" />
       <Card title="Recordings" icon={Video}>
-        <RecordingsCard appointmentId={appointmentId} href={hrefs.recordings} />
+        <RecordingsCard
+          appointmentId={appointmentId}
+          href={hrefs.recordings}
+          endedRefunded={endedRefunded}
+        />
       </Card>
     </div>
   );

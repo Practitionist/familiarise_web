@@ -68,10 +68,11 @@
 
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import type { Db } from "@/lib/prisma";
+import type { Db, PrismaLike } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
   purgeRecordingSurfaces,
+  purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
@@ -82,10 +83,10 @@ import {
 } from "@/lib/auth/session-access-log";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
-import {
-  removeCollaboratorStanding,
-  type CollaborationRef,
-} from "@/lib/collaborators/standing";
+import { endCollaborationsForUser } from "@/lib/collaborators/ending";
+import { sendOwedCohostEmails } from "@/lib/collaborators/notifications";
+import type { PlanRef } from "@/lib/collaborators/team";
+import type { OwedCohostEmails } from "@/lib/email/senders/collaborators";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   createRunFailureReporter,
@@ -95,13 +96,22 @@ import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { liveParticipant } from "@/lib/booking/participants";
+import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
+import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
+import {
+  checkActiveAppointments,
+  type ActiveAppointmentsResult,
+} from "@/lib/booking/active-appointments";
 import { eraseUserSessionDocuments } from "@/lib/documents/document-erasure";
 import {
   purgeErasedCreatorFiles,
   scrubDigitalProductsTx,
 } from "@/lib/digital-products/erasure";
 import { scrubMailFootprintTx } from "./mail-footprint";
+import {
+  abortUserUploadsTx,
+  releaseErasedUserUploads,
+} from "@/lib/storage/multipart-upload";
 import { NULLED_REFERRAL_SIGNALS } from "@/lib/compliance/signal-retention";
 import {
   removeSupportAttachmentObjects,
@@ -202,6 +212,197 @@ export async function moneyInFlightForUser(
     orgInvoicesAsSoleOwner,
     liveDisputes,
   };
+}
+
+export interface LiveBookings {
+  /** Consultations still pending, approved or awaiting payment. */
+  activeConsultations: number;
+  /** Plans still pending, approved or awaiting payment. */
+  activeSubscriptions: number;
+  /** Trials scheduled or awaiting payment. */
+  activeTrials: number;
+  /** Class or webinar seats on an event with a session ahead or under way. */
+  activeEventSeats: number;
+}
+
+const ACTIVE_BOOKING_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "APPROVED_PENDING_PAYMENT",
+] as const;
+
+/**
+ * Bookings the user still holds as a learner. Erasure never cancels a booking:
+ * the self-serve delete and the admin process route both refuse with
+ * ERASURE_BLOCKED_ACTIVE_BOOKINGS until each is cancelled or left through its
+ * own door, because a scrubbed learner cannot sign in to attend or cancel.
+ */
+export async function liveBookingsForUser(
+  db: PrismaLike,
+  userId: string,
+  now: Date = new Date(),
+): Promise<LiveBookings> {
+  const [
+    activeConsultations,
+    activeSubscriptions,
+    activeTrials,
+    activeEventSeats,
+  ] = await Promise.all([
+    db.consultation.count({
+      where: {
+        requestedBy: { userId },
+        status: { in: [...ACTIVE_BOOKING_STATUSES] },
+      },
+    }),
+    db.subscription.count({
+      where: {
+        requestedBy: { userId },
+        status: { in: [...ACTIVE_BOOKING_STATUSES] },
+      },
+    }),
+    db.trial.count({
+      where: {
+        consulteeProfile: { userId },
+        status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
+      },
+    }),
+    db.appointment.count({
+      where: {
+        deletedAt: null,
+        OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
+        participants: {
+          some: { ...paidParticipant(userId), role: "CONSULTEE" },
+        },
+        // Until the session ends: a learner in a session under way is still seated.
+        occurrences: { some: { ...LIVE_SLOT_WHERE, endsAt: { gt: now } } },
+      },
+    }),
+  ]);
+  return {
+    activeConsultations,
+    activeSubscriptions,
+    activeTrials,
+    activeEventSeats,
+  };
+}
+
+/** The removal rule's open bookings, plus the sessions under way that rule stops counting at their start. */
+export type HostedBookings = ActiveAppointmentsResult & {
+  breakdown: ActiveAppointmentsResult["breakdown"] & {
+    /** Live sessions that have started and not ended, on a webinar the user hosts or a webinar or class they co-host. */
+    sessionsUnderWay: number;
+  };
+};
+
+/**
+ * Bookings the user still hosts or co-hosts as an expert; null with no expert
+ * profile. Both erasure doors refuse with ERASURE_BLOCKED_ACTIVE_APPOINTMENTS
+ * while any is open: a scrubbed expert cannot sign in to deliver or cancel.
+ */
+export async function hostedBookingsForUser(
+  db: PrismaLike,
+  userId: string,
+  now: Date = new Date(),
+): Promise<HostedBookings | null> {
+  const profile = await db.consultantProfile.findFirst({
+    where: { userId },
+    select: { id: true },
+  });
+  if (!profile) return null;
+  const acceptedCoHost = {
+    collaborators: {
+      some: { consultantProfileId: profile.id, status: "ACCEPTED" as const },
+    },
+  };
+  const [open, sessionsUnderWay] = await Promise.all([
+    checkActiveAppointments(profile.id, db, "removal", now),
+    // The removal rule counts a hosted webinar while `startsAt >= now` and a
+    // co-hosted session while `startsAt > now`. Each arm here starts where that
+    // one stops, on the same `now`, and runs until the session ends.
+    db.appointmentOccurrence.count({
+      where: {
+        ...LIVE_SLOT_WHERE,
+        endsAt: { gt: now },
+        OR: [
+          {
+            startsAt: { lt: now },
+            appointment: {
+              deletedAt: null,
+              webinar: { webinarPlan: { consultantProfileId: profile.id } },
+            },
+          },
+          {
+            startsAt: { lte: now },
+            appointment: {
+              deletedAt: null,
+              OR: [
+                { webinar: { webinarPlan: acceptedCoHost } },
+                { class: { classPlan: acceptedCoHost } },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  ]);
+  const underWay =
+    sessionsUnderWay > 0
+      ? `${sessionsUnderWay} ${sessionsUnderWay === 1 ? "session" : "sessions"} under way`
+      : null;
+  return {
+    hasActive: open.hasActive || sessionsUnderWay > 0,
+    total: open.total + sessionsUnderWay,
+    breakdown: { ...open.breakdown, sessionsUnderWay },
+    details: [open.details, underWay].filter(Boolean).join(", ") || undefined,
+  };
+}
+
+/** True when the user still holds any live booking. */
+export function hasLiveBookings(counts: LiveBookings): boolean {
+  return Object.values(counts).some((n) => n > 0);
+}
+
+/** What on the booking side still blocks an erasure: what the user hosts, else what they hold as a learner. */
+export type ErasureBookingBlock =
+  | { kind: "hosted"; hosted: HostedBookings }
+  | { kind: "held"; held: LiveBookings };
+
+/**
+ * The one booking-side question of an erasure, asked by both doors before the
+ * scrub and again by the scrub on its own transaction; null when nothing blocks.
+ */
+export async function erasureBookingBlock(
+  db: PrismaLike,
+  userId: string,
+): Promise<ErasureBookingBlock | null> {
+  const hosted = await hostedBookingsForUser(db, userId);
+  if (hosted?.hasActive) return { kind: "hosted", hosted };
+  const held = await liveBookingsForUser(db, userId);
+  return hasLiveBookings(held) ? { kind: "held", held } : null;
+}
+
+/** The scrub found a booking the door's check did not see; its transaction rolled back, so nothing was scrubbed. */
+export class ErasureBlockedByBookingsError extends Error {
+  constructor(readonly block: ErasureBookingBlock) {
+    super("Erasure is blocked by a live booking");
+    this.name = "ErasureBlockedByBookingsError";
+  }
+}
+
+/** The live bookings in words, for a refusal: "1 plan, 2 class or webinar seats". */
+export function describeLiveBookings(counts: LiveBookings): string {
+  const part = (n: number, one: string, many: string) =>
+    n > 0 ? [`${n} ${n === 1 ? one : many}`] : [];
+  return [
+    ...part(counts.activeConsultations, "consultation", "consultations"),
+    ...part(counts.activeSubscriptions, "plan", "plans"),
+    ...part(counts.activeTrials, "trial", "trials"),
+    ...part(
+      counts.activeEventSeats,
+      "class or webinar seat",
+      "class or webinar seats",
+    ),
+  ].join(", ");
 }
 
 /**
@@ -875,9 +1076,14 @@ export async function scrubUser(
       Boolean(a.razorpayContactId || a.razorpayFundAccId),
     );
 
-  let collaborationsRemoved: CollaborationRef[] = [];
+  // The plans whose revocation the erasure request's outbox owns.
+  let collaborationsRemoved: PlanRef[] = [];
+  // The collaborator intents written when no request owns an outbox.
+  let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
+  let owedCohostEmails: OwedCohostEmails[] = [];
   let archivedProducts: { consultantProfileId: string; slug: string }[] = [];
   let supportAttachmentPathsToRemove: string[] = [];
+  let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let erasureRequestId: string | null = null;
   let principalOutboxQueued = false;
   let endedSessions: EndedSessions[] = [];
@@ -901,6 +1107,11 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
+
+    // Read after the update above holds the user's row, so a booking that
+    // committed since the door's check is refused here and the scrub rolls back.
+    const block = await erasureBookingBlock(tx, userId);
+    if (block) throw new ErasureBlockedByBookingsError(block);
 
     if (memberships.length > 0) {
       await tx.membership.updateMany({
@@ -971,6 +1182,8 @@ export async function scrubUser(
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
+    // A verify that commits later finds its session ABORTED and creates no recording.
+    abortedUploads = await abortUserUploadsTx(tx, userId);
     // Matched by the pre-erasure address, which the user update above replaces.
     await scrubMailFootprintTx(tx, { userId, email: existing.email });
     // Users are scrubbed, not deleted, so the cascade on these never fires.
@@ -982,22 +1195,41 @@ export async function scrubUser(
       data: NULLED_REFERRAL_SIGNALS,
     });
 
-    // #1580 — an erased consultant otherwise stays an ACCEPTED collaborator in
-    // every split and roster; the same flip the moderation ban runs.
-    collaborationsRemoved = await removeCollaboratorStanding(tx, userId);
-
-    // #1593 — the OUTBOX: every Stream revocation this scrub owes is a durable
-    // row before the side effect is attempted, in the same transaction as the
-    // rows it follows from, so a crash between commit and Stream leaves a
-    // sweep-visible debt rather than a silent one. The post-commit attempt
-    // below completes the row; the retry sweep drains whatever it could not.
+    // The request being processed owns an outbox: every Stream revocation the
+    // scrub owes is a durable row in this transaction, before the side effect
+    // is attempted. The post-commit attempt completes the row and the retry
+    // sweep drains whatever it could not.
     const request = await tx.erasureRequest.findFirst({
       where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
       orderBy: { requestedAt: "desc" },
       select: { id: true },
     });
     erasureRequestId = request?.id ?? null;
-    if (erasureRequestId && tx.streamRevocationRetry?.createMany) {
+    const ownsRevocationOutbox = Boolean(
+      erasureRequestId && tx.streamRevocationRetry?.createMany,
+    );
+
+    // An erased consultant leaves every team, as a banned one does. Their
+    // access is recorded in the outbox when the scrub has one; otherwise each
+    // ending writes the collaborator intent.
+    const endedCollaborations = await endCollaborationsForUser(tx, userId, {
+      endedByUserId: null,
+      ownRevocationQueue: ownsRevocationOutbox,
+    });
+    owedCohostEmails = endedCollaborations.flatMap(
+      (ended) => ended.notices.learnerEmails ?? [],
+    );
+    if (ownsRevocationOutbox) {
+      collaborationsRemoved = endedCollaborations.map((ended) => ended.ref);
+    } else {
+      collaboratorIntents = endedCollaborations.flatMap((ended) =>
+        ended.revocationGeneration
+          ? [{ ref: ended.ref, generation: ended.revocationGeneration }]
+          : [],
+      );
+    }
+
+    if (erasureRequestId && ownsRevocationOutbox) {
       await tx.streamRevocationRetry.createMany({
         data: [
           ...collaborationsRemoved.map(({ planType, planId }) => ({
@@ -1142,16 +1374,15 @@ export async function scrubUser(
   for (const { planType, planId } of collaborationsRemoved) {
     let error: string | null = null;
     try {
-      // Lazy: the service pulls Stream and Novu, which the scrub does not need
-      // unless a collaboration was actually flipped.
-      const { revokeCollaboratorAccess } =
-        await import("@/lib/collaborators/service");
-      const { success } = await revokeCollaboratorAccess(
-        planType,
-        planId,
+      // Lazy: the scrub needs Stream only when a collaboration was flipped.
+      // The erasure's own outbox row owns the retry, so the drive is unbudgeted.
+      const { driveCollaboratorRevocation } =
+        await import("@/lib/stream/collaborator-access");
+      error = await driveCollaboratorRevocation(
+        { planType, planId },
         userId,
+        Number.POSITIVE_INFINITY,
       );
-      if (!success) error = "Collaborator Stream access not fully revoked";
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught);
     }
@@ -1188,6 +1419,28 @@ export async function scrubUser(
           extra: { planType, planId },
         }),
       );
+  }
+
+  // Without an outbox of its own the scrub drives each collaborator intent
+  // once; an attempt that fails leaves the intent owed to the retry sweep.
+  if (collaboratorIntents.length > 0) {
+    try {
+      const { revokeCollaboratorAccess } =
+        await import("@/lib/stream/access-revocation");
+      for (const { ref, generation } of collaboratorIntents) {
+        await revokeCollaboratorAccess(ref, userId, generation);
+      }
+    } catch (caught) {
+      reportSentryError(caught, {
+        subsystem: "compliance",
+        op: "scrubUser.revokeCollaboratorAccess",
+      });
+    }
+  }
+
+  // The seat holders' bell committed with the scrub; their email is its copy.
+  if (owedCohostEmails.length > 0) {
+    await sendOwedCohostEmails(owedCohostEmails, "scrubUser");
   }
 
   const principalFailures = await settlePrincipalStreamErasure(
@@ -1232,6 +1485,8 @@ export async function scrubUser(
     now,
   );
 
+  const uploadFailures = await releaseErasedUserUploads(abortedUploads, userId);
+
   const vendorFailures = [
     ...paymentFailures,
     ...principalFailures,
@@ -1239,6 +1494,7 @@ export async function scrubUser(
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
+    ...uploadFailures,
   ];
 
   const notificationFailures = await offboardNotificationVendor(userId);
@@ -1251,6 +1507,18 @@ export async function scrubUser(
     now,
   );
   vendorFailures.push(...notificationFailures);
+
+  // Last, so a purge failure cannot skip the steps above: cached testimonials carry the reviewer's and expert's names.
+  const reviewCount =
+    (await prisma.consultantReview?.count?.({
+      where: {
+        OR: [
+          { consulteeProfile: { userId } },
+          { consultantProfile: { userId } },
+        ],
+      },
+    })) ?? 0;
+  if (reviewCount > 0) purgeReviewSurfaces();
 
   return {
     scrubbed: true,

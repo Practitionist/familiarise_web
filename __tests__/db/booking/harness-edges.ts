@@ -24,6 +24,15 @@ export function rateLimitMock(): object {
   };
 }
 
+/** The gateway barrel: no order is minted unless a case sets one, and a cancel answers nothing. */
+export function gatewayMock(): object {
+  return {
+    __esModule: true,
+    createPaymentIntent: jest.fn(),
+    cancelPaymentIntent: jest.fn(async () => undefined),
+  };
+}
+
 /** Chat access revocation does nothing. */
 export function chatRevocationMock(): object {
   return {
@@ -33,11 +42,48 @@ export function chatRevocationMock(): object {
   };
 }
 
-/** Staged notifications are never flushed. */
+/** Staged notifications are staged for real and never flushed. */
 export function noFlushMock(): object {
   return {
     __esModule: true,
     flushNotificationsAfter: jest.fn(async () => undefined),
+    stageNowAttemptAfter: jest.fn(
+      async (_label: string, stage: () => Promise<unknown>) => {
+        await stage();
+      },
+    ),
+  };
+}
+
+/** The gateway reads a discovery suite answers: one payment, and a page of each list. */
+export const gatewayReads = {
+  fetchPayment: jest.fn(),
+  listRefunds: jest.fn(),
+  fetchRefund: jest.fn(),
+  listDisputes: jest.fn(),
+};
+
+/** The Razorpay core with a client that only reads a payment, the refund list from `gatewayReads`, and no breaker. */
+export function razorpayCoreMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    listRazorpayRefundsCreatedBetween: (...a: unknown[]) =>
+      gatewayReads.listRefunds(...a),
+    fetchRazorpayRefundEntity: (...a: unknown[]) =>
+      gatewayReads.fetchRefund(...a),
+    getRazorpayClient: () => ({
+      payments: { fetch: (...a: unknown[]) => gatewayReads.fetchPayment(...a) },
+    }),
+    withRazorpaySdkTimeout: (_op: string, call: () => Promise<unknown>) =>
+      call(),
+  };
+}
+
+/** The dispute client with its list read from `gatewayReads`. */
+export function razorpayDisputesMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
+    listRazorpayDisputes: (...a: unknown[]) => gatewayReads.listDisputes(...a),
   };
 }
 
@@ -45,3 +91,52 @@ export function noFlushMock(): object {
 export const refundDoor = jest.requireMock(
   "../../../lib/payments/operations/booking-refund",
 ) as { refundBookingPayment: jest.Mock };
+
+/** The back-office admin an Ops door suite acts as; a suite seeds the user and sets `id`. */
+export const opsAdmin = { id: "" };
+
+/** Back-office auth answers `opsAdmin`, freshly signed in, so step-up passes. */
+export function opsAdminAuthMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/auth-helpers"),
+    requireBackofficeSurface: async () => ({
+      session: {
+        user: { id: opsAdmin.id, role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    }),
+  };
+}
+
+/** No money-ops budget is spent. */
+export function moneyBudgetMock(): object {
+  return {
+    __esModule: true,
+    assertMoneyOpsBudget: jest.fn(async () => undefined),
+  };
+}
+
+/** The gateway barrel for a checkout: every order gets a fresh id, and a cancel answers nothing. */
+export function orderGatewayMock(): object {
+  return {
+    __esModule: true,
+    createPaymentIntent: jest.fn(async () => ({
+      id: `order_${globalThis.crypto.randomUUID()}`,
+      client_secret: null,
+    })),
+    cancelPaymentIntent: jest.fn(async () => undefined),
+  };
+}
+
+/** Every consent check passes. */
+export function consentGrantedMock(): object {
+  return { __esModule: true, checkConsent: jest.fn(async () => true) };
+}
+
+/** Emails render to a fixed body, so staging never loads the templates. */
+export function renderedEmailMock(): object {
+  return {
+    __esModule: true,
+    renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+  };
+}

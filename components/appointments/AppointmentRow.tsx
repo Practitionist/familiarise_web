@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
   appointmentStatusChip,
+  appointmentStatusLine,
   getProximityLabel,
 } from "@/lib/appointments/occurrences";
-import { noSessionLabel } from "@/lib/appointments/bucket";
+import { listedAt, noSessionLabel } from "@/lib/appointments/bucket";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import {
@@ -17,8 +17,10 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
+import { formatRole } from "@/components/collaborators/format";
 import { RowPrimaryAction } from "./RowPrimaryAction";
 import { RowOverflowMenu } from "./RowOverflowMenu";
+import { CounterpartAvatar } from "./CounterpartAvatar";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
@@ -27,15 +29,6 @@ export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CLASS: "Class",
   TRIAL: "Trial",
 };
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("");
-}
 
 interface AppointmentRowProps {
   vm: AppointmentVM;
@@ -64,24 +57,27 @@ export function AppointmentRow({
   const action = adapter.primaryAction(vm);
   const overflow = adapter.overflowItems(vm);
   const badge = appointmentStatusChip(vm, adapter.role);
+  // An ended row says why, as its page does.
+  const endedLine =
+    vm.bucket === "cancelled" ? appointmentStatusLine(vm, adapter.role) : "";
   const proximity =
     vm.bucket === "past" || vm.bucket === "cancelled"
       ? null
-      : getProximityLabel(vm.nextAt);
+      : getProximityLabel(vm.nextAt, viewerZone.zone);
 
-  const timeLabel = vm.nextAt
-    ? formatInViewerZone(vm.nextAt, viewerZone.zone, "h:mm a")
+  // An open move keeps its session's time until answered; the chip says "Being moved".
+  const shownAt = listedAt(vm);
+  const timeLabel = shownAt
+    ? formatInViewerZone(shownAt, viewerZone.zone, "h:mm a")
     : noSessionLabel(vm.needsActionReason);
-  const endOfAnchor = vm.nextAt
+  const endOfAnchor = shownAt
     ? vm.occurrences.find(
-        (s) => s.startsAt.getTime() === vm.nextAt?.getTime() && s.endsAt,
+        (s) => s.startsAt.getTime() === shownAt.getTime() && s.endsAt,
       )?.endsAt
     : null;
   // Labelled only when the zone is not the viewer's own (a fallback zone).
   const zoneSuffix =
-    vm.nextAt && !viewerZone.own
-      ? ` ${zoneLabel(vm.nextAt, viewerZone.zone)}`
-      : "";
+    shownAt && !viewerZone.own ? ` ${zoneLabel(shownAt, viewerZone.zone)}` : "";
 
   const open = onOpen ? () => onOpen(vm) : undefined;
 
@@ -115,15 +111,11 @@ export function AppointmentRow({
     >
       {/* Identity */}
       <div className="flex items-center gap-3 min-w-0 flex-1">
-        <Avatar className="h-10 w-10 shrink-0 border border-border">
-          <AvatarImage
-            src={vm.counterpart.image ?? undefined}
-            alt={vm.counterpart.name}
-          />
-          <AvatarFallback className="text-xs font-medium">
-            {initials(vm.counterpart.name) || "?"}
-          </AvatarFallback>
-        </Avatar>
+        <CounterpartAvatar
+          counterpart={vm.counterpart}
+          className="h-10 w-10 shrink-0 border border-border"
+          fallbackClassName="text-xs font-medium"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
             <p className="font-medium text-sm text-foreground truncate">
@@ -134,13 +126,19 @@ export function AppointmentRow({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
-            <span className="truncate">{vm.counterpart.name}</span>
+            {/* A host's own webinar or class has no one person to name. */}
+            {!vm.counterpart.audience && (
+              <span className="truncate">{vm.counterpart.name}</span>
+            )}
             {vm.collaboratorRole && (
               <span className="shrink-0 rounded bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300 px-1.5 py-px text-[10px] font-medium">
-                {vm.collaboratorRole}
+                {formatRole(vm.collaboratorRole)}
               </span>
             )}
             {vm.meta && <span className="truncate">{vm.meta}</span>}
+            {endedLine && endedLine !== vm.meta && (
+              <span className="truncate">{endedLine}</span>
+            )}
             {vm.group && (
               <span className="shrink-0 font-medium text-foreground/80">
                 {vm.group.completed}/{vm.group.total} sessions
@@ -166,8 +164,8 @@ export function AppointmentRow({
         </div>
       </div>
 
-      {/* Schedule + status + actions */}
-      <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-[52px] sm:pl-0">
+      {/* Schedule + status + actions; on a phone the actions wrap under the time. */}
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-[52px] sm:pl-0">
         <div className="text-right shrink-0">
           <p className="text-sm font-medium text-foreground tabular-nums">
             {timeLabel}
@@ -188,7 +186,7 @@ export function AppointmentRow({
           )}
         </div>
         <StatusBadge {...badge} withDot size="sm" />
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
           <RowPrimaryAction action={action} onView={open} />
           <RowOverflowMenu items={overflow} />
         </div>

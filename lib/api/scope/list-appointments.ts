@@ -18,12 +18,18 @@
  */
 
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { readOrgOwnerUserIds } from "@/lib/enterprise/related-party";
 import type { AppointmentsType, Prisma } from "@prisma/client";
 import type { Scope } from "./parse";
 import { assertNeverScope, ORG_SCOPE_READABLE_STATUSES } from "./parse";
+import { parkedSessionCounts } from "@/lib/booking/awaiting-decision";
+import { planEndedOf } from "@/lib/appointments/list-status-facts";
 
 /** Live sessions a list row carries; the rest are counted, not loaded. */
 const LIST_UPCOMING_OCCURRENCES = 3;
@@ -35,6 +41,7 @@ const LIST_OCCURRENCE_SELECT = {
   endsAt: true,
   isTentative: true,
   completionStatus: true,
+  outcome: true,
   deletedAt: true,
   meeting: { select: { endedAt: true, endedReason: true } },
 } satisfies Prisma.AppointmentOccurrenceSelect;
@@ -111,7 +118,11 @@ function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId: uid } } },
     { subscription: { requestedBy: { userId: uid } } },
-    { participants: { some: liveParticipant(uid) } },
+    {
+      participants: {
+        some: { ...liveParticipant(uid), ...NOT_COLLABORATOR_ROW },
+      },
+    },
   ];
 }
 
@@ -266,12 +277,25 @@ export async function listAppointmentsScoped(
           orderBy: { startsAt: "asc" },
           take: LIST_UPCOMING_OCCURRENCES,
         },
+        // Settled charges, so a paid plan waiting for its times is not read as
+        // unpaid; joined into the same statement.
         _count: {
-          select: { occurrences: { where: { deletedAt: null } } },
+          select: {
+            occurrences: { where: { deletedAt: null } },
+            payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+          },
+        },
+        // The open move, so a booking being rescheduled reads "Being moved".
+        rescheduleRequests: {
+          where: { status: { in: RESCHEDULE_OPEN_STATUSES } },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { initiatorRole: true, expiresAt: true, originStatus: true },
         },
         consultation: {
           select: {
             status: true,
+            bookingSource: true,
             consultationPlan: {
               select: {
                 title: true,
@@ -292,9 +316,15 @@ export async function listAppointmentsScoped(
         subscription: {
           select: {
             status: true,
+            bookingSource: true,
+            // The plan end, read as every other surface reads it.
+            planEndsAt: true,
+            schedulingPeriodStartsAt: true,
+            schedulingTimezone: true,
             subscriptionPlan: {
               select: {
                 title: true,
+                durationInMonths: true,
                 consultantProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
@@ -363,10 +393,15 @@ export async function listAppointmentsScoped(
     }),
   ]);
 
-  const owners =
+  const [owners, parked] = await Promise.all([
     params.scope.kind === "org"
-      ? await readOrgOwnerUserIds(prisma, params.scope.orgId)
-      : null;
+      ? readOrgOwnerUserIds(prisma, params.scope.orgId)
+      : null,
+    parkedSessionCounts(
+      prisma,
+      items.map((a) => a.id),
+    ),
+  ]);
   const pastIds = items
     .filter((a) => a.occurrences.length === 0 && a._count.occurrences > 0)
     .map((a) => a.id);
@@ -398,6 +433,8 @@ export async function listAppointmentsScoped(
       return {
         ...a,
         occurrences: latestById.get(a.id) ?? a.occurrences,
+        parkedSessions: parked.get(a.id) ?? 0,
+        planEnded: planEndedOf(a.subscription, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
         // (the `payment` include is already this org's funded rails only).
         relatedParty:

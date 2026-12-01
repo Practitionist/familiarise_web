@@ -6,6 +6,7 @@ import {
   CallStatsButton,
   CallingState,
   PaginatedGridLayout,
+  SfuModels,
   SpeakerLayout,
   SpeakingWhileMutedNotification,
   useCall,
@@ -35,6 +36,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import CallExitButton from "./EndCallButton";
 import CallEnded from "./CallEnded";
+import { ReportConcernButton } from "@/components/events/ReportConcernButton";
+import { AttendeeModeration } from "./AttendeeModeration";
 import { MuteAllButton } from "./MuteAllButton";
 import RecordingControls from "./RecordingControls";
 import { ScreenShareControl } from "./ScreenShareControl";
@@ -181,6 +184,16 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     call?.setDisconnectionTimeout(DISCONNECTION_TIMEOUT_SECONDS);
   }, [call]);
 
+  // The media server closes a removed participant's connection with the
+  // reason "kicked"; a call that ended for everyone carries another reason.
+  const [removed, setRemoved] = useState(false);
+  useEffect(() => {
+    if (!call) return;
+    return call.on("callEnded", (event) => {
+      if (event.reason === SfuModels.CallEndedReason.KICKED) setRemoved(true);
+    });
+  }, [call]);
+
   const info = useSessionInfo(role);
   const isHost = info.isHost;
   const inCallChatAllowed = isInCallChatAllowed(info.appointmentType);
@@ -266,6 +279,15 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const handleReturnHome = async () => {
     await cleanupAndNavigate(getDashboardUrl());
   };
+
+  if (removed && !exit) {
+    return (
+      <CallEnded
+        message="You were removed from this session."
+        onReturnHome={handleReturnHome}
+      />
+    );
+  }
 
   if (callEndedAt && !exit) {
     return (
@@ -456,9 +478,22 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
               }
               return (
                 <div className="min-h-0 flex-1 overflow-y-auto">
+                  {isHost && isOneToMany && (
+                    <AttendeeModeration
+                      eventTitle={info.offeringTitle ?? info.fallbackTitle}
+                    />
+                  )}
                   <CallParticipantsList
                     onClose={() => setActiveSideTab(null)}
                   />
+                  {isOneToMany && call && (
+                    <div className="border-t border-zinc-800 p-3">
+                      <ReportConcernButton
+                        endpoint={`/api/meetings/${encodeURIComponent(call.id)}/support`}
+                        className="text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })()}

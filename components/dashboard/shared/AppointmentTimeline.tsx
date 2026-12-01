@@ -18,6 +18,8 @@ import { AlertTriangle, History, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
+import { humanizeEnum } from "@/lib/ui/tone";
 import type {
   BookingTimeline,
   BookingTimelineEntry,
@@ -25,7 +27,7 @@ import type {
 
 /**
  * `BookingHistoryEntity` values read as SQL enums; these are the operator's
- * words for the same seven lifecycles. An unknown key reads "Booking" rather
+ * words for the same lifecycles, and for one attendee's seat. An unknown key reads "Booking" rather
  * than printing the raw enum.
  */
 const ENTITY_LABEL: Record<string, string> = {
@@ -36,16 +38,22 @@ const ENTITY_LABEL: Record<string, string> = {
   TRIAL: "Trial",
   RESCHEDULE_REQUEST: "Reschedule",
   OCCURRENCE: "Session",
+  SEAT: "Seat",
 };
 
 function entityLabel(entity: string): string {
   return ENTITY_LABEL[entity] ?? "Booking";
 }
 
-function relativeTime(iso: string): string {
+/** "3 hours ago", with the India-time instant one hover away. */
+function RelativeTime({ iso }: Readonly<{ iso: string }>) {
   const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "unknown time";
-  return formatDistanceToNow(at, { addSuffix: true });
+  if (Number.isNaN(at.getTime())) return <>unknown time</>;
+  return (
+    <time dateTime={at.toISOString()} title={formatOperatorInstant(at)}>
+      {formatDistanceToNow(at, { addSuffix: true })}
+    </time>
+  );
 }
 
 /**
@@ -56,8 +64,19 @@ function actorLabel(entry: BookingTimelineEntry): string {
   return entry.actor?.name?.trim() || "system";
 }
 
-function transitionLabel(entry: BookingTimelineEntry): string {
-  return entry.from ? `${entry.from} → ${entry.to}` : entry.to;
+/** A seat row that keeps its status (a lift) is its reason, not an edge. */
+function seatReasonOnly(entry: BookingTimelineEntry): boolean {
+  return (
+    entry.entity === "SEAT" && entry.from === entry.to && Boolean(entry.reason)
+  );
+}
+
+/** A status edge in words ("Scheduled → Unverified"); a reschedule row is the proposal, its answer is an edge. */
+export function timelineStepLabel(entry: BookingTimelineEntry): string {
+  if (entry.kind === "reschedule") return "Proposed";
+  if (seatReasonOnly(entry) && entry.reason) return entry.reason;
+  const to = humanizeEnum(entry.to);
+  return entry.from ? `${humanizeEnum(entry.from)} → ${to}` : to;
 }
 
 function TimelineRow({ entry }: { entry: BookingTimelineEntry }) {
@@ -67,23 +86,26 @@ function TimelineRow({ entry }: { entry: BookingTimelineEntry }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary" className="bg-muted text-muted-foreground">
           {entityLabel(entry.entity)}
+          {entry.seatHolder?.name ? ` · ${entry.seatHolder.name}` : ""}
         </Badge>
-        <span className="font-mono text-xs text-foreground">
-          {transitionLabel(entry)}
+        <span className="text-xs text-foreground">
+          {timelineStepLabel(entry)}
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        {actorLabel(entry)} • {relativeTime(entry.createdAt)}
+        {actorLabel(entry)} • <RelativeTime iso={entry.createdAt} />
         {entry.kind === "reschedule" && (
           <>
             {" • "}
             {entry.proposedSlotCount === 1
               ? "1 proposed time"
               : `${entry.proposedSlotCount ?? 0} proposed times`}
+            {entry.outcome &&
+              ` • now ${humanizeEnum(entry.outcome).toLowerCase()}`}
           </>
         )}
       </p>
-      {entry.reason && (
+      {entry.reason && !seatReasonOnly(entry) && (
         <p className="mt-1 text-xs text-muted-foreground/80">{entry.reason}</p>
       )}
     </li>

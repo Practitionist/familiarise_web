@@ -16,7 +16,8 @@ export const NOVU_WORKFLOWS = {
   CLASS_MAKEUP_SCHEDULED: "class-makeup-scheduled",
   CLASS_SESSION_REFUNDED: "class-session-refunded",
   CLASS_EXIT_AVAILABLE: "class-exit-available",
-  SESSION_NO_SHOW: "session-no-show",
+  SESSION_OUTCOME_PROPOSED: "session-outcome-proposed",
+  SESSION_OUTCOME_REVIEWED: "session-outcome-reviewed",
   SESSION_MISSED_RECORDING: "session-missed-recording",
   WINDOW_OPENED: "window-opened",
   EVENT_SEAT_OPENED: "event-seat-opened",
@@ -49,7 +50,6 @@ export const NOVU_WORKFLOWS = {
   REVIEW_EXCLUDED_FROM_RATING: "review-excluded-from-rating",
 
   // Trials
-  TRIAL_SESSION_REQUESTED: "trial-session-requested",
   TRIAL_SESSION_SCHEDULED: "trial-session-scheduled",
   TRIAL_SESSION_COMPLETED: "trial-session-completed",
   TRIAL_SESSION_CANCELLED: "trial-session-cancelled",
@@ -105,6 +105,10 @@ export const NOVU_WORKFLOWS = {
   COLLABORATOR_WITHDRAWN: "collaborator-withdrawn",
   COLLABORATOR_DECLINED: "collaborator-declined",
   COLLABORATOR_INVITE_EXPIRED: "collaborator-invite-expired",
+  COLLABORATOR_TERMS_CHANGED: "collaborator-terms-changed",
+  COLLABORATOR_INVITE_EXPIRING: "collaborator-invite-expiring",
+  PLAN_COHOST_JOINED: "plan-cohost-joined",
+  PLAN_COHOST_LEFT: "plan-cohost-left",
 
   // Platform Compliance
   COMPLIANCE_DEADLINE_ALERT: "compliance-deadline-alert",
@@ -209,6 +213,29 @@ export type SessionHostLivePayload = NotificationScope & {
   dashboardUrl: string;
 };
 
+/** One side of a session-outcome notice; `subject` and `message` are rendered in the recipient's zone. */
+export type SessionOutcomeNoticePayload = NotificationScope & {
+  appointmentId: string;
+  occurrenceId: string;
+  outcome: string;
+  side: "host" | "learner";
+  planTitle: string;
+  dateTime: string;
+  subject: string;
+  message: string;
+};
+
+/** Proposed: the link opens the recipient's own no-show report on this session. */
+export type SessionOutcomeProposedPayload = SessionOutcomeNoticePayload & {
+  windowClosesAt: string;
+  windowClosesAtIso: string;
+  reportUrl: string;
+};
+
+export type SessionOutcomeReviewedPayload = SessionOutcomeNoticePayload & {
+  dashboardUrl: string;
+};
+
 /** `summary` names counterparts and sessions only; it never carries message text. */
 export type ChatUnreadDigestPayload = NotificationScope & {
   summary: string;
@@ -220,11 +247,17 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
   reason: string;
   cancelledBy: string;
   cancelledByRole?: "consultant" | "consultee" | "system";
+  /** A host removed this one seat; the event itself goes ahead. */
+  seatRemoved?: boolean;
+  /** A conduct removal's reason and support case, shown after the removal line. */
+  removalNote?: string;
 };
 
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
   cancelledBy: "consultant" | "consultee" | "system";
+  seatRemoved?: boolean;
+  removalNote?: string;
 };
 
 export type RescheduleOutcomeFields =
@@ -253,7 +286,12 @@ export type RescheduleOutcomeFields =
     };
 
 export type AppointmentRescheduledInput = AppointmentPayloadInput &
-  RescheduleOutcomeFields;
+  RescheduleOutcomeFields & {
+    /** PROPOSED: when the proposal lapses unanswered (ISO). */
+    respondBy?: string;
+    /** A series move: every moved session, old start and new (ISO). */
+    moves?: ReadonlyArray<{ from: string; to: string }>;
+  };
 
 export type AppointmentRescheduledPayload = AppointmentPayload & {
   outcome: RescheduleOutcomeFields["outcome"];
@@ -264,6 +302,11 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   leaveBy?: string;
   leaveByIso?: string;
   clash?: boolean;
+  respondBy?: string;
+  respondByIso?: string;
+  /** "old → new" per moved session, at most ten, then "and N more". */
+  movesText?: string;
+  movedCount?: number;
 };
 
 export type PaymentSuccessPayload = NotificationScope & {
@@ -417,6 +460,8 @@ export type TrialPayload = {
   status: string;
   statusCode?: string;
   dashboardUrl: string;
+  /** The learner's completed-trial bell: the expert to continue with; `dashboardUrl` is then the plan. */
+  continueWith?: string;
 };
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
@@ -440,13 +485,22 @@ export type BookingRequestPayload = NotificationScope & {
   requestedDateTimeIso?: string;
   dashboardUrl: string;
   nudgeHours?: number;
+  /** The unscheduled-plan nudge: when the buyer is refunded in full. */
+  refundAt?: string;
+  refundAtIso?: string;
+  /** The request-expiring alert: when the unanswered request lapses. */
+  expiresAt?: string;
+  expiresAtIso?: string;
   /** The daily plan-week reminder: one sentence covering every plan due. */
   weekSummary?: string;
 };
 
 export type BookingRequestInput = Omit<
   BookingRequestPayload,
-  "appointmentTypeCode" | "requestedDateTimeIso"
+  | "appointmentTypeCode"
+  | "requestedDateTimeIso"
+  | "refundAtIso"
+  | "expiresAtIso"
 >;
 
 export type VerificationPayload = {
@@ -600,9 +654,21 @@ export type CollaboratorNoticePayload = {
   planTitle: string;
   planType: string;
   collaboratorName: string;
-  ownerName: string;
+  /** Who invited or removed the collaborator; absent when no person is known. */
+  ownerName?: string;
   role: string;
   revenueSharePercentage: number;
+  /** When a pending invitation lapses, as text. */
+  expiresOn?: string;
+  /** True when the row ended as an invitation and never held a place on the team. */
+  pendingInvite?: boolean;
+  dashboardUrl: string;
+};
+
+/** What a plan's seat holders read when its named co-presenter changes. */
+export type PlanCohostChangePayload = {
+  planTitle: string;
+  sentence: string;
   dashboardUrl: string;
 };
 

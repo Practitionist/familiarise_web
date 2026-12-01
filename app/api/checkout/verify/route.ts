@@ -2,11 +2,16 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
+import {
+  gatewayPaymentTime,
+  razorpayNotesSchema,
+} from "@/schemas/webhooks/razorpay";
 import { applyRateLimit, checkoutLimiter } from "@/lib/rate-limit";
 import {
   deriveBookingPresentation,
@@ -55,6 +60,7 @@ type VerifyPayment = NonNullable<Awaited<ReturnType<typeof loadVerifyPayment>>>;
 /** Null = the pipeline has not landed yet; the page keeps its "confirming" copy. */
 async function deriveBookingState(
   payment: VerifyPayment,
+  viewerZone: string,
 ): Promise<{ bookingState: BookingState; moneyState: MoneyState } | null> {
   const appointment = payment.appointment;
   if (!appointment) return null;
@@ -99,6 +105,7 @@ async function deriveBookingState(
       names: { payer: "you", consultant: "the consultant" },
     },
     "CONSULTEE",
+    { viewerZone },
   );
   // #1763 — a terminal outcome (refund underway/done, or the booking itself
   // died) must answer even while unsettled, or the success page polls forever.
@@ -237,9 +244,9 @@ export async function GET(req: NextRequest) {
           razorpayClient.orders.fetch(paymentIntent),
         );
         if (rzpOrder.status === "paid") {
-          // Resolve the captured payment so the parity check and the
-          // notes-based routing both see gateway truth, exactly as the
-          // webhook does.
+          // Resolve the captured payment so the parity check sees gateway
+          // truth. The app writes its notes on the order, so the order's are
+          // handed on; the payment's stand in only when the order has none.
           const orderPayments = await withRazorpaySdkTimeout(
             "orders.fetchPayments",
             () => razorpayClient.orders.fetchPayments(paymentIntent),
@@ -248,18 +255,19 @@ export async function GET(req: NextRequest) {
             (p) => p.status === "captured",
           );
 
+          const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
           await routeCapturedPayment({
             orderId: paymentIntent,
-            notes: Object.fromEntries(
-              Object.entries(captured?.notes ?? rzpOrder.notes ?? {}).map(
-                ([k, v]) => [k, String(v)],
-              ),
-            ),
+            notes:
+              Object.keys(orderNotes).length > 0
+                ? orderNotes
+                : razorpayNotesSchema.parse(captured?.notes),
             amountPaise:
               captured?.amount !== undefined
                 ? Number(captured.amount)
                 : undefined,
             gatewayPaymentId: captured?.id,
+            gatewayCapturedAt: gatewayPaymentTime(captured?.created_at),
           });
 
           // Re-read the whole graph: bookingState below reads the request
@@ -301,7 +309,10 @@ export async function GET(req: NextRequest) {
       appointmentType = payment.appointment.appointmentType;
     }
 
-    const derived = await deriveBookingState(payment);
+    const derived = await deriveBookingState(
+      payment,
+      describeViewerZone({ userTimezone: session.user.timezone }).zone,
+    );
     const calendar = await buyerCalendarLinks(
       payment,
       derived,

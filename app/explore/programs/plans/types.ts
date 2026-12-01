@@ -3,6 +3,8 @@ export interface ICollaboratorInfo {
   role: string;
   consultantProfile: {
     id: string;
-    user: { id: string; name: string | null; image: string | null };
+    /** Only a VERIFIED profile has a public expert page. */
+    verificationStatus: string;
+    user: { name: string | null; image: string | null };
   };
 }

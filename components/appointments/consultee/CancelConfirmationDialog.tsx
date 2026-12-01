@@ -1,8 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -10,9 +10,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { EXPERT_CANCEL_RELIABILITY_LINE } from "@/lib/booking/expert-reliability-rules";
 import {
   payerSentence,
   FREE_BOOKING_REFUND_LINE,
@@ -27,6 +29,7 @@ import {
   cancelPreviewUrl,
   cancelRefusalFrom,
   CancelRefusedError,
+  refundNowSentence,
   type ShownCancelQuote,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
@@ -41,6 +44,7 @@ type SeatLeavePreview =
       estimatedRefundPaise: number;
       remainingSessions: number | null;
       currency: string;
+      freeBooking: boolean;
     };
 
 interface CancelConfirmationDialogProps {
@@ -52,7 +56,8 @@ interface CancelConfirmationDialogProps {
   onConfirm: (quote?: ShownCancelQuote) => void;
   onCancel: () => void;
   title: string;
-  consultant: string;
+  /** The other side, by name; null for a host's webinar or class audience. */
+  consultant: string | null;
   appointmentType: string;
   isLoading?: boolean;
   /**
@@ -159,6 +164,20 @@ export function CancelConfirmationDialog({
       gcTime: 0,
       retry: false,
     });
+  // The first figure shown this opening, so a server re-quote is named in the dialog.
+  const [firstQuotedPaise, setFirstQuotedPaise] = useState<number | null>(null);
+  const quotedPaise =
+    preview && preview.paid !== false ? preview.estimatedRefundPaise : null;
+  useEffect(() => {
+    if (!isOpen) setFirstQuotedPaise(null);
+    else if (quotedPaise !== null)
+      setFirstQuotedPaise((first) => first ?? quotedPaise);
+  }, [isOpen, quotedPaise]);
+  const requoted =
+    preview && preview.paid !== false && firstQuotedPaise !== null
+      ? preview.estimatedRefundPaise !== firstQuotedPaise
+      : false;
+
   const seatRefused = !!seatPreview?.seated && seatPreview.refused;
   const cancelRefusal =
     previewError instanceof CancelRefusedError ? previewError.message : null;
@@ -168,6 +187,13 @@ export function CancelConfirmationDialog({
       return (
         <p className="text-red-600 text-sm font-medium">
           {seatPreview.message}
+        </p>
+      );
+    }
+    if (seatPreview?.seated && seatPreview.freeBooking) {
+      return (
+        <p className="text-muted-foreground text-sm">
+          {FREE_BOOKING_REFUND_LINE}
         </p>
       );
     }
@@ -198,7 +224,7 @@ export function CancelConfirmationDialog({
   let dialogTitle: string;
   if (isLeave) {
     dialogTitle = `Leave ${appointmentType}?`;
-  } else if (isPendingPayment && appointmentType === "Trial") {
+  } else if (appointmentType === "Trial") {
     // A trial awaiting payment is a held booking, never a request.
     dialogTitle = "Cancel this trial?";
   } else if (isPendingPayment) {
@@ -207,8 +233,8 @@ export function CancelConfirmationDialog({
     dialogTitle = `Cancel ${appointmentType}?`;
   }
 
-  // The consultant's line names the client's full refund and the reliability
-  // cost; the cost stands even when the quote could not be loaded.
+  // The consultant's line names the client's full refund; the reliability line
+  // below it stands even when the quote could not be loaded.
   const consultantRefundLine = (quoted?: {
     paise: number;
     currency: string;
@@ -216,15 +242,19 @@ export function CancelConfirmationDialog({
     <p className="text-muted-foreground text-sm">
       {quoted ? (
         <>
-          {consultant} gets a full refund of{" "}
+          {consultant ?? "Whoever paid"} gets a full refund of{" "}
           <strong className="text-foreground">
             {formatCurrencyAmount(quoted.paise, quoted.currency)}
           </strong>
         </>
       ) : (
-        <>If they paid, {consultant} gets a full refund</>
+        <>
+          {consultant
+            ? `If they paid, ${consultant} gets a full refund`
+            : "Everyone who paid is refunded what they're owed. Anyone who already had sessions is settled by our team"}
+        </>
       )}
-      . Cancelling a paid booking counts against your reliability.
+      .
     </p>
   );
 
@@ -301,7 +331,22 @@ export function CancelConfirmationDialog({
         </p>
       );
     }
+    // No captured payment funds the booking (an unpaid hold or request): nothing to refund.
+    if (preview.expectedPaid === false) {
+      return (
+        <p className="text-muted-foreground text-sm">
+          {FREE_BOOKING_REFUND_LINE}
+        </p>
+      );
+    }
     if (asConsultant) {
+      if (preview.freeBooking) {
+        return (
+          <p className="text-muted-foreground text-sm">
+            {FREE_BOOKING_REFUND_LINE}
+          </p>
+        );
+      }
       return consultantRefundLine({
         paise: preview.estimatedRefundPaise,
         currency: preview.currency,
@@ -339,6 +384,16 @@ export function CancelConfirmationDialog({
     );
   };
 
+  // An expert's button promises a refund only when there is one to give.
+  const wholeEvent =
+    !!preview && "wholeEvent" in preview && !!preview.wholeEvent;
+  const nothingToRefund =
+    !!preview &&
+    (preview.paid === false ||
+      !!preview.freeBooking ||
+      ("expectedPaid" in preview && preview.expectedPaid === false) ||
+      (wholeEvent && (preview.attendeeCount ?? 0) === 0));
+
   /** What the click binds to: the quote shown, or the unpaid screen of an approval awaiting payment. */
   const shownQuote = (): ShownCancelQuote | undefined => {
     if (isPendingPayment) return UNPAID_CANCEL_QUOTE;
@@ -363,8 +418,14 @@ export function CancelConfirmationDialog({
             <div className="space-y-2">
               <p>
                 Are you sure you want to {isLeave ? "leave" : "cancel"}{" "}
-                <strong>&quot;{title}&quot;</strong> with{" "}
-                <strong>{consultant}</strong>?
+                <strong>&quot;{title}&quot;</strong>
+                {consultant && (
+                  <>
+                    {" "}
+                    with <strong>{consultant}</strong>
+                  </>
+                )}
+                ?
               </p>
               {isLeave ? (
                 renderLeaveLine()
@@ -379,12 +440,32 @@ export function CancelConfirmationDialog({
                   <p className="text-red-600 font-medium">
                     This action cannot be undone.
                   </p>
+                  {requoted && preview && preview.paid !== false && (
+                    <p
+                      className="text-sm font-medium text-amber-700"
+                      role="status"
+                    >
+                      The refund changed while this was open.{" "}
+                      {refundNowSentence(
+                        {
+                          refundPaise: preview.estimatedRefundPaise,
+                          creditRestoresInFull: !!preview.creditRestoresInFull,
+                        },
+                        preview.currency,
+                      )}
+                    </p>
+                  )}
                   {previewEnabled ||
                   appointmentType === "Consultation" ||
                   appointmentType === "Subscription" ||
                   appointmentType === "Trial"
                     ? renderRefundLine()
                     : null}
+                  {asConsultant && (
+                    <p className="text-muted-foreground text-sm">
+                      {EXPERT_CANCEL_RELIABILITY_LINE}
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -394,7 +475,9 @@ export function CancelConfirmationDialog({
           <AlertDialogCancel onClick={onCancel} disabled={isLoading}>
             {isLeave ? "Stay enrolled" : "Keep booking"}
           </AlertDialogCancel>
-          <AlertDialogAction
+          {/* A plain button: the dialog stays open until the caller's answer, so a re-quote shows here. */}
+          <Button
+            type="button"
             onClick={() => onConfirm(shownQuote())}
             disabled={
               isLoading ||
@@ -412,12 +495,12 @@ export function CancelConfirmationDialog({
               </>
             ) : isLeave ? (
               "Yes, Leave"
-            ) : asConsultant ? (
+            ) : asConsultant && !nothingToRefund ? (
               "Cancel and refund"
             ) : (
-              "Cancel booking"
+              `Cancel ${wholeEvent ? "event" : appointmentType === "Trial" ? "trial" : "booking"}`
             )}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

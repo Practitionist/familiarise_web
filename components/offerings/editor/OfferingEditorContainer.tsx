@@ -41,6 +41,7 @@ import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import type { OfferingManifest, OfferingType } from "./manifest";
 import {
   applySponsorPricingHintToManifest,
@@ -50,10 +51,12 @@ import { useSession } from "@/lib/auth-client";
 import { activeClientsNotice } from "@/lib/booking/entitlement";
 import { activeClientsOf, withPricingNotice } from "./sold-terms-notice";
 import { sellHomeHref } from "@/lib/dashboard/sell-pages";
+import type { AvailabilityEvent } from "@/lib/scheduling/use-availability-window";
 import { SessionHostProvider } from "./session-time-field";
 import {
   feasibilityRefusalOf,
   feasibilityWarningsOf,
+  saveFailedTitle,
 } from "./feasibility-feedback";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { isExpectedRefusal } from "@/lib/errors/client-refusal";
@@ -156,12 +159,22 @@ export function OfferingEditorContainer({
   const [stagedImage, setStagedImage] = React.useState<StagedPlanImage | null>(
     null,
   );
+  const [imageProgress, setImageProgress] =
+    React.useState<ImageUploadProgress | null>(null);
 
   const existingPlan = initialEvent ? adapter.planOf(initialEvent) : undefined;
   const copySource = duplicateOf ? adapter.planOf(duplicateOf) : undefined;
   const saveCtx: OfferingSaveContext = (initialEvent ??
     {}) as OfferingSaveContext;
   const isEvent = type === "webinar" || type === "class";
+  // The saved event's own sessions read free in its time picker.
+  const instanceId = saveCtx.instanceId;
+  const ownEvent = React.useMemo<AvailabilityEvent | undefined>(() => {
+    if (!instanceId) return undefined;
+    if (type === "webinar") return { webinarId: instanceId, moving: true };
+    if (type === "class") return { classId: instanceId, moving: true };
+    return undefined;
+  }, [instanceId, type]);
 
   // Wave-9 (#1230) — org-context pricing hint. A creator with an ACTIVE
   // canSponsor org membership is probably authoring an offering members will
@@ -293,7 +306,7 @@ export function OfferingEditorContainer({
   } else if (type === "class") {
     publishOnlyFields = ["schedulingStartDate"];
     if (!watchedStartDate) {
-      publishBlockedReason = "Add a start date before publishing.";
+      publishBlockedReason = "Add the first session before publishing.";
     }
   }
 
@@ -301,7 +314,12 @@ export function OfferingEditorContainer({
   const commitStagedImage = async (): Promise<boolean> => {
     if (!stagedImage || !planId) return true;
     try {
-      await commitPlanImage(adapter.imageType, planId, stagedImage);
+      await commitPlanImage(
+        adapter.imageType,
+        planId,
+        stagedImage,
+        setImageProgress,
+      );
       setStagedImage(null);
       return true;
     } catch (imageError) {
@@ -372,12 +390,14 @@ export function OfferingEditorContainer({
           { tags: { subsystem: "offerings" } },
         );
       }
-      setPublishRefusal(feasibilityRefusalOf(error));
+      const refusal = feasibilityRefusalOf(error);
+      setPublishRefusal(refusal);
       toast({
-        title:
-          publish && !wasPublishedBeforeSave
-            ? "Couldn't publish"
-            : "Couldn't save",
+        title: saveFailedTitle({
+          publish,
+          wasPublished: wasPublishedBeforeSave,
+          notFeasible: refusal !== null,
+        }),
         description:
           error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
@@ -391,7 +411,7 @@ export function OfferingEditorContainer({
     <WaitingCountProvider
       value={{ plan: planWaiting, instance: instanceWaiting }}
     >
-      <SessionHostProvider consultantProfileId={consultantId}>
+      <SessionHostProvider consultantProfileId={consultantId} event={ownEvent}>
         {publishRefusal && (
           <Alert variant="destructive" className="mb-4">
             <AlertTitle>
@@ -420,8 +440,11 @@ export function OfferingEditorContainer({
                   staged: stagedImage,
                   // Ignored mid-save so a staged image can't pair with a stale save.
                   onStage: (image) => {
-                    if (savingAction === null) setStagedImage(image);
+                    if (savingAction !== null) return;
+                    setStagedImage(image);
+                    setImageProgress(null);
                   },
+                  progress: imageProgress,
                 }
               : undefined
           }
@@ -457,12 +480,30 @@ export function OfferingEditorContainer({
                 itemNoun="sessions"
               />
             ),
-            // Group events only, and only once saved — collaborators attach to a
-            // plan id, so there is nothing to attach to while creating.
-            ...((type === "webinar" || type === "class") && planId
+            // Group events only. Collaborators attach to a plan id, so an
+            // unsaved plan has nothing to invite onto yet.
+            ...(type === "webinar" || type === "class"
               ? {
-                  collaborators: (
-                    <CollaboratorsTab planType={type} planId={planId} isOwner />
+                  collaborators: planId ? (
+                    <CollaboratorsTab
+                      planType={type}
+                      planId={planId}
+                      planTitle={
+                        typeof existingPlan?.title === "string"
+                          ? existingPlan.title
+                          : "this plan"
+                      }
+                      // The form holds rupees; the split works in paise.
+                      planPricePaise={
+                        typeof existingPlan?.price === "number"
+                          ? Math.round(existingPlan.price * 100)
+                          : 0
+                      }
+                    />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Save this plan first, then invite collaborators here.
+                    </p>
                   ),
                 }
               : {}),

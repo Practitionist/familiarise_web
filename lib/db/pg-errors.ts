@@ -45,6 +45,18 @@ export function isUniqueViolation(error: unknown): boolean {
   return sqlState(error) === "23505";
 }
 
+/** Postgres 23503 / Prisma P2003 — a foreign key refused the write or the delete. */
+export function isForeignKeyViolation(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ((error as MaybePgError).code === "P2003") return true;
+  return sqlState(error) === "23503";
+}
+
+/** Postgres 23514 — a CHECK, or a trigger that raises as one, refused the row. */
+export function isCheckViolation(error: unknown): boolean {
+  return sqlState(error) === "23514";
+}
+
 /** Postgres 23P01 — exclusion-constraint violation (e.g. `occurrence_no_confirmed_overlap`). */
 export function isExclusionViolation(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -78,6 +90,36 @@ export function isWriteConflict(error: unknown): boolean {
     return true;
   }
   return sqlState(error) === "40001";
+}
+
+/**
+ * Prisma P2028 for an interactive transaction past its timeout. The transaction
+ * manager rolls back instead of sending COMMIT, so nothing the transaction wrote persists.
+ */
+export function isTransactionExpired(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return (
+    (error as MaybePgError).code === "P2028" &&
+    message(error).includes("expired transaction")
+  );
+}
+
+/**
+ * The transaction certainly did not commit: Postgres aborted it on a write
+ * conflict or a deadlock, or Prisma rolled it back past its timeout.
+ */
+export function isRolledBackTransaction(error: unknown): boolean {
+  return (
+    isWriteConflict(error) || isDeadlock(error) || isTransactionExpired(error)
+  );
+}
+
+/**
+ * node-postgres stopped waiting past `query_timeout` (PG_QUERY_TIMEOUT_MS). The
+ * cut is client-side: the server may still finish the statement, a COMMIT included.
+ */
+export function isQueryReadTimeout(error: unknown): boolean {
+  return message(error).includes("Query read timeout");
 }
 
 /**

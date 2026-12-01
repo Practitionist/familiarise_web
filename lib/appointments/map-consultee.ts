@@ -4,6 +4,7 @@
  * to ONE group row each; their per-session detail lives in vm.occurrences.
  */
 
+import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
 import type { TAppointment } from "@/types/appointment";
 import type {
   TConsulteeEventsResponse,
@@ -26,7 +27,15 @@ import {
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";
-import { normalizeStatus } from "./status";
+import { isReleasedSeat, normalizeStatus, ownSeatStatusOf } from "./status";
+import { bookingStatus } from "./booking-status";
+import {
+  bucketFactsOf,
+  holdOpenFrom,
+  listStatusFacts,
+  planEndedOf,
+  trialHoldFacts,
+} from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import { trialMeta } from "./trial-labels";
 import {
@@ -92,13 +101,22 @@ function groupProgress(
   const live = liveOccurrences(occurrences);
   return {
     total: live.length,
-    completed: live.filter((s) => isOccurrenceOver(s, now)).length,
+    // A parked session is over but not done: it waits on ops.
+    completed: live.filter((s) => isOccurrenceOver(s, now) && !s.parked).length,
   };
 }
 
-function mapConsultation(c: TConsultationWithPlan, now: Date): AppointmentVM {
+function mapConsultation(
+  c: TConsultationWithPlan,
+  now: Date,
+  viewerId?: string | null,
+): AppointmentVM {
   const occurrences = occurrencesOfAppointment(c.appointment);
   const status = normalizeStatus(c.status?.toString());
+  const facts = listStatusFacts(c.appointment, occurrences, {
+    side: "REQUESTER",
+    userId: viewerId,
+  });
   return {
     id: `consultation-${c.id}`,
     appointmentId: c.appointment?.id ?? null,
@@ -108,7 +126,15 @@ function mapConsultation(c: TConsultationWithPlan, now: Date): AppointmentVM {
     consultantProfileId: c.consultationPlan.consultantProfile?.id ?? null,
     status,
     ...deriveBucket(
-      { status, occurrences, kind: "CONSULTATION", now },
+      {
+        status,
+        occurrences,
+        ...bucketFactsOf(
+          { kind: "CONSULTATION", source: c.bookingSource },
+          facts,
+          now,
+        ),
+      },
       "consultee",
     ),
     nextAt: getAnchorTime(occurrences, now),
@@ -118,6 +144,8 @@ function mapConsultation(c: TConsultationWithPlan, now: Date): AppointmentVM {
     organizationId: c.appointment?.organizationId ?? null,
     pendingPaymentUrl: c.pendingPaymentUrl ?? null,
     pendingPaymentId: payablePaymentId(c.appointment?.payment),
+    bookingSource: c.bookingSource,
+    ...facts,
     collaborators: [],
     collaboratorRole: null,
     raw: {
@@ -128,11 +156,19 @@ function mapConsultation(c: TConsultationWithPlan, now: Date): AppointmentVM {
   };
 }
 
-function mapSubscription(s: TSubscriptionWithPlan, now: Date): AppointmentVM {
+function mapSubscription(
+  s: TSubscriptionWithPlan,
+  now: Date,
+  viewerId?: string | null,
+): AppointmentVM {
   // #1554 — one wrapper per subscription, N occurrences.
   const target = s.appointment ?? undefined;
   const occurrences = occurrencesOfAppointment(target);
   const status = normalizeStatus(s.status?.toString());
+  const facts = listStatusFacts(target, occurrences, {
+    side: "REQUESTER",
+    userId: viewerId,
+  });
   return {
     id: `subscription-${s.id}`,
     appointmentId: target?.id ?? null,
@@ -141,7 +177,18 @@ function mapSubscription(s: TSubscriptionWithPlan, now: Date): AppointmentVM {
     counterpart: person(s.subscriptionPlan.consultantProfile?.user),
     consultantProfileId: s.subscriptionPlan.consultantProfile?.id ?? null,
     status,
-    ...deriveBucket({ status, occurrences, now }, "consultee"),
+    ...deriveBucket(
+      {
+        status,
+        occurrences,
+        ...bucketFactsOf(
+          { kind: "SUBSCRIPTION", source: s.bookingSource },
+          facts,
+          now,
+        ),
+      },
+      "consultee",
+    ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: groupProgress(occurrences, now),
@@ -149,6 +196,9 @@ function mapSubscription(s: TSubscriptionWithPlan, now: Date): AppointmentVM {
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
     pendingPaymentId: payablePaymentId(target?.payment),
+    bookingSource: s.bookingSource,
+    ...facts,
+    planEnded: planEndedOf(s, now),
     collaborators: [],
     collaboratorRole: null,
     raw: {
@@ -160,10 +210,62 @@ function mapSubscription(s: TSubscriptionWithPlan, now: Date): AppointmentVM {
   };
 }
 
-function mapWebinar(w: TConsulteeWebinar, now: Date): AppointmentVM {
+/**
+ * A seat the learner gave back (left, removed or the event cancelled) lists
+ * under Cancelled with its reason, with no link, Join or chat: the detail page
+ * no longer admits a released seat.
+ */
+function withReleasedSeat(
+  vm: AppointmentVM,
+  eventStatus: string | null | undefined,
+  appointment:
+    | {
+        id: string;
+        participants?: ReadonlyArray<{
+          status: string;
+          updatedAt?: Date | string;
+        }>;
+      }
+    | null
+    | undefined,
+  zone?: string,
+): AppointmentVM {
+  const seat = appointment?.participants?.[0];
+  if (!isReleasedSeat(seat?.status)) return vm;
+  const line = bookingStatus(
+    {
+      kind: vm.kind,
+      status: eventStatus,
+      seatStatus: seat?.status,
+      seatReleasedAt: seat?.updatedAt ?? null,
+    },
+    "CONSULTEE",
+    { zone },
+  ).line;
+  return {
+    ...vm,
+    appointmentId: null,
+    bucket: "cancelled",
+    needsActionReason: null,
+    // A released seat has no session ahead and one released line, wherever the row is drawn.
+    nextAt: null,
+    seatStatus: seat?.status,
+    seatReleasedAt: seat?.updatedAt ?? null,
+    meta: line,
+    raw: { ...vm.raw, rawOccurrences: [] },
+  };
+}
+
+function mapWebinar(
+  w: TConsulteeWebinar,
+  now: Date,
+  zone?: string,
+): AppointmentVM {
   const occurrences = occurrencesOfAppointment(w.appointment);
   const status = normalizeStatus(w.status?.toString());
-  return {
+  const seatStatus = ownSeatStatusOf(w.appointment);
+  const facts = listStatusFacts(w.appointment, occurrences);
+  const vm: AppointmentVM = {
     id: `webinar-${w.id}`,
     appointmentId: w.appointment?.id ?? null,
     kind: "WEBINAR",
@@ -171,13 +273,24 @@ function mapWebinar(w: TConsulteeWebinar, now: Date): AppointmentVM {
     counterpart: person(w.webinarPlan.consultantProfile?.user),
     consultantProfileId: w.webinarPlan.consultantProfile?.id ?? null,
     status,
-    ...deriveBucket({ status, occurrences, now }, "consultee"),
+    ...deriveBucket(
+      {
+        status,
+        occurrences,
+        ...bucketFactsOf({ kind: "WEBINAR", seatStatus }, facts, now),
+      },
+      "consultee",
+    ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
     meta: null,
     organizationId: w.appointment?.organizationId ?? null,
     pendingPaymentUrl: null,
+    seatStatus,
+    ...facts,
+    // The learner's own held order, so a seat they must pay has a Pay link.
+    pendingPaymentId: payablePaymentId(w.appointment?.payment),
     collaborators: collaborators(w.webinarPlan.collaborators),
     collaboratorRole: null,
     raw: {
@@ -186,14 +299,17 @@ function mapWebinar(w: TConsulteeWebinar, now: Date): AppointmentVM {
       source: w,
     },
   };
+  return withReleasedSeat(vm, w.status, w.appointment, zone);
 }
 
-function mapClass(c: TConsulteeClass, now: Date): AppointmentVM {
+function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
   // #1554 — one wrapper per class, N occurrences.
   const target = c.appointment ?? undefined;
   const occurrences = occurrencesOfAppointment(target);
   const status = normalizeStatus(c.status?.toString());
-  return {
+  const seatStatus = ownSeatStatusOf(target);
+  const facts = listStatusFacts(target, occurrences);
+  const vm: AppointmentVM = {
     id: `class-${c.id}`,
     appointmentId: target?.id ?? null,
     kind: "CLASS",
@@ -201,13 +317,24 @@ function mapClass(c: TConsulteeClass, now: Date): AppointmentVM {
     counterpart: person(c.classPlan.consultantProfile?.user),
     consultantProfileId: c.classPlan.consultantProfile?.id ?? null,
     status,
-    ...deriveBucket({ status, occurrences, now }, "consultee"),
+    ...deriveBucket(
+      {
+        status,
+        occurrences,
+        ...bucketFactsOf({ kind: "CLASS", seatStatus }, facts, now),
+      },
+      "consultee",
+    ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: groupProgress(occurrences, now),
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: null,
+    seatStatus,
+    ...facts,
+    // The learner's own held order, so a seat they must pay has a Pay link.
+    pendingPaymentId: payablePaymentId(target?.payment),
     collaborators: collaborators(c.classPlan.collaborators),
     collaboratorRole: null,
     raw: {
@@ -217,20 +344,28 @@ function mapClass(c: TConsulteeClass, now: Date): AppointmentVM {
       source: c,
     },
   };
+  return withReleasedSeat(vm, c.status, target, zone);
 }
 
 function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
   const occurrences = occurrencesOfAppointment(t.appointment);
   const status = normalizeStatus(t.status);
+  const hold = trialHoldFacts(t);
+  const holdOpen = holdOpenFrom(hold, now);
   return {
     id: `trial-${t.id}`,
+    trialId: t.id,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
     title: t.subscriptionPlan.title,
     counterpart: person(t.subscriptionPlan.consultantProfile?.user),
     consultantProfileId: t.subscriptionPlan.consultantProfile?.id ?? null,
     status,
-    ...deriveBucket({ status, occurrences, now }, "consultee"),
+    ...deriveBucket(
+      { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },
+      "consultee",
+    ),
+    ...hold,
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
@@ -241,9 +376,14 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     organizationId: t.appointment?.organizationId ?? null,
     // Paid trials carry a live pay-link while AWAITING_PAYMENT; fall back to
     // the branded trial checkout route when no hosted URL was stored.
+    // Only while the window is open: the checkout refuses a lapsed trial.
     pendingPaymentUrl:
-      t.pendingPaymentUrl ??
-      (status === "AWAITING_PAYMENT" ? `/checkout/plans/trial/${t.id}` : null),
+      holdOpen === false
+        ? null
+        : (t.pendingPaymentUrl ??
+          (status === "AWAITING_PAYMENT"
+            ? `/checkout/plans/trial/${t.id}`
+            : null)),
     pendingPaymentId: payablePaymentId(
       (t.appointment as { payment?: unknown } | null)?.payment as Parameters<
         typeof payablePaymentId
@@ -262,13 +402,21 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
 export function mapConsulteeEvents(
   data: TConsulteeEventsResponse | undefined,
   now: Date = new Date(),
+  /** The viewer's profile zone, for the dates in a released seat's reason line. */
+  zone?: string,
+  /** The signed-in user, so an open move is filed by who answers it. */
+  viewerId?: string | null,
 ): AppointmentVM[] {
   if (!data) return [];
   return [
-    ...(data.consultations ?? []).map((c) => mapConsultation(c, now)),
-    ...(data.subscriptions ?? []).map((s) => mapSubscription(s, now)),
-    ...(data.webinars ?? []).map((w) => mapWebinar(w, now)),
-    ...(data.classes ?? []).map((c) => mapClass(c, now)),
+    ...(data.consultations ?? []).map((c) =>
+      mapConsultation(withLapsedRequestRestored(c, now), now, viewerId),
+    ),
+    ...(data.subscriptions ?? []).map((s) =>
+      mapSubscription(withLapsedRequestRestored(s, now), now, viewerId),
+    ),
+    ...(data.webinars ?? []).map((w) => mapWebinar(w, now, zone)),
+    ...(data.classes ?? []).map((c) => mapClass(c, now, zone)),
     ...(data.trials ?? []).map((t) => mapTrial(t, now)),
   ];
 }

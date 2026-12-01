@@ -68,6 +68,10 @@ export interface ConsulteePaymentDetail {
   invoicePdfHref: string | null;
   creditNotes: { id: string; number: string; issuedAt: Date; href: string }[];
   coPays: { id: string; amountPaise: number; currency: string }[];
+  /** Referral credit this charge still holds; an expired hold can keep it. */
+  creditHeldPaise: number;
+  /** False only when no gateway order was ever minted, so no capture can land. */
+  gatewayOrderMinted: boolean;
 }
 
 export const REFUND_FAILED_NOTICE =
@@ -85,8 +89,10 @@ export async function readConsulteePaymentDetail(args: {
   consulteeId: string;
   /** The profile owner's user id — the payer the row must belong to. */
   userId: string;
+  /** The reader's profile zone; the money line's hold time reads in it. */
+  viewerZone: string;
 }): Promise<ConsulteePaymentDetail | null> {
-  const { paymentId, consulteeId, userId } = args;
+  const { paymentId, consulteeId, userId, viewerZone } = args;
   const payment = await prisma.payment.findFirst({
     where: {
       id: paymentId,
@@ -95,7 +101,10 @@ export async function readConsulteePaymentDetail(args: {
       parentPaymentId: null,
       deletedAt: null,
     },
-    select: paymentRowSelect(userId),
+    select: {
+      ...paymentRowSelect(userId),
+      creditUsages: { select: { amount: true } },
+    },
   });
   if (!payment) return null;
 
@@ -119,6 +128,7 @@ export async function readConsulteePaymentDetail(args: {
   const presentation = deriveBookingPresentation(
     { ...row.presentation, refunds, occurrences: [] },
     "CONSULTEE",
+    { viewerZone },
   );
   // A CHARGE_ORG overage child is the organisation's charge, never the member's share.
   const coPays = payment.childPayments
@@ -171,5 +181,11 @@ export async function readConsulteePaymentDetail(args: {
       href: `/api/payments/${payment.id}/credit-note/${note.id}/pdf`,
     })),
     coPays,
+    creditHeldPaise: payment.creditUsages.reduce(
+      (sum, usage) => sum + Number(usage.amount),
+      0,
+    ),
+    gatewayOrderMinted:
+      row.presentation.payments[0].gatewayOrderMinted !== false,
   });
 }

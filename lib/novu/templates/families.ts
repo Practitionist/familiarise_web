@@ -1,5 +1,5 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 80 events,
+ * The Novu plan caps an environment at 20 workflows and the app has 102 events,
  * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
@@ -89,7 +89,8 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   "support-ticket": "Ops-facing and owner-facing support case events.",
   feedback: "Product feedback to admins; reviews to consultants.",
   account: "Verification, security, moderation and applications. No opt-out.",
-  collaborator: "Co-hosting invitations on a plan.",
+  collaborator:
+    "Co-hosting invitations and team changes on a plan, and a co-host change told to its seat holders.",
   platform:
     "Announcements and compliance alerts. Announcements follow the in-app switches; only required workflows are forced.",
   "org-billing": "Invoices, contracts, wallet, payouts and member overages.",
@@ -116,7 +117,8 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "class-makeup-scheduled": "appointment",
   "class-session-refunded": "appointment",
   "class-exit-available": "appointment",
-  "session-no-show": "appointment",
+  "session-outcome-proposed": "appointment",
+  "session-outcome-reviewed": "appointment",
   "session-missed-recording": "appointment",
   "window-opened": "appointment",
   "event-seat-opened": "appointment",
@@ -157,7 +159,6 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "subscription-renewed": "subscription",
   "subscription-unallocated-refunded": "subscription",
 
-  "trial-session-requested": "trial",
   "trial-session-scheduled": "trial",
   "trial-session-completed": "trial",
   "trial-session-cancelled": "trial",
@@ -189,6 +190,10 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "collaborator-declined": "collaborator",
   "collaborator-withdrawn": "collaborator",
   "collaborator-invite-expired": "collaborator",
+  "collaborator-terms-changed": "collaborator",
+  "collaborator-invite-expiring": "collaborator",
+  "plan-cohost-joined": "collaborator",
+  "plan-cohost-left": "collaborator",
 
   "general-announcement": "platform",
   "compliance-deadline-alert": "platform",

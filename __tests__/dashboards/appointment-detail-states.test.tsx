@@ -13,9 +13,11 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({
-    data: currentDetail,
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data:
+      queryKey[0] === "reviewable-session" ? currentReviewable : currentDetail,
     isLoading: false,
+    isError: false,
     error: null,
     refetch: jest.fn(),
   }),
@@ -46,8 +48,12 @@ jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 // The resource cards read their own APIs; this suite pins the booking states.
 jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
-  ResourceSnapshot: () => null,
+  ResourceSnapshot: (props: { withheld: unknown }) => {
+    mockResourcesWithheld.push(props.withheld);
+    return null;
+  },
 }));
+const mockResourcesWithheld: unknown[] = [];
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -58,6 +64,7 @@ import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 const NOW = Date.now();
 const DAY = 24 * 60 * 60 * 1000;
 let currentDetail: TAppointmentDetail;
+let currentReviewable: unknown[] = [];
 let viewerId = "u-ethan";
 
 const user = (id: string, name: string) => ({ id, name, image: null });
@@ -66,8 +73,10 @@ const user = (id: string, name: string) => ({ id, name, image: null });
 function subscriptionDetail(over: {
   status: string;
   payment?: TAppointmentDetail["appointment"]["payment"];
+  /** Sessions placed so far; six held rows when omitted. */
+  sessions?: number;
 }): TAppointmentDetail {
-  const occurrences = Array.from({ length: 6 }, (_, i) => ({
+  const occurrences = Array.from({ length: over.sessions ?? 6 }, (_, i) => ({
     id: `occ-${i}`,
     appointmentId: "appt-1",
     startsAt: new Date(NOW + (4 + i) * DAY),
@@ -141,7 +150,7 @@ const adapter = (
   renderDialogs: () => null,
 });
 
-function render(role: "consultee" | "consultant") {
+function render(role: "consultee" | "consultant", operatorView = false) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
@@ -154,6 +163,7 @@ function render(role: "consultee" | "consultant") {
       }}
       supportRequestsBase="/support/requests"
       consultantId="cp-1"
+      operatorView={operatorView}
     />,
   );
 }
@@ -209,15 +219,16 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
     });
     const html = render("consultee");
     expect(html).toContain("Awaiting payment");
-    expect(html).toContain(
-      "Ethan approved. Pay ₹7,080.00 (₹6,000.00 + 18% GST) by ",
-    );
+    expect(html).toContain("Pay ₹7,080.00 (₹6,000.00 + 18% GST) by ");
     expect(html).toContain("to keep your 6 held slots.");
     expect(html).toContain("Pay ₹7,080.00");
-    expect(html).toMatch(/21h 5\dm left/);
+    // The countdown is the hold's clock, labelled as the hold.
+    expect(html).toMatch(/Slot held 21h 5\dm/);
+    expect(html).not.toMatch(/\dm left/);
     expect(html).toContain("Held · link sent");
     expect(html).toContain("₹7,080.00 due · Razorpay · link valid until ");
-    expect(html).toContain("Problem with this charge");
+    // Nothing has been charged yet, so the money door names the booking.
+    expect(html).toContain("Problem with this booking");
     expect(html).not.toContain("Program progress");
     expect(html).not.toContain("Cancel booking");
     expect(html).toContain("Withdraw request");
@@ -233,16 +244,15 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
 });
 
 describe("consultee · REQUESTED subscription (#1675 owner decision 2026-09-20)", () => {
-  it("shows a neutral waiting line, no review prompt, and Withdraw after Get help", () => {
+  it("says the wait in the reason line, draws no action banner, and puts Withdraw after Get help", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "PENDING" });
     const html = render("consultee");
-    expect(html).toContain(
-      "Waiting for Ethan to respond — usually within 48 hours.",
-    );
-    // Nothing was ever held or completed, so the profile-review nudge does
-    // not appear before there is anything to review.
-    expect(html).not.toContain("Reviewed this expert");
+    // A wait is not an action: the badge's reason line says it, the banner stays away.
+    expect(html).toContain("Waiting for Ethan to answer (within 48 hours).");
+    expect(html).not.toContain('aria-label="Needs you"');
+    // Nothing was ever held, so the review route offers nothing and no form appears.
+    expect(html).not.toContain('id="review"');
     // Demoted: the destructive control renders after "Get help", not
     // leading the action bar the way an actionable Pay/Approve would.
     expect(html.indexOf("Get help")).toBeLessThan(
@@ -252,31 +262,118 @@ describe("consultee · REQUESTED subscription (#1675 owner decision 2026-09-20)"
 });
 
 describe("consultee · COMPLETED subscription", () => {
-  it("shows the review-this-expert nudge once the booking is done", () => {
+  it("offers the review form in the page, never a link to the public profile", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "COMPLETED" });
+    // The reviewable-sessions route's answer for this appointment.
+    currentReviewable = [
+      {
+        appointmentId: "appt-1",
+        consultantProfileId: "cp-1",
+        consultantName: "Ethan",
+        track: "ONE_TO_ONE",
+        ratingUnitId: null,
+        appointmentType: "SUBSCRIPTION",
+        title: "Comprehensive Subscription",
+        heldAt: new Date(NOW - DAY).toISOString(),
+        reviewed: false,
+        profileIsPublic: true,
+        existingReview: null,
+      },
+    ];
     const html = render("consultee");
-    expect(html).toContain("Reviewed this expert");
+    currentReviewable = [];
+    expect(html).toContain('id="review"');
+    expect(html).toContain("Write a review of Ethan");
+    expect(html).not.toContain("/explore/experts/");
   });
 });
+
+function confirmedOneOfFour(): TAppointmentDetail {
+  const paid = subscriptionDetail({
+    status: "APPROVED",
+    payment: [
+      {
+        id: "pay-1",
+        userId: "u-rachel",
+        amount: 708_000,
+        taxAmount: 108_000,
+        currency: "INR",
+        paymentStatus: "SUCCEEDED",
+        paymentMethod: "CARD",
+        paymentGateway: "RAZORPAY",
+        receiptUrl: null,
+        createdAt: new Date(NOW - 3_600_000),
+        expiresAt: null,
+        organizationId: null,
+        consumerInvoice: null,
+        legs: [],
+        refunds: [],
+        disputes: [],
+        childPayments: [],
+      },
+    ] as unknown as TAppointmentDetail["appointment"]["payment"],
+  });
+  const sub = paid.appointment.subscription as unknown as Record<
+    string,
+    unknown
+  >;
+  sub.sessionsTotal = 4;
+  sub.sessionsRefunded = 0;
+  sub.schedulingPeriodStartsAt = new Date(NOW);
+  sub.schedulingTimezone = "UTC";
+  (sub.subscriptionPlan as Record<string, unknown>).totalSessions = 4;
+  (sub.subscriptionPlan as Record<string, unknown>).sessionsPerWeek = 2;
+  (sub.subscriptionPlan as Record<string, unknown>).durationInMonths = 1;
+  paid.appointment.occurrences = [
+    { ...paid.appointment.occurrences[0], isTentative: false },
+  ];
+  return paid;
+}
 
 describe("consultee · CONFIRMED subscription, one of four allocated (#1766)", () => {
   it("shows the entitlement count once in the header and no second bar", () => {
     viewerId = "u-rachel";
-    const paid = subscriptionDetail({
-      status: "APPROVED",
+    currentDetail = confirmedOneOfFour();
+
+    const html = render("consultee");
+
+    expect(html).not.toContain("0 of 1");
+    expect(html.split("1 of 4 sessions scheduled")).toHaveLength(2);
+    expect(html).not.toContain("Program progress");
+  });
+});
+
+describe("the next-session card at 390 px", () => {
+  it("gives the time column a base width, so the countdown and Join wrap below it instead of squeezing it", () => {
+    viewerId = "u-rachel";
+    currentDetail = confirmedOneOfFour();
+    const html = render("consultee");
+    const card = html.match(
+      /<div class="mt-5 flex flex-wrap items-center gap-4 rounded-xl[^"]*">.*?<div class="([^"]*)"><p class="text-xs font-medium text-muted-foreground">/,
+    );
+    expect(card?.[1]).toContain("basis-44");
+  });
+});
+
+describe("consultant · paid subscription with no session scheduled yet", () => {
+  it("counts down the time to schedule, never a held slot", () => {
+    viewerId = "u-ethan";
+    currentDetail = subscriptionDetail({
+      status: "PENDING",
+      sessions: 0,
       payment: [
         {
           id: "pay-1",
-          userId: "u-rachel",
+          paymentStatus: "SUCCEEDED",
           amount: 708_000,
           taxAmount: 108_000,
           currency: "INR",
-          paymentStatus: "SUCCEEDED",
-          paymentMethod: "CARD",
+          paymentMethod: "RAZORPAY",
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           createdAt: new Date(NOW - 3_600_000),
+          capturedAt: new Date(NOW - 3_600_000),
           expiresAt: null,
           organizationId: null,
           consumerInvoice: null,
@@ -287,26 +384,156 @@ describe("consultee · CONFIRMED subscription, one of four allocated (#1766)", (
         },
       ] as unknown as TAppointmentDetail["appointment"]["payment"],
     });
-    const sub = paid.appointment.subscription as unknown as Record<
-      string,
-      unknown
-    >;
-    sub.sessionsTotal = 4;
-    sub.sessionsRefunded = 0;
-    sub.schedulingPeriodStartsAt = new Date(NOW);
-    sub.schedulingTimezone = "UTC";
-    (sub.subscriptionPlan as Record<string, unknown>).totalSessions = 4;
-    (sub.subscriptionPlan as Record<string, unknown>).sessionsPerWeek = 2;
-    (sub.subscriptionPlan as Record<string, unknown>).durationInMonths = 1;
-    paid.appointment.occurrences = [
-      { ...paid.appointment.occurrences[0], isTentative: false },
-    ];
-    currentDetail = paid;
+    const html = render("consultant").replace(/<!-- -->/g, "");
+    expect(html).toMatch(/\d+h \d+m to schedule/);
+    expect(html).not.toContain("Slot held");
+  });
+});
 
+/** A scheduled webinar Ethan hosts, with nobody registered. */
+function hostedWebinarDetail(): TAppointmentDetail {
+  const base = subscriptionDetail({ status: "PENDING", sessions: 1 });
+  return {
+    appointment: {
+      ...base.appointment,
+      appointmentType: "WEBINAR",
+      subscription: null,
+      webinar: {
+        id: "web-1",
+        status: "SCHEDULED",
+        webinarPlan: {
+          id: "wp-1",
+          title: "Expert Workshop Webinar",
+          price: 0,
+          priceCurrency: "INR",
+          consultantProfileId: "cp-1",
+          consultantProfile: {
+            id: "cp-1",
+            userId: "u-ethan",
+            user: user("u-ethan", "Ethan"),
+          },
+          collaborators: [],
+        },
+      },
+      occurrences: base.appointment.occurrences.map((o) => ({
+        ...o,
+        isTentative: false,
+      })),
+    },
+  } as unknown as TAppointmentDetail;
+}
+
+/** The page header's text, tags stripped. */
+function headerText(html: string) {
+  const header = /<header\b[^>]*>([\s\S]*?)<\/header>/.exec(html)?.[1] ?? "";
+  return header
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+describe("consultant · hosted webinar header", () => {
+  it("never reads 'with Registered attendees'; a 1:1 keeps the learner's name", () => {
+    viewerId = "u-ethan";
+    currentDetail = hostedWebinarDetail();
+    const webinar = headerText(render("consultant"));
+    expect(webinar).toContain("Expert Workshop Webinar");
+    expect(webinar).not.toContain("Registered attendees");
+    expect(webinar).not.toMatch(/\bwith\b/);
+
+    currentDetail = subscriptionDetail({ status: "PENDING" });
+    expect(headerText(render("consultant"))).toMatch(
+      /\bwith Rachel Anderson\b/,
+    );
+  });
+});
+
+describe("Resources card: which reads the page sends", () => {
+  const paid = () => confirmedOneOfFour();
+  it("a party's live booking reads them; a closed booking and an operator's view do not", () => {
+    viewerId = "u-rachel";
+    mockResourcesWithheld.length = 0;
+    currentDetail = paid();
+    render("consultee");
+    const closed = paid();
+    (closed.appointment as Record<string, unknown>).deletedAt = new Date(NOW);
+    currentDetail = closed;
+    render("consultee");
+    render("consultant");
+    viewerId = "u-staff";
+    currentDetail = paid();
+    render("consultee", true);
+    expect(mockResourcesWithheld).toEqual([
+      null,
+      "closed",
+      "closed",
+      "operator",
+    ]);
+  });
+});
+
+/** A confirmed one-hour consultation, Rachel with Ethan, whose one session ended yesterday. */
+function endedConsultationDetail(): TAppointmentDetail {
+  return {
+    appointment: {
+      id: "appt-1",
+      appointmentType: "CONSULTATION",
+      organizationId: null,
+      organization: null,
+      deletedAt: null,
+      subscription: null,
+      webinar: null,
+      class: null,
+      trial: null,
+      consultation: {
+        id: "c-1",
+        status: "APPROVED",
+        requestedAt: new Date(NOW - 3 * DAY),
+        bookingSource: "DIRECT_CHECKOUT",
+        pendingPaymentUrl: null,
+        consultationPlan: {
+          id: "plan-c",
+          title: "Career strategy",
+          price: 150_000,
+          priceCurrency: "INR",
+          consultantProfile: {
+            id: "cp-1",
+            userId: "u-ethan",
+            user: user("u-ethan", "Ethan"),
+          },
+        },
+        requestedBy: {
+          id: "ce-1",
+          userId: "u-rachel",
+          user: user("u-rachel", "Rachel Anderson"),
+        },
+      },
+      payment: [],
+      rescheduleRequests: [],
+      occurrences: [
+        {
+          id: "occ-1",
+          appointmentId: "appt-1",
+          startsAt: new Date(NOW - DAY - 3_600_000),
+          endsAt: new Date(NOW - DAY),
+          isTentative: false,
+          completionStatus: "COMPLETED",
+          deletedAt: null,
+          meeting: null,
+        },
+      ],
+      participants: [],
+      statusHistory: [],
+    },
+  } as unknown as TAppointmentDetail;
+}
+
+describe("consultee · a consultation whose one session has ended", () => {
+  it("offers that session's report in the header, with no Sessions card to carry it", () => {
+    viewerId = "u-rachel";
+    currentDetail = endedConsultationDetail();
     const html = render("consultee");
-
-    expect(html).not.toContain("0 of 1");
-    expect(html.split("1 of 4 sessions scheduled")).toHaveLength(2);
-    expect(html).not.toContain("Program progress");
+    expect(html).not.toContain(">Sessions<");
+    expect(html).toContain("Report a problem with this session");
   });
 });

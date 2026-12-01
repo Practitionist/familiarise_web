@@ -9,29 +9,25 @@ import {
   CONSULTEE_BACKUP_INTEREST_QUERY_KEY,
   EVENT_WAITLIST_QUERY_KEY,
 } from "@/lib/booking/interest/query-keys";
+import {
+  backupBookHref,
+  fetchBackupInterest,
+} from "@/lib/booking/interest/backup-interest-list";
 import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
 import {
-  BackupInterestListResponseSchema,
   EventWaitlistListResponseSchema,
   type BackupInterestEntry,
   type EventWaitlistAlert,
 } from "@/schemas/interest";
 
 const SESSION_FORMAT = "EEE, d MMM · h:mm a";
+/** The default button size on a phone, the compact one from `sm` up. */
+const ROW_ACTION = "h-9 px-4 text-sm sm:h-8 sm:px-3 sm:text-xs";
 
 async function fetchEventWaitlist(): Promise<EventWaitlistAlert[]> {
   const res = await fetch("/api/scheduling/event-waitlist");
   if (!res.ok) return [];
   const parsed = EventWaitlistListResponseSchema.safeParse(
-    await res.json().catch(() => null),
-  );
-  return parsed.success ? parsed.data.data : [];
-}
-
-async function fetchBackupInterest(): Promise<BackupInterestEntry[]> {
-  const res = await fetch("/api/scheduling/backup-interest");
-  if (!res.ok) return [];
-  const parsed = BackupInterestListResponseSchema.safeParse(
     await res.json().catch(() => null),
   );
   return parsed.success ? parsed.data.data : [];
@@ -66,17 +62,6 @@ function backupStatusText(entry: BackupInterestEntry, nowMs: number): string {
   return entry.status === "NOTIFIED"
     ? " · This time opened"
     : " · Waiting for this time to open";
-}
-
-function backupBookHref(entry: BackupInterestEntry): string {
-  if (entry.planId && entry.planKind === "CONSULTATION") {
-    const qs = new URLSearchParams({
-      startsAt: entry.windowStart,
-      endsAt: entry.windowEnd,
-    });
-    return `/checkout/plans/consultation/${entry.planId}?${qs.toString()}`;
-  }
-  return `/explore/experts/${entry.consultantProfileId}`;
 }
 
 /**
@@ -162,7 +147,7 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
     <section
       aria-label="My alerts"
       data-testid="my-alerts"
-      className="mb-4 rounded-xl border border-border bg-card p-4"
+      className="rounded-xl border border-border bg-card px-4 py-3"
     >
       <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <BellRing className="h-4 w-4" aria-hidden />
@@ -187,12 +172,12 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
                   {alert.nextSessionAt
                     ? `Next session ${formatForViewer(new Date(alert.nextSessionAt), viewerZone, SESSION_FORMAT)}`
                     : "No session scheduled"}
-                  {seatOpen ? "" : " · Waiting for a seat"}
+                  {seatOpen ? " · A seat is open" : " · Waiting for a seat"}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 {seatOpen && (
-                  <Button size="sm" asChild>
+                  <Button size="sm" className={ROW_ACTION} asChild>
                     <Link href={alert.checkoutHref}>Seat open — book now</Link>
                   </Button>
                 )}
@@ -200,6 +185,7 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
                   type="button"
                   variant="outline"
                   size="sm"
+                  className={ROW_ACTION}
                   disabled={leaveWaitlist.isPending}
                   onClick={() => leaveWaitlist.mutate(alert)}
                 >
@@ -225,7 +211,7 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
             </div>
             <div className="flex items-center gap-2">
               {entry.status === "NOTIFIED" && !hasStarted(entry, nowMs) && (
-                <Button size="sm" asChild>
+                <Button size="sm" className={ROW_ACTION} asChild>
                   <Link href={backupBookHref(entry)}>Book now</Link>
                 </Button>
               )}
@@ -233,6 +219,7 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
                 type="button"
                 variant="outline"
                 size="sm"
+                className={ROW_ACTION}
                 disabled={stopBackup.isPending}
                 onClick={() => stopBackup.mutate(entry.id)}
               >

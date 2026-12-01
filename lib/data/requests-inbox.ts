@@ -20,6 +20,8 @@
  * `consultantProfileId`, the page runs `requirePersonalProfileAccess`.
  */
 
+import { UTC_ZONE } from "@/lib/time/viewer-zone";
+import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
 import prisma from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { scopeToPlanHostWhere, type Scope } from "@/lib/api/scope/parse";
@@ -27,6 +29,7 @@ import { liveCheckoutHold } from "@/lib/booking/request-cohort";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import { mapLimit, poolLimit } from "@/lib/db/bounded";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
+import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { lifecycleOf, planOf } from "@/lib/appointments/presentation-input";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
 import {
@@ -116,7 +119,15 @@ const INBOX_APPOINTMENT_SELECT = {
         deletedAt: true,
       },
     },
-    payment: { select: BUYER_PAYMENT_DISPLAY_SELECT },
+    deletedAt: true,
+    // The order id is read only to say whether a gateway order ever existed.
+    payment: {
+      select: {
+        ...BUYER_PAYMENT_DISPLAY_SELECT,
+        deletedAt: true,
+        paymentIntent: true,
+      },
+    },
     organization: { select: { name: true } },
     // #1760 — the EXPIRED edge tells a lapsed pay link from an unanswered
     // request. #1846 added the second arm: a consultant's withdraw-approval now
@@ -251,6 +262,31 @@ async function keysetWhere(
   };
 }
 
+type ReminderRequest = Omit<
+  Parameters<typeof liveReminderPayment>[0],
+  "appointment"
+> & {
+  appointment: {
+    deletedAt: Date | null;
+    payment: readonly {
+      paymentStatus: string;
+      createdAt: Date;
+      expiresAt: Date | null;
+      deletedAt: Date | null;
+    }[];
+  } | null;
+};
+
+/** The Remind rule on live rows only, as the detail page and the remind route read it. */
+function liveInboxReminderExpiry(r: ReminderRequest, now: Date): Date | null {
+  if (!r.appointment || r.appointment.deletedAt) return null;
+  const payment = r.appointment.payment.filter((p) => !p.deletedAt);
+  return (
+    liveReminderPayment({ ...r, appointment: { payment } }, now)?.expiresAt ??
+    null
+  );
+}
+
 // Typed off the calls, not GetPayload: the read-path `$extends` hands money
 // back as `number`, which GetPayload still spells `bigint`.
 const findConsultations = async (
@@ -309,6 +345,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
     currency: p.currency,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
+    gatewayOrderMinted: !isPreMintIntent(p.paymentIntent),
   };
 }
 
@@ -429,10 +466,11 @@ function hrefsFor(
 
 /** The last step every row takes: derive once, so bucket and words agree. */
 function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
+  // Only the state and deadline are kept; InboxRow re-derives the words in the viewer's zone.
   const { bookingState, nextAction } = deriveBookingPresentation(
     row.presentation,
     "CONSULTANT",
-    { now },
+    { now, viewerZone: UTC_ZONE },
   );
   // A paid plan's clock is capture + 48 h, not the request hold; an open
   // proposal's clock is its own expiry, after which the original time stays.
@@ -464,10 +502,12 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
 }
 
 function consultationRow(
-  c: ConsultationRow,
+  stored: ConsultationRow,
   consultantProfileId: string,
   now: Date,
 ): InboxRowInput {
+  // A move past its deadline reads as the original until the sweep ends it.
+  const c = withLapsedRequestRestored(stored, now);
   const request = lifecycleOf({ consultation: c });
   const facts = wrapperFacts(c.appointment, "CONSULTATION");
   const holdDeadline =
@@ -491,7 +531,7 @@ function consultationRow(
       id: c.id,
       kind: "consultation",
       appointmentId: c.appointment?.id ?? null,
-      reminderExpiresAt: liveReminderPayment(c, now)?.expiresAt ?? null,
+      reminderExpiresAt: liveInboxReminderExpiry(c, now),
       planTitle: c.consultationPlan.title,
       requester: {
         name: c.requestedBy.user.name ?? "Learner",
@@ -595,11 +635,12 @@ function entitlementOf(
 }
 
 function subscriptionRow(
-  s: SubscriptionRow,
+  stored: SubscriptionRow,
   consultantProfileId: string,
   now: Date,
   kind: "subscription" | "next-cycle",
 ): InboxRowInput {
+  const s = withLapsedRequestRestored(stored, now);
   const request = lifecycleOf({ subscription: s });
   const facts = wrapperFacts(s.appointment, "SUBSCRIPTION");
   const entitlement = entitlementOf(s, now);
@@ -640,7 +681,7 @@ function subscriptionRow(
       id: s.id,
       kind,
       appointmentId: s.appointment?.id ?? null,
-      reminderExpiresAt: liveReminderPayment(s, now)?.expiresAt ?? null,
+      reminderExpiresAt: liveInboxReminderExpiry(s, now),
       planTitle: s.subscriptionPlan.title,
       requester: {
         name: s.requestedBy.user.name ?? "Learner",
@@ -943,7 +984,7 @@ function planSources(
 ): InboxSource[] {
   const key: ChipKey = chip ?? "all";
   if (type === "consultation") {
-    const pending = pendingConsultationWhere(cp, scope);
+    const pending = pendingConsultationWhere(cp, scope, now);
     const stranded = consultationSource(
       cp,
       strandedApprovedConsultationWhere(cp, scope),
@@ -992,7 +1033,7 @@ function planSources(
   }
   if (type === "subscription") {
     // A plan is paid at checkout, so it is never awaiting payment.
-    const pending = pendingSubscriptionWhere(cp, scope);
+    const pending = pendingSubscriptionWhere(cp, scope, now);
     const nextCycle = nextCycleSource(cp, scope, now);
     const byChip: Partial<Record<ChipKey, InboxSource[]>> = {
       all: [

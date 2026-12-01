@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
@@ -13,7 +14,7 @@ import {
 import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
 import { subscriptionPlanTotals } from "@/lib/booking/entitlement";
 import {
-  oneOnOnePlanListCacheControl,
+  oneOnOnePlanListCacheHeaders,
   oneOnOnePlanListWhere,
 } from "@/lib/api/plans/visibility";
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
@@ -88,9 +89,7 @@ export async function GET(request: NextRequest) {
       {
         status: 200,
         // Public marketplace list — CDN-cached like the sibling plan lists.
-        headers: {
-          "Cache-Control": oneOnOnePlanListCacheControl(consultantId),
-        },
+        headers: oneOnOnePlanListCacheHeaders(consultantId),
       },
     );
   } catch (error) {
@@ -117,7 +116,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const { consultantProfileId, ...planData } = body;
 
     if (!consultantProfileId) {
@@ -149,7 +150,11 @@ export async function POST(request: NextRequest) {
     const validationResult = SubscriptionPlanSchema.safeParse(planData);
     if (!validationResult.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: validationResult.error.issues },
+        {
+          error: "Validation failed",
+          code: "VALIDATION_FAILED",
+          details: validationResult.error.issues,
+        },
         { status: 400 },
       );
     }

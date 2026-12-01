@@ -5,9 +5,11 @@
 
 import type {
   DisputeStatus,
+  LedgerAccountKind,
+  LedgerDirection,
+  LedgerTransactionKind,
   PaymentGateway,
   PayoutMethod,
-  WalletReason,
 } from "@prisma/client";
 
 import { formatStatusLabel } from "./session-labels";
@@ -26,12 +28,57 @@ export const PAYOUT_METHOD_LABEL: Record<PayoutMethod, string> = {
 };
 
 /** Why an organisation wallet balance moved, in the words its admins use. */
-export const WALLET_REASON_LABEL: Record<WalletReason, string> = {
+export const WALLET_REASON_LABEL = {
   TOPUP: "Top-up",
   BOOKING: "Session booked",
-  REFUND: "Refund",
-  ADJUSTMENT: "Adjustment by our team",
-};
+  OVERAGE_SURCHARGE: "Extra-session surcharge",
+  REFUND: "Refund or chargeback",
+  TOPUP_REFUND: "Top-up refunded",
+  TOPUP_REFUND_SHORTFALL:
+    "Refunded top-up already spent: added to the amount owed",
+  INVOICE_REFUND: "Invoice refunded to wallet",
+  OVERAGE_MEMBER_BILLED:
+    "Returned to the wallet: a member is billed for their extra session",
+  OVERAGE_MEMBER_UNPAID:
+    "Paid by the wallet: a member's extra-session charge went unpaid",
+  WALLET_ADJUSTMENT: "Adjustment by our team",
+} as const satisfies Record<string, string>;
+
+export type WalletEntryReason = keyof typeof WALLET_REASON_LABEL;
+
+/** Key prefix of the part of a top-up refund the wallet could not cover, booked as owed by the org. */
+export const TOPUP_REFUND_SHORTFALL_KEY_PREFIX = "topup-refund-shortfall:";
+
+/** The stored facts that name one line on an organisation's WALLET journal. */
+export interface WalletJournalLine {
+  direction: LedgerDirection;
+  transaction: { kind: LedgerTransactionKind; idempotencyKey: string };
+}
+
+/**
+ * A wallet line's reason from its posting's subtype (idempotency-key prefix) and direction.
+ * An unlisted kind passes through and is title-cased by `walletReasonLabel`.
+ */
+export function walletEntryReason(
+  line: WalletJournalLine,
+): WalletEntryReason | LedgerTransactionKind {
+  const { kind, idempotencyKey } = line.transaction;
+  if (kind === "BOOKING" && idempotencyKey.startsWith("overage-accrual:")) {
+    return "OVERAGE_SURCHARGE";
+  }
+  if (
+    kind === "TOPUP_REFUND" &&
+    idempotencyKey.startsWith(TOPUP_REFUND_SHORTFALL_KEY_PREFIX)
+  ) {
+    return "TOPUP_REFUND_SHORTFALL";
+  }
+  if (kind === "OVERAGE_MEMBER") {
+    return line.direction === "CREDIT"
+      ? "OVERAGE_MEMBER_BILLED"
+      : "OVERAGE_MEMBER_UNPAID";
+  }
+  return kind;
+}
 
 export const DISPUTE_STATUS_LABEL: Record<DisputeStatus, string> = {
   WARNING_NEEDS_RESPONSE: "Early warning, needs a response",
@@ -68,6 +115,26 @@ export function disputeReasonText(reason: string | null | undefined): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The double-entry account kinds, as an operator reads a ledger posting. */
+export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
+  CASH: "Cash",
+  WALLET: "Organisation wallet",
+  PLATFORM_FEE: "Platform fee",
+  PLATFORM_PROMO: "Platform promotions",
+  REFERRAL_CREDIT_LIABILITY: "Referral credit owed",
+  DISCOUNT: "Discounts",
+  CONSULTANT_PAYABLE: "Owed to expert",
+  ORG_PAYABLE: "Owed to organisation",
+  ORG_RECEIVABLE: "Owed by organisation",
+  CONSULTANT_RECEIVABLE: "Owed by expert",
+  TDS_PAYABLE: "TDS owed",
+  GST_PAYABLE: "GST owed",
+  UNAPPLIED_RECEIPTS: "Unapplied receipts",
+  GATEWAY_CLEARING: "Gateway clearing",
+  GATEWAY_FEE: "Gateway fees",
+  GST_INPUT_CREDIT: "GST input credit",
+};
+
 /** Subscription plan statuses come off the wire in lower case. */
 export const SUBSCRIPTION_STATUS_LABEL: Record<string, string> = {
   active: "Active",
@@ -90,6 +157,8 @@ function label(map: Record<string, string>, value: string | null | undefined) {
 
 export const gatewayLabel = (v: string | null | undefined) =>
   label(PAYMENT_GATEWAY_LABEL, v);
+export const ledgerAccountLabel = (v: string | null | undefined) =>
+  label(LEDGER_ACCOUNT_LABEL, v);
 export const payoutMethodLabel = (v: string | null | undefined) =>
   label(PAYOUT_METHOD_LABEL, v);
 export const walletReasonLabel = (v: string | null | undefined) =>

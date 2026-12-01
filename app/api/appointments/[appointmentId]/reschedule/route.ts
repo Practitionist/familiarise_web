@@ -1,8 +1,13 @@
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import {
+  isShortNotice,
+  isBeyondBookingHorizon,
   isTooSoonFor,
+  leadLabel,
+  leadMsFor,
   RESCHEDULE_MIN_LEAD_HOURS,
 } from "@/lib/booking/lead-time";
+import { SLOT_TOO_FAR_MESSAGE } from "@/lib/payments/utils/slot-validation";
 import * as Sentry from "@sentry/nextjs";
 import {
   applyRateLimit,
@@ -12,7 +17,8 @@ import {
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
-  withAppointmentLock,
+  renewAppointmentLock,
+  requestLockTiers,
 } from "@/utils/appointmentlock";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -54,6 +60,7 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import {
+  checkProposalPlaceable,
   dropRefusedProposalTimes,
   tryAutoConfirmProposal,
 } from "@/lib/booking/reschedule-auto-confirm";
@@ -78,6 +85,8 @@ import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
   MAX_CONSULTEE_RESCHEDULES,
   MAX_EXPERT_RESCHEDULES,
+  expertProposalRefusedMessage,
+  expertRescheduleCapMessage,
   consulteeCapReached,
   priorReschedules as priorRescheduleCount,
   trialCapReached,
@@ -94,6 +103,7 @@ import {
   spansPlanWeeks,
 } from "@/lib/booking/release-weeks";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import { bookingSettled } from "@/lib/booking/settled";
 
 const RESCHEDULE_REALLOCATION_BUFFER_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -144,9 +154,19 @@ function roleOf(
  * them it is preference-only ("any time works") and the consultant places the
  * time; a trial always names its one new window and moves once per side.
  * Either way the request expires back to the original time. Webinars
- * re-time and class sessions cancel + make-up instead. No session within 24 h
- * moves, and no new time is within 24 h.
+ * re-time and class sessions cancel + make-up instead. A 1:1 move from or to a
+ * time inside 24 h needs proposed times and the other side's acceptance.
  */
+
+/** A booking still holding its time on an unpaid charge moves only once paid or cancelled. */
+function payLinkLiveError(): Error {
+  return Object.assign(
+    new Error(
+      "This booking is still waiting for payment. Pay for it or cancel it first, then reschedule.",
+    ),
+    { httpStatus: 409, code: "PAY_LINK_LIVE" },
+  );
+}
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ appointmentId: string }> },
@@ -316,7 +336,9 @@ async function requestReschedule(
       orgScope?.organizationId,
     );
 
-    const result = await withAppointmentLock(appointmentId, () =>
+    // The door's whole lock wait, slow Redis calls included, ends at one deadline.
+    const { withAppointmentLock } = requestLockTiers();
+    const result = await withAppointmentLock(appointmentId, (lock) =>
       bookingTransaction(
         async (tx) => {
           const appointment = await tx.appointment.findUnique({
@@ -547,29 +569,43 @@ async function requestReschedule(
             }
           }
 
+          // A party's 1:1 move inside 24 hours is allowed only as a proposal
+          // the other side accepts; a trial or an operator keeps the 24 hours.
           const now = new Date();
+          const agreedShortNotice = initiatorRole !== null && !isTrial;
           for (const slot of slotsToReschedule) {
             const startMs = new Date(slot.startsAt).getTime();
-            const hoursUntilSlot = (startMs - now.getTime()) / (1000 * 60 * 60);
-            if (
-              isTooSoonFor(
-                "reschedule",
-                { settled: true },
-                startMs,
-                now.getTime(),
-              )
-            ) {
+            if (!isShortNotice(startMs, now.getTime())) continue;
+            if (!agreedShortNotice || startMs <= now.getTime()) {
               throw new ReschedulePolicyError(
-                hoursUntilSlot,
+                (startMs - now.getTime()) / (1000 * 60 * 60),
                 RESCHEDULE_MIN_LEAD_HOURS,
               );
             }
+            if (!proposedSlots?.length) {
+              throw Object.assign(
+                new Error(
+                  "This session starts within 24 hours. To move it, propose new times; the other person has to accept one at least 15 minutes before the session starts.",
+                ),
+                { httpStatus: 409, code: "RESCHEDULE_WINDOW" },
+              );
+            }
           }
+          // A proposed time must be one the accept can place: the allocate
+          // lead, 2 hours while the booking is still unpaid.
+          const proposalLead = agreedShortNotice ? "allocate" : "reschedule";
+          const settled =
+            !agreedShortNotice ||
+            !proposedSlots?.length ||
+            (await bookingSettled(tx, {
+              consultationId: appointment.consultation?.id,
+              subscriptionId: appointment.subscription?.id,
+            }));
           if (
             proposedSlots?.some((s) =>
               isTooSoonFor(
-                "reschedule",
-                { settled: true },
+                proposalLead,
+                { settled },
                 s.startsAt.getTime(),
                 now.getTime(),
               ),
@@ -577,10 +613,26 @@ async function requestReschedule(
           ) {
             throw Object.assign(
               new Error(
-                `New times must be at least ${RESCHEDULE_MIN_LEAD_HOURS} hours away.`,
+                `New times must be at least ${leadLabel(leadMsFor(proposalLead, { settled }))} away.`,
               ),
               { httpStatus: 400, code: "PROPOSAL_TOO_SOON" },
             );
+          }
+          // A 1:1 or trial is one session, moved inside the booking horizon by
+          // its start: its first proposed half-hour. A plan session is bound
+          // by its plan week instead.
+          if (
+            !appointment.subscription &&
+            proposedSlots?.length &&
+            isBeyondBookingHorizon(
+              Math.min(...proposedSlots.map((s) => s.startsAt.getTime())),
+              now.getTime(),
+            )
+          ) {
+            throw Object.assign(new Error(SLOT_TOO_FAR_MESSAGE), {
+              httpStatus: 400,
+              code: "SLOT_TOO_FAR",
+            });
           }
 
           // A released batch is re-placed into one plan week, so a release
@@ -632,6 +684,8 @@ async function requestReschedule(
           const parentMovable = isTrial
             ? parentStatus === "SCHEDULED"
             : RESCHEDULABLE_FROM.some((status) => status === parentStatus);
+          // An unpaid trial hold is refused as the live pay link it is, not as ended.
+          if (parentStatus === "AWAITING_PAYMENT") throw payLinkLiveError();
           if (!parentStatus || !parentMovable) {
             throw Object.assign(
               new Error(
@@ -650,14 +704,7 @@ async function requestReschedule(
               OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
             },
           });
-          if (livePayLinks > 0) {
-            throw Object.assign(
-              new Error(
-                "This booking is still waiting for payment. Pay for it or cancel it first, then reschedule.",
-              ),
-              { httpStatus: 409, code: "PAY_LINK_LIVE" },
-            );
-          }
+          if (livePayLinks > 0) throw payLinkLiveError();
 
           if (isTrial && initiatorRole && !isPrivilegedUser) {
             const prior = await priorRescheduleCount(tx, {
@@ -667,9 +714,7 @@ async function requestReschedule(
             if (trialCapReached(prior)) {
               throw initiatorRole === "CONSULTANT"
                 ? Object.assign(
-                    new Error(
-                      "You've already moved this trial once. If the time no longer works, cancel it — the learner gets a full refund.",
-                    ),
+                    new Error(expertRescheduleCapMessage("trial")),
                     { httpStatus: 409, code: "EXPERT_RESCHEDULE_CAP" },
                   )
                 : Object.assign(
@@ -689,10 +734,7 @@ async function requestReschedule(
               prior.total >= MAX_EXPERT_RESCHEDULES
             ) {
               throw Object.assign(
-                new Error(
-                  `You've already rescheduled this booking ${MAX_EXPERT_RESCHEDULES} times. ` +
-                    "If the time no longer works, cancel instead — the client gets a full refund.",
-                ),
+                new Error(expertRescheduleCapMessage("booking")),
                 { httpStatus: 409, code: "EXPERT_RESCHEDULE_CAP" },
               );
             }
@@ -780,9 +822,11 @@ async function requestReschedule(
             const rescheduledHoldUntil = new Date(
               anchorMs + holdHours * 60 * 60 * 1000,
             );
+            // A subscription tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
               holdUntil: { not: null, lt: rescheduledHoldUntil },
+              cycleOrdinal: null,
               payment: { appointmentId },
             };
             await tx.consultantEarnings?.updateMany?.({
@@ -894,8 +938,7 @@ async function requestReschedule(
               slotsToReschedule.map((s) => new Date(s.startsAt)),
             );
             if (!expiresAt) {
-              // The 24-hour policy gate above should already have rejected this,
-              // so reaching here means the two rules have drifted apart.
+              // A short-notice move must be answerable before the join window opens.
               throw Object.assign(
                 new Error(
                   "This session is too close to propose a new time for.",
@@ -985,6 +1028,7 @@ async function requestReschedule(
         },
         {
           timeout: 60000, // 60 second timeout for complex transactions
+          beforeAttempt: () => renewAppointmentLock(lock),
         },
       ),
     );
@@ -1064,6 +1108,38 @@ async function requestReschedule(
           );
           autoConfirmed = outcome.confirmed;
           autoConfirmReason = outcome.confirmed ? null : outcome.reason;
+          // An expert's proposal is checked as the client's Accept would check
+          // it; times that Accept would refuse are withdrawn now, not later.
+          if (!outcome.confirmed && outcome.reason === "CONSULTANT_INITIATED") {
+            const check = await checkProposalPlaceable(
+              result.rescheduleRequestId,
+              proposalTarget.type,
+              proposalTarget.id,
+            );
+            const taken =
+              !check.placeable && autoConfirmTimesTaken(check.reason);
+            if (
+              !check.placeable &&
+              (taken || autoConfirmRefusalIsFinal(check.reason))
+            ) {
+              const undone = await withdrawRescheduleRequest({
+                rescheduleRequestId: result.rescheduleRequestId,
+                withdrawnById: session.user.id,
+                notify: false,
+              });
+              if (undone.withdrawn) {
+                return NextResponse.json(
+                  {
+                    error: expertProposalRefusedMessage(check.message),
+                    code: taken ? "TIMES_TAKEN" : "TIME_NOT_BOOKABLE",
+                    reason: check.reason,
+                    takenSlotStarts: check.takenSlotStarts ?? [],
+                  },
+                  { status: 409 },
+                );
+              }
+            }
+          }
           // Someone took those times a moment ago: put the booking back and
           // let the consultee pick again rather than leave a dead proposal.
           if (!outcome.confirmed && autoConfirmTimesTaken(outcome.reason)) {
@@ -1221,12 +1297,23 @@ async function requestReschedule(
             appointment.organizationId,
             "appointments",
           );
+          // A proposal, or a move that confirmed itself, reaches the party who
+          // did not act whatever their switches say.
+          const proposed = variant.outcome === "PROPOSED";
+          const requiredKind = proposed
+            ? ("RESCHEDULE_PROPOSED" as const)
+            : variant.outcome === "MOVED"
+              ? ("MOVE_AUTO_CONFIRMED" as const)
+              : null;
           const [bellResults, emailRows] = await Promise.all([
             notifyAppointmentRescheduled(
               uniqueUserIds,
               {
                 ...notificationScope(appointment.organizationId),
                 ...variant,
+                ...(proposed && result.proposalExpiresAt
+                  ? { respondBy: result.proposalExpiresAt.toISOString() }
+                  : {}),
                 appointmentType,
                 consultantName:
                   plan?.consultantProfile?.user?.name ?? "Consultant",
@@ -1237,7 +1324,17 @@ async function requestReschedule(
                 ),
                 dashboardUrl,
               },
-              { deferAttempt: true },
+              {
+                deferAttempt: true,
+                ...(requiredKind
+                  ? {
+                      required: {
+                        kind: requiredKind,
+                        recipients: uniqueUserIds,
+                      },
+                    }
+                  : {}),
+              },
             ).catch((err) => {
               console.error("[reschedule] Failed to send notification:", err);
               return [];
@@ -1251,6 +1348,7 @@ async function requestReschedule(
               newStartsAt: proposedAt,
               proposedBy: session.user.name || undefined,
               respondBy: result.proposalExpiresAt,
+              ...(requiredKind ? { requiredFor: uniqueUserIds } : {}),
               dashboardUrl,
             }).catch(() => []),
           ]);

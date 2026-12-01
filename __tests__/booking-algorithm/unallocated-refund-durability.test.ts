@@ -89,6 +89,8 @@ jest.mock("../../lib/prisma", () => {
         }) => {
           if (!JSON.stringify(where).includes('"PENDING"')) return [];
           const whereText = JSON.stringify(where);
+          // The request-expiring alert's window read: nothing lapses soon here.
+          if (whereText.includes('"requestedAt":{"gte"')) return [];
           const partialMarkerQuery = whereText.includes(
             '"refundOwedPaise":{"not":null}',
           );
@@ -191,6 +193,9 @@ jest.mock("../../lib/prisma", () => {
       ),
     },
     refund: { findMany: jest.fn(async () => []) },
+    // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+    consultantEarnings: { findMany: jest.fn(async () => []) },
+    organizationEarnings: { findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
     appointmentOccurrence: {
       findMany: jest.fn(async () => []),

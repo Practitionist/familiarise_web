@@ -41,6 +41,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 - [01-booking-system-hld.md](./start-here/01-booking-system-hld.md) - Booking system high-level design: pipeline, allocation, concurrency layers, state machines, cron architecture
 - [02-money-system-hld.md](./start-here/02-money-system-hld.md) - Money system high-level design: pricing, capture, legs, ledger, earnings, payouts, refunds and policy decisions
 - [03-booking-and-money-machinery.md](./start-here/03-booking-and-money-machinery.md) - Canonical worked guide: the seeded cast, the entity model, numeric permutation walk-throughs and end-to-end examples, with pointers to the scoping matrices and the 20 ledger permutations
+- [11-files-and-media-hld.md](./start-here/11-files-and-media-hld.md) - Files and media high-level design: the storage rule and map, four files followed end to end, the shared upload blocks, the erasure fan-out and the steps only the owner can do
 
 ---
 
@@ -83,6 +84,13 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
 - [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
 - [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
+- [2026-11-19-booking-audit-decisions.md](./decisions/2026-11-19-booking-audit-decisions.md) - The booking audit decisions: nothing is placed on a calendar unless a person clicks (the job's top-up pass is removed), Regular time deferred, long classes scheduled in batches, a plan cancel that prices a released session at its original start, request holds that end by the clock, the 90-day horizon for 1:1s, and what is built, planned or not built
+- [2026-11-21-refund-idempotency-key-binding.md](./decisions/2026-11-21-refund-idempotency-key-binding.md) - A refund dedupe key replays a refund only for the same payment and amount; any other reuse is a 422 `IDEMPOTENCY_KEY_REUSED`, and seat effects follow the persisted refund
+- [2026-11-21-unverified-experts-cannot-be-booked.md](./decisions/2026-11-21-unverified-experts-cannot-be-booked.md) - An expert who is not verified cannot be booked: every booking door and pay-link refuses them, their plans are shown to them only, a moderation reject stops new sales and honours paid bookings, and an organisation's invited experts are verified first
+- [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
+- [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the consultant no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
+- [2026-11-24-session-outcome-notices.md](./decisions/2026-11-24-session-outcome-notices.md) - Accepted (built): both sides of a proposed host-absent, cut-short or learner-absent verdict get one bell and email naming what was recorded, the 48-hour window close in their zone, what silence does and a link to report; no reminder; refund copy gives the exact date or says "after a 48-hour window from our record, or sooner if you confirm"; one short notice when ops change the verdict
+- [2026-11-25-plans-and-classes-when-life-changes.md](./decisions/2026-11-25-plans-and-classes-when-life-changes.md) - Accepted, rule 11 (the operator rulings on session outcomes) built and the rest planned: what happens to a plan or a class when life changes part-way through. A chargeback freezes the booking, a ban or a lapsed removal case refunds only what was not delivered, one seat's dispute does not block cancelling a class, an expert's no-show or dropped session on a plan, the per-session reschedule cap, one leave ladder for a class, and when a class pays, each with a worked example, the abuse it resists and the peer practice found
 - [01-booking-system-hld.md](./start-here/01-booking-system-hld.md) - Booking system high-level design: pipeline, allocation, concurrency layers, state machines, cron architecture
 - [02-money-system-hld.md](./start-here/02-money-system-hld.md) - Money system high-level design: pricing, capture, legs, ledger, earnings, payouts, refunds and policy decisions
 - [03-booking-and-money-machinery.md](./start-here/03-booking-and-money-machinery.md) - Worked guide with the seeded cast, entity model and end-to-end ledger examples
@@ -131,6 +139,7 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [finance/70-operations/05-money-runbooks.md](./finance/70-operations/05-money-runbooks.md) - Symptom-first money runbooks
 - [finance/90-decisions/README.md](./finance/90-decisions/README.md) - The money ADRs and the gateway decision
 - [finance/60-tax/05-gst-registration-and-tax-regime.md](./finance/60-tax/05-gst-registration-and-tax-regime.md) - The registered and unregistered GST regimes, the `Payment.gstRegime` stamp, the ₹15 lakh turnover alarm and the switch-over runbook
+- [finance/60-tax/06-open-gst-questions-for-the-accountant.md](./finance/60-tax/06-open-gst-questions-for-the-accountant.md) - The two open GST questions for the CA (referral credits on refunds, member-paid overage) and what the code does until they are answered
 - [2026-11-09-tax-compliance-and-pricing-levers.md](./decisions/2026-11-09-tax-compliance-and-pricing-levers.md) - Launch unregistered under the s.22 threshold with the regime from `PLATFORM_GSTIN`; one order pipeline; the profitability floor on every platform-funded lever; the roadmap and cited sources
 - [2026-11-12-bug-hunt-money-doors.md](./decisions/2026-11-12-bug-hunt-money-doors.md) - The recover door refuses returned or contested money, an abandoned wallet top-up is kept and a late payment credited, staff limits count credit at its value, and a reload or second tab counts the buyer's own open order; the options not chosen and the one fix not built
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
@@ -182,7 +191,10 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [12-error-handling.md](./stream/12-error-handling.md) - Error handling
 - [13-recording-webhooks.md](./stream/13-recording-webhooks.md) - Recording webhooks
 - [19-recordings-lifecycle-and-access.md](./stream/19-recordings-lifecycle-and-access.md) - Recording lifecycle, retention and shared-run access
+- [20-uploaded-recordings.md](./stream/20-uploaded-recordings.md) - (planned) Host upload of a recording, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
+- [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
+- [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 
 ---
 
@@ -274,9 +286,11 @@ The public reputation rail (`ConsultantReview`, `ConsultantReviewRevision`, the 
 
 ### Storage
 
-Storage management and document review system.
+Where every file lives, how it is keyed, who can read it and which job cleans it up.
 
-- [management-strategy.md](./storage/management-strategy.md) - Storage management strategy
+- [01-storage-map-and-buckets.md](./storage/01-storage-map-and-buckets.md) - Every bucket and R2 store, key conventions, who can read what, the cleanup jobs, and the planned presigned image path
+- [02-browser-multipart-upload.md](./storage/02-browser-multipart-upload.md) - (planned) Browser multipart upload to R2: the session, its state machine, the invariants and the R2 settings
+- [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - (planned) The storage rule, the eight owner decisions on files and media, the Elluminar boundary and what the replay research found
 
 ---
 
@@ -301,7 +315,8 @@ strategy documents to the individual slow-query investigations.
 - [03-dashboard-appointments-perf.md](./performance/03-dashboard-appointments-perf.md) - Investigation: slow `/api/appointments` query
 - [04-availability-allocation-perf.md](./performance/04-availability-allocation-perf.md) - Investigation: slow wide-window availability-with-allocation query
 - [05-lighthouse-audit-and-cwv-playbook.md](./performance/05-lighthouse-audit-and-cwv-playbook.md) - Lighthouse audits and the Core Web Vitals playbook
-- [06-database-round-trips-and-join-loading.md](./performance/06-database-round-trips-and-join-loading.md) - Why statement count dominates dashboard latency, and when readers use join loading
+- [06-database-round-trips-and-join-loading.md](./performance/06-database-round-trips-and-join-loading.md) - Why statement count dominates dashboard and booking-write latency, when readers use join loading, and the per-path counts of the booking writes
+- [2026-11-15-booking-statement-cuts.md](./decisions/2026-11-15-booking-statement-cuts.md) - Targeted join loading on the hot booking reads (not a global flip), trial notices read before their transaction under explicit limits, no invoice reads for a free order, and no raw error text in a 500, with the worked counts and the options not chosen
 
 ---
 

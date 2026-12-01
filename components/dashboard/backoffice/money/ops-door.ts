@@ -44,12 +44,15 @@ export function isProposed(data: Record<string, unknown>): boolean {
 
 /** A door as a mutation: toasts the outcome and refreshes the given reads. */
 export function useOpsDoor(opts: {
-  success: string;
+  /** The success toast, or how to word it from the route's answer. */
+  success: string | ((data: Record<string, unknown>) => string);
   invalidate: readonly (readonly unknown[])[];
   onDone?: (data: Record<string, unknown>) => void;
   onFailed?: () => void;
   /** A door's own copy for a refusal code, in place of the route's message. */
   refusalCopy?: Readonly<Record<string, string>>;
+  /** The refusal toast's title; names the action that did not go through. */
+  failure?: string;
 }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -62,12 +65,14 @@ export function useOpsDoor(opts: {
       body: Record<string, unknown>;
     }) => callOpsDoor(url, body),
     onSuccess: (data) => {
-      toast({ title: isProposed(data) ? PROPOSED_TOAST : opts.success });
+      const done =
+        typeof opts.success === "string" ? opts.success : opts.success(data);
+      toast({ title: isProposed(data) ? PROPOSED_TOAST : done });
       opts.onDone?.(data);
     },
     onError: (err: Error) => {
       toast({
-        title: "Not done",
+        title: opts.failure ?? "That action didn't go through",
         description:
           (err instanceof OpsDoorError && opts.refusalCopy?.[err.code]) ||
           err.message,

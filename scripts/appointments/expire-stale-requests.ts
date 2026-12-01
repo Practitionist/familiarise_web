@@ -1,5 +1,6 @@
 /** Stale-request expiry core, shared by the cleanup registry and admin recovery door. */
 
+import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { nudgeUnplacedPlanWeeks } from "@/lib/booking/week-nudge";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
@@ -11,6 +12,10 @@ import {
 } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { refundableBalancePaiseSql } from "@/lib/payments/refundable-balance-sql";
 import {
@@ -53,7 +58,10 @@ import {
   UNSCHEDULED_SUBSCRIPTION_REASON,
   type RequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
-import { notifyUnscheduledSubscriptionNudge } from "@/lib/novu/service";
+import {
+  notifyRequestExpiringSoon,
+  notifyUnscheduledSubscriptionNudge,
+} from "@/lib/novu/service";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { deriveTransactionId } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -62,9 +70,11 @@ import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import type { Tx } from "@/lib/prisma";
 import {
-  EMAIL_BUDGET_MS,
+  REQUEST_EXPIRING_EMAIL_TYPE,
+  requestExpiringEntityRef,
   SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
-  sendUnscheduledSubscriptionNudgeEmail,
+  stageRequestExpiringEmail,
+  stageUnscheduledSubscriptionNudgeEmail,
   unscheduledNudgeEntityRef,
 } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
@@ -358,6 +368,7 @@ export async function hasStaleRequestWork(
         unpaidLapsedConsultationWhere(
           new Date(at - PAYMENT_PENDING_EXPIRATION_DAYS * DAY_MS),
         ),
+        expiringPendingConsultationWhere(now),
       ],
     },
     select: { id: true },
@@ -411,6 +422,8 @@ export interface ExpireStaleRequestsResult {
   subscriptionsExpired: number;
   /** #1703 — consultant nudges sent for paid, still-unscheduled subscriptions. */
   subscriptionNudgesSent: number;
+  /** Experts alerted about a request lapsing within six hours. */
+  requestExpiryAlertsSent: number;
   paymentPendingExpired: number;
   /** Tentative slots freed by the consultation expiry (B1). */
   consultationSlotsReleased: number;
@@ -580,9 +593,14 @@ async function stageExpiredRefunds(
   return markers;
 }
 
-async function driveExpiredRefunds(markers: readonly RefundOwedMarker[]) {
+async function driveExpiredRefunds(
+  markers: readonly RefundOwedMarker[],
+  pastDeadline: () => boolean,
+) {
   const out = { issued: 0, failures: 0, failureMsgs: [] as string[] };
   for (const marker of markers) {
+    // A marker not driven here is committed; the refund retry job drives it.
+    if (pastDeadline()) break;
     const outcome = await driveRefundOwed(marker);
     if (outcome.kind === "refunded") out.issued += 1;
     else if (outcome.kind === "failed") {
@@ -603,8 +621,17 @@ async function driveExpiredRefunds(markers: readonly RefundOwedMarker[]) {
  * before B1 a slot pinned by a stale request waited for the status flip and
  * then another sweeper cycle — 30+ days in the worst case.
  */
+/** What the arms of one run share: its start deadline and its failure collector. */
+interface SweepRun {
+  /** True once the run must stop starting rows; a row in flight still finishes. */
+  pastDeadline: () => boolean;
+  /** Per-row failures, reported once per failing op when the run ends. */
+  failures: RunFailureReporter;
+}
+
 async function expirePendingConsultations(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   expired: number;
   slotsReleased: number;
@@ -681,7 +708,9 @@ async function expirePendingConsultations(
     const markers: RefundOwedMarker[] = [];
     let slotsReleased = 0;
     let skipped = 0;
+    let failed = 0;
     for (const stale of staleConsultations) {
+      if (run.pastDeadline()) break;
       try {
         const stagedForOne = await withSerializableRetry(() =>
           prisma.$transaction(
@@ -730,7 +759,6 @@ async function expirePendingConsultations(
         );
         expiredIds.push(stale.id);
         slotsReleased += stagedForOne.released;
-        markers.push(...stagedForOne.markers);
         // #1703 D2 — after the commit: the consultee learns nobody answered.
         if (stale.appointment && stale.requestedBy?.user) {
           await notifyConsulteeRequestExpired({
@@ -747,13 +775,21 @@ async function expirePendingConsultations(
             reason: UNANSWERED_REQUEST_REASON,
           });
         }
+        // Driven in this run whether or not the notice was delivered: the notifier
+        // never throws. The committed marker is the refund retry sweep's either way.
+        markers.push(...stagedForOne.markers);
       } catch (error) {
         if (
           !(error instanceof IllegalTransitionError) &&
           !(error instanceof ExpiredRefundMarkerRaceError) &&
           !(error instanceof ExpiredRefundPartialMarkerError)
         ) {
-          throw error;
+          // One row's failure is its own: the rows after it still run.
+          run.failures.add("expire-pending-consultation", error, {
+            consultationId: stale.id,
+          });
+          failed++;
+          continue;
         }
         if (error instanceof ExpiredRefundPartialMarkerError) {
           if (!partialMarkerHoldSeen) {
@@ -766,11 +802,16 @@ async function expirePendingConsultations(
         skipped++;
       }
     }
+    if (failed > 0) {
+      errors.push(
+        `Pending consultation expiry hit an error on ${failed} request(s)`,
+      );
+    }
     console.log(
       `✅ Expired ${expiredIds.length} PENDING consultations (${skipped} skipped)`,
     );
     console.log(`✅ Released ${slotsReleased} tentative slots from them`);
-    const refunds = await driveExpiredRefunds(markers);
+    const refunds = await driveExpiredRefunds(markers, run.pastDeadline);
     errors.push(...refunds.failureMsgs);
 
     return { expired: expiredIds.length, slotsReleased, ...refunds, errors };
@@ -787,6 +828,7 @@ async function expirePendingConsultations(
  */
 async function expirePendingSubscriptions(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   expired: number;
   issued: number;
@@ -848,7 +890,9 @@ async function expirePendingSubscriptions(
     // and only the ids the helper actually transitioned are refunded.
     const expiredIds: string[] = [];
     let skipped = 0;
+    let failed = 0;
     for (const subscription of staleSubscriptions) {
+      if (run.pastDeadline()) break;
       try {
         await prisma.$transaction((tx) =>
           transitionSubscriptionRequest(tx, {
@@ -870,9 +914,21 @@ async function expirePendingSubscriptions(
         );
         expiredIds.push(subscription.id);
       } catch (error) {
-        if (!(error instanceof IllegalTransitionError)) throw error;
+        if (!(error instanceof IllegalTransitionError)) {
+          // One row's failure is its own: the rows after it still run.
+          run.failures.add("expire-pending-subscription", error, {
+            subscriptionId: subscription.id,
+          });
+          failed++;
+          continue;
+        }
         skipped++;
       }
+    }
+    if (failed > 0) {
+      errors.push(
+        `Pending subscription expiry hit an error on ${failed} request(s)`,
+      );
     }
 
     console.log(
@@ -930,6 +986,7 @@ const STALE_RELEASE_PARTIES_SELECT = {
 
 async function releaseStaleRescheduledSlots(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   released: number;
   errors: string[];
@@ -963,6 +1020,8 @@ async function releaseStaleRescheduledSlots(
       ]);
     }
     for (const [appointmentId, rows] of byAppointment) {
+      // A booking not reached keeps its RESCHEDULED rows for the next run.
+      if (run.pastDeadline()) break;
       try {
         const committed = await prisma.$transaction(async (tx) => {
           const moved = await transitionOccurrenceCompletion(tx, {
@@ -1145,6 +1204,7 @@ function expiryNoticeFor(
 
 async function expireApprovedUnallocatedSubscriptions(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   expired: number;
   issued: number;
@@ -1216,7 +1276,9 @@ async function expireApprovedUnallocatedSubscriptions(
     const expiredIds: string[] = [];
     const markers: RefundOwedMarker[] = [];
     let skipped = 0;
+    let failed = 0;
     for (const subscription of stale) {
+      if (run.pastDeadline()) break;
       try {
         const stagedForOne = await withSerializableRetry(() =>
           prisma.$transaction(
@@ -1240,7 +1302,6 @@ async function expireApprovedUnallocatedSubscriptions(
           ),
         );
         expiredIds.push(subscription.id);
-        markers.push(...stagedForOne);
         // #1589 N-P0-03 — after the commit: the consultee learns why, and
         // that the refund below follows.
         const notice = expiryNoticeFor(
@@ -1250,13 +1311,21 @@ async function expireApprovedUnallocatedSubscriptions(
           UNSCHEDULED_SUBSCRIPTION_REASON,
         );
         if (notice) await notifyConsulteeRequestExpired(notice);
+        // Driven in this run whether or not the notice was delivered: the notifier
+        // never throws. The committed marker is the refund retry sweep's either way.
+        markers.push(...stagedForOne);
       } catch (error) {
         if (
           !(error instanceof IllegalTransitionError) &&
           !(error instanceof ExpiredRefundMarkerRaceError) &&
           !(error instanceof ExpiredRefundPartialMarkerError)
         ) {
-          throw error;
+          // One row's failure is its own: the rows after it still run.
+          run.failures.add("expire-approved-unallocated", error, {
+            subscriptionId: subscription.id,
+          });
+          failed++;
+          continue;
         }
         if (error instanceof ExpiredRefundPartialMarkerError) {
           if (!partialMarkerHoldSeen) {
@@ -1269,13 +1338,18 @@ async function expireApprovedUnallocatedSubscriptions(
         skipped++;
       }
     }
+    if (failed > 0) {
+      errors.push(
+        `Approved-unallocated expiry hit an error on ${failed} subscription(s)`,
+      );
+    }
 
     console.log(
       `✅ Expired ${expiredIds.length} APPROVED-unallocated subscriptions` +
         (skipped > 0 ? ` (${skipped} skipped)` : ""),
     );
 
-    const refunds = await driveExpiredRefunds(markers);
+    const refunds = await driveExpiredRefunds(markers, run.pastDeadline);
     errors.push(...refunds.failureMsgs);
 
     return {
@@ -1720,6 +1794,7 @@ async function stageFreshUnallocatedRefunds(
 /** Current expiry staging shares admission with sequential refund delivery. */
 async function expireUnallocatedPaidSubscriptions(
   limits: StaleRequestRunLimits,
+  pastDeadline: () => boolean,
 ) {
   const out = {
     expired: 0,
@@ -1729,9 +1804,8 @@ async function expireUnallocatedPaidSubscriptions(
     hasMore: false,
     deferred: 0,
   };
-  // Shared by current expiries and inline drives; this is an
-  // admission deadline for this family, not cancellation of work in flight.
-  const pastDeadline = startDeadline();
+  // The run's deadline, shared by current expiries and inline drives: an
+  // admission deadline, not cancellation of work in flight.
   const cohort = unallocatedCohortWhere();
   const markers: RefundOwedMarker[] = [];
   try {
@@ -1860,10 +1934,14 @@ async function nudgeUnscheduledSubscriptions(
       if (!stage || !sub.appointment) return [];
       const consultantUserId = sub.subscriptionPlan.consultantProfile.user.id;
       const dedupeKey = subscriptionNudgeDedupeKey(sub.id, stage);
+      const refundAt = new Date(
+        capturedAt.getTime() + PAID_UNALLOCATED_HOURS * HOUR_MS,
+      );
       return [
         {
           sub,
           stage,
+          refundAt,
           consultantUserId,
           dedupeKey,
           transactionId: deriveTransactionId(
@@ -1904,9 +1982,12 @@ async function nudgeUnscheduledSubscriptions(
     ]);
 
     let nudged = 0;
+    let renderFailures = 0;
+    let bellFailures = 0;
     for (const {
       sub,
       stage,
+      refundAt,
       consultantUserId,
       dedupeKey,
       transactionId,
@@ -1923,36 +2004,37 @@ async function nudgeUnscheduledSubscriptions(
         const planTitle = sub.subscriptionPlan.title;
         const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.subscriptionPlan.consultantProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
-          await notifyUnscheduledSubscriptionNudge(
-            consultantUserId,
-            {
-              ...notificationScope(appointment.organizationId),
-              consulteeName,
-              planTitle,
-              appointmentType: "SUBSCRIPTION",
-              dashboardUrl: timingsUrl,
-              nudgeHours: stage,
-            },
-            dedupeKey,
+          // On a transaction, so a write failure throws here instead of reporting per plan.
+          const bell = await stageBellQuietly((tx) =>
+            notifyUnscheduledSubscriptionNudge(
+              consultantUserId,
+              {
+                ...notificationScope(appointment.organizationId),
+                consulteeName,
+                planTitle,
+                appointmentType: "SUBSCRIPTION",
+                dashboardUrl: timingsUrl,
+                nudgeHours: stage,
+                refundAt: refundAt.toISOString(),
+              },
+              dedupeKey,
+              { tx, deferAttempt: true },
+            ),
           );
+          if (!bell) bellFailures += 1;
         }
         if (!emailDone) {
-          const mailed = await sendUnscheduledSubscriptionNudgeEmail(
-            {
-              subscriptionId: sub.id,
-              consultantUserId,
-              consulteeName,
-              planTitle,
-              nudgeHours: stage,
-              timingsUrl,
-            },
-            EMAIL_BUDGET_MS.JOB,
-          );
-          // Neither sent nor staged: no row guards it, so say so and let
-          // the next run retry the email arm alone.
-          if (mailed.failed > 0 && mailed.sent === 0) {
-            throw new Error("nudge email neither sent nor staged");
-          }
+          // Staged under its claim; the email relay sends it.
+          const mailed = await stageUnscheduledSubscriptionNudgeEmail({
+            subscriptionId: sub.id,
+            consultantUserId,
+            consulteeName,
+            planTitle,
+            nudgeHours: stage,
+            refundAt,
+            timingsUrl,
+          });
+          renderFailures += mailed.renderFailures;
         }
         nudged += 1;
       } catch (error) {
@@ -1961,6 +2043,17 @@ async function nudgeUnscheduledSubscriptions(
         errors.push(msg);
       }
     }
+    // Reported once per run, never per plan.
+    if (bellFailures > 0) {
+      errors.push(
+        `${bellFailures} unscheduled-plan nudge bell(s) failed to stage; retried next run`,
+      );
+    }
+    if (renderFailures > 0) {
+      errors.push(
+        `${renderFailures} unscheduled-plan nudge email(s) failed to render; retried next run`,
+      );
+    }
     console.log(`✅ Sent ${nudged} unscheduled-subscription nudges`);
     return { nudged, errors };
   } catch (error) {
@@ -1968,6 +2061,185 @@ async function nudgeUnscheduledSubscriptions(
     console.error(`❌ ${msg}`);
     errors.push(msg);
     return { nudged: 0, errors };
+  }
+}
+
+/** Stages a deadline bell on its own transaction; false when the write failed, which the arm counts. */
+async function stageBellQuietly(
+  stage: (tx: Tx) => Promise<unknown>,
+): Promise<boolean> {
+  try {
+    await prisma.$transaction((tx) => stage(tx));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The expert hears about an unanswered request this many hours before it lapses. */
+export const REQUEST_EXPIRY_ALERT_HOURS = 6;
+
+/** The expiry arm's cohort as it will stand within the alert window: lapsing, not yet lapsed. */
+function expiringPendingConsultationWhere(now: Date) {
+  const lapsesBefore = new Date(
+    now.getTime() - PENDING_CONSULTATION_EXPIRATION_HOURS * HOUR_MS,
+  );
+  const alertBefore = new Date(
+    lapsesBefore.getTime() + REQUEST_EXPIRY_ALERT_HOURS * HOUR_MS,
+  );
+  return {
+    ...stalePendingConsultationWhere(alertBefore),
+    requestedAt: { gte: lapsesBefore, lt: alertBefore },
+  } satisfies Prisma.ConsultationWhereInput;
+}
+
+/** The outbox key of one request's lapse alert; the guard and the trigger share it. */
+export function requestExpiringDedupeKey(consultationId: string): string {
+  return `request-expiring:${consultationId}`;
+}
+
+/** Alerts the expert once, by the outbox claims, about a request lapsing within the window; follows their switches. */
+async function alertExpiringRequests(
+  limits: StaleRequestRunLimits,
+  now: Date = new Date(),
+): Promise<{ alerted: number; errors: string[] }> {
+  const errors: string[] = [];
+  try {
+    const expiring = await prisma.consultation.findMany({
+      where: expiringPendingConsultationWhere(now),
+      select: {
+        id: true,
+        requestedAt: true,
+        requestedBy: { select: { user: { select: { name: true } } } },
+        consultationPlan: {
+          select: {
+            title: true,
+            consultantProfile: {
+              select: { id: true, user: { select: { id: true } } },
+            },
+          },
+        },
+        appointment: { select: { organizationId: true } },
+      },
+      orderBy: { requestedAt: "asc" },
+      take: limits.maxRequests,
+    });
+    const candidates = expiring.flatMap((c) => {
+      const expiresAt = new Date(
+        c.requestedAt.getTime() +
+          PENDING_CONSULTATION_EXPIRATION_HOURS * HOUR_MS,
+      );
+      const consultantUserId = c.consultationPlan.consultantProfile.user.id;
+      const dedupeKey = requestExpiringDedupeKey(c.id);
+      return [
+        {
+          c,
+          expiresAt,
+          consultantUserId,
+          dedupeKey,
+          transactionId: deriveTransactionId(
+            NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+            [consultantUserId],
+            {},
+            dedupeKey,
+          ),
+        },
+      ];
+    });
+    if (candidates.length === 0) return { alerted: 0, errors };
+
+    const [bellStaged, emailStaged] = await Promise.all([
+      prisma.notificationOutbox
+        .findMany({
+          where: {
+            transactionId: { in: candidates.map((x) => x.transactionId) },
+          },
+          select: { transactionId: true },
+        })
+        .then((rows) => new Set(rows.map((row) => row.transactionId))),
+      prisma.failedEmail
+        .findMany({
+          where: {
+            emailType: REQUEST_EXPIRING_EMAIL_TYPE,
+            entityRef: {
+              in: candidates.map((x) => requestExpiringEntityRef(x.c.id)),
+            },
+          },
+          select: { entityRef: true },
+        })
+        .then((rows) => new Set(rows.map((row) => row.entityRef))),
+    ]);
+
+    let alerted = 0;
+    let renderFailures = 0;
+    let bellFailures = 0;
+    for (const x of candidates) {
+      const bellDone = bellStaged.has(x.transactionId);
+      const emailDone = emailStaged.has(requestExpiringEntityRef(x.c.id));
+      if (bellDone && emailDone) continue;
+      try {
+        const consulteeName = x.c.requestedBy.user.name ?? "A consultee";
+        const planTitle = x.c.consultationPlan.title;
+        const reviewUrl = notificationHref(
+          x.c.appointment?.organizationId,
+          "requests",
+        );
+        if (!bellDone) {
+          // On a transaction, so a write failure throws here instead of reporting per request.
+          const bell = await stageBellQuietly((tx) =>
+            notifyRequestExpiringSoon(
+              x.consultantUserId,
+              {
+                ...notificationScope(x.c.appointment?.organizationId),
+                consulteeName,
+                planTitle,
+                appointmentType: "CONSULTATION",
+                dashboardUrl: reviewUrl,
+                expiresAt: x.expiresAt.toISOString(),
+              },
+              x.dedupeKey,
+              { tx, deferAttempt: true },
+            ),
+          );
+          if (!bell) bellFailures += 1;
+        }
+        if (!emailDone) {
+          // Staged under its claim; the email relay sends it.
+          const mailed = await stageRequestExpiringEmail({
+            consultationId: x.c.id,
+            consultantUserId: x.consultantUserId,
+            consulteeName,
+            planTitle,
+            expiresAt: x.expiresAt,
+            reviewUrl,
+          });
+          renderFailures += mailed.renderFailures;
+        }
+        alerted += 1;
+      } catch (error) {
+        const msg = `Expiry alert failed for consultation ${x.c.id}: ${scrubStringValue(String(error))}`;
+        console.error(`❌ ${msg}`);
+        errors.push(msg);
+      }
+    }
+    // Reported once per run, never per request.
+    if (bellFailures > 0) {
+      errors.push(
+        `${bellFailures} request-expiring bell(s) failed to stage; retried next run`,
+      );
+    }
+    if (renderFailures > 0) {
+      errors.push(
+        `${renderFailures} request-expiring email(s) failed to render; retried next run`,
+      );
+    }
+    console.log(`✅ Sent ${alerted} request-expiring alerts`);
+    return { alerted, errors };
+  } catch (error) {
+    const msg = `Failed to alert expiring requests: ${scrubStringValue(String(error))}`;
+    console.error(`❌ ${msg}`);
+    errors.push(msg);
+    return { alerted: 0, errors };
   }
 }
 
@@ -2001,6 +2273,7 @@ function warnIfCapped(
  */
 async function expirePaymentPendingRequests(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   consultationsExpired: number;
   subscriptionsExpired: number;
@@ -2025,36 +2298,46 @@ async function expirePaymentPendingRequests(
 
     let consultationsExpired = 0;
     let consultationsSkipped = 0;
+    let failed = 0;
     for (const consultation of staleConsultations) {
-      // #1775 — the per-row lapse is the shared core the consultant's
-      // Withdraw also calls; a lost CAS is `moved: 0`, never a throw.
-      const { moved, holdNotices } = await prisma.$transaction(
-        (tx) =>
-          lapseApprovedRequest(tx, {
-            kind: "consultation",
-            id: consultation.id,
-            reason: "PAYMENT_LAPSED",
-            actorUserId: null,
-            // Repeat the cohort read's age predicate inside the CAS WHERE: an
-            // updatedAt touch between read and write must match zero rows.
-            olderThan: expirationDate,
-          }),
-        SLOT_TRANSITION_TX_OPTIONS,
-      );
-      if (moved === 0) {
-        consultationsSkipped += 1;
-        continue;
+      if (run.pastDeadline()) break;
+      try {
+        // The per-row lapse is the shared core the consultant's
+        // Withdraw also calls; a lost CAS is `moved: 0`, never a throw.
+        const { moved, holdNotices } = await prisma.$transaction(
+          (tx) =>
+            lapseApprovedRequest(tx, {
+              kind: "consultation",
+              id: consultation.id,
+              reason: "PAYMENT_LAPSED",
+              actorUserId: null,
+              // Repeat the cohort read's age predicate inside the CAS WHERE: an
+              // updatedAt touch between read and write must match zero rows.
+              olderThan: expirationDate,
+            }),
+          SLOT_TRANSITION_TX_OPTIONS,
+        );
+        if (moved === 0) {
+          consultationsSkipped += 1;
+          continue;
+        }
+        consultationsExpired += 1;
+        await flushBackupInterestNotices(holdNotices);
+        // The fallback lapse notifies like the 24 h sweep.
+        const notice = expiryNoticeFor(
+          "consultation",
+          consultation,
+          consultation.consultationPlan,
+          PAY_LINK_LAPSED_REASON,
+        );
+        if (notice) await notifyConsulteeRequestExpired(notice);
+      } catch (error) {
+        // One row's failure is its own: the rows after it still run.
+        run.failures.add("expire-payment-pending-consultation", error, {
+          consultationId: consultation.id,
+        });
+        failed++;
       }
-      consultationsExpired += 1;
-      await flushBackupInterestNotices(holdNotices);
-      // #1589 N-P0-03 — the fallback lapse notifies like the 24 h sweep.
-      const notice = expiryNoticeFor(
-        "consultation",
-        consultation,
-        consultation.consultationPlan,
-        PAY_LINK_LAPSED_REASON,
-      );
-      if (notice) await notifyConsulteeRequestExpired(notice);
     }
 
     console.log(
@@ -2078,32 +2361,46 @@ async function expirePaymentPendingRequests(
     let subscriptionsExpired = 0;
     let subscriptionsSkipped = 0;
     for (const subscription of staleSubscriptions) {
-      const { moved, holdNotices } = await prisma.$transaction(
-        (tx) =>
-          lapseApprovedRequest(tx, {
-            kind: "subscription",
-            id: subscription.id,
-            reason: "PAYMENT_LAPSED",
-            actorUserId: null,
-            // Repeat the cohort read's age predicate inside the CAS WHERE: an
-            // updatedAt touch between read and write must match zero rows.
-            olderThan: expirationDate,
-          }),
-        SLOT_TRANSITION_TX_OPTIONS,
-      );
-      if (moved === 0) {
-        subscriptionsSkipped += 1;
-        continue;
+      if (run.pastDeadline()) break;
+      try {
+        const { moved, holdNotices } = await prisma.$transaction(
+          (tx) =>
+            lapseApprovedRequest(tx, {
+              kind: "subscription",
+              id: subscription.id,
+              reason: "PAYMENT_LAPSED",
+              actorUserId: null,
+              // Repeat the cohort read's age predicate inside the CAS WHERE: an
+              // updatedAt touch between read and write must match zero rows.
+              olderThan: expirationDate,
+            }),
+          SLOT_TRANSITION_TX_OPTIONS,
+        );
+        if (moved === 0) {
+          subscriptionsSkipped += 1;
+          continue;
+        }
+        subscriptionsExpired += 1;
+        await flushBackupInterestNotices(holdNotices);
+        const notice = expiryNoticeFor(
+          "subscription",
+          subscription,
+          subscription.subscriptionPlan,
+          PAY_LINK_LAPSED_REASON,
+        );
+        if (notice) await notifyConsulteeRequestExpired(notice);
+      } catch (error) {
+        // One row's failure is its own: the rows after it still run.
+        run.failures.add("expire-payment-pending-subscription", error, {
+          subscriptionId: subscription.id,
+        });
+        failed++;
       }
-      subscriptionsExpired += 1;
-      await flushBackupInterestNotices(holdNotices);
-      const notice = expiryNoticeFor(
-        "subscription",
-        subscription,
-        subscription.subscriptionPlan,
-        PAY_LINK_LAPSED_REASON,
+    }
+    if (failed > 0) {
+      errors.push(
+        `Payment-pending expiry hit an error on ${failed} request(s)`,
       );
-      if (notice) await notifyConsulteeRequestExpired(notice);
     }
 
     console.log(
@@ -2160,6 +2457,14 @@ async function expireStaleRequestsUnlocked(
   pastDeadline: () => boolean,
 ): Promise<ExpireStaleRequestsResult> {
   const allErrors: string[] = [];
+  const run: SweepRun = {
+    pastDeadline,
+    failures: createRunFailureReporter("bookings"),
+  };
+  // An arm that has not started when the run's deadline passes waits for the next run.
+  const startArm = <T>(arm: () => Promise<T>, notStarted: T): Promise<T> =>
+    pastDeadline() ? Promise.resolve(notStarted) : arm();
+  const NONE_EXPIRED = { expired: 0, issued: 0, failures: 0, errors: [] };
 
   console.log("🕐 Starting stale request expiration...");
   console.log(
@@ -2174,51 +2479,86 @@ async function expireStaleRequestsUnlocked(
   );
 
   // Expire PENDING consultations
-  const consultationResult = await expirePendingConsultations(limits);
+  const consultationResult = await startArm(
+    () => expirePendingConsultations(limits, run),
+    { ...NONE_EXPIRED, slotsReleased: 0 },
+  );
   allErrors.push(...consultationResult.errors);
 
-  // Paid consultations parked after a failed restore and never re-placed.
-  const parkedResult = await cancelAgedParkedConsultations({
-    maxRows: limits.maxRequests,
-    pastDeadline,
+  // Tell the expert once about a request lapsing within six hours.
+  const expiryAlerts = await startArm(() => alertExpiringRequests(limits), {
+    alerted: 0,
+    errors: [],
   });
+  allErrors.push(...expiryAlerts.errors);
+
+  // Paid consultations parked after a failed restore and never re-placed.
+  const parkedResult = await startArm(
+    () =>
+      cancelAgedParkedConsultations({
+        maxRows: limits.maxRequests,
+        pastDeadline,
+      }),
+    { cancelled: 0, issued: 0, failures: 0, errors: [] },
+  );
   allErrors.push(...parkedResult.errors);
 
   // Expire PENDING subscriptions
-  const subscriptionResult = await expirePendingSubscriptions(limits);
+  const subscriptionResult = await startArm(
+    () => expirePendingSubscriptions(limits, run),
+    NONE_EXPIRED,
+  );
   allErrors.push(...subscriptionResult.errors);
 
   // Expire APPROVED-unallocated paid subscriptions (PR 2c money fix)
-  const approvedUnallocated =
-    await expireApprovedUnallocatedSubscriptions(limits);
+  const approvedUnallocated = await startArm(
+    () => expireApprovedUnallocatedSubscriptions(limits, run),
+    NONE_EXPIRED,
+  );
   allErrors.push(...approvedUnallocated.errors);
 
   // #1775 C-3 — paid plans the consultant never allocated within 48 h.
-  const paidUnallocated = await expireUnallocatedPaidSubscriptions(limits);
+  // Admits its own rows against the same deadline and reports what it deferred.
+  const paidUnallocated = await expireUnallocatedPaidSubscriptions(
+    limits,
+    pastDeadline,
+  );
   allErrors.push(...paidUnallocated.errors);
 
   // #1703 — nudge the consultant before that 30-day refund ever fires.
-  const nudges = await nudgeUnscheduledSubscriptions(limits);
+  const nudges = await startArm(() => nudgeUnscheduledSubscriptions(limits), {
+    nudged: 0,
+    errors: [],
+  });
   allErrors.push(...nudges.errors);
 
   // Every later plan week with sessions still to place: bell + email at +0/24/72 h.
-  const weekNudges = await nudgeUnplacedPlanWeeks(limits);
+  const weekNudges = await startArm(() => nudgeUnplacedPlanWeeks(limits), {
+    nudged: 0,
+    errors: [],
+  });
   allErrors.push(...weekNudges.errors);
 
   // Stale tentative-RESCHEDULED holds on APPROVED subscriptions go back to
   // the plan; the parent stays APPROVED and both parties are told.
-  const staleRescheduledReleased = await releaseStaleRescheduledSlots(limits);
+  const staleRescheduledReleased = await startArm(
+    () => releaseStaleRescheduledSlots(limits, run),
+    { released: 0, errors: [] },
+  );
   allErrors.push(...staleRescheduledReleased.errors);
 
   // Expire APPROVED_PENDING_PAYMENT requests
-  const paymentPendingResult = await expirePaymentPendingRequests(limits);
+  const paymentPendingResult = await startArm(
+    () => expirePaymentPendingRequests(limits, run),
+    { consultationsExpired: 0, subscriptionsExpired: 0, errors: [] },
+  );
   allErrors.push(...paymentPendingResult.errors);
 
   // Interest rows that can no longer be booked expire; settled rows past retention go.
   const interestAt = new Date();
-  const backupInterest = await expireBackupInterest(
-    interestAt,
-    limits.maxRequests,
+  const backupInterest = await startArm(
+    () => expireBackupInterest(interestAt, limits.maxRequests),
+    { expired: 0, purged: 0 },
   ).catch((error: unknown) => {
     allErrors.push(`Failed to expire backup interest: ${error}`);
     return { expired: 0, purged: 0 };
@@ -2227,9 +2567,9 @@ async function expireStaleRequestsUnlocked(
     `   Backup interest expired/purged: ${backupInterest.expired}/${backupInterest.purged}`,
   );
 
-  const eventWaitlist = await expireEventWaitlist(
-    interestAt,
-    limits.maxRequests,
+  const eventWaitlist = await startArm(
+    () => expireEventWaitlist(interestAt, limits.maxRequests),
+    { expired: 0, purged: 0 },
   ).catch((error: unknown) => {
     allErrors.push(`Failed to expire the event waitlist: ${error}`);
     return { expired: 0, purged: 0 };
@@ -2261,6 +2601,7 @@ async function expireStaleRequestsUnlocked(
     `   Paid plans unallocated >${PAID_UNALLOCATED_HOURS}h expired: ${paidUnallocated.expired}`,
   );
   console.log(`   Unscheduled-subscription nudges sent: ${nudges.nudged}`);
+  console.log(`   Request-expiring alerts sent: ${expiryAlerts.alerted}`);
   console.log(
     `   Refunds issued/failed: ${consultationResult.issued + parkedResult.issued + subscriptionResult.issued + approvedUnallocated.issued + paidUnallocated.issued}/${consultationResult.failures + parkedResult.failures + subscriptionResult.failures + approvedUnallocated.failures + paidUnallocated.failures}`,
   );
@@ -2270,6 +2611,13 @@ async function expireStaleRequestsUnlocked(
     console.log("\n⚠️ Errors encountered:");
     allErrors.forEach((e) => console.log(`   - ${e}`));
   }
+  if (pastDeadline()) {
+    console.log(
+      "   Start deadline reached: rows not started wait for the next run",
+    );
+  }
+  // One event per failing op for the whole run.
+  run.failures.flush();
 
   return {
     success: allErrors.length === 0,
@@ -2284,6 +2632,7 @@ async function expireStaleRequestsUnlocked(
       approvedUnallocated.expired +
       paidUnallocated.expired,
     subscriptionNudgesSent: nudges.nudged,
+    requestExpiryAlertsSent: expiryAlerts.alerted,
     paymentPendingExpired: totalPaymentPending,
     consultationSlotsReleased: consultationResult.slotsReleased,
     refundsIssued:

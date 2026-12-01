@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { assertNoLiveCheckoutHold } from "@/lib/booking/request-cohort";
@@ -27,6 +28,7 @@ import {
   unlockApproval,
 } from "@/utils/appointmentlock";
 import { transitionConsultationRequest } from "@/lib/booking/transitions";
+import { assertUnpaidApprovalVerified } from "@/lib/booking/approval-verification";
 import { agreedConsultationPricePaise } from "@/lib/booking/sold-terms";
 import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
 import {
@@ -203,7 +205,9 @@ export async function PATCH(
     const rl = await applyRateLimit(eventMutationLimiter, session.user.id);
     if (rl) return rl;
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const { consultationId } = await params;
     const malformedId = refuseMalformedEventId(consultationId);
     if (malformedId) return malformedId;
@@ -374,6 +378,11 @@ export async function PATCH(
             }
 
             if (status === AppointmentStatus.APPROVED) {
+              await assertUnpaidApprovalVerified(
+                tx,
+                "consultation",
+                consultationId,
+              );
               // The buyer's own checkout is not a request to answer yet.
               await assertNoLiveCheckoutHold(
                 tx,
@@ -456,6 +465,15 @@ export async function PATCH(
                   select: { startsAt: true },
                 });
                 assertUnpaidApprovalFits(firstSession?.startsAt);
+                // An unanswered request stops holding its time by the clock
+                // while it is still PENDING, and this approval makes it hold
+                // that time again: only while nobody else has taken it.
+                if (currentConsultation.appointment) {
+                  await assertHeldTimesStillFree(
+                    tx,
+                    currentConsultation.appointment.id,
+                  );
+                }
                 await transitionConsultationRequest(tx, {
                   where: { id: consultationId, ...NOT_BEING_MOVED },
                   to: AppointmentStatus.APPROVED_PENDING_PAYMENT,
@@ -718,14 +736,16 @@ export async function PATCH(
         refund: rejectionRefund,
       });
     } catch (error) {
-      console.error(
-        "Transaction error:",
-        error instanceof Error ? error.message : "Unknown error",
-      );
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error)),
-        { tags: { subsystem: "bookings" } },
-      );
+      if (!isTypedRefusal(error)) {
+        console.error(
+          "Transaction error:",
+          error instanceof Error ? error.message : "Unknown error",
+        );
+        Sentry.captureException(
+          error instanceof Error ? error : new Error(String(error)),
+          { tags: { subsystem: "bookings" } },
+        );
+      }
       throw error;
     } finally {
       // LAYER 1: Always release lock
@@ -770,6 +790,17 @@ export async function PATCH(
       { status: 500 },
     );
   }
+}
+
+/** The refusals the PATCH catch answers as 409s; they are outcomes, not faults to capture. */
+function isTypedRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApprovalLockLostError ||
+    error instanceof IllegalTransitionError ||
+    error instanceof PaidWithoutAppointmentError ||
+    error instanceof BookingRuleError ||
+    isExclusionViolation(error)
+  );
 }
 
 // #1169 PR 2 — thrown inside the approval transaction so the APPROVED

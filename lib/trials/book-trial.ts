@@ -14,9 +14,11 @@ import {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { recordParticipants } from "@/lib/booking/participants";
 import { appendCreationHistory } from "@/lib/booking/transitions";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { blockingTrialWhere } from "@/lib/trials/eligibility";
 import { payWindowEnd } from "@/lib/payments/operations/approval-payment";
 import {
   TRIAL_WINDOW_REFUSAL_COPY,
@@ -27,8 +29,11 @@ import {
 import {
   lockConsulteeBooking,
   lockSlotBatch,
+  requestLockBudget,
   unlockConsulteeBooking,
   unlockSlotBooking,
+  type LockRetryConfig,
+  type SlotBatchEntry,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
 
@@ -39,6 +44,27 @@ export class TrialTimeRefusedError extends Error {
     super(TRIAL_WINDOW_REFUSAL_COPY[code]);
     this.name = "TrialTimeRefusedError";
     this.httpStatus = TRIAL_WINDOW_REFUSAL_STATUS[code];
+  }
+}
+
+/** A learner may request this many trials in any 24 hours, across every expert. */
+export const MAX_TRIALS_PER_DAY = 3;
+const TRIAL_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The learner has used today's trial requests; nothing was written. */
+export class TrialDailyLimitError extends Error {
+  /** `retryAt`: when the oldest counted request leaves the 24 hours. */
+  constructor(readonly retryAt: Date) {
+    super("You've reached today's trial request limit.");
+    this.name = "TrialDailyLimitError";
+  }
+}
+
+/** The pair already holds a live or delivered trial; nothing was written. */
+export class TrialPairHeldError extends Error {
+  constructor() {
+    super("The pair already holds a live or delivered trial");
+    this.name = "TrialPairHeldError";
   }
 }
 
@@ -74,14 +100,36 @@ export interface BookTrialArgs {
   now?: Date;
 }
 
-/**
- * Writes the trial, its appointment and its one session on the caller's
- * transaction, after `trialWindowRefusal` passes on the same client. The
- * caller holds the consultee lock and the slot atoms for the window.
- * Throws `TrialTimeRefusedError` when the time is not open; a concurrent
- * confirmed overlap surfaces as the exclusion violation (free trial only).
- */
+/** Writes the trial, its appointment and its session on the caller's transaction;
+ *  the caller holds the consultee lock and the window's slot atoms. */
 export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
+  const now = args.now ?? new Date();
+  // Counted under the caller's consultee lock, in the transaction that
+  // inserts, so two requests cannot both take the day's last trial.
+  const requestedToday = await tx.trial.findMany({
+    where: {
+      consulteeProfileId: args.consulteeProfileId,
+      requestedAt: { gt: new Date(now.getTime() - TRIAL_DAY_MS) },
+    },
+    orderBy: { requestedAt: "desc" },
+    take: MAX_TRIALS_PER_DAY,
+    select: { requestedAt: true },
+  });
+  if (requestedToday.length >= MAX_TRIALS_PER_DAY) {
+    const oldest = requestedToday[requestedToday.length - 1].requestedAt;
+    throw new TrialDailyLimitError(new Date(oldest.getTime() + TRIAL_DAY_MS));
+  }
+
+  // Re-read under the caller's consultee lock, so a rival request for the pair has committed.
+  const held = await tx.trial.findFirst({
+    where: blockingTrialWhere({
+      consulteeProfileId: args.consulteeProfileId,
+      consultantProfileId: args.consultantProfileId,
+    }),
+    select: { id: true },
+  });
+  if (held) throw new TrialPairHeldError();
+
   const refusal = await trialWindowRefusal(tx, {
     consultantProfileId: args.consultantProfileId,
     consultantUserId: args.consultantUserId,
@@ -137,10 +185,10 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
       organizationId: args.organizationId,
       appointmentId: appointment.id,
       // The pay window closes 15 minutes before the session at the latest.
-      ...(args.paid
-        ? { paymentDueAt: payWindowEnd(args.now ?? new Date(), args.startsAt) }
-        : {}),
+      ...(args.paid ? { paymentDueAt: payWindowEnd(now, args.startsAt) } : {}),
     },
+    // The include is read back in one joined statement, not one per relation.
+    relationLoadStrategy: "join",
     include: TRIAL_CREATED_INCLUDE,
   });
 
@@ -154,32 +202,67 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   return { ...created, appointmentId: appointment.id };
 }
 
+interface TrialPick {
+  /** The learner: their own time is taken with the host's. */
+  consulteeUserId: string;
+  consultantProfileId: string;
+  buyerConsultantProfileId: string | null | undefined;
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/** The window on the host's calendar and, for a buyer who is an expert too, on their own. */
+function trialPickEntries(pick: TrialPick): SlotBatchEntry[] {
+  return [pick.consultantProfileId, pick.buyerConsultantProfileId]
+    .filter((id): id is string => !!id)
+    .filter((id, i, all) => all.indexOf(id) === i)
+    .map((consultantProfileId) => ({
+      consultantProfileId,
+      startsAt: pick.startsAt,
+      endsAt: pick.endsAt,
+    }));
+}
+
+/**
+ * The first statement of a transaction that writes a trial's time: the
+ * database's try-locks over the atoms `lockTrialPick` took. A held atom is the
+ * door's slot-taken refusal unless the caller passes its own.
+ */
+export async function lockTrialPickInTx(
+  tx: Pick<Tx, "$queryRaw">,
+  pick: TrialPick,
+  refusal: () => Error = () => new TrialTimeRefusedError("SLOT_TAKEN"),
+): Promise<void> {
+  await lockHostTimeInTx(tx, trialPickEntries(pick), refusal, [
+    {
+      userId: pick.consulteeUserId,
+      startsAt: pick.startsAt,
+      endsAt: pick.endsAt,
+    },
+  ]);
+}
+
 /**
  * The consultee lock, then the slot atoms over the host's calendar and, for a
  * buyer who is an expert too, their own: checkout's global order (taken after
  * the expert's request-cap lock). Resolves to the release, which frees them in
  * reverse. Throws the lock module's typed errors; nothing is held on a throw.
  */
-export async function lockTrialPick(args: {
-  consulteeUserId: string;
-  consultantProfileId: string;
-  buyerConsultantProfileId: string | null | undefined;
-  startsAt: Date;
-  endsAt: Date;
-}): Promise<() => Promise<void>> {
-  const consulteeLock = await lockConsulteeBooking(args.consulteeUserId);
+export async function lockTrialPick(
+  args: TrialPick & {
+    /** The request's shared lock deadline; a door that took an earlier tier passes its own. */
+    lockBudget?: LockRetryConfig;
+  },
+): Promise<() => Promise<void>> {
+  const lockBudget = args.lockBudget ?? requestLockBudget();
+  const consulteeLock = await lockConsulteeBooking(
+    args.consulteeUserId,
+    undefined,
+    lockBudget,
+  );
   let slots: SlotBatchGrant;
   try {
-    slots = await lockSlotBatch(
-      [args.consultantProfileId, args.buyerConsultantProfileId]
-        .filter((id): id is string => !!id)
-        .filter((id, i, all) => all.indexOf(id) === i)
-        .map((consultantProfileId) => ({
-          consultantProfileId,
-          startsAt: args.startsAt,
-          endsAt: args.endsAt,
-        })),
-    );
+    slots = await lockSlotBatch(trialPickEntries(args), undefined, lockBudget);
   } catch (error) {
     await unlockConsulteeBooking(consulteeLock);
     throw error;

@@ -19,6 +19,7 @@ import {
   unlockAutoAllocate,
   ALLOCATOR_LOCK_RETRY_CONFIG,
   lockConsulteeBooking,
+  renewConsulteeBooking,
   unlockConsulteeBooking,
   unlockSlotInterval,
   type SlotBatchGrant,
@@ -26,6 +27,7 @@ import {
 } from "@/utils/appointmentlock";
 import {
   allocationBatchProfiles,
+  lockAllocationTimesInTx,
   lockPickedSlots,
   renewAllocationBatch,
 } from "@/lib/booking/allocation/slot-batch";
@@ -61,7 +63,10 @@ import {
   guardAllocationInTx,
 } from "@/lib/booking/allocation/guards";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
-import { assertCollaboratorsFree } from "@/lib/booking/allocation/collaborators";
+import {
+  assertCollaboratorsFree,
+  lockPlanForAllocation,
+} from "@/lib/booking/allocation/collaborators";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
 
 /**
@@ -285,19 +290,22 @@ export async function useRequestedSlots(
       );
     }
     // Lock order: consultant → consultee → slot batch over every busy profile.
-    slotGrant = await lockPickedSlots(
-      requestedSlots,
-      await allocationBatchProfiles({
-        eventType,
-        planId,
-        consultantProfileId,
-        consulteeUserId,
-      }),
-    );
+    const batchProfiles = await allocationBatchProfiles({
+      eventType,
+      planId,
+      consultantProfileId,
+      consulteeUserId,
+    });
+    slotGrant = await lockPickedSlots(requestedSlots, batchProfiles);
 
     return await bookingTransaction(
       async (tx) => {
-        await renewAllocationBatch(slotGrant);
+        await lockAllocationTimesInTx(
+          tx,
+          requestedSlots,
+          batchProfiles,
+          consulteeUserId,
+        );
         // Multi-tab guard: another tab already confirmed slots for this
         // event → typed 409 instead of re-approving over it. Advisory-locked
         // in-txn so it can't race the manual/auto write transactions; a
@@ -312,6 +320,8 @@ export async function useRequestedSlots(
           true,
         );
         if (lockedReplay) return lockedReplay;
+        // The plan row, before any read of the team (see autoAllocate).
+        await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
 
         // #1692 — the reads above ran before the advisory lock, so re-read
         // the rows behind it: a writer that replaced or flipped them in the
@@ -420,6 +430,7 @@ export async function useRequestedSlots(
           config,
           txOptions.approvableFrom,
           txOptions.historyReason,
+          txOptions.actorUserId,
         );
 
         // CRITICAL FIX: Clear isTentative flag on all slots after approval
@@ -490,6 +501,11 @@ export async function useRequestedSlots(
         // all three allocation transactions age out the same way.
         maxWait: ALLOCATION_TX_MAX_WAIT_MS,
         timeout: ALLOCATION_TX_TIMEOUT_MS,
+        // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
+        beforeAttempt: async () => {
+          await renewConsulteeBooking(consulteeLock);
+          await renewAllocationBatch(slotGrant);
+        },
       },
     );
   } finally {

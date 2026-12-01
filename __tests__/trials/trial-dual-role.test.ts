@@ -26,39 +26,17 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("../../lib/booking/participants", () => ({
   recordParticipants: jest.fn(),
 }));
-jest.mock("../../lib/trials/book-trial", () => ({
-  lockTrialPick: jest.fn(async () => async () => undefined),
-  // The booking's own insert stands in for the whole in-transaction write.
-  bookTrialInTx: jest.fn(
-    async (
-      tx: { trial: { create: (a: unknown) => Promise<object> } },
-      args: Record<string, unknown>,
-    ) => ({
-      ...(await tx.trial.create({ data: args })),
-      appointmentId: "apt-1",
-    }),
-  ),
-  TrialTimeRefusedError: class extends Error {},
-}));
-jest.mock("../../lib/trials/schedule-notices", () => ({
-  stageTrialScheduledNotices: jest.fn(async () => ({
-    consulteeBell: null,
-    consultantBell: null,
-    emails: [],
-  })),
-}));
-jest.mock("../../lib/email/senders/booking", () => ({
-  prepareTrialScheduledEmail: jest.fn(async () => ({
-    emailType: "TRIAL_SESSION_SCHEDULED",
-    entityRef: "trial:pending",
-    messages: [],
-    skipped: 0,
-    failed: 0,
-  })),
-}));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
-}));
+jest.mock("../../lib/trials/book-trial", () =>
+  jest.requireActual("../fixtures/trial-request-mocks").bookTrialModule(),
+);
+jest.mock("../../lib/trials/schedule-notices", () =>
+  jest.requireActual("../fixtures/trial-request-mocks").scheduleNoticesModule(),
+);
+jest.mock("../../lib/novu/stage-then-attempt", () =>
+  jest
+    .requireActual("../fixtures/trial-request-mocks")
+    .flushNotificationsModule(),
+);
 jest.mock("../../lib/payments/operations/approval-payment", () => ({
   createApprovalPaymentIntent: jest.fn(),
 }));
@@ -82,6 +60,8 @@ jest.mock("../../utils/appointmentlock", () => {
   return {
     RequestCapBusyError,
     BookingLockUnavailableError,
+    requestLockBudget: () => ({}),
+    renewRequestCap: jest.fn(async () => undefined),
     lockRequestCap: jest.fn(async (cp: string) => {
       if (lock.busy) throw new RequestCapBusyError("busy");
       lock.events.push(`lock:${cp}`);
@@ -96,6 +76,11 @@ jest.mock("../../utils/appointmentlock", () => {
 const state = {
   planOwner: "cp-other",
   maxOpenRequests: null as number | null,
+  /** The expert's row as the share-locked read finds it; null reads as no row. */
+  lockedSettings: null as {
+    acceptingRequests: boolean;
+    maxOpenRequests: number | null;
+  } | null,
   openRequests: 0,
   learnerMembership: true as boolean,
 };
@@ -116,6 +101,19 @@ const membershipFindFirst = jest.fn(
 jest.mock("../../lib/prisma", () => {
   const count = jest.fn(async () => state.openRequests);
   const tx = {
+    // The expert-standing read under a share lock; no row reads as standing.
+    $queryRaw: jest.fn(async () =>
+      state.lockedSettings
+        ? [
+            {
+              verificationStatus: "VERIFIED",
+              deletedAt: null,
+              bookingMode: "INSTANT",
+              ...state.lockedSettings,
+            },
+          ]
+        : [],
+    ),
     appointment: { create: jest.fn() },
     trial: {
       create: (...a: unknown[]) => trialCreate(...(a as [])),
@@ -127,7 +125,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      trial: { findUnique: jest.fn(async () => null) },
+      trial: { findFirst: jest.fn(async () => null) },
       consultantProfile: { findUnique: jest.fn(async () => null) },
       membership: {
         findFirst: (...a: unknown[]) =>
@@ -142,9 +140,14 @@ jest.mock("../../lib/prisma", () => {
           trialDurationMinutes: 30,
           trialPriceInPaise: 0,
           status: "PUBLISHED",
+          visibility: "PUBLIC",
+          organizationId: null,
+          archivedAt: null,
           consultantProfile: {
             id: state.planOwner,
             acceptingRequests: true,
+            verificationStatus: "VERIFIED",
+            deletedAt: null,
             maxOpenRequests: state.maxOpenRequests,
             user: { id: "u-other", name: "Other" },
           },
@@ -191,6 +194,7 @@ beforeEach(() => {
   session.user.consultantProfileId = "cp-dual";
   state.planOwner = "cp-other";
   state.maxOpenRequests = null;
+  state.lockedSettings = null;
   state.openRequests = 0;
   state.learnerMembership = true;
   lock.busy = false;
@@ -251,6 +255,21 @@ it("refuses at the cap with 409 CONSULTANT_AT_CAPACITY and still releases the lo
   expect((await res.json()).code).toBe("CONSULTANT_AT_CAPACITY");
   expect(trialCreate).not.toHaveBeenCalled();
   expect(lock.events).toEqual(["lock:cp-other", "unlock"]);
+});
+
+it("decides on the expert's settings as the locked read finds them: a cap lowered or a pause committed while the request waited refuses it", async () => {
+  state.maxOpenRequests = 5;
+  state.openRequests = 1;
+  state.lockedSettings = { acceptingRequests: true, maxOpenRequests: 1 };
+  const capped = await post();
+  expect(capped.status).toBe(409);
+  expect((await capped.json()).code).toBe("CONSULTANT_AT_CAPACITY");
+
+  state.lockedSettings = { acceptingRequests: false, maxOpenRequests: null };
+  const paused = await post();
+  expect(paused.status).toBe(409);
+  expect((await paused.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");
+  expect(trialCreate).not.toHaveBeenCalled();
 });
 
 it("a busy cap lock answers 409 REQUEST_CAP_BUSY with a retry hint", async () => {

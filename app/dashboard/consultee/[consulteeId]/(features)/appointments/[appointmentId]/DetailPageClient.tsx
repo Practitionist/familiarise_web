@@ -28,7 +28,10 @@ import {
   useConsulteeAppointmentsAdapter,
 } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
+import { seatLapsedOrReleased } from "@/lib/appointments/status";
+import { isGroupKind } from "@/lib/appointments/kind-capabilities";
 import { IncidentRemedyBanner } from "@/components/appointments/consultee/IncidentRemedyBanner";
+import { RequestAgainButton } from "@/components/booking/RequestAgainButton";
 
 /** Sessions worth putting in a calendar: booked (not held), live, not over. */
 function calendarSessions(vm: AppointmentVM) {
@@ -105,7 +108,7 @@ function readSubscriptionRenewal(sub: object | null | undefined): {
   return { id, status, deletedAt };
 }
 
-function UnpaidRequestedBookingControls({
+export function UnpaidRequestedBookingControls({
   appointmentId,
   initialNotes,
 }: Readonly<{
@@ -162,10 +165,10 @@ function UnpaidRequestedBookingControls({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="font-medium text-foreground">
-            Unpaid booking request
-          </span>
-          <span className="ml-1.5 text-muted-foreground">
-            — You can edit your note before the expert responds.
+            Unpaid booking request.
+          </span>{" "}
+          <span className="text-muted-foreground">
+            You can edit your note before the expert responds.
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -215,17 +218,20 @@ function UnpaidRequestedBookingControls({
 }
 
 function deriveConsulteeActionMeta(vm: AppointmentVM) {
+  // Both next steps open the expert's public profile, which 404s until it is served.
+  const profileLinkable =
+    Boolean(vm.consultantProfileId) && vm.expertProfileIsPublic === true;
   const canRebook =
-    Boolean(vm.consultantProfileId) &&
-    (vm.bucket === "past" || vm.bucket === "cancelled");
-  const canAddToCalendar = calendarSessions(vm).length > 0;
+    profileLinkable && (vm.bucket === "past" || vm.bucket === "cancelled");
+  const seatGone = seatLapsedOrReleased(vm);
+  const canAddToCalendar = !seatGone && calendarSessions(vm).length > 0;
   const expertName = vm.counterpart.name || "Expert";
 
   const rawAppt = vm.raw.appointment;
   const rawSub = rawAppt?.subscription ?? undefined;
   const rawConsultation = rawAppt?.consultation ?? undefined;
 
-  const expertUserId = consultantUserIdOf(vm);
+  const expertUserId = seatGone ? null : consultantUserIdOf(vm);
 
   const subscriptionPlanId =
     rawSub?.subscriptionPlan?.id ?? rawSub?.subscriptionPlanId ?? null;
@@ -255,22 +261,26 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     remainingSessions <= 1;
 
   const isCompletedOneOnOne =
-    (vm.kind === "CONSULTATION" || vm.kind === "TRIAL") &&
+    vm.kind === "CONSULTATION" &&
     (vm.status === "COMPLETED" || vm.bucket === "past") &&
-    Boolean(vm.consultantProfileId);
+    profileLinkable;
 
   const isPendingRequestEntity =
     rawConsultation?.status === "PENDING" || rawSub?.status === "PENDING";
   const isVerifiedUnpaid =
     Array.isArray(rawAppt?.payment) &&
     rawAppt.payment.every((p) => p.paymentStatus !== "SUCCEEDED");
+  // A submitted request only: a pay-first hold has no expert answer to wait for.
   const isUnpaidRequested =
     (vm.kind === "CONSULTATION" || vm.kind === "SUBSCRIPTION") &&
+    vm.bookingSource !== "DIRECT_CHECKOUT" &&
     isPendingRequestEntity &&
     isVerifiedUnpaid;
 
   const initialRequestNotes =
     rawConsultation?.requestNotes ?? rawSub?.requestNotes ?? "";
+  // A late capture could still confirm this booking, so rebooking may close its order first.
+  const rebookPayments = rawAppt?.payment ?? [];
 
   return {
     canRebook,
@@ -285,10 +295,11 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     isCompletedOneOnOne,
     isUnpaidRequested,
     initialRequestNotes,
+    rebookPayments,
   };
 }
 
-function ConsulteeExtraActions({
+export function ConsulteeExtraActions({
   vm,
   consulteeId,
   appointmentId,
@@ -311,6 +322,7 @@ function ConsulteeExtraActions({
     canRenewSubscription,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
+    rebookPayments,
   } = deriveConsulteeActionMeta(vm);
 
   return (
@@ -358,14 +370,61 @@ function ConsulteeExtraActions({
         </Button>
       )}
       {canRebook && (
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/explore/experts/${vm.consultantProfileId}`}>
-            <RotateCcw className="mr-1.5 h-4 w-4" />
-            Book again
-          </Link>
-        </Button>
+        <RequestAgainButton
+          appointmentId={vm.appointmentId}
+          href={`/explore/experts/${vm.consultantProfileId}`}
+          payments={rebookPayments}
+          seat={isGroupKind(vm.kind)}
+        >
+          <RotateCcw className="mr-1.5 h-4 w-4" />
+          Book again
+        </RequestAgainButton>
       )}
     </>
+  );
+}
+
+/** A trial's next step with its expert: quiet before the session, prominent once it is completed. */
+export function TrialContinueCard({ vm }: Readonly<{ vm: AppointmentVM }>) {
+  const live = vm.status === "SCHEDULED" || vm.status === "AWAITING_PAYMENT";
+  const completed = vm.status === "COMPLETED";
+  if (
+    vm.kind !== "TRIAL" ||
+    !vm.consultantProfileId ||
+    vm.expertProfileIsPublic !== true ||
+    !(live || completed)
+  ) {
+    return null;
+  }
+  const expertName = vm.counterpart.name || "your expert";
+  return (
+    <div
+      data-testid="trial-continue-card"
+      className={
+        completed
+          ? "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/5 px-5 py-4"
+          : "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4"
+      }
+    >
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">
+          {completed
+            ? `How was your trial? Continue with ${expertName}`
+            : `After your trial, continue with ${expertName}`}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {completed
+            ? `Pick a plan to keep working with ${expertName}.`
+            : `If the trial goes well, ${expertName}'s plans are one step away.`}
+        </p>
+      </div>
+      <Button size="sm" variant={completed ? "default" : "outline"} asChild>
+        <Link href={`/explore/experts/${vm.consultantProfileId}`}>
+          <ArrowRight className="mr-1.5 h-4 w-4" />
+          Continue with {expertName}
+        </Link>
+      </Button>
+    </div>
   );
 }
 
@@ -424,11 +483,14 @@ export default function DetailPageClient({
   consulteeId,
   appointmentId,
   viewerZone,
+  operatorView,
 }: Readonly<{
   consulteeId: string;
   appointmentId: string;
   /** Server-read viewer zone, so SSR and hydration agree. */
   viewerZone: string;
+  /** Staff viewing this learner's booking. */
+  operatorView: boolean;
 }>) {
   const adapter = useConsulteeAppointmentsAdapter();
 
@@ -441,6 +503,7 @@ export default function DetailPageClient({
         backHref={`/dashboard/consultee/${consulteeId}/appointments`}
         supportRequestsBase={`/dashboard/consultee/${consulteeId}/support/requests`}
         joinWindowMs={CONSULTEE_JOIN_WINDOW_MS}
+        operatorView={operatorView}
         renderExtraActions={(vm, { openChat }) => {
           const hasOverflowMessageAction = adapter
             .overflowItems(vm)
@@ -461,6 +524,7 @@ export default function DetailPageClient({
           return (
             <>
               <ConsulteeNotices vm={vm} appointmentId={appointmentId} />
+              <TrialContinueCard vm={vm} />
               <IncidentRemedyBanner
                 consulteeId={consulteeId}
                 zone={viewerZone}

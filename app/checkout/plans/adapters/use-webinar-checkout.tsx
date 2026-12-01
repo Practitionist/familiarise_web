@@ -7,6 +7,7 @@ import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
+import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import {
@@ -33,10 +34,12 @@ import {
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
-import { reportPaymentsError } from "../utils";
 import {
   eventMockErrorCopy,
   loadErrorMessage,
+  planIncludes,
+  fetchCheckoutPlan,
+  useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
 
@@ -75,6 +78,12 @@ export type CheckoutWebinarPlanData = Omit<WebinarPlan, "price"> & {
 type PlanResponse = {
   data: CheckoutWebinarPlanData;
 };
+
+/** Seats left moves as others buy: a short stale window, and a re-read on focus. */
+export const WEBINAR_SEATS_FRESHNESS = {
+  staleTime: 15_000,
+  refetchOnWindowFocus: true,
+} as const;
 
 function webinarSeats(
   webinar: CheckoutWebinarPlanData["webinars"][number],
@@ -124,31 +133,17 @@ export function useWebinarCheckout(
   // ONE cached read for the mount fetch.
   const checkoutPlanQuery = useQuery({
     queryKey: checkoutPlanKey,
-    staleTime: 60_000,
+    ...WEBINAR_SEATS_FRESHNESS,
     retry: false,
-    queryFn: async (): Promise<PlanResponse> => {
-      const response = await fetch(`/api/plans/webinars/${planId}`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
-      if (!data.data?.consultantProfile?.user) {
-        throw new Error("Consultant details not found");
-      }
-      return data;
-    },
+    queryFn: () =>
+      fetchCheckoutPlan<PlanResponse>(`/api/plans/webinars/${planId}`),
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
   const consultantDetails = planDetails?.consultantProfile;
   const userDetails = consultantDetails?.user;
 
-  useEffect(() => {
-    if (checkoutPlanQuery.error) {
-      reportPaymentsError(checkoutPlanQuery.error);
-      console.error("Error fetching plan data:", checkoutPlanQuery.error);
-    }
-  }, [checkoutPlanQuery.error]);
+  useReportPlanLoadError(checkoutPlanQuery.error);
 
   // The instance being bought, not the plan's first one: ?eventId names it.
   const targetWebinar = validatedSearchParams?.eventId
@@ -297,7 +292,7 @@ export function useWebinarCheckout(
             <CheckoutDetailRow label="Time">
               {formatForViewer(nextSession.startsAt, viewer, "h:mm a")}
               {" - "}
-              {formatForViewer(nextSession.endsAt, viewer, "h:mm a zzz")}
+              {formatForViewer(nextSession.endsAt, viewer, "h:mm a")}
             </CheckoutDetailRow>
           </>
         )}
@@ -318,7 +313,7 @@ export function useWebinarCheckout(
           {planDetails?.language || "English"}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Level">
-          {planDetails?.level || "All Levels"}
+          {planLevelLabel(planDetails?.level)}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Prerequisites">
           {planDetails?.prerequisites || "None"}
@@ -332,14 +327,10 @@ export function useWebinarCheckout(
     basePricePaise: planDetails?.price || 0,
     pricingTitle: "Webinar Pricing",
     feeLabel: "Registration Fee",
-    includes: (
-      <>
-        <li>Live webinar access</li>
-        <li>Q&A session</li>
-        {planDetails?.recordingEnabled && <li>Recording access</li>}
-        {planDetails?.certificateProvided && <li>Certificate of attendance</li>}
-      </>
-    ),
+    includes: planIncludes(planDetails?.whatsIncluded, [
+      planDetails?.recordingEnabled && "Recording access",
+      planDetails?.certificateProvided && "Certificate of attendance",
+    ]),
     renderFooter: (ctx) => (
       <>
         {/* The host's free-cancellation window. */}

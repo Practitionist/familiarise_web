@@ -20,7 +20,10 @@
 
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  NOT_COLLABORATOR_ROW,
+  paidParticipant,
+} from "@/lib/booking/participants";
 import { getStreamChatClient } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { markChannelExists } from "@/lib/stream-cache";
@@ -41,6 +44,11 @@ import {
   forEachChunk,
 } from "@/lib/stream/batch";
 import { collabChannelId } from "@/lib/stream-channel-ids";
+import type { PlanRef } from "@/lib/collaborators/team";
+import {
+  fenceCollaboratorGrant,
+  fenceSeatGrants,
+} from "@/lib/stream/access-revocation";
 
 // Input validation schemas
 const channelTypeSchema = z.enum(["messaging", "team"]);
@@ -320,7 +328,7 @@ async function loadEventChannelData(
           appointment: {
             include: {
               participants: {
-                where: liveParticipant(),
+                where: { ...paidParticipant(), ...NOT_COLLABORATOR_ROW },
                 select: { userId: true },
               },
             },
@@ -345,8 +353,15 @@ async function loadEventChannelData(
       }
 
       const collaborators = webinar.webinarPlan.collaborators ?? [];
+      const collaboratorIds = collaborators.map(
+        (c) => c.consultantProfile.userId,
+      );
+      const planRef: PlanRef = {
+        planType: "webinar",
+        planId: webinar.webinarPlan.id,
+      };
       const members = [
-        ...collaborators.map((c) => c.consultantProfile.userId),
+        ...collaboratorIds,
         ...(webinar.appointment?.participants.map((p) => p.userId) || []),
       ];
       const moderatorIds = collaborators
@@ -357,6 +372,11 @@ async function loadEventChannelData(
         consultantId,
         members,
         moderatorIds,
+        planRef,
+        collaboratorIds,
+        appointmentId: webinar.appointment?.id ?? null,
+        seatHolderIds:
+          webinar.appointment?.participants.map((p) => p.userId) ?? [],
         name: webinar.webinarPlan.title,
         organizationId: bookingOrgId({
           webinarPlan: webinar.webinarPlan,
@@ -380,7 +400,7 @@ async function loadEventChannelData(
           appointment: {
             include: {
               participants: {
-                where: liveParticipant(),
+                where: { ...paidParticipant(), ...NOT_COLLABORATOR_ROW },
                 select: { userId: true },
               },
             },
@@ -405,8 +425,15 @@ async function loadEventChannelData(
       }
 
       const collaborators = classData.classPlan.collaborators ?? [];
+      const collaboratorIds = collaborators.map(
+        (c) => c.consultantProfile.userId,
+      );
+      const planRef: PlanRef = {
+        planType: "class",
+        planId: classData.classPlan.id,
+      };
       const members = [
-        ...collaborators.map((c) => c.consultantProfile.userId),
+        ...collaboratorIds,
         ...(classData.appointment?.participants.map((p) => p.userId) || []),
       ];
       const moderatorIds = collaborators
@@ -417,6 +444,11 @@ async function loadEventChannelData(
         consultantId,
         members,
         moderatorIds,
+        planRef,
+        collaboratorIds,
+        appointmentId: classData.appointment?.id ?? null,
+        seatHolderIds:
+          classData.appointment?.participants.map((p) => p.userId) ?? [],
         name: classData.classPlan.title,
         organizationId: bookingOrgId({
           classPlan: classData.classPlan,
@@ -535,9 +567,30 @@ export async function getEventChannelData(
   }
 }
 
+/** Takes back a team place or a seat that ended between the roster read and the channel write. */
+async function fenceRoster(data: {
+  planRef?: PlanRef;
+  collaboratorIds?: string[];
+  appointmentId?: string | null;
+  seatHolderIds?: string[];
+}): Promise<void> {
+  const { planRef, collaboratorIds = [] } = data;
+  try {
+    if (planRef) {
+      await Promise.all(
+        collaboratorIds.map((id) => fenceCollaboratorGrant(planRef, id)),
+      );
+    }
+  } finally {
+    if (data.appointmentId && data.seatHolderIds) {
+      await fenceSeatGrants(data.appointmentId, data.seatHolderIds);
+    }
+  }
+}
+
 /**
  * Create a webinar channel with all participants (host, accepted collaborators,
- * and live appointment participants).
+ * and seats holding access).
  */
 export async function createWebinarChannel(
   webinarId: string,
@@ -555,21 +608,25 @@ export async function createWebinarChannel(
   const resolvedOrgId =
     organizationId === undefined ? data.organizationId : organizationId;
 
-  return createChannel({
-    channelType: "team",
-    channelId: `webinar-${webinarId}`,
-    channelName: data.name,
-    members: allMembers,
-    createdById: data.consultantId,
-    moderatorIds: data.moderatorIds,
-    additionalData: { webinar_id: webinarId },
-    organizationId: resolvedOrgId,
-  });
+  try {
+    return await createChannel({
+      channelType: "team",
+      channelId: `webinar-${webinarId}`,
+      channelName: data.name,
+      members: allMembers,
+      createdById: data.consultantId,
+      moderatorIds: data.moderatorIds,
+      additionalData: { webinar_id: webinarId },
+      organizationId: resolvedOrgId,
+    });
+  } finally {
+    await fenceRoster(data);
+  }
 }
 
 /**
  * Create a class channel with all participants (host, accepted collaborators,
- * and live appointment participants).
+ * and seats holding access).
  */
 export async function createClassChannel(
   classId: string,
@@ -587,16 +644,20 @@ export async function createClassChannel(
   const resolvedOrgId =
     organizationId === undefined ? data.organizationId : organizationId;
 
-  return createChannel({
-    channelType: "team",
-    channelId: `class-${classId}`,
-    channelName: data.name,
-    members: allMembers,
-    createdById: data.consultantId,
-    moderatorIds: data.moderatorIds,
-    additionalData: { class_id: classId },
-    organizationId: resolvedOrgId,
-  });
+  try {
+    return await createChannel({
+      channelType: "team",
+      channelId: `class-${classId}`,
+      channelName: data.name,
+      members: allMembers,
+      createdById: data.consultantId,
+      moderatorIds: data.moderatorIds,
+      additionalData: { class_id: classId },
+      organizationId: resolvedOrgId,
+    });
+  } finally {
+    await fenceRoster(data);
+  }
 }
 
 /**
@@ -787,56 +848,64 @@ export async function createCollaboratorChannel(
     ...(organizationId ? { organization_id: organizationId } : {}),
   } as Record<string, unknown>);
 
-  // Get-or-create only: an existing channel keeps its data, including a wind-down or moderation freeze.
-  await channel.create();
-  await addRemainingMembers(channel, roster);
-  markChannelExists("messaging", channelId);
+  const granted = collaboratorUserIds.filter((id) => roster.includes(id));
+  try {
+    // Get-or-create only: an existing channel keeps its data, including a wind-down or moderation freeze.
+    await channel.create();
+    await addRemainingMembers(channel, roster);
+    markChannelExists("messaging", channelId);
 
-  await grantChannelModerator(channel, creatorUserId, channelId);
+    await grantChannelModerator(channel, creatorUserId, channelId);
 
-  // Query current channel membership for diffing
-  const channelData = await channel.query();
-  const currentMemberIds = (channelData.members ?? [])
-    .map((m) => m.user_id)
-    .filter((id): id is string => !!id);
+    // Query current channel membership for diffing
+    const channelData = await channel.query();
+    const currentMemberIds = (channelData.members ?? [])
+      .map((m) => m.user_id)
+      .filter((id): id is string => !!id);
 
-  // Add members present in DB but missing from channel
-  const toAdd = roster.filter((id) => !currentMemberIds.includes(id));
-  if (toAdd.length > 0) {
-    await forEachChunk(toAdd, async (chunk) => {
-      await channel.addMembers(chunk);
-    });
-    streamLogger.debug("Collaborator channel: added missing members", {
+    // Add members present in DB but missing from channel
+    const toAdd = roster.filter((id) => !currentMemberIds.includes(id));
+    if (toAdd.length > 0) {
+      await forEachChunk(toAdd, async (chunk) => {
+        await channel.addMembers(chunk);
+      });
+      streamLogger.debug("Collaborator channel: added missing members", {
+        channelId,
+        added: toAdd,
+      });
+    }
+
+    // Remove channel members no longer in the DB set
+    const toRemove = currentMemberIds.filter((id) => !roster.includes(id));
+    if (toRemove.length > 0) {
+      await forEachChunk(toRemove, async (chunk) => {
+        await channel.removeMembers(chunk);
+      });
+      streamLogger.debug("Collaborator channel: removed departed members", {
+        channelId,
+        removed: toRemove,
+      });
+    }
+
+    streamLogger.debug("Collaborator channel reconciled", {
       channelId,
-      added: toAdd,
+      planType,
+      planId,
+      memberCount: roster.length,
+      added: toAdd.length,
+      removed: toRemove.length,
     });
-  }
 
-  // Remove channel members no longer in the DB set
-  const toRemove = currentMemberIds.filter((id) => !roster.includes(id));
-  if (toRemove.length > 0) {
-    await forEachChunk(toRemove, async (chunk) => {
-      await channel.removeMembers(chunk);
-    });
-    streamLogger.debug("Collaborator channel: removed departed members", {
+    return {
       channelId,
-      removed: toRemove,
-    });
+      members: roster,
+      channelData,
+      frozen: channelData.channel?.frozen === true,
+    };
+  } finally {
+    // A collaborator removed while this roster was being written is taken back out.
+    await Promise.all(
+      granted.map((id) => fenceCollaboratorGrant({ planType, planId }, id)),
+    );
   }
-
-  streamLogger.debug("Collaborator channel reconciled", {
-    channelId,
-    planType,
-    planId,
-    memberCount: roster.length,
-    added: toAdd.length,
-    removed: toRemove.length,
-  });
-
-  return {
-    channelId,
-    members: roster,
-    channelData,
-    frozen: channelData.channel?.frozen === true,
-  };
 }

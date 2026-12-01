@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -28,6 +29,7 @@ import {
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { freezeConsultationPrice } from "@/lib/booking/sold-terms";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
+import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import {
   SessionLookupFailedError,
   sessionLookupFailedResponse,
@@ -44,7 +46,9 @@ export async function GET(
     const consultationPlan = await prisma.consultationPlan.findUniqueOrThrow({
       where: { id: consultationPlanId },
       include: {
-        consultantProfile: { select: planConsultantSelect },
+        consultantProfile: {
+          select: { ...planConsultantSelect, ...publicProfileFacts },
+        },
         topics: true,
         faqs: { orderBy: { order: "asc" } },
       },
@@ -125,7 +129,9 @@ export async function PUT(
       );
     }
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
     const validationResult = ConsultationPlanSchema.partial().safeParse(body);

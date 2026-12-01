@@ -46,16 +46,11 @@ const reschedulePage = read(
 );
 
 describe("#1163 — the proposal card answers through the lifecycle endpoints", () => {
-  it("calls respond with an action and withdraw without one", () => {
-    expect(proposalCard).toContain("/reschedule/respond");
-    expect(proposalCard).toContain("/reschedule/withdraw");
-    expect(proposalCard).toContain("JSON.stringify({ action: kind })");
-  });
-
   it("splits the affordances by identity: counterparty answers, initiator withdraws", () => {
-    expect(proposalCard).toContain("proposal.initiatedById");
-    expect(proposalCard).toContain('mutation.mutate("withdraw")');
-    expect(proposalCard).toContain('mutation.mutate("accept")');
+    expect(proposalCard).toContain('control.answer("withdraw")');
+    expect(proposalCard).toContain(
+      "rescheduleAnswerRequest(appointmentId, kind)",
+    );
     expect(proposalCard).toContain('mutation.mutate("decline")');
   });
 
@@ -101,6 +96,14 @@ describe("#1163 — cancel/reschedule invalidation reaches the detail hub", () =
     expect(adapter).toMatch(
       /useEventActions\(\{[\s\S]*?consulteeId,[\s\S]*?\}\)/,
     );
+  });
+});
+
+describe("the learner's reschedule toast", () => {
+  it("shows the server's outcome sentence, never a fixed cause", () => {
+    expect(eventActions).toContain("code: data.outcome");
+    expect(eventActions).toContain("message: data.message");
+    expect(eventActions).not.toContain("That time isn't free");
   });
 });
 

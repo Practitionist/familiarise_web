@@ -220,6 +220,16 @@ export const checkoutSchema = z
           path: ["eventId"],
         });
       }
+      // A seat takes its event's own time; a client-sent window is refused here.
+      for (const field of ["startsAt", "endsAt"] as const) {
+        if (data[field]) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `A ${data.appointmentType.toLowerCase()} seat takes its event's own time, so ${field} must not be sent`,
+            path: [field],
+          });
+        }
+      }
     }
 
     // === Cross-field validation ===
@@ -246,14 +256,21 @@ export const checkoutSchema = z
       }
     }
 
-    // Validate slot is on the 30-minute grid and not within the minimum
-    // booking lead time (#1583 E-P1-03 — shared with request-for-approval).
+    // The slot is on the 30-minute grid, past the booking lead time and, for
+    // a 1:1, inside the booking horizon (shared with request-for-approval). A
+    // plan's first session follows the plan-start rule instead.
     if (data.startsAt) {
       const slotStart = new Date(data.startsAt);
       const refusal = Number.isNaN(slotStart.getTime())
         ? null
         : slotStartRefusal(slotStart);
-      if (refusal) {
+      if (
+        refusal &&
+        !(
+          refusal.code === "SLOT_TOO_FAR" &&
+          data.appointmentType === "SUBSCRIPTION"
+        )
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: refusal.message,

@@ -1,4 +1,5 @@
 import type { SupportChannel, SupportPriority } from "@prisma/client";
+import type { FundingRail } from "@/lib/payments/funding-rail";
 
 import type { UserSentryIssues } from "@/lib/observability/sentry-issues-types";
 import type { CaseTopic } from "@/lib/support/case-topic";
@@ -73,6 +74,28 @@ export interface CaseBooking {
   firstStartsAt: string | null;
   lastStartsAt: string | null;
   status: string | null;
+  /** The requester's own seat on a class or webinar; null for a 1:1. */
+  seatStatus: string | null;
+  /** The payment and open-move facts the list status reads. */
+  facts: CaseBookingFacts;
+}
+
+export interface CaseBookingFacts {
+  source: string | null;
+  /** The payment facts are absent when the reader lacks payments.read. */
+  paid?: boolean;
+  payDeadline?: string | null;
+  payLapsed?: boolean;
+  /** Landed refunds summed, as the lists show them; absent without payments.read. */
+  refunded?: { paise: number; currency: string; at: string | null } | null;
+  /** Sessions parked for ops, as the lists count them. */
+  parkedSessions?: number;
+  reschedule: {
+    by: "CONSULTANT" | "REQUESTER";
+    proposedStartsAt: string | null;
+    originalStartsAt: string | null;
+    expiresAt: string | null;
+  } | null;
 }
 
 export interface CasePayment {
@@ -82,6 +105,11 @@ export interface CasePayment {
   currency: string;
   status: string;
   createdAt: string;
+}
+
+/** The staff view also names how the payment was funded: a credit-funded refund always returns the whole booking. */
+export interface StaffCasePayment extends CasePayment {
+  rail: FundingRail;
 }
 
 export interface CaseDuplicateRef {
@@ -96,6 +124,8 @@ export interface CaseHistoryEvent {
   kind: string;
   fromValue: string | null;
   toValue: string | null;
+  /** Plain words for an event whose values are not staff copy (a removal's order marker). */
+  summary: string | null;
   note: string | null;
   actorName: string | null;
   createdAt: string;
@@ -115,6 +145,10 @@ export interface CaseWorkspace {
   sla: SlaState | null;
   ackDueAt: string | null;
   resolutionDueAt: string | null;
+  /** The deadline the SLA state is judged against: the stored one plus time waiting on the customer. */
+  effectiveResolutionDueAt: string | null;
+  /** A conduct removal's 72-hour decision deadline; null for every other case. */
+  reviewDueAt: string | null;
   lastMessageAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -132,7 +166,7 @@ export interface CaseWorkspace {
     joinedAt: string;
   };
   booking: CaseBooking | null;
-  payment: CasePayment | null;
+  payment: StaffCasePayment | null;
   organization: { id: string; name: string } | null;
   pastCases: { key: string; subject: string; status: string; at: string }[];
   sentryIssues?: UserSentryIssues;
