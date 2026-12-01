@@ -240,7 +240,18 @@ function promote(
           data: { status: "REJECTED", rejectReason: reason },
         });
         if (rejected.count === 1) {
-          await settleProductAssetUploadTx(tx, asset.id, "REJECTED");
+          const session = await settleProductAssetUploadTx(
+            tx,
+            asset.id,
+            "REJECTED",
+          );
+          // A multipart file is rejected only by winning its session's claim, as it is published.
+          if (
+            asset.sizeBytes > DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES &&
+            session.count !== 1
+          ) {
+            throw new UploadSettledElsewhere();
+          }
         }
         return {
           outcome:

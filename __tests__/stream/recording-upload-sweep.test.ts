@@ -85,17 +85,34 @@ jest.mock("@/lib/prisma", () => {
       deleteMany: (a: never) => mockUploads.deleteMany(a),
     },
     $executeRaw: async () => 0,
+    // A repeatable-read transaction reads through its own client, bound to the rows as they stood when it began.
     $transaction: async (
       fn: (tx: unknown) => unknown,
       opts?: { isolationLevel?: string },
     ) => {
       if (opts?.isolationLevel !== "RepeatableRead") return fn(client);
-      mockView.snapshot = mockSnapshotOf();
-      try {
-        return await fn(client);
-      } finally {
-        mockView.snapshot = null;
-      }
+      const snapshot = mockSnapshotOf();
+      const inSnapshot =
+        <A>(read: (a: A) => unknown) =>
+        (a: A) => {
+          mockView.snapshot = snapshot;
+          try {
+            return read(a);
+          } finally {
+            mockView.snapshot = null;
+          }
+        };
+      return fn({
+        ...client,
+        recording: {
+          ...client.recording,
+          findMany: inSnapshot((a: never) => mockRecordings.findMany(a)),
+        },
+        multipartUpload: {
+          ...client.multipartUpload,
+          findMany: inSnapshot((a: never) => mockUploads.findMany(a)),
+        },
+      });
     },
   };
   return { __esModule: true, default: client };

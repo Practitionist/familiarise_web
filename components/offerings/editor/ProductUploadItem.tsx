@@ -187,10 +187,13 @@ export function ProductUploadItem({
     onReservedRef.current = onReserved;
   }, [onFinished, onReserved]);
 
+  /** The last commit's answer, which the list is given once the upload is done. */
+  const lastCommitRef = useRef<CommitResult | null>(null);
   const verifyMultipart = useCallback(async (): Promise<UploadVerdict> => {
     const assetId = assetIdRef.current;
     if (!assetId) return { status: "rejected", message: "Upload it again." };
     const result = await commit(productId, assetId);
+    lastCommitRef.current = result;
     if (result.status === "REJECTED") {
       onFinishedRef.current({
         kind: "judged",
@@ -205,7 +208,7 @@ export function ProductUploadItem({
     onFinishedRef.current({
       kind: "judged",
       name: file?.name ?? "",
-      result: { status: "VERIFIED", reason: null },
+      result: lastCommitRef.current ?? { status: "VERIFIED", reason: null },
     });
   }, [file]);
 
