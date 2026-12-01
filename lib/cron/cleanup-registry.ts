@@ -906,13 +906,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "expire-recordings": {
     meta: {
       title: "Expire recordings",
-      description: "Queue recording retention and asset cleanup",
+      description:
+        "Queue recording retention, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Due three times a day in its window; a probe would save at most 90 calls a month.",
+        "Pages the recordings bucket, which no database probe can see; due three times a day in its window.",
     },
     build: () =>
       cleanupRoute({
@@ -1609,13 +1610,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-document-storage": {
     meta: {
       title: "Reconcile document storage",
-      description: "Find orphaned and missing files in Supabase storage",
+      description:
+        "Find orphaned and missing files in Supabase storage, and sweep orphaned public images",
       category: "Reconciliation",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Compares Supabase Storage objects with document rows; vendor state.",
+        "Compares Supabase Storage objects with document and image rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -1629,6 +1631,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orphanedFilesFound: r.orphanedFilesFound,
           orphanedFilesDeleted: r.orphanedFilesDeleted,
           missingFilesFound: r.missingFilesFound,
+          imageOrphansDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.deleted,
+            0,
+          ),
+          imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
+          imageUnparseableReferences: r.imageBuckets.reduce(
+            (n, b) => n + b.unparseableReferences,
+            0,
+          ),
+          stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
         items: (r) => ({

@@ -78,6 +78,7 @@ export const DIGITAL_PRODUCT_SAC_CODES = {
   ARCHIVE: "998439",
   IMAGE: "998439",
   AUDIO: "998439",
+  VIDEO: "998439",
 } as const satisfies Record<DigitalProductCategory, string>;
 
 // ============================================================================

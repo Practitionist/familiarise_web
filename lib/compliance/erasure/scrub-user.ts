@@ -108,6 +108,10 @@ import {
   scrubDigitalProductsTx,
 } from "@/lib/digital-products/erasure";
 import { scrubMailFootprintTx } from "./mail-footprint";
+import {
+  abortUserUploadsTx,
+  releaseErasedUserUploads,
+} from "@/lib/storage/multipart-upload";
 import { NULLED_REFERRAL_SIGNALS } from "@/lib/compliance/signal-retention";
 import {
   removeSupportAttachmentObjects,
@@ -1109,6 +1113,7 @@ export async function scrubUser(
   let owedCohostEmails: OwedCohostEmails[] = [];
   let archivedProducts: { consultantProfileId: string; slug: string }[] = [];
   let supportAttachmentPathsToRemove: string[] = [];
+  let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let erasureRequestId: string | null = null;
   let principalOutboxQueued = false;
   let endedSessions: EndedSessions[] = [];
@@ -1207,6 +1212,8 @@ export async function scrubUser(
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
+    // A verify that commits later finds its session ABORTED and creates no recording.
+    abortedUploads = await abortUserUploadsTx(tx, userId);
     // Matched by the pre-erasure address, which the user update above replaces.
     await scrubMailFootprintTx(tx, { userId, email: existing.email });
     // Users are scrubbed, not deleted, so the cascade on these never fires.
@@ -1508,6 +1515,8 @@ export async function scrubUser(
     now,
   );
 
+  const uploadFailures = await releaseErasedUserUploads(abortedUploads, userId);
+
   const vendorFailures = [
     ...paymentFailures,
     ...principalFailures,
@@ -1515,6 +1524,7 @@ export async function scrubUser(
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
+    ...uploadFailures,
   ];
 
   const notificationFailures = await offboardNotificationVendor(userId);
