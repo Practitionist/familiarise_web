@@ -1017,9 +1017,7 @@ export async function releaseUnsavedRoom(
   streamCallId: string,
   userIds: string[],
 ): Promise<void> {
-  const ids = Array.from(new Set(userIds.filter(Boolean)));
-  if (ids.length === 0) return;
-  const deadlineMs = Date.now() + UNSAVED_ROOM_RELEASE_BUDGET_MS;
+  if (!userIds.some(Boolean)) return;
   try {
     // A concurrent provision that saved this call keeps it reachable, so its members stay.
     const saved = await prisma.meeting.findFirst({
@@ -1030,6 +1028,17 @@ export async function releaseUnsavedRoom(
   } catch {
     // An unreadable row is treated as missing: removal is the safe side.
   }
+  await removeNewRoomMembers(streamCallId, userIds);
+}
+
+/** Takes the members a provision just added back out of its call, within the release budget. Best effort; never throws. */
+export async function removeNewRoomMembers(
+  streamCallId: string,
+  userIds: string[],
+): Promise<void> {
+  const ids = Array.from(new Set(userIds.filter(Boolean)));
+  if (ids.length === 0) return;
+  const deadlineMs = Date.now() + UNSAVED_ROOM_RELEASE_BUDGET_MS;
   const kept: string[] = [];
   try {
     for (let i = 0; i < ids.length; i += MEMBER_CHUNK) {
