@@ -13,6 +13,7 @@
 import {
   restoreOverageBaseCarve,
   recarveOverageBase,
+  UNPAID_MEMBER_OVERAGE,
 } from "@/lib/payments/billing/overage-base-carve";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
@@ -137,8 +138,7 @@ describe("restoreOverageBaseCarve", () => {
     await restoreOverageBaseCarve(held.tx, { overageEventId: "ov1" });
     expect(held.eventCount).toHaveBeenCalledWith({
       where: {
-        overageBehavior: "CHARGE_MEMBER",
-        chargeStatus: { in: ["PENDING"] },
+        ...UNPAID_MEMBER_OVERAGE,
         paymentId: { not: "side1" },
         payment: { parentPaymentId: "parent1" },
       },
