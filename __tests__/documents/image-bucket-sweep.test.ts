@@ -82,6 +82,10 @@ const users: Array<{
 }> = [];
 const orgProfiles: Array<{ logo: string | null; bannerImage: string | null }> =
   [];
+const consultantProfiles: Array<{
+  coverImagePath: string | null;
+  videoIntroPath: string | null;
+}> = [];
 jest.mock("../../lib/prisma", () => {
   const none = { findMany: jest.fn(async () => []) };
   return {
@@ -101,6 +105,10 @@ jest.mock("../../lib/prisma", () => {
       subscriptionPlan: none,
       digitalProduct: none,
       orgBrandingProfile: { findMany: jest.fn(async () => orgProfiles) },
+      consultantProfile: {
+        findMany: jest.fn(async () => consultantProfiles),
+      },
+      certification: none,
     },
   };
 });
@@ -120,6 +128,7 @@ beforeEach(() => {
   missingBuckets.clear();
   users.length = 0;
   orgProfiles.length = 0;
+  consultantProfiles.length = 0;
 });
 
 describe("planImageBucketSweep", () => {
@@ -244,6 +253,12 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
         refused: null,
       }),
       expect.objectContaining({
+        bucket: "profile-media",
+        listed: 0,
+        deleted: 0,
+        refused: null,
+      }),
+      expect.objectContaining({
         bucket: "plan-images",
         listed: 2,
         referenced: 0,
@@ -287,6 +302,80 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
     );
     expect(profile).toMatchObject({ deleted: 0, refused: expect.any(String) });
     expect(mockReport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("reconcileDocumentStorage over profile-media", () => {
+  it("keeps the cover images and intro videos rows name and deletes an old unreferenced one", async () => {
+    bucketFiles["profile-media"] = [
+      ["covers/cp1/cur.jpg", OLD],
+      ["intro/cp1/cur.mp4", OLD],
+      ["covers/cp2/cur.png", OLD],
+      ["intro/cp2/cur.mp4", OLD],
+      ["intro/cp1/replaced.mp4", OLD],
+      ["intro/cp3/uncommitted.mp4", YOUNG],
+    ];
+    consultantProfiles.push(
+      {
+        coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
+        videoIntroPath: url("profile-media", "intro/cp1/cur.mp4"),
+      },
+      {
+        coverImagePath: url("profile-media", "covers/cp2/cur.png"),
+        videoIntroPath: url("profile-media", "intro/cp2/cur.mp4"),
+      },
+    );
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
+    expect(mockRemoveObjects).toHaveBeenCalledWith("profile-media", [
+      "intro/cp1/replaced.mp4",
+    ]);
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-media",
+        listed: 6,
+        referenced: 4,
+        deleted: 1,
+        refused: null,
+      }),
+    );
+  });
+
+  it("deletes nothing when no row names any of its objects", async () => {
+    bucketFiles["profile-media"] = [
+      ["covers/cp1/a.jpg", OLD],
+      ["intro/cp1/a.mp4", OLD],
+    ];
+    const result = await reconcileDocumentStorage();
+    expect(mockRemoveObjects).not.toHaveBeenCalled();
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-media",
+        refused: expect.stringContaining("no row names"),
+      }),
+    );
+  });
+
+  it("deletes nothing when more than half the bucket looks orphaned", async () => {
+    bucketFiles["profile-media"] = [
+      ["covers/cp1/cur.jpg", OLD],
+      ["intro/cp1/old1.mp4", OLD],
+      ["intro/cp1/old2.mp4", OLD],
+    ];
+    consultantProfiles.push({
+      coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
+      videoIntroPath: null,
+    });
+    const result = await reconcileDocumentStorage();
+    expect(mockRemoveObjects).not.toHaveBeenCalled();
+    expect(result.imageBuckets).toContainEqual(
+      expect.objectContaining({
+        bucket: "profile-media",
+        refused: expect.stringContaining("more than half"),
+      }),
+    );
   });
 });
 
@@ -341,6 +430,27 @@ describe("reconcileDocumentStorage over upload-staging", () => {
     });
     expect(result.success).toBe(true);
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("deletes a stale staged intro video and cover, and keeps a young staged video", async () => {
+    bucketFiles["upload-staging"] = [
+      ["profile-media/intro/cp1/stale.mp4", OLD],
+      ["profile-media/covers/cp1/stale.png", OLD],
+      ["profile-media/intro/cp2/fresh.mp4", YOUNG],
+    ];
+
+    const result = await reconcileDocumentStorage();
+
+    expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
+    expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
+      "profile-media/intro/cp1/stale.mp4",
+      "profile-media/covers/cp1/stale.png",
+    ]);
+    expect(result.uploadStaging).toEqual({
+      listed: 3,
+      deleted: 2,
+      refused: null,
+    });
   });
 
   it("reports a staging delete Storage did not confirm once per run", async () => {

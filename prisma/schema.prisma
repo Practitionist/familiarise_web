@@ -3290,7 +3290,7 @@ model ConsultantProfile {
   twitterUrl                  String?
   githubUrl                   String?
   videoIntroUrl               String?
-  // Object paths in the public `profile-media` bucket. Reserved: nothing writes or reads them yet.
+  // Public URLs of the cover image and intro video in the public `profile-media` bucket, and the video's length.
   coverImagePath              String?
   videoIntroPath              String?
   videoIntroDurationSeconds   Int?
@@ -3853,7 +3853,7 @@ model Certification {
   credentialId        String?
   credentialUrl       String?
 
-  // An uploaded certificate in the private `documents` bucket. Reserved: nothing writes or reads them yet.
+  // An uploaded certificate in the private `documents` bucket.
   fileStoragePath  String? @unique
   fileOriginalName String?
   fileMimeType     String?

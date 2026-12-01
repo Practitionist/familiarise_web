@@ -106,8 +106,9 @@ type Authorized =
   { ok: true; owner: ImageOwner } | { ok: false; response: NextResponse };
 
 /**
- * One authoriser per target: the signed-in user for their own avatar and
- * display image, the plan's owner for its cover, `settings.manage` for branding.
+ * One authoriser per target: the signed-in user for their own avatar, display
+ * image and consultant cover, the plan's owner for its cover, `settings.manage`
+ * for branding.
  */
 export async function authorizeImageSubject(
   subject: ImageSubject,
@@ -117,6 +118,23 @@ export async function authorizeImageSubject(
     case "AVATAR":
     case "DISPLAY_IMAGE":
       return { ok: true, owner: { target: subject.target, userId } };
+    case "CONSULTANT_COVER": {
+      const { consultantProfileId } = subject;
+      const owned = await prisma.consultantProfile.findFirst({
+        where: { id: consultantProfileId, userId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!owned) {
+        return {
+          ok: false,
+          response: imageUploadError("FORBIDDEN", subject.target),
+        };
+      }
+      return {
+        ok: true,
+        owner: { target: subject.target, consultantProfileId, userId },
+      };
+    }
     case "PLAN_COVER": {
       const { planType, planId } = subject;
       if (!(await canManagePlanImage(planType, planId, userId))) {

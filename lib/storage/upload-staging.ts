@@ -122,6 +122,8 @@ export interface StagedClaim {
   verify(
     claimedMimeType: string,
   ): ReturnType<typeof verifyDirectUploadedObject>;
+  /** A link that reads the claim by range for `seconds`; null when storage is unavailable. */
+  signRead(seconds: number): Promise<string | null>;
   /** Copies the claim to a fresh key in the destination bucket; null on any copy error. */
   publish(): Promise<PublishedCopy | null>;
 }
@@ -171,6 +173,13 @@ export async function withStagedClaim<T>(
         await discardStaged(bucket, path);
       }
       return verified;
+    },
+    signRead: async (seconds) => {
+      if (failure || !supabaseAdmin) return null;
+      const { data, error } = await supabaseAdmin.storage
+        .from(UPLOAD_STAGING_BUCKET)
+        .createSignedUrl(claimKey, seconds);
+      return error || !data?.signedUrl ? null : data.signedUrl;
     },
     publish: async () =>
       failure ? null : copyFromClaim(claimKey, bucket, path, op),
