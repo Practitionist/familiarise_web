@@ -14,7 +14,7 @@ import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import prisma from "../../lib/prisma";
+import prisma, { type Tx } from "../../lib/prisma";
 import {
   failRefund,
   resettleOwedOnLateSuccess,
@@ -767,20 +767,28 @@ async function bindGatewayRefundToPlaceholder(
       ? await prepareRefundProcessedEmail(receiptArgs).catch(() => null)
       : null;
 
+  const bind = (tx: Pick<Tx, "refund">) =>
+    tx.refund.updateMany({
+      where: { id: placeholderRowId, status: RefundStatus.PENDING },
+      data: {
+        refundId: gatewayRefund.refundId,
+        status: nextStatus,
+        metadata: mergedMetadata,
+      },
+    });
+
   try {
+    if (nextStatus === RefundStatus.FAILED) {
+      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does.
+      await failRefund(placeholderRowId, bind);
+      return "bound";
+    }
     await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
           bell = null;
           emails = [];
-          const claim = await tx.refund.updateMany({
-            where: { id: placeholderRowId, status: RefundStatus.PENDING },
-            data: {
-              refundId: gatewayRefund.refundId,
-              status: nextStatus,
-              metadata: mergedMetadata,
-            },
-          });
+          const claim = await bind(tx);
           if (claim.count === 0) return;
           if (nextStatus !== RefundStatus.SUCCEEDED) return;
           await applyRefundCascade(tx, {

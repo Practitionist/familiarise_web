@@ -1,0 +1,199 @@
+/**
+ * A refund whose reply was lost and that the gateway reports failed, bound by
+ * the reconcile job on real Postgres: binding it runs the same failure effects
+ * as every other failure. A hand refund gives back the owed refund it had
+ * settled, so the earning stays held; a marker's own refund counts one failed
+ * drive. A second run changes nothing.
+ */
+import "./harness-discovery";
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
+import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { quietRefundDiscovery } from "../../fixtures/quiet-discovery";
+
+const mockListRefunds = jest.fn();
+jest.mock("../../../lib/payments", () => ({
+  ...jest.requireActual("../../../lib/payments"),
+  listRefunds: (...a: unknown[]) => mockListRefunds(...a),
+}));
+jest.mock("../../../lib/payments/discovery/refund-discovery", () => ({
+  discoverGatewayRefunds: async () => quietRefundDiscovery(),
+}));
+jest.mock("../../../lib/cron/with-cron-lock", () => ({
+  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
+    run(),
+}));
+
+import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
+import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+
+const PRICE = 150_000;
+const OWED_KEY = (paymentId: string) => `dbtier-owed:${paymentId}`;
+
+/** A delivered ₹1,500 consultation paid by card, with its expert's earning past its hold. */
+async function seedDeliveredBooking() {
+  const host = await seedHost();
+  const buyer = await seedConsultee();
+  const startsAt = new Date(Date.now() - 3 * 24 * HOUR_MS);
+  const booking = await seedOneToOne(
+    "consultation",
+    host,
+    buyer,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    {
+      status: "COMPLETED",
+      isTentative: false,
+      completionStatus: "COMPLETED",
+      payment: { status: "SUCCEEDED", expiresAt: null, amount: PRICE },
+    },
+  );
+  const payment = await prisma.payment.update({
+    where: { id: booking.payment!.id },
+    data: { gatewayPaymentId: `pay_dbtier_${randomUUID()}` },
+  });
+  const earning = await prisma.consultantEarnings.create({
+    data: {
+      consultantProfileId: host.consultantProfileId,
+      paymentId: payment.id,
+      grossAmount: BigInt(PRICE),
+      platformFeePaise: BigInt(30_000),
+      consultantSharePaise: BigInt(120_000),
+      status: "PENDING",
+      holdUntil: new Date(Date.now() - HOUR_MS),
+    },
+  });
+  return { paymentId: payment.id, earningId: earning.id };
+}
+
+/** The ₹1,500 reservation the refund door left PENDING two hours ago when the gateway's reply was lost. */
+const lostReplyReservation = (
+  paymentId: string,
+  extra: { dedupeKey?: string; metadata?: object } = {},
+) =>
+  prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(PRICE),
+      status: "PENDING",
+      refundId: `pending_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      reason: "database tier",
+      createdAt: new Date(Date.now() - 2 * HOUR_MS),
+      ...(extra.dedupeKey ? { dedupeKey: extra.dedupeKey } : {}),
+      ...(extra.metadata ? { metadata: extra.metadata } : {}),
+    },
+  });
+
+/** The gateway's listing: the refund carrying this reservation id, failed. */
+const gatewaySaysFailed = (reservationId: string) => {
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+  mockListRefunds.mockResolvedValue([
+    {
+      refundId: gatewayRefundId,
+      amount: PRICE,
+      currency: "INR",
+      status: "FAILED",
+      metadata: { reservationId },
+    },
+  ]);
+  return gatewayRefundId;
+};
+
+const markerOf = (paymentId: string) =>
+  prisma.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: {
+      refundOwedKey: true,
+      refundOwedPaise: true,
+      refundOwedAttempts: true,
+    },
+  });
+
+const refundOf = (id: string) =>
+  prisma.refund.findUniqueOrThrow({
+    where: { id },
+    select: { status: true, refundId: true, metadata: true },
+  });
+
+const earningStatus = async (id: string) =>
+  (
+    await prisma.consultantEarnings.findUniqueOrThrow({
+      where: { id },
+      select: { status: true },
+    })
+  ).status;
+
+beforeEach(() => {
+  mockListRefunds.mockReset();
+});
+
+it("a failed hand refund that had cleared the owed marker restores it, so the earning stays held; a second run changes nothing", async () => {
+  const { paymentId, earningId } = await seedDeliveredBooking();
+  // The operator's ₹1,500 refund settled the ₹1,500 owed refund and cleared its marker.
+  const reservation = await lostReplyReservation(paymentId, {
+    metadata: {
+      source: "app",
+      settledOwed: {
+        key: OWED_KEY(paymentId),
+        reason: "database tier",
+        owedPaise: PRICE,
+        settledPaise: PRICE,
+        stillOwedPaise: 0,
+        note: "The owed ₹1500.00 is fully settled.",
+      },
+    },
+  });
+  const gatewayRefundId = gatewaySaysFailed(reservation.id);
+
+  const run = await reconcilePendingRefunds({ limit: 10 });
+
+  expect(run.errors).toEqual([]);
+  const bound = await refundOf(reservation.id);
+  expect(bound).toMatchObject({ status: "FAILED", refundId: gatewayRefundId });
+  const marker = await markerOf(paymentId);
+  expect(marker.refundOwedKey).toBe(
+    `${OWED_KEY(paymentId)}:restored:${reservation.id}`,
+  );
+  expect(Number(marker.refundOwedPaise)).toBe(PRICE);
+
+  await releaseEarningsFromHold();
+  expect(await earningStatus(earningId)).toBe("PENDING");
+
+  await reconcilePendingRefunds({ limit: 10 });
+  const again = await markerOf(paymentId);
+  expect(again.refundOwedKey).toBe(marker.refundOwedKey);
+  expect(Number(again.refundOwedPaise)).toBe(PRICE);
+  expect((await refundOf(reservation.id)).status).toBe("FAILED");
+  await releaseEarningsFromHold();
+  expect(await earningStatus(earningId)).toBe("PENDING");
+});
+
+it("a marker's own refund found failed counts one failed drive, once", async () => {
+  const { paymentId } = await seedDeliveredBooking();
+  const key = OWED_KEY(paymentId);
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: {
+      refundOwedKey: key,
+      refundOwedPaise: BigInt(PRICE),
+      refundOwedReason: "database tier",
+      refundOwedAt: new Date(Date.now() - 3 * HOUR_MS),
+      refundOwedAttempts: 0,
+    },
+  });
+  const reservation = await lostReplyReservation(paymentId, {
+    dedupeKey: key,
+  });
+  gatewaySaysFailed(reservation.id);
+
+  await reconcilePendingRefunds({ limit: 10 });
+
+  expect((await refundOf(reservation.id)).status).toBe("FAILED");
+  const marker = await markerOf(paymentId);
+  expect(marker.refundOwedKey).toBe(key);
+  expect(marker.refundOwedAttempts).toBe(1);
+
+  await reconcilePendingRefunds({ limit: 10 });
+  expect((await markerOf(paymentId)).refundOwedAttempts).toBe(1);
+});
