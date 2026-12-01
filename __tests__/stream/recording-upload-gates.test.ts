@@ -183,6 +183,14 @@ function webinar(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
+/** A co-host's OPEN upload inside its session TTL, so the open route does not reap it. */
+const cohostUpload = () => ({
+  id: "s-9",
+  uploadedById: "cohost",
+  status: "OPEN",
+  expiresAt: new Date(Date.now() + DAY),
+  updatedAt: new Date(),
+});
 const withMeeting = (row: Row, meeting: Record<string, unknown>) => ({
   ...row,
   meeting: { ...row.meeting, ...meeting },
@@ -308,8 +316,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     ],
     [
       "another host's upload is live",
-      () =>
-        oneToOne({ multipartUploads: [{ id: "s-9", uploadedById: "cohost" }] }),
+      () => oneToOne({ multipartUploads: [cohostUpload()] }),
       409,
       "UPLOAD_IN_PROGRESS",
     ],
@@ -351,6 +358,14 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     expect(res).toEqual({ status, json: expect.objectContaining({ code }) });
     expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
     expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it("never answers another host's live upload id", async () => {
+    const res = await open(oneToOne({ multipartUploads: [cohostUpload()] }));
+    expect(res.status).toBe(409);
+    expect(res.json.code).toBe("UPLOAD_IN_PROGRESS");
+    expect(res.json).not.toHaveProperty("uploadId");
+    expect(JSON.stringify(res.json)).not.toContain("s-9");
   });
 
   it("answers the caller's own live upload with its id, to resume", async () => {
