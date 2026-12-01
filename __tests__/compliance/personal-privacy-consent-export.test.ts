@@ -79,6 +79,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     certification: { findMany: jest.fn(async () => []) },
+    profileVerificationDocument: { findMany: jest.fn(async () => []) },
     appointmentDocument: { findMany: jest.fn(async () => []) },
     planMaterial: { findMany: jest.fn(async () => []) },
     recording: { findMany: jest.fn(async () => []) },
