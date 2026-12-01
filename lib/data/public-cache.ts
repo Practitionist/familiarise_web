@@ -69,7 +69,8 @@ export function purgeReviewSurfaces(consultantProfileId?: string | null): void {
 
 /**
  * An organisation entered, left, or changed on the public surfaces — isPublic
- * toggle, status move to/from ACTIVE, branding or name edits.
+ * toggle, status move to/from ACTIVE, hosting toggle, soft delete, branding or
+ * name edits.
  *
  * Pass every slug the change touches. A slug rename moves the page's URL, so the
  * OLD slug has to be purged as well or its stale document keeps being served
@@ -79,6 +80,8 @@ export function purgeOrgSurfaces(
   ...slugs: (string | null | undefined)[]
 ): void {
   revalidatePath(ORGANISATIONS_DIRECTORY);
+  // Whether the organisation may sell decides which of its products the marketplace lists.
+  revalidateTag(PUBLIC_PRODUCTS_TAG);
   for (const slug of new Set(slugs.filter(Boolean))) {
     revalidatePath(`${ORGANISATIONS_DIRECTORY}/${slug}`);
   }
