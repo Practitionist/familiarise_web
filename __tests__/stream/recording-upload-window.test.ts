@@ -353,4 +353,44 @@ describe("an assembled upload's own window", () => {
     );
     expect(result).toMatchObject({ uploadsAborted: 1, failed: 10 });
   });
+
+  it("leaves an ASSEMBLED row past its window that the reap's limit left out for a later reap, never verifying it", async () => {
+    at("2026-12-01T23:00:00Z");
+    const rows = Array.from({ length: 11 }, (_, i) =>
+      open(`s${String(i).padStart(2, "0")}`),
+    );
+    rows.forEach(assemble);
+
+    at("2026-12-04T23:01:00Z");
+    const result = await expireRecordings();
+
+    expect(result.uploadsAborted).toBe(10);
+    expect(statusOf("s10")).toBe("ASSEMBLED");
+    expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  it("assembled uploads the verify cannot read do not hold back the ones behind them", async () => {
+    at("2026-12-01T23:00:00Z");
+    const unreadable = Array.from({ length: 10 }, (_, i) => open(`bad${i}`));
+    unreadable.forEach(assemble);
+    at("2026-12-01T23:30:00Z");
+    assemble(open("good"));
+    const verify = mockVerify.getMockImplementation()!;
+    mockVerify.mockImplementation(async (session: { id: string }) =>
+      session.id.startsWith("bad") ? { kind: "unavailable" } : verify(session),
+    );
+
+    try {
+      at("2026-12-02T00:05:00Z");
+      const result = await expireRecordings();
+
+      expect(statusOf("good")).toBe("DONE");
+      expect(result).toMatchObject({ uploadsVerified: 1, failed: 10 });
+      expect(unreadable.map((r) => statusOf(r.id))).toEqual(
+        Array.from({ length: 10 }, () => "ASSEMBLED"),
+      );
+    } finally {
+      mockVerify.mockImplementation(verify);
+    }
+  });
 });

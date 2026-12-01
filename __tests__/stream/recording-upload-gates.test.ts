@@ -726,6 +726,12 @@ describe("an expired live upload at open", () => {
     const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
     expect(res.status).toBe(201);
     expect(db.updateMany).toHaveBeenCalledTimes(1);
+    // The release after the CAS ran and met the refusal.
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(2);
+    await expect(
+      r2.abortR2MultipartUpload.mock.results[1]!.value,
+    ).resolves.toEqual({ success: false, error: "HTTP 503" });
+    expect(r2.deleteR2Object).toHaveBeenCalledTimes(1);
   });
 
   it("an unexpired session still answers UPLOAD_IN_PROGRESS and is left alone", async () => {

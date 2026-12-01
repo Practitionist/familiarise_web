@@ -53,9 +53,17 @@ interface Asset {
   status: string;
   rejectReason?: string;
   purgedAt?: Date | null;
+  multipartUpload?: {
+    id: string;
+    storageKey: string;
+    r2UploadId: string;
+  } | null;
 }
 const mockAssets: Asset[] = [];
 const mockLocks: string[] = [];
+/** Writes to the asset and its upload session, each marked with whether a transaction ran it. */
+const mockWrites: string[] = [];
+const mockTx = { open: false };
 const mockProduct = {
   id: "dp_1",
   consultantProfileId: "cp_1",
@@ -144,6 +152,9 @@ jest.mock("../../lib/prisma", () => {
     }) => {
       const hits = mockAssets.filter((a) => mockMatches(a, where));
       for (const hit of hits) Object.assign(hit, data);
+      mockWrites.push(
+        `asset:${String(data.status)}${mockTx.open ? "@tx" : ""}`,
+      );
       return { count: hits.length };
     },
     count: async ({ where }: { where: Where }) =>
@@ -168,7 +179,10 @@ jest.mock("../../lib/prisma", () => {
       recordingId: null,
       createdAt: new Date(),
     }),
-    updateMany: async () => ({ count: 0 }),
+    updateMany: async () => {
+      mockWrites.push(`session:aborted${mockTx.open ? "@tx" : ""}`);
+      return { count: 0 };
+    },
   };
   const tx = {
     digitalProductAsset: asset,
@@ -189,7 +203,14 @@ jest.mock("../../lib/prisma", () => {
       multipartUpload,
       // One product row lock: transactions on it run one after another.
       $transaction: (cb: (t: typeof tx) => Promise<unknown>) => {
-        const run = queue.then(() => cb(tx));
+        const run = queue.then(async () => {
+          mockTx.open = true;
+          try {
+            return await cb(tx);
+          } finally {
+            mockTx.open = false;
+          }
+        });
         queue = run.catch(() => undefined);
         return run;
       },
@@ -220,6 +241,7 @@ beforeEach(() => {
   mockProduct.category = "TEMPLATE";
   mockAssets.length = 0;
   mockLocks.length = 0;
+  mockWrites.length = 0;
   fetchMock.mockReset();
   global.fetch = fetchMock;
   Object.assign(process.env, {
@@ -492,4 +514,33 @@ it("never promotes a replacement once its lineage's current file is deleted", as
     status: "REJECTED",
     reason: "LINEAGE_DELETED",
   });
+});
+
+it("retires a pending multipart file and aborts its upload session in one transaction", async () => {
+  mockR2();
+  mockAssets.push({
+    id: "as_mp",
+    productId: "dp_1",
+    lineageId: "lin_mp",
+    storageKey: "products/dp_1/lin_mp/as_mp.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 10,
+    order: 0,
+    version: 1,
+    status: "PENDING",
+    multipartUpload: {
+      id: "mu_mp",
+      storageKey: "products/dp_1/lin_mp/as_mp.pdf",
+      r2UploadId: "u_mp",
+    },
+  });
+
+  await removeFile(new Request("http://localhost/x"), {
+    params: Promise.resolve({ productId: "dp_1", assetId: "as_mp" }),
+  });
+
+  expect(mockWrites.slice(0, 2)).toEqual([
+    "asset:REJECTED@tx",
+    "session:aborted@tx",
+  ]);
 });
