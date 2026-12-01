@@ -491,7 +491,7 @@ export function VerificationReviewModal({
                               e.preventDefault();
                               e.stopPropagation();
                               window.open(
-                                documentDownloadPath(doc.id),
+                                `${documentDownloadPath(doc.id)}?disposition=inline`,
                                 "_blank",
                                 "noopener,noreferrer",
                               );
