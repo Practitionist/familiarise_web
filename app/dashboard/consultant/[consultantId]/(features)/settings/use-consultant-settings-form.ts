@@ -31,6 +31,7 @@ import {
   getInitialWeeklySlots,
   settingsSavePayload,
   weeklyScheduleZone,
+  type HoursOnTheWire,
   type SettingsSaveBody,
   type Domain,
   type FormData,
@@ -52,6 +53,17 @@ export const HOURS_CHANGED_MESSAGE =
 
 const isHoursChanged = (error: unknown) =>
   error instanceof ApiResponseError && error.code === AVAILABILITY_CHANGED.code;
+
+/** The first slot problems as the toast lists them, or null when every slot is valid. */
+function slotsRefusal(slots: SlotsType): string | null {
+  const validation = validateAllSlotsDetailed(slots);
+  if (validation.isValid) return null;
+  if (validation.errors.length === 0) {
+    return "Please ensure all time slots are valid before saving.";
+  }
+  const more = validation.errors.length > 3 ? "\n...and more" : "";
+  return `Please fix the following issues:\n${validation.errors.slice(0, 3).join("\n")}${more}`;
+}
 
 /**
  * Which extra reads a section needs on top of the profile it was given.
@@ -411,31 +423,73 @@ export function useConsultantSettingsForm(
     });
   }, [consultant, timezone]);
 
+  /** Why the form cannot be sent as it stands, or null. */
+  const submitRefusal = (): string | null => {
+    if (hours) {
+      const refusal = slotsRefusal(
+        scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
+      );
+      if (refusal) return refusal;
+    }
+    return formData.domainId ? null : "Please select a domain before saving.";
+  };
+
+  /** The hours on screen, with the digest of the schedule they were loaded from. */
+  const hoursOnTheWire = (): HoursOnTheWire => ({
+    digest: availabilityDigest ?? "",
+    scheduleType,
+    ...(scheduleType === ScheduleType.WEEKLY
+      ? {
+          weeklyTimezone,
+          availabilityWindowsWeekly: formatSlotsForApi(
+            weeklySlots,
+            true,
+            weeklyTimezone,
+          ),
+        }
+      : {
+          availabilityWindowsCustom: formatSlotsForApi(
+            customSlots,
+            false,
+            timezone || "UTC",
+          ),
+        }),
+  });
+
+  /**
+   * Asks first when the new hours leave bookings outside them or a weekly save
+   * would remove custom dates; the save then waits for the confirm.
+   */
+  const previewThenSave = async (updatedData: SettingsSaveBody) => {
+    const previewResponse = await fetch(
+      `/api/user/consultants/${consultant.id}?preview=availability`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updatedData),
+      },
+    );
+    const { preview } = z
+      .object({ preview: availabilitySavePreviewSchema })
+      .parse(
+        await requireJsonResponse(previewResponse, "Failed to update settings"),
+      );
+    if (preview.sessions.length > 0 || preview.customDatesRemoved > 0) {
+      setPendingSave({ payload: updatedData, preview, saved: false });
+      return;
+    }
+    await save(updatedData);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consultant?.id) return;
 
-    if (hours) {
-      const currentSlots =
-        scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots;
-      const validation = validateAllSlotsDetailed(currentSlots);
-      if (!validation.isValid) {
-        const errorMessage =
-          validation.errors.length > 0
-            ? `Please fix the following issues:\n${validation.errors.slice(0, 3).join("\n")}${validation.errors.length > 3 ? "\n...and more" : ""}`
-            : "Please ensure all time slots are valid before saving.";
-        toast({
-          title: "Validation Error",
-          description: errorMessage,
-          variant: "destructive",
-        });
-        return;
-      }
-    }
-    if (!formData.domainId) {
+    const refusal = submitRefusal();
+    if (refusal) {
       toast({
         title: "Validation Error",
-        description: "Please select a domain before saving.",
+        description: refusal,
         variant: "destructive",
       });
       return;
@@ -443,54 +497,11 @@ export function useConsultantSettingsForm(
 
     setIsSaving(true);
     try {
-      if (!hours) {
+      if (hours) {
+        await previewThenSave(settingsSavePayload(formData, hoursOnTheWire()));
+      } else {
         await save(settingsSavePayload(formData));
-        return;
       }
-      const updatedData = settingsSavePayload(formData, {
-        digest: availabilityDigest ?? "",
-        scheduleType,
-        ...(scheduleType === ScheduleType.WEEKLY
-          ? {
-              weeklyTimezone,
-              availabilityWindowsWeekly: formatSlotsForApi(
-                weeklySlots,
-                true,
-                weeklyTimezone,
-              ),
-            }
-          : {
-              availabilityWindowsCustom: formatSlotsForApi(
-                customSlots,
-                false,
-                timezone || "UTC",
-              ),
-            }),
-      });
-
-      // Ask first when the new hours leave bookings outside them or a weekly
-      // save would remove custom dates; the save waits for the confirm.
-      const previewResponse = await fetch(
-        `/api/user/consultants/${consultant.id}?preview=availability`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updatedData),
-        },
-      );
-      const { preview } = z
-        .object({ preview: availabilitySavePreviewSchema })
-        .parse(
-          await requireJsonResponse(
-            previewResponse,
-            "Failed to update settings",
-          ),
-        );
-      if (preview.sessions.length > 0 || preview.customDatesRemoved > 0) {
-        setPendingSave({ payload: updatedData, preview, saved: false });
-        return;
-      }
-      await save(updatedData);
     } catch (error) {
       reportSaveFailure(error);
     } finally {
