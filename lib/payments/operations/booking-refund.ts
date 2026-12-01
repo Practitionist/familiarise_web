@@ -606,6 +606,8 @@ async function refundFreeCreditPayment(
  * consumed), a ₹0 Refund row under the caller's key, and the booking journal
  * reversed pro rata, so delivered sessions keep their earnings. A later whole
  * restoration is refused (the row exists); further returns come back here.
+ * The return that leaves no credit consumed is a whole restoration: its row is
+ * marked `free-credit` and it ends the seat as the credits rail does.
  */
 export async function restoreSessionCredits(input: {
   paymentId: string;
@@ -666,6 +668,7 @@ export async function restoreSessionCredits(input: {
   let restoredPaise = 0;
   let notice: StagedRefundNotice | null = null;
   let createdRefundId = null as string | null;
+  let revocationGeneration = null as Date | null;
   const { result } = await withDedupe(input, "CREDITS", () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -674,6 +677,7 @@ export async function restoreSessionCredits(input: {
           restoredPaise = 0;
           notice = null;
           createdRefundId = null;
+          revocationGeneration = null;
           const usages = await tx.referralCreditUsage.findMany({
             where: { paymentId: payment.id },
             select: { amount: true, originalAmount: true },
@@ -730,9 +734,14 @@ export async function restoreSessionCredits(input: {
               "CREDIT_EXPIRED",
             );
           }
+          // Whole once no usage row of the payment is still consumed, read after this return wrote them.
+          const completes =
+            (await tx.referralCreditUsage.count({
+              where: { paymentId: payment.id, amount: { gt: 0 } },
+            })) === 0;
           // Only operators return session credits, so this settles the owed refund by hand.
           const settledOwed = await settleOwedByHand(tx, payment.id, {
-            kind: restoredPaise >= stillUsed ? "whole" : "credits-part",
+            kind: completes ? "whole" : "credits-part",
           });
           // Kept on the row, so a keyed replay answers the real amount.
           await tx.refund.update({
@@ -740,7 +749,7 @@ export async function restoreSessionCredits(input: {
             data: {
               metadata: {
                 initiatedByUserId: input.initiatedByUserId,
-                source: "free-credit-partial",
+                source: completes ? "free-credit" : "free-credit-partial",
                 sessions: input.sessions,
                 restoredPaise,
                 ...(settledOwed ? { settledOwed } : {}),
@@ -754,8 +763,20 @@ export async function restoreSessionCredits(input: {
             initiatedByUserId: input.initiatedByUserId,
             reason: input.reason,
             share: { num: restoredPaise, den: creditValue },
-            completes: restoredPaise >= stillUsed,
+            completes,
           });
+          if (completes) {
+            await transitionParticipant(
+              tx,
+              { paymentId: payment.id },
+              "REFUNDED",
+              refundedSeat(input.initiatedByUserId),
+            );
+            revocationGeneration = await persistRefundRevocationInTx(tx, {
+              refundId: refundRow.id,
+              payerUserId: payment.userId,
+            });
+          }
           // An ended plan's tranches waited unheld for this return; what the
           // reversal left of them starts its hold in the same commit.
           if (isSubscription && !seatLive) {
@@ -790,6 +811,15 @@ export async function restoreSessionCredits(input: {
     return { ...result, restoredPaise: await restoredOn(result.refundId) };
   }
   await attemptRefundNotice(notice);
+  if (revocationGeneration) {
+    // After commit, as the credits rail's door does: the seat loses chat and call access.
+    const { revokeRefundedSeatAccess } =
+      await import("@/lib/stream/access-revocation");
+    await revokeRefundedSeatAccess(
+      { refundId: result.refundId, payerUserId: payment.userId },
+      revocationGeneration,
+    );
+  }
   return { ...result, restoredPaise };
 }
 
