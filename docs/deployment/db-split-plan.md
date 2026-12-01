@@ -4,13 +4,15 @@ type: how-to
 
 # Splitting the preview and dev database from production
 
-**Status: not done.** Production, deploy previews, branch deploys and local development all use one Supabase project today. This page is the plan for separating them. The split is gated on two events: the upgrade of the Supabase project to the Pro plan, and the arrival of real customers (owner decision of 2026-10-31, recorded in [the ticker scale-path decision](../decisions/2026-10-31-ticker-scale-path-and-queue.md)). Until both have happened, nobody should follow the steps below.
+**Status: not done.** Production, deploy previews, branch deploys and local development all use one Supabase project today. This page is the plan for separating them. The split is gated on two events: the upgrade of the Supabase project to the Pro plan, and the first live Razorpay keys. Owner decision of 2026-12-01: the split is a go-live gate ([Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)), not something to wait for the first customers to trigger. Until the Pro upgrade is done nobody should follow the steps below, and the live keys do not go in until the split is.
 
 The [load-test plan](../enterprise/50-operations/11-load-test-plan.md) can only run after this split.
 
 ## Why the split exists
 
 A preview runs the branch's code against production's database. The code now stands down where it can: previews refuse every background job, skip the production-only Redis writes, and refuse maintenance changes (see the decision record). The database itself is still shared, so a preview that reads or writes a table still touches production rows, and a load test would load production's connection pooler. The split removes the shared database as a risk instead of managing it in code.
+
+The shared database also holds the sandbox's money rows: test-mode earnings batched into `APPROVED` payouts and spent owed-refund markers (`Payment.refundOwedKey`). Once live keys and live payouts are on, nothing marks those rows as test data, so they would be paid with real money. That is why the split is tied to the live keys. Option 1 below moves previews and `dev` away but leaves production on the existing project, where those rows are, so before the live keys go in the existing project must also be cleared of them (an administrator cancels the payouts and the reset removes the rows) or production must move to the fresh project. The owner has not recorded which; the checklist's Gate 1 queries prove the result either way.
 
 ## The two options
 
@@ -47,7 +49,7 @@ The owner or a human operator runs every step that writes to a database. No agen
 
 | Place                          | Variables                                                                                             | Change                                                                                                                                                                                                                                                                 |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Netlify, production context    | `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | No change. They stay on the existing project.                                                                                                                                                                                                                          |
+| Netlify, production context    | `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | No change under option 1: they stay on the existing project, which Gate 1 then requires to be free of test-mode money rows.                                                                                                                                            |
 | Netlify, deploy-preview        | The same five                                                                                         | New values for the dev project. Netlify scopes each variable by context, so no code changes. Keep `NEXT_PUBLIC_SENTRY_ENVIRONMENT=preview` and a separate `CRON_SECRET` (see [Netlify environment contexts](./netlify.md#environment-variables--whats-there-and-why)). |
 | Netlify, branch-deploy         | The same five                                                                                         | New values for the dev project, same as deploy-preview. `dev.familiarisenow.com` is a branch deploy, so it moves to the dev project too.                                                                                                                               |
 | Local `.env` in every worktree | `DATABASE_URL`, `DIRECT_URL`, `SEED_TARGET_CONFIRM`, and the Supabase storage variables               | Point at the dev project. Local `next dev` still runs jobs (it is not a deploy), now against the dev database.                                                                                                                                                         |
@@ -65,6 +67,7 @@ Two ordering rules apply. The build prerenders static pages against the database
 4. Open a preview, sign in as a seeded user, and book one session. Then check that production's `Appointment` count did not change (read-only query on production).
 5. Open `/api/health` on the preview and confirm the database is connected.
 6. Confirm that a preview still refuses jobs: `POST /api/cleanup/<job>` with the preview's own `CRON_SECRET` answers 409 `JOB_RUN_PRODUCTION_ONLY`.
+7. Before the live keys, run the two read-only queries in Gate 1 of the go-live checklist against production. Zero owed-refund markers and no unreviewed `PENDING`, `APPROVED` or `PROCESSING` payout.
 
 ## Rollback
 
@@ -76,5 +79,5 @@ Issues #2466 and #2460. The migration cutover and its own database-split section
 
 ## Deprecated & Superseded Approaches
 
-- **Split before launch (2026-10-30).** The earlier decision split the database ahead of launch. It was superseded on 2026-10-31 by the timing above: the shared database stays until customers arrive.
+- **Split before launch (2026-10-30), then split on the arrival of customers (2026-10-31).** The first decision split the database ahead of launch; the second kept the shared database until customers arrive. The owner decision of 2026-12-01 replaced both with the live keys as the trigger, because test-mode money rows in the shared database can be paid once live payouts are on.
 - **Refusing writes in code as the only protection.** The refusals shipped in the preview-isolation change are a mitigation for the shared database, not a substitute for the split. Delete none of them when the split lands: a preview that is mis-pointed at production still needs them.

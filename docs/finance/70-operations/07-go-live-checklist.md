@@ -24,6 +24,59 @@ These steps decide whether the live accounts can exist. They are owner and compa
 - [ ] The expert-card badge wording is decided. Public marketing copy says experts are personally interviewed by the founder, but the badge on expert cards (`app/explore/experts/components/ExpertMiniCard.tsx`, `ExpertDetailsSheet.tsx`, `FeaturedExperts.tsx`, `ConsultantCard.tsx`) still reads "Verified by Familiarise" when the expert's `isVerified` flag is true. The owner kept it on purpose; confirm the wording with the lawyer before go-live, or reword it to match the public claims.
 - [ ] RazorpayX: the bank account and the GSTIN question are confirmed, namely whether it can use the same current account and whether it needs a GSTIN while `PLATFORM_GSTIN` is unset.
 
+## Go-live gates
+
+Four preconditions decide whether real money may move. Each is a gate, not a step: the work it names must be done, by the person named, and the check shown must pass before the step it blocks. Dates, amounts and names stay in Notion where the company prerequisites section says so.
+
+### Gate 1: a separate production database, before the live Razorpay keys
+
+- **Precondition.** The database the production site reads and writes is a separate Postgres from the one that deploy previews, the `dev` branch deploy and local checkouts use, and it holds no test-mode money rows. Owner decision of 2026-12-01: the split is tied to turning on live keys, not to the arrival of customers. Today one Supabase project serves every environment ([the environment split](../../start-here/10-environment-split.md), [the database split plan](../../deployment/db-split-plan.md)).
+- **Who.** The owner. The split writes to databases, so no agent runs it (`AGENTS.md` section 2.3). The mechanics are in the split plan.
+- **What it protects against.** Test-mode earnings and test owed-refund markers being paid with real money after cutover. A test-mode checkout leaves a `ConsultantEarnings` row that the weekly batch can gather into a payout, and a test-mode refund that Razorpay could not honour leaves a `Payment.refundOwedKey` marker. Neither carries a "test" flag, so once live keys and `ENABLE_LIVE_PAYOUTS` are on, the code treats them like real obligations. The record is in the comments of issue 2210: on 2026-11-04 and 2026-11-05 three test earnings (₹1,686.74, ₹1,686.74 and ₹1,568.17) were already batched into `APPROVED` consultant payouts, and five spent owed-refund markers (for example ₹2,487.94 on an order the gateway answered "No payment found for this order") sat in the shared database. They had to be cancelled or left behind before `ENABLE_LIVE_PAYOUTS`.
+- **Verify.** First, in the Netlify UI, the production and deploy-preview `DATABASE_URL` values name different project references (the verification list in the split plan). Second, read-only on the production database, before the live keys go in:
+
+  ```sql
+  SELECT count(*) AS owed_refund_markers FROM "Payment" WHERE "refundOwedKey" IS NOT NULL AND "deletedAt" IS NULL;
+  SELECT 'consultant' AS rail, id, status, amount FROM "ConsultantPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING')
+  UNION ALL
+  SELECT 'organisation', id, status, amount FROM "OrganizationPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING');
+  ```
+
+  The count must be `0` and the second query must return no row, unless the owner has looked at that row and written down why it is real. A row left over from sandbox testing is cancelled by an administrator or removed by the reset, never paid.
+
+- **Open point.** The split plan's option 1 puts previews and `dev` on a new project and leaves production on the existing one. That alone does not satisfy this gate, because the existing project is where the test rows are. Either production moves to the fresh project, or the existing project is reset of its test rows before the live keys. The owner has not recorded which; value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend) once decided.
+
+### Gate 2: the chartered accountant's written answers, before any live payout
+
+- **Precondition.** No consultant payout is released live before the chartered accountant has answered in writing which TDS section applies to expert payouts (Section 194-O as an e-commerce operator, or Section 194J) and from which amount it applies. No organisation payout is released live before the written answer on the base an organisation payout is taxed on (the gross sale or the share the organisation receives). Both questions are in issue 2231 (questions 1 and 5), and issue 2992 (entry 2) describes the organisation difference.
+- **Who.** The owner obtains the answers and records them against the cutover issue. An engineer then checks that the code does what the answer says.
+- **What the two switches do.** Read from `resolveDueTds` in `lib/payments/payouts/consultant-tds.ts` and `lib/feature-flags.ts`:
+  - `TDS_ENGINE`: unset, or any value except `LEGACY`, runs the Section 194-O engine, which taxes the gross sale with the yearly ₹5,00,000 exemption for an individual or HUF with a verified PAN. `LEGACY` runs the older rule instead: a ₹50,000 yearly threshold on the cumulative net share, still at the 194-O rate.
+  - `ENABLE_TDS_194O_GROSS`: unset, or any value except `"false"`, withholds on the gross. `"false"` is shadow mode: it withholds on the net share and records a `TDS_194O_GROSS_SHADOW_DIFF` event when that differs from the gross. It is read only while `TDS_ENGINE` is not `LEGACY`.
+  - Neither switch selects Section 194J. The consultant rail asks for the `194O` rate in `processSinglePayout` and `previewInstantPayout` (`lib/payments/payouts/payout-service.ts`), so neither switch can produce Section 194J. If the accountant answers 194J, a code change is needed first **(planned)**; no environment variable provides it.
+  - The organisation rail reads neither switch. `createOrgPayoutBatch` (`lib/payments/payouts/org-payout-service.ts`) withholds a flat 0.1 percent (5 percent without a PAN) on the organisation's net share from the first rupee, and it does so when the batch is created, so a batch made before the answer carries the old base into approval.
+- **What to set.** If the answer is 194-O on the gross for experts, set neither switch: both defaults are that answer, and an unset variable cannot be mistyped into `LEGACY` or `false`. Confirm `TDS_ENGINE` is not `LEGACY` and `ENABLE_TDS_194O_GROSS` is not `"false"` in the Netlify production context. If the answer differs, the code changes first and this gate stays shut until that pull request is on `prod`.
+- **Verify.** The written answers are linked in the cutover issue; the two variables read as above; and for an organisation, `createOrgPayoutBatch` withholds on the base the answer names, which a test with a gross of ₹10,000 and an organisation share of ₹7,000 pins. See [TDS withholding](../40-payouts/06-tds-withholding.md).
+
+### Gate 3: the RazorpayX debit account never changes while a payout is in flight
+
+- **Precondition.** `RAZORPAYX_ACCOUNT_NUMBER` is not changed while any payout is in flight, unless the payouts have been reconciled first.
+- **In flight means** a `ConsultantPayout` or `OrganizationPayout` whose status is `PROCESSING`: the payout has been claimed for sending (`APPROVED` to `PROCESSING`), and the gateway may or may not hold a transfer for it. It stays there until a webhook or reconciliation moves it to `COMPLETED`, `FAILED` or `CANCELLED`. A `COMPLETED` payout can still turn `REVERSED` if the bank returns the money, so keep the old account open until then. `APPROVED` rows are not in flight; they are sent from whichever account is configured when they are claimed.
+- **Why.** Every RazorpayX call that creates or lists payouts sends the configured account number (`createPayout` and `listPayouts` in `lib/payments/payouts/razorpay-payouts.ts`). The reconciler decides whether a `PROCESSING` row with no gateway id ever left the bank by listing payouts under its own row id as `reference_id` (`findRazorpayPayoutByReference`). After an account change that list searches the new account and answers "none" for a transfer that left the old one. On "none" the reconcilers (`handle-stuck-payouts`, `redriveStaleProcessingOrgPayouts`) put the row back to `APPROVED`, and the next run sends it again, so the same earnings are paid twice. A consultant row that has used up its retries is failed instead and its earnings are released, which pays them again in a later batch. Whether RazorpayX also stops answering a lookup by payout id once the account or key pair changes was not checked against the gateway.
+- **Who.** The owner, in the cutover window, with an administrator available.
+- **Steps.** (1) Set `ENABLE_LIVE_PAYOUTS` to `false` and redeploy so no new row is claimed. (2) Wait until the query below returns `0` for both rails. Webhooks settle most rows within minutes; `handle-stuck-payouts` picks up a row on either rail only after it has been `PROCESSING` for 24 hours, so run it from the System Jobs page once that age has passed. A row that stays `PROCESSING` is settled by hand against the RazorpayX dashboard before going on. (3) Change `RAZORPAYX_ACCOUNT_NUMBER`, allowlist and fund the new account, redeploy. (4) Make the ₹1.00 canary in 2.3 before releasing anything else.
+
+  ```sql
+  SELECT (SELECT count(*) FROM "ConsultantPayout" WHERE status = 'PROCESSING') AS consultant_in_flight,
+         (SELECT count(*) FROM "OrganizationPayout" WHERE status = 'PROCESSING') AS organisation_in_flight;
+  ```
+
+### Gate 4: end-to-end verification, before the payout flag
+
+- **Precondition.** The end-to-end run in issue 3132, which includes the RazorpayX test-mode checks of issue 2993, is complete and its failures are fixed or accepted by the owner in writing. Until then, no payout call of the current code has reached the gateway.
+- **Who.** The owner assigns it; the run changes no application code.
+- **Verify.** Issue 3132 shows every lane passed, and the "before the flag" items of issue 2993 are ticked.
+
 ## Part 1: accepting real money (Razorpay)
 
 ### 1.1 Account (dashboard)
@@ -34,7 +87,7 @@ These steps decide whether the live accounts can exist. They are owner and compa
 
 ### 1.2 Keys and the test-key guard
 
-- Before the live keys go in, the daily ops digest reads clean ([Part 3](#part-3-the-daily-ops-digest-reads-clean)). Live collection keys are what turn a standing config skip into a page, except the expected GST skips while `PLATFORM_GSTIN` is unset.
+- Before the live keys go in, [Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys) is met and the daily ops digest reads clean ([Part 3](#part-3-the-daily-ops-digest-reads-clean)). Live collection keys are what turn a standing config skip into a page, except the expected GST skips while `PLATFORM_GSTIN` is unset.
 - `RAZORPAY_KEY_ID` and `RAZORPAY_SECRET` hold the live pair (`rzp_live_...`). `NEXT_PUBLIC_RAZORPAY_KEY_ID` holds the same key id. A secret is never given a `NEXT_PUBLIC_` prefix.
 - `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` is deleted from production. While it is unset, `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at boot if a test key ever reaches production; set to `true` it only logs, which is for a pre-launch deploy that must not move money.
 - `RAZORPAY_WEBHOOK_SECRET` holds the live payment-webhook secret.
@@ -81,7 +134,7 @@ COMMIT;
 
 ## Part 2: paying out real money (RazorpayX)
 
-Payouts stay frozen until `ENABLE_LIVE_PAYOUTS` is `"true"`. With it off, batches are still created and approved, but an approved consultant payout is held in `APPROVED` (`processApprovedPayouts` returns nothing) and an approved organisation payout is not claimed (`processOrgPayout` reports `submittedToGateway: false`), so no money leaves. The consultant rail reads the flag from `lib/feature-flags.ts` at build and boot, and the organisation rail reads `process.env.ENABLE_LIVE_PAYOUTS` per call, so set it through a redeploy. Flipping it makes the very next `process-payouts` run (hourly, see [scheduled money jobs](01-scheduled-jobs.md)) submit `APPROVED` payouts up to its per-rail limit, which is real money on the first run; the checks below are hard gates.
+Payouts stay frozen until `ENABLE_LIVE_PAYOUTS` is `"true"`. With it off, batches are still created and approved, but an approved consultant payout is held in `APPROVED` (`processApprovedPayouts` returns nothing) and an approved organisation payout is not claimed (`processOrgPayout` reports `submittedToGateway: false`), so no money leaves. The consultant rail reads the flag from `lib/feature-flags.ts` at build and boot, and the organisation rail reads `process.env.ENABLE_LIVE_PAYOUTS` per call, so set it through a redeploy. Flipping it makes the very next `process-payouts` run (hourly, see [scheduled money jobs](01-scheduled-jobs.md)) submit `APPROVED` payouts up to its per-rail limit, which is real money on the first run; Gates 2, 3 and 4 above and the checks below are hard gates.
 
 ```mermaid
 flowchart TD
@@ -140,7 +193,7 @@ flowchart TD
   ORDER BY kind, "consultantProfileId", price;
   ```
 
-- **PAN and TDS.** Every payable consultant has a verified PAN, otherwise withholding uses the no-PAN rate. Confirm `TDS_ENGINE` is unset (the default is the Section 194-O engine; `LEGACY` is a flag-only fallback) and `ENABLE_TDS_194O_GROSS` is not `"false"`. See [TDS withholding](../40-payouts/06-tds-withholding.md).
+- **PAN and TDS.** Gate 2 is met. Every payable consultant has a verified PAN, otherwise withholding uses the no-PAN rate. Confirm `TDS_ENGINE` is not `LEGACY` (unset is correct) and `ENABLE_TDS_194O_GROSS` is not `"false"`; the organisation rail reads neither. See [TDS withholding](../40-payouts/06-tds-withholding.md).
 - **Idempotency.** Every payout carries its deterministic idempotency key so a retry cannot pay twice; the schema makes it unique.
 - **Reconcile is clean:** `reconcile-ledgers` reports `ok: true` with no unbaselined findings, including `ORG_PAYOUT_TOTAL_MISMATCH`.
 - **Monitoring is on:** `handle-stuck-payouts` and the webhook sweep report to Sentry, and a Sentry alert exists for them.

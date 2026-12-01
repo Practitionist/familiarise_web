@@ -9,7 +9,7 @@ last-reviewed: 2026-11-05
 
 This page explains which vendor keys, flags and data each environment uses today, why some of them are deliberately shared, and what that means for the accounts you sign in with. Read it before you test anything on a deploy preview or on `dev.familiarisenow.com`, and before you change an environment variable in Netlify.
 
-The short version is this. There are four places the app runs, but there is only **one database**. Every environment reads and writes production's rows, so a preview is not a sandbox: it is new code pointed at live data. Most of the rules below follow from that one fact.
+The short version is this. There are four places the app runs, but there is only **one database**. Every environment reads and writes production's rows, so a preview is not a sandbox: it is new code pointed at live data. Most of the rules below follow from that one fact. The single database has to be split before the live Razorpay keys go in, because the test-mode money rows in it would otherwise be paid with real money (section 7).
 
 ## 1. The four environments
 
@@ -93,7 +93,7 @@ The live rows drifted once: three accounts had been enrolled by hand through the
 
 ## 7. What the database split unblocks
 
-The plan to give previews, the branch deploy and local checkouts their own Supabase project is written up in [the database split plan](../deployment/db-split-plan.md). It is **planned**, gated on the Supabase Pro upgrade and real customers. Once it lands:
+The plan to give previews, the branch deploy and local checkouts their own Supabase project is written up in [the database split plan](../deployment/db-split-plan.md). It is **planned**, gated on the Supabase Pro upgrade, and it must be done before the first live Razorpay key goes in (owner decision of 2026-12-01; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)). The reason is money, not traffic: the shared database holds test-mode earnings and owed-refund markers that would be paid with real money once live payouts are on. Once it lands:
 
 - A preview's back office would read only synthetic data, so a leaked preview credential would no longer reach customers. Relaxing operator 2FA on previews could then be reconsidered as a product choice, not ruled out as a security hole.
 - Previews could run background jobs against their own data, instead of refusing every job.
