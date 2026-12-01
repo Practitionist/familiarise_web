@@ -19,12 +19,13 @@ const applyOrgGatewayStatus = jest.fn().mockResolvedValue(true);
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   // The debit account these runs see is the one the job last recorded.
-  readJobCheckpoint: jest.fn(async () => {
-    const { createHash } =
-      jest.requireActual<typeof import("node:crypto")>("node:crypto");
-    const account = process.env.RAZORPAYX_ACCOUNT_NUMBER ?? "";
-    return `debit-account:${createHash("sha256").update(account).digest("hex").slice(0, 16)}`;
-  }),
+  readJobCheckpoint: jest.fn(async () =>
+    jest
+      .requireActual<
+        typeof import("../../lib/payments/payouts/razorpay-payouts")
+      >("../../lib/payments/payouts/razorpay-payouts")
+      .debitAccountFingerprint(),
+  ),
   withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
@@ -59,6 +60,10 @@ jest.mock("../../lib/prisma", () => ({
           retryCount: 0,
           netAmount: 90_000,
           amount: 100_000,
+          // Sent under the debit account configured now.
+          debitAccountHash: jest
+            .requireActual("../../lib/payments/payouts/razorpay-payouts")
+            .debitAccountFingerprint(),
           currency: "INR",
           updatedAt: new Date(0),
           consultantProfile: { user: { name: "Asha", email: "asha@x.com" } },
@@ -67,7 +72,14 @@ jest.mock("../../lib/prisma", () => ({
     },
     organizationPayout: {
       findMany: jest.fn(async () => [
-        { id: "op_1", gatewayPayoutId: "pout_org", retryCount: 0 },
+        {
+          id: "op_1",
+          gatewayPayoutId: "pout_org",
+          retryCount: 0,
+          debitAccountHash: jest
+            .requireActual("../../lib/payments/payouts/razorpay-payouts")
+            .debitAccountFingerprint(),
+        },
       ]),
     },
     $disconnect: jest.fn(async () => {}),

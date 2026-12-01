@@ -121,10 +121,16 @@ const prismaStub = (
 
 beforeEach(() => {
   jest.clearAllMocks();
-  payoutRow = { ...STUCK_PAYOUT };
   process.env.RAZORPAY_KEY_ID = "k";
   process.env.RAZORPAY_SECRET = "s";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
+  // Sent under the debit account configured now.
+  payoutRow = {
+    ...STUCK_PAYOUT,
+    debitAccountHash: jest
+      .requireActual("../../lib/payments/payouts/razorpay-payouts")
+      .debitAccountFingerprint(),
+  };
   (global as unknown as { fetch: jest.Mock }).fetch = jest
     .fn()
     .mockResolvedValue({
@@ -354,7 +360,14 @@ describe("a status read never fails a payout", () => {
 it("an unknown id holds a stuck organisation payout too", async () => {
   prismaStub.consultantPayout.findMany.mockResolvedValueOnce([]);
   prismaStub.organizationPayout.findMany.mockResolvedValueOnce([
-    { id: "op_stuck_1", gatewayPayoutId: "pout_org_1", updatedAt: new Date(0) },
+    {
+      id: "op_stuck_1",
+      gatewayPayoutId: "pout_org_1",
+      debitAccountHash: jest
+        .requireActual("../../lib/payments/payouts/razorpay-payouts")
+        .debitAccountFingerprint(),
+      updatedAt: new Date(0),
+    },
   ]);
   (global as unknown as { fetch: jest.Mock }).fetch = jest
     .fn()

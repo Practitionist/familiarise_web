@@ -1394,8 +1394,8 @@ async function parkOrgPayoutTx(
 
 /**
  * Parks a PROCESSING payout for an operator on evidence a job holds: the
- * gateway does not know the id the row carries, or the debit account a payout
- * with no gateway id was first sent from has changed or was never recorded.
+ * gateway does not know the id the row carries, or the debit account the
+ * payout was first sent from is not the one configured now or was never recorded.
  * Marked once; "moved" when the row is no longer in the state the cause speaks of.
  */
 export async function parkOrgPayoutForOperator(
@@ -1408,10 +1408,10 @@ export async function parkOrgPayoutForOperator(
     prisma.$transaction(
       async (tx) => {
         const row = await readOrgPayoutDestinationRow(tx, payoutId);
-        const hasGatewayId = Boolean(row.gatewayPayoutId);
+        // An unknown gateway id needs one to be unknown; a debit-account doubt parks with or without one.
         if (
           row.status !== "PROCESSING" ||
-          hasGatewayId !== (cause === "UNKNOWN_GATEWAY_ID")
+          (cause === "UNKNOWN_GATEWAY_ID" && !row.gatewayPayoutId)
         ) {
           return { kind: "moved" as const, first: false, bells: [] };
         }
@@ -1582,6 +1582,7 @@ export async function resolveParkedOrgPayout(
       needsReconciliationAt: true,
       tdsDeductedAt: true,
       sentFundAccountId: true,
+      debitAccountHash: true,
       orgPayoutAccount: {
         select: { razorpayFundAccountId: true, updatedAt: true },
       },
@@ -1590,11 +1591,14 @@ export async function resolveParkedOrgPayout(
   if (row?.status !== "PROCESSING" || !row.needsReconciliationAt) {
     throw new PayoutNotParkedError();
   }
-  const { readGatewayPayoutFacts } = await import("./payout-gateway-lookup");
+  const { assertPayoutReadable, readGatewayPayoutFacts } =
+    await import("./payout-gateway-lookup");
+  // RazorpayX is asked about this payout only under the debit account its first send recorded.
+  assertPayoutReadable(row);
   // A parked payout that carries a gateway id is parked because the gateway did not know that id.
   if (
     row.gatewayPayoutId &&
-    (await readGatewayPayoutFacts(row.gatewayPayoutId)).known
+    (await readGatewayPayoutFacts(row.gatewayPayoutId, row)).known
   ) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_KNOWS_PAYOUT",
@@ -1634,7 +1638,7 @@ export async function resolveParkedOrgPayout(
 
   // The cash an organisation payout sends is `amountPaise`.
   assertGatewayPayoutIsOurs(
-    await readGatewayPayoutFacts(resolution.gatewayPayoutId),
+    await readGatewayPayoutFacts(resolution.gatewayPayoutId, row),
     {
       payoutId,
       stagedAmountPaise: row.amountPaise,
@@ -1878,16 +1882,11 @@ async function redriveSingleOrgPayoutRow(
   let gatewayPayoutId = p.gatewayPayoutId;
 
   if (!gatewayPayoutId) {
-    // A reference lookup runs only under the debit account the first send recorded.
-    const doubt = debitAccountDoubt(
-      p.debitAccountHash,
-      debitAccountFingerprint(),
-    );
-    if (doubt) {
-      await parkOrgPayoutForOperator(p.id, doubt.cause, doubt.detail);
+    const lookup = await findRazorpayPayoutByReference(p);
+    if (lookup.kind === "other_debit_account") {
+      await parkOrgPayoutForOperator(p.id, lookup.cause, lookup.detail);
       return;
     }
-    const lookup = await findRazorpayPayoutByReference(p.id);
     if (lookup.kind === "found") {
       gatewayPayoutId = lookup.providerPayoutId;
       await prisma.organizationPayout.update({
@@ -1905,10 +1904,13 @@ async function redriveSingleOrgPayoutRow(
     }
   }
 
+  const status = await getRazorpayPayoutStatus(gatewayPayoutId, p);
+  if (status.kind === "other_debit_account") {
+    await parkOrgPayoutForOperator(p.id, status.cause, status.detail);
+    return;
+  }
   // A read that proves nothing holds the row: only the gateway's own terminal answer for this id moves it.
-  const read = classifyPayoutStatusRead(
-    await getRazorpayPayoutStatus(gatewayPayoutId),
-  );
+  const read = classifyPayoutStatusRead(status);
   if (read.kind === "HOLD") {
     result.errors.push(
       `OrgPayout redrive ${p.id}: status read ${read.why} (${read.detail})`,

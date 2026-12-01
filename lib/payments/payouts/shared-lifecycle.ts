@@ -230,7 +230,8 @@ export type PayoutStatusRead =
   /** Proves nothing about the money: the payout stays where it is. */
   | {
       kind: "HOLD";
-      why: "UNKNOWN_ID" | "READ_ERROR" | "UNKNOWN_STATUS";
+      why:
+        "UNKNOWN_ID" | "READ_ERROR" | "UNKNOWN_STATUS" | "OTHER_DEBIT_ACCOUNT";
       detail: string;
     };
 
@@ -245,6 +246,9 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
   }
   if (read.kind === "gateway_error") {
     return { kind: "HOLD", why: "READ_ERROR", detail: read.detail };
+  }
+  if (read.kind === "other_debit_account") {
+    return { kind: "HOLD", why: "OTHER_DEBIT_ACCOUNT", detail: read.detail };
   }
   const gatewayStatus = read.status.toLowerCase();
   const gatewayReason = read.failureMessage || read.failureReason || undefined;
@@ -531,7 +535,9 @@ export class ParkedPayoutGatewayCheckError extends Error {
       | "GATEWAY_PAYOUT_REFERENCE_MISSING"
       | "GATEWAY_PAYOUT_DESTINATION_MISMATCH"
       | "GATEWAY_PAYOUT_DESTINATION_MISSING"
-      | "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
+      | "GATEWAY_PAYOUT_DESTINATION_UNKNOWN"
+      | "PAYOUT_SENT_UNDER_ANOTHER_DEBIT_ACCOUNT"
+      | "PAYOUT_PREDATES_SEND_EVIDENCE",
     message: string,
   ) {
     super(message);

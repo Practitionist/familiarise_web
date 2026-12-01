@@ -7,14 +7,57 @@
 import {
   type GatewayPayoutFacts,
   classifyPayoutStatusRead,
+  debitAccountDoubt,
   gatewayKnowsPayout,
   ParkedPayoutGatewayCheckError,
 } from "@/lib/payments/payouts/shared-lifecycle";
 import {
+  debitAccountFingerprint,
   getRazorpayPayoutsService,
   RazorpayXHttpError,
   resolveRazorpayXCredentials,
 } from "@/lib/payments/payouts/razorpay-payouts";
+
+/** What a gateway read about one payout needs: the debit account its first send recorded. */
+export interface PayoutReadScope {
+  debitAccountHash: string | null;
+}
+
+/** RazorpayX may not be asked about this payout under the debit account configured now. */
+export type OtherDebitAccount = {
+  kind: "other_debit_account";
+  cause: "DEBIT_ACCOUNT_CHANGED" | "DEBIT_ACCOUNT_UNVERIFIED";
+  detail: string;
+};
+
+/** Every read about a payout first requires the debit account its first send recorded to be the one configured now. */
+function otherDebitAccount(payout: PayoutReadScope): OtherDebitAccount | null {
+  const doubt = debitAccountDoubt(
+    payout.debitAccountHash,
+    debitAccountFingerprint(),
+  );
+  return doubt && { kind: "other_debit_account", ...doubt };
+}
+
+/**
+ * The door's refusal when RazorpayX may not be asked about a payout here: it was
+ * sent under another debit account, or it recorded none (it predates recorded
+ * send evidence and needs an audited resolution, which is not built yet).
+ */
+export function assertPayoutReadable(payout: PayoutReadScope): void {
+  const other = otherDebitAccount(payout);
+  if (!other) return;
+  if (other.cause === "DEBIT_ACCOUNT_CHANGED") {
+    throw new ParkedPayoutGatewayCheckError(
+      "PAYOUT_SENT_UNDER_ANOTHER_DEBIT_ACCOUNT",
+      "This payout was sent under a RazorpayX debit account other than the one configured now, so RazorpayX cannot be asked about it here and nothing was changed. Settle it against that account's statement.",
+    );
+  }
+  throw new ParkedPayoutGatewayCheckError(
+    "PAYOUT_PREDATES_SEND_EVIDENCE",
+    "This payout predates the record of the debit account and fund account its first send used, so it can be neither bound nor failed here: it needs an audited resolution, which is not built yet. Nothing was changed.",
+  );
+}
 
 // `unknown_id` (the gateway says it has no record of the id) and `gateway_error`
 // (unreachable, down, bad auth) are both doubt: neither proves no money moved.
@@ -32,14 +75,19 @@ export type PayoutLookup =
       fundAccountId?: string | null;
     }
   | { kind: "unknown_id"; detail: string }
-  | { kind: "gateway_error"; detail: string };
+  | { kind: "gateway_error"; detail: string }
+  | OtherDebitAccount;
 
 /**
- * Query RazorpayX for payout status
+ * Query RazorpayX for a payout's status by its gateway id, only under the debit
+ * account the payout's first send recorded.
  */
 export async function getRazorpayPayoutStatus(
   providerPayoutId: string,
+  payout: PayoutReadScope,
 ): Promise<PayoutLookup> {
+  const other = otherDebitAccount(payout);
+  if (other) return other;
   // #1407 — the same resolver the disbursement path uses, so the lookup
   // authenticates as the RazorpayX merchant rather than the checkout one.
   const { keyId, keySecret } = resolveRazorpayXCredentials();
@@ -108,7 +156,8 @@ export type ReferenceLookup =
   | { kind: "found"; providerPayoutId: string }
   | { kind: "none" }
   | { kind: "ambiguous"; detail: string }
-  | { kind: "gateway_error"; detail: string };
+  | { kind: "gateway_error"; detail: string }
+  | OtherDebitAccount;
 
 /**
  * #1846 N1 — find the RazorpayX payout created for one of our payout rows by
@@ -118,8 +167,15 @@ export type ReferenceLookup =
  * a resubmission safe; more than one match is left to an operator.
  */
 export async function findRazorpayPayoutByReference(
-  referenceId: string,
+  payout: PayoutReadScope & { id: string },
+  opts: { neverSent?: boolean } = {},
 ): Promise<ReferenceLookup> {
+  // A payout never sent recorded no debit account; it is read under the one configured now.
+  if (!opts.neverSent) {
+    const other = otherDebitAccount(payout);
+    if (other) return other;
+  }
+  const referenceId = payout.id;
   try {
     const page = await getRazorpayPayoutsService().listPayouts({
       referenceId,
@@ -170,8 +226,10 @@ export async function findRazorpayPayoutByReference(
  */
 export async function readGatewayPayoutFacts(
   gatewayPayoutId: string,
+  payout: PayoutReadScope,
 ): Promise<GatewayPayoutFacts> {
-  const lookup = await getRazorpayPayoutStatus(gatewayPayoutId);
+  assertPayoutReadable(payout);
+  const lookup = await getRazorpayPayoutStatus(gatewayPayoutId, payout);
   const knowledge = gatewayKnowsPayout(classifyPayoutStatusRead(lookup));
   if (knowledge === "UNREADABLE") {
     throw new ParkedPayoutGatewayCheckError(

@@ -347,6 +347,9 @@ const savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
 beforeEach(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230099990001";
+  // The key is part of the debit account's fingerprint, so it is set before any payout records one.
+  process.env.RAZORPAYX_KEY_ID = "kx";
+  process.env.RAZORPAYX_KEY_SECRET = "sx";
   mockPayouts = [];
   mockEarnings = [];
   mockStatusTrail = {};
@@ -1479,5 +1482,81 @@ describe("one run, bounded gateway reads and a fair queue", () => {
       status: "PROCESSING",
       gatewayPayoutId: "pout_new",
     });
+  });
+});
+
+describe("a gateway read runs only under the debit account the payout's first send recorded", () => {
+  const OTHER = "debit-account:aaaaaaaaaaaaaaaa";
+  const linked = () => earningsOf("op_1").map((e) => [e.status, e.orgPayoutId]);
+  /** Sent as pout_org_G1 under another debit account; the account configured now is a different one. */
+  const sentUnderAnotherAccount = (over: Row = {}) =>
+    addPayout("op_1", {
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_org_G1",
+      tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
+      updatedAt: new Date(Date.now() - 2 * HOUR),
+      ...over,
+      debitAccountHash:
+        "debitAccountHash" in over ? over.debitAccountHash : OTHER,
+    });
+
+  it("the hourly re-drive never reads its gateway id under the account configured now: it parks it", async () => {
+    const payout = sentUnderAnotherAccount();
+
+    await processPendingOrgPayouts();
+
+    expect(fetchPayout).not.toHaveBeenCalled();
+    expect(payout.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION DEBIT_ACCOUNT_CHANGED/,
+    );
+    expect(payout).toMatchObject({
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_org_G1",
+    });
+    expect(linked()).toEqual([
+      ["BATCHED", "op_1"],
+      ["BATCHED", "op_1"],
+    ]);
+  });
+
+  it.each<["NOT_PAID" | "PAID"]>([["NOT_PAID"], ["PAID"]])(
+    "the door refuses %s for a payout sent under another debit account",
+    async (outcome) => {
+      const payout = sentUnderAnotherAccount({
+        needsReconciliationAt: new Date(),
+      });
+      const before = { ...payout };
+
+      await expect(
+        resolveParkedOrgPayout(
+          "op_1",
+          "admin_2",
+          outcome === "PAID"
+            ? { outcome, gatewayPayoutId: "pout_org_G2", reason: "statement" }
+            : { outcome, reason: "the gateway does not know it" },
+        ),
+      ).rejects.toMatchObject({
+        code: "PAYOUT_SENT_UNDER_ANOTHER_DEBIT_ACCOUNT",
+      });
+      expect(fetchPayout).not.toHaveBeenCalled();
+      expect(payout).toEqual(before);
+    },
+  );
+
+  it("the door refuses a payout that recorded no debit account: it predates recorded send evidence", async () => {
+    const payout = sentUnderAnotherAccount({
+      gatewayPayoutId: null,
+      debitAccountHash: null,
+      needsReconciliationAt: new Date(),
+    });
+
+    await expect(
+      resolveParkedOrgPayout("op_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "looked",
+      }),
+    ).rejects.toMatchObject({ code: "PAYOUT_PREDATES_SEND_EVIDENCE" });
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(payout.status).toBe("PROCESSING");
   });
 });

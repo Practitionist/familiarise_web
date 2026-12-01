@@ -128,6 +128,7 @@ import {
   type StagedPayoutRetry,
 } from "./shared-lifecycle";
 import {
+  assertPayoutReadable,
   findRazorpayPayoutByReference,
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
@@ -1961,7 +1962,11 @@ async function processSinglePayout(
 async function holdRetriedPayoutTheGatewayHolds(
   payoutId: string,
 ): Promise<PayoutResult | null> {
-  const ref = await findRazorpayPayoutByReference(payoutId);
+  // Only a payout with nothing staged is ever APPROVED, so nothing was sent under any debit account.
+  const ref = await findRazorpayPayoutByReference(
+    { id: payoutId, debitAccountHash: null },
+    { neverSent: true },
+  );
   if (ref.kind === "none") return null;
   if (ref.kind === "found") {
     await prisma.consultantPayout.updateMany({
@@ -2123,16 +2128,19 @@ export async function resolveParkedConsultantPayout(
       needsReconciliationAt: true,
       tdsDeductedAt: true,
       sentFundAccountId: true,
+      debitAccountHash: true,
       payoutAccount: { select: { razorpayFundAccId: true, updatedAt: true } },
     },
   });
   if (row?.status !== PayoutStatus.PROCESSING || !row.needsReconciliationAt) {
     throw new PayoutNotParkedError();
   }
+  // RazorpayX is asked about this payout only under the debit account its first send recorded.
+  assertPayoutReadable(row);
   // A parked payout that carries a gateway id is parked because the gateway did not know that id.
   if (
     row.providerPayoutId &&
-    (await readGatewayPayoutFacts(row.providerPayoutId)).known
+    (await readGatewayPayoutFacts(row.providerPayoutId, row)).known
   ) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_KNOWS_PAYOUT",
@@ -2168,7 +2176,7 @@ export async function resolveParkedConsultantPayout(
   }
 
   assertGatewayPayoutIsOurs(
-    await readGatewayPayoutFacts(resolution.gatewayPayoutId),
+    await readGatewayPayoutFacts(resolution.gatewayPayoutId, row),
     {
       payoutId,
       stagedAmountPaise: row.netAmount,
@@ -2368,8 +2376,8 @@ async function parkConsultantPayoutTx(
 
 /**
  * Parks a PROCESSING payout for an operator on evidence a job holds: the
- * gateway does not know the id the row carries, or the debit account a payout
- * with no gateway id was first sent from has changed or was never recorded.
+ * gateway does not know the id the row carries, or the debit account the
+ * payout was first sent from is not the one configured now or was never recorded.
  * Marked once; "moved" when the row is no longer in the state the cause speaks of.
  */
 export async function parkConsultantPayoutForOperator(
@@ -2395,10 +2403,10 @@ export async function parkConsultantPayoutForOperator(
             needsReconciliationAt: true,
           },
         });
-        const hasGatewayId = Boolean(row?.providerPayoutId);
+        // An unknown gateway id needs one to be unknown; a debit-account doubt parks with or without one.
         if (
           row?.status !== PayoutStatus.PROCESSING ||
-          hasGatewayId !== (cause === "UNKNOWN_GATEWAY_ID")
+          (cause === "UNKNOWN_GATEWAY_ID" && !row.providerPayoutId)
         ) {
           return { kind: "moved" as const, first: false, bell: null };
         }

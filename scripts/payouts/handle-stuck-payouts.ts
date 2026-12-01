@@ -40,7 +40,6 @@ import {
   NOT_PARKED,
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
-  debitAccountDoubt,
   retryCeilingReached,
   retryCeilingReason,
 } from "@/lib/payments/payouts/shared-lifecycle";
@@ -54,6 +53,7 @@ import {
   resolveRazorpayXCredentials,
 } from "@/lib/payments/payouts/razorpay-payouts";
 import {
+  type OtherDebitAccount,
   type PayoutLookup,
   getRazorpayPayoutStatus,
   findRazorpayPayoutByReference,
@@ -457,22 +457,20 @@ async function handleStuckPayoutsUnlocked(
           skippedCount++;
           return;
         }
-        // A staged payout is looked up only under the debit account its first send recorded.
-        const doubt =
-          payout.netAmount === null
-            ? null
-            : debitAccountDoubt(payout.debitAccountHash, fingerprint);
-        if (doubt) {
+        // Never staged means never sent, so it recorded no debit account to read under.
+        const ref = await findRazorpayPayoutByReference(payout, {
+          neverSent: payout.netAmount === null,
+        });
+        if (ref.kind === "other_debit_account") {
           const out = await parkConsultantPayoutForOperator(
             payout.id,
-            doubt.cause,
-            doubt.detail,
+            ref.cause,
+            ref.detail,
           );
           if (out === "moved") skippedCount++;
           else parked.push(payout.id);
           return;
         }
-        const ref = await findRazorpayPayoutByReference(payout.id);
         if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
           errors.push(
             `Payout ${payout.id}: reference lookup ${ref.kind} (${ref.detail})`,
@@ -572,7 +570,17 @@ async function handleStuckPayoutsUnlocked(
           skippedCount++;
           return;
         }
-        lookup = await getRazorpayPayoutStatus(providerPayoutId);
+        lookup = await getRazorpayPayoutStatus(providerPayoutId, payout);
+      }
+      if (lookup?.kind === "other_debit_account") {
+        const out = await parkConsultantPayoutForOperator(
+          payout.id,
+          lookup.cause,
+          lookup.detail,
+        );
+        if (out === "moved") skippedCount++;
+        else parked.push(payout.id);
+        return;
       }
 
       const read = lookup ? classifyPayoutStatusRead(lookup) : null;
@@ -747,24 +755,19 @@ async function reconcileStuckOrgPayout(
   runEndsAt: number,
   failures: RunFailureReporter,
 ): Promise<void> {
+  const parkOnOtherAccount = async (other: OtherDebitAccount) => {
+    const out = await parkOrgPayoutForOperator(
+      payout.id,
+      other.cause,
+      other.detail,
+    );
+    if (out === "moved") run.skipped++;
+    else run.parked.push(payout.id);
+  };
   let gatewayPayoutId = payout.gatewayPayoutId;
   if (!gatewayPayoutId) {
-    // Looked up only under the debit account its first send recorded.
-    const doubt = debitAccountDoubt(
-      payout.debitAccountHash,
-      debitAccountFingerprint(),
-    );
-    if (doubt) {
-      const out = await parkOrgPayoutForOperator(
-        payout.id,
-        doubt.cause,
-        doubt.detail,
-      );
-      if (out === "moved") run.skipped++;
-      else run.parked.push(payout.id);
-      return;
-    }
-    const ref = await findRazorpayPayoutByReference(payout.id);
+    const ref = await findRazorpayPayoutByReference(payout);
+    if (ref.kind === "other_debit_account") return parkOnOtherAccount(ref);
     if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
       run.errors.push(
         `OrgPayout ${payout.id}: reference lookup ${ref.kind} (${ref.detail})`,
@@ -789,9 +792,9 @@ async function reconcileStuckOrgPayout(
     gatewayPayoutId = ref.providerPayoutId;
   }
 
-  const read = classifyPayoutStatusRead(
-    await getRazorpayPayoutStatus(gatewayPayoutId),
-  );
+  const lookup = await getRazorpayPayoutStatus(gatewayPayoutId, payout);
+  if (lookup.kind === "other_debit_account") return parkOnOtherAccount(lookup);
+  const read = classifyPayoutStatusRead(lookup);
   if (read.kind === "HOLD" && read.why === "UNKNOWN_ID") {
     run.held.push(payout.id);
     failures.add(

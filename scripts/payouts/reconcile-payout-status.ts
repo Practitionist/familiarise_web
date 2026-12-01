@@ -157,6 +157,10 @@ function noteUncheckedCompletedPayout(
   out: { held: string[]; errors: string[]; failures: RunFailureReporter },
 ): void {
   if (read.kind !== "HOLD") return;
+  if (read.why === "OTHER_DEBIT_ACCOUNT") {
+    noteOtherDebitAccount(payoutId, read.detail, out);
+    return;
+  }
   if (read.why !== "UNKNOWN_ID") {
     out.errors.push(
       `Completed payout check could not read ${payoutId}: ${read.detail}`,
@@ -168,6 +172,23 @@ function noteUncheckedCompletedPayout(
     "payout.status-read-held",
     new Error("A payout's gateway id is unknown to the gateway; held"),
     { payoutId, detail: read.detail, completed: true },
+    { level: "error" },
+  );
+}
+
+/** A payout sent under another debit account, or one that recorded none, is not read here: it is held and reported once per run. */
+function noteOtherDebitAccount(
+  payoutId: string,
+  detail: string,
+  out: { held: string[]; failures: RunFailureReporter },
+): void {
+  out.held.push(payoutId);
+  out.failures.add(
+    "payout.read-under-other-debit-account",
+    new Error(
+      "A payout's status is not read under a debit account other than the one its first send recorded; held",
+    ),
+    { payoutId, detail },
     { level: "error" },
   );
 }
@@ -259,13 +280,18 @@ async function reconcilePayoutStatusUnlocked(
           skippedCount++;
           return;
         }
-        lookup = await getRazorpayPayoutStatus(payout.providerPayoutId);
+        lookup = await getRazorpayPayoutStatus(payout.providerPayoutId, payout);
       } else {
         console.log(`   Skipping - unsupported gateway: ${payout.provider}`);
         skippedCount++;
         return;
       }
 
+      if (lookup?.kind === "other_debit_account") {
+        noteOtherDebitAccount(payout.id, lookup.detail, { held, failures });
+        skippedCount++;
+        return;
+      }
       // An id the gateway does not know proves nothing about the money: the row stays as it is.
       const read = lookup ? classifyPayoutStatusRead(lookup) : null;
       if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
@@ -349,6 +375,7 @@ async function reconcilePayoutStatusUnlocked(
       id: true,
       providerPayoutId: true,
       provider: true,
+      debitAccountHash: true,
     },
     orderBy: [LEAST_RECENTLY_RECONCILED, { processedAt: "desc" }],
     take: limit,
@@ -371,7 +398,7 @@ async function reconcilePayoutStatusUnlocked(
       }
       try {
         const read = classifyPayoutStatusRead(
-          await getRazorpayPayoutStatus(completed.providerPayoutId),
+          await getRazorpayPayoutStatus(completed.providerPayoutId, completed),
         );
         noteUncheckedCompletedPayout(read, completed.id, {
           held,
@@ -405,6 +432,7 @@ async function reconcilePayoutStatusUnlocked(
     select: {
       id: true,
       gatewayPayoutId: true,
+      debitAccountHash: true,
     },
     orderBy: [LEAST_RECENTLY_RECONCILED, { processedAt: "desc" }],
     take: limit,
@@ -422,7 +450,10 @@ async function reconcilePayoutStatusUnlocked(
       if (!orgCompleted.gatewayPayoutId) return;
       try {
         const read = classifyPayoutStatusRead(
-          await getRazorpayPayoutStatus(orgCompleted.gatewayPayoutId),
+          await getRazorpayPayoutStatus(
+            orgCompleted.gatewayPayoutId,
+            orgCompleted,
+          ),
         );
         noteUncheckedCompletedPayout(read, orgCompleted.id, {
           held,

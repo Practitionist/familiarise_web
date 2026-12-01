@@ -1322,6 +1322,7 @@ describe("a payout held on a gateway id the gateway does not know", () => {
       needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: "pout_org_wrong",
+      debitAccountHash: debitAccountFingerprint(),
       retryCount: 0,
       updatedAt: new Date(0),
     });
@@ -1696,4 +1697,105 @@ describe("two deploys configured with different debit accounts", () => {
     );
     expect(linked()).toEqual(STILL_LINKED);
   });
+});
+
+describe("a gateway read runs only under the debit account the payout's first send recorded", () => {
+  const OTHER = "debit-account:aaaaaaaaaaaaaaaa";
+  /** ₹11,900 sent as pout_G1 under another debit account, queued there; the account configured now is a different one. */
+  const sentUnderAnotherAccount = () =>
+    Object.assign(mockPayout, {
+      providerPayoutId: "pout_G1",
+      debitAccountHash: OTHER,
+    });
+  const parkedBy = (cause: string) =>
+    Object.assign(mockPayout, {
+      needsReconciliationAt: new Date(),
+      failureReason: `NEEDS_RECONCILIATION ${cause}: earlier pass`,
+    });
+
+  it("the stuck job never reads its gateway id under the account configured now: it parks it as sent under another account", async () => {
+    sentUnderAnotherAccount();
+
+    const run = await handleStuckPayouts();
+
+    expect(fetchPayout).not.toHaveBeenCalled();
+    expect(run.parked).toEqual(["po_1"]);
+    expect(mockPayout.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION DEBIT_ACCOUNT_CHANGED/,
+    );
+    expect(mockPayout.providerPayoutId).toBe("pout_G1");
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+
+  it.each<["NOT_PAID" | "PAID"]>([["NOT_PAID"], ["PAID"]])(
+    "the door refuses %s: it cannot ask RazorpayX about this payout under the account configured now",
+    async (outcome) => {
+      sentUnderAnotherAccount();
+      parkedBy("UNKNOWN_GATEWAY_ID");
+      const before = mockCopy(mockPayout);
+
+      await expect(
+        resolveParkedConsultantPayout(
+          "po_1",
+          "admin_2",
+          outcome === "PAID"
+            ? { outcome, gatewayPayoutId: "pout_G2", reason: "statement" }
+            : { outcome, reason: "the gateway does not know pout_G1" },
+        ),
+      ).rejects.toMatchObject({
+        code: "PAYOUT_SENT_UNDER_ANOTHER_DEBIT_ACCOUNT",
+      });
+      expect(fetchPayout).not.toHaveBeenCalled();
+      expect(mockPayout).toEqual(before);
+      expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
+
+  it("the door refuses both outcomes for a payout that recorded no debit account: it predates recorded send evidence", async () => {
+    Object.assign(mockPayout, {
+      debitAccountHash: null,
+      sentFundAccountId: null,
+    });
+    parkedBy("DEBIT_ACCOUNT_UNVERIFIED");
+
+    for (const resolution of [
+      { outcome: "NOT_PAID" as const, reason: "looked" },
+      {
+        outcome: "PAID" as const,
+        gatewayPayoutId: "pout_G1",
+        reason: "statement",
+      },
+    ]) {
+      await expect(
+        resolveParkedConsultantPayout("po_1", "admin_2", resolution),
+      ).rejects.toMatchObject({ code: "PAYOUT_PREDATES_SEND_EVIDENCE" });
+    }
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(fetchPayout).not.toHaveBeenCalled();
+    expect(mockPayout.status).toBe("PROCESSING");
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+});
+
+it("the stuck job never reads an organisation payout's gateway id under another debit account: it parks it", async () => {
+  mockPayout.status = "COMPLETED";
+  mockOrgPayouts.push({
+    id: "op_1",
+    needsReconciliationAt: null,
+    status: "PROCESSING",
+    gatewayPayoutId: "pout_org_G1",
+    debitAccountHash: "debit-account:aaaaaaaaaaaaaaaa",
+    retryCount: 0,
+    updatedAt: new Date(0),
+  });
+
+  const run = await handleStuckPayouts();
+
+  expect(fetchPayout).not.toHaveBeenCalled();
+  expect(mockParkOrg).toHaveBeenCalledWith(
+    "op_1",
+    "DEBIT_ACCOUNT_CHANGED",
+    expect.any(String),
+  );
+  expect(run.parked).toEqual(["op_1"]);
 });
