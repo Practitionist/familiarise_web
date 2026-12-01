@@ -78,7 +78,7 @@ In the crossing row the base is the whole ₹5,10,000 (51,000,000 paise), so TDS
 
 ## What is written, and when
 
-The plan is computed and staged on the payout row just before the gateway call: `tdsDeducted`, `netAmount`, `tdsRateAppliedBps`, `tdsFinancialYear`, `tdsCatchUpFy`, `tdsCarryPaise` and `tdsCreditPaise`. Staging first means a completion webhook that arrives immediately posts the right cash leg. If the payout fails or never leaves, every staged field is cleared (`tdsDeducted` 0, the rest null or 0).
+The plan is computed and staged on the payout row just before the gateway call: `tdsDeducted`, `netAmount`, `tdsRateAppliedBps`, `tdsFinancialYear`, `tdsCatchUpFy`, `tdsCarryPaise` and `tdsCreditPaise`. Staging first means a completion webhook that arrives immediately posts the right cash leg. On the consultant rail the planning year, the rate date and the deduction date `tdsDeductedAt` are one instant, taken as the payout's send begins, so a send that starts at 23:59:58 IST on 31 March and stages after midnight plans and files under the same year. If the payout fails or never leaves, every staged field is cleared (`tdsDeducted` 0, the rest null or 0).
 
 Nothing is recorded as a deduction until the bank confirms. `completeConsultantPayoutInTx` writes, in the completion transaction:
 

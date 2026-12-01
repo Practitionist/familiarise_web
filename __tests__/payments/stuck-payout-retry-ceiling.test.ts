@@ -263,7 +263,10 @@ jest.mock("../../lib/compliance/tds", () => ({
 }));
 jest.mock("../../lib/payments/tax/tds-service", () => ({
   getCurrentFYCumulativePayments: jest.fn(async () => 0),
-  getIndianFinancialYear: () => "2026-27",
+  getIndianFinancialYear: (at?: Date) =>
+    jest
+      .requireActual("../../lib/payments/tax/tds-service")
+      .getIndianFinancialYear(at),
   recordTDSDeduction: jest.fn(),
   recordTdsReversal: jest.fn(),
 }));
@@ -1824,4 +1827,40 @@ it("the stuck job never reads an organisation payout's gateway id under another 
     expect.any(String),
   );
   expect(run.parked).toEqual(["op_1"]);
+});
+
+describe("the staging step at the send", () => {
+  const approvedUnsent = () => {
+    Object.assign(mockPayout, {
+      status: "APPROVED",
+      netAmount: null,
+      tdsDeductedAt: null,
+      debitAccountHash: null,
+      sentFundAccountId: null,
+    });
+    mockTrail = ["APPROVED"];
+  };
+  afterEach(() => jest.useRealTimers());
+
+  it("takes the planning year and the deduction date from one instant, across midnight on 31 March", async () => {
+    jest.useFakeTimers({
+      advanceTimers: true,
+      now: new Date("2027-03-31T18:29:59Z"),
+    });
+    approvedUnsent();
+    createPayout.mockResolvedValue({ id: "pout_first" });
+    // The claim lands on 31 March IST; the staging write after midnight.
+    mockPlanTds.mockImplementationOnce(async () => {
+      jest.setSystemTime(new Date("2027-03-31T18:30:01Z"));
+    });
+
+    await processApprovedPayouts();
+
+    const { getIndianFinancialYear } = jest.requireActual(
+      "../../lib/payments/tax/tds-service",
+    );
+    expect(mockPayout.tdsFinancialYear).toBe(
+      getIndianFinancialYear(mockPayout.tdsDeductedAt),
+    );
+  });
 });

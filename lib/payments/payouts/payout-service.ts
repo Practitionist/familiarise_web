@@ -1724,7 +1724,9 @@ async function processSinglePayout(
   const markSubmitted = () => {
     submittedToGateway = true;
   };
-  const financialYear = getIndianFinancialYear();
+  // The deduction date is this first submission, whenever the bank confirms it; the planning year is read from the same instant.
+  const tdsDeductedAt = new Date();
+  const financialYear = getIndianFinancialYear(tdsDeductedAt);
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
@@ -1773,7 +1775,11 @@ async function processSinglePayout(
       financialYear,
       cumulativeBeforePayout,
       taxInfo: consultantTaxInfo,
-      resolvedRate: await resolveEffectiveTdsRate(prisma, "194O", new Date()),
+      resolvedRate: await resolveEffectiveTdsRate(
+        prisma,
+        "194O",
+        tdsDeductedAt,
+      ),
       allowCatchUp: true,
     };
     let plan = await planConsultantPayoutTds(prisma, tdsInput);
@@ -1781,8 +1787,6 @@ async function processSinglePayout(
       payout.amount - recoveredPaise - p.withholdPaise + p.creditPaise;
 
     // Stage TDS fields before gateway submission so an immediate completion webhook posts the net cash leg.
-    // The deduction date is this first submission, whenever the bank confirms it.
-    const tdsDeductedAt = new Date();
     // The send boundary, in one transaction with the staging write: the money gate is read again
     // (holds before the shortfall), then the account as it is now, and that account is the one sent to.
     const stage = (p: ConsultantTdsPlan) =>
