@@ -34,6 +34,7 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { reportSentryMessage } from "@/lib/observability/report";
 import {
   abortUploadWhere,
+  assembledCutoff,
   expiredLiveUploadWhere,
   findRecordingUploads,
   reapExpiredUpload,
@@ -880,11 +881,14 @@ interface StorageRun {
   failures: string[];
 }
 
-/** An assembled upload whose browser went away after complete; the reap arm ends it once its window passes. */
+/** An assembled upload whose browser went away after complete, still inside its window; past it only the reap arm ends it. */
 function unverifiedUploadWhere(now: Date) {
   return {
     status: MultipartUploadStatus.ASSEMBLED,
-    updatedAt: { lt: new Date(now.getTime() - UNVERIFIED_UPLOAD_GRACE_MS) },
+    updatedAt: {
+      lt: new Date(now.getTime() - UNVERIFIED_UPLOAD_GRACE_MS),
+      gt: assembledCutoff(now),
+    },
   } satisfies Prisma.MultipartUploadWhereInput;
 }
 
@@ -941,44 +945,62 @@ async function reapExpiredUploads(run: StorageRun): Promise<void> {
   }
 }
 
-/** Runs the route's verify as the uploader; an upload with no uploader left is aborted. */
+/**
+ * Runs the route's verify as the uploader; an upload with no uploader left is aborted. Like the reap, a page with
+ * uploads it could not read is followed by the next one without them, so they never hold back the ones behind.
+ */
 async function verifyAbandonedUploads(run: StorageRun): Promise<void> {
-  const sessions = await findRecordingUploads(
-    unverifiedUploadWhere(run.now),
-    run.limit,
-  );
-  if (sessions.length === 0) return;
+  const unread: string[] = [];
+  let settled = 0;
+  for (let page = 0; page < EXPIRED_UPLOAD_PAGES; page++) {
+    const where = unverifiedUploadWhere(run.now);
+    const sessions = await findRecordingUploads(
+      unread.length > 0 ? { AND: [where, { id: { notIn: unread } }] } : where,
+      run.limit,
+    );
+    const skipped = unread.length;
+    for (const session of sessions) {
+      if (run.outOfTime() || settled >= run.limit) return;
+      if (await verifyAbandonedUpload(run, session)) settled++;
+      else unread.push(session.id);
+    }
+    if (sessions.length < run.limit || unread.length === skipped) return;
+  }
+}
+
+/** One abandoned upload; false when its object could not be read or its verify failed, so it waits for a later run. */
+async function verifyAbandonedUpload(
+  run: StorageRun,
+  session: Awaited<ReturnType<typeof findRecordingUploads>>[number],
+): Promise<boolean> {
+  if (!session.uploadedById) {
+    const { aborted, failures } = await abortUploadWhere(
+      session,
+      { status: MultipartUploadStatus.ASSEMBLED, uploadedById: null },
+      run.deadline,
+    );
+    if (aborted) run.result.uploadsAborted++;
+    run.failures.push(...failures);
+    return true;
+  }
   // Dynamic import: recording-upload reads this module's retention rule at load.
   const { verifyRecordingUpload } =
     await import("@/lib/stream/recording-upload");
-  for (const session of sessions) {
-    if (run.outOfTime()) return;
-    if (!session.uploadedById) {
-      const { aborted, failures } = await abortUploadWhere(
-        session,
-        { status: MultipartUploadStatus.ASSEMBLED, uploadedById: null },
-        run.deadline,
-      );
-      if (aborted) run.result.uploadsAborted++;
-      run.failures.push(...failures);
-      continue;
+  try {
+    const outcome = await verifyRecordingUpload(session, session.uploadedById);
+    if (outcome.kind === "done") run.result.uploadsVerified++;
+    if (outcome.kind === "rejected") run.result.uploadsRejected++;
+    if (outcome.kind === "refused") run.result.uploadsAborted++;
+    if (outcome.kind === "unavailable") {
+      run.failures.push(`upload ${session.id}: object could not be read`);
+      return false;
     }
-    try {
-      const outcome = await verifyRecordingUpload(
-        session,
-        session.uploadedById,
-      );
-      if (outcome.kind === "done") run.result.uploadsVerified++;
-      if (outcome.kind === "rejected") run.result.uploadsRejected++;
-      if (outcome.kind === "refused") run.result.uploadsAborted++;
-      if (outcome.kind === "unavailable") {
-        run.failures.push(`upload ${session.id}: object could not be read`);
-      }
-    } catch (error) {
-      // The route's verify took the pre-allocated recording id first.
-      if (isUniqueViolation(error)) continue;
-      run.failures.push(`upload ${session.id}: ${errorText(error)}`);
-    }
+    return true;
+  } catch (error) {
+    // The route's verify took the pre-allocated recording id first.
+    if (isUniqueViolation(error)) return true;
+    run.failures.push(`upload ${session.id}: ${errorText(error)}`);
+    return false;
   }
 }
 
