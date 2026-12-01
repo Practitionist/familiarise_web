@@ -21,6 +21,12 @@ describe("ProductsFilters", () => {
     for (const control of controls) expect(control).toContain("h-10");
   });
 
+  it("offers every selectable category, Video included", () => {
+    const markup = html();
+    expect(markup).toContain('<option value="AUDIO"');
+    expect(markup).toContain('<option value="VIDEO">Video</option>');
+  });
+
   it("draws its own arrow on each of the three selects", () => {
     expect(html().match(/lucide-chevron-down/g)).toHaveLength(3);
   });

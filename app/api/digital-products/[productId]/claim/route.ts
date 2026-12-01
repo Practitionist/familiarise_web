@@ -2,7 +2,8 @@
  * POST /api/digital-products/[productId]/claim — take a free product. The
  * claim is a SUCCEEDED purchase of 0 paise with no order, Payment, invoice or
  * earnings; the partial unique on (productId, buyerId) refuses a second one.
- * A product with nothing deliverable under its row lock is refused with 409.
+ * Under its row lock a product with nothing deliverable is refused with 409, and
+ * one no longer published, free or (ORG_ONLY) open to the claimer is refused too.
  */
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -19,6 +20,7 @@ import {
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import {
   checkProductForSale,
+  recheckFreeClaimTx,
   SALE_REFUSAL_STATUS,
 } from "@/lib/digital-products/sale";
 import { lockDeliverableDigitalProduct } from "@/lib/digital-products/product-lock";
@@ -75,10 +77,12 @@ export async function POST(_request: Request, { params }: RouteParams) {
     });
     const claimed = await lockDigitalProductPurchase(productId, buyerId, () =>
       prisma.$transaction(async (tx) => {
-        // Product lock before the purchase row: a racing last-file removal or takedown is seen here.
-        if (!(await lockDeliverableDigitalProduct(tx, productId))) {
-          return "NO_DELIVERABLE" as const;
-        }
+        // Product lock before the purchase row: a racing last-file removal, takedown or seller change is seen here.
+        const deliverable = await lockDeliverableDigitalProduct(tx, productId);
+        if (deliverable !== "DELIVERABLE") return deliverable;
+        // A price edit or archive that won the lock is seen here; an ORG_ONLY claimer's membership row is held to commit.
+        const open = await recheckFreeClaimTx(tx, productId, buyerId);
+        if (open !== "OPEN") return open;
         const owned = await tx.digitalProductPurchase.findFirst({
           where: { productId, buyerId, status: "SUCCEEDED" },
           select: { id: true },
@@ -99,6 +103,28 @@ export async function POST(_request: Request, { params }: RouteParams) {
       }),
     );
     if (!claimed) return alreadyOwned();
+    if (claimed === "NOT_SELLING" || claimed === "NOT_FOR_SALE") {
+      return NextResponse.json(
+        { error: "This product is not available", code: "NOT_FOR_SALE" },
+        { status: SALE_REFUSAL_STATUS.NOT_FOR_SALE },
+      );
+    }
+    if (claimed === "ORG_MEMBERSHIP_REQUIRED") {
+      return NextResponse.json(
+        { error: "This product is not available", code: claimed },
+        { status: SALE_REFUSAL_STATUS.ORG_MEMBERSHIP_REQUIRED },
+      );
+    }
+    if (claimed === "PRICE_CHANGED") {
+      return NextResponse.json(
+        {
+          error:
+            "The price of this product just changed. Reload the page to see the new price.",
+          code: "PRICE_CHANGED",
+        },
+        { status: 409 },
+      );
+    }
     if (claimed === "NO_DELIVERABLE") {
       return NextResponse.json(
         {

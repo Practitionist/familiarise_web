@@ -596,6 +596,7 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
             { value: "ARCHIVE", label: "ZIP bundle" },
             { value: "IMAGE", label: "Images" },
             { value: "AUDIO", label: "Audio" },
+            { value: "VIDEO", label: "Video" },
           ],
         },
         {

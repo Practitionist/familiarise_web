@@ -43,7 +43,7 @@ accepts `action: VERIFY | REJECT | SUSPEND | REACTIVATE | DEACTIVATE`, where a
 missing action or an empty `{}` body defaults to `VERIFY` so legacy callers keep
 their old behaviour. The route enforces the allowed-action table below; read each
 row as the set of actions permitted from a given starting status, and note that
-`DEACTIVATED` is terminal and admits none.
+`DEACTIVATED` is terminal and admits none. The route runs at the default READ COMMITTED isolation (it does not opt in to Serializable); what keeps two admins from clobbering each other is the compare-and-swap `WHERE` on the organisation's status (`transitionOrganization` in `lib/enterprise/transitions.ts`). That `WHERE` admits every source status `ORG_ALLOWED_FROM` lists for the target, not only the status the request read, so a concurrent action matches zero rows and answers 409 (`ILLEGAL_TRANSITION`) only when the action that committed first left the organisation in a status that is no longer an allowed source for its target. Two overlapping actions can therefore both succeed: a `DEACTIVATE` that commits after a `VERIFY`, `SUSPEND` or `REACTIVATE` still matches, because `ACTIVE` and `SUSPENDED` are both allowed sources of `DEACTIVATED`, and the organisation ends `DEACTIVATED`, as a serial order of the two would leave it. A `REJECT` is guarded on `PENDING_VERIFICATION` alone. A deactivation that lands before an organisation-owned digital product sale takes its product lock means that sale gets no entitlement ([Digital products](../../digital-products/01-architecture.md)).
 
 | From                   | Allowed actions                  |
 | ---------------------- | -------------------------------- |
@@ -183,7 +183,10 @@ refuses a non-OWNER with `MEMBER_HAS_OBLIGATIONS` while the member has upcoming
 org sessions, live program seats or money still moving at this organization,
 and lets an OWNER force the removal. Removing a member mid-cycle is what cascades
 the member's `ACTIVE` program assignments to `CANCELLED` (see the
-`AssignmentStatus` section below).
+`AssignmentStatus` section below). A free claim of an organisation-only digital
+product holds the claimer's `ACTIVE` membership row until it commits, so a removal
+either refuses the claim (`403 ORG_MEMBERSHIP_REQUIRED`) or waits for it and
+leaves its entitlement; the removal's Serializable retry absorbs that wait.
 
 `REMOVED` is not terminal. The row is kept for the audit trail, and accepting a
 new invitation reactivates the same row to `ACTIVE` with the invited role, which
@@ -202,15 +205,26 @@ scrubbing the user identifiers to pseudonymous values (the partner timestamp is
 ## Deletion
 
 `DELETE /api/organizations/[orgId]` (`app/api/organizations/[orgId]/route.ts`)
-is owner-only and refuses if the org has **any** of:
+is owner-only and runs in one Serializable transaction with three outcomes:
 
-- `contracts` (any status)
-- `invoices`
-- `purchaseOrders`
-- `earnings`
+- **Refused (`409`)** while live obligations remain: draft or active
+  contracts, unpaid invoices, open purchase orders, unsettled earnings,
+  in-flight payouts, a non-zero wallet, unbilled invoice accruals or
+  unsettled overage charges (`assertNoLiveOrgObligations`).
+- **Soft-deleted (`200 { softDeleted: true }`)** when the org has settled
+  money history (any contract, invoice, purchase order, earnings, payout or
+  billing account) or owns any digital product, draft or free ones
+  included: the org moves to `DEACTIVATED` with `deletedAt` set and its
+  contact fields scrubbed. Its products stop selling through
+  `sellingOwnerWhere()`, and buyers keep downloading and playing them,
+  because those routes check only the purchase.
+- **Hard-deleted (`204`)** only for a money-untouched shell that owns no
+  digital product.
 
-The error message tells the caller to use the admin deactivate path
-instead. This is not a compliance rule — it's an audit-trail guarantee.
+A serialization conflict that outlasts the retries answers `503` with
+code `P2034`; the organisation `PATCH` route does the same (it retries a
+serialization failure, then answers `503`). This is not a compliance rule — it's an audit-trail
+guarantee.
 
 ## Organization creation
 

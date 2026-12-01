@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { Download, FileText, FileX } from "lucide-react";
+import { Download, FileText, FileX, PlayCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { VideoPlayButton } from "@/components/digital-products/VideoPlayButton";
 import { formatFileSize } from "@/lib/documents/document-utils";
+import { formatRunningTime } from "@/lib/digital-products/constants";
 import type {
   BuyerFile,
   RemovedBuyerFile,
@@ -21,7 +23,7 @@ const day = (at: Date) =>
     timeZone: "Asia/Kolkata",
   });
 
-/** A buyer's downloadable files, then the ones the expert removed after they bought it. */
+/** A buyer's files (Play for a video, Download where allowed), then the ones the expert removed after they bought it. */
 export function BuyerFileList({
   productId,
   files,
@@ -39,16 +41,27 @@ export function BuyerFileList({
       <ul className="divide-y rounded-md border text-sm">
         {files.map((file) => (
           <li key={file.id} className="flex items-center gap-3 p-2.5">
-            <FileText
-              className="h-4 w-4 shrink-0 text-muted-foreground"
-              aria-hidden
-            />
+            {file.video ? (
+              <PlayCircle
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden
+              />
+            ) : (
+              <FileText
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden
+              />
+            )}
             <div className="min-w-0 flex-1">
               <p className="line-clamp-2 break-words" title={file.name}>
                 {file.name}
               </p>
               <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                <span>{formatFileSize(file.sizeBytes)}</span>
+                <span>
+                  {(file.video &&
+                    formatRunningTime(file.video.durationSeconds)) ??
+                    formatFileSize(file.sizeBytes)}
+                </span>
                 {file.updatedAt && <span>· Updated {day(file.updatedAt)}</span>}
                 {file.badge && (
                   <StatusBadge
@@ -59,20 +72,30 @@ export function BuyerFileList({
                 )}
               </p>
             </div>
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              className="shrink-0 px-2.5 sm:px-3"
-            >
-              <a
-                href={downloadHref(productId, file.id)}
-                aria-label={`Download ${file.name}`}
+            {file.video && (
+              <VideoPlayButton
+                productId={productId}
+                assetId={file.id}
+                name={file.name}
+                durationSeconds={file.video.durationSeconds}
+              />
+            )}
+            {file.downloadable && (
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="shrink-0 px-2.5 sm:px-3"
               >
-                <Download className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden />
-                <span className="hidden sm:inline">Download</span>
-              </a>
-            </Button>
+                <a
+                  href={downloadHref(productId, file.id)}
+                  aria-label={`Download ${file.name}`}
+                >
+                  <Download className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden />
+                  <span className="hidden sm:inline">Download</span>
+                </a>
+              </Button>
+            )}
           </li>
         ))}
       </ul>

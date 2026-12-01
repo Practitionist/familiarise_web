@@ -28,6 +28,7 @@ import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import { OfferingEditor } from "./OfferingEditor";
 import { DIGITAL_PRODUCT_MANIFEST } from "./manifests";
 import {
@@ -42,7 +43,10 @@ import {
   type OwnedDigitalProduct,
 } from "./load-offering";
 import { ProductFilesManager } from "./ProductFilesManager";
-import { MY_DIGITAL_PRODUCTS_QUERY_KEY } from "@/components/offerings/list/DigitalProductList";
+import {
+  MY_DIGITAL_PRODUCTS_QUERY_KEY,
+  orgDigitalProductsQueryKey,
+} from "@/components/offerings/list/DigitalProductList";
 import { sellHomeHref } from "@/lib/dashboard/sell-pages";
 
 function formValuesOf(product: OwnedDigitalProduct): DigitalProductFormValues {
@@ -91,15 +95,39 @@ async function deleteDigitalProduct(
   throw new Error(errorMessageFromBody(body, "Couldn't delete the product"));
 }
 
+/** Where the editor lives: an expert's Studio, or an organisation's catalog. */
+export type ProductEditorHome =
+  | { kind: "consultant"; consultantId: string }
+  | { kind: "organization"; orgId: string };
+
+function homeRoutes(home: ProductEditorHome) {
+  if (home.kind === "consultant") {
+    return {
+      listHref: sellHomeHref(home.consultantId, "digital-product"),
+      editHref: (id: string) =>
+        `/dashboard/consultant/${home.consultantId}/offerings/digital-product/${id}/edit`,
+      createUrl: "/api/digital-products",
+      listQueryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
+    };
+  }
+  const catalog = `/dashboard/organization/${home.orgId}/catalog`;
+  return {
+    listHref: `${catalog}?tab=products`,
+    editHref: (id: string) => `${catalog}/products/${encodeURIComponent(id)}`,
+    createUrl: `/api/organizations/${encodeURIComponent(home.orgId)}/digital-products`,
+    listQueryKey: orgDigitalProductsQueryKey(home.orgId),
+  };
+}
+
 /**
  * The digital product editor: the shared offering shell over the product
  * routes. Saving creates or updates the listing; Publish and "Take off sale"
  * then flip its status, so a product is never live without a verified file.
  */
 export function DigitalProductEditorContainer({
-  consultantId,
+  home,
   product,
-}: Readonly<{ consultantId: string; product?: OwnedDigitalProduct }>) {
+}: Readonly<{ home: ProductEditorHome; product?: OwnedDigitalProduct }>) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [savingAction, setSavingAction] = React.useState<
@@ -108,6 +136,8 @@ export function DigitalProductEditorContainer({
   const [stagedImage, setStagedImage] = React.useState<StagedPlanImage | null>(
     null,
   );
+  const [imageProgress, setImageProgress] =
+    React.useState<ImageUploadProgress | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [archiveReason, setArchiveReason] = React.useState<string | null>(null);
@@ -117,7 +147,7 @@ export function DigitalProductEditorContainer({
     mode: "onBlur",
   });
 
-  const listHref = sellHomeHref(consultantId, "digital-product");
+  const { listHref, editHref, createUrl, listQueryKey } = homeRoutes(home);
   const status = product?.status ?? null;
   const refresh = React.useCallback(
     () =>
@@ -127,11 +157,9 @@ export function DigitalProductEditorContainer({
               queryKey: digitalProductQueryKey(product.id),
             })
           : undefined,
-        queryClient.invalidateQueries({
-          queryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
-        }),
+        queryClient.invalidateQueries({ queryKey: listQueryKey }),
       ]),
-    [product, queryClient],
+    [product, queryClient, listQueryKey],
   );
 
   const persist = async (
@@ -140,9 +168,14 @@ export function DigitalProductEditorContainer({
   ) => {
     setSavingAction(publish ? "publish" : "draft");
     try {
-      const id = await saveDigitalProduct(values, product?.id);
+      const id = await saveDigitalProduct(values, product?.id, createUrl);
       if (stagedImage && product) {
-        await commitPlanImage("digital-products", id, stagedImage);
+        await commitPlanImage(
+          "digital-products",
+          id,
+          stagedImage,
+          setImageProgress,
+        );
         setStagedImage(null);
       }
       if (publish && status !== "PUBLISHED") {
@@ -157,9 +190,7 @@ export function DigitalProductEditorContainer({
           title: "Draft created",
           description: "Add your files, then publish it.",
         });
-        router.replace(
-          `/dashboard/consultant/${consultantId}/offerings/digital-product/${id}/edit`,
-        );
+        router.replace(editHref(id));
         return;
       }
       if (publish) {
@@ -217,9 +248,7 @@ export function DigitalProductEditorContainer({
           description: refused.archiveInstead,
         });
       } else {
-        await queryClient.invalidateQueries({
-          queryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
-        });
+        await queryClient.invalidateQueries({ queryKey: listQueryKey });
         toast({ title: "Product deleted" });
         router.push(listHref);
       }
@@ -287,8 +316,11 @@ export function DigitalProductEditorContainer({
             ? {
                 staged: stagedImage,
                 onStage: (image) => {
-                  if (savingAction === null) setStagedImage(image);
+                  if (savingAction !== null) return;
+                  setStagedImage(image);
+                  setImageProgress(null);
                 },
+                progress: imageProgress,
               }
             : undefined
         }
@@ -321,6 +353,7 @@ export function DigitalProductEditorContainer({
             <ProductFilesManager
               productId={product.id}
               category={product.category}
+              allowVideoDownload={product.allowVideoDownload}
               isPublished={status === "PUBLISHED"}
               buyerCount={product.buyerCount}
               assets={product.assets}

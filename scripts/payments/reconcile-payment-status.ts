@@ -437,7 +437,6 @@ async function readClosedOrder(
 const NON_BOOKING_CAPTURE_TYPES: ReadonlySet<string> = new Set([
   "credit_purchase",
   "invoice_payment",
-  "recording_purchase",
   "digital_product_purchase",
 ]);
 

@@ -124,7 +124,7 @@ The onboarding system is a **multi-step wizard** that collects role-specific dat
 - **Discriminated union on `role`**: Both the form schema (`OnboardingFormDataSchema`) and the server payload schema (`OnboardingDataSchema`) use `z.discriminatedUnion("role", [...])` to ensure role-specific fields aren't stripped.
 - **Flat form ↔ nested server**: Forms use flat objects (`domain: { id, name }`). Server expects Prisma connect syntax (`domain: { connect: { id } }`). The transform layer converts between them.
 - **Claim first, then write**: the terminal `onboardingCompleted` CAS is the first statement of every completion transaction, so a racing submit waits on the user-row lock and then loses cleanly instead of rewriting profile rows.
-- **Replace semantics for arrays**: Availability slots, work experiences, education, certifications, and achievements are deleted-then-recreated on each submission (not merged).
+- **Replace semantics for arrays**: Availability slots, work experiences, education and achievements are deleted-then-recreated on each submission (not merged). Certifications keep every row the list still names by id, so a certification's file survives an edit; the rest are deleted, and their files are deleted after the transaction commits.
 
 ---
 
@@ -322,7 +322,7 @@ Two-tab layout:
 
 - **WorkExperienceSection**: company, companyDomain, title, location, startDate, endDate, isCurrent, description
 - **EducationSection**: institution, degree, fieldOfStudy, startYear, endYear, grade, activities, description
-- **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl
+- **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl. The certificate file is attached later, from Settings › Experience, once the certification is saved (the wizard's modal says so); see [Certificate files and profile media](#certificate-files-and-profile-media).
 - **AchievementsSection**: title, achievementType (AchievementType enum), description, url
 
 ### 3.4 Step 2 Consultant: `ConsultantPreferredScheduleForm`
@@ -366,13 +366,13 @@ by the draft.
 
 Both verification inputs are labeled "(needed to get listed)": providing
 LinkedIn + ≥1 uploaded document submits the verification immediately;
-skipping defers to the dashboard (decision #12). Only documents that actually
-persisted (uploaded records or uploads with a storage URL) count toward the
-package — see `isPersistableVerificationDoc()` in onboarding-shared.ts.
+skipping defers to the dashboard (decision #12). Only a document with a
+server-issued upload id counts toward the package — see
+`isPersistableVerificationDoc()` in onboarding-shared.ts.
 
 Uses `VerificationDocumentUpload` component (drag & drop, progress, status badges).
 
-- Upload endpoint: `POST /api/verification/documents`
+- Upload endpoints: `POST /api/verification/documents/upload-url`, a direct PUT to storage, then `POST /api/verification/documents/commit` (`lib/verification/upload-client.ts`)
 - Remove endpoint: `DELETE /api/verification/documents?id={docId}`
 
 ### 3.6 Agreement Forms
@@ -692,10 +692,11 @@ Step 5: RETURN
   └─ { success: true, user, verificationWarning?, verificationDeferred? }
 ```
 
-> "Persistable document" = an existing record uploaded earlier via
-> `/api/verification/documents`, or an onboarding upload carrying its storage
-> URL (`isPersistableVerificationDoc`). The same predicate gates both the
-> deferral decision and what `submitVerificationRequest` persists.
+> "Persistable document" = an entry carrying the server-issued id of a row
+> committed through `/api/verification/documents/commit`; an entry without an
+> id, or flagged `isOnboardingUpload`, is not (`isPersistableVerificationDoc`).
+> The same predicate gates both the deferral decision and what
+> `submitVerificationRequest` persists.
 
 ### Availability Slot Sync
 
@@ -722,7 +723,28 @@ Then in persistence:
   null   → skip (don't touch DB)
   []     → delete all existing records
   [...]  → delete all, then create new
+           (certifications: update each row the list names by an id this user owns,
+            create the rest, delete rows the list no longer names)
 ```
+
+`persistProfessionalBackground` returns `{ removedCertificateFiles }`, the `fileStoragePath` of every certification it deleted. Each caller (onboarding submit, add-identity, `PUT /api/consultant/experience`, the admin `PATCH /api/user/[id]`) passes them to `deleteRemovedCertificateFiles` in `lib/profiles/certificate-file.ts` after its transaction commits, so no storage call runs inside the transaction. A file that survives that delete is named by no row, and `reconcile-document-storage` removes it after 7 days. The writer never writes the file columns.
+
+### Certificate files and profile media
+
+The stores and keys are mapped in [storage map and buckets](../storage/01-storage-map-and-buckets.md), and the whole picture, with a worked example of a certificate scan, is in the [Files and media high-level design](../start-here/11-files-and-media-hld.md).
+
+All four save on their own routes, outside the settings `PUT`, and every write is a compare-and-swap on the previous value with the owner in the same `where`. All four are uploaded to the private `upload-staging` bucket at `<bucket>/<grant key>`, where the grant key is `<folder>/<uuid>.<ext>`; a commit first copies the staged object to a private claim (`withStagedClaim` in `lib/storage/upload-staging.ts`), runs every check, the intro video's probe included, against that claim, and only when they pass copies the claim into the bucket named below, under a key minted by that commit, `<folder>/<uuid>.<commitUuid>.<ext>`. The row or column names only that key, so no unchecked byte is ever readable there, even if the staged key is deleted and uploaded again meanwhile, and a replaced file's key is never current again. Every commit follows the same order: a replay of the grant the row already holds is answered from the row before any storage call; a refused staged object is deleted and nothing is published; any copy error keeps the staged object for a retry; the claim is deleted when the attempt ends; a write the commit does not win deletes only the copy it made and keeps the staged object; a write whose outcome is unknown (a lost acknowledgement, a dropped connection) keeps both, so the retry finds the row or publishes again and an unused copy is left to the orphan sweep (`settlePublishedWrite`); a won write deletes the staged object and then the previous file. Because a replay answers the committed file, the certificate file and intro video clients send a commit once more with the same grant after no answer or a 5xx (`sendCommit` in `lib/documents/direct-upload.ts`); a 4xx is final.
+
+| Asset            | Routes                                                                                                                  | Store                                                                          | Checks at commit                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Certificate file | `POST /api/user/certifications/[id]/file/upload-url`, `…/commit`, `GET` and `DELETE /api/user/certifications/[id]/file` | staged, then private `documents`, `certifications/<userId>/<certificationId>/` | a grant key in that certification's folder; `verifyDirectUploadedObject` on the claim: at most 10 MB, PDF, JPEG, PNG or WebP by magic bytes                        |
+| Cover image      | `POST /api/uploads/image/upload-url` and `/commit` (target `CONSULTANT_COVER`), `DELETE /api/consultant/cover-image`    | staged, then public `profile-media`, `covers/<consultantProfileId>/`           | at most 5 MB, JPEG, PNG or WebP by its first bytes                                                                                                                 |
+| Display image    | the same image routes (target `DISPLAY_IMAGE`), `DELETE /api/user/profile-display-image`                                | staged, then public `profile-images`, `display/<userId>/`                      | at most 2 MB, JPEG, PNG or WebP by its first bytes                                                                                                                 |
+| Intro video      | `POST /api/consultant/intro-video/upload-url`, `…/commit`, `DELETE /api/consultant/intro-video`                         | staged, then public `profile-media`, `intro/<consultantProfileId>/`            | at most 50 MB, `probeMp4` over ranged reads of a 60-second signed link to the claim: H.264 with AAC or no audio, at most 120 s; a length it cannot read is refused |
+
+- **Certificate file.** The certification must belong to the caller; another user's id answers 404. A commit whose type claim does not match the bytes deletes only the staged object, so a stale second commit of a grant can never remove the file a first commit published. `GET` answers a 60-second signed redirect (`serveAuthorizedFile`) to the certification's owner and to ADMIN and STAFF, the roles that open verification documents, and 404 to anyone else (the middleware answers 401 first to a request with no session cookie). Replacing deletes the previous object after the write; removing clears `fileStoragePath`, `fileOriginalName`, `fileMimeType` and `fileSize` in one compare-and-swap (409 `SUPERSEDED` if the file changed meanwhile, deleting nothing), then deletes the object; a failed delete is reported once and left to `reconcile-document-storage`. The intro video's `DELETE` follows the same order (409 `VIDEO_CHANGED` on a moved column). Settings › Experience shows a file row on each saved certification (name, View, Replace, Remove); a certification added in the same edit gets its row once saved. A file change confirmed on the page outlives the editor's reset after a save, so a save response read before the change cannot show the old file again; Retry is hidden while a removal is pending.
+- **Intro video.** The browser probes the file first and shows the refusal with its fix ("This file is HEVC (H.265). Export it as H.264 MP4."). The commit copies the staged object to a private claim, HEADs the claim, probes it through `signRead` (each read is a `Range` GET; a response that is not that range is never read in full), and on any refusal deletes the staged object, copies nothing and answers the reason. A passing claim is copied to a fresh key in `profile-media`; any copy failure answers `STORAGE_UNAVAILABLE` and keeps the staged object for a retry. It then writes `videoIntroPath` (the public URL of that key) and `videoIntroDurationSeconds` by compare-and-swap on the previous `videoIntroPath`, sets `videoIntroUrl` to null, and only after that won write deletes the staged object and the previous video; a write of unknown outcome keeps the copy and the staged object for the retry. Two tabs committing at once leave one video: the loser's swap fails, it deletes its own copy and keeps its staged object, and `reconcile-document-storage` removes that staged object after 24 hours. A retried grant can never put back a key a replacement is deleting, because every commit publishes a key no earlier commit used.
+- **Public profile.** `getConsultantDetail` selects `coverImagePath`, `videoIntroPath` and `videoIntroDurationSeconds`, projects certifications through `publicCertificationSelect` (no file column), and reads the ids of certifications with a file in a second query that selects `id` only; each certification carries `documentOnFile: boolean`. The page renders the cover above the header, the uploaded video in a native player with `preload="metadata"` (the pasted `videoIntroUrl` link only when nothing was uploaded), and a "Document on file" badge that links nowhere. The page stays ISR; each commit and removal calls `purgeExpertSurfaces`, and so does a replayed commit and a removal that finds nothing left, because the attempt that wrote may have stopped before its purge.
 
 ### Verification Flow
 
@@ -744,7 +766,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 | `AvailabilityWindowCustom`      | Consultant           | Delete all + create new                                                                                      |
 | `WorkExperience`                | All roles            | Delete all + create new (keyed by userId)                                                                    |
 | `Education`                     | All roles            | Delete all + create new (keyed by userId)                                                                    |
-| `Certification`                 | All roles            | Delete all + create new (keyed by userId)                                                                    |
+| `Certification`                 | All roles            | Update rows the list names by id, create the rest, delete the others; their files go after commit            |
 | `Achievement`                   | Consultant           | Delete all + create new (keyed by consultantProfileId)                                                       |
 | `ConsultantProfileVerification` | Consultant (post-tx) | Create                                                                                                       |
 | `ProfileVerificationDocument`   | Consultant (post-tx) | Create/update                                                                                                |
@@ -783,6 +805,9 @@ websiteUrl          String?
 twitterUrl          String?
 githubUrl           String?
 videoIntroUrl       String?
+coverImagePath      String?   (public URL in profile-media)
+videoIntroPath      String?   (public URL in profile-media)
+videoIntroDurationSeconds Int?
 languages           String[]  @default([])
 toolsAndTechnologies String[] @default([])
 mentoringStyle      String?   @db.Text
@@ -900,6 +925,10 @@ issueDate            DateTime
 expiryDate           DateTime?
 credentialId         String?
 credentialUrl        String?
+fileStoragePath      String?   @unique (private documents bucket)
+fileOriginalName     String?
+fileMimeType         String?
+fileSize             Int?
 userId               String    (FK)
 ```
 
@@ -1041,12 +1070,12 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 3. **Verification is post-transaction and conditional.** `submitVerificationRequest()` runs after the main transaction commits, but only when the package is complete (LinkedIn + ≥1 persistable document — see decision #12). If submission itself fails, the user profile is still created. The client receives `verificationWarning` to display a warning toast.
 
-4. **Replace (not merge) semantics.** Professional background sections (work experience, education, certifications, achievements) and availability slots are completely replaced on each submission. This prevents orphaned records but means partial updates aren't supported.
+4. **Replace (not merge) semantics.** Professional background sections (work experience, education, achievements) and availability slots are completely replaced on each submission. This prevents orphaned records but means partial updates aren't supported. Certifications are the exception: a row the list names by id is updated in place, so its file and id survive.
 
 5. **Null vs empty array distinction.** In `persistProfessionalBackground`:
    - `null` = field absent from payload → skip (don't touch existing DB records)
    - `[]` = user explicitly cleared all entries → delete all existing records
-   - `[...items]` = user has entries → delete all then create new
+   - `[...items]` = user has entries → delete all then create new (certifications: keep the named rows)
 
 6. **Goals normalization.** `buildConsulteeScalarData` handles older clients that send `goals: string[]` by joining with `", "`. Current clients always send `goals: string`.
 
@@ -1216,3 +1245,14 @@ shows only live in-progress users.
   the version CAS and `User`-row checks.
 - **Marketing consent fetch on checkbox change**: replaced by recording it with
   the completion.
+- **Delete-all-and-recreate certifications**: every save gave each
+  certification a new id and dropped its file columns, which would have
+  orphaned an attached certificate. Replaced by keeping the rows the list
+  names by id.
+- **Committing a certificate file in place**: the browser uploaded straight to
+  `documents` and the commit referenced the uploaded key, so a stale commit's
+  type refusal could delete the file another commit had just stored. Replaced
+  by staging and a fresh key per commit.
+- **Publishing a profile video at its grant key**: a copy onto an existing key
+  counted as copied, so a retried grant could make a key current again while a
+  replacement was deleting it. Replaced by a fresh key per commit.

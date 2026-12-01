@@ -32,19 +32,42 @@ check, ask where the server copy is.
 
 ## 2. Never trust client-supplied file metadata
 
-The upload route is a good example of doing this right, and worth copying
-verbatim in spirit:
+The upload routes are a good example of doing this right, and worth copying
+verbatim in spirit (the verification pair in `lib/verification/document-upload.ts`,
+the image pair in `lib/storage/image-upload.ts`):
 
-- **Allowlist the type.** `ALLOWED_TYPES` in
-  `app/api/verification/documents/route.ts` is png/jpeg/jpg/webp/pdf.
-- **Do not trust `Content-Type`.** It is trivially spoofable. The route calls
-  `declaredMimeMatchesBytes(declared, bytes)`, which sniffs the actual bytes with
-  `sniffMime` and requires the result to equal the declared type. This is the
-  OWASP File Upload Cheat Sheet's central point.
+- **Allowlist the type.** `VERIFICATION_DOCUMENT_MIME_TYPES` is
+  png/jpeg/jpg/webp/pdf; `IMAGE_TARGET_POLICY` lists each image target's types.
+- **Do not trust `Content-Type`.** It is trivially spoofable. The commit reads
+  the stored object's first 4 KB by range and calls `declaredMimeMatchesBytes`
+  (or `verifyDirectUploadedObject`), which sniffs the actual bytes and requires
+  the result to equal the declared type; a mismatch deletes the object. This is
+  the OWASP File Upload Cheat Sheet's central point.
+- **Stage every upload, then publish to a fresh key.** Images, an expert's
+  intro video, certificate files, verification documents, plan materials and
+  booking documents are all uploaded to the private `upload-staging` bucket
+  under `<destination bucket>/<path>` (`lib/storage/upload-staging.ts`). A
+  commit copies the staged object to a private claim, checks the claim (the
+  intro video's probe reads the claim too) and publishes from the claim
+  (`withStagedClaim`), so nothing unchecked is ever readable in the
+  destination bucket even if the staged key is replaced meanwhile. Each commit
+  publishes under a name no earlier commit used
+  (`<folder>/<upload uuid>.<commit uuid>.<ext>`), so a replaced or deleted
+  file's name never becomes current again and deleting it can never remove the
+  file a row now shows. A refused commit deletes its staged object and any
+  fresh copy; a commit that loses its compare-and-swap deletes only its fresh
+  copy and keeps the staged object for a retry; a write of unknown outcome (a
+  lost commit acknowledgement, a dropped connection) keeps both for the retry
+  or the orphan sweep (`settlePublishedWrite`). Removing an image clears the
+  column by compare-and-swap first and deletes the object after; a failed
+  delete is left to the orphan sweep. Staging holds up to 50 MB, the largest
+  staged target's cap (the intro video); each target's own cap and types are
+  enforced at its grant and at its commit.
 - **Note that `normalizeDeclaredMime` is not the check.** It only canonicalises
   the string `image/jpg` → `image/jpeg`; it inspects nothing. Reading it as
   "we normalised, therefore we verified" is the mistake to avoid.
-- **Cap the size.** `MAX_FILE_SIZE = 10 * 1024 * 1024`.
+- **Cap the size.** `VERIFICATION_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024`, checked
+  against the declared size before a URL is minted and the stored size at commit.
 - **Generate the storage filename yourself.** `generateStorageFileName(mimeType)`,
   never the user's name.
 - **Persist only server-issued ids.** See below.

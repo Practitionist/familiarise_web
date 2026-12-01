@@ -167,8 +167,6 @@ describe("no org role deletes member content (#1851 decision 9)", () => {
 
   it.each([
     "app/api/appointments/[appointmentId]/documents/[documentId]/route.ts",
-    "app/api/stream/recordings/[recordingId]/publish/route.ts",
-    "app/api/stream/recordings/[recordingId]/preview/route.ts",
   ])("%s DELETE never consults an org role", (file) => {
     const src = readFileSync(join(process.cwd(), file), "utf8");
     const del = handlers(src).find(([m]) => m === "DELETE")?.[1] ?? "";

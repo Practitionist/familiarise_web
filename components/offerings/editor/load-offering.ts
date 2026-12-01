@@ -13,6 +13,8 @@ import {
   DigitalProductStatus,
 } from "@prisma/client";
 
+import { ApiResponseError } from "@/lib/fetch-helpers";
+
 import { OFFERING_MANIFESTS } from "./manifests";
 import type { OfferingType } from "./manifest";
 
@@ -152,12 +154,20 @@ const ownedAssetSchema = z.object({
   displayName: z.string(),
   mimeType: z.string(),
   sizeBytes: z.number(),
+  /** A verified video's length; null for any other file. */
+  durationSeconds: z.number().nullable(),
   order: z.number(),
   version: z.number(),
   status: z.nativeEnum(DigitalProductAssetStatus),
   rejectReason: z.string().nullable(),
   verifiedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** The file's multipart session; null for a single-PUT upload. */
+  multipartUpload: z
+    .object({
+      status: z.enum(["OPEN", "ASSEMBLED", "DONE", "REJECTED", "ABORTED"]),
+    })
+    .nullable(),
 });
 export type OwnedProductAsset = z.infer<typeof ownedAssetSchema>;
 
@@ -171,6 +181,7 @@ const ownedProductSchema = z.object({
   pricePaise: z.number(),
   status: z.nativeEnum(DigitalProductStatus),
   coverImagePath: z.string().nullable(),
+  allowVideoDownload: z.boolean(),
   takenDownAt: z.string().nullable(),
   takedownReason: z.string().nullable(),
   assets: z.array(ownedAssetSchema),
@@ -185,6 +196,20 @@ export const digitalProductQueryKey = (productId: string) =>
   ["digital-product-edit", productId] as const;
 
 /** The owner's full view of one product, files included; null when it is not theirs. */
+/**
+ * Whether a product query's error leaves the editor: the first load failed, or the
+ * owner lost access (403; a 404 loads as null). A retryable refetch failure keeps the product.
+ */
+export function productEditorMustThrow(query: {
+  isError: boolean;
+  data: OwnedDigitalProduct | null | undefined;
+  error: Error | null;
+}): boolean {
+  if (!query.isError) return false;
+  if (!query.data) return true;
+  return query.error instanceof ApiResponseError && query.error.status === 403;
+}
+
 export function useDigitalProduct(productId: string | null) {
   return useQuery({
     queryKey: digitalProductQueryKey(productId ?? ""),
@@ -195,7 +220,10 @@ export function useDigitalProduct(productId: string | null) {
       );
       if (response.status === 404) return null;
       if (!response.ok) {
-        throw new Error(`Failed to load product (${response.status})`);
+        throw new ApiResponseError(
+          `Failed to load product (${response.status})`,
+          { status: response.status },
+        );
       }
       const body = z
         .object({ data: ownedProductSchema })

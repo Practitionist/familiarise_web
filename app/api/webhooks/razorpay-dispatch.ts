@@ -26,10 +26,6 @@ import {
   handleOverageMemberFailure,
 } from "@/lib/payments/webhooks/overage-handlers";
 import {
-  handleRecordingPurchaseSuccess,
-  handleRecordingPurchaseFailure,
-} from "@/lib/payments/webhooks/recording-purchase";
-import {
   handleDigitalProductPurchaseSuccess,
   handleDigitalProductPurchaseFailure,
 } from "@/lib/payments/webhooks/digital-product-purchase";
@@ -103,6 +99,8 @@ const disputeEntitySchema = z.object({
   respond_by: z.number().nullable().optional(),
   phase: z.string().nullable().optional(),
   deduct_at_onset: z.boolean().optional(),
+  /** Whole paise Razorpay pulled from the balance; read when the created event already carries a verdict. */
+  amount_deducted: z.number().int().nonnegative().safe().nullable().optional(),
 });
 
 const payoutEntitySchema = z.object({
@@ -237,15 +235,6 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
       );
       return;
-    case "recording_purchase":
-      await handleRecordingPurchaseSuccess(
-        orderId,
-        gatewayPaymentId,
-        notes,
-        capturedPaise,
-        method,
-      );
-      return;
     case "digital_product_purchase":
       await handleDigitalProductPurchaseSuccess(
         orderId,
@@ -361,9 +350,6 @@ export async function processRazorpayWebhookEvent(
             break;
           case "overage":
             await handleOverageMemberFailure(failedOrderId);
-            break;
-          case "recording_purchase":
-            await handleRecordingPurchaseFailure(failedOrderId);
             break;
           case "digital_product_purchase":
             await handleDigitalProductPurchaseFailure(failedOrderId);
@@ -556,6 +542,7 @@ export async function processRazorpayWebhookEvent(
             isRedrive: !claim,
             phase: disputeCreatedEvent.phase ?? null,
             webhookEventId: eventId,
+            amountDeductedPaise: disputeCreatedEvent.amount_deducted ?? null,
           },
         );
         if (createdResult instanceof DeferSignal) {
