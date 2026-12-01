@@ -107,3 +107,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `accumulateByDeductee` in `jobs/compliance/tds-26q-draft-export.ts` keys by deductee and section, as the return builder (`buildTdsReturnDraft` in `lib/compliance/tds-return.ts`) groups, while the PAN lookup and the earlier-quarter baseline stay keyed by deductee (`tdsDeducteeKey`).
 
 **How to look for it.** For each accumulator in the diff, compare its map key with the grouping key of whatever consumes its output, and look for a field set once when the entry is created (`createEmpty...(x, r.field)`) but read per line downstream. A test with two records of one payee and two values of that field shows it.
+
+## n. An effect keyed on a row's stored status while the call holds the vendor's fresher answer
+
+**Pattern.** A reconciler reads the vendor's current status for an object and then runs a status-specific money effect from the local row's stored status instead, so a stale local row (a FAILED row whose money later left) drives an effect the vendor's answer contradicts.
+
+**Where it bites now.** The collision branch of `bindGatewayRefundToPlaceholder` in `scripts/refunds/reconcile-pending-refunds.ts` merges a placeholder onto the webhook's own row; when that row is stored FAILED, the gateway status in hand decides: failed runs the failure effects, processed or pending returns the row to PENDING, and processed is then settled through `handleRefundCreated`.
+
+**How to look for it.** For each effect a reconcile or webhook handler runs, note which status decides it. If the handler holds a vendor status (`nextStatus`, a fetched object's `status`) and the branch reads a stored column (`winner.status`, `row.status`), write a test where the two disagree.
