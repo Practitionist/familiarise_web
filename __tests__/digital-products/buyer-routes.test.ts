@@ -98,8 +98,8 @@ const stamp = jest.fn(async () => ({ count: 1 }));
 const downloadCreate = jest.fn(async () => ({}));
 const product = {
   id: "dp_1",
-  consultantProfileId: "cp_owner",
-  organizationId: null,
+  consultantProfileId: "cp_owner" as string | null,
+  organizationId: null as string | null,
   visibility: "PUBLIC",
   status: "PUBLISHED",
   takenDownAt: null,
@@ -145,12 +145,28 @@ const purchaseModel = {
   },
 };
 const deliverable = { ok: true };
+const selling = { ok: true };
+const org = { status: "ACTIVE", canHost: true };
+const memberRole = { role: null as string | null };
 const tx = {
   $queryRaw: (...a: unknown[]) => lockPurchase(...a),
   $executeRaw: async () => 1,
   digitalProduct: {
-    findFirst: async () => (deliverable.ok ? { id: "dp_1" } : null),
+    findFirst: async () =>
+      deliverable.ok
+        ? {
+            id: "dp_1",
+            consultantProfileId: product.consultantProfileId,
+            organizationId: product.organizationId,
+          }
+        : null,
     updateMany: jest.fn(async () => ({ count: 1 })),
+    // The claim's re-read under the lock.
+    findUnique: async () => ({ ...product }),
+  },
+  // The seller swap under the product lock: no row once the organisation stops selling.
+  organization: {
+    updateMany: async () => ({ count: selling.ok ? 1 : 0 }),
   },
   digitalProductPurchase: { ...purchaseModel, updateMany: stamp },
   digitalProductDownload: { create: downloadCreate },
@@ -160,7 +176,15 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
     digitalProduct: {
-      findUnique: async () => ({ ...product, slug: "guide-1" }),
+      findUnique: async () => ({
+        ...product,
+        slug: "guide-1",
+        organization: product.organizationId ? org : null,
+      }),
+    },
+    membership: {
+      findUnique: async () =>
+        memberRole.role ? { status: "ACTIVE", role: memberRole.role } : null,
     },
     digitalProductAsset: {
       findFirst: (...a: unknown[]) => assetFindFirst(...a),
@@ -188,7 +212,11 @@ beforeEach(() => {
   rows.length = 0;
   mintCount = 0;
   deliverable.ok = true;
+  selling.ok = true;
+  memberRole.role = null;
   product.pricePaise = 50_000;
+  product.consultantProfileId = "cp_owner";
+  product.organizationId = null;
   assetFindFirst.mockResolvedValue(asset(1, "VERIFIED"));
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
@@ -296,7 +324,7 @@ it("locks the live purchase in the download transaction: revoked first, download
   const revoked = await downloadOnce();
   expect(revoked.status).toBe(403);
   expect(downloadCreate).not.toHaveBeenCalled();
-  expect(presign).not.toHaveBeenCalled();
+  expect(revoked.headers.get("location")).toBeNull();
   const [sql, ...values] = lockPurchase.mock.calls[0] as [
     TemplateStringsArray,
     ...unknown[],
@@ -391,3 +419,29 @@ it("serves a stale link the current version under the first name, and sends a br
 
 // Priced and invoiced as a GST-registered platform.
 runAsRegisteredPlatform();
+
+it("sells an organisation's product to a member but never to its catalog manager, and refuses a claim once it stops selling", async () => {
+  process.env.ENABLE_HOST_ORGS = "true";
+  product.consultantProfileId = null;
+  product.organizationId = "org_a";
+
+  memberRole.role = "MANAGER";
+  const own = await purchase(req(), params);
+  expect(own.status).toBe(400);
+  expect((await own.json()).code).toBe("OWN_PRODUCT");
+  expect(createRazorpayOrder).not.toHaveBeenCalled();
+
+  memberRole.role = "LEARNER";
+  expect((await purchase(req(), params)).status).toBe(201);
+  expect(createRazorpayOrder).toHaveBeenCalledTimes(1);
+
+  // Free: the organisation stops selling between the sale check and the lock.
+  rows.length = 0;
+  product.pricePaise = 0;
+  selling.ok = false;
+  const stopped = await claim(req(), params);
+  expect(stopped.status).toBe(409);
+  expect((await stopped.json()).code).toBe("NOT_FOR_SALE");
+  expect(rows).toHaveLength(0);
+  expect(stageReceipt).not.toHaveBeenCalled();
+});

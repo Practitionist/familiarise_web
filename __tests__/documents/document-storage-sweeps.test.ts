@@ -8,6 +8,8 @@ const bucketFiles: Record<string, string[]> = {
     "appointments/a1/consultee-c1/kept.pdf",
     "plans/class-plans/p1/material.pdf",
     "verification/u1/id.pdf",
+    "certifications/u1/11111111-2222-4333-8444-555555555555.pdf",
+    "certifications/u1/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf",
     "appointments/a1/consultee-c1/orphan.pdf",
   ],
   "support-attachments": ["support-tickets/t1/orphan.png"],
@@ -73,6 +75,8 @@ jest.mock("../../lib/prisma", () => {
     planMaterial: { findMany: jest.fn() },
     profileVerificationDocument: { findMany: jest.fn() },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
+    certification: { findMany: jest.fn(async () => []) },
+    consultantProfile: { findMany: jest.fn(async () => []) },
   };
   client.$transaction.mockImplementation(
     async (fn: (tx: typeof client) => Promise<unknown>) => fn(client),
@@ -94,7 +98,7 @@ beforeEach(() => {
 });
 
 describe("reconcile-document-storage orphan sweep", () => {
-  it("keeps plan materials and verification documents, sweeps support attachments, and reports a shortfall once", async () => {
+  it("keeps plan materials, verification documents and certificate files, sweeps support attachments, and reports a shortfall once", async () => {
     (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue(
       rows(["appointments/a1/consultee-c1/kept.pdf"]),
     );
@@ -104,17 +108,29 @@ describe("reconcile-document-storage orphan sweep", () => {
     (
       prisma.profileVerificationDocument.findMany as jest.Mock
     ).mockResolvedValue(rows(["verification/u1/id.pdf"]));
+    (prisma.certification.findMany as jest.Mock).mockResolvedValue([
+      {
+        fileStoragePath:
+          "certifications/u1/11111111-2222-4333-8444-555555555555.pdf",
+      },
+    ]);
 
     const result = await reconcileDocumentStorage();
 
+    expect(prisma.certification.findMany).toHaveBeenCalledWith({
+      where: { fileStoragePath: { not: null } },
+      select: { fileStoragePath: true },
+    });
+    // The replaced certificate's old file is named by no row, so it goes too.
     expect(remove).toHaveBeenCalledWith("documents", [
+      "certifications/u1/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf",
       "appointments/a1/consultee-c1/orphan.pdf",
     ]);
     expect(remove).toHaveBeenCalledWith("support-attachments", [
       "support-tickets/t1/orphan.png",
     ]);
-    expect(result.orphanedFilesFound).toBe(2);
-    expect(result.orphanedFilesDeleted).toBe(1);
+    expect(result.orphanedFilesFound).toBe(3);
+    expect(result.orphanedFilesDeleted).toBe(2);
     expect(result.success).toBe(false);
     expect(result.errors).toEqual([
       "1 orphaned files in support-attachments were not removed",

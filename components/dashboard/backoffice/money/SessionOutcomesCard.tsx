@@ -1,9 +1,12 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { formatPerson } from "@/lib/backoffice/person";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +28,11 @@ import {
   type NeedsHumanItem,
   type NeedsHumanSort,
 } from "@/lib/backoffice/needs-human-queue";
+import {
+  isNegativeMoneyOutcome,
+  type NegativeMoneyOutcome,
+} from "@/lib/booking/misses";
+import { reportEffect } from "@/lib/booking/outcome-reports";
 import { SESSION_OUTCOME_LABEL } from "@/lib/labels/session-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import {
@@ -32,6 +40,10 @@ import {
   operatorEndKind,
 } from "@/lib/time/operator-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
+import {
+  ConfirmOutcomeDialog,
+  type ConfirmSession,
+} from "./ConfirmOutcomeDialog";
 import { RereadAttendanceDialog } from "./RereadAttendanceDialog";
 import { SetOutcomeDialog } from "./SetOutcomeDialog";
 
@@ -48,14 +60,103 @@ function toQueueSort(sort: TableSort): NeedsHumanSort | null {
 
 const QUEUE_KEY = ["sessions-needs-human"] as const;
 
+type ConfirmTarget = {
+  id: string;
+  outcome: NegativeMoneyOutcome;
+  session: ConfirmSession;
+};
+
+/** The row's own words for its session, so the dialog names what the operator clicked. */
+function confirmSessionOf(s: NeedsHumanItem): ConfirmSession {
+  return {
+    title: s.booking.title || "Booking",
+    expert: formatPerson(s.booking.expert).primary,
+    learner: s.booking.attendeeLabel ?? formatPerson(s.booking.learner).primary,
+    startsAt: s.startsAt,
+    bookingType: s.booking.type,
+    proposal:
+      s.completionStatus === "UNVERIFIED" && s.outcome === "HOST_ABSENT",
+  };
+}
+
 // One line in the table; a phone card wraps the time rather than clip it.
 const NOWRAP = "md:whitespace-nowrap";
 const CAP = "min-w-0 max-w-[11rem]";
+
+/** Offered only for a negative verdict nobody has confirmed yet. */
+function ConfirmButton({
+  s,
+  onConfirm,
+}: Readonly<{
+  s: NeedsHumanItem;
+  onConfirm: (target: ConfirmTarget) => void;
+}>) {
+  const { outcome } = s;
+  if (!s.canConfirm || !isNegativeMoneyOutcome(outcome)) return null;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="max-w-full"
+      aria-label={`Confirm outcome for ${s.booking.title || "booking"}, ${formatOperatorInstant(s.startsAt)}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onConfirm({ id: s.id, outcome, session: confirmSessionOf(s) });
+      }}
+    >
+      Confirm
+    </Button>
+  );
+}
+
+/** One badge per kind of report, linking to the first case filed; a dispute wins the wording of the row. */
+function ReportBadges({ s }: Readonly<{ s: NeedsHumanItem }>) {
+  const tree = useParams<{ tree?: string }>()?.tree ?? "admin";
+  const { outcome } = s;
+  if (!isNegativeMoneyOutcome(outcome)) return null;
+  const dispute = s.reports.find(
+    (r) => reportEffect(outcome, r.reason) === "dispute",
+  );
+  const agree = s.reports.find(
+    (r) => reportEffect(outcome, r.reason) === "agree",
+  );
+  const badges = [
+    dispute && {
+      caseId: dispute.caseId,
+      label:
+        dispute.side === "HOST"
+          ? "Disputed by the expert"
+          : "Disputed by the learner",
+      tone: "warning" as const,
+    },
+    agree && {
+      caseId: agree.caseId,
+      label: "Learner agrees",
+      tone: "info" as const,
+    },
+  ].filter((b) => !!b);
+  if (badges.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {badges.map((b) => (
+        <Link
+          key={b.caseId}
+          href={`/dashboard/${tree}/support/c_${b.caseId}`}
+          onClick={(e) => e.stopPropagation()}
+          className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <StatusBadge label={b.label} tone={b.tone} />
+        </Link>
+      ))}
+    </div>
+  );
+}
 
 /** Stacked cells keep the table inside the card at 1440 px; the door sits in the outcome cell. */
 function queueColumns(
   onSetOutcome: (s: NeedsHumanItem) => void,
   onReread: (s: NeedsHumanItem) => void,
+  onConfirm: (target: ConfirmTarget) => void,
 ): ResponsiveColumn<NeedsHumanItem>[] {
   return [
     {
@@ -134,6 +235,7 @@ function queueColumns(
       cell: (s) => (
         <div className={`${CAP} space-y-1 text-sm`}>
           <p>{whyParked(s)}</p>
+          <ReportBadges s={s} />
           <p className="text-xs text-muted-foreground">
             {s.lostMinutes ? `${s.lostMinutes} min lost` : "No minutes lost"}
           </p>
@@ -163,6 +265,7 @@ function queueColumns(
               Read from Stream again
             </Button>
           )}
+          <ConfirmButton s={s} onConfirm={onConfirm} />
         </div>
       ),
     },
@@ -179,6 +282,9 @@ export function SessionOutcomesCard({
 }: Readonly<{ onOpenBooking: (appointmentId: string) => void }>) {
   const [target, setTarget] = useState<NeedsHumanItem | null>(null);
   const [rereadTarget, setRereadTarget] = useState<NeedsHumanItem | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(
+    null,
+  );
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<NeedsHumanSort>(NEEDS_HUMAN_DEFAULT_SORT);
   const queue = useQuery({
@@ -228,7 +334,7 @@ export function SessionOutcomesCard({
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <ResponsiveTable<NeedsHumanItem>
-          columns={queueColumns(setTarget, setRereadTarget)}
+          columns={queueColumns(setTarget, setRereadTarget, setConfirmTarget)}
           rows={queue.data?.items ?? []}
           getRowId={(s) => s.id}
           isLoading={queue.isLoading && !queue.data}
@@ -268,6 +374,16 @@ export function SessionOutcomesCard({
           occurrenceId={rereadTarget.id}
           invalidate={[QUEUE_KEY]}
           onClose={() => setRereadTarget(null)}
+        />
+      )}
+      {confirmTarget && (
+        <ConfirmOutcomeDialog
+          key={confirmTarget.id}
+          occurrenceId={confirmTarget.id}
+          outcome={confirmTarget.outcome}
+          session={confirmTarget.session}
+          invalidate={[QUEUE_KEY, ["booking-ops"]]}
+          onClose={() => setConfirmTarget(null)}
         />
       )}
     </Card>

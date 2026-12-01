@@ -1,6 +1,7 @@
 import type { Db } from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
 import { purgeTombstonedDocuments } from "./document-purge";
+import { sessionDocumentParties } from "./session-document-parties";
 
 /** Bounded passes; each pass purges up to the purge core's own 1,000-row ceiling. */
 const MAX_ERASURE_PASSES = 5;
@@ -17,20 +18,7 @@ export async function eraseUserSessionDocuments(
   userId: string,
   now: Date = new Date(),
 ): Promise<string[]> {
-  const asLearner = {
-    OR: [
-      { consultation: { requestedBy: { userId } } },
-      { subscription: { requestedBy: { userId } } },
-      { trial: { consulteeProfile: { userId } } },
-    ],
-  };
-  const asExpert = {
-    OR: [
-      { consultation: { consultationPlan: { consultantProfile: { userId } } } },
-      { subscription: { subscriptionPlan: { consultantProfile: { userId } } } },
-      { trial: { consultantProfile: { userId } } },
-    ],
-  };
+  const { asLearner, asExpert } = sessionDocumentParties(userId);
   const scope = {
     OR: [
       { appointment: asLearner },

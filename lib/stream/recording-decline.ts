@@ -36,7 +36,6 @@ export async function wasDeclinedDuringRecording(
 const DECLINED_ROW_SELECT = {
   id: true,
   storagePath: true,
-  previewClipStoragePath: true,
   thumbnailUrl: true,
   streamCallId: true,
   streamRecordingId: true,
@@ -118,12 +117,7 @@ export async function discardDeclinedRecording(args: {
 
   const failures = createRunFailureReporter("stream");
   for (const row of rows) {
-    if (
-      !row.storagePath &&
-      !row.previewClipStoragePath &&
-      !row.thumbnailUrl &&
-      !row.streamRecordingId
-    ) {
+    if (!row.storagePath && !row.thumbnailUrl && !row.streamRecordingId) {
       continue;
     }
     const purged = await purgeExpiredRecordingAssets(row, failures);

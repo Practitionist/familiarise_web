@@ -187,6 +187,7 @@ export {
 import { allocateCycleClawback } from "./earnings-reversal";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
+import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
   soldTermsOf,
   subscriptionTranches,
@@ -2127,6 +2128,7 @@ async function executeEarningsCreationInTx(
       splitPlan,
     });
     await applyCaseHoldsToNewEarnings(tx, payment);
+    await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
     return ownerEarningsId;
   }
 
@@ -2177,6 +2179,7 @@ async function executeEarningsCreationInTx(
     preplanned,
   });
   await applyCaseHoldsToNewEarnings(tx, payment);
+  await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
 
   return ownerId;
 }
@@ -2231,7 +2234,12 @@ export async function createEarningsFromPayment(
     appointmentType,
     payment.appointment,
   );
-  if (!consultantProfileId && !planType) {
+  // An organisation's own digital product has no consultant and no plan; it settles to the organisation alone.
+  const orgOwnedProduct =
+    appointmentType === "DIGITAL_PRODUCT" &&
+    !consultantProfileId &&
+    Boolean(payment.appointment?.organizationId);
+  if (!consultantProfileId && !planType && !orgOwnedProduct) {
     console.warn(
       `No consultant profile found for payment ${payment.id}. Skipping earnings creation.`,
     );

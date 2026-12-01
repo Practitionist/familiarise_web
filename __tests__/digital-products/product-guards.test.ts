@@ -20,8 +20,10 @@ jest.mock("next/cache", () => ({
   revalidatePath: (path: string) => revalidatePath(path),
   revalidateTag: jest.fn(),
 }));
+// Every r2-client call the file-removal route can make, a multipart abort included.
 jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: async () => ({ success: true }),
+  abortR2MultipartUpload: async () => ({ success: true }),
 }));
 type Door = {
   run: (
@@ -68,7 +70,14 @@ function makeTx() {
     },
     digitalProduct: {
       findUnique: async () => ({ status: state.status }),
-      findFirst: async () => (verified() > 0 ? { id: "dp_1" } : null),
+      findFirst: async () =>
+        verified() > 0
+          ? {
+              id: "dp_1",
+              consultantProfileId: "cp_owner",
+              organizationId: null,
+            }
+          : null,
       update: async ({ data }: { data: object }) => ({ id: "dp_1", ...data }),
       updateMany: async ({
         where,
@@ -208,7 +217,7 @@ it("orders a settle and a last-file removal on the product row lock", async () =
   const settling = prisma.$transaction(async (tx) => {
     const ok = await lockDeliverableDigitalProduct(tx, "dp_1");
     await new Promise<void>((r) => (commit = r));
-    state.sold = ok;
+    state.sold = ok === "DELIVERABLE";
   });
   await new Promise((r) => setImmediate(r));
   const removing = removeFile(req(), file);
@@ -225,7 +234,7 @@ it("orders a settle and a last-file removal on the product row lock", async () =
   expect((await removeFile(req(), file)).status).toBe(200);
   await expect(
     prisma.$transaction((tx) => lockDeliverableDigitalProduct(tx, "dp_1")),
-  ).resolves.toBe(false);
+  ).resolves.toBe("NO_DELIVERABLE");
 });
 
 it("refuses a draft category change its files do not fit", async () => {

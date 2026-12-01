@@ -5,22 +5,16 @@ import {
   Briefcase,
   Calendar,
   Clock,
-  Code,
   FileCheck,
-  Globe,
   GraduationCap,
   HeadphonesIcon,
-  HeartHandshake,
   LayoutDashboard,
-  Lightbulb,
   ListChecks,
   Lock,
   MessageSquare,
   Monitor,
-  Palette,
   Shield,
   Star,
-  TrendingUp,
   Users,
   Video,
   Zap,
@@ -53,48 +47,6 @@ export const FEATURES = [
     description:
       "Ongoing programs with regular live sessions over a set period.",
     gradient: "from-gray-600 to-gray-800",
-  },
-];
-
-// #1490 — the hardcoded "150+ experts" line under each category is gone. The
-// card now renders a real per-domain consultant count, looked up by name from
-// the landing loader, and renders no line at all where that count is zero.
-export const CATEGORIES = [
-  {
-    icon: Code,
-    name: "Technology",
-    color: "bg-zinc-900",
-  },
-  {
-    icon: Briefcase,
-    name: "Business",
-    color: "bg-zinc-800",
-  },
-  { icon: Palette, name: "Design", color: "bg-zinc-700" },
-  {
-    icon: TrendingUp,
-    name: "Marketing",
-    color: "bg-zinc-800",
-  },
-  {
-    icon: HeartHandshake,
-    name: "Career Coach",
-    color: "bg-zinc-900",
-  },
-  {
-    icon: GraduationCap,
-    name: "Education",
-    color: "bg-zinc-700",
-  },
-  {
-    icon: Lightbulb,
-    name: "Startups",
-    color: "bg-zinc-800",
-  },
-  {
-    icon: Globe,
-    name: "Languages",
-    color: "bg-zinc-900",
   },
 ];
 
@@ -265,10 +217,10 @@ export const FAQ_ITEMS = [
   },
   {
     question: "How does the payment and refund process work?",
-    // A missed consultation is refunded automatically; a missed class or
-    // webinar gets a free make-up first.
+    // A missed consultation or webinar is refunded automatically; only a
+    // missed class gets a free make-up first.
     answer:
-      "Payments are processed securely by Razorpay in INR, and GST is shown at checkout before you pay. The expert is paid only after your session has been delivered. Cancellation refunds follow the terms shown on your booking and our Cancellation & Refund Policy. If your expert isn't there for enough of a consultation, it's voided and refunded automatically — no request needed. Missed classes and webinars are offered a free replacement session first, with an automatic refund if it goes unused.",
+      "Payments are processed securely by Razorpay in INR, and GST is shown at checkout before you pay. The expert is paid only after your session has been delivered. Cancellation refunds follow the terms shown on your booking and our Cancellation & Refund Policy. If your expert isn't there for enough of a consultation, it's voided and refunded automatically — no request needed. A missed class session is offered a free replacement session first, with an automatic refund if it goes unused. A missed webinar has no replacement session: it is refunded automatically 14 days after we confirm what happened.",
   },
   {
     question: "Can I become an expert on the platform?",

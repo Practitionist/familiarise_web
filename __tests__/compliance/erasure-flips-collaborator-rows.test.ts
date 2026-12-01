@@ -9,6 +9,16 @@
 // Digital product erasure has its own suite; these scrubs own no products.
 const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
 const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+  retryErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
@@ -68,14 +78,24 @@ const tx = {
     update: jest.fn(async () => ({})),
     findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
   },
+  // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   consultantProfile: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     findUnique: jest.fn(async () => ({ userId: "u1" })),
+    findFirst: jest.fn(async () => null),
   },
   // The consultee free-text scrub runs in the same tx.
   consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  trial: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  consultation: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  trial: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    count: jest.fn(async () => 0),
+  },
+  consultation: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    count: jest.fn(async () => 0),
+  },
+  subscription: { count: jest.fn(async () => 0) },
+  appointment: { count: jest.fn(async () => 0) },
   collaborator: {
     findMany: jest.fn(async () => [{ id: "c-1" }]),
     updateManyAndReturn: jest.fn(async () => [

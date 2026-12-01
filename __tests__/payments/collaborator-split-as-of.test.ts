@@ -4,7 +4,7 @@
 
 /**
  * A sale is split among the team that was on the plan at one instant: a seat's
- * capture, or for a replay the start of the recorded session. These cases run
+ * capture. These cases run
  * the real earnings service, fee module, split and team reader over in-memory
  * tables that honour each query's `where`.
  */
@@ -68,7 +68,6 @@ import {
   resolvePaymentForEarnings,
 } from "@/lib/payments/payouts/earnings-service";
 import type { Posting } from "@/lib/payments/ledger/post";
-import { handleRecordingPurchaseSuccess } from "@/lib/payments/webhooks/recording-purchase";
 import { syncPaymentEarnings } from "@/scripts/earnings/sync-payment-earnings";
 import { matchesWhere, memTable, type Row } from "../fixtures/mem-db";
 
@@ -144,28 +143,11 @@ function seatPayment(over: Row = {}): Row {
   };
 }
 
-/** Returns only what a nested Prisma `select` asks for, as the database would. */
-function project(row: unknown, select: Row): unknown {
-  if (row === null || row === undefined) return row;
-  return Object.fromEntries(
-    Object.entries(select).map(([key, sub]) => {
-      const value = (row as Row)[key];
-      return [
-        key,
-        sub && typeof sub === "object" && "select" in sub
-          ? project(value, sub.select as Row)
-          : value,
-      ];
-    }),
-  );
-}
-
 function makeDb(
   seed: {
     collaborators?: Row[];
     plans?: Row[];
     payments?: Row[];
-    purchases?: Row[];
     rateCard?: Row | null;
   } = {},
 ) {
@@ -175,7 +157,6 @@ function makeDb(
     ],
   );
   const payments = memTable(seed.payments ?? [], "pay");
-  const purchases = memTable(seed.purchases ?? []);
   const db = {
     collaborator: memTable(seed.collaborators ?? []),
     classPlan: plans,
@@ -201,19 +182,10 @@ function makeDb(
           payments.rows.filter((r) => matchesWhere(r, where)).length,
       ),
     },
-    recordingPurchase: {
-      ...purchases,
-      findUnique: jest.fn(
-        async ({ where, select }: { where: Row; select: Row }) =>
-          project(
-            purchases.rows.find((r) => matchesWhere(r, where)) ?? null,
-            select,
-          ),
-      ),
-    },
     paymentLeg: memTable([]),
     membership: memTable([]),
     supportCase: memTable([]),
+    overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertCustomerRelationship: memTable([]),
     platformFeeSchedule: memTable([]),
     consultantFeeWaiver: memTable([]),
@@ -532,77 +504,5 @@ describe("the earnings sweep settles what the first attempt would have", () => {
 
     expect(result).toMatchObject({ totalProcessed: 0, pagedCount: 0 });
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-  });
-});
-
-describe("a replay is split among the team as of the recorded session", () => {
-  const SESSION = new Date("2026-03-15T09:00:00Z");
-
-  it("pays the co-host who presented, not the one who joined afterwards", async () => {
-    const onWebinar = { classPlanId: null, webinarPlanId: "plan-1" };
-    const db = makeDb({
-      collaborators: [
-        collaborator({
-          ...onWebinar,
-          consultantProfileId: "cp-presenter",
-          revenueShareBps: 2500,
-          endedAt: REMOVED,
-        }),
-        collaborator({
-          ...onWebinar,
-          consultantProfileId: "cp-newcomer",
-          revenueShareBps: 2500,
-          acceptedAt: new Date(REMOVED.getTime() + 1),
-        }),
-      ],
-      purchases: [
-        {
-          id: "rp-1",
-          gatewayOrderId: "order_replay",
-          recordingId: "rec-1",
-          buyerId: "u-buyer",
-          amountPaise: BigInt(50_000),
-          status: "PENDING",
-          gatewayPaymentId: null,
-          recording: {
-            id: "rec-1",
-            organizationId: null,
-            listingStatus: "PUBLISHED",
-            status: "READY",
-            storageType: "SUPABASE",
-            meeting: {
-              occurrence: {
-                startsAt: SESSION,
-                appointment: {
-                  organizationId: null,
-                  class: null,
-                  consultation: null,
-                  subscription: null,
-                  webinar: {
-                    webinarPlanId: "plan-1",
-                    webinarPlan: {
-                      id: "plan-1",
-                      consultantProfileId: "cp-host",
-                      organizationId: null,
-                      visibility: "PUBLIC",
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      ],
-    });
-    useAsGlobalClient(db);
-
-    // A ₹500 replay sold after the presenter left; both parties pay the 20% marketplace fee.
-    await handleRecordingPurchaseSuccess("order_replay", "pay_gw", {}, 50_000);
-
-    expect(netByExpert(db)).toEqual({
-      "cp-host": 30_000,
-      "cp-presenter": 10_000,
-    });
-    expect(platformTake()).toBe(10_000);
   });
 });

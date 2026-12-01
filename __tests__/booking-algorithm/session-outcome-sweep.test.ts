@@ -33,9 +33,48 @@ jest.mock("../../lib/observability/standing-finding", () => ({
     reportStandingFinding(a, r),
 }));
 const reportSentryError = jest.fn();
+const reportSentryMessage = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
+  reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
+// The proposed-verdict notices: prepared before the write, staged only inside a write that moved the row.
+const proposal = { entityRef: "appointment:apt-1", bells: [], emails: null };
+const prepareProposed = jest.fn(async (..._a: unknown[]) => proposal);
+const stageNotices = jest.fn(async (..._a: unknown[]) => ({
+  bells: [],
+  emails: [],
+}));
+jest.mock("../../lib/booking/outcome-notices", () => ({
+  prepareProposedOutcomeNotices: (...a: unknown[]) => prepareProposed(...a),
+  stageOutcomeNotices: (...a: unknown[]) => stageNotices(...a),
+}));
+/** The appointment lock as the pass takes it: what was asked, and what the lock answers. */
+const lockAsks: { appointmentId: string; config: unknown }[] = [];
+const mockLock: { refuse: Error | null; events: string[] } = {
+  refuse: null,
+  events: [],
+};
+jest.mock("../../utils/appointmentlock", () => {
+  const actual = jest.requireActual("../../utils/appointmentlock");
+  return {
+    ...actual,
+    withAppointmentLock: async (
+      appointmentId: string,
+      fn: () => Promise<unknown>,
+      config: unknown,
+    ) => {
+      lockAsks.push({ appointmentId, config });
+      if (mockLock.refuse) throw mockLock.refuse;
+      mockLock.events.push("locked");
+      try {
+        return await fn();
+      } finally {
+        mockLock.events.push("released");
+      }
+    },
+  };
+});
 const recording = { current: null as { id: string } | null };
 const seatUpdate = jest.fn().mockResolvedValue({ count: 1 });
 jest.mock("../../lib/prisma", () => {
@@ -84,6 +123,8 @@ jest.mock("../../lib/prisma", () => {
 import {
   alertStaleNeedsHuman,
   decideSlotOutcome,
+  NOTICES_UNPREPARED_ESCALATE_HOURS,
+  reportNoticesUnprepared,
   type OutcomeSlot,
 } from "../../lib/booking/session-outcome-sweep";
 
@@ -120,7 +161,83 @@ const slot = (hostLeaves: number): OutcomeSlot => {
   } as unknown as OutcomeSlot;
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  lockAsks.length = 0;
+  mockLock.refuse = null;
+  mockLock.events = [];
+});
+
+describe("a void and the booking's doors take turns", () => {
+  it("writes a void under the booking's appointment lock, each lock call bounded by the run's time left; a held session takes no lock", async () => {
+    transition.mockImplementationOnce(async () => {
+      mockLock.events.push("write");
+      return 1;
+    });
+    const deadlineAt = Date.now() + 10_000;
+
+    const d = await decideSlotOutcome(slot(30), {
+      now: at(120),
+      outages: [],
+      settleDeadlineAt: deadlineAt,
+    });
+
+    expect(d).toMatchObject({ kind: "written", to: "VOIDED", moved: true });
+    expect(mockLock.events).toEqual(["locked", "write", "released"]);
+    expect(lockAsks).toEqual([
+      {
+        appointmentId: "apt-1",
+        config: expect.objectContaining({ deadlineAt }),
+      },
+    ]);
+
+    lockAsks.length = 0;
+    await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+    expect(lockAsks).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a door holds the booking",
+      () =>
+        new (jest.requireActual(
+          "../../utils/appointmentlock",
+        ).AppointmentBusyError)("apt-1"),
+    ],
+    [
+      "the lock service does not answer",
+      () =>
+        new (jest.requireActual(
+          "../../utils/appointmentlock",
+        ).BookingLockUnavailableError)("appointment"),
+    ],
+  ])(
+    "while %s the void is not written: the session stays SCHEDULED for the next run",
+    async (_label, refusal) => {
+      mockLock.refuse = refusal();
+
+      const d = await decideSlotOutcome(slot(30), {
+        now: at(120),
+        outages: [],
+      });
+
+      expect(d).toEqual({ kind: "deferred", reason: "appointment-busy" });
+      expect(transition).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not ask for the lock once the run's time is spent", async () => {
+    const d = await decideSlotOutcome(slot(30), {
+      now: at(120),
+      outages: [],
+      settleDeadlineAt: Date.now() - 1,
+    });
+
+    expect(d).toEqual({ kind: "deferred", reason: "appointment-busy" });
+    expect(lockAsks).toEqual([]);
+    expect(transition).not.toHaveBeenCalled();
+  });
+});
 
 it("a room rotated while its record was settled leaves the session SCHEDULED: the write fences on the call id loaded before the settle", async () => {
   const db = jest.requireMock("../../lib/prisma").default as {
@@ -214,7 +331,7 @@ it.each([
       now: at(120),
       outages: [],
     });
-    // Only the absent seat, keyed like the 1:1 no-show bell.
+    // Only the absent seat, keyed per seat.
     expect(stageBell.mock.calls.map((c) => c[1])).toEqual(
       Array.from({ length: bells }, () =>
         expect.objectContaining({
@@ -227,16 +344,115 @@ it.each([
   },
 );
 
+it("a proposed negative verdict stages both sides' notices once, inside the write that moved the row", async () => {
+  const db = jest.requireMock("../../lib/prisma").default;
+  await decideSlotOutcome(slot(30), { now: at(120), outages: [] });
+  expect(prepareProposed).toHaveBeenCalledWith({
+    occurrenceId: "occ-1",
+    appointmentId: "apt-1",
+    startsAt: at(0),
+    endsAt: at(60),
+    outcome: "CUT_SHORT",
+    outcomeAt: at(120),
+  });
+  expect(stageNotices).toHaveBeenCalledTimes(1);
+  expect(stageNotices).toHaveBeenCalledWith(db, proposal);
+});
+
+it("a proposal whose notices cannot be prepared is deferred, so the next pass writes the verdict and its notices together", async () => {
+  const failures = { add: jest.fn(), flush: jest.fn() };
+  prepareProposed.mockRejectedValueOnce(new Error("recipient read timed out"));
+
+  const first = await decideSlotOutcome(slot(30), {
+    now: at(120),
+    outages: [],
+    failures,
+  });
+  expect(first).toEqual({ kind: "deferred", reason: "notices-unprepared" });
+  // Nothing written: no outcomeAt, so the report window has not started.
+  expect(transition).not.toHaveBeenCalled();
+  expect(stageNotices).not.toHaveBeenCalled();
+  expect(failures.add).toHaveBeenCalledTimes(1);
+
+  const next = await decideSlotOutcome(slot(30), {
+    now: at(130),
+    outages: [],
+    failures,
+  });
+  expect(next).toMatchObject({ kind: "written", to: "VOIDED", moved: true });
+  expect(transition).toHaveBeenCalledTimes(1);
+  expect(transition.mock.calls[0][1].data.outcomeAt).toEqual(at(130));
+  expect(prepareProposed).toHaveBeenLastCalledWith(
+    expect.objectContaining({ outcomeAt: at(130) }),
+  );
+  expect(stageNotices).toHaveBeenCalledTimes(1);
+});
+
+it("a session whose notices keep failing escalates once it is past the bound, in one finding per run, and is still never written", async () => {
+  const broken = new Error("renderer bundle broken");
+  prepareProposed
+    .mockRejectedValueOnce(broken)
+    .mockRejectedValueOnce(broken)
+    .mockRejectedValueOnce(broken);
+  const stuck: string[] = [];
+  const hours = (h: number) => new Date(at(60).getTime() + h * 3_600_000);
+  const pass = (now: Date) =>
+    decideSlotOutcome(slot(30), {
+      now,
+      outages: [],
+      onNoticesStuck: (id) => stuck.push(id),
+    });
+
+  // Decidable since the room ended at 60 (no settle stamp here): under the bound, a plain deferral.
+  await pass(hours(NOTICES_UNPREPARED_ESCALATE_HOURS - 1));
+  expect(stuck).toEqual([]);
+  await pass(hours(NOTICES_UNPREPARED_ESCALATE_HOURS));
+  await pass(hours(NOTICES_UNPREPARED_ESCALATE_HOURS + 1));
+  expect(stuck).toEqual(["occ-1", "occ-1"]);
+  expect(transition).not.toHaveBeenCalled();
+  expect(stageNotices).not.toHaveBeenCalled();
+
+  await reportNoticesUnprepared(stuck);
+  expect(reportStandingFinding).toHaveBeenCalledTimes(1);
+  expect(reportStandingFinding).toHaveBeenCalledWith(
+    expect.objectContaining({
+      key: "session-outcome-sweep:notices-unprepared",
+      ids: ["occ-1", "count:1"],
+    }),
+    expect.any(Function),
+  );
+  expect(reportSentryMessage).toHaveBeenCalledTimes(1);
+});
+
 it.each([
-  ["not-final", 71],
-  ["unavailable", 71],
+  ["a held session", 60, 1],
+  ["a lost CAS", 30, 0],
+])(
+  "%s stages no proposed-verdict notice",
+  async (_label, hostLeaves, moved) => {
+    transition.mockResolvedValueOnce(moved);
+    await decideSlotOutcome(slot(hostLeaves), { now: at(120), outages: [] });
+    expect(stageNotices).not.toHaveBeenCalled();
+  },
+);
+
+const hoursPastEnd = (hours: number) =>
+  new Date(at(60).getTime() + hours * 3_600_000);
+const FAILED_REQUEST = { kind: "unavailable", throttled: false } as const;
+
+it.each([
+  [{ kind: "not-final" }, 71],
+  [FAILED_REQUEST, 71],
+  // A request that failed says nothing about the session: it is retried at any age, never parked.
+  [FAILED_REQUEST, 73],
+  [FAILED_REQUEST, 2000],
 ] as const)(
-  "Stream answers %s %i h past the end: deferred, nothing written",
-  async (kind, hours) => {
+  "Stream answers %j %i h past the end: deferred, nothing written",
+  async (settlement, hours) => {
     const target = slot(60);
-    settle.mockResolvedValue({ kind });
+    settle.mockResolvedValue(settlement);
     const d = await decideSlotOutcome(target, {
-      now: new Date(at(60).getTime() + hours * 3_600_000),
+      now: hoursPastEnd(hours),
       outages: [],
     });
     expect(d).toEqual({ kind: "deferred", reason: "attendance-unsettled" });
@@ -244,8 +460,76 @@ it.each([
   },
 );
 
+it("a room too fresh to ask Stream is never parked, however old the session; a too-early answer after a read still ages into the park", async () => {
+  const now = hoursPastEnd(80);
+  const base = slot(60);
+  // Rejoined an hour before this run: Stream is not asked yet, so nothing is known.
+  const fresh = {
+    ...base,
+    meeting: {
+      ...base.meeting,
+      lastJoinedAt: new Date(now.getTime() - 3_600_000),
+    },
+  } as unknown as OutcomeSlot;
+  settle.mockResolvedValue({ kind: "too-early" });
+  expect(await decideSlotOutcome(fresh, { now, outages: [] })).toEqual({
+    kind: "deferred",
+    reason: "attendance-unsettled",
+  });
+  expect(transition).not.toHaveBeenCalled();
+
+  // The room was readable, so this too-early is Stream's own answer about a late session.
+  const asked = await decideSlotOutcome(base, { now, outages: [] });
+  expect(asked).not.toEqual({
+    kind: "deferred",
+    reason: "attendance-unsettled",
+  });
+});
+
+it("a stored record answered after this run's own read was throttled still stops the run's Stream reads", async () => {
+  const stream = { throttled: false, deferred: 0 };
+  const ctx = { now: hoursPastEnd(80), outages: [], stream };
+  const first = slot(60);
+  settle.mockResolvedValueOnce({
+    kind: "settled",
+    intervals: stays(60),
+    throttled: true,
+  } as Settlement);
+  const decided = await decideSlotOutcome(first, ctx);
+  expect(decided.kind).not.toBe("deferred");
+  expect(stream).toEqual({ throttled: true, deferred: 0 });
+});
+
+it("after the first throttled read the run asks Stream nothing more: unsettled sessions wait, a stored record is still judged", async () => {
+  const stream = { throttled: false, deferred: 0 };
+  const ctx = { now: hoursPastEnd(80), outages: [], stream };
+  const first = slot(60);
+  settle.mockResolvedValueOnce({ kind: "unavailable", throttled: true });
+  expect(await decideSlotOutcome(first, ctx)).toEqual({
+    kind: "deferred",
+    reason: "attendance-unsettled",
+  });
+  expect(stream).toEqual({ throttled: true, deferred: 1 });
+
+  settle.mockClear();
+  expect(await decideSlotOutcome(slot(60), ctx)).toEqual({
+    kind: "deferred",
+    reason: "attendance-unsettled",
+  });
+  expect(settle).not.toHaveBeenCalled();
+  expect(stream.deferred).toBe(2);
+
+  const stored = slot(60);
+  stored.meeting = { ...stored.meeting!, attendanceSettledAt: at(400) };
+  expect(await decideSlotOutcome(stored, ctx)).toMatchObject({
+    kind: "written",
+    to: "COMPLETED",
+  });
+  expect(stream.deferred).toBe(2);
+});
+
 it.each([
-  ["unavailable", 73],
+  ["not-final", 73],
   ["expired", 2],
 ] as const)(
   "Stream answers %s %i h past the end: parked UNVERIFIED as INCONCLUSIVE, no host attribution",

@@ -23,9 +23,6 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
 
-/** Next data-cache tag of the public Replays list. */
-export const PUBLIC_RECORDINGS_TAG = "recordings";
-
 const EXPERTS_DIRECTORY = "/explore/experts";
 const ORGANISATIONS_DIRECTORY = "/explore/enterprise/organisations";
 const PROGRAMS_DIRECTORY = "/explore/programs";
@@ -44,9 +41,8 @@ export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
   // Landing page reads getHomeExperts (tags: experts, home); the directory reads
   // getExpertsMetadata + getCuratedExperts (tag: experts).
   revalidateTag("experts");
-  // Product and replay cards carry the creator's name and avatar.
+  // Product cards carry the creator's name and avatar.
   revalidateTag(PUBLIC_PRODUCTS_TAG);
-  revalidateTag(PUBLIC_RECORDINGS_TAG);
   // A verification flip shows or hides the expert's programs (getCuratedPrograms, tag programs).
   revalidateTag(PROGRAMS_TAG);
   revalidatePath("/");
@@ -73,7 +69,8 @@ export function purgeReviewSurfaces(consultantProfileId?: string | null): void {
 
 /**
  * An organisation entered, left, or changed on the public surfaces — isPublic
- * toggle, status move to/from ACTIVE, branding or name edits.
+ * toggle, status move to/from ACTIVE, hosting toggle, soft delete, branding or
+ * name edits.
  *
  * Pass every slug the change touches. A slug rename moves the page's URL, so the
  * OLD slug has to be purged as well or its stale document keeps being served
@@ -83,29 +80,25 @@ export function purgeOrgSurfaces(
   ...slugs: (string | null | undefined)[]
 ): void {
   revalidatePath(ORGANISATIONS_DIRECTORY);
+  // Whether the organisation may sell decides which of its products the marketplace lists.
+  revalidateTag(PUBLIC_PRODUCTS_TAG);
   for (const slug of new Set(slugs.filter(Boolean))) {
     revalidatePath(`${ORGANISATIONS_DIRECTORY}/${slug}`);
   }
 }
 
-/** A digital product went on or off sale or its live listing changed: its page and the creator's profile section. */
+/** A digital product went on or off sale or its live listing changed: its page and its seller's page. */
 export function purgeDigitalProductSurfaces(product: {
-  consultantProfileId: string;
+  consultantProfileId: string | null;
   slug: string;
+  organization?: { slug: string } | null;
 }): void {
-  revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  if (product.consultantProfileId) {
+    revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  } else if (product.organization) {
+    revalidatePath(`${ORGANISATIONS_DIRECTORY}/${product.organization.slug}`);
+  }
   revalidatePath(`/explore/products/${product.slug}`);
   revalidateTag(PUBLIC_PRODUCTS_TAG);
   revalidatePath("/explore/products");
-}
-
-/** Replays left the public listing or their listing changed: the Replays tab, its list cache and each detail page. */
-export function purgeRecordingSurfaces(
-  slugs: (string | null | undefined)[] = [],
-): void {
-  revalidateTag(PUBLIC_RECORDINGS_TAG);
-  revalidatePath("/explore/products");
-  for (const slug of new Set(slugs.filter(Boolean))) {
-    revalidatePath(`/explore/recordings/${slug}`);
-  }
 }

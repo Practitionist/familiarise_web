@@ -187,7 +187,7 @@ export default function RefundPolicyPage() {
                 <ul>
                   <li>{REFUND_POLICY_COPY.subscription}</li>
                   <li>{REFUND_POLICY_COPY.freezeRule}</li>
-                  <li>{REFUND_POLICY_COPY.expertCancel}</li>
+                  <li>{REFUND_POLICY_COPY.subscriptionExpertCancel}</li>
                 </ul>
               </div>
 
@@ -221,13 +221,29 @@ export default function RefundPolicyPage() {
                   <ul>
                     <li>
                       One-on-one consultation: a host no-show or a session cut
-                      short by the host is cancelled with a full, automatic
-                      refund of the amount you paid (see Section 6).
+                      short by the host is refunded in full, automatically, for
+                      the amount you paid (see Section 6). We confirm what we
+                      recorded after a 48-hour window from our record of the
+                      session, or sooner if you confirm it; the notice we send
+                      you gives the date that window closes. A host no-show is
+                      then cancelled and refunded. A session cut short is
+                      refunded 14 days after that.
                     </li>
                     <li>
-                      Live classes and webinars: a voided session is offered as
-                      a free make-up within 14 days; if the make-up isn&apos;t
-                      taken, that session is refunded automatically.
+                      Either side can report a problem with the record inside
+                      that window. If the call record is incomplete, or the
+                      other side tells us otherwise, our team checks it before
+                      anything is applied.
+                    </li>
+                    <li>
+                      Live classes: a voided session is offered as a free
+                      make-up within 14 days; if the make-up isn&apos;t taken,
+                      that session is refunded automatically.
+                    </li>
+                    <li>
+                      Webinars: a webinar has no make-up. A voided webinar
+                      session is refunded automatically 14 days after we confirm
+                      what we recorded.
                     </li>
                     <li>
                       Subscription plans: a voided session returns to your
@@ -243,12 +259,12 @@ export default function RefundPolicyPage() {
                   </p>
                   <ul>
                     <li>
-                      A learner no-show is not refunded. You&apos;ll get a
-                      support link on the appointment if you couldn&apos;t get
-                      in, along with a link to the session recording when your
-                      plan records sessions and a recording exists. Our support
-                      team can review and correct the outcome if it was recorded
-                      incorrectly.
+                      A learner no-show is not refunded. We tell you what we
+                      recorded and give you 48 hours from our record to report
+                      it if you were there or couldn&apos;t get in, with a link
+                      to the session recording when your plan records sessions
+                      and a recording exists. Our support team can review and
+                      correct the outcome if it was recorded incorrectly.
                     </li>
                   </ul>
                 </div>
@@ -288,8 +304,9 @@ export default function RefundPolicyPage() {
                 <li>Duplicate or erroneous charges</li>
                 <li>
                   You are removed from a webinar or class and support overturns
-                  the removal, or does not decide it within 72 hours: whatever
-                  is still unrefunded on your seat (see Terms 6.4)
+                  the removal (whatever is still unrefunded on your seat), or
+                  does not decide it within 72 hours (the sessions that had not
+                  been delivered when you were removed); see Terms 6.4
                 </li>
               </ul>
 

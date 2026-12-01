@@ -8,11 +8,13 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
 import { requireApiSession } from "@/lib/auth-helpers";
+import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { updateDigitalProductSchema } from "@/schemas/digital-products";
 import {
   jsonError,
   parseBody,
-  requireOwnedProduct,
+  requireProductManager,
+  viewerManagesProduct,
 } from "@/lib/digital-products/creator";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
@@ -33,6 +35,7 @@ const OWNER_ASSET_SELECT = {
   originalName: true,
   mimeType: true,
   sizeBytes: true,
+  durationSeconds: true,
   order: true,
   version: true,
   status: true,
@@ -40,6 +43,8 @@ const OWNER_ASSET_SELECT = {
   verifiedAt: true,
   supersededAt: true,
   createdAt: true,
+  // A PENDING file's multipart session, so the editor can offer to resume it.
+  multipartUpload: { select: { status: true } },
 } as const satisfies Prisma.DigitalProductAssetSelect;
 
 /** Each lineage's live versions, its previous version and the latest rejected uploads. */
@@ -79,6 +84,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
     select: {
       id: true,
       consultantProfileId: true,
+      organizationId: true,
       title: true,
       subtitle: true,
       slug: true,
@@ -89,6 +95,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
       visibility: true,
       coverImagePath: true,
       previewAssetId: true,
+      allowVideoDownload: true,
       takenDownAt: true,
       takedownReason: true,
       publishedAt: true,
@@ -97,7 +104,13 @@ export async function GET(_request: Request, { params }: RouteParams) {
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
-  if (viewerProfileId === product.consultantProfileId) {
+  const manages =
+    !auth.error &&
+    (await viewerManagesProduct(
+      { consultantProfileId: viewerProfileId },
+      product,
+    ));
+  if (manages) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),
       prisma.digitalProductPurchase.groupBy({
@@ -118,13 +131,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
       },
     });
   }
-  if (
-    product.status !== "PUBLISHED" ||
-    product.takenDownAt ||
-    product.visibility === "ORG_ONLY"
-  ) {
-    return jsonError(404, "NOT_FOUND", "Product not found");
-  }
+  // The public listing answers exactly when the public pages list the product.
+  const discoverable = await prisma.digitalProduct.findFirst({
+    where: { id: productId, ...digitalProductDiscoverableWhere() },
+    select: { id: true },
+  });
+  if (!discoverable) return jsonError(404, "NOT_FOUND", "Product not found");
   const verified = await prisma.digitalProductAsset.findMany({
     where: { productId, status: "VERIFIED" },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
@@ -160,7 +172,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
 
 export async function PATCH(request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const { product } = owned;
   if (product.takenDownAt) {
@@ -251,7 +263,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
 export async function DELETE(_request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
 
   // Product lock first, as the settle takes it before the purchase CAS.

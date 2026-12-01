@@ -6,16 +6,21 @@ import {
   Award,
   Calendar,
   MapPin,
+  FileCheck2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import { InstitutionLogo } from "@/components/ui/institution-logo";
-import { WorkExperience, Education, Certification } from "@prisma/client";
+import { WorkExperience, Education } from "@prisma/client";
+import type { ConsultantDetailData } from "../types";
+
+type PublicCertification =
+  ConsultantDetailData["user"]["certifications"][number];
 
 interface ExperienceSectionProps {
   workExperiences: WorkExperience[];
   education: Education[];
-  certifications: Certification[];
+  certifications: PublicCertification[];
 }
 
 function formatDate(date: Date | null | undefined): string {
@@ -96,7 +101,9 @@ function EducationCard({ education }: { education: Education }) {
         <h4 className="font-semibold text-foreground">{education.degree}</h4>
         <p className="text-muted-foreground">{education.institution}</p>
         {education.fieldOfStudy && (
-          <p className="text-sm text-muted-foreground">{education.fieldOfStudy}</p>
+          <p className="text-sm text-muted-foreground">
+            {education.fieldOfStudy}
+          </p>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-muted-foreground">
           <span className="flex items-center gap-1">
@@ -118,7 +125,7 @@ function EducationCard({ education }: { education: Education }) {
 function CertificationBadge({
   certification,
 }: {
-  certification: Certification;
+  certification: PublicCertification;
 }) {
   return (
     <div className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-100">
@@ -131,6 +138,13 @@ function CertificationBadge({
           {certification.issuingOrganization}
         </p>
       </div>
+      {/* The file itself is private to its owner and verification staff. */}
+      {certification.documentOnFile && (
+        <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+          <FileCheck2 className="h-3 w-3" aria-hidden />
+          Document on file
+        </span>
+      )}
     </div>
   );
 }
@@ -156,7 +170,9 @@ export function ExperienceSection({
         <div>
           <div className="flex items-center gap-2 mb-4">
             <Briefcase className="w-5 h-5 text-muted-foreground" />
-            <h3 className="text-lg font-semibold text-foreground">Experience</h3>
+            <h3 className="text-lg font-semibold text-foreground">
+              Experience
+            </h3>
             <Badge variant="secondary" className="ml-auto">
               {workExperiences.length}
             </Badge>

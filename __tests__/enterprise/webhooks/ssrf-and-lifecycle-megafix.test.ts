@@ -7,6 +7,16 @@ import path from "node:path";
 import * as Sentry from "@sentry/nextjs";
 
 // Digital product erasure has its own suite; these scrubs own no products.
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../../fixtures/profile-files-erasure-stub"),
+);
+jest.mock("../../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+  retryErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("../../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));
@@ -376,10 +386,16 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       membership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
-      consultantProfile: zeroCount(),
+      // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
+      consultantProfile: {
+        ...zeroCount(),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       consulteeProfile: zeroCount(),
-      trial: zeroCount(),
-      consultation: zeroCount(),
+      trial: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
+      consultation: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
+      subscription: { count: jest.fn().mockResolvedValue(0) },
+      appointment: { count: jest.fn().mockResolvedValue(0) },
       collaborator: emptyFind(),
       erasureRequest: { findFirst: jest.fn().mockResolvedValue(null) },
       session: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },

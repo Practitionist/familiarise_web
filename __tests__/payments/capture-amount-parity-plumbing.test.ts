@@ -104,6 +104,12 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+// Routing reads the app's rows; in this suite every order is a booking payment's.
+jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
+  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
+}));
+
 jest.mock("../../lib/payments/payouts", () => ({
   createEarningsFromPayment: (...a: unknown[]) =>
     mockParityState.createEarningsFromPayment(...a),
@@ -151,10 +157,6 @@ jest.mock("../../lib/payments/core/razorpay", () => ({}));
 jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: jest.fn(),
   handleOverageMemberFailure: jest.fn(),
-}));
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: jest.fn(),
-  handleRecordingPurchaseFailure: jest.fn(),
 }));
 
 jest.mock("../../app/api/webhooks/utils", () => {

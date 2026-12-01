@@ -75,24 +75,27 @@ jest.mock("../../lib/prisma", () => ({
           async ({ where }: { where: Parameters<typeof keyOf>[0] }) =>
             rows.get(keyOf(where)) ?? null,
         ),
-        update: jest.fn(
+        // Completion and release address the claim by its flat identity.
+        updateMany: jest.fn(
           async ({
             where,
             data,
           }: {
-            where: Parameters<typeof keyOf>[0];
+            where: Record<string, string>;
             data: Record<string, unknown>;
           }) => {
-            const k = keyOf(where);
+            const k = `${where.scope}|${where.key}|${where.userId}`;
+            if (!rows.has(k)) return { count: 0 };
             rows.set(k, { ...rows.get(k), ...data });
-            return rows.get(k);
+            return { count: 1 };
           },
         ),
-        delete: jest.fn(
-          async ({ where }: { where: Parameters<typeof keyOf>[0] }) => {
-            rows.delete(keyOf(where));
-            return {};
-          },
+        deleteMany: jest.fn(
+          async ({ where }: { where: Record<string, string> }) => ({
+            count: rows.delete(`${where.scope}|${where.key}|${where.userId}`)
+              ? 1
+              : 0,
+          }),
         ),
       };
     })(),
@@ -113,6 +116,7 @@ jest.mock("../../lib/rate-limit", () => ({
   rescheduleAppointmentLimiter: {},
 }));
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   __esModule: true,
   withAppointmentLock: jest.fn(
     async (_id: string, fn: () => Promise<unknown>) => fn(),
@@ -1526,6 +1530,56 @@ describe("Cancel Route Handler - POST", () => {
         },
         data: { status: "CANCELLED" },
       });
+    });
+  });
+
+  // ─── A live payment dispute ─────────────────────────────────────────────
+
+  describe("an open payment dispute", () => {
+    beforeEach(() => {
+      (prisma.dispute.findFirst as jest.Mock).mockResolvedValue({ id: "dp-1" });
+    });
+    afterEach(() => {
+      (prisma.dispute.findFirst as jest.Mock).mockResolvedValue(null);
+    });
+
+    it("refuses to cancel a 1:1 booking", async () => {
+      const res = await cancelHandler(
+        makeCancelRequest("apt-1"),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("DISPUTE_ACTIVE");
+      expect(mockTx.consultation.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("on one seat does not block cancelling the class for every seat", async () => {
+      (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+        makeClassAppointment(),
+      );
+
+      const res = await cancelHandler(
+        makeCancelRequest("apt-1"),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mockTx.class.updateMany).toHaveBeenCalled();
+    });
+
+    it("on one seat does not block cancelling the webinar", async () => {
+      (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+        makeWebinarAppointment(),
+      );
+
+      const res = await cancelHandler(
+        makeCancelRequest("apt-1"),
+        makeParams("apt-1"),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mockTx.webinar.updateMany).toHaveBeenCalled();
     });
   });
 

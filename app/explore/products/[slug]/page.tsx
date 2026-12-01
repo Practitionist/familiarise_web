@@ -2,12 +2,19 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, FileText, PlayCircle } from "lucide-react";
 
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
-import { getDigitalProductForViewer } from "@/lib/data/digital-products-public";
+import {
+  getDigitalProductForViewer,
+  type PublicProductFile,
+} from "@/lib/data/digital-products-public";
+import {
+  isOrgCatalogManager,
+  sellerLabel,
+} from "@/lib/digital-products/seller";
 import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
 import {
   findDigitalProductEntitlement,
@@ -16,6 +23,8 @@ import {
 import {
   DIGITAL_PRODUCT_CATEGORY_LABEL,
   digitalProductLibraryHref,
+  formatRunningTime,
+  isDigitalProductVideo,
 } from "@/lib/digital-products/constants";
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
 import {
@@ -40,7 +49,22 @@ const DOWNLOAD_NOTICES: Record<string, string> = {
     "The expert removed that file, so its link no longer works. Your current files are below.",
   "file-missing":
     "That download link is out of date. Your current files are below.",
+  "video-stream-only":
+    "The expert lets buyers watch these videos here but not download them. Press Play below.",
 };
+
+/** "4 videos · 1 h 12 min" for a video product, "3 files" for any other. */
+function contentsLine(files: readonly PublicProductFile[]): string {
+  const videos = files.filter((f) => isDigitalProductVideo(f.mimeType));
+  if (videos.length === 0) {
+    return `${files.length} ${files.length === 1 ? "file" : "files"}`;
+  }
+  const count = `${videos.length} ${videos.length === 1 ? "video" : "videos"}`;
+  const total = formatRunningTime(
+    videos.reduce((sum, v) => sum + (v.durationSeconds ?? 0), 0),
+  );
+  return total ? `${count} · ${total}` : count;
+}
 
 export async function generateMetadata({
   params,
@@ -79,7 +103,12 @@ export default async function DigitalProductPage({
 
   let viewer: ProductViewer = { kind: "signed-out" };
   if (user?.id) {
-    if (user.consultantProfileId === product.creator.consultantProfileId) {
+    const { organizationId } = product.creator;
+    const manages =
+      product.creator.kind === "organization" && organizationId
+        ? await isOrgCatalogManager(prisma, user.id, organizationId)
+        : user.consultantProfileId === product.creator.consultantProfileId;
+    if (manages) {
       viewer = { kind: "owner" };
     } else {
       const entitlement = await findDigitalProductEntitlement(
@@ -127,22 +156,26 @@ export default async function DigitalProductPage({
           buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
         });
 
-  const expertHref = `/explore/experts/${product.creator.consultantProfileId}`;
+  const seller = product.creator;
+  const sellerName = sellerLabel(seller);
+  const breadcrumb =
+    seller.kind === "expert" && seller.consultantProfileId
+      ? publicBreadcrumbItems(
+          { id: seller.consultantProfileId, name: seller.name },
+          product.title,
+        )
+      : [
+          { label: "Products", href: "/explore/products" },
+          { label: sellerName, ...(seller.href ? { href: seller.href } : {}) },
+          { label: product.title },
+        ];
   const libraryHref = viewer.kind === "owned" ? viewer.libraryHref : null;
 
   // DOM order is the mobile order: header, purchase panel, then the long description.
   return (
     <div className="container mx-auto grid max-w-5xl gap-x-8 gap-y-6 px-4 py-6 sm:py-10 lg:grid-cols-[1.6fr_1fr]">
       <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground lg:col-span-2">
-        <PublicBreadcrumb
-          items={publicBreadcrumbItems(
-            {
-              id: product.creator.consultantProfileId,
-              name: product.creator.name,
-            },
-            product.title,
-          )}
-        />
+        <PublicBreadcrumb items={breadcrumb} />
         {libraryHref && (
           <Link
             href={libraryHref}
@@ -175,7 +208,7 @@ export default async function DigitalProductPage({
         <div className="space-y-3">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
             {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]} ·{" "}
-            {product.fileCount} {product.fileCount === 1 ? "file" : "files"}
+            {contentsLine(product.files)}
           </span>
           <h1 className="break-words text-2xl font-bold tracking-tight">
             {product.title}
@@ -185,13 +218,17 @@ export default async function DigitalProductPage({
           )}
           <p className="text-sm text-muted-foreground">
             By{" "}
-            <Link
-              href={expertHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              {product.creator.name ?? "this expert"}
-            </Link>
-            {product.creator.headline ? ` · ${product.creator.headline}` : ""}
+            {seller.href ? (
+              <Link
+                href={seller.href}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                {sellerName}
+              </Link>
+            ) : (
+              <span className="font-medium text-foreground">{sellerName}</span>
+            )}
+            {seller.headline ? ` · ${seller.headline}` : ""}
           </p>
         </div>
       </div>
@@ -212,13 +249,13 @@ export default async function DigitalProductPage({
           quote={quote}
           viewer={viewer}
         />
-        {viewer.kind !== "owner" && (
+        {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
           <Link
-            href={`${expertHref}#sessions`}
+            href={`${seller.href}#sessions`}
             className="block rounded-lg border p-3 text-sm transition-colors hover:bg-muted"
           >
             <span className="font-medium">
-              Book a session with {product.creator.name ?? "this expert"}
+              Book a session with {seller.name ?? "this expert"}
             </span>
             <span className="block text-xs text-muted-foreground">
               Talk it through 1:1 or see their other services.
@@ -242,10 +279,17 @@ export default async function DigitalProductPage({
             <ul className="divide-y rounded-lg border text-sm">
               {product.files.map((file) => (
                 <li key={file.id} className="flex items-center gap-3 p-3">
-                  <FileText
-                    className="h-4 w-4 shrink-0 text-muted-foreground"
-                    aria-hidden
-                  />
+                  {isDigitalProductVideo(file.mimeType) ? (
+                    <PlayCircle
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  ) : (
+                    <FileText
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  )}
                   <span
                     className="min-w-0 flex-1 break-words"
                     title={file.originalName}
@@ -253,7 +297,8 @@ export default async function DigitalProductPage({
                     {file.originalName}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatFileSize(file.sizeBytes)}
+                    {formatRunningTime(file.durationSeconds) ??
+                      formatFileSize(file.sizeBytes)}
                   </span>
                 </li>
               ))}
