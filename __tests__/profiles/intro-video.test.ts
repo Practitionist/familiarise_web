@@ -366,6 +366,16 @@ describe("commitIntroVideo", () => {
     ["HEVC", mp4({ codec: "hvc1" }), undefined, "VIDEO_UNPLAYABLE"],
     ["121 s", mp4({ seconds: 121 }), undefined, "VIDEO_TOO_LONG"],
     ["51 MB", mp4(), 51 * 1024 * 1024, "VIDEO_TOO_LARGE"],
+    [
+      "a fragmented file with no readable length",
+      concat(
+        ftyp(),
+        box("moov", mvhd(0, 1000), video(), audio(), box("mvex")),
+        mdat(2048),
+      ),
+      undefined,
+      "VIDEO_LENGTH_UNKNOWN",
+    ],
   ])(
     "rejects %s, deletes it from staging, never publishes it and leaves the columns alone",
     async (_label, bytes, size, code) => {
