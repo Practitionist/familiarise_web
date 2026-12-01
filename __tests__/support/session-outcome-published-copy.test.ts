@@ -67,3 +67,58 @@ it("the consultation answer separates an expert who never joined (refunded after
     "isn't there for enough",
   );
 });
+
+const between = (from: string, to: string) =>
+  refundPolicy.slice(refundPolicy.indexOf(from), refundPolicy.indexOf(to));
+const platformIssues = between(
+  "8.1 Platform Technical Issues",
+  "8.2 User-Side",
+);
+const eligibleForRefund = between("4.1 Eligible for Refund", "4.2");
+
+describe("refund policy 8.1, a session lost to a platform outage", () => {
+  it("gives a consultation the incident rebook, then the full refund", () => {
+    expect(platformIssues).toContain(
+      "when we declare a platform incident, you can rebook the session free within 48 hours, into a slot up to 30 days away; if you don't rebook, we refund you in full automatically.",
+    );
+    expect(platformIssues).toContain(
+      "For an outage we have not declared, the booking is refunded in full automatically 14 days after we confirm what we recorded",
+    );
+  });
+
+  it("gives a class a make-up within 14 days that a seat may skip, else an automatic refund", () => {
+    expect(platformIssues).toContain(
+      "Class: the host can schedule a free make-up session within 14 days; you can skip it for an early refund of that session. If no make-up is scheduled in 14 days, that session is refunded automatically",
+    );
+  });
+
+  it("says a webinar has no make-up and refunds each seat in full within 14 days", () => {
+    expect(platformIssues).toContain(
+      "Webinar: a webinar has no make-up. Each seat is refunded in full, automatically, within 14 days of our confirming what happened",
+    );
+  });
+
+  it("puts a plan session back in the plan and moves its end 7 days after a declared incident", () => {
+    expect(platformIssues).toContain(
+      "Subscription: the session goes back in your plan, and after a platform incident we declare, your plan's end date also moves 7 days later.",
+    );
+  });
+
+  it("counts only seats held before the session started", () => {
+    expect(platformIssues).toContain(
+      "A seat counts for a voided session only if it was held before that session started",
+    );
+  });
+
+  it("never offers a webinar a make-up, here or in 4.1", () => {
+    for (const text of [platformIssues, eligibleForRefund]) {
+      expect(text).not.toMatch(
+        /(classes and webinars|class or webinar)[^.]*(make-up|replacement session)/i,
+      );
+    }
+    expect(platformIssues).not.toMatch(/webinar[^.]*offer[^.]*make-up/i);
+    expect(eligibleForRefund).toContain(
+      "a webinar session is voided (a webinar has no make-up)",
+    );
+  });
+});
