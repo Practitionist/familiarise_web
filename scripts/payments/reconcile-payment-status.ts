@@ -623,6 +623,8 @@ async function reconcilePaymentStatusUnlocked(
       break;
     }
     totalProcessed++;
+    // A closed order another door is confirming keeps its place for the next run.
+    let keepPlace = false;
     try {
       // #1861 P4b — every key is written each row ("none" when unknown), so a
       // captured error never carries a previous row's ids.
@@ -693,6 +695,7 @@ async function reconcilePaymentStatusUnlocked(
           if (err instanceof CaptureLockBusyError) {
             console.log(`   Skipped: another door is confirming ${payment.id}`);
             skippedCount++;
+            keepPlace = true;
             continue;
           }
           const msg = err instanceof Error ? err.message : String(err);
@@ -984,7 +987,9 @@ async function reconcilePaymentStatusUnlocked(
     } finally {
       try {
         // Attempted timeouts rotate too; an unstarted candidate never reaches this block.
-        await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
+        if (!keepPlace) {
+          await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
+        }
       } catch (error) {
         errors.push(
           `Polling cursor Payment ${payment.id}: ${error instanceof Error ? error.message : String(error)}`,

@@ -887,6 +887,19 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
+  it("leaves a closed order held by another door unstamped, so its last read is not lost", async () => {
+    closedOrderCapture();
+    closedCaptureSuccess.mockRejectedValueOnce(
+      new CaptureLockBusyError("order_closed"),
+    );
+    const stamp = (prisma.$executeRaw as jest.Mock).mockClear();
+
+    await reconcilePaymentStatus();
+
+    expect(closedCaptureSuccess).toHaveBeenCalledTimes(1);
+    expect(stamp.mock.calls.map((c) => c[1])).not.toContain("pay-closed");
+  });
+
   it("counts a closed order's lock timeout from a later statement as a refund failure", async () => {
     closedOrderCapture();
     closedCaptureSuccess.mockRejectedValueOnce(lockTimeout());
