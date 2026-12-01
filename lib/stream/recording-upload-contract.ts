@@ -33,7 +33,13 @@ const contentFingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const openUploadBodySchema = z.object({
   occurrenceId: z.string().min(1).max(64),
-  originalName: z.string().trim().min(1).max(255),
+  // Postgres text cannot hold NUL; any other character is a valid file name.
+  originalName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .refine((name) => !name.includes("\u0000")),
   sizeBytes: z.number().int().min(1).max(UPLOAD_MAX_BYTES),
   attested: z.boolean(),
   contentFingerprint: contentFingerprintSchema,
