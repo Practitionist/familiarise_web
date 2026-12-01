@@ -16,6 +16,11 @@
  */
 
 // Session-document erasure has its own suite; this one pins the vendors.
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));

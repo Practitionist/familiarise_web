@@ -1,0 +1,529 @@
+/**
+ * @jest-environment node
+ */
+
+import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
+
+/** Every R2 call and transaction boundary, in order: no R2 call may sit inside the transaction. */
+const events: string[] = [];
+const file = { bytes: concat(ftyp(), moov(video(), audio())) };
+/** The signal each R2 read got, and a HEAD a test makes hang. */
+const probe = {
+  signals: [] as Array<AbortSignal | undefined>,
+  head: null as null | ((signal?: AbortSignal) => Promise<unknown>),
+};
+
+jest.mock("@/lib/auth-server", () => ({
+  __esModule: true,
+  getSession: async () => ({
+    user: { id: "host-1", consultantProfileId: "cp-1" },
+  }),
+}));
+jest.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: async () => null,
+  streamApiLimiter: {},
+}));
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("@/lib/storage/r2-client", () => ({
+  ...jest.requireActual("@/lib/storage/r2-client"),
+  headR2Object: async (o: { signal?: AbortSignal }) => {
+    events.push("r2:head");
+    probe.signals.push(o.signal);
+    if (probe.head) return probe.head(o.signal);
+    return { contentLength: file.bytes.length, etag: '"e"' };
+  },
+  getR2ObjectRange: async (o: {
+    start: number;
+    endInclusive: number;
+    signal?: AbortSignal;
+  }) => {
+    events.push("r2:range");
+    probe.signals.push(o.signal);
+    return file.bytes.slice(o.start, o.endInclusive + 1);
+  },
+  abortR2MultipartUpload: async () => {
+    events.push("r2:abort");
+    return { success: true };
+  },
+  deleteR2Object: async () => {
+    events.push("r2:delete");
+    return { success: true };
+  },
+}));
+const announce = jest.fn(async () => {
+  events.push("announce");
+});
+jest.mock("@/lib/stream/recording-handlers", () => ({
+  stageAndSendRecordingReadyNotifications: (...a: unknown[]) =>
+    announce(...(a as [])),
+}));
+/** Runs while the appointment lock is taken, as a concurrent request committing meanwhile would. */
+const whileLocking = { run: null as null | (() => void) };
+jest.mock("@/lib/documents/upload-pipeline", () => ({
+  lockAppointment: async () => {
+    events.push("lock");
+    whileLocking.run?.();
+  },
+}));
+
+const state = {
+  upload: null as Record<string, unknown> | null,
+  rows: [] as unknown[],
+  /** The status the session holds when the final CAS runs. */
+  statusAtCommit: "ASSEMBLED",
+  /** The status a read on `tx` after the lock sees. */
+  statusOnTx: "ASSEMBLED",
+  /** Postgres refuses every statement of an aborted transaction until it rolls back to a savepoint. */
+  txAborted: false,
+};
+const sql: string[] = [];
+const unlessAborted = () => {
+  if (state.txAborted) {
+    throw Object.assign(new Error("current transaction is aborted"), {
+      code: "25P02",
+    });
+  }
+};
+const tx = {
+  meeting: {
+    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      unlessAborted();
+      return { id: "m-new", ...data };
+    }),
+    findUnique: jest.fn(async (): Promise<unknown> => {
+      unlessAborted();
+      return null;
+    }),
+  },
+  $executeRaw: jest.fn(async (strings: TemplateStringsArray) => {
+    const text = strings.join("?");
+    sql.push(text);
+    if (text.startsWith("ROLLBACK TO SAVEPOINT")) state.txAborted = false;
+    else unlessAborted();
+    return 0;
+  }),
+  recording: {
+    create: jest.fn(async () => {
+      unlessAborted();
+      // The first verify already committed this pre-allocated id.
+      if (state.statusOnTx === "DONE") {
+        throw Object.assign(new Error("dup"), { code: "P2002" });
+      }
+      return {};
+    }),
+  },
+  appointmentOccurrence: { findMany: async () => state.rows },
+  subscription: { findUnique: async () => null },
+  multipartUpload: {
+    findUnique: jest.fn(async () => {
+      unlessAborted();
+      return { status: state.statusOnTx };
+    }),
+    updateMany: jest.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: { status: string };
+        data: { status: string };
+      }) => {
+        events.push(`cas:${where.status}->${data.status}`);
+        const current =
+          data.status === "DONE" ? state.statusAtCommit : "ASSEMBLED";
+        return { count: current === where.status ? 1 : 0 };
+      },
+    ),
+  },
+};
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    multipartUpload: {
+      findFirst: async () => state.upload,
+      updateMany: (a: never) => tx.multipartUpload.updateMany(a),
+    },
+    appointmentOccurrence: { findMany: async () => state.rows },
+    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    subscription: { findUnique: async () => null },
+    $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
+      events.push("tx:begin");
+      try {
+        return await fn(tx);
+      } finally {
+        events.push("tx:end");
+      }
+    },
+  },
+}));
+
+import { NextRequest } from "next/server";
+
+import { POST } from "@/app/api/stream/recordings/uploads/[uploadId]/verify/route";
+
+const created = new Date("2026-11-28T09:00:00Z");
+const upload = (over: Record<string, unknown> = {}) => ({
+  id: "s-1",
+  status: "ASSEMBLED",
+  storageKey: "recordings/r-1/upload-s-1.mp4",
+  r2UploadId: "u-1",
+  sizeBytes: file.bytes.length,
+  partSizeBytes: 16 * 1024 * 1024,
+  originalName: "talk.mp4",
+  occurrenceId: "occ-1",
+  recordingId: "r-1",
+  uploadedById: "host-1",
+  rejectReason: null,
+  expiresAt: new Date(Date.now() + 60_000),
+  createdAt: created,
+  ...over,
+});
+const plan = {
+  consultantProfileId: "cp-1",
+  recordingEnabled: true,
+  title: "Python",
+  organizationId: null,
+  consultantProfile: { user: { name: "Host" } },
+};
+const startsAt = new Date(Date.now() - 3 * 60 * 60 * 1000);
+const endsAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+const gateRow = (over: Record<string, unknown> = {}) => ({
+  id: "occ-1",
+  ordinal: 1,
+  appointmentId: "apt-1",
+  startsAt,
+  endsAt,
+  isTentative: false,
+  deletedAt: null,
+  hostCancelledAt: null,
+  completionStatus: "UNVERIFIED",
+  outcome: "OFFLINE",
+  consultantProfileId: null,
+  meeting: null,
+  multipartUploads: [{ id: "s-1", uploadedById: "host-1" }],
+  appointment: {
+    id: "apt-1",
+    organizationId: "org-1",
+    deletedAt: null,
+    organization: { streamRecordingRetentionDays: null },
+    consultationId: null,
+    webinarId: null,
+    classId: "cls-1",
+    subscription: null,
+    trial: null,
+    occurrences: [{ endsAt }],
+    webinar: null,
+    class: { id: "cls-1", classPlan: { ...plan, collaborators: [] } },
+    consultation: null,
+    participants: [],
+  },
+  ...over,
+});
+
+const verify = async () => {
+  const res = await POST(
+    new NextRequest(
+      "http://localhost/api/stream/recordings/uploads/s-1/verify",
+      { method: "POST" },
+    ),
+    { params: Promise.resolve({ uploadId: "s-1" }) },
+  );
+  return { status: res.status, json: await res.json() };
+};
+const insideTx = () =>
+  events.slice(events.indexOf("tx:begin"), events.indexOf("tx:end"));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  events.length = 0;
+  file.bytes = concat(ftyp(), moov(video(), audio()));
+  state.upload = upload();
+  state.rows = [gateRow()];
+  state.statusAtCommit = "ASSEMBLED";
+  state.statusOnTx = "ASSEMBLED";
+  state.txAborted = false;
+  sql.length = 0;
+  whileLocking.run = null;
+  probe.signals.length = 0;
+  probe.head = null;
+});
+
+describe("the server probe's deadline", () => {
+  it("passes one signal to the HEAD and to every range read", async () => {
+    expect((await verify()).status).toBe(200);
+    const [head, ...ranges] = probe.signals;
+    expect(head).toBeInstanceOf(AbortSignal);
+    expect(ranges.length).toBeGreaterThan(0);
+    for (const signal of ranges) expect(signal).toBe(head);
+  });
+
+  it("cuts a HEAD that never answers at the same deadline and opens no transaction", async () => {
+    jest.useFakeTimers();
+    try {
+      let headStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        headStarted = resolve;
+      });
+      probe.head = (signal) =>
+        new Promise((_resolve, reject) => {
+          headStarted();
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        });
+      const pending = verify();
+      await started;
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(await pending).toEqual({
+        status: 503,
+        json: expect.objectContaining({ code: "STORAGE_UNAVAILABLE" }),
+      });
+      expect(events).toEqual(["r2:head"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
+  it("creates the Meeting when absent, born ended and settled so no sweep reads Stream for it", async () => {
+    const res = await verify();
+    expect(res).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+    expect(tx.meeting.create).toHaveBeenCalledWith({
+      data: {
+        appointmentOccurrenceId: "occ-1",
+        streamCallId: "occurrence-occ-1",
+        organizationId: "org-1",
+        endedAt: endsAt,
+        endedReason: "stream_not_found",
+        attendanceSettledAt: expect.any(Date),
+        platform: "STREAM",
+      },
+    });
+    expect(tx.recording.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        id: "r-1",
+        title: expect.stringMatching(/^Class: Python - /),
+        recordingUrl: "",
+        durationInMinutes: 2,
+        recordedAt: startsAt,
+        status: "AVAILABLE",
+        storageType: "PLATFORM",
+        origin: "UPLOAD",
+        storagePath: "recordings/r-1/upload-s-1.mp4",
+        resolution: "1280x720",
+        codec: "h264",
+        uploadedById: "host-1",
+        uploadAttestedAt: created,
+        meetingId: "m-new",
+        organizationId: "org-1",
+      }),
+    });
+    expect(events).toEqual([
+      "r2:head",
+      "r2:range",
+      "tx:begin",
+      "lock",
+      "cas:ASSEMBLED->DONE",
+      "tx:end",
+      "announce",
+    ]);
+  });
+
+  it("reuses an existing Meeting and stamps no attestation on a 1:1", async () => {
+    const row = gateRow({
+      meeting: {
+        id: "m-1",
+        isRecording: false,
+        endedAt: endsAt,
+        recordings: [],
+        _count: { recordings: 0 },
+        recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+      },
+    });
+    state.rows = [
+      {
+        ...row,
+        appointment: {
+          ...row.appointment,
+          classId: null,
+          class: null,
+          consultationId: "c-1",
+          consultation: { consultationPlan: plan },
+          participants: [{ userId: "learner-1" }],
+        },
+      },
+    ];
+    expect((await verify()).status).toBe(200);
+    expect(tx.meeting.create).not.toHaveBeenCalled();
+    expect(tx.recording.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        meetingId: "m-1",
+        uploadAttestedAt: null,
+      }),
+    });
+  });
+
+  it("loses cleanly when erasure or a cancel aborted the session meanwhile", async () => {
+    state.statusAtCommit = "ABORTED";
+    const res = await verify();
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "UPLOAD_CLOSED" }),
+    });
+    expect(announce).not.toHaveBeenCalled();
+    expect(insideTx().some((e) => e.startsWith("r2:"))).toBe(false);
+  });
+
+  it("verifies an ASSEMBLED session whose 24-hour session TTL has passed", async () => {
+    state.upload = upload({ expiresAt: new Date(Date.now() - 60_000) });
+    expect(await verify()).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+  });
+
+  it("verify after abort answers closed and touches nothing", async () => {
+    state.upload = upload({ status: "ABORTED" });
+    expect((await verify()).json.code).toBe("UPLOAD_CLOSED");
+    expect(events).toEqual([]);
+  });
+
+  it("rejects an HEVC file before any transaction and deletes its object", async () => {
+    file.bytes = concat(ftyp(), moov(video("hvc1"), audio()));
+    state.upload = upload({ sizeBytes: file.bytes.length });
+    const res = await verify();
+    expect(res).toEqual({
+      status: 200,
+      json: { status: "REJECTED", reason: "UNSUPPORTED_VIDEO_CODEC" },
+    });
+    expect(events).toEqual([
+      "r2:head",
+      "r2:range",
+      "cas:ASSEMBLED->REJECTED",
+      "r2:abort",
+      "r2:delete",
+    ]);
+  });
+
+  it("aborts the session when a gate fails on the re-read, then releases R2 after commit", async () => {
+    const row = gateRow();
+    state.rows = [
+      {
+        ...row,
+        appointment: {
+          ...row.appointment,
+          class: {
+            id: "cls-1",
+            classPlan: {
+              ...plan,
+              consultantProfileId: "cp-other",
+              collaborators: [],
+            },
+          },
+        },
+      },
+    ];
+    const res = await verify();
+    expect(res).toEqual({
+      status: 403,
+      json: expect.objectContaining({ code: "FORBIDDEN" }),
+    });
+    expect(tx.recording.create).not.toHaveBeenCalled();
+    expect(events.slice(events.indexOf("tx:end"))).toEqual([
+      "tx:end",
+      "r2:abort",
+      "r2:delete",
+    ]);
+    expect(insideTx()).toContain("cas:ASSEMBLED->ABORTED");
+  });
+});
+
+describe("verify under the appointment lock", () => {
+  it("answers a second verify of the same upload with the first's success, creating nothing", async () => {
+    state.statusOnTx = "DONE";
+    const res = await verify();
+    expect(res).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+    expect(tx.recording.create).not.toHaveBeenCalled();
+    expect(tx.meeting.create).not.toHaveBeenCalled();
+    expect(announce).toHaveBeenCalled();
+  });
+
+  it("judges retention by the clock read after the lock, not before the probe", async () => {
+    jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const t0 = Date.now();
+      jest.setSystemTime(t0);
+      // An org cap of 7 days from the start puts the deadline one minute after t0.
+      const start = new Date(t0 - 7 * 24 * 60 * 60 * 1000 + 60_000);
+      const row = gateRow({
+        startsAt: start,
+        endsAt: new Date(start.getTime() + 30 * 60 * 1000),
+      });
+      state.rows = [
+        {
+          ...row,
+          appointment: {
+            ...row.appointment,
+            organization: { streamRecordingRetentionDays: 7 },
+          },
+        },
+      ];
+      whileLocking.run = () => jest.setSystemTime(t0 + 2 * 60_000);
+      const res = await verify();
+      expect(res).toEqual({
+        status: 409,
+        json: expect.objectContaining({ code: "RECORDING_RETENTION_PASSED" }),
+      });
+      expect(tx.recording.create).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("adopts the Meeting a room insert committed first, inside the same transaction", async () => {
+    tx.meeting.create.mockImplementationOnce(async () => {
+      unlessAborted();
+      state.txAborted = true;
+      throw Object.assign(new Error("dup"), { code: "P2002" });
+    });
+    tx.meeting.findUnique.mockImplementationOnce(async () => {
+      unlessAborted();
+      return { id: "m-room" };
+    });
+    const res = await verify();
+    expect(res).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+    expect(tx.recording.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ meetingId: "m-room" }),
+    });
+    expect(sql).toEqual([
+      expect.stringMatching(/^SAVEPOINT /),
+      expect.stringMatching(/^ROLLBACK TO SAVEPOINT /),
+    ]);
+  });
+
+  it("refuses when the Meeting a room saved first is recording", async () => {
+    tx.meeting.create.mockImplementationOnce(async () => {
+      unlessAborted();
+      state.txAborted = true;
+      throw Object.assign(new Error("dup"), { code: "P2002" });
+    });
+    tx.meeting.findUnique.mockImplementationOnce(async () => {
+      unlessAborted();
+      return { id: "m-room", isRecording: true };
+    });
+    const res = await verify();
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "RECORDING_IN_PROGRESS" }),
+    });
+    expect(tx.recording.create).not.toHaveBeenCalled();
+    expect(insideTx()).toContain("cas:ASSEMBLED->ABORTED");
+  });
+});
