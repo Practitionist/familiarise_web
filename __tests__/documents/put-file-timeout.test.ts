@@ -9,7 +9,8 @@ import {
 } from "@/lib/documents/direct-upload";
 
 const MB = 1024 * 1024;
-let last: FakeXhr | null = null;
+const sent: FakeXhr[] = [];
+const last = () => sent[sent.length - 1]!;
 
 class FakeXhr {
   status = 0;
@@ -22,12 +23,12 @@ class FakeXhr {
   open() {}
   setRequestHeader() {}
   send() {
-    last = this;
+    sent.push(this);
   }
 }
 
 beforeEach(() => {
-  last = null;
+  sent.length = 0;
   Object.defineProperty(globalThis, "XMLHttpRequest", {
     value: FakeXhr,
     configurable: true,
@@ -43,13 +44,13 @@ function fileOf(size: number): File {
 
 it("sets a deadline that grows with the file and covers a slow link", () => {
   void putFileWithProgress("https://s.test/put", fileOf(MB), "application/pdf");
-  const small = last!.timeout;
+  const small = last().timeout;
   void putFileWithProgress(
     "https://s.test/put",
     fileOf(250 * MB),
     "application/pdf",
   );
-  const large = last!.timeout;
+  const large = last().timeout;
   expect(small).toBeGreaterThanOrEqual(60_000);
   expect(small).toBeLessThan(5 * 60_000);
   expect(large).toBeGreaterThan(small);
@@ -65,7 +66,7 @@ it.each(["ontimeout", "onabort"] as const)(
       fileOf(MB),
       "application/pdf",
     );
-    last![event]?.();
+    last()[event]?.();
     const error = await put.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TypeError);
     expect(asFileActionError(error).code).toBe("NETWORK");
