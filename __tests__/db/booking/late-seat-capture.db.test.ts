@@ -23,7 +23,9 @@ import {
   untilLockWaiter,
 } from "./harness";
 import { CLASS_UNDER_WAY, seedClassUnderWay } from "./harness-class-series";
-import { seedWebinar } from "./harness-seats";
+import { closeUnpaidSeatOrdersAfterAll, seedWebinar } from "./harness-seats";
+
+const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 /** A buyer holding an unpaid seat on a webinar that starts at `startsAt`. */
 async function heldSeatOn(startsAt?: Date) {
@@ -54,6 +56,7 @@ async function heldSeatOn(startsAt?: Date) {
       paymentId: payment.id,
     },
   });
+  seatedOn.push(webinar.appointmentId);
   return { webinar, buyer, seatId: seat.id, paymentId: payment.id };
 }
 
@@ -132,6 +135,7 @@ async function heldSeatOnClassUnderWay() {
       paymentId: payment.id,
     },
   });
+  seatedOn.push(cls.appointmentId);
   return { cls, buyer, seatId: seat.id };
 }
 

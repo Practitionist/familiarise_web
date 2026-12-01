@@ -1,7 +1,12 @@
 /** Webinar sales close when the session starts, through the real checkout on Postgres. */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
+import {
+  closeUnpaidSeatOrdersAfterAll,
+  seatCheckoutInput,
+  seedSeatBuyer,
+  seedWebinar,
+} from "./harness-seats";
 
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
@@ -16,6 +21,7 @@ jest.mock("../../../lib/novu", () =>
 import { handleCheckout } from "../../../lib/payments/checkout";
 
 const MIN = 60_000;
+const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 const seatsOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.count({
@@ -27,6 +33,7 @@ it("holds a seat a minute before the start", async () => {
     capacity: 5,
     startsAt: new Date(Date.now() + MIN),
   });
+  seatedOn.push(webinar.appointmentId);
   const buyer = await seedSeatBuyer();
 
   await handleCheckout(
