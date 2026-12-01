@@ -166,6 +166,14 @@ export function DeleteAccountSection() {
               trials, whether you hosted or attended them.
             </li>
             <li>
+              <strong>Class and webinar recordings are kept:</strong>{" "}
+              Recordings of classes and webinars you hosted or attended are not
+              deleted with your account. People who booked them can still watch
+              them until they are deleted on the usual schedule: 1 year after a
+              webinar or after a class&apos;s last session, or sooner if the
+              organisation running it set a shorter time.
+            </li>
+            <li>
               <strong>Digital products:</strong> Products you sell yourself are
               taken off sale and their files deleted, so buyers can no longer
               download them. Products an organisation sells stay with the
@@ -188,7 +196,7 @@ export function DeleteAccountSection() {
               </Button>
             }
             title="Withdraw consent and delete your account?"
-            description="Your personal data and files will be erased, all active consents withdrawn, and your account permanently closed. This cannot be undone."
+            description="Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone."
             requireTyped={user.email}
             confirmLabel="Delete my account"
             tone="destructive"

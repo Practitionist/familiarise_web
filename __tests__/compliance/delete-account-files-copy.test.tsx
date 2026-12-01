@@ -14,9 +14,11 @@ jest.mock("@/hooks/use-toast", () => ({
 }));
 jest.mock("@/lib/auth/sign-out", () => ({ signOutEverywhere: jest.fn() }));
 jest.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: jest.fn() }));
-// The list is pinned here; the dialog's own behaviour has its own suites.
+// The list and the dialog's sentence are pinned here; the dialog's own behaviour has its own suites.
 jest.mock("@/components/dashboard/ConfirmDialog", () => ({
-  ConfirmDialog: () => null,
+  ConfirmDialog: ({ description }: { description: string }) => (
+    <p data-testid="confirm-description">{description}</p>
+  ),
 }));
 
 import { DeleteAccountSection } from "@/components/dashboard/account/PrivacySection";
@@ -40,5 +42,17 @@ it("lists the files, recordings and products that erasure deletes or keeps", () 
   );
   expect(text).toContain(
     "Free products you claimed are removed; a paid purchase is kept only as a payment record.",
+  );
+});
+
+it("says class and webinar recordings are kept, and the dialog names the exception", () => {
+  render(<DeleteAccountSection />);
+  const text = document.body.textContent ?? "";
+  expect(screen.getByText("Class and webinar recordings are kept:")).toBeTruthy();
+  expect(text).toContain(
+    "Recordings of classes and webinars you hosted or attended are not deleted with your account. People who booked them can still watch them until they are deleted on the usual schedule: 1 year after a webinar or after a class's last session, or sooner if the organisation running it set a shorter time.",
+  );
+  expect(screen.getByTestId("confirm-description")).toHaveTextContent(
+    "Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone.",
   );
 });
