@@ -19,13 +19,26 @@ const store = {
   recordingPaths: [] as string[],
   transferring: [] as { id: string; transferAttempts: number }[],
   namedLookupError: null as Error | null,
+  /** Runs after the recording-path lookup reads, as a verify committing between the reads would. */
+  afterRecordingLookup: null as null | (() => void),
 };
+type Snapshot = Pick<
+  typeof store,
+  "liveKeys" | "recordingPaths" | "transferring"
+>;
+/** What a repeatable-read transaction reads: the rows as they stood when it began. */
+const mockView = { snapshot: null as Snapshot | null };
+const mockSnapshotOf = (): Snapshot => ({
+  liveKeys: [...store.liveKeys],
+  recordingPaths: [...store.recordingPaths],
+  transferring: [...store.transferring],
+});
 const casCount = { value: 1 };
 
 const mockUploads = {
   findMany: jest.fn(async ({ where }: { where: Where }) => {
     if (where.storageKey) {
-      return store.liveKeys
+      return (mockView.snapshot ?? store).liveKeys
         .filter((k) => where.storageKey?.in.includes(k))
         .map((storageKey) => ({ storageKey }));
     }
@@ -44,13 +57,16 @@ const mockUploads = {
 const mockRecordings = {
   findMany: jest.fn(async ({ where }: { where: Where }) => {
     const paths = where.storagePath?.in;
+    const view = mockView.snapshot ?? store;
     if (paths) {
       if (store.namedLookupError) throw store.namedLookupError;
-      return store.recordingPaths
+      const found = view.recordingPaths
         .filter((p) => paths.includes(p))
         .map((storagePath) => ({ storagePath }));
+      store.afterRecordingLookup?.();
+      return found;
     }
-    if (where.status === "TRANSFERRING") return store.transferring;
+    if (where.status === "TRANSFERRING") return view.transferring;
     return [];
   }),
   updateMany: jest.fn(async (_args: unknown) => ({ count: 0 })),
@@ -68,7 +84,19 @@ jest.mock("@/lib/prisma", () => {
       findUnique: (a: never) => mockUploads.findUnique(a),
       deleteMany: (a: never) => mockUploads.deleteMany(a),
     },
-    $transaction: (fn: (tx: unknown) => unknown) => fn(client),
+    $executeRaw: async () => 0,
+    $transaction: async (
+      fn: (tx: unknown) => unknown,
+      opts?: { isolationLevel?: string },
+    ) => {
+      if (opts?.isolationLevel !== "RepeatableRead") return fn(client);
+      mockView.snapshot = mockSnapshotOf();
+      try {
+        return await fn(client);
+      } finally {
+        mockView.snapshot = null;
+      }
+    },
   };
   return { __esModule: true, default: client };
 });
@@ -218,7 +246,9 @@ beforeEach(() => {
     recordingPaths: [],
     transferring: [],
     namedLookupError: null,
+    afterRecordingLookup: null,
   });
+  mockView.snapshot = null;
   casCount.value = 1;
   checkpoint.saved = null;
   r2.listError = null;
@@ -699,6 +729,29 @@ describe("recordings bucket orphan page", () => {
       orphansDeleted: 2,
       orphanPageRefused: null,
       success: true,
+    });
+  });
+
+  it("keeps an old upload's object when its verify commits between the ownership reads", async () => {
+    const uploadKey = "recordings/k/upload-s.mp4";
+    listPage([
+      obj(uploadKey, 60 * 60 * MIN),
+      obj("recordings/n/attempt-1.mp4", OLD),
+    ]);
+    store.recordingPaths = ["recordings/n/attempt-1.mp4"];
+    store.liveKeys = [uploadKey];
+    // The host's verify commits the Recording and the upload's DONE together.
+    store.afterRecordingLookup = () => {
+      store.liveKeys = [];
+      store.recordingPaths = [...store.recordingPaths, uploadKey];
+    };
+
+    const result = await expireRecordings();
+
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      orphansDeleted: 0,
+      orphanPageRefused: null,
     });
   });
 

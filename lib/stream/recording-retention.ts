@@ -997,36 +997,44 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
 
 /**
  * Keys on the page some row names: a recording's object, a live upload's
- * object, or a TRANSFERRING recording's current attempt. A database error throws.
+ * object, or a TRANSFERRING recording's current attempt. The three reads share
+ * one read-only repeatable-read snapshot, so a verify committing between them
+ * cannot hide a key from both. A database error throws.
  */
 async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
     ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
   ];
-  const [recordings, uploads, transferring] = await Promise.all([
-    prisma.recording.findMany({
-      where: { storagePath: { in: keys } },
-      select: { storagePath: true },
-    }),
-    prisma.multipartUpload.findMany({
-      where: {
-        storageKey: { in: keys },
-        status: {
-          in: [MultipartUploadStatus.OPEN, MultipartUploadStatus.ASSEMBLED],
-        },
-      },
-      select: { storageKey: true },
-    }),
-    attemptIds.length > 0
-      ? prisma.recording.findMany({
-          where: {
-            id: { in: attemptIds },
-            status: RecordingStatus.TRANSFERRING,
+  const [recordings, uploads, transferring] = await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const recordings = await tx.recording.findMany({
+        where: { storagePath: { in: keys } },
+        select: { storagePath: true },
+      });
+      const uploads = await tx.multipartUpload.findMany({
+        where: {
+          storageKey: { in: keys },
+          status: {
+            in: [MultipartUploadStatus.OPEN, MultipartUploadStatus.ASSEMBLED],
           },
-          select: { id: true, transferAttempts: true },
-        })
-      : Promise.resolve([]),
-  ]);
+        },
+        select: { storageKey: true },
+      });
+      const transferring =
+        attemptIds.length > 0
+          ? await tx.recording.findMany({
+              where: {
+                id: { in: attemptIds },
+                status: RecordingStatus.TRANSFERRING,
+              },
+              select: { id: true, transferAttempts: true },
+            })
+          : [];
+      return [recordings, uploads, transferring] as const;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
   return new Set([
     ...recordings.flatMap((r) => r.storagePath ?? []),
     ...uploads.map((u) => u.storageKey),
