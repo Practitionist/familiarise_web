@@ -1081,8 +1081,15 @@ export async function scrubUser(
       },
     });
 
-    // Read after the update above holds the user's row, so a booking that
-    // committed since the door's check is refused here and the scrub rolls back.
+    // The expert profile leaves sale before the booking gate: a sale holding the
+    // profile's share lock commits first and is counted; a later one reads `deletedAt`.
+    await tx.consultantProfile.updateMany({
+      where: { user: { id: userId } },
+      data: { headline: null, videoIntroUrl: null, deletedAt: new Date() },
+    });
+
+    // Read while the user's and profile's rows are held, so a booking that committed
+    // since the door's check is refused here and the scrub rolls back.
     const block = await erasureBookingBlock(tx, userId);
     if (block) throw new ErasureBlockedByBookingsError(block);
 
@@ -1125,20 +1132,6 @@ export async function scrubUser(
       });
     }
 
-    // Free-text PII on profiles (best-effort — fields may or may not
-    // be set per role). The narrow `update` returns 0 rows when the
-    // user has no consultant/consultee profile, which is fine.
-    await tx.consultantProfile.updateMany({
-      where: { user: { id: userId } },
-      data: {
-        headline: null,
-        videoIntroUrl: null,
-        // #781 §B — erasure implies the profile leaves every browse/checkout
-        // surface; financial rows stay (statutory retention beats erasure
-        // under DPDP's legal-obligation exemption).
-        deletedAt: new Date(),
-      },
-    });
     // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
     // notes and consultation request notes are what they wrote about themselves.
     await tx.consulteeProfile.updateMany({

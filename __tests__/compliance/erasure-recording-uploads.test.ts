@@ -36,15 +36,9 @@ jest.mock("../../lib/storage/r2-client", () => {
     deleteR2Object: (opts: R2Opts) => r2.remove(opts),
   };
 });
-jest.mock("../../lib/compliance/erasure/profile-files", () => ({
-  scrubProfileFilesTx: jest.fn(async () => ({
-    "profile-images": [],
-    "profile-media": [],
-    documents: [],
-  })),
-  purgeProfileFiles: jest.fn(async () => []),
-  retryProfileFiles: jest.fn(async () => []),
-}));
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 const reportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
   ...jest.requireActual("../../lib/observability/report"),
