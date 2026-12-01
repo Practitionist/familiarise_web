@@ -11,6 +11,13 @@ jest.mock("@/lib/stream/revocation-intents", () => ({
   persistRefundRevocationInTx: (...a: unknown[]) => mockIntentInTx(...a),
 }));
 
+const mockRestoreOwed = jest.fn(async (..._a: unknown[]) => undefined);
+const mockCountDriveFailure = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("@/lib/payments/operations/owed-refund-failure", () => ({
+  restoreOwedOnFailedRefund: (...a: unknown[]) => mockRestoreOwed(...a),
+  countOwedDriveFailure: (...a: unknown[]) => mockCountDriveFailure(...a),
+}));
+
 import { retireSupersededPlaceholderTx } from "@/lib/payments/operations/refund-placeholder";
 import type { Tx } from "@/lib/prisma";
 
@@ -109,4 +116,36 @@ describe("retireSupersededPlaceholderTx", () => {
       payerUserId: "buyer-1",
     });
   });
+
+  it.each([
+    ["FAILED", 1],
+    ["PENDING", 0],
+  ] as const)(
+    "a %s winner that inherits the placeholder's owed-refund claim gives it back and counts the drive, in the same transaction",
+    async (status, times) => {
+      const tx = fakeTx(1, null);
+      tx.refund.findUniqueOrThrow.mockResolvedValue({ metadata: {}, status });
+      const settledOwed = {
+        key: "cancel:appt-1:pay-1",
+        reason: "cancellation",
+        owedPaise: 500_000,
+        settledPaise: 500_000,
+        stillOwedPaise: 0,
+        note: "",
+      };
+
+      await retireSupersededPlaceholderTx(
+        tx as unknown as Tx,
+        { ...placeholder, metadata: { settledOwed } },
+        "w-1",
+      );
+
+      expect(mockRestoreOwed.mock.calls).toEqual(
+        Array(times).fill([tx, "w-1"]),
+      );
+      expect(mockCountDriveFailure.mock.calls).toEqual(
+        Array(times).fill([tx, "w-1"]),
+      );
+    },
+  );
 });

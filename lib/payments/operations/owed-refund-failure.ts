@@ -214,11 +214,17 @@ async function planOwedRestore(
   };
 }
 
+/** A failed refund's metadata, with whether its drive failure was counted. */
+const COUNTED_FAILURE = z
+  .object({ owedDriveFailureCounted: z.boolean().optional() })
+  .passthrough();
+
 /**
  * A marker's own refund confirmed FAILED (a refusal, or reconcile failing an
  * ambiguous answer) is one failed drive: counted by CAS in the failing
  * transaction, so a gateway that keeps answering ambiguously still reaches
- * the needs-human cap.
+ * the needs-human cap. `owedDriveFailureCounted`, claimed by CAS on the row,
+ * makes it once per refund whichever caller settles the failure.
  */
 export async function countOwedDriveFailure(
   tx: Tx,
@@ -226,9 +232,26 @@ export async function countOwedDriveFailure(
 ): Promise<void> {
   const refund = await tx.refund.findUnique({
     where: { id: refundRowId },
-    select: { paymentId: true, dedupeKey: true },
+    select: {
+      paymentId: true,
+      dedupeKey: true,
+      metadata: true,
+      updatedAt: true,
+    },
   });
   if (!refund?.dedupeKey) return;
+  const meta = COUNTED_FAILURE.safeParse(refund.metadata ?? {});
+  if (!meta.success || meta.data.owedDriveFailureCounted) return;
+  const claimed = await tx.refund.updateMany({
+    where: { id: refundRowId, updatedAt: refund.updatedAt },
+    data: {
+      metadata: {
+        ...meta.data,
+        owedDriveFailureCounted: true,
+      } as Prisma.InputJsonValue,
+    },
+  });
+  if (claimed.count !== 1) return;
   const payment = await tx.payment.findUnique({
     where: { id: refund.paymentId },
     select: { refundOwedKey: true, refundOwedAttempts: true },

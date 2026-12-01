@@ -1,6 +1,10 @@
 import type { Prisma, RefundStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { settleRefundSeatTx, type SeatDecision } from "./refund-seat";
+import {
+  countOwedDriveFailure,
+  restoreOwedOnFailedRefund,
+} from "./owed-refund-failure";
 
 function jsonObject(value: Prisma.JsonValue | null): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -10,7 +14,8 @@ function jsonObject(value: Prisma.JsonValue | null): Record<string, unknown> {
 
 /**
  * Retires a `pending_` placeholder whose gateway refund id a webhook row already holds, re-pointing a bound support
- * recommendation first (its FK is Restrict). A winner already SUCCEEDED decides its seat here, from the inherited intent.
+ * recommendation first (its FK is Restrict). A winner already SUCCEEDED decides its seat here, from the inherited intent;
+ * one already FAILED gives back the owed refund the placeholder settled and counts the marker's failed drive.
  */
 export async function retireSupersededPlaceholderTx(
   tx: Tx,
@@ -53,6 +58,11 @@ export async function retireSupersededPlaceholderTx(
       } as Prisma.InputJsonValue,
     },
   });
+  // A winner already FAILED now carries the placeholder's owed-refund claim: given back, and the drive counted.
+  if (winner.status === "FAILED") {
+    await restoreOwedOnFailedRefund(tx, winnerId);
+    await countOwedDriveFailure(tx, winnerId);
+  }
   // Runs in the caller's Serializable transaction; a PENDING winner is decided by its own settle.
   return {
     status: winner.status,

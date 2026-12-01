@@ -30,6 +30,7 @@ import { settleOwedByHand } from "@/lib/payments/operations/refund-owed";
 import {
   MAX_REFUND_OWED_ATTEMPTS,
   restoreOwedOnFailedRefund,
+  countOwedDriveFailure,
 } from "@/lib/payments/operations/owed-refund-failure";
 
 function fakeDb(
@@ -435,5 +436,49 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         / Its earnings stay held until this is settled\.$/,
       );
     }
+  });
+});
+
+describe("a marker's own refund confirmed FAILED", () => {
+  it("counts its failed drive once, however many callers settle the same failure", async () => {
+    const refund = {
+      paymentId: "pay-1",
+      dedupeKey: "cancel:appt-1:pay-1",
+      metadata: {} as Record<string, unknown>,
+      updatedAt: new Date(1),
+    };
+    const bumps: unknown[] = [];
+    const tx = {
+      refund: {
+        findUnique: jest.fn(async () => ({ ...refund })),
+        updateMany: jest.fn(
+          async (a: {
+            where: { updatedAt: Date };
+            data: { metadata: Record<string, unknown> };
+          }) => {
+            if (a.where.updatedAt.getTime() !== refund.updatedAt.getTime())
+              return { count: 0 };
+            refund.metadata = a.data.metadata;
+            refund.updatedAt = new Date(refund.updatedAt.getTime() + 1);
+            return { count: 1 };
+          },
+        ),
+      },
+      payment: {
+        findUnique: jest.fn(async () => ({
+          refundOwedKey: "cancel:appt-1:pay-1",
+          refundOwedAttempts: bumps.length,
+        })),
+        updateMany: jest.fn(async (a: unknown) => {
+          bumps.push(a);
+          return { count: 1 };
+        }),
+      },
+    };
+
+    await countOwedDriveFailure(tx as unknown as Tx, "rf-1");
+    await countOwedDriveFailure(tx as unknown as Tx, "rf-1");
+
+    expect(bumps).toHaveLength(1);
   });
 });
