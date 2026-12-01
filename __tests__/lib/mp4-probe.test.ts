@@ -15,6 +15,7 @@ import {
   mdat,
   moov,
   mvhd,
+  stsz,
   trak,
   u32,
   video,
@@ -51,7 +52,10 @@ const describedTrak = (
     box(
       "mdia",
       box("hdlr", fullBox(0), u32(0), ascii(handler), zeros(12), ascii("x\0")),
-      box("minf", box("stbl", box("stsd", fullBox(0), u32(count), ...entries))),
+      box(
+        "minf",
+        box("stbl", box("stsd", fullBox(0), u32(count), ...entries), stsz(1)),
+      ),
     ),
   );
 
@@ -191,11 +195,52 @@ describe("probeMp4", () => {
     expect(f.reads).toBe(1);
   });
 
-  it("stops after eight ranged reads", async () => {
+  it("stops after eight ranged reads and says the index is out of reach, not that the file is damaged", async () => {
     const skips = Array.from({ length: 10 }, () => box("free", zeros(70_000)));
     const f = file(concat(ftyp(), ...skips, moov(video())));
-    await expect(probe(f)).resolves.toEqual({ ok: false, reason: "TRUNCATED" });
+    await expect(probe(f)).resolves.toEqual({
+      ok: false,
+      reason: "MOOV_TOO_LARGE",
+    });
     expect(f.reads).toBe(8);
+  });
+
+  it("refuses an initialisation segment: a video track with no samples and no fragment after it", async () => {
+    const init = box(
+      "moov",
+      mvhd(0, 1000),
+      trak("vide", visual("avc1"), 0),
+      box("mvex", box("mehd", fullBox(0), u32(0))),
+    );
+    await expect(probe(file(concat(ftyp(), init)))).resolves.toEqual({
+      ok: false,
+      reason: "NO_VIDEO_TRACK",
+    });
+  });
+
+  it("refuses a plain MP4 whose video track holds no samples", async () => {
+    const empty = moov(trak("vide", visual("avc1"), 0), audio());
+    await expect(probe(file(concat(ftyp(), empty)))).resolves.toEqual({
+      ok: false,
+      reason: "NO_VIDEO_TRACK",
+    });
+  });
+
+  it("accepts a fragmented recording whose samples are in a fragment after moov, past the first read", async () => {
+    const init = box(
+      "moov",
+      mvhd(0, 1000),
+      trak("vide", visual("avc1"), 0),
+      box("mvex", box("mehd", fullBox(0), u32(42_000))),
+    );
+    const f = file(
+      concat(ftyp(), init, box("free", zeros(70_000)), box("moof"), mdat(16)),
+    );
+    await expect(probe(f)).resolves.toMatchObject({
+      ok: true,
+      fragmented: true,
+      durationSeconds: 42,
+    });
   });
 
   it.each([

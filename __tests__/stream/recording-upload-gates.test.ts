@@ -422,11 +422,19 @@ describe("POST /api/stream/recordings/uploads gates", () => {
       body({ contentFingerprint: FINGERPRINT.toUpperCase() }),
     ],
     ["a non-hex fingerprint", body({ contentFingerprint: "g".repeat(64) })],
+    ["a NUL in the file name", body({ originalName: "talk\u0000.mp4" })],
   ])("refuses %s as invalid input", async (_label, payload) => {
     expect(await open(oneToOne(), payload as ReturnType<typeof body>)).toEqual({
       status: 400,
       json: expect.objectContaining({ code: "INVALID_INPUT" }),
     });
+  });
+
+  it("keeps any other Unicode file name valid", () => {
+    expect(
+      openUploadBodySchema.safeParse(body({ originalName: "कक्षा १ – 😀.mp4" }))
+        .success,
+    ).toBe(true);
   });
 
   it("opens: one R2 upload under the recording's key, then an OPEN session expiring in 24 h", async () => {

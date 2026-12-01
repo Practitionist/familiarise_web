@@ -13,6 +13,8 @@ interface UploadRowActions {
   onCancel?: () => void;
   onRetry?: () => void;
   onRemove?: () => void;
+  /** Clears a finished row locally; the upload itself is kept. */
+  onDismiss?: () => void;
 }
 
 const percentOf = (row: UploadRowModel) =>
@@ -124,7 +126,7 @@ export function UploadRow({
           </>
         )}
         {row.state === "rejected" && action("Remove", actions.onRemove)}
-        {row.state === "done" && action("Dismiss", actions.onRemove)}
+        {row.state === "done" && action("Dismiss", actions.onDismiss)}
       </div>
     </div>
   );
