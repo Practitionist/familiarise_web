@@ -328,6 +328,72 @@ describe("buildTdsReturnDraft", () => {
     expect(primaryRow?.tdsDeductedPaise).toBe(1_300);
   });
 
+  it("keeps each record's section: one PAN withheld under 194O and 194J files a line per section, a reversal against its own", () => {
+    const record = (
+      tdsSection: string,
+      payoutId: string,
+      over: { tdsDeducted?: number; isReversal?: boolean; cum: number },
+    ) => ({
+      consultantProfileId: "c1",
+      organizationId: null,
+      tdsSection,
+      tdsRateBps: tdsSection === "194J" ? 1_000 : 10,
+      cumulativeAmountCredited: over.cum,
+      tdsDeducted: over.tdsDeducted ?? 100,
+      isReversal: over.isReversal ?? false,
+      reportedInForm26Q: false,
+      payout: {
+        id: payoutId,
+        amount: tdsSection === "194J" ? 1_000 : 100_000,
+        status: "COMPLETED",
+      },
+      orgPayout: null,
+    });
+    const byDeductee = accumulateByDeductee([
+      record("194O", "po_o", { cum: 100_000 }),
+      record("194J", "po_j", { cum: 101_000 }),
+      record("194J", "po_j", {
+        cum: 100_500,
+        tdsDeducted: -50,
+        isReversal: true,
+      }),
+    ]);
+
+    const rows = buildSourceRows(
+      byDeductee,
+      new Map(),
+      new Map([
+        [
+          tdsDeducteeKey("CONSULTANT", "c1"),
+          { name: "C One", panEncrypted: null, panLast4: "1234", gstin: null },
+        ],
+      ]),
+      new Map([
+        ["194O", "1035"],
+        ["194J", "1027"],
+      ]),
+    );
+    const draft = buildTdsReturnDraft(rows, "2026-27", 2);
+
+    const line = (section: string) =>
+      draft.deductees.find((d) => d.tdsSection === section);
+    expect(draft.deductees).toHaveLength(2);
+    expect(line("194O")).toMatchObject({
+      paymentCode: "1035",
+      deducteePanLast4: "1234",
+      amountCreditedPaise: 100_000,
+      deductionsPaise: 100,
+      reversalsPaise: 0,
+    });
+    expect(line("194J")).toMatchObject({
+      paymentCode: "1027",
+      deducteePanLast4: "1234",
+      amountCreditedPaise: 500,
+      deductionsPaise: 100,
+      reversalsPaise: -50,
+    });
+  });
+
   it("clamps negative rawCreditedPaise to 0 when reversal base exceeds quarter payouts", () => {
     const byDeductee = accumulateByDeductee([
       {

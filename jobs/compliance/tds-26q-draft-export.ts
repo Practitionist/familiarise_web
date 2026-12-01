@@ -8,7 +8,7 @@
  *
  * #1354 — both withholding rails are in scope now. Host-organisation payouts
  * write a TDSRecord at completion, so the draft groups by (deductee type,
- * deductee id) and resolves each rail's identity from its own tax satellite.
+ * deductee id, section) and resolves each rail's identity from its own tax satellite.
  *
  * PAN handling: the draft that reaches stdout, Sentry and any log sink carries
  * `panLast4` only. The decrypted PAN exists in this process just long enough
@@ -241,16 +241,21 @@ export function accumulateByDeductee(
   records: QuarterRecord[],
 ): Map<string, Acc> {
   const byDeductee = new Map<string, Acc>();
+  // The running cumulative belongs to the deductee, whichever section a record carries.
+  const prevCumulativeByDeductee = new Map<string, number>();
   for (const r of records) {
     const deductee = deducteeOf(r);
     if (!deductee) continue;
 
-    const key = tdsDeducteeKey(deductee.type, deductee.id);
+    const deducteeKey = tdsDeducteeKey(deductee.type, deductee.id);
+    // One line per deductee and section: a record keeps the section it was withheld under.
+    const key = `${deducteeKey}:${r.tdsSection ?? ""}`;
     let acc = byDeductee.get(key);
     if (!acc) {
       acc = createEmptyDeducteeAcc(deductee, r.tdsSection);
       byDeductee.set(key, acc);
     }
+    acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
     const cum = Number(r.cumulativeAmountCredited);
     acc.windowMaxCumulativePaise = Math.max(acc.windowMaxCumulativePaise, cum);
     if (!r.reportedInForm26Q) {
@@ -261,6 +266,7 @@ export function accumulateByDeductee(
       }
     }
     acc.prevCumulativePaise = cum;
+    prevCumulativeByDeductee.set(deducteeKey, cum);
   }
   return byDeductee;
 }
@@ -410,7 +416,13 @@ export function buildSourceRows(
   paymentCodeBySection: Map<string, string | null>,
 ): TdsReturnSourceRow[] {
   const rows: TdsReturnSourceRow[] = [];
-  for (const [key, acc] of byDeductee) {
+  const sectionsOf = new Map<string, number>();
+  for (const acc of byDeductee.values()) {
+    const key = tdsDeducteeKey(acc.deducteeType, acc.deducteeId);
+    sectionsOf.set(key, (sectionsOf.get(key) ?? 0) + 1);
+  }
+  for (const acc of byDeductee.values()) {
+    const key = tdsDeducteeKey(acc.deducteeType, acc.deducteeId);
     const baseline = baselineByDeductee.get(key) ?? 0;
     const identity = identityByKey.get(key);
     const shared = {
@@ -428,7 +440,9 @@ export function buildSourceRows(
       acc.firstUnlinkedCumPaise !== null
         ? Math.max(0, acc.firstUnlinkedCumPaise - baseline)
         : 0;
-    const rawCreditedPaise = acc.hasLinkedPayouts
+    // The deductee-wide high-water mark cannot be split between sections, so a split deductee sums its own records.
+    const fromRecords = acc.hasLinkedPayouts || (sectionsOf.get(key) ?? 0) > 1;
+    const rawCreditedPaise = fromRecords
       ? acc.linkedCompletedBasePaise +
         acc.unlinkedPositiveBasePaise +
         firstUnlinkedBasePaise -
