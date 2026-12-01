@@ -101,11 +101,13 @@ import {
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import {
-  restoreOwedOnFailedRefund,
   resettleOwedOnLateSuccess,
-  countOwedDriveFailure,
   makeOwedRefundDue,
 } from "@/lib/payments/operations/refund-owed";
+import {
+  restoreOwedOnFailedRefund,
+  countOwedDriveFailure,
+} from "@/lib/payments/operations/owed-refund-failure";
 import {
   EMAIL_BUDGET_MS,
   MONEY_EMAIL_TYPES,

@@ -26,11 +26,11 @@ jest.mock("@/lib/payments/operations/booking-refund", () => ({
 
 import type { Tx } from "@/lib/prisma";
 import { readStuckOwedRefunds } from "@/lib/backoffice/needs-human";
+import { settleOwedByHand } from "@/lib/payments/operations/refund-owed";
 import {
   MAX_REFUND_OWED_ATTEMPTS,
   restoreOwedOnFailedRefund,
-  settleOwedByHand,
-} from "@/lib/payments/operations/refund-owed";
+} from "@/lib/payments/operations/owed-refund-failure";
 
 function fakeDb(
   opts: {

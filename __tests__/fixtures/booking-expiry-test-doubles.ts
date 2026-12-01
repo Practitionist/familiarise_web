@@ -1,5 +1,4 @@
 export const refundOwedTestModule = {
-  MAX_REFUND_OWED_ATTEMPTS: 3,
   REFUND_OWED_SELECT: {
     id: true,
     refundOwedKey: true,

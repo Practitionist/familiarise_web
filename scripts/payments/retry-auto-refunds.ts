@@ -68,11 +68,11 @@ import {
 import {
   driveRefundOwed,
   markerFromRow,
-  MAX_REFUND_OWED_ATTEMPTS,
   REFUND_OWED_SELECT,
   type RefundOwedMarker,
   type RefundOwedOutcome,
 } from "@/lib/payments/operations/refund-owed";
+import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
 import { isMockPaymentId } from "@/lib/payments/operations/mock";

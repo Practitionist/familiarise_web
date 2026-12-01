@@ -151,10 +151,10 @@ import {
   clearOwedMarkerSettledBy,
   failRefund,
   stampOwedOrHeld,
-  type HandSettledOwed,
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
+import { type HandSettledOwed } from "./owed-refund-failure";
 
 import {
   applyCappedEarningReversal,

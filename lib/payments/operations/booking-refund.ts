@@ -121,9 +121,9 @@ import {
   claimOwedMarker,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
-  type HandSettledOwed,
   type OwedMarkerInput,
 } from "./refund-owed";
+import { type HandSettledOwed } from "./owed-refund-failure";
 
 import {
   applyCappedEarningReversal,
