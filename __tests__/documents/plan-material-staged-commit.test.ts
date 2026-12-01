@@ -27,9 +27,15 @@ const mockLog: string[] = [];
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
+  erasedAtStart: boolean;
   /** The transaction keeps its writes and then throws, as a lost commit acknowledgement does. */
   failAfterCommit: boolean;
-} = { beforeTransaction: null, failTransaction: false, failAfterCommit: false };
+} = {
+  beforeTransaction: null,
+  failTransaction: false,
+  erasedAtStart: false,
+  failAfterCommit: false,
+};
 
 function mockFind(where: Record<string, unknown>): Row | null {
   return mockRows.find((r) => matchesWhere(r, where)) ?? null;
@@ -99,6 +105,13 @@ jest.mock("@/lib/prisma", () => {
     consultationPlan: { findFirst: jest.fn(async () => plan) },
     planMaterial,
     $executeRaw: jest.fn(async () => 1),
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockHooks.erasedAtStart ? new Date(0) : null,
+      })),
+    },
+    // The committer's share lock finds a live user.
+    $queryRaw: jest.fn(async () => [{ id: "expert" }]),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
       await mockHooks.beforeTransaction?.();
       if (mockHooks.failTransaction) throw new Error("connection reset");
@@ -196,6 +209,7 @@ beforeEach(() => {
   mockLog.length = 0;
   mockHooks.beforeTransaction = null;
   mockHooks.failTransaction = false;
+  mockHooks.erasedAtStart = false;
   mockHooks.failAfterCommit = false;
   jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
@@ -268,6 +282,23 @@ describe("create", () => {
     expect((await res.json()).data.id).toBe(mockRows[0]!.id);
     expect(fakeStorage.calls).toEqual([]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a committer already erased before the replay lookup and any storage read, and deletes only the staged object", async () => {
+    const grant = await upload();
+    await create(grant);
+    fakeStorage.put("upload-staging", `documents/${grant}`, PDF_BYTES);
+    fakeStorage.calls.length = 0;
+    jest.mocked(globalThis.fetch).mockClear();
+    mockHooks.erasedAtStart = true;
+    const res = await create(grant);
+    expect(res.status).toBe(403);
+    expect(fakeStorage.calls).toEqual([
+      `remove:upload-staging/documents/${grant}`,
+    ]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(mockRows).toHaveLength(1);
+    expect(rowsPointAtObjects()).toBe(true);
   });
 
   it("recognises a material stored under the old single-uuid key by exact match", async () => {
@@ -375,6 +406,23 @@ describe("replace", () => {
     const res = await replace(row.id, grant);
     expect(res.status).toBe(200);
     expect(fakeStorage.calls).toEqual([]);
+  });
+
+  it("refuses a committer already erased before the replay check and any storage read, and deletes only the staged object", async () => {
+    const row = await committed();
+    const grant = await upload();
+    await replace(row.id, grant);
+    const key = mockRows[0]!.storagePath;
+    fakeStorage.put("upload-staging", `documents/${grant}`, PDF_BYTES);
+    fakeStorage.calls.length = 0;
+    mockHooks.erasedAtStart = true;
+    const res = await replace(row.id, grant);
+    expect(res.status).toBe(403);
+    expect(fakeStorage.calls).toEqual([
+      `remove:upload-staging/documents/${grant}`,
+    ]);
+    expect(mockRows[0]!.storagePath).toBe(key);
+    expect(rowsPointAtObjects()).toBe(true);
   });
 
   it("valid first, then a stale type claim: the stale one replays and the row's object exists", async () => {

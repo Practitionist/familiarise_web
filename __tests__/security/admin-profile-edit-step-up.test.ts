@@ -21,6 +21,10 @@ const tx = {
   user: { update: mockUserUpdate },
   opsActionLog: { create: mockOpsCreate },
 };
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
