@@ -12,16 +12,16 @@ export interface SeatTimes {
 }
 
 /**
- * When a seat funded by this payment could first attend: the later of the paid hold's start and the payment row.
- * A seat bought again after its first hold lapsed is dated from the new hold; its first attempt's createdAt is kept.
+ * When a seat funded by this payment could first attend: the instant checkout decided its paid hold on, which
+ * alone dates it. A row with no stamp falls back to the later of the seat and payment rows' creation.
  */
 export function seatJoinedAt(
   seat: SeatTimes,
   payment?: { createdAt: Date } | null,
 ): Date {
-  const heldAt = seat.holdStartedAt ?? seat.createdAt;
+  if (seat.holdStartedAt) return seat.holdStartedAt;
   return new Date(
-    Math.max(heldAt.getTime(), payment?.createdAt.getTime() ?? 0),
+    Math.max(seat.createdAt.getTime(), payment?.createdAt.getTime() ?? 0),
   );
 }
 
@@ -31,14 +31,13 @@ export function seatHeldSessionWhere(session: {
 }): Prisma.AppointmentParticipantWhereInput {
   const before = { lt: session.startsAt };
   return {
-    AND: [
+    OR: [
+      { holdStartedAt: before },
       {
-        OR: [
-          { holdStartedAt: before },
-          { holdStartedAt: null, createdAt: before },
-        ],
+        holdStartedAt: null,
+        createdAt: before,
+        OR: [{ paymentId: null }, { payment: { is: { createdAt: before } } }],
       },
-      { OR: [{ paymentId: null }, { payment: { is: { createdAt: before } } }] },
     ],
   };
 }

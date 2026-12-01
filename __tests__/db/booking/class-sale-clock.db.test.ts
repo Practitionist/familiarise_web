@@ -40,7 +40,29 @@ jest.mock("../../../lib/payments/checkout/seats", () => {
   };
 });
 
+/** Holds the commit after the seat handler, before the payment row is inserted, until `release` resolves. */
+const mockBeforePaymentRow = { release: null as null | (() => Promise<void>) };
+jest.mock("../../../lib/payments/checkout/occupancy-validate", () => {
+  const actual = jest.requireActual(
+    "../../../lib/payments/checkout/occupancy-validate",
+  );
+  return {
+    ...actual,
+    assertConsulteeHasNoOverlappingSession: async (...args: unknown[]) => {
+      const release = mockBeforePaymentRow.release;
+      mockBeforePaymentRow.release = null;
+      await release?.();
+      return actual.assertConsulteeHasNoOverlappingSession(...args);
+    },
+  };
+});
+
 import { handleCheckout } from "../../../lib/payments/checkout";
+import {
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
+  seatSessionClaim,
+} from "../../../lib/booking/seat-session";
 
 const PRICE = 100_000;
 const HOUR_MS = 3_600_000;
@@ -67,19 +89,23 @@ const seatOf = (appointmentId: string, userId: string) =>
 const ordersOf = (appointmentId: string, userId: string) =>
   prisma.payment.count({ where: { appointmentId, userId } });
 
+/** Waits until the clock is past `at`. */
+const until = (at: Date) => async () => {
+  while (Date.now() <= at.getTime() + 100) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+
 afterEach(() => {
   mockPriorSeatRead.skip = 0;
   mockPriorSeatRead.release = null;
+  mockBeforePaymentRow.release = null;
 });
 
 it("refuses with a changed price, and sells no seat or order, when session 1 starts while checkout waits on its last read", async () => {
   const { cls, startsAt, buyer } = await aboutToStart();
   mockPriorSeatRead.skip = 1;
-  mockPriorSeatRead.release = async () => {
-    while (Date.now() <= startsAt.getTime() + 100) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-  };
+  mockPriorSeatRead.release = until(startsAt);
 
   const refusal = await handleCheckout(
     classCheckoutInput(cls, `crossing-${randomUUID()}`),
@@ -104,4 +130,35 @@ it("holds both sessions from the instant it decided on when the read returns bef
   expect(seat?.sessionsPurchased).toBe(2);
   expect(seat!.holdStartedAt!.getTime()).toBeLessThan(startsAt.getTime());
   expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
+});
+
+it("a sale decided before the start holds that session even when its payment row is written after it", async () => {
+  const { cls, startsAt, buyer } = await aboutToStart();
+  // The seat is decided and stamped before the start; the commit then waits past it before inserting the order.
+  // Armed at the handler's prior-seat read, so the earlier pre-commit overlap checks pass straight through.
+  mockPriorSeatRead.skip = 1;
+  mockPriorSeatRead.release = async () => {
+    mockBeforePaymentRow.release = until(startsAt);
+  };
+
+  await handleCheckout(
+    classCheckoutInput(cls, `late-row-${randomUUID()}`),
+    buyer.userId,
+  );
+
+  expect(mockBeforePaymentRow.release).toBeNull();
+  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+    select: { ...SEAT_HELD_SESSION_SELECT, status: true },
+  });
+  expect(seat.payment!.createdAt.getTime()).toBeGreaterThan(startsAt.getTime());
+  // Report eligibility and settlement both count the session the sale was decided before.
+  expect(seatHeldSession(seat, { startsAt })).toBe(true);
+  expect(
+    seatSessionClaim(
+      { startsAt },
+      { ...seat, status: "CONFIRMED" },
+      seat.payment!,
+    ),
+  ).toBe("refund");
 });
