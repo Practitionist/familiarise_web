@@ -1460,6 +1460,12 @@ export async function handleDisputeCreated(
             };
           } else {
             console.log(`Dispute ${disputeId} already exists`);
+            await fillUnrecordedDeduction(
+              tx,
+              existingDispute,
+              mapDisputeStatus(status),
+              options?.amountDeductedPaise ?? null,
+            );
           }
           // A live dispute met again has the freeze applied; a plan already
           // paused finds its mark and is told nothing.
@@ -1496,6 +1502,12 @@ export async function handleDisputeCreated(
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,
+            // What the bank took rides the write that records a dispute already decided.
+            deductedAmountPaise: recordedDeductionPaise(
+              createdStatus ?? "NEEDS_RESPONSE",
+              amount,
+              deducted,
+            ),
             currency: toCurrencyEnum(currency),
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
@@ -1632,6 +1644,45 @@ export async function handleDisputeCreated(
   if (stagedFreeze) await flushFreezeNotices(stagedFreeze);
   await reportFirstSeenSettlement(firstSeenSettlement);
   return result;
+}
+
+/**
+ * A replay of the status a decided dispute already holds fills the deduction
+ * it never recorded, by compare-and-set on the missing figure; a figure once
+ * stored is never replaced, and nothing else is written.
+ */
+async function fillUnrecordedDeduction(
+  tx: Tx,
+  dispute: {
+    id: string;
+    status: DisputeStatus;
+    amountPaise: number;
+    deductedAmountPaise: number | null;
+  },
+  replayedStatus: DisputeStatus | null,
+  reportedPaise: number | null,
+): Promise<void> {
+  if (
+    replayedStatus !== dispute.status ||
+    !TERMINAL_DISPUTE_STATUSES.has(dispute.status) ||
+    dispute.deductedAmountPaise !== null
+  ) {
+    return;
+  }
+  const figure = recordedDeductionPaise(
+    dispute.status,
+    dispute.amountPaise,
+    reportedPaise,
+  );
+  if (figure === null) return;
+  await tx.dispute.updateMany({
+    where: {
+      id: dispute.id,
+      status: dispute.status,
+      deductedAmountPaise: null,
+    },
+    data: { deductedAmountPaise: figure },
+  });
 }
 
 /** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
@@ -2346,6 +2397,14 @@ export async function handleDisputeUpdated(
           priorStatus === mappedStatus ||
           !isLegalDisputeTransition(priorStatus, mappedStatus)
         ) {
+          if (!terminalChange) {
+            await fillUnrecordedDeduction(
+              tx,
+              dispute,
+              mappedStatus,
+              amountDeductedPaise,
+            );
+          }
           return {
             notification: null,
             emails: [] as StagedRecipientEmail[],
@@ -2362,17 +2421,14 @@ export async function handleDisputeUpdated(
           };
         }
 
-        const deductedPaise = recordedDeductionPaise(
-          mappedStatus,
-          dispute.amountPaise,
-          amountDeductedPaise,
-        );
         const updateData = {
           status: mappedStatus,
-          // What the bank took rides the same write as the verdict.
-          ...(deductedPaise !== null
-            ? { deductedAmountPaise: deductedPaise }
-            : {}),
+          // What the bank took rides the write that moves the status: a figure, 0, or null for not known.
+          deductedAmountPaise: recordedDeductionPaise(
+            mappedStatus,
+            dispute.amountPaise,
+            amountDeductedPaise,
+          ),
           ...(respondBy ? { dueBy: new Date(respondBy * 1000) } : {}),
           ...(evidence ? { evidence } : {}),
           updatedAt: new Date(),

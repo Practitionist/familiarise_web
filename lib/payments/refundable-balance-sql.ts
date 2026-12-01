@@ -17,8 +17,6 @@ export function refundableBalancePaiseSql(
     SELECT SUM(CASE
       WHEN d.status::text IN (${Prisma.join([...RETURNED_DISPUTE_STATUSES])})
         THEN COALESCE(d."deductedAmountPaise", d."amountPaise")
-      WHEN d.status::text = ${"CLOSED"}
-        THEN COALESCE(d."deductedAmountPaise", 0)
       ELSE 0
     END) FROM "Dispute" d
     WHERE d."paymentId" = ${paymentId}

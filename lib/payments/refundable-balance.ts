@@ -9,10 +9,11 @@
  * implementation, mirroring the refund operation's own balance maths.
  *
  * A FAILED or CANCELLED refund moved no money and must not reduce the balance.
- * A lost chargeback did move money, via the bank rather than an app refund, so
- * it must: by the deduction recorded at the verdict, or the disputed amount
- * when none was. A dispute closed with a deduction counts the same way. A
- * dispute still under review has pulled nothing yet.
+ * A dispute that ended lost, charge-refunded or closed did move money, via the
+ * bank rather than an app refund, so it must: by the deduction recorded with
+ * the status, 0 included, or by the whole disputed amount while no figure is
+ * recorded, so a refund is never too large. A dispute won, or still under
+ * review, has pulled nothing.
  */
 import type { Prisma } from "@prisma/client";
 
@@ -22,18 +23,20 @@ export const RETURNED_REFUND_STATUSES: ReadonlySet<string> = new Set([
   "PENDING",
 ]);
 
-/** Dispute verdicts where the bank has already pulled the funds. */
+/** Dispute endings where the bank may have pulled funds: the recorded deduction says how much. */
 export const RETURNED_DISPUTE_STATUSES: ReadonlySet<string> = new Set([
   "LOST",
   "CHARGE_REFUNDED",
+  "CLOSED",
 ]);
 
-/** The dispute rows whose verdict took money: the status filter for a query that needs no amount. */
+/**
+ * The dispute rows that count as money taken, for a query that needs no
+ * amount: those endings, except a row recorded as nothing taken.
+ */
 export const RETURNED_DISPUTE_WHERE = {
-  OR: [
-    { status: { in: ["LOST", "CHARGE_REFUNDED"] } },
-    { status: "CLOSED", deductedAmountPaise: { gt: 0 } },
-  ],
+  status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+  OR: [{ deductedAmountPaise: null }, { deductedAmountPaise: { gt: 0 } }],
 } satisfies Prisma.DisputeWhereInput;
 
 type AmountWithStatus = { amountPaise: number; status: string };
@@ -50,12 +53,14 @@ export const REFUNDABLE_BALANCE_SELECT = {
   },
 } as const;
 
-/** What the bank took on one dispute; 0 while it is open or when it closed in the platform's favour. */
+/**
+ * What the bank took on one dispute: the recorded deduction, or the whole
+ * disputed amount while none is recorded; 0 while it is open or once it is won.
+ */
 export function disputeReturnedPaise(dispute: DisputeAmount): number {
-  if (RETURNED_DISPUTE_STATUSES.has(dispute.status)) {
-    return dispute.deductedAmountPaise ?? dispute.amountPaise;
-  }
-  return dispute.status === "CLOSED" ? (dispute.deductedAmountPaise ?? 0) : 0;
+  return RETURNED_DISPUTE_STATUSES.has(dispute.status)
+    ? (dispute.deductedAmountPaise ?? dispute.amountPaise)
+    : 0;
 }
 
 export function refundableBalancePaise(

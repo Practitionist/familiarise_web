@@ -125,8 +125,17 @@ it.each([
   ["lost for less than was disputed", "LOST", 8000, 3000, 7000],
   ["lost with no recorded deduction", "LOST", 3000, null, 7000],
   ["closed with a deduction", "CLOSED", 10000, 4000, 6000],
-  ["closed with nothing deducted", "CLOSED", 10000, null, 10000],
+  ["closed with nothing taken, recorded as 0", "CLOSED", 10000, 0, 10000],
+  ["closed with no figure recorded", "CLOSED", 10000, null, 0],
+  [
+    "charge refunded with no figure recorded",
+    "CHARGE_REFUNDED",
+    6000,
+    null,
+    4000,
+  ],
   ["won", "WON", 10000, null, 10000],
+  ["won, recorded as 0", "WON", 10000, 0, 10000],
 ])(
   "SQL balance agrees with centralized arithmetic for a dispute %s",
   async (_label, status, amountPaise, deductedAmountPaise, left) => {

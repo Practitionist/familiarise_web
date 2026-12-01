@@ -412,9 +412,9 @@ export function isModelledRefundRefusal(err: unknown): boolean {
  * `applyRefundCascade` directly — it takes the existing refundId.
  */
 /**
- * What the bank has taken from a payment through disputes: the recorded
- * deduction where a verdict stored one (a close with a deduction included),
- * the disputed amount for a lost dispute that stored none.
+ * What the bank has taken from a payment through disputes that ended lost,
+ * charge-refunded or closed: the recorded deduction where one is stored, the
+ * whole disputed amount where none is.
  */
 async function disputesReturnedPaise(
   db: Pick<PrismaLike, "dispute">,

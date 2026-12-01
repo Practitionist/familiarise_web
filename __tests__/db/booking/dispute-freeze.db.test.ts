@@ -67,6 +67,11 @@ import {
   createEarningsFromPayment,
   resolvePaymentForEarnings,
 } from "../../../lib/payments/payouts";
+import {
+  REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
+} from "../../../lib/payments/refundable-balance";
+import { seedSeatBuyer } from "./harness-seats";
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -109,16 +114,16 @@ async function seedRunningPlan() {
   };
 }
 
-/** The plan's earnings and its `booking:<paymentId>` journal, written by the production earnings path. */
-async function postBookingJournal(appointmentId: string) {
+/** The booking's earnings and its `booking:<paymentId>` journal, written by the production earnings path. */
+async function postBookingJournal(
+  appointmentId: string,
+  type: "SUBSCRIPTION" | "CLASS" = "SUBSCRIPTION",
+) {
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
     select: { id: true, createdAt: true },
   });
-  const resolved = await resolvePaymentForEarnings(
-    { id: payment.id },
-    "SUBSCRIPTION",
-  );
+  const resolved = await resolvePaymentForEarnings({ id: payment.id }, type);
   if (!resolved) throw new Error("the seeded payment resolves no earnings");
   await createEarningsFromPayment({
     payment: resolved.paymentForEarnings,
@@ -168,6 +173,15 @@ async function recordUnfrozenDispute(plan: {
     select: { id: true },
   });
   return { paymentId: payment.id, disputeRowId: dispute.id };
+}
+
+/** What the refund doors read as still refundable on the booking's payment. */
+async function refundableOf(appointmentId: string): Promise<number> {
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId },
+    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+  });
+  return refundableBalancePaise(payment.amount, payment);
 }
 
 const pauseMarks = (appointmentId: string) =>
@@ -362,7 +376,7 @@ it("the poll reads a dispute as open and its verdict commits before the freeze: 
   );
 });
 
-it("a dispute first recorded as lost ends a plan that was never paused: its sessions ahead and its open reschedule end once, with no pause, and a replay changes nothing", async () => {
+it("a dispute first recorded as lost in part ends a plan that was never paused: the deduction is stored, its sessions ahead and its open reschedule end once, with no pause, and a replay changes nothing", async () => {
   const plan = await seedRunningPlan();
   await postBookingJournal(plan.appointmentId);
   // A whole-plan reschedule is open, so the plan waits in PENDING.
@@ -385,10 +399,18 @@ it("a dispute first recorded as lost ends a plan that was never paused: its sess
   });
   const before = Date.now();
 
-  await openDispute(plan, "lost", PRICE);
+  // The bank took 1,000 of the 4,000 rupees disputed.
+  await openDispute(plan, "lost", 100_000);
   const endAfter = await planEndOf(plan.subscriptionId);
-  await openDispute(plan, "lost", PRICE);
+  await openDispute(plan, "lost", 100_000);
 
+  const recorded = await prisma.dispute.findUniqueOrThrow({
+    where: { disputeId: plan.disputeId },
+    select: { status: true, deductedAmountPaise: true },
+  });
+  expect(recorded.status).toBe("LOST");
+  expect(recorded.deductedAmountPaise).toBe(100_000);
+  expect(await refundableOf(plan.appointmentId)).toBe(PRICE - 100_000);
   expect(await statusesOf(plan.appointmentId)).toEqual([
     "COMPLETED",
     "CANCELLED",
@@ -413,12 +435,139 @@ it("a dispute first recorded as lost ends a plan that was never paused: its sess
   ).toBe(1);
 });
 
+const SEAT_PRICE = 800_000;
+
+/** A class of eight sessions at 8,000 rupees a seat, two already held, with one paid seat and its booking journal. */
+async function seedDisputableSeat() {
+  const host = await seedHost();
+  const now = Date.now();
+  const classPlan = await prisma.classPlan.create({
+    data: {
+      title: `Database tier class ${randomUUID().slice(0, 8)}`,
+      price: BigInt(SEAT_PRICE),
+      totalSessions: 8,
+      consultantProfileId: host.consultantProfileId,
+    },
+  });
+  const cls = await prisma.class.create({
+    data: { classPlanId: classPlan.id, status: "SCHEDULED" },
+  });
+  const appointment = await prisma.appointment.create({
+    data: { appointmentType: "CLASS", classId: cls.id },
+  });
+  for (let i = 0; i < 8; i += 1) {
+    const startsAt = new Date(now + (i < 2 ? i - 10 : i + 2) * DAY_MS);
+    await prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId: appointment.id,
+        ordinal: i + 1,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HOUR_MS),
+        isTentative: false,
+        consultantProfileId: host.consultantProfileId,
+        completionStatus: i < 2 ? "COMPLETED" : "SCHEDULED",
+      },
+    });
+  }
+  const buyer = await seedSeatBuyer();
+  const boughtAt = new Date(now - 20 * DAY_MS);
+  const chargeId = `pay_dbtier_${randomUUID()}`;
+  const payment = await prisma.payment.create({
+    data: {
+      amount: BigInt(SEAT_PRICE),
+      originalAmount: BigInt(SEAT_PRICE),
+      paymentMethod: "card",
+      paymentIntent: `order_dbtier_${randomUUID()}`,
+      gatewayPaymentId: chargeId,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId: buyer.userId,
+      appointmentId: appointment.id,
+      isMockPayment: true,
+      createdAt: boughtAt,
+      legs: { create: [{ source: "CARD", amountPaise: BigInt(SEAT_PRICE) }] },
+    },
+    select: { id: true },
+  });
+  await prisma.appointmentParticipant.createMany({
+    data: [
+      {
+        appointmentId: appointment.id,
+        userId: host.userId,
+        role: "CONSULTANT",
+        status: "CONFIRMED",
+      },
+      {
+        appointmentId: appointment.id,
+        userId: buyer.userId,
+        role: "CONSULTEE",
+        status: "CONFIRMED",
+        paymentId: payment.id,
+        sessionsPurchased: 8,
+        createdAt: boughtAt,
+      },
+    ],
+  });
+  await postBookingJournal(appointment.id, "CLASS");
+  return {
+    appointmentId: appointment.id,
+    paymentId: payment.id,
+    buyerUserId: buyer.userId,
+    chargeId,
+    disputeId: `disp_dbtier_${randomUUID()}`,
+  };
+}
+
+it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000 rupees taken with 2 of 8 sessions held leaves 3,000 owed, the seat ends once, and a replay changes nothing", async () => {
+  const seat = await seedDisputableSeat();
+  const lostInPart = () =>
+    handleDisputeCreated(
+      seat.disputeId,
+      seat.chargeId,
+      SEAT_PRICE,
+      "INR",
+      "fraud",
+      "lost",
+      null,
+      true,
+      { amountDeductedPaise: 300_000 },
+    );
+
+  await lostInPart();
+  await lostInPart();
+
+  const dispute = await prisma.dispute.findUniqueOrThrow({
+    where: { disputeId: seat.disputeId },
+    select: { id: true, status: true, deductedAmountPaise: true },
+  });
+  expect(dispute.status).toBe("LOST");
+  expect(dispute.deductedAmountPaise).toBe(300_000);
+  const held = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: seat.appointmentId, userId: seat.buyerUserId },
+    select: { status: true },
+  });
+  expect(["HELD", "CONFIRMED", "ATTENDED"]).not.toContain(held.status);
+  // Six sessions not held are 6,000 rupees; the bank already returned 3,000 of them.
+  const owed = await prisma.payment.findUniqueOrThrow({
+    where: { id: seat.paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  expect(owed.refundOwedKey).toBe(
+    `dispute-lost:${dispute.id}:pay:${seat.paymentId}`,
+  );
+  expect(owed.refundOwedPaise).toBe(300_000);
+  expect(
+    await prisma.dispute.count({ where: { disputeId: seat.disputeId } }),
+  ).toBe(1);
+});
+
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {
   const plan = await seedRunningPlan();
   const endBefore = await planEndOf(plan.subscriptionId);
 
   await openDispute(plan, "won");
 
+  expect(await refundableOf(plan.appointmentId)).toBe(PRICE);
   expect(await statusesOf(plan.appointmentId)).toEqual([
     "COMPLETED",
     "SCHEDULED",

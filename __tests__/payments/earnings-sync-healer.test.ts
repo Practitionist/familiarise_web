@@ -162,9 +162,10 @@ describe("the cohort has no age window", () => {
       refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
       disputes: {
         none: {
+          status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
           OR: [
-            { status: { in: ["LOST", "CHARGE_REFUNDED"] } },
-            { status: "CLOSED", deductedAmountPaise: { gt: 0 } },
+            { deductedAmountPaise: null },
+            { deductedAmountPaise: { gt: 0 } },
           ],
         },
       },

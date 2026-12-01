@@ -161,25 +161,23 @@ function txStub() {
     },
     // #785 — refundPayment now nets refundable against prior lost chargebacks.
     dispute: {
-      // The two sums the refund door asks for: lost disputes with no recorded
-      // deduction, and every dispute with one (a close with a deduction included).
+      // The two sums the refund door asks for, over disputes that ended lost,
+      // charge-refunded or closed: those with no recorded deduction, and those
+      // with one above 0.
       aggregate: jest.fn(
         async ({
           where,
         }: {
           where: {
             paymentId: string;
-            OR: { status: string | { in: string[] } }[];
+            status: { in: string[] };
             deductedAmountPaise: null | { not: null };
           };
         }) => {
           const took = (d: Record<string, unknown>) =>
-            where.OR.some((arm) =>
-              typeof arm.status === "string"
-                ? d.status === arm.status &&
-                  Number(d.deductedAmountPaise ?? 0) > 0
-                : arm.status.in.includes(String(d.status)),
-            );
+            where.status.in.includes(String(d.status)) &&
+            ((d.deductedAmountPaise ?? null) === null ||
+              Number(d.deductedAmountPaise) > 0);
           const rows = state.disputes.filter(
             (d) =>
               d.paymentId === where.paymentId &&
@@ -1347,7 +1345,7 @@ describe("refundPayment — validation guards", () => {
     const disputed = (
       status: string,
       amountPaise: number,
-      deductedAmountPaise: number,
+      deductedAmountPaise: number | null,
     ) => {
       seedSinglePartyWalletPayment({ amount: 10000 });
       state.disputes.push({
@@ -1364,6 +1362,20 @@ describe("refundPayment — validation guards", () => {
       disputed("CLOSED", 10000, 10000);
       await expect(refund(1)).rejects.toMatchObject({
         code: "ALREADY_FULLY_REFUNDED",
+      });
+    });
+
+    it("closed with no figure recorded: the whole disputed amount counts, so nothing is left to refund", async () => {
+      disputed("CLOSED", 10000, null);
+      await expect(refund(1)).rejects.toMatchObject({
+        code: "ALREADY_FULLY_REFUNDED",
+      });
+    });
+
+    it("closed with nothing taken, recorded as 0: the whole payment refunds", async () => {
+      disputed("CLOSED", 10000, 0);
+      await expect(refund(10000)).resolves.toMatchObject({
+        amountRefundedPaise: 10000,
       });
     });
 

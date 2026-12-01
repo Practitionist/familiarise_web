@@ -136,7 +136,16 @@ describe("a class cancel with one seat under a payment dispute", () => {
       SHAPE.price,
       0,
     ],
-    ["with nothing deducted: the stamped refund goes out", null, UNDELIVERED],
+    [
+      "with nothing taken, recorded as 0: the stamped refund goes out",
+      0,
+      UNDELIVERED,
+    ],
+    [
+      "with no figure recorded: the whole disputed amount counts, so nothing is paid and the marker clears",
+      null,
+      0,
+    ],
   ])("dispute closed %s", async (_label, deductedAmountPaise, refunded) => {
     const { disputed, dispute } = await cancelWithDisputedSeat();
     await prisma.dispute.update({

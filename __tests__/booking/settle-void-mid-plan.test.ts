@@ -594,6 +594,20 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
       1_000_000,
       900_000,
     ],
+    [
+      "closed with no figure recorded: the whole disputed amount counts, nothing more",
+      "CLOSED",
+      2_400_000,
+      null,
+      0,
+    ],
+    [
+      "closed with nothing taken, recorded as 0: the whole undelivered share",
+      "CLOSED",
+      2_400_000,
+      0,
+      1_900_000,
+    ],
   ])("%s", (_label, status, amountPaise, deductedAmountPaise, expected) => {
     expect(owed({ status, amountPaise, deductedAmountPaise })).toBe(expected);
   });

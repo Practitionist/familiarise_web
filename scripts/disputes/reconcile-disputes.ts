@@ -271,13 +271,12 @@ async function reconcileDisputesUnlocked(opts: {
             where: { disputeId: dispute.disputeId, status: dispute.status },
             data: {
               status: newStatus,
-              // What the bank took rides the same write as the verdict.
-              deductedAmountPaise:
-                recordedDeductionPaise(
-                  newStatus,
-                  dispute.amountPaise,
-                  gatewayDispute.amountDeductedPaise,
-                ) ?? undefined,
+              // What the bank took rides the write that moves the status: a figure, 0, or null for not known.
+              deductedAmountPaise: recordedDeductionPaise(
+                newStatus,
+                dispute.amountPaise,
+                gatewayDispute.amountDeductedPaise,
+              ),
               evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
               isChargeRefundable: gatewayDispute.isChargeRefundable,
               dueBy: gatewayDispute.dueBy,

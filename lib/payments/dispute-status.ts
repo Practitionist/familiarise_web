@@ -173,23 +173,31 @@ export function mapDisputeStatus(status: string): DisputeStatus | null {
 }
 
 /**
- * What a verdict records as taken by the bank: the gateway's reported
- * deduction, never above the disputed amount. Null for a verdict that takes
- * nothing and when the gateway reported no figure.
+ * What a status records as taken by the bank, never above the disputed amount.
+ * A verdict in the platform's favour took nothing: 0. A closure records the
+ * reported figure, 0 included. A loss records a reported figure above 0; with
+ * 0 or none it settles on the disputed amount and the figure is not known.
+ * Null is "not known" on a terminal status and "not decided" on a live one.
  */
 export function recordedDeductionPaise(
-  verdict: DisputeStatus,
+  status: DisputeStatus,
   disputedPaise: number,
   reportedPaise: number | null,
 ): number | null {
-  if (
-    verdict !== "LOST" &&
-    verdict !== "CHARGE_REFUNDED" &&
-    verdict !== "CLOSED"
-  ) {
-    return null;
+  switch (status) {
+    case "WON":
+    case "WARNING_CLOSED":
+      return 0;
+    case "LOST":
+    case "CHARGE_REFUNDED":
+      return reportedPaise !== null && reportedPaise > 0
+        ? Math.min(reportedPaise, disputedPaise)
+        : null;
+    case "CLOSED":
+      return reportedPaise === null
+        ? null
+        : Math.min(Math.max(0, reportedPaise), disputedPaise);
+    default:
+      return null;
   }
-  return reportedPaise !== null && reportedPaise > 0
-    ? Math.min(reportedPaise, disputedPaise)
-    : null;
 }

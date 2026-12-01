@@ -166,6 +166,7 @@ import { DeferSignal, handleDisputeCreated } from "@/app/api/webhooks/utils";
 import { reconcileDisputes } from "@/scripts/disputes/reconcile-disputes";
 import { notifyDisputeCreated, notifyDisputeResolved } from "@/lib/novu";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 
 // ---------------------------------------------------------------------------
 // World: payments, disputes, earnings and holds, plus every event and mark.
@@ -781,6 +782,194 @@ describe("what a dispute event does to the booking its payment bought", () => {
       ["freeze", null, true],
       ["verdict", "lost", true],
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What the bank took is stored with every terminal status, by every writer.
+// ---------------------------------------------------------------------------
+
+describe("the deduction a terminal dispute records", () => {
+  const TEN = {
+    id: "disp_ten",
+    payment_id: "pay_gw_pay_ten",
+    amount: 1_000_000,
+  };
+  const event = (name: string, status: string, deducted: number | null) =>
+    deliver(`payment.dispute.${name}`, {
+      ...TEN,
+      status,
+      phase: "chargeback",
+      amount_deducted: deducted,
+    });
+  const recorded = () =>
+    world.disputes.find((d) => d.disputeId === TEN.id)?.deductedAmountPaise;
+  /** What the refund doors read as still refundable on the 10,000-rupee payment. */
+  const refundable = () =>
+    refundableBalancePaise(1_000_000, {
+      refunds: [],
+      disputes: world.disputes.map((d) => ({
+        amountPaise: Number(d.amountPaise),
+        status: String(d.status),
+        deductedAmountPaise: d.deductedAmountPaise as number | null,
+      })),
+    });
+  /** The outcomes each writer must store alike: status, reported figure, stored figure. */
+  const OUTCOMES = [
+    ["lost", 400_000, 400_000],
+    // A loss reporting 0 settles on the disputed amount: the figure is not known.
+    ["lost", 0, null],
+    ["lost", null, null],
+    ["charge_refunded", 1_000_000, 1_000_000],
+    ["closed", 400_000, 400_000],
+    ["closed", 1_200_000, 1_000_000],
+    ["closed", 0, 0],
+    ["closed", null, null],
+    ["won", 0, 0],
+  ] as const;
+
+  test.each(OUTCOMES)(
+    "first seen %s reporting %s: the row is created holding %s",
+    async (status, reported, stored) => {
+      seedPayment("pay_ten", 1_000_000);
+
+      await event("created", status, reported);
+
+      expect(disputeStatus("disp_ten")).toBe(status.toUpperCase());
+      expect(recorded()).toBe(stored);
+    },
+  );
+
+  test.each(OUTCOMES)(
+    "the webhook's verdict %s reporting %s stores %s on the write that moves the status",
+    async (status, reported, stored) => {
+      seedPayment("pay_ten", 1_000_000);
+      await event("created", "open", 0);
+      expect(recorded() ?? null).toBeNull();
+
+      // Only won and lost have their own event; every other ending arrives as closed.
+      const name = status === "won" || status === "lost" ? status : "closed";
+      await event(name, status, reported);
+
+      expect(disputeStatus("disp_ten")).toBe(status.toUpperCase());
+      expect(recorded()).toBe(stored);
+    },
+  );
+
+  test.each(OUTCOMES)(
+    "the poll adopting %s reporting %s stores %s on the write that moves the status",
+    async (status, reported, stored) => {
+      seedPayment("pay_ten", 1_000_000);
+      await event("created", "open", 0);
+      mockGetRazorpayDispute.mockResolvedValue({
+        disputeId: TEN.id,
+        status,
+        evidence: {},
+        isChargeRefundable: false,
+        dueBy: undefined,
+        paymentId: TEN.payment_id,
+        amountDeductedPaise: reported,
+      });
+
+      const run = await reconcileDisputes();
+
+      expect(run).toMatchObject({ reconciledCount: 1, errors: [] });
+      expect(recorded()).toBe(stored);
+    },
+  );
+
+  test("a warning closed and then re-opened into a loss with no figure: the 0 does not survive as the loss's figure", async () => {
+    seedPayment("pay_ten", 1_000_000);
+    await event("created", "warning_needs_response", 0);
+    await event("closed", "warning_closed", 0);
+    expect(recorded()).toBe(0);
+
+    await deliver("payment.dispute.action_required", {
+      ...TEN,
+      status: "open",
+      phase: "chargeback",
+    });
+    expect(disputeStatus("disp_ten")).toBe("NEEDS_RESPONSE");
+    expect(recorded()).toBeNull();
+
+    await event("lost", "lost", null);
+
+    expect(recorded()).toBeNull();
+    expect(refundable()).toBe(0);
+  });
+
+  describe("a closed row whose figure was never stored", () => {
+    /** As an import before the column existed left it: 4,000 rupees taken, none recorded. */
+    function seedUnrecorded(): void {
+      seedPayment("pay_ten", 1_000_000);
+      const at = new Date();
+      world.disputes.push({
+        id: "dsp_row_old",
+        disputeId: TEN.id,
+        paymentId: "pay_ten",
+        status: "CLOSED",
+        amountPaise: 1_000_000,
+        deductedAmountPaise: null,
+        currency: "INR",
+        reason: "Goods not received",
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+    const untouched = () => {
+      expect(disputeStatus("disp_ten")).toBe("CLOSED");
+      expect(world.disputes).toHaveLength(1);
+      expect(mockPostLedgerTxn).not.toHaveBeenCalled();
+      expect(holds.holds).toHaveLength(0);
+      expect(notifyDisputeResolved).not.toHaveBeenCalled();
+      expect(mockBookingCalls).toEqual([]);
+      expect(errorEvents()).toHaveLength(0);
+    };
+
+    test("counts in full, so nothing is refundable while the figure is not known", () => {
+      seedUnrecorded();
+
+      expect(refundable()).toBe(0);
+    });
+
+    test.each([["created"], ["closed"]])(
+      "a replayed %s event carrying the figure fills it, 6,000 rupees become refundable, and nothing else changes",
+      async (name) => {
+        seedUnrecorded();
+
+        await event(name, "closed", 400_000);
+
+        expect(recorded()).toBe(400_000);
+        expect(refundable()).toBe(600_000);
+        untouched();
+
+        // A stored figure is never replaced by a later one.
+        await event(name, "closed", 900_000);
+
+        expect(recorded()).toBe(400_000);
+        untouched();
+      },
+    );
+
+    test("a replay closed with nothing taken fills an explicit 0, and the whole payment is refundable", async () => {
+      seedUnrecorded();
+
+      await event("closed", "closed", 0);
+
+      expect(recorded()).toBe(0);
+      expect(refundable()).toBe(1_000_000);
+      untouched();
+    });
+
+    test("a replay with no figure leaves it not known", async () => {
+      seedUnrecorded();
+
+      await event("closed", "closed", null);
+
+      expect(recorded()).toBeNull();
+      expect(refundable()).toBe(0);
+      untouched();
+    });
   });
 });
 
