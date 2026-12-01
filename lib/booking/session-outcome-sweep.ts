@@ -1206,8 +1206,7 @@ async function confirmPage(
   // Every window overlapping a row's booked time, however many the history holds.
   const outages = await readOverlappingOutages(prisma, rows);
   const closedBefore = now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000;
-  const strong: (JudgedVerdict & { claim: boolean; classVoid: boolean })[] =
-    [];
+  const strong: (JudgedVerdict & { claim: boolean; classVoid: boolean })[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
     const parties = reportParties(row.appointment, row);
