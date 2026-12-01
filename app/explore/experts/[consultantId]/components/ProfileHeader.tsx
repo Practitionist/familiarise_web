@@ -19,7 +19,10 @@ import type { ConsultantDetailData } from "../types";
 import { displayedScore, displayedScoreCount } from "@/lib/reviews-display";
 
 interface ProfileHeaderProps {
-  userDetails: User;
+  userDetails: Pick<
+    User,
+    "name" | "image" | "profileDisplayImage" | "timezone" | "linkedinUrl"
+  >;
   consultantDetails: ConsultantDetailData;
   reviewCount: number;
 }
@@ -33,9 +36,22 @@ export function ProfileHeader({
   // #1566 — a published score is always shown with its own denominator; the total
   // review count is the wrong number beside a per-track mean.
   const headlineCount = displayedScoreCount(consultantDetails, "ONE_TO_ONE");
+  const cover = consultantDetails.coverImagePath;
   return (
-    <div className="bg-card rounded-2xl border border-border p-6 md:p-8">
-      <div className="flex flex-col sm:flex-row gap-6">
+    <div className="bg-card rounded-2xl border border-border overflow-hidden">
+      {cover && (
+        <div className="relative aspect-[4/1] w-full bg-muted">
+          <Image
+            src={cover}
+            alt=""
+            fill
+            priority
+            sizes="(min-width: 1280px) 60vw, 100vw"
+            className="object-cover"
+          />
+        </div>
+      )}
+      <div className="flex flex-col sm:flex-row gap-6 p-6 md:p-8">
         {/* Profile Display Image - Square format */}
         <div className="relative flex-shrink-0">
           {userDetails.profileDisplayImage ? (

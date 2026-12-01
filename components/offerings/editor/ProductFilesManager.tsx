@@ -1,17 +1,16 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
   Download,
   FileText,
+  PlayCircle,
   RefreshCw,
   Trash2,
-  Upload,
 } from "lucide-react";
-import { z } from "zod";
 import type { DigitalProductCategory } from "@prisma/client";
 
 import {
@@ -25,38 +24,58 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { VideoPlayButton } from "@/components/digital-products/VideoPlayButton";
+import { UploadDropzone } from "@/components/uploads/UploadDropzone";
 import { useToast } from "@/hooks/use-toast";
-import { putFileWithProgress } from "@/lib/documents/direct-upload";
 import { formatFileSize } from "@/lib/documents/document-utils";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import {
   allowedExtensionsFor,
-  categoryFileRule,
-  DIGITAL_PRODUCT_MAX_FILE_BYTES,
-  DIGITAL_PRODUCT_MAX_FILES,
   digitalProductAcceptAttr,
-  mimeFitsCategory,
-  resolveDigitalProductMime,
+  digitalProductCaps,
+  formatRunningTime,
+  isDigitalProductVideo,
 } from "@/lib/digital-products/constants";
 import { describeRejectReason } from "@/lib/digital-products/reject-reasons";
 import type { Tone } from "@/lib/ui/tone";
 import type { OwnedProductAsset } from "./load-offering";
+import {
+  assetPath,
+  call,
+  commit,
+  ProductUploadItem,
+  type CommitResult,
+  type UploadOutcome,
+} from "./ProductUploadItem";
 
-const presignSchema = z.object({
-  data: z.object({
-    assetId: z.string(),
-    uploadUrl: z.string().url(),
-    headers: z.record(z.string()),
-  }),
-});
-const commitSchema = z.object({
-  data: z.object({
-    status: z.enum(["PENDING", "VERIFIED", "REJECTED", "SUPERSEDED"]),
-    reason: z.string().nullable(),
-  }),
-});
-type CommitResult = z.infer<typeof commitSchema>["data"];
+/** One file the creator picked, waiting for or going through its upload. */
+interface QueuedUpload {
+  key: string;
+  file: File;
+  replacing?: string;
+  /** The PENDING asset its reservation created, hidden from the file list meanwhile. */
+  assetId?: string;
+  /** False once it stopped (verdict, failure, pause or a browser-side rejection). */
+  running: boolean;
+}
+
+/** A PENDING file whose multipart upload is still open: it resumes instead of verifying. */
+const resumable = (asset: OwnedProductAsset) =>
+  asset.status === "PENDING" &&
+  (asset.multipartUpload?.status === "OPEN" ||
+    asset.multipartUpload?.status === "ASSEMBLED");
+
+/** What the dropzone says a category takes: types, then the caps. */
+function dropzoneHint(category: DigitalProductCategory): string {
+  const caps = digitalProductCaps(category);
+  const types =
+    category === "VIDEO"
+      ? "MP4 (H.264 video, AAC audio)"
+      : allowedExtensionsFor(category).join(", ");
+  return `${types} · up to ${caps.fileLabel} each, ${caps.totalLabel} and ${caps.files} files in all`;
+}
 
 const STATUS_CHIP: Record<
   OwnedProductAsset["status"],
@@ -67,91 +86,6 @@ const STATUS_CHIP: Record<
   REJECTED: { label: "Rejected", tone: "critical" },
   SUPERSEDED: { label: "Replaced", tone: "neutral" },
 };
-
-const assetPath = (productId: string, rest = "") =>
-  `/api/digital-products/${encodeURIComponent(productId)}/assets${rest}`;
-
-async function call(url: string, init: RequestInit = {}): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      ...init,
-      headers: init.body ? { "Content-Type": "application/json" } : undefined,
-    });
-  } catch {
-    throw new Error("Network error. Check your connection and try again.");
-  }
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(errorMessageFromBody(body, "Something went wrong"));
-  }
-  return body;
-}
-
-/** Verify an uploaded file; R2 can lag a PUT briefly, so one retry. */
-async function commit(
-  productId: string,
-  assetId: string,
-): Promise<CommitResult> {
-  const url = assetPath(productId, `/${encodeURIComponent(assetId)}/commit`);
-  try {
-    return commitSchema.parse(await call(url, { method: "POST" })).data;
-  } catch {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    return commitSchema.parse(await call(url, { method: "POST" })).data;
-  }
-}
-
-/** Presign (new file or a new version), PUT the bytes to R2, then verify. */
-async function uploadOne(params: {
-  productId: string;
-  file: File;
-  category: DigitalProductCategory;
-  replacing?: string;
-  onProgress: (percent: number) => void;
-}): Promise<CommitResult> {
-  const { productId, file, category, replacing } = params;
-  const mimeType = resolveDigitalProductMime(file.name, file.type);
-  if (!mimeType) {
-    throw new Error(
-      `${file.name}: this file type isn't supported. Allowed: ${allowedExtensionsFor(category).join(", ")}.`,
-    );
-  }
-  if (!mimeFitsCategory(mimeType, category)) {
-    throw new Error(`${file.name}: ${categoryFileRule(category)}`);
-  }
-  if (file.size === 0 || file.size > DIGITAL_PRODUCT_MAX_FILE_BYTES) {
-    throw new Error(`${file.name}: files must be between 1 byte and 250 MB`);
-  }
-  const presign = presignSchema.parse(
-    await call(
-      assetPath(
-        productId,
-        replacing ? `/${encodeURIComponent(replacing)}/replace` : "/upload-url",
-      ),
-      {
-        method: "POST",
-        body: JSON.stringify({
-          fileName: file.name,
-          mimeType,
-          sizeBytes: file.size,
-        }),
-      },
-    ),
-  ).data;
-  try {
-    await putFileWithProgress(
-      presign.uploadUrl,
-      file,
-      presign.headers["Content-Type"] ?? mimeType,
-      params.onProgress,
-      presign.headers,
-    );
-  } catch {
-    throw new Error(`${file.name}: the upload didn't finish. Try again.`);
-  }
-  return commit(productId, presign.assetId);
-}
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-IN", {
@@ -221,11 +155,13 @@ function RejectReason({ stored }: Readonly<{ stored: string | null }>) {
 
 /**
  * Upload, verify, replace, reorder and remove a digital product's files.
- * Rows come from the owner's product read; every change refetches it.
+ * Uploads run one at a time through the upload kit's rows; rows come from the
+ * owner's product read, and every change refetches it.
  */
 export function ProductFilesManager({
   productId,
   category,
+  allowVideoDownload,
   isPublished,
   buyerCount,
   assets,
@@ -233,6 +169,8 @@ export function ProductFilesManager({
 }: Readonly<{
   productId: string;
   category: DigitalProductCategory;
+  /** A VIDEO product's buyers may download its files as well as play them. */
+  allowVideoDownload: boolean;
   isPublished: boolean;
   /** Buyers holding access now; they lose a removed file. */
   buyerCount: number;
@@ -240,22 +178,32 @@ export function ProductFilesManager({
   onChanged: () => Promise<unknown>;
 }>) {
   const { toast } = useToast();
-  const addInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
-  const [progress, setProgress] = useState<{
-    name: string;
-    percent: number;
-  } | null>(null);
+  const [queue, setQueue] = useState<QueuedUpload[]>([]);
+  const batch = useRef<{ names: string[]; results: CommitResult[] }>({
+    names: [],
+    results: [],
+  });
   const [deleting, setDeleting] = useState<OwnedProductAsset | null>(null);
+  const caps = digitalProductCaps(category);
 
+  const ownedByQueue = new Set(queue.flatMap((q) => q.assetId ?? []));
   // Only PENDING and VERIFIED files hold an order slot and count toward the caps.
   const rows = assets
     .filter((a) => a.status === "PENDING" || a.status === "VERIFIED")
+    .filter((a) => !ownedByQueue.has(a.id) && !resumable(a))
     .sort((a, b) => a.order - b.order);
-  const liveCount = rows.length;
+  const resuming = assets.filter(
+    (a) => resumable(a) && !ownedByQueue.has(a.id),
+  );
+  const liveCount = assets.filter(
+    (a) => a.status === "PENDING" || a.status === "VERIFIED",
+  ).length;
   const rejected = assets.filter((a) => a.status === "REJECTED");
   const accept = digitalProductAcceptAttr(category);
+  const activeKey = queue.find((q) => q.running)?.key ?? null;
+  const uploading = activeKey !== null;
 
   const fail = (error: unknown) => {
     toast({
@@ -268,58 +216,58 @@ export function ProductFilesManager({
   const reportVerdicts = (names: string[], results: CommitResult[]) =>
     toast(verdictToast(names, results));
 
-  const add = useMutation({
-    mutationFn: async (files: File[]) => {
-      if (liveCount + files.length > DIGITAL_PRODUCT_MAX_FILES) {
-        throw new Error(
-          `A product holds at most ${DIGITAL_PRODUCT_MAX_FILES} files; this one has ${liveCount}.`,
-        );
+  // One toast per batch, once its last upload has a verdict or stopped.
+  useEffect(() => {
+    if (uploading || batch.current.results.length === 0) return;
+    const { names, results } = batch.current;
+    batch.current = { names: [], results: [] };
+    toast(verdictToast(names, results));
+  }, [uploading, toast]);
+
+  const enqueue = (files: File[], replacingId?: string) => {
+    if (!replacingId && liveCount + files.length > caps.files) {
+      fail(
+        new Error(
+          `A product holds at most ${caps.files} files; this one has ${liveCount}.`,
+        ),
+      );
+      return;
+    }
+    setQueue((prev) => [
+      ...prev,
+      ...files.map((file, i) => ({
+        key: `${Date.now()}-${i}-${file.name}`,
+        file,
+        running: true,
+        ...(replacingId ? { replacing: replacingId } : {}),
+      })),
+    ]);
+  };
+
+  const patchQueued = useCallback(
+    (key: string, next: Partial<QueuedUpload>) =>
+      setQueue((prev) =>
+        prev.map((q) => (q.key === key ? { ...q, ...next } : q)),
+      ),
+    [],
+  );
+
+  const finished = useCallback(
+    (key: string, outcome: UploadOutcome) => {
+      if (outcome.kind === "judged") {
+        batch.current.names.push(outcome.name);
+        batch.current.results.push(outcome.result);
+        // Its verdict now shows in the list, or under Rejected uploads.
+        setQueue((prev) => prev.filter((q) => q.key !== key));
+      } else {
+        patchQueued(key, { running: false });
       }
-      const results: CommitResult[] = [];
-      for (const file of files) {
-        setProgress({ name: file.name, percent: 0 });
-        results.push(
-          await uploadOne({
-            productId,
-            file,
-            category,
-            onProgress: (percent) => setProgress({ name: file.name, percent }),
-          }),
-        );
-        // Each verdict shows at once, so a rejected file never sits as unverified.
-        void onChanged();
-      }
-      return { names: files.map((f) => f.name), results };
-    },
-    onSuccess: ({ names, results }) => {
-      reportVerdicts(names, results);
-      void onChanged();
-    },
-    onError: fail,
-    onSettled: () => setProgress(null),
-  });
-  const replace = useMutation({
-    mutationFn: async (args: { assetId: string; file: File }) => {
-      setProgress({ name: args.file.name, percent: 0 });
-      const result = await uploadOne({
-        productId,
-        file: args.file,
-        category,
-        replacing: args.assetId,
-        onProgress: (percent) => setProgress({ name: args.file.name, percent }),
-      });
-      return { names: [args.file.name], results: [result] };
-    },
-    onSuccess: ({ names, results }) => {
-      reportVerdicts(names, results);
-      void onChanged();
-    },
-    onError: fail,
-    onSettled: () => {
       setReplacing(null);
-      setProgress(null);
+      void onChanged();
     },
-  });
+    [onChanged, patchQueued],
+  );
+
   const verify = useMutation({
     mutationFn: async (asset: OwnedProductAsset) => ({
       names: [asset.originalName],
@@ -351,13 +299,18 @@ export function ProductFilesManager({
     },
     onError: fail,
   });
+  const download = useMutation({
+    mutationFn: (allow: boolean) =>
+      call(`/api/digital-products/${encodeURIComponent(productId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ allowVideoDownload: allow }),
+      }),
+    onSuccess: () => void onChanged(),
+    onError: fail,
+  });
 
   const busy =
-    add.isPending ||
-    replace.isPending ||
-    verify.isPending ||
-    reorder.isPending ||
-    remove.isPending;
+    uploading || verify.isPending || reorder.isPending || remove.isPending;
   const move = (index: number, delta: -1 | 1) => {
     const ids = rows.map((a) => a.id);
     const target = index + delta;
@@ -368,58 +321,84 @@ export function ProductFilesManager({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          Up to {DIGITAL_PRODUCT_MAX_FILES} files, 250 MB each and 1 GB in
-          total. Each file is checked before buyers can download it.
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy}
-          onClick={() => addInput.current?.click()}
-        >
-          <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          {add.isPending ? "Uploading…" : "Add files"}
-        </Button>
-        <input
-          ref={addInput}
-          type="file"
-          multiple
-          accept={accept}
-          className="sr-only"
-          aria-label="Add files"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = "";
-            if (files.length > 0) add.mutate(files);
-          }}
-        />
-        <input
-          ref={replaceInput}
-          type="file"
-          accept={accept}
-          className="sr-only"
-          aria-label="Choose a replacement file"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file && replacing) replace.mutate({ assetId: replacing, file });
-          }}
-        />
-      </div>
-
-      {progress && (
-        <div role="status" className="space-y-1 text-xs text-muted-foreground">
-          <p className="truncate">
-            Uploading {progress.name} · {progress.percent}%
-          </p>
-          <div className="h-1.5 overflow-hidden rounded bg-muted">
-            <div
-              className="h-full bg-primary transition-all"
-              style={{ width: `${progress.percent}%` }}
-            />
+      {category === "VIDEO" && (
+        <div className="flex items-start justify-between gap-3 rounded-md border p-3">
+          <div className="space-y-0.5">
+            <Label htmlFor="allow-video-download" className="text-sm">
+              Allow buyers to download the video files
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Without it, buyers can only watch the videos in the app.
+            </p>
           </div>
+          <Switch
+            id="allow-video-download"
+            checked={allowVideoDownload}
+            disabled={download.isPending}
+            onCheckedChange={(checked) => download.mutate(checked)}
+          />
+        </div>
+      )}
+
+      <UploadDropzone
+        label={uploading ? "Uploading…" : "Add files"}
+        hint={dropzoneHint(category)}
+        accept={accept}
+        multiple
+        disabled={busy}
+        onFiles={(files) => enqueue(files)}
+      />
+      <p className="text-xs text-muted-foreground">
+        Each file is checked before buyers can{" "}
+        {category === "VIDEO" ? "watch" : "download"} it.
+      </p>
+      <input
+        ref={replaceInput}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        aria-label="Choose a replacement file"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file && replacing) enqueue([file], replacing);
+        }}
+      />
+
+      {(queue.length > 0 || resuming.length > 0) && (
+        <div className="space-y-2">
+          {resuming.map((asset) => (
+            <ProductUploadItem
+              key={asset.id}
+              productId={productId}
+              category={category}
+              resume={{
+                assetId: asset.id,
+                name: asset.originalName,
+                sizeBytes: asset.sizeBytes,
+              }}
+              active={false}
+              onReserved={() => undefined}
+              onFinished={() => void onChanged()}
+              onDismiss={() => void onChanged()}
+            />
+          ))}
+          {queue.map((item) => (
+            <ProductUploadItem
+              key={item.key}
+              productId={productId}
+              category={category}
+              file={item.file}
+              replacing={item.replacing}
+              active={item.key === activeKey}
+              onReserved={(assetId) => patchQueued(item.key, { assetId })}
+              onFinished={(outcome) => finished(item.key, outcome)}
+              onDismiss={() => {
+                setQueue((prev) => prev.filter((q) => q.key !== item.key));
+                void onChanged();
+              }}
+            />
+          ))}
         </div>
       )}
 
@@ -430,18 +409,26 @@ export function ProductFilesManager({
       ) : (
         <ul className="divide-y rounded-md border">
           {rows.map((asset, index) => {
-            // A PENDING row during an upload batch is being checked now.
-            const checking = asset.status === "PENDING" && busy;
+            const checking = asset.status === "PENDING" && verify.isPending;
             const chip = checking
               ? { label: "Checking…", tone: "info" as const }
               : STATUS_CHIP[asset.status];
             const history = historyText(asset);
+            const video = isDigitalProductVideo(asset.mimeType);
+            const length = formatRunningTime(asset.durationSeconds);
             return (
               <li key={asset.id} className="flex items-start gap-3 p-3 text-sm">
-                <FileText
-                  className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                  aria-hidden
-                />
+                {video ? (
+                  <PlayCircle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
+                ) : (
+                  <FileText
+                    className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
+                )}
                 <div className="min-w-0 flex-1 space-y-1">
                   <p
                     className="line-clamp-2 break-words font-medium"
@@ -452,6 +439,7 @@ export function ProductFilesManager({
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <StatusBadge label={chip.label} tone={chip.tone} />
                     <span>{formatFileSize(asset.sizeBytes)}</span>
+                    {length && <span>{length}</span>}
                     {history && <span>{history}</span>}
                   </div>
                   {asset.displayName !== asset.originalName && (
@@ -461,24 +449,33 @@ export function ProductFilesManager({
                   )}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-0.5">
-                  {asset.status === "VERIFIED" && (
-                    <Button
-                      asChild
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 w-7 p-0"
-                    >
-                      <a
-                        href={assetPath(
-                          productId,
-                          `/${encodeURIComponent(asset.id)}/download`,
-                        )}
-                        aria-label={`Download ${asset.originalName}`}
-                      >
-                        <Download className="h-3.5 w-3.5" aria-hidden />
-                      </a>
-                    </Button>
+                  {asset.status === "VERIFIED" && video && (
+                    <VideoPlayButton
+                      productId={productId}
+                      assetId={asset.id}
+                      name={asset.displayName}
+                      durationSeconds={asset.durationSeconds}
+                    />
                   )}
+                  {asset.status === "VERIFIED" &&
+                    (!video || allowVideoDownload) && (
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 w-7 p-0"
+                      >
+                        <a
+                          href={assetPath(
+                            productId,
+                            `/${encodeURIComponent(asset.id)}/download`,
+                          )}
+                          aria-label={`Download ${asset.originalName}`}
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden />
+                        </a>
+                      </Button>
+                    )}
                   {asset.status === "PENDING" && !checking && (
                     <Button
                       type="button"
@@ -527,7 +524,7 @@ export function ProductFilesManager({
                       }}
                     >
                       <RefreshCw
-                        className={`h-3.5 w-3.5 ${replacing === asset.id && replace.isPending ? "animate-spin" : ""}`}
+                        className={`h-3.5 w-3.5 ${replacing === asset.id && uploading ? "animate-spin" : ""}`}
                         aria-hidden
                       />
                     </Button>

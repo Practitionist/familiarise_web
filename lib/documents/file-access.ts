@@ -2,7 +2,14 @@ import "server-only";
 
 import prisma from "@/lib/prisma";
 import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
-import { materialReaderWhere } from "@/lib/plans/material-access";
+import {
+  hostMaterialWhere,
+  materialReaderWhere,
+} from "@/lib/plans/material-access";
+import {
+  WEBINAR_SESSION_COUNT,
+  sessionNoLongerScheduled,
+} from "@/lib/plans/material-scope";
 import { resolveDocumentParty } from "./document-party";
 import { createSignedStorageUrl } from "./storage-verify";
 import { isPreviewableMimeType } from "./urls";
@@ -111,11 +118,13 @@ const materialFileSelect = {
   storagePath: true,
   originalName: true,
   mimeType: true,
+  isStorageMissing: true,
   organizationId: true,
+  sessionOrdinal: true,
   consultationPlan: { select: planOwnerSelect },
   subscriptionPlan: { select: planOwnerSelect },
   webinarPlan: { select: planOwnerSelect },
-  classPlan: { select: planOwnerSelect },
+  classPlan: { select: { ...planOwnerSelect, totalSessions: true } },
 } as const;
 
 type MaterialFileRow = {
@@ -185,6 +194,37 @@ export async function authorizePlanMaterial(
     material.webinarPlan?.consultantProfile?.userId ??
     material.classPlan?.consultantProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;
+  const sessionCount = material.classPlan
+    ? material.classPlan.totalSessions
+    : material.webinarPlan
+      ? WEBINAR_SESSION_COUNT
+      : 0;
+  // A session the plan no longer has opens only for its hosts and org material managers.
+  if (
+    sessionNoLongerScheduled(material.sessionOrdinal, sessionCount) &&
+    !viewerIsUploader &&
+    readable !== null &&
+    (await prisma.planMaterial.count({
+      where: { AND: [{ id: materialId }, hostMaterialWhere(userId)] },
+    })) === 0 &&
+    !(await managesOrgMaterials(materialOrganizationId(material), userId))
+  ) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
+  // Only a reader learns the object is gone; anyone else reads not found above.
+  if (material.isStorageMissing) {
+    return {
+      ok: false,
+      code: "STORAGE_MISSING",
+      viewerIsUploader,
+      appointmentId: null,
+    };
+  }
   return {
     ok: true,
     file: {
@@ -200,6 +240,11 @@ export async function authorizePlanMaterial(
       appointmentId: null,
     },
   };
+}
+
+/** Platform roles that review verification: they may open verification documents and certificate files. */
+function isVerificationReviewer(role: string | null | undefined): boolean {
+  return role === "ADMIN" || role === "STAFF";
 }
 
 /**
@@ -226,7 +271,7 @@ export async function authorizeVerificationDocument(
     !!document &&
     (document.uploadedByUserId === viewer.id ||
       document.verification?.consultantProfile.userId === viewer.id);
-  const isReviewer = viewer.role === "ADMIN" || viewer.role === "STAFF";
+  const isReviewer = isVerificationReviewer(viewer.role);
   if (!document || (!isOwner && !isReviewer)) {
     return {
       ok: false,
@@ -245,6 +290,48 @@ export async function authorizeVerificationDocument(
         document.mimeType,
         document.originalName,
       ),
+      viewerIsUploader: isOwner,
+      viewerRole: isOwner ? "consultant" : "consultee",
+      appointmentId: null,
+    },
+  };
+}
+
+/** A certification's file for its owner or verification reviewers; anyone else, or no file, reads not found. */
+export async function authorizeCertificateFile(
+  viewer: { id: string; role?: string | null },
+  certificationId: string,
+): Promise<FileAccessOutcome> {
+  const certification = await prisma.certification.findUnique({
+    where: { id: certificationId },
+    select: {
+      userId: true,
+      fileStoragePath: true,
+      fileOriginalName: true,
+      fileMimeType: true,
+    },
+  });
+  const isOwner = certification?.userId === viewer.id;
+  if (
+    !certification?.fileStoragePath ||
+    (!isOwner && !isVerificationReviewer(viewer.role))
+  ) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
+  const originalName = certification.fileOriginalName ?? "certificate";
+  const mimeType = certification.fileMimeType ?? "application/octet-stream";
+  return {
+    ok: true,
+    file: {
+      storagePath: certification.fileStoragePath,
+      originalName,
+      mimeType,
+      previewable: isPreviewableMimeType(mimeType, originalName),
       viewerIsUploader: isOwner,
       viewerRole: isOwner ? "consultant" : "consultee",
       appointmentId: null,

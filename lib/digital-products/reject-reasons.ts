@@ -1,8 +1,10 @@
 /**
  * Why an uploaded product file was rejected, in the creator's words. The
  * stored rejectReason is `CODE` or `CODE:detail` (the matched marker, entry
- * name or ratio); pure, so the editor and the routes share it.
+ * name, ratio or refused video codec); pure, so the editor and the routes share it.
  */
+import { MP4_PROBE_REASONS } from "@/lib/storage/mp4-probe";
+import { uploadRejectCopy } from "@/lib/storage/multipart-contract";
 
 const ARCHIVE_DAMAGED =
   "The archive's structure is damaged or unusual. Re-create it with a standard ZIP tool and upload it again.";
@@ -82,10 +84,26 @@ export interface RejectReasonView {
   detail: string | null;
 }
 
+const VIDEO_PREFIX = "VIDEO_";
+
+/** A video's probe verdict (`VIDEO_<reason>`), worded as the recording uploader words it, codec named. */
+function videoMessage(code: string, detail: string | null): string | null {
+  if (!code.startsWith(VIDEO_PREFIX)) return null;
+  const reason = MP4_PROBE_REASONS.find(
+    (r) => r === code.slice(VIDEO_PREFIX.length),
+  );
+  return reason ? uploadRejectCopy(reason, detail ?? undefined) : null;
+}
+
 export function describeRejectReason(stored: string | null): RejectReasonView {
   const raw = stored ?? "";
   const at = raw.indexOf(":");
   const code = at === -1 ? raw : raw.slice(0, at);
   const detail = at === -1 ? null : raw.slice(at + 1) || null;
-  return { message: ASSET_REJECT_MESSAGES[code] ?? FALLBACK, code, detail };
+  return {
+    message:
+      videoMessage(code, detail) ?? ASSET_REJECT_MESSAGES[code] ?? FALLBACK,
+    code,
+    detail,
+  };
 }

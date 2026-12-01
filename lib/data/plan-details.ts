@@ -22,8 +22,12 @@ import {
 // Webinar plan detail
 // ---------------------------------------------------------------------------
 
-/** Public plan pages list each material's name and type, never its storage path or a link. */
+/**
+ * Public plan pages list each whole-offering material's name and type, never
+ * its storage path or a link; session files are not listed publicly.
+ */
 const publicMaterialsInclude = {
+  where: { sessionOrdinal: null },
   orderBy: { order: "asc" as const },
   select: {
     id: true,

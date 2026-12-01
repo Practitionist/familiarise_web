@@ -4,11 +4,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
-import { fingerprintLocalFile } from "@/lib/storage/multipart-client";
+import {
+  fingerprintLocalFile,
+  probeLocalFile,
+} from "@/lib/storage/multipart-client";
+import {
+  presignPartsBodySchema,
+  UPLOAD_MAX_BYTES,
+  UPLOAD_PART_SIZE_BYTES,
+  uploadRejectCopy,
+} from "@/lib/storage/multipart-contract";
 import {
   openUploadBodySchema,
-  presignPartsBodySchema,
-  UPLOAD_PART_SIZE_BYTES,
   type UploadSlot,
 } from "@/lib/stream/recording-upload-contract";
 
@@ -68,7 +75,13 @@ function mockApi(fileSize: number) {
     sent.push({ method, url, body });
     const session = { ...sessionJson("OPEN"), sizeBytes: fileSize };
     if (method === "PUT") return json(null);
-    if (url.endsWith("/uploads")) return json(session, 201);
+    // The open route stores the sent fingerprint and answers it back.
+    if (url.endsWith("/uploads")) {
+      return json(
+        { ...session, contentFingerprint: body.contentFingerprint },
+        201,
+      );
+    }
     if (url.endsWith("/parts")) {
       return json({ parts: [{ partNumber: 1, url: "https://r2/part/1" }] });
     }
@@ -369,6 +382,47 @@ describe("RecordingUploadControl", () => {
     );
   });
 
+  it("resumes the host's own live upload for the same bytes under another name", async () => {
+    const file = mp4();
+    const renamed = new File([file], "talk-final.mp4", { type: "video/mp4" });
+    const fingerprint = await fingerprintOf(file);
+    mockApi(file.size);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (url.endsWith("/uploads")) {
+        sent.push({ method, url, body: null });
+        return json({ code: "UPLOAD_IN_PROGRESS", uploadId: "s-1" }, 409);
+      }
+      if (method === "GET") {
+        sent.push({ method, url, body: null });
+        return json({
+          ...sessionJson("OPEN", [], fingerprint),
+          sizeBytes: file.size,
+        });
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [renamed] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(calls()).toEqual([
+      "POST ",
+      "GET /s-1",
+      "POST /s-1/parts",
+      "PUT https://r2/part/1",
+      "POST /s-1/complete",
+      "POST /s-1/verify",
+    ]);
+  });
+
   it("does not reuse the host's own live upload for a different file, and Cancel gives it back", async () => {
     const original = await fingerprintOf(mp4());
     const other = reExported();
@@ -502,6 +556,63 @@ describe("RecordingUploadControl", () => {
   });
 });
 
+/** Counts the SHA-256 digests the fingerprint takes; the local checks hash nothing. */
+function countDigests() {
+  const digest = jest.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
+    webcrypto.subtle.digest(algorithm, data),
+  );
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: { subtle: { digest } },
+  });
+  return digest;
+}
+
+describe("local checks run before the fingerprint", () => {
+  const pick = (file: File) => {
+    renderControl(slot({ regime: "OPT_OUT" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+      target: { files: [file] },
+    });
+  };
+
+  it("refuses a file over 2 GB without reading it for the fingerprint or opening an upload", async () => {
+    mockApi(0);
+    const digest = countDigests();
+    const file = mp4();
+    Object.defineProperty(file, "size", { value: UPLOAD_MAX_BYTES + 1 });
+    pick(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This file is over 2 GB. Export a shorter or smaller H.264 MP4.",
+      ),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a file that is not an MP4 without reading it for the fingerprint or opening an upload", async () => {
+    mockApi(0);
+    const file = new File(["not a video at all"], "talk.mp4", {
+      type: "video/mp4",
+    });
+    const probe = await probeLocalFile(file);
+    if (probe.ok) throw new Error("the fixture must fail the probe");
+    const digest = countDigests();
+    pick(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        uploadRejectCopy(probe.reason, probe.codec),
+      ),
+    );
+    expect(digest).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+});
+
 /** A promise a test answers later, for holding one request open. */
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -610,8 +721,13 @@ describe("upload row ownership", () => {
       }
       if (method === "PUT") return new Promise<Response>(() => undefined);
       if (url.endsWith("/uploads")) {
+        const body = JSON.parse(String(init.body));
         return json(
-          { ...sessionJson("OPEN"), id: "s-2", sizeBytes: file.size },
+          {
+            ...sessionJson("OPEN", [], body.contentFingerprint),
+            id: "s-2",
+            sizeBytes: file.size,
+          },
           201,
         );
       }

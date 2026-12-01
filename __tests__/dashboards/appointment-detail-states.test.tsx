@@ -52,6 +52,7 @@ jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
     mockResourcesWithheld.push(props.withheld);
     return null;
   },
+  SessionFiles: () => null,
 }));
 const mockResourcesWithheld: unknown[] = [];
 

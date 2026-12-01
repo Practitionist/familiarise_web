@@ -33,6 +33,8 @@ export interface PublicProductFile {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
+  /** A video's length; null for any other file. */
+  durationSeconds: number | null;
 }
 
 export interface PublicProduct extends PublicProductCard {
@@ -287,6 +289,7 @@ const PRODUCT_PAGE_SELECT = {
       originalName: true,
       mimeType: true,
       sizeBytes: true,
+      durationSeconds: true,
     },
   },
 } as const satisfies Prisma.DigitalProductSelect;
@@ -312,6 +315,7 @@ async function toPublicProduct(
       originalName: nameOf(a),
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
+      durationSeconds: a.durationSeconds,
     })),
     creator: {
       consultantProfileId: consultantProfile.id,

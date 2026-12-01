@@ -19,7 +19,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
-const retentionProgressSchema = z.object({
+export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
   copies: z.string().nullable(),
@@ -78,14 +78,14 @@ const EXPIRED_UPLOAD_PAGES = 4;
 /** A settled upload row is kept this long for a resuming browser to read. */
 const SETTLED_UPLOAD_KEEP_MS = DAY_MS;
 /** An unnamed object younger than this may belong to a write whose row is not committed yet. */
-const ORPHAN_MIN_AGE_MS = 2 * DAY_MS;
+export const ORPHAN_MIN_AGE_MS = 2 * DAY_MS;
 /** One ListObjectsV2 page per run; the checkpoint resumes after its last key. */
-const ORPHAN_PAGE_KEYS = 200;
+export const ORPHAN_PAGE_KEYS = 200;
 /** The checkpoint keeps the newest this many refused-page cursors. */
 const REFUSED_ORPHAN_PAGES_KEPT = 20;
 const ORPHAN_DELETE_CONCURRENCY = 10;
 const R2_CALL_TIMEOUT_MS = 15_000;
-const RECORDINGS_PREFIX = "recordings/";
+export const RECORDINGS_PREFIX = "recordings/";
 const ATTEMPT_KEY = /^recordings\/([^/]+)\/attempt-(\d+)\.mp4$/;
 const SETTLED_UPLOAD_STATUSES: MultipartUploadStatus[] = [
   MultipartUploadStatus.DONE,
@@ -1020,7 +1020,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
       continue;
     }
     if (run.outOfTime()) break;
-    const failures = await releaseUploadStorage([row], run.deadline);
+    const failures = await releaseUploadStorage([row], {
+      deadline: run.deadline,
+    });
     if (failures.length === 0) {
       ids.push(row.id);
       continue;
@@ -1044,7 +1046,7 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  * one read-only repeatable-read snapshot, so a verify committing between them
  * cannot hide a key from both. A database error throws.
  */
-async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
+export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
     ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
   ];

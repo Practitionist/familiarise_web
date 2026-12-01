@@ -20,7 +20,7 @@ export function DigitalProductLibrary({
         variant="page"
         icon={FileDown}
         title="No digital products yet"
-        description="E-books, templates and other files you buy or claim from experts appear here, ready to download."
+        description="E-books, templates, videos and other files you buy or claim from experts appear here, ready to download or watch."
         action={
           <Button asChild size="sm">
             <Link href="/explore/products">Browse products</Link>

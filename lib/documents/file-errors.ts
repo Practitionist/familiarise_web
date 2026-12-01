@@ -6,6 +6,7 @@ import {
 } from "./document-review";
 import { DOCUMENT_UPLOAD_WINDOW_DAYS } from "./document-dates";
 import { ALLOWED_FILE_TYPES_LABEL, MAX_FILE_MB } from "./file-policy";
+import { SESSION_MATERIAL_LIMIT } from "@/lib/plans/material-scope";
 
 /**
  * The one error vocabulary for document, material and recording routes: the
@@ -32,6 +33,9 @@ export const FileErrorCode = z.enum([
   "VERSION_LIMIT_REACHED",
   "DOCUMENT_LIMIT_REACHED",
   "MATERIAL_LIMIT_REACHED",
+  "SESSION_MATERIAL_LIMIT_REACHED",
+  "MATERIAL_SCOPE_UNSUPPORTED",
+  "MATERIAL_SCOPE_INVALID",
   "DOCUMENT_NOT_DELETABLE",
   "REMOVAL_ALREADY_REQUESTED",
   "REMOVAL_NOT_REQUESTED",
@@ -107,6 +111,9 @@ export const FILE_ERROR_STATUS: Record<
   VERSION_LIMIT_REACHED: 409,
   DOCUMENT_LIMIT_REACHED: 409,
   MATERIAL_LIMIT_REACHED: 409,
+  SESSION_MATERIAL_LIMIT_REACHED: 409,
+  MATERIAL_SCOPE_UNSUPPORTED: 400,
+  MATERIAL_SCOPE_INVALID: 400,
   DOCUMENT_NOT_DELETABLE: 409,
   REMOVAL_ALREADY_REQUESTED: 409,
   REMOVAL_NOT_REQUESTED: 409,
@@ -296,6 +303,21 @@ export function friendlyFileError(
       return copy(
         "File limit reached",
         "This offering already has the most files it can hold. Remove one first.",
+      );
+    case "SESSION_MATERIAL_LIMIT_REACHED":
+      return copy(
+        "Session file limit reached",
+        `This session already has ${SESSION_MATERIAL_LIMIT} files. Remove one or choose another session.`,
+      );
+    case "MATERIAL_SCOPE_UNSUPPORTED":
+      return copy(
+        "No sessions to choose",
+        "Files can be attached to one session only on a class or a webinar.",
+      );
+    case "MATERIAL_SCOPE_INVALID":
+      return copy(
+        "Session not found",
+        "That session or batch is no longer part of this offering. Refresh and choose again.",
       );
     case "DOCUMENT_NOT_DELETABLE":
       return copy(
@@ -536,6 +558,9 @@ export const FILE_ERROR_MESSAGE: Record<
   VERSION_LIMIT_REACHED: "The version limit is reached.",
   DOCUMENT_LIMIT_REACHED: "The document limit is reached.",
   MATERIAL_LIMIT_REACHED: "The material limit is reached.",
+  SESSION_MATERIAL_LIMIT_REACHED: "The session material limit is reached.",
+  MATERIAL_SCOPE_UNSUPPORTED: "This plan has no sessions to scope a file to.",
+  MATERIAL_SCOPE_INVALID: "The session or batch is not on this plan.",
   DOCUMENT_NOT_DELETABLE: "The document cannot be removed.",
   REMOVAL_ALREADY_REQUESTED: "Removal was already requested.",
   REMOVAL_NOT_REQUESTED: "No removal request is open.",

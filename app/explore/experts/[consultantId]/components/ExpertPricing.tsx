@@ -30,7 +30,7 @@ const getSubscriptionDurationLabel = (durationInMonths: number): string => {
 };
 
 interface ExpertPricingProps {
-  userDetails: User;
+  userDetails: Pick<User, "image">;
   consultantDetails: ConsultantDetailData;
   handleConsultationBooking: (
     consultationPlanId: string,

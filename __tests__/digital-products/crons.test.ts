@@ -36,9 +36,14 @@ jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
 }));
 const r2Delete = jest.fn(async (_opts: { key: string }) => ({ success: true }));
 const r2List = jest.fn();
+const r2Abort = jest.fn(async (_opts: { key: string; uploadId: string }) => ({
+  success: true,
+}));
 jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: (opts: { key: string }) => r2Delete(opts),
   listR2Keys: (...a: unknown[]) => r2List(...a),
+  abortR2MultipartUpload: (opts: { key: string; uploadId: string }) =>
+    r2Abort(opts),
 }));
 
 const HOUR = 60 * 60_000;
@@ -54,6 +59,10 @@ const assetQueryRaw = jest.fn(
 );
 const assetUpdateMany = jest.fn(async () => ({ count: 1 }));
 const assetDeleteMany = jest.fn(async () => ({ count: 1 }));
+const uploadFindMany = jest.fn(
+  async (_args: unknown): Promise<{ storageKey: string }[]> => [],
+);
+const uploadUpdateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -82,6 +91,10 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => assetFindMany(...a),
       updateMany: (...a: unknown[]) => assetUpdateMany(...(a as [])),
       deleteMany: (...a: unknown[]) => assetDeleteMany(...(a as [])),
+    },
+    multipartUpload: {
+      findMany: (args: unknown) => uploadFindMany(args),
+      updateMany: (args: unknown) => uploadUpdateMany(args),
     },
   },
 }));

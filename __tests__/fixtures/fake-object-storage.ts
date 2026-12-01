@@ -1,7 +1,7 @@
 /**
  * An in-memory Supabase Storage for upload pipeline tests: objects keyed by
- * `bucket/path`, signed reads served through `fakeStorage.fetch`, copies that
- * need their source and refuse a taken key. Mock `@/lib/supabase-storage-core`
+ * `bucket/path`, folder listings, signed reads (ranged too) served through
+ * `fakeStorage.fetch`, copies that need their source and refuse a taken key. Mock `@/lib/supabase-storage-core`
  * with `fakeStorageCore` and spy `globalThis.fetch` with `fakeStorage.fetch`.
  */
 
@@ -38,6 +38,17 @@ const calls: string[] = [];
 
 function bucketApi(bucket: string) {
   return {
+    /** As Supabase lists: objects directly in `folder`, and each sub-folder once with a null id. */
+    list: async (folder: string, _opts?: unknown) => {
+      const prefix = folder ? `${bucket}/${folder}/` : `${bucket}/`;
+      const entries = new Map<string, { id: string | null; name: string }>();
+      for (const key of objects.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const [name, ...rest] = key.slice(prefix.length).split("/");
+        entries.set(name, { id: rest.length > 0 ? null : name, name });
+      }
+      return { data: [...entries.values()], error: null };
+    },
     info: async (path: string) => {
       const bytes = objects.get(`${bucket}/${path}`);
       return bytes
@@ -108,6 +119,7 @@ const EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
+  "video/mp4": "mp4",
 };
 
 async function deleteAsset(bucket: string, path: string): Promise<boolean> {
@@ -138,8 +150,11 @@ export const fakeStorage = {
     hooks.failCopy = false;
     hooks.afterRead = null;
   },
-  /** Serves a signed read of a held object; anything else is a network call the test did not expect. */
-  fetch: async (input: string | URL | Request): Promise<Response> => {
+  /** Serves a signed read of a held object, by range when asked; anything else is a network call the test did not expect. */
+  fetch: async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const url =
       typeof input === "string"
         ? input
@@ -150,7 +165,19 @@ export const fakeStorage = {
     const object = decodeURIComponent(url.slice(SIGNED.length));
     const bytes = objects.get(object);
     if (!bytes) return new Response(null, { status: 404 });
-    const response = new Response(new Uint8Array(bytes));
+    const range = /bytes=(\d+)-(\d+)/.exec(
+      new Headers(init?.headers).get("range") ?? "",
+    );
+    const body = range
+      ? bytes.slice(
+          Number(range[1]),
+          Math.min(Number(range[2]), bytes.length - 1) + 1,
+        )
+      : new Uint8Array(bytes);
+    const response = new Response(body, {
+      status: range ? 206 : 200,
+      headers: { "content-length": String(body.length) },
+    });
     hooks.afterRead?.(object);
     return response;
   },
@@ -198,7 +225,7 @@ export const PNG_BYTES = new Uint8Array([
 
 type Where = Record<string, unknown>;
 
-/** A Prisma `where` over one in-memory row: equality, null, `startsWith`, `in`, `gt`, `not`, `OR` and `AND`. */
+/** A Prisma `where` over one in-memory row: equality, null, `startsWith`, `in`, `gt`, `lt`, `not`, `OR` and `AND`. */
 export function matchesWhere(
   row: Record<string, unknown>,
   where: Where,
@@ -218,6 +245,10 @@ export function matchesWhere(
       );
     if ("in" in c) return (c.in as unknown[]).includes(value);
     if ("gt" in c) return typeof value === "number" && value > Number(c.gt);
+    if ("lt" in c)
+      return value instanceof Date && c.lt instanceof Date
+        ? value < c.lt
+        : typeof value === "number" && value < Number(c.lt);
     if ("not" in c) return value !== c.not;
     return false;
   });
