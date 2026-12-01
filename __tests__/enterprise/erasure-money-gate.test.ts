@@ -12,6 +12,11 @@
  */
 
 // Digital product erasure has its own suite; these scrubs own no products.
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));

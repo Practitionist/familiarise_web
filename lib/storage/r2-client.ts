@@ -344,9 +344,38 @@ export class R2PreconditionFailedError extends Error {
   }
 }
 
+/** Reads at most `limit` bytes of `body`; a body that holds more is cancelled and refused. */
+async function readBoundedBody(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+  key: string,
+): Promise<Uint8Array> {
+  const bytes = new Uint8Array(limit);
+  if (!body) return bytes.subarray(0, 0);
+  const reader = body.getReader();
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, received);
+      if (received + value.length > limit) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(
+          `R2 ranged GET of ${key} sent more than the ${limit} bytes asked for`,
+        );
+      }
+      bytes.set(value, received);
+      received += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /**
  * Bytes [start, endInclusive] of an object through one Range GET; null when the
  * key does not exist. With `ifMatch`, a changed object throws `R2PreconditionFailedError`.
+ * Only a 206 of at most the asked length is read; anything else is refused unread.
  */
 export async function getR2ObjectRange(opts: {
   key: string;
@@ -378,11 +407,20 @@ export async function getR2ObjectRange(opts: {
       `R2 ranged GET failed (${response.status} ${response.statusText})${detail}`,
     );
   }
-  const body = new Uint8Array(await response.arrayBuffer());
-  // A 200 means R2 ignored the range and sent the whole object.
-  return response.status === 206
-    ? body
-    : body.subarray(opts.start, opts.endInclusive + 1);
+  const limit = opts.endInclusive - opts.start + 1;
+  const declared = response.headers.get("content-length");
+  if (
+    response.status !== 206 ||
+    (declared !== null && Number(declared) > limit)
+  ) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(
+      response.status === 206
+        ? `R2 ranged GET of ${opts.key} sent more than the ${limit} bytes asked for`
+        : `R2 ranged GET of ${opts.key} ignored the range (${response.status})`,
+    );
+  }
+  return readBoundedBody(response.body, limit, opts.key);
 }
 
 async function putR2Object(opts: {
@@ -413,14 +451,28 @@ async function putR2Object(opts: {
   }
 }
 
-async function initiateMultipartUpload(opts: {
+/** R2 no longer holds the multipart upload: it was completed, aborted or expired. */
+export class R2NoSuchUploadError extends Error {
+  constructor(key: string) {
+    super(`R2 has no multipart upload for ${key}`);
+    this.name = "R2NoSuchUploadError";
+  }
+}
+
+const isNoSuchUpload = (status: number, body: string) =>
+  status === 404 && /<Code>NoSuchUpload<\/Code>/.test(body);
+
+/** Starts a multipart upload and returns R2's upload id. */
+export async function createR2MultipartUpload(opts: {
   key: string;
   contentType?: string;
+  bucket?: string;
   signal?: AbortSignal;
 }): Promise<string> {
   const signed = signR2Request({
     method: "POST",
     key: opts.key,
+    bucket: opts.bucket,
     query: { uploads: "" },
     headers: opts.contentType ? { "content-type": opts.contentType } : {},
   });
@@ -442,7 +494,100 @@ async function initiateMultipartUpload(opts: {
   if (!match?.[1]) {
     throw new Error("R2 CreateMultipartUpload response missing UploadId");
   }
-  return match[1].trim();
+  return unescapeXml(match[1].trim());
+}
+
+/**
+ * SigV4 presigned PUT for one part. `content-length` is signed, so the browser
+ * must send exactly `contentLength` bytes for that part number.
+ */
+export function createR2PresignedUploadPartUrl(opts: {
+  key: string;
+  uploadId: string;
+  partNumber: number;
+  contentLength: number;
+  expiresInSeconds: number;
+  bucket?: string;
+  now?: Date;
+}): string {
+  return presignR2Url({
+    method: "PUT",
+    key: opts.key,
+    bucket: opts.bucket,
+    expiresInSeconds: opts.expiresInSeconds,
+    now: opts.now,
+    query: { partNumber: String(opts.partNumber), uploadId: opts.uploadId },
+    signedHeaders: { "content-length": String(opts.contentLength) },
+  });
+}
+
+/** ListParts pages (S3 caps an upload at 10,000 parts, 1,000 a page); one more page means a marker that never ends. */
+const LIST_PARTS_PAGE_SIZE = 1000;
+const LIST_PARTS_MAX_PAGES = 11;
+
+/** Every part R2 holds for the upload, in part order; throws `R2NoSuchUploadError` once it is gone. */
+export async function listR2MultipartParts(opts: {
+  key: string;
+  uploadId: string;
+  bucket?: string;
+  signal?: AbortSignal;
+}): Promise<Array<{ partNumber: number; size: number; etag: string }>> {
+  const parts: Array<{ partNumber: number; size: number; etag: string }> = [];
+  let marker: string | undefined;
+  for (let page = 0; page < LIST_PARTS_MAX_PAGES; page++) {
+    const signed = signR2Request({
+      method: "GET",
+      key: opts.key,
+      bucket: opts.bucket,
+      query: {
+        uploadId: opts.uploadId,
+        "max-parts": String(LIST_PARTS_PAGE_SIZE),
+        "part-number-marker": marker,
+      },
+    });
+    const response = await fetch(signed.url, {
+      method: "GET",
+      headers: signed.headers,
+      signal: opts.signal,
+    });
+    // A body that fails to arrive after a 200 is no part list: the read's error propagates.
+    const xml = response.ok
+      ? await response.text()
+      : await response.text().catch(() => "");
+    if (isNoSuchUpload(response.status, xml)) {
+      throw new R2NoSuchUploadError(opts.key);
+    }
+    if (!response.ok) {
+      throw new Error(
+        `R2 ListParts failed (${response.status} ${response.statusText})${formatR2ErrorDetail(xml)}`,
+      );
+    }
+    for (const match of xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)) {
+      const block = match[1] ?? "";
+      const partNumber = Number(
+        /<PartNumber>(\d+)<\/PartNumber>/.exec(block)?.[1],
+      );
+      const size = Number(/<Size>(\d+)<\/Size>/.exec(block)?.[1]);
+      const etag = unescapeXml(/<ETag>([^<]*)<\/ETag>/.exec(block)?.[1] ?? "");
+      if (!Number.isSafeInteger(partNumber) || !Number.isSafeInteger(size)) {
+        throw new Error(
+          "R2 ListParts returned a part without a number or size",
+        );
+      }
+      parts.push({ partNumber, size, etag });
+    }
+    if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) {
+      return parts.sort((a, b) => a.partNumber - b.partNumber);
+    }
+    const next = /<NextPartNumberMarker>(\d+)<\/NextPartNumberMarker>/.exec(
+      xml,
+    )?.[1];
+    if (!next || (marker !== undefined && Number(next) <= Number(marker))) {
+      throw new Error("R2 ListParts page marker did not advance");
+    }
+    marker = next;
+  }
+  throw new Error("R2 ListParts returned more pages than an upload can hold");
 }
 
 async function uploadMultipartPart(opts: {
@@ -486,9 +631,10 @@ async function uploadMultipartPart(opts: {
 }
 
 /** S3 may answer CompleteMultipartUpload with 200 and an `<Error>` body. */
-function parseCompleteMultipartUploadResponse(xml: string): void {
+function parseCompleteMultipartUploadResponse(key: string, xml: string): void {
   if (/<Error>/.test(xml)) {
     const code = /<Code>([^<]*)<\/Code>/.exec(xml)?.[1] ?? "Unknown";
+    if (code === "NoSuchUpload") throw new R2NoSuchUploadError(key);
     const message = /<Message>([^<]*)<\/Message>/.exec(xml)?.[1] ?? "";
     throw new Error(`R2 CompleteMultipartUpload error ${code}: ${message}`);
   }
@@ -499,10 +645,12 @@ function parseCompleteMultipartUploadResponse(xml: string): void {
   }
 }
 
-async function completeMultipartUpload(opts: {
+/** Joins the parts into the object; throws `R2NoSuchUploadError` when R2 no longer holds the upload. */
+export async function completeR2MultipartUpload(opts: {
   key: string;
   uploadId: string;
   parts: Array<{ partNumber: number; etag: string }>;
+  bucket?: string;
   signal?: AbortSignal;
 }): Promise<void> {
   const partsXml = opts.parts
@@ -519,6 +667,7 @@ async function completeMultipartUpload(opts: {
   const signed = signR2Request({
     method: "POST",
     key: opts.key,
+    bucket: opts.bucket,
     query: { uploadId: opts.uploadId },
     headers: { "content-type": "application/xml" },
     payloadHash: sha256Hex(bodyBuffer),
@@ -532,29 +681,57 @@ async function completeMultipartUpload(opts: {
   });
 
   const text = await response.text().catch(() => "");
+  if (isNoSuchUpload(response.status, text)) {
+    throw new R2NoSuchUploadError(opts.key);
+  }
   if (!response.ok) {
     throw new Error(
       `R2 CompleteMultipartUpload failed (${response.status} ${response.statusText})${formatR2ErrorDetail(text)}`,
     );
   }
-  parseCompleteMultipartUploadResponse(text);
+  parseCompleteMultipartUploadResponse(opts.key, text);
 }
 
-async function abortMultipartUpload(opts: {
+/**
+ * Discards the upload and its parts under its own deadline, since it often
+ * runs after the caller's signal fired. An upload R2 no longer holds is success.
+ */
+export async function abortR2MultipartUpload(opts: {
   key: string;
   uploadId: string;
-}): Promise<void> {
-  const signed = signR2Request({
-    method: "DELETE",
-    key: opts.key,
-    query: { uploadId: opts.uploadId },
-  });
-
-  await fetch(signed.url, {
-    method: "DELETE",
-    headers: signed.headers,
-    signal: AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
-  }).catch(() => undefined);
+  bucket?: string;
+}): Promise<{ success: boolean; notFound?: boolean; error?: string }> {
+  try {
+    const signed = signR2Request({
+      method: "DELETE",
+      key: opts.key,
+      bucket: opts.bucket,
+      query: { uploadId: opts.uploadId },
+    });
+    const response = await fetch(signed.url, {
+      method: "DELETE",
+      headers: signed.headers,
+      signal: AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
+    });
+    const text = response.ok ? "" : await response.text().catch(() => "");
+    // Only NoSuchUpload confirms the upload is gone; NoSuchBucket and other 404s confirm nothing.
+    if (isNoSuchUpload(response.status, text)) {
+      return { success: true, notFound: true };
+    }
+    if (!response.ok) {
+      const detail = formatR2ErrorDetail(text);
+      return {
+        success: false,
+        error: `R2 AbortMultipartUpload failed (${response.status} ${response.statusText})${detail}`,
+      };
+    }
+    return { success: true };
+  } catch (error) {
+    return {
+      success: false,
+      error: `R2 AbortMultipartUpload failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
 }
 
 /**
@@ -601,7 +778,7 @@ export async function streamMultipartToR2(opts: {
   const flushFullParts = async () => {
     while (hasFullPart()) {
       signal?.throwIfAborted();
-      uploadId ??= await initiateMultipartUpload({
+      uploadId ??= await createR2MultipartUpload({
         key: opts.key,
         contentType: opts.contentType,
         signal,
@@ -666,7 +843,7 @@ export async function streamMultipartToR2(opts: {
     }
 
     signal?.throwIfAborted();
-    await completeMultipartUpload({
+    await completeR2MultipartUpload({
       key: opts.key,
       uploadId,
       parts: completedParts,
@@ -677,7 +854,7 @@ export async function streamMultipartToR2(opts: {
   } catch (error) {
     cancelReader();
     if (uploadId) {
-      await abortMultipartUpload({ key: opts.key, uploadId });
+      await abortR2MultipartUpload({ key: opts.key, uploadId });
     }
     throw error;
   } finally {

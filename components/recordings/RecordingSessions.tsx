@@ -31,13 +31,16 @@ import {
   truncateUpcoming,
 } from "@/lib/stream/recording-timeline";
 import { useZonedFormat } from "@/lib/time/zoned-format";
+import type { UploadSlot } from "@/lib/stream/recording-upload-contract";
 import { RecordingManageSheet } from "./RecordingManageSheet";
 import { RecordingPlayerModal } from "./RecordingPlayerModal";
+import { RecordingUploadControl, uploadSlotVisible } from "./RecordingUpload";
 import { RecordingTimelineCard } from "./RecordingTimeline";
 
-async function fetchSlots(
-  appointmentId: string,
-): Promise<RecordingBookingView> {
+/** A host's view also carries each ended session's upload facts. */
+type SessionsView = RecordingBookingView & { uploads?: UploadSlot[] };
+
+async function fetchSlots(appointmentId: string): Promise<SessionsView> {
   let res: Response;
   try {
     res = await fetch(
@@ -201,6 +204,18 @@ export function RecordingSessions({
           managePart={(part) => {
             const hit = partOf(part.id);
             return hit ? manageButton(hit.part) : null;
+          }}
+          upload={(row) => {
+            const slot = data.uploads?.find(
+              (u) => u.ordinal === row.slotOrdinal,
+            );
+            return host && slot && uploadSlotVisible(slot) ? (
+              <RecordingUploadControl
+                key={slot.occurrenceId}
+                appointmentId={appointmentId}
+                slot={slot}
+              />
+            ) : null;
           }}
           onPlay={(part) => {
             const hit = partOf(part.id);
