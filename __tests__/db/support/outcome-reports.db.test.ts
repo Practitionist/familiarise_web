@@ -294,6 +294,69 @@ describe("a seat taken after a class session started", () => {
     expect(await confirmedAt(second)).toBeNull();
   });
 
+  it("cannot apply that session's unconfirmed host absence early by agreeing, while the seat that held it can", async () => {
+    const { cls, original, late } = await seedClassWithLateSeat();
+    const [first] = cls.occurrenceIds;
+    const session = await prisma.appointmentOccurrence.update({
+      where: { id: first },
+      data: {
+        completionStatus: "VOIDED",
+        outcome: "HOST_ABSENT",
+        // Its report window is still open.
+        outcomeAt: new Date(Date.now() - 3 * HOUR_MS),
+        voidedAt: new Date(Date.now() - 3 * HOUR_MS),
+      },
+    });
+    // The original learner waited the hour out and the host never came: a strong host absence.
+    const meeting = await prisma.meeting.create({
+      data: {
+        streamCallId: `occurrence-${first}`,
+        appointmentOccurrenceId: first,
+        endedAt: session.endsAt,
+        endedReason: "session_timeout",
+        attendanceSettledAt: new Date(Date.now() - 4 * HOUR_MS),
+      },
+    });
+    await prisma.meetingPresence.create({
+      data: {
+        meetingId: meeting.id,
+        appointmentOccurrenceId: first,
+        userId: original.userId,
+        userSessionId: `${original.userId}-${first}`,
+        joinedAt: session.startsAt,
+        leftAt: session.endsAt,
+      },
+    });
+    const agrees = async (userId: string) => {
+      const { supportCase } = await createOrReuseSupportCase(
+        intakeFor(userId, {
+          category: "NO_SHOW",
+          appointmentId: cls.appointmentId,
+          appointmentOccurrenceId: first,
+        }),
+      );
+      await prisma.supportCase.update({
+        where: { id: supportCase.id },
+        data: {
+          flowReason: "provider_no_show",
+          flowReasonAt: new Date(Date.now() - HOUR_MS),
+        },
+      });
+    };
+
+    await agrees(late.userId);
+    expect(
+      (await confirmClosedOutcomes(new Date(), () => false)).errors,
+    ).toEqual([]);
+    expect(await confirmedAt(first)).toBeNull();
+
+    await agrees(original.userId);
+    expect(
+      (await confirmClosedOutcomes(new Date(), () => false)).errors,
+    ).toEqual([]);
+    expect(await confirmedAt(first)).not.toBeNull();
+  });
+
   it("is offered no report on that session and cannot open one, while the seat that held it is offered it", async () => {
     const { cls, original, late } = await seedClassWithLateSeat();
     const [first] = cls.occurrenceIds;
