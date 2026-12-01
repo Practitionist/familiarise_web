@@ -20,6 +20,7 @@ import type {
 
 const ROW_STATE: Record<SlotState, RecordingRowState> = {
   recorded: "recorded",
+  shared: "shared",
   catch_up: "catch_up",
   upcoming: "upcoming",
   processing: "preparing",
@@ -47,7 +48,7 @@ export function slotHasMedia(slot: RecordingSlot): boolean {
 
 type TimelineView = Pick<
   RecordingBookingView,
-  "appointmentId" | "kind" | "expertName" | "organizationName"
+  "appointmentId" | "kind" | "expertName" | "organizationName" | "viewerRole"
 >;
 
 /** A remover by name: the expert, the organisation, or Familiarise support. */
@@ -81,6 +82,14 @@ function slotRow(view: TimelineView, slot: RecordingSlot): LibraryRecording {
         ? {
             from: view.kind === "CLASS" ? "batch" : "run",
             recordedAt: slot.source.recordedAt,
+          }
+        : null,
+    shared:
+      slot.source?.kind === "shared"
+        ? {
+            from: slot.source.batchLabel,
+            unit: view.kind === "CLASS" ? "batch" : "run",
+            host: view.viewerRole === "host",
           }
         : null,
     removed:
@@ -131,7 +140,7 @@ function sameLabel(a: RetentionLabelDTO, b: RetentionLabelDTO): boolean {
 
 /** The most common label across the rows, preferring the viewer's own recordings. */
 function dominantLabel(rows: LibraryRecording[]): RetentionLabelDTO | null {
-  const own = rows.filter((r) => r.catchUp === null);
+  const own = rows.filter((r) => r.catchUp === null && r.shared === null);
   const pool = (own.some((r) => r.keptUntil) ? own : rows).flatMap((r) =>
     r.keptUntil ? [r.keptUntil] : [],
   );
@@ -155,7 +164,10 @@ function headerRetention(
   const running =
     rows.some((r) => r.state === "upcoming") ||
     rows.some(
-      (r) => r.catchUp === null && r.keptUntil?.kind === "WHILE_ACTIVE",
+      (r) =>
+        r.catchUp === null &&
+        r.shared === null &&
+        r.keptUntil?.kind === "WHILE_ACTIVE",
     );
   if (kind === "SUBSCRIPTION" && running)
     return { kind: "SUBSCRIPTION_ACTIVE" };
@@ -177,9 +189,7 @@ export function rowRetention(
       RETENTION_WARNING_DAYS * DAY_MS;
   const sameAsHeader =
     header !== null &&
-    (header.kind === "DATE" ||
-      header.kind === "WHILE_ACTIVE" ||
-      header.kind === "NEVER") &&
+    (header.kind === "DATE" || header.kind === "WHILE_ACTIVE") &&
     sameLabel(label, header);
   const runningHeader =
     header?.kind === "SUBSCRIPTION_ACTIVE" || header?.kind === "CLASS_RUNNING";

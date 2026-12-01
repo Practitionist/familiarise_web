@@ -33,6 +33,8 @@ export interface PublicProductFile {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
+  /** A video's length; null for any other file. */
+  durationSeconds: number | null;
 }
 
 export interface PublicProduct extends PublicProductCard {
@@ -188,14 +190,19 @@ async function fetchPublicProductsPage(
     ? popularIds.flatMap((id) => fetched.filter((row) => row.id === id))
     : fetched;
   return {
-    items: rows.map(({ _count, consultantProfile, ...row }) => ({
-      ...row,
-      fileCount: _count.assets,
-      creator: {
-        consultantProfileId: consultantProfile.id,
-        name: consultantProfile.user.name,
-      },
-    })),
+    // The where above already requires a consultant owner.
+    items: rows.flatMap(({ _count, consultantProfile, ...row }) =>
+      consultantProfile
+        ? {
+            ...row,
+            fileCount: _count.assets,
+            creator: {
+              consultantProfileId: consultantProfile.id,
+              name: consultantProfile.user.name,
+            },
+          }
+        : [],
+    ),
     total: popularIds ? Math.min(matching, POPULAR_RANK_CAP) : matching,
     page: query.page,
     perPage: PRODUCTS_PER_PAGE,
@@ -287,6 +294,7 @@ const PRODUCT_PAGE_SELECT = {
       originalName: true,
       mimeType: true,
       sizeBytes: true,
+      durationSeconds: true,
     },
   },
 } as const satisfies Prisma.DigitalProductSelect;
@@ -298,11 +306,15 @@ function findProductPage(where: Prisma.DigitalProductWhereInput) {
   });
 }
 
-/** File names keep each lineage's first stem, so a replacement changes at most the extension. */
+/**
+ * File names keep each lineage's first stem, so a replacement changes at most the extension.
+ * A product with no consultant owner has no creator card, so it does not load.
+ */
 async function toPublicProduct(
   row: NonNullable<Awaited<ReturnType<typeof findProductPage>>>,
-): Promise<PublicProduct> {
+): Promise<PublicProduct | null> {
   const { consultantProfile, assets, ...product } = row;
+  if (!consultantProfile) return null;
   const nameOf = await lineageDisplayNames(prisma, assets);
   return {
     ...product,
@@ -312,6 +324,7 @@ async function toPublicProduct(
       originalName: nameOf(a),
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
+      durationSeconds: a.durationSeconds,
     })),
     creator: {
       consultantProfileId: consultantProfile.id,

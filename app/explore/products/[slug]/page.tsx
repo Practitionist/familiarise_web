@@ -2,12 +2,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, FileText, PlayCircle } from "lucide-react";
 
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
-import { getDigitalProductForViewer } from "@/lib/data/digital-products-public";
+import {
+  getDigitalProductForViewer,
+  type PublicProductFile,
+} from "@/lib/data/digital-products-public";
 import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
 import {
   findDigitalProductEntitlement,
@@ -16,6 +19,8 @@ import {
 import {
   DIGITAL_PRODUCT_CATEGORY_LABEL,
   digitalProductLibraryHref,
+  formatRunningTime,
+  isDigitalProductVideo,
 } from "@/lib/digital-products/constants";
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
 import {
@@ -40,7 +45,22 @@ const DOWNLOAD_NOTICES: Record<string, string> = {
     "The expert removed that file, so its link no longer works. Your current files are below.",
   "file-missing":
     "That download link is out of date. Your current files are below.",
+  "video-stream-only":
+    "The expert lets buyers watch these videos here but not download them. Press Play below.",
 };
+
+/** "4 videos · 1 h 12 min" for a video product, "3 files" for any other. */
+function contentsLine(files: readonly PublicProductFile[]): string {
+  const videos = files.filter((f) => isDigitalProductVideo(f.mimeType));
+  if (videos.length === 0) {
+    return `${files.length} ${files.length === 1 ? "file" : "files"}`;
+  }
+  const count = `${videos.length} ${videos.length === 1 ? "video" : "videos"}`;
+  const total = formatRunningTime(
+    videos.reduce((sum, v) => sum + (v.durationSeconds ?? 0), 0),
+  );
+  return total ? `${count} · ${total}` : count;
+}
 
 export async function generateMetadata({
   params,
@@ -175,7 +195,7 @@ export default async function DigitalProductPage({
         <div className="space-y-3">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
             {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]} ·{" "}
-            {product.fileCount} {product.fileCount === 1 ? "file" : "files"}
+            {contentsLine(product.files)}
           </span>
           <h1 className="break-words text-2xl font-bold tracking-tight">
             {product.title}
@@ -242,10 +262,17 @@ export default async function DigitalProductPage({
             <ul className="divide-y rounded-lg border text-sm">
               {product.files.map((file) => (
                 <li key={file.id} className="flex items-center gap-3 p-3">
-                  <FileText
-                    className="h-4 w-4 shrink-0 text-muted-foreground"
-                    aria-hidden
-                  />
+                  {isDigitalProductVideo(file.mimeType) ? (
+                    <PlayCircle
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  ) : (
+                    <FileText
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  )}
                   <span
                     className="min-w-0 flex-1 break-words"
                     title={file.originalName}
@@ -253,7 +280,8 @@ export default async function DigitalProductPage({
                     {file.originalName}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatFileSize(file.sizeBytes)}
+                    {formatRunningTime(file.durationSeconds) ??
+                      formatFileSize(file.sizeBytes)}
                   </span>
                 </li>
               ))}

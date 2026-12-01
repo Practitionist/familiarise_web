@@ -24,6 +24,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   }),
 }));
 jest.mock("../../lib/digital-products/purchase-email", () => ({
+  owedReceiptWhere: () => ({ receiptOwed: true }),
   stageOwedDigitalProductReceipts: async () => ({
     checked: 0,
     handled: 0,
@@ -36,9 +37,14 @@ jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
 }));
 const r2Delete = jest.fn(async (_opts: { key: string }) => ({ success: true }));
 const r2List = jest.fn();
+const r2Abort = jest.fn(async (_opts: { key: string; uploadId: string }) => ({
+  success: true,
+}));
 jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: (opts: { key: string }) => r2Delete(opts),
   listR2Keys: (...a: unknown[]) => r2List(...a),
+  abortR2MultipartUpload: (opts: { key: string; uploadId: string }) =>
+    r2Abort(opts),
 }));
 
 const HOUR = 60 * 60_000;
@@ -47,13 +53,16 @@ const ago = (ms: number) => new Date(Date.now() - ms);
 const dpUpdate = jest.fn(async (_args: unknown) => ({ count: 1 }));
 const dpFindMany = jest.fn();
 const dpFindUnique = jest.fn();
-const rpUpdate = jest.fn(async () => ({ count: 1 }));
 const assetFindMany = jest.fn();
 const assetQueryRaw = jest.fn(
   async (..._a: unknown[]): Promise<{ id: string; storageKey: string }[]> => [],
 );
 const assetUpdateMany = jest.fn(async () => ({ count: 1 }));
 const assetDeleteMany = jest.fn(async () => ({ count: 1 }));
+const uploadFindMany = jest.fn(
+  async (_args: unknown): Promise<{ storageKey: string }[]> => [],
+);
+const uploadUpdateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -62,31 +71,23 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...a: unknown[]) => dpFindUnique(...a),
       updateMany: (args: unknown) => dpUpdate(args),
     },
-    recordingPurchase: {
-      findMany: async ({ where }: { where: { status: string } }) =>
-        where.status === "PENDING"
-          ? [
-              {
-                id: "rp_new",
-                gatewayOrderId: "order_rp",
-                status: "PENDING",
-                createdAt: ago(HOUR),
-              },
-            ]
-          : [],
-      findUnique: async () => ({ status: "PENDING" }),
-      updateMany: (...a: unknown[]) => rpUpdate(...(a as [])),
-    },
     $queryRaw: (...a: unknown[]) => assetQueryRaw(...a),
     digitalProductAsset: {
       findMany: (...a: unknown[]) => assetFindMany(...a),
       updateMany: (...a: unknown[]) => assetUpdateMany(...(a as [])),
       deleteMany: (...a: unknown[]) => assetDeleteMany(...(a as [])),
     },
+    multipartUpload: {
+      findMany: (args: unknown) => uploadFindMany(args),
+      updateMany: (args: unknown) => uploadUpdateMany(args),
+    },
   },
 }));
 
-import { reconcileStandalonePurchases } from "../../scripts/payments/reconcile-standalone-purchases";
+import {
+  hasStandalonePurchaseWork,
+  reconcileStandalonePurchases,
+} from "../../scripts/payments/reconcile-standalone-purchases";
 import { reconcileDigitalProductStorage } from "../../lib/digital-products/storage-sweep";
 
 beforeEach(() => {
@@ -128,7 +129,7 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
   );
   const result = await reconcileStandalonePurchases({ limit: 5 });
   expect(result).toMatchObject({
-    scanned: 4,
+    scanned: 3,
     recovered: 1,
     expired: 1,
     errors: 0,
@@ -145,11 +146,6 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
   });
   expect(dpUpdate).toHaveBeenCalledWith({
     where: { id: "dpp_live", status: "PENDING" },
-    data: { reconciledAt: expect.any(Date) },
-  });
-  // A young empty replay order is only stamped so it rotates.
-  expect(rpUpdate).toHaveBeenCalledWith({
-    where: { id: "rp_new", status: "PENDING" },
     data: { reconciledAt: expect.any(Date) },
   });
   // PENDING and FAILED (inside the recovery window) each get a slice; REFUNDED is never read.
@@ -280,9 +276,26 @@ it("never lets a page of dead FAILED rows block a PENDING capture, and counts on
 
   const result = await reconcileStandalonePurchases({ limit: 5 });
   expect(store[5].status).toBe("SUCCEEDED");
-  // The PENDING capture, two FAILED re-routes and the replay row (which stays PENDING).
-  expect(route).toHaveBeenCalledTimes(4);
-  expect(result).toMatchObject({ scanned: 4, recovered: 1, errors: 0 });
+  // The PENDING capture and two FAILED re-routes.
+  expect(route).toHaveBeenCalledTimes(3);
+  expect(result).toMatchObject({ scanned: 3, recovered: 1, errors: 0 });
+});
+
+it("reports idle work only for a digital product purchase", async () => {
+  const findFirst = jest.fn();
+  // No other purchase table: a read of one would throw.
+  const db = { digitalProductPurchase: { findFirst } } as never;
+  const now = new Date();
+
+  findFirst.mockResolvedValueOnce({ id: "dpp_1" });
+  await expect(hasStandalonePurchaseWork(db, now, () => false)).resolves.toBe(
+    true,
+  );
+  findFirst.mockResolvedValueOnce(null);
+  await expect(hasStandalonePurchaseWork(db, now, () => false)).resolves.toBe(
+    false,
+  );
+  expect(findFirst).toHaveBeenCalledTimes(2);
 });
 
 it("purges old versions, retires a dead upload before deleting it and deletes only unnamed old objects", async () => {

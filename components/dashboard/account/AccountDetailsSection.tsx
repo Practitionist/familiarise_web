@@ -34,11 +34,23 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
-import { actionFailureMessage, parseJsonResponse } from "@/lib/fetch-helpers";
+import {
+  actionFailureMessage,
+  errorMessageFromBody,
+  parseJsonResponse,
+} from "@/lib/fetch-helpers";
+import {
+  uploadImage,
+  type ImageUploadProgress,
+} from "@/lib/storage/image-upload-client";
+import {
+  checkImageFile,
+  imageAcceptAttr,
+  imageUploadErrorMessage,
+} from "@/lib/storage/image-upload-policy";
+import { ImageUploadStatus } from "@/components/uploads/ImageUploadStatus";
 import { sameTimeZone } from "@/utils/schedule/weekly-projection";
 import { z } from "zod";
-
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
 interface Details {
   name: string;
@@ -155,19 +167,27 @@ function zoneOptions(current: string): string[] {
   return current && !zones.includes(current) ? [current, ...zones] : zones;
 }
 
-function AvatarEditor({
+/** The avatar picker; `onChange` hears the new public URL, or null once removed. */
+export function AvatarEditor({
   image,
   name,
-}: Readonly<{ image: string | null | undefined; name: string }>) {
+  onChange,
+}: Readonly<{
+  image: string | null | undefined;
+  name: string;
+  onChange?: (url: string | null) => void;
+}>) {
   const { toast } = useToast();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
+  const [progress, setProgress] = useState<ImageUploadProgress | null>(null);
 
   const reset = () => {
     setFile(null);
+    setProgress(null);
     if (preview) URL.revokeObjectURL(preview);
     setPreview(null);
   };
@@ -175,44 +195,54 @@ function AvatarEditor({
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = e.target.files?.[0];
     if (!next) return;
-    if (next.size > MAX_AVATAR_BYTES) {
-      toast({
-        title: "File too large",
-        description: "Please select an image under 2MB.",
-        variant: "destructive",
+    const refused = checkImageFile("AVATAR", next);
+    // A refused pick also drops the earlier one, so Upload cannot send it.
+    if (preview) URL.revokeObjectURL(preview);
+    if (refused) {
+      setFile(null);
+      setPreview(null);
+      setProgress({
+        kind: "rejected",
+        message: imageUploadErrorMessage(refused, "AVATAR"),
       });
       return;
     }
-    if (preview) URL.revokeObjectURL(preview);
+    setProgress(null);
     setFile(next);
     setPreview(URL.createObjectURL(next));
   };
 
-  const send = async (method: "POST" | "DELETE") => {
-    setBusy(method === "POST" ? "upload" : "remove");
+  const finish = (title: string) => {
+    toast({ title });
+    setOpen(false);
+    reset();
+    router.refresh();
+  };
+
+  const upload = async () => {
+    if (!file) return;
+    setBusy("upload");
     try {
-      let body: FormData | undefined;
-      if (method === "POST" && file) {
-        body = new FormData();
-        body.append("file", file);
+      const url = await uploadImage({ target: "AVATAR" }, file, setProgress);
+      onChange?.(url);
+      finish("Profile picture updated");
+    } catch {
+      // The rejected state under the picker names the reason.
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    setBusy("remove");
+    try {
+      const res = await fetch("/api/user/profile-image", { method: "DELETE" });
+      const body: unknown = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(errorMessageFromBody(body, "That didn't go through."));
       }
-      const res = await fetch("/api/user/profile-image", { method, body });
-      const data = (await res.json().catch(() => ({}))) as {
-        success?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "That didn't go through.");
-      }
-      toast({
-        title:
-          method === "POST"
-            ? "Profile picture updated"
-            : "Profile picture removed",
-      });
-      setOpen(false);
-      reset();
-      router.refresh();
+      onChange?.(null);
+      finish("Profile picture removed");
     } catch (error) {
       toast({
         title: "Couldn't update your picture",
@@ -267,17 +297,21 @@ function AvatarEditor({
             </div>
             <Input
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept={imageAcceptAttr("AVATAR")}
               className="max-w-xs"
               aria-label="Choose a photo"
               onChange={pick}
+              disabled={busy !== null}
             />
+            <div className="w-full max-w-xs">
+              <ImageUploadStatus progress={progress} />
+            </div>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             {image && (
               <Button
                 variant="outline"
-                onClick={() => void send("DELETE")}
+                onClick={() => void remove()}
                 disabled={busy !== null}
                 className="mr-auto"
               >
@@ -291,7 +325,7 @@ function AvatarEditor({
               <Button variant="outline">Cancel</Button>
             </DialogClose>
             <Button
-              onClick={() => void send("POST")}
+              onClick={() => void upload()}
               disabled={!file || busy !== null}
             >
               {busy === "upload" && (

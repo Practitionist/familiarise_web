@@ -22,7 +22,6 @@ export function keptUntilText(
   day: DayFormat,
 ): string | null {
   if (!label) return null;
-  if (label.kind === "NEVER") return "Kept permanently";
   if (label.kind === "WHILE_ACTIVE") return "Kept while the booking is active";
   return `Available until ${day(label.until)}`;
 }
@@ -74,6 +73,10 @@ export function slotStateText(slot: RecordingSlot, day: DayFormat): string {
       const parts = slot.parts.length;
       return `${parts === 1 ? "1 part" : `${parts} parts`} · ${minutes} min`;
     }
+    case "shared":
+      return `From ${
+        slot.source?.kind === "shared" ? slot.source.batchLabel : "another run"
+      }.`;
     case "catch_up":
       return `${missing()} Catch-up from ${
         slot.source?.kind === "catch_up"
@@ -112,6 +115,11 @@ export function rowBadge(row: LibraryRecording, day: DayFormat): string | null {
   switch (row.state) {
     case "recorded":
       return null;
+    case "shared":
+      if (!row.shared) return "Shared";
+      return row.shared.host
+        ? `Shared with this ${row.shared.unit} · from ${row.shared.from}`
+        : `From ${row.shared.from}`;
     case "catch_up":
       return row.catchUp
         ? `Catch-up · recorded ${day(row.catchUp.recordedAt)} with another ${row.catchUp.from}`
@@ -167,8 +175,6 @@ export function retentionText(
   switch (retention.kind) {
     case "DATE":
       return `Available until ${day(retention.until)}`;
-    case "NEVER":
-      return "Never expires";
     case "WHILE_ACTIVE":
       return "Kept while the booking is active";
     case "SUBSCRIPTION_ACTIVE":

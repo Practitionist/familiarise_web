@@ -49,12 +49,6 @@ jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberFailure: (...a: unknown[]) =>
     handleOverageMemberFailure(...a),
 }));
-const handleRecordingPurchaseSuccess = jest.fn();
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: (...a: unknown[]) =>
-    handleRecordingPurchaseSuccess(...a),
-  handleRecordingPurchaseFailure: jest.fn(),
-}));
 const handleDigitalProductPurchaseSuccess = jest.fn();
 jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
   handleDigitalProductPurchaseSuccess: (...a: unknown[]) =>
@@ -81,7 +75,6 @@ jest.mock("../../lib/observability/report", () => ({
   errorMessageOf: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 const paymentRow = jest.fn();
-const recordingRow = jest.fn();
 const digitalRow = jest.fn();
 const invoiceRow = jest.fn();
 const topUpRows = jest.fn();
@@ -89,7 +82,6 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (...a: unknown[]) => paymentRow(...a) },
-    recordingPurchase: { findUnique: (...a: unknown[]) => recordingRow(...a) },
     digitalProductPurchase: {
       findUnique: (...a: unknown[]) => digitalRow(...a),
     },
@@ -103,6 +95,11 @@ import {
   processRazorpayWebhookEvent,
   routeCapturedPayment,
 } from "../../app/api/webhooks/razorpay-dispatch";
+import {
+  railNamedByNotes,
+  resolveCaptureRail,
+} from "../../lib/payments/webhooks/capture-rail";
+import prisma from "../../lib/prisma";
 
 const ORDER = "order_TestOrder00001";
 const PAY = "pay_TestPay0000001";
@@ -119,7 +116,6 @@ const capture = (notes: Record<string, string> = {}) =>
 beforeEach(() => {
   jest.clearAllMocks();
   paymentRow.mockResolvedValue(null);
-  recordingRow.mockResolvedValue(null);
   digitalRow.mockResolvedValue(null);
   invoiceRow.mockResolvedValue(null);
   topUpRows.mockResolvedValue([]);
@@ -192,22 +188,6 @@ describe("a capture whose payment carries no notes", () => {
       PAY,
       50_000,
     );
-  });
-
-  it("settles a replay purchase even though its capture left a Payment row under the same order", async () => {
-    recordingRow.mockResolvedValue({ id: "rp-1" });
-    paymentRow.mockResolvedValue({ parentPaymentId: null });
-
-    await capture();
-
-    expect(handleRecordingPurchaseSuccess).toHaveBeenCalledWith(
-      ORDER,
-      PAY,
-      {},
-      50_000,
-      undefined,
-    );
-    expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
 
   it("confirms a booking payment through the one booking writer", async () => {
@@ -336,6 +316,84 @@ describe("an order no row names", () => {
     await capture();
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY);
+  });
+});
+
+describe("a capture whose notes name a recording purchase", () => {
+  const notes = { type: "recording_purchase", recordingId: "rec-1" };
+
+  it("names no rail: no row or note type selects one", async () => {
+    expect(railNamedByNotes(notes)).toBeNull();
+    expect(railNamedByNotes({ type: "not_a_rail" })).toBeNull();
+    await expect(resolveCaptureRail(prisma, ORDER)).resolves.toEqual({
+      rail: "unknown",
+    });
+  });
+
+  it("is handled exactly as an unrecognised note type: the booking writer adopts or refuses it", async () => {
+    await capture(notes);
+    await capture({ type: "not_a_rail" });
+
+    expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
+      1,
+      ORDER,
+      notes,
+      50_000,
+      PAY,
+    );
+    expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
+      2,
+      ORDER,
+      { type: "not_a_rail" },
+      50_000,
+      PAY,
+    );
+    expect(handleDigitalProductPurchaseSuccess).not.toHaveBeenCalled();
+    expect(handleOrgPaymentSuccess).not.toHaveBeenCalled();
+    expect(handleOverageMemberSuccess).not.toHaveBeenCalled();
+    expect(reportSentryMessage).not.toHaveBeenCalled();
+  });
+
+  it("on a booking order's row still settles as the booking, with no conflict report", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+    await capture(notes);
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(
+      ORDER,
+      notes,
+      50_000,
+      PAY,
+    );
+    expect(reportSentryMessage).not.toHaveBeenCalled();
+  });
+
+  it("fails an order whose notes name a recording purchase as the booking writer would", async () => {
+    await processRazorpayWebhookEvent(
+      {
+        entity: "event",
+        account_id: "acc_1",
+        event: "payment.failed",
+        contains: ["payment"],
+        created_at: 1,
+        payload: {
+          payment: {
+            entity: {
+              id: PAY,
+              amount: 50_000,
+              currency: "INR",
+              status: "failed",
+              order_id: ORDER,
+              notes: { type: "recording_purchase", recordingId: "rec-1" },
+            },
+          },
+        },
+      },
+      "payment.failed",
+      "evt-failed-replay",
+    );
+
+    expect(handlePaymentFailure).toHaveBeenCalledWith(ORDER, undefined, PAY);
   });
 });
 

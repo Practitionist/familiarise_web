@@ -110,12 +110,14 @@ import {
 } from "@/lib/appointments/reschedule-answer";
 import { LazyAppointmentChatSheet } from "../LazyAppointmentChatSheet";
 import { caseKeyOf } from "@/lib/support/case-key";
+import { sessionReportHref } from "@/lib/support/report-link";
 import { AppointmentSupportStatusCard } from "@/components/support/AppointmentSupportStatusCard";
 import { SessionRatingRow } from "@/components/reviews/SessionRatingRow";
 import { SessionReviewCard } from "@/components/reviews/SessionReviewCard";
 import { useSessionFeedback } from "@/hooks/useSessionFeedback";
 import {
   ResourceSnapshot,
+  SessionFiles,
   type ResourceHrefs,
   type ResourcesWithheld,
 } from "./ResourceSnapshot";
@@ -416,6 +418,31 @@ export function AppointmentDetailClient({
   const supportHref = `${supportRequestsBase}/${caseKeyOf({ kind: "booking", id: appointmentId })}`;
   const openHelp = (intent?: string) =>
     router.push(intent ? `${supportHref}?intent=${intent}` : supportHref);
+  // Each ended session has its own report, opened on that session whatever else is open on the booking.
+  const reportRowAction = (session: {
+    occurrenceId: string;
+    appointmentId: string | null;
+    endsAt: Date | null;
+    isTentative: boolean;
+    completionStatus: string | null;
+  }): SessionRowAction[] => {
+    const href = sessionReportHref(
+      supportRequestsBase,
+      appointmentId,
+      session,
+      new Date(),
+    );
+    return href
+      ? [
+          {
+            key: `report-${session.occurrenceId}`,
+            label: "Report a problem with this session",
+            href,
+            onSelect: () => router.push(href),
+          },
+        ]
+      : [];
+  };
 
   if (isLoading && !detail) {
     return <AppointmentDetailSkeleton />;
@@ -587,6 +614,10 @@ export function AppointmentDetailClient({
   // status on each seat plus a total; an attendee's `payments` is already
   // just their own (scopeAppointmentDetail).
   const isGroup = isGroupKind(vm.kind);
+  // Every resource route refuses a closed (soft-deleted) booking and a non-party.
+  let resourcesWithheld: ResourcesWithheld | null = null;
+  if (operatorView) resourcesWithheld = "operator";
+  else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const seatPayments = seatPaymentsByUser(payments);
   // The plan's settlement currency names the total, not whichever row came
   // first.
@@ -931,10 +962,21 @@ export function AppointmentDetailClient({
               ? classActions.rowActions(session.occurrenceId)
               : []),
             ...returnActions.rowActions(session.occurrenceId),
+            ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
           footnote={returnActions.footnote}
           cancelledNote={classCancelledNote}
+          renderSessionFiles={
+            isGroup && !resourcesWithheld
+              ? (session) => (
+                  <SessionFiles
+                    appointmentId={appointmentId}
+                    occurrenceId={session.occurrenceId}
+                  />
+                )
+              : undefined
+          }
         />
       ) : keptSession ? (
         <p className="text-sm text-muted-foreground">
@@ -1217,10 +1259,6 @@ export function AppointmentDetailClient({
     </Section>
   );
 
-  // Every resource route refuses a closed (soft-deleted) booking and a non-party.
-  let resourcesWithheld: ResourcesWithheld | null = null;
-  if (operatorView) resourcesWithheld = "operator";
-  else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const resourcesCard = (
     <Section title="Resources">
       <ResourceSnapshot
@@ -1487,6 +1525,13 @@ export function AppointmentDetailClient({
               </Button>
             ))}
             {soleSession && scheduleItems.map(renderActionButton)}
+            {/* With the Sessions card folded away, the one session's report sits in the header. */}
+            {soleSession &&
+              reportRowAction(soleSession).map((report) => (
+                <Button key={report.key} variant="outline" size="sm" asChild>
+                  <Link href={report.href ?? "#"}>{report.label}</Link>
+                </Button>
+              ))}
             {renderExtraActions?.(vm, { openChat: setChatTarget })}
           </div>
 

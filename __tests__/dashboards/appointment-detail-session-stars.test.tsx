@@ -47,6 +47,7 @@ jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
+  SessionFiles: () => null,
 }));
 // Every session's extra, as the page supplies it; the real list folds past rows away.
 jest.mock("../../components/appointments/detail/SessionSchedule", () => {

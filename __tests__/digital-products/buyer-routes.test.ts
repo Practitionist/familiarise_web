@@ -296,7 +296,7 @@ it("locks the live purchase in the download transaction: revoked first, download
   const revoked = await downloadOnce();
   expect(revoked.status).toBe(403);
   expect(downloadCreate).not.toHaveBeenCalled();
-  expect(presign).not.toHaveBeenCalled();
+  expect(revoked.headers.get("location")).toBeNull();
   const [sql, ...values] = lockPurchase.mock.calls[0] as [
     TemplateStringsArray,
     ...unknown[],

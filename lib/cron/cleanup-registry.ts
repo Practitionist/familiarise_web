@@ -680,7 +680,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "detect-consultant-no-shows": {
     meta: {
       title: "Detect consultant no-shows",
-      description: "Cancel and refund sessions the consultant never joined",
+      description: "Propose a no-show on sessions the consultant never joined",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -707,7 +707,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           detected: r.detected,
-          refunded: r.refunded,
           unsettled: r.unsettled,
         }),
         items: (r) => ({ processed: r.detected }),
@@ -907,13 +906,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "expire-recordings": {
     meta: {
       title: "Expire recordings",
-      description: "Queue recording retention and asset cleanup",
+      description:
+        "Queue recording retention, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Due three times a day in its window; a probe would save at most 90 calls a month.",
+        "Pages the recordings bucket, which no database probe can see; due three times a day in its window.",
     },
     build: () =>
       cleanupRoute({
@@ -1526,25 +1526,23 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile disputes",
       description:
-        "Sync dispute status with Razorpay and track urgent deadlines",
+        "Sync dispute status with Razorpay, track urgent deadlines and import disputes the database does not hold",
       category: "Disputes",
       manualRun: "inline",
     },
     idle: {
-      hasWork: async (db, now, outOfTime) => {
-        const { hasDisputeReconcileWork } =
-          await import("@/scripts/disputes/reconcile-disputes");
-        return hasDisputeReconcileWork(db, now, outOfTime);
-      },
+      alwaysRun:
+        "Lists Razorpay's disputes for ones missing or changed here; vendor state, no row marks it.",
     },
     build: () =>
       cleanupRoute({
         job: "reconcile-disputes",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { reconcileDisputes } =
             await import("@/scripts/disputes/reconcile-disputes");
           const result = await reconcileDisputes({
             limit: parseLimitParam(req),
+            startedAt,
           });
           if (result.urgentCount > 0) {
             console.warn(
@@ -1558,6 +1556,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           urgentCount: r.urgentCount,
           razorpayManualReviewCount: r.razorpayManualReviewCount,
+          discovery: r.discovery,
         }),
         failureMessage: "Failed to reconcile disputes",
       }),
@@ -1611,13 +1610,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-document-storage": {
     meta: {
       title: "Reconcile document storage",
-      description: "Find orphaned and missing files in Supabase storage",
+      description:
+        "Find orphaned and missing files in Supabase storage, and sweep orphaned public images",
       category: "Reconciliation",
       manualRun: "inline",
     },
     idle: {
       alwaysRun:
-        "Compares Supabase Storage objects with document rows; vendor state.",
+        "Compares Supabase Storage objects with document and image rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -1631,10 +1631,29 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orphanedFilesFound: r.orphanedFilesFound,
           orphanedFilesDeleted: r.orphanedFilesDeleted,
           missingFilesFound: r.missingFilesFound,
+          imageOrphansDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.deleted,
+            0,
+          ),
+          imageErasedOwnerDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.erasedOwnerDeleted,
+            0,
+          ),
+          imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
+          imageUnparseableReferences: r.imageBuckets.reduce(
+            (n, b) => n + b.unparseableReferences,
+            0,
+          ),
+          stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
+        // Private-bucket findings plus the objects the image and staging arms deleted.
         items: (r) => ({
-          processed: r.orphanedFilesFound + r.missingFilesFound,
+          processed:
+            r.orphanedFilesFound +
+            r.missingFilesFound +
+            r.imageBuckets.reduce((n, b) => n + b.deleted, 0) +
+            r.uploadStaging.deleted,
         }),
         failureMessage: "Failed to reconcile document storage",
       }),
@@ -2023,16 +2042,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-refunds": {
     meta: {
       title: "Reconcile pending refunds",
-      description: "Sync pending refund status with Razorpay",
+      description:
+        "Sync pending refund status with Razorpay and import gateway refunds the database does not hold",
       category: "Refunds",
       manualRun: "inline",
     },
     idle: {
-      hasWork: async (db, now, outOfTime) => {
-        const { hasPendingRefundWork } =
-          await import("@/scripts/refunds/reconcile-pending-refunds");
-        return hasPendingRefundWork(db, now, outOfTime);
-      },
+      alwaysRun:
+        "Lists Razorpay's refunds to find ones with no row here; vendor state, no row marks the work.",
     },
     build: () =>
       cleanupRoute({
@@ -2051,6 +2068,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           redrivenCount: r.redrivenCount,
           redriveFailedCount: r.redriveFailedCount,
           redriveDeadLettered: r.redriveDeadLettered,
+          discovery: r.discovery,
           errors: r.errors.slice(0, 5),
         }),
         failureMessage: "Failed to reconcile refunds",
@@ -2204,7 +2222,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover standalone purchases",
       description:
-        "Settle digital product and replay purchases whose capture never arrived; fail empty orders after 24 hours",
+        "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2251,7 +2269,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       alwaysRun:
-        "Compares Supabase Storage objects with product file rows; vendor state.",
+        "Compares R2 product-bucket objects with product file rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -2818,7 +2836,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2835,13 +2853,19 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
+          decidedDeleted: r.decidedDeleted,
+          objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,
         }),
         status: (r) => statusFor(r, r.errors.length > 0),
         items: (r) => ({
-          processed: r.unlinkedDeleted + r.remindersSent + r.staleClosed,
+          processed:
+            r.unlinkedDeleted +
+            r.decidedDeleted +
+            r.remindersSent +
+            r.staleClosed,
         }),
         failureMessage: "Failed to sweep verification",
       }),

@@ -5,13 +5,17 @@
  * ----------------
  *   User.name        → "Erased User <8-char-hash>"
  *   User.email       → "erased-<hash>@erased.invalid"
- *   User.image, phone, address, bio, linkedinUrl, dateOfBirth → NULL
+ *   User.image, profileDisplayImage, phone, address, bio, linkedinUrl,
+ *   dateOfBirth → NULL
  *   User.erasedAt    → now()
  *   User.pseudonymousId → sha256(userId + ERASURE_SALT)
  *
  *   Membership[].status   → ERASED (every active row across every org)
  *   Collaborator.status   → REMOVED (every PENDING/ACCEPTED row, #1580)
  *   ConsultantProfile.headline / videoIntroUrl → NULL, deletedAt → now()
+ *   Profile files (avatar, display image, cover, intro video, certificate
+ *   files, verification documents, departing plans' materials) → deleted;
+ *   see ./profile-files.ts
  *   ConsulteeProfile.goals → NULL (#1598 P4-P0-05)
  *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
  *
@@ -71,7 +75,6 @@ import type { Prisma } from "@prisma/client";
 import type { Db, PrismaLike } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
-  purgeRecordingSurfaces,
   purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -108,6 +111,17 @@ import {
   scrubDigitalProductsTx,
 } from "@/lib/digital-products/erasure";
 import { scrubMailFootprintTx } from "./mail-footprint";
+import {
+  abortUserUploadsTx,
+  releaseErasedUserUploads,
+  retryErasedUserUploads,
+} from "@/lib/storage/multipart-upload";
+import {
+  purgeProfileFiles,
+  retryProfileFiles,
+  scrubProfileFilesTx,
+  type ErasedProfileFiles,
+} from "./profile-files";
 import { NULLED_REFERRAL_SIGNALS } from "@/lib/compliance/signal-retention";
 import {
   removeSupportAttachmentObjects,
@@ -489,7 +503,6 @@ async function purgeSingleUserRecordingOnErasure(
   const claimSelect = {
     id: true,
     storagePath: true,
-    previewClipStoragePath: true,
     streamCallId: true,
     streamRecordingId: true,
     removedAt: true,
@@ -531,15 +544,10 @@ async function purgeSingleUserRecordingOnErasure(
       id: rec.id,
       status: "EXPIRED",
       storagePath: rec.storagePath,
-      previewClipStoragePath: rec.previewClipStoragePath,
       streamRecordingId: rec.streamRecordingId,
     },
     data: {
       storagePath: null,
-      previewClipUrl: null,
-      previewClipStoragePath: null,
-      previewClipDuration: null,
-      previewTranscript: null,
       thumbnailUrl: null,
       streamRecordingId: null,
       removedAt: rec.removedAt ?? now,
@@ -551,14 +559,12 @@ async function purgeSingleUserRecordingOnErasure(
       select: {
         status: true,
         storagePath: true,
-        previewClipStoragePath: true,
         streamRecordingId: true,
       },
     });
     if (
       current?.status === "EXPIRED" &&
       current.storagePath === null &&
-      current.previewClipStoragePath === null &&
       current.streamRecordingId === null
     ) {
       return;
@@ -567,58 +573,18 @@ async function purgeSingleUserRecordingOnErasure(
   }
 }
 
-async function unpublishHostedGroupRecordingsOnErasure(
+/** Withdraw every recording consent the user granted. */
+async function declineRecordingConsentsOnErasure(
   db: Db,
   userId: string,
   now: Date,
 ): Promise<void> {
-  let listedSlugs: (string | null)[] = [];
-  if (db.recording?.updateMany) {
-    const where: Prisma.RecordingWhereInput = {
-      listingStatus: "PUBLISHED",
-      meeting: {
-        occurrence: {
-          appointment: {
-            OR: [
-              {
-                webinar: {
-                  webinarPlan: { consultantProfile: { userId } },
-                },
-              },
-              {
-                class: {
-                  classPlan: { consultantProfile: { userId } },
-                },
-              },
-            ],
-          },
-        },
-      },
-    };
-    const listed =
-      (await db.recording.findMany?.({
-        where,
-        select: { slug: true },
-      })) ?? [];
-    await db.recording.updateMany({
-      where,
-      data: {
-        listingStatus: "UNPUBLISHED",
-        unpublishedAt: now,
-      },
-    });
-    if (Array.isArray(listed)) listedSlugs = listed.map((row) => row.slug);
-  }
-
   if (db.recordingConsent?.updateMany) {
     await db.recordingConsent.updateMany({
       where: { userId, decision: "GRANTED" },
       data: { decision: "DECLINED", decidedAt: now },
     });
   }
-
-  // After the scrub transaction has committed, and last so a purge failure cannot skip the steps above.
-  if (listedSlugs.length > 0) purgeRecordingSurfaces(listedSlugs);
 }
 
 async function cleanupUserRecordingsOnErasure(
@@ -640,12 +606,10 @@ async function cleanupUserRecordingsOnErasure(
             status: "EXPIRED",
             OR: [
               { storagePath: { not: null } },
-              { previewClipStoragePath: { not: null } },
               { streamRecordingId: { not: null } },
             ],
           },
         ],
-        purchases: { none: {} },
         meeting: {
           occurrence: {
             appointment: {
@@ -721,7 +685,7 @@ async function cleanupUserRecordingsOnErasure(
       }
     }
 
-    await unpublishHostedGroupRecordingsOnErasure(db, userId, now);
+    await declineRecordingConsentsOnErasure(db, userId, now);
   } catch (error_) {
     failures.push(
       "recording_cleanup: could not complete recording erasure — re-run required",
@@ -798,6 +762,7 @@ async function settleVendorErasureOutbox(
 async function retryErasedUserVendorCleanup(
   prisma: Db,
   userId: string,
+  images: { image: string | null; profileDisplayImage: string | null },
 ): Promise<string[]> {
   const now = new Date();
   const vendorFailures = await offboardNotificationVendor(userId);
@@ -857,11 +822,15 @@ async function retryErasedUserVendorCleanup(
     userId,
     now,
   );
+  const profileFileFailures = await retryProfileFiles(prisma, userId, images);
+  const uploadFailures = await retryErasedUserUploads(prisma, userId);
   vendorFailures.push(
     ...recordingFailures,
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
+    ...profileFileFailures,
+    ...uploadFailures,
   );
   return vendorFailures;
 }
@@ -1015,6 +984,8 @@ export async function scrubUser(
       erasedAt: true,
       pseudonymousId: true,
       razorpayCustomerId: true,
+      image: true,
+      profileDisplayImage: true,
     },
   });
   if (!existing) {
@@ -1033,7 +1004,10 @@ export async function scrubUser(
     // transient failure was permanent: re-running the erasure reported a
     // clean success and the processor kept the data forever. This is the
     // retry path for exactly that.
-    const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId);
+    const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
+      image: existing.image,
+      profileDisplayImage: existing.profileDisplayImage,
+    });
     return {
       scrubbed: false,
       pseudonymousId: existing.pseudonymousId,
@@ -1077,8 +1051,11 @@ export async function scrubUser(
   // The collaborator intents written when no request owns an outbox.
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
-  let archivedProducts: { consultantProfileId: string; slug: string }[] = [];
+  let archivedProducts: { consultantProfileId: string | null; slug: string }[] =
+    [];
   let supportAttachmentPathsToRemove: string[] = [];
+  let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
+  let profileFiles: ErasedProfileFiles | undefined;
   let erasureRequestId: string | null = null;
   let principalOutboxQueued = false;
   let endedSessions: EndedSessions[] = [];
@@ -1089,6 +1066,7 @@ export async function scrubUser(
         name: `Erased User ${shortHash}`,
         email: scrubbedEmail,
         image: null,
+        profileDisplayImage: null,
         phone: null,
         address: null,
         bio: null,
@@ -1103,8 +1081,15 @@ export async function scrubUser(
       },
     });
 
-    // Read after the update above holds the user's row, so a booking that
-    // committed since the door's check is refused here and the scrub rolls back.
+    // The expert profile leaves sale before the booking gate: a sale holding the
+    // profile's share lock commits first and is counted; a later one reads `deletedAt`.
+    await tx.consultantProfile.updateMany({
+      where: { user: { id: userId } },
+      data: { headline: null, videoIntroUrl: null, deletedAt: new Date() },
+    });
+
+    // Read while the user's and profile's rows are held, so a booking that committed
+    // since the door's check is refused here and the scrub rolls back.
     const block = await erasureBookingBlock(tx, userId);
     if (block) throw new ErasureBlockedByBookingsError(block);
 
@@ -1147,20 +1132,6 @@ export async function scrubUser(
       });
     }
 
-    // Free-text PII on profiles (best-effort — fields may or may not
-    // be set per role). The narrow `update` returns 0 rows when the
-    // user has no consultant/consultee profile, which is fine.
-    await tx.consultantProfile.updateMany({
-      where: { user: { id: userId } },
-      data: {
-        headline: null,
-        videoIntroUrl: null,
-        // #781 §B — erasure implies the profile leaves every browse/checkout
-        // surface; financial rows stay (statutory retention beats erasure
-        // under DPDP's legal-obligation exemption).
-        deletedAt: new Date(),
-      },
-    });
     // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
     // notes and consultation request notes are what they wrote about themselves.
     await tx.consulteeProfile.updateMany({
@@ -1177,6 +1148,13 @@ export async function scrubUser(
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
+    // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
+    abortedUploads = await abortUserUploadsTx(tx, userId);
+    // The avatar URLs come from the read before this transaction; a later swap stays in the listed folder.
+    profileFiles = await scrubProfileFilesTx(tx, userId, {
+      image: existing.image,
+      profileDisplayImage: existing.profileDisplayImage,
+    });
     // Matched by the pre-erasure address, which the user update above replaces.
     await scrubMailFootprintTx(tx, { userId, email: existing.email });
     // Users are scrubbed, not deleted, so the cascade on these never fires.
@@ -1470,12 +1448,19 @@ export async function scrubUser(
     supportAttachmentPathsToRemove,
     userId,
   );
-  // After commit, whether or not the creator had replays: a cached listing would keep their products.
+  // After commit: a cached listing would keep their products.
   for (const product of archivedProducts) purgeDigitalProductSurfaces(product);
   const productFileFailures = await purgeErasedCreatorFiles(
     prisma,
     userId,
     now,
+  );
+
+  const uploadFailures = await releaseErasedUserUploads(abortedUploads, userId);
+  const profileFileFailures = await purgeProfileFiles(
+    prisma,
+    userId,
+    profileFiles,
   );
 
   const vendorFailures = [
@@ -1485,6 +1470,8 @@ export async function scrubUser(
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
+    ...uploadFailures,
+    ...profileFileFailures,
   ];
 
   const notificationFailures = await offboardNotificationVendor(userId);

@@ -30,6 +30,7 @@ const row = (
   originalName: `${id}.pdf`,
   mimeType: "application/pdf",
   sizeBytes: 10,
+  durationSeconds: null,
   order: 0,
   createdAt: at(liveDay),
   verifiedAt: at(liveDay),
@@ -52,6 +53,7 @@ it("badges new and updated files until downloaded, keeps first names and lists r
   ]);
   const nameOf = (r: BuyerAssetRow) => names.get(r.lineageId) ?? r.originalName;
   const before = buyerFileView({
+    allowVideoDownload: false,
     purchasedAt,
     rows,
     lastDownloadByLineage: new Map(),
@@ -68,6 +70,7 @@ it("badges new and updated files until downloaded, keeps first names and lists r
   ]);
 
   const after = buyerFileView({
+    allowVideoDownload: false,
     purchasedAt,
     rows,
     lastDownloadByLineage: new Map([
@@ -80,6 +83,7 @@ it("badges new and updated files until downloaded, keeps first names and lists r
 
   // Downloaded, then replaced again: updated, not new.
   const replaced = buyerFileView({
+    allowVideoDownload: false,
     purchasedAt,
     rows: [row("extra", "extra", 1, 8, 12), row("extra-v2", "extra", 2, 12)],
     lastDownloadByLineage: new Map([["extra", at(10)]]),
