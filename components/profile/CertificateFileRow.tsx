@@ -154,7 +154,14 @@ export function CertificateFileRow({
         disabled={disabled}
         onFiles={([picked]) => void start(picked)}
       />
-      {row && <UploadRow row={row} onRetry={retry} onRemove={clear} />}
+      {row && (
+        <UploadRow
+          row={row}
+          // No retry while a removal is pending: the two would race to set the shown file.
+          onRetry={removing ? undefined : retry}
+          onRemove={clear}
+        />
+      )}
     </div>
   );
 }

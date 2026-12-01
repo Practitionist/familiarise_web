@@ -116,7 +116,8 @@ export async function createCertificateUpload(
 
 /**
  * Commits a staged certificate file onto the caller's certification. A replay
- * of the grant the row holds is answered before any storage read; a refused
+ * of the grant the row holds is answered before any storage read and purges
+ * the public profile again, since the attempt that wrote it may have stopped first; a refused
  * staged object is deleted; a write this commit does not win deletes only the
  * copy it made, and a write of unknown outcome keeps it; both keep the staged object.
  */
@@ -140,7 +141,10 @@ export async function commitCertificateFile(
   const current = await ownCertification(userId, certificationId);
   if (!current) throw new FileRouteError("NOT_FOUND");
   const replay = replayOf(current);
-  if (replay) return replay;
+  if (replay) {
+    await purgeOwnerProfile(userId);
+    return replay;
+  }
 
   if (!isGrantKey(folder, input.storagePath)) {
     throw new FileRouteError("INVALID_INPUT");
@@ -192,7 +196,10 @@ export async function commitCertificateFile(
   if (count !== 1) {
     const now = await ownCertification(userId, certificationId);
     const view = replayOf(now);
-    if (view) return view;
+    if (view) {
+      await purgeOwnerProfile(userId);
+      return view;
+    }
     throw new FileRouteError(now ? "SUPERSEDED" : "NOT_FOUND");
   }
   await purgeOwnerProfile(userId);
@@ -218,6 +225,7 @@ export async function commitCertificateFile(
 /**
  * Clears the certification's file columns in one compare-and-swap, then
  * deletes the object; a failed delete is reported and left to the orphan sweep.
+ * A certification with no file still purges, since a removal may have stopped before its purge.
  */
 export async function removeCertificateFile(
   userId: string,
@@ -226,7 +234,10 @@ export async function removeCertificateFile(
   const current = await ownCertification(userId, certificationId);
   if (!current) throw new FileRouteError("NOT_FOUND");
   const path = current.fileStoragePath;
-  if (!path) return { removed: false };
+  if (!path) {
+    await purgeOwnerProfile(userId);
+    return { removed: false };
+  }
   const { count } = await prisma.certification.updateMany({
     where: { id: certificationId, userId, fileStoragePath: path },
     data: {
