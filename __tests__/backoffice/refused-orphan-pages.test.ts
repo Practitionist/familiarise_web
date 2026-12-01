@@ -98,7 +98,9 @@ const r2 = {
     async (_o: {
       key: string;
       signal?: AbortSignal;
-    }): Promise<{ success: boolean; error?: string }> => ({ success: true }),
+    }): Promise<{ success: boolean; notFound?: boolean; error?: string }> => ({
+      success: true,
+    }),
   ),
 };
 // Every R2 entry point is replaced; nothing here can reach a bucket.
@@ -416,6 +418,23 @@ describe("deleteReviewedOrphans", () => {
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("skips a key whose object was already gone at delete time instead of counting it deleted", async () => {
+    r2.delete.mockImplementation(async ({ key: k }) =>
+      k === key("a") ? { success: true, notFound: true } : { success: true },
+    );
+    const result = await deleteReviewedOrphans(
+      { cursor: "", keys: [key("a"), key("b")] },
+      mockIntent,
+      NOW,
+    );
+    expect(result).toEqual({
+      deleted: [key("b")],
+      skipped: [{ key: key("a"), reason: "ALREADY_GONE" }],
+      failed: [],
+    });
+    expect(reportSentryMessage).not.toHaveBeenCalled();
+  });
+
   it("counts a delete that throws as failed and carries on", async () => {
     r2.delete.mockImplementation(async ({ key: k }) => {
       if (k === key("a")) throw new Error("aborted");
@@ -628,14 +647,40 @@ describe("the routes", () => {
       reason: "Reviewed: abandoned uploads",
     });
     expect(res.status).toBe(200);
-    const id: string = (await res.json()).opsActionId;
-    expect(audit.rows.get(id)?.after).toEqual(
+    const body = await res.json();
+    expect(audit.rows.get(body.opsActionId)?.after).toEqual(
       expect.objectContaining({
         status: "SUCCEEDED",
         requestedKeys: [key("a"), key("b")],
         deletedKeys: [key("a")],
         skippedKeys: [{ key: key("young"), reason: "TOO_YOUNG" }],
         failedKeys: [{ key: key("b"), error: "R2 503" }],
+      }),
+    );
+    // The caller gets the failed keys; the storage error text stays in the audit row and Sentry.
+    expect(body).toMatchObject({ deleted: 1, skipped: 1, failed: 1 });
+    expect(body.failedKeys).toEqual([key("b")]);
+    expect(JSON.stringify(body)).not.toContain("R2 503");
+  });
+
+  it("POST records a key whose object was already gone as skipped, never as deleted", async () => {
+    mockSession.mockReturnValue(admin);
+    saveCursors([""]);
+    r2.pages.set("", [old("a"), old("b")]);
+    r2.delete.mockImplementation(async ({ key: k }) =>
+      k === key("b") ? { success: true, notFound: true } : { success: true },
+    );
+    const res = await post({
+      cursor: "",
+      keys: [key("a"), key("b")],
+      reason: "Reviewed: abandoned uploads",
+    });
+    const body = await res.json();
+    expect(body).toMatchObject({ deleted: 1, skipped: 1, failed: 0 });
+    expect(audit.rows.get(body.opsActionId)?.after).toEqual(
+      expect.objectContaining({
+        deletedKeys: [key("a")],
+        skippedKeys: [{ key: key("b"), reason: "ALREADY_GONE" }],
       }),
     );
   });
@@ -651,7 +696,9 @@ describe("the routes", () => {
       reason: "Reviewed: abandoned uploads",
     });
     expect(res.status).toBe(200);
-    const id: string = (await res.json()).opsActionId;
+    const body = await res.json();
+    expect(body).toMatchObject({ deleted: 1, skipped: 0, failed: 0 });
+    const id: string = body.opsActionId;
     expect(r2.delete).toHaveBeenCalledTimes(1);
     expect(audit.rows.get(id)?.after).toEqual({
       status: "REQUESTED",

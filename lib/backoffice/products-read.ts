@@ -12,7 +12,7 @@ import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { PersonLike } from "./person";
 
 export const PRODUCTS_PAGE_SIZE = 50;
-/** The detail view's file and report lists; a product holds far fewer files. */
+/** The detail view's file-version and report lists each show at most this many rows, newest first. */
 export const PRODUCT_DETAIL_LIMIT = 100;
 
 const first = (value: unknown) => (Array.isArray(value) ? value[0] : value);
@@ -52,6 +52,12 @@ export function productsWhere(
 const PERSON = { id: true, name: true, email: true } as const;
 
 // The current file set is the VERIFIED versions; no object key is read.
+const CURRENT_FILES = {
+  where: { status: DigitalProductAssetStatus.VERIFIED },
+  select: { sizeBytes: true, durationSeconds: true },
+  take: DIGITAL_PRODUCT_MAX_FILES,
+} as const;
+
 const SUMMARY_SELECT = {
   id: true,
   title: true,
@@ -61,11 +67,7 @@ const SUMMARY_SELECT = {
   takenDownAt: true,
   consultantProfile: { select: { user: { select: PERSON } } },
   organization: { select: { name: true } },
-  assets: {
-    where: { status: DigitalProductAssetStatus.VERIFIED },
-    select: { sizeBytes: true, durationSeconds: true },
-    take: DIGITAL_PRODUCT_MAX_FILES,
-  },
+  assets: CURRENT_FILES,
   _count: {
     select: {
       purchases: {
@@ -193,46 +195,51 @@ export interface BackofficeProductDetail extends BackofficeProduct {
   takedownReason: string | null;
   publishedAt: Date | null;
   createdAt: Date;
-  /** Every version of every file, by position, the newest version first. */
+  /** File versions by position, the newest version first, at most {@link PRODUCT_DETAIL_LIMIT} rows. */
   files: BackofficeProductFile[];
-  /** Open and resolved reports, newest first. */
+  /** Open and resolved reports, newest first, at most {@link PRODUCT_DETAIL_LIMIT}. */
   reports: BackofficeProductReport[];
 }
 
-/** One product with its files and reports, or null when no such product exists. */
+/**
+ * One product with its files and reports, or null when no such product exists.
+ * The totals come from their own read of the current files, which a long, capped version history cannot crowd out.
+ */
 export async function readProductDetail(
   id: string,
-  db: Pick<PrismaLike, "digitalProduct"> = prisma,
+  db: Pick<PrismaLike, "digitalProduct" | "digitalProductAsset"> = prisma,
 ): Promise<BackofficeProductDetail | null> {
-  const row = await db.digitalProduct.findUnique({
-    where: { id },
-    select: {
-      ...SUMMARY_SELECT,
-      takedownReason: true,
-      publishedAt: true,
-      createdAt: true,
-      assets: {
-        select: FILE_SELECT,
-        orderBy: [{ order: "asc" }, { version: "desc" }, { id: "asc" }],
-        take: PRODUCT_DETAIL_LIMIT,
+  const [row, current] = await Promise.all([
+    db.digitalProduct.findUnique({
+      where: { id },
+      select: {
+        ...SUMMARY_SELECT,
+        takedownReason: true,
+        publishedAt: true,
+        createdAt: true,
+        assets: {
+          select: FILE_SELECT,
+          orderBy: [{ order: "asc" }, { version: "desc" }, { id: "asc" }],
+          take: PRODUCT_DETAIL_LIMIT,
+        },
+        reports: {
+          select: REPORT_SELECT,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: PRODUCT_DETAIL_LIMIT,
+        },
       },
-      reports: {
-        select: REPORT_SELECT,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: PRODUCT_DETAIL_LIMIT,
-      },
-    },
-    relationLoadStrategy: "join",
-  });
+      relationLoadStrategy: "join",
+    }),
+    db.digitalProductAsset.findMany({
+      where: { productId: id, ...CURRENT_FILES.where },
+      select: CURRENT_FILES.select,
+      take: CURRENT_FILES.take,
+    }),
+  ]);
   if (!row) return null;
   const { assets, reports, takedownReason, publishedAt, createdAt } = row;
   return {
-    ...summaryOf({
-      ...row,
-      assets: assets.filter(
-        (a) => a.status === DigitalProductAssetStatus.VERIFIED,
-      ),
-    }),
+    ...summaryOf({ ...row, assets: current }),
     takedownReason,
     publishedAt,
     createdAt,

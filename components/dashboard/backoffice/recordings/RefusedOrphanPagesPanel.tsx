@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -61,6 +61,9 @@ const age = (ms: number) =>
   `${Math.floor(ms / DAY_MS)} d ${Math.floor((ms % DAY_MS) / HOUR_MS)} h`;
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
+/** The offset of the last request's worth of pages that exists. */
+const lastOffset = (total: number, limit: number) =>
+  total > 0 ? Math.floor((total - 1) / limit) * limit : 0;
 
 /** The recordings-bucket pages the sweep refused, each with its unnamed old files and a reviewed delete. */
 export function RefusedOrphanPagesPanel({
@@ -69,16 +72,34 @@ export function RefusedOrphanPagesPanel({
   const [offset, setOffset] = useState(0);
   const [review, setReview] = useState<Review | null>(null);
   const [loadError, setLoadError] = useState("");
+  // Only the latest request may change the panel; starting one cancels the one before.
+  const latest = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    latest.current?.abort();
+    const request = new AbortController();
+    latest.current = request;
     try {
       const res = await fetch(`${REFUSED_ORPHAN_PAGES_URL}?offset=${offset}`, {
         cache: "no-store",
+        signal: request.signal,
       });
       if (!res.ok) throw new Error(String(res.status));
-      setReview(reviewSchema.parse(await res.json()));
+      const next = reviewSchema.parse(await res.json());
+      if (request.signal.aborted) return;
+      // An offset the shrunk list no longer reaches moves back to its last pages.
+      if (
+        next.state === "ready" &&
+        next.pages.length === 0 &&
+        next.offset > 0
+      ) {
+        setOffset(lastOffset(next.total, next.limit));
+        return;
+      }
+      setReview(next);
       setLoadError("");
     } catch {
+      if (request.signal.aborted) return;
       setLoadError("The refused pages could not be loaded. Reload to retry.");
     }
   }, [offset]);
@@ -184,9 +205,11 @@ function RefusedPage({
   }
 
   const keys = page.orphans.map((o) => o.key);
-  const allSelected = keys.length > 0 && keys.every((k) => selected.has(k));
+  // A selection counts only while its file is still listed; a refresh can drop it.
+  const chosen = keys.filter((k) => selected.has(k));
+  const allSelected = keys.length > 0 && chosen.length === keys.length;
   const toggle = (key: string, on: boolean) => {
-    const next = new Set(selected);
+    const next = new Set(chosen);
     if (on) next.add(key);
     else next.delete(key);
     setSelected(next);
@@ -196,7 +219,7 @@ function RefusedPage({
     const res = outcomeSchema.parse(
       await callOpsDoor(REFUSED_ORPHAN_PAGES_URL, {
         cursor: page.cursor,
-        keys: [...selected],
+        keys: chosen,
         reason,
       }),
     );
@@ -220,7 +243,7 @@ function RefusedPage({
       {page.orphans.length === 0 ? (
         <EmptyState
           title="Nothing left to delete on this page"
-          description="The next sweep pass over this page takes it off this list."
+          description="It stays on this list until the sweep lists this exact page again, which it may never do once files before it change, or until 20 newer refused pages push it off. Nothing here needs doing."
         />
       ) : (
         <>
@@ -272,13 +295,13 @@ function RefusedPage({
                 <Button
                   variant="destructive"
                   size="sm"
-                  disabled={selected.size === 0}
+                  disabled={chosen.length === 0}
                 >
-                  Delete selected ({selected.size})
+                  Delete selected ({chosen.length})
                 </Button>
               }
-              title={`Delete ${plural(selected.size, "file", "files")}?`}
-              description={`${plural(selected.size, "file is", "files are")} deleted from the recordings bucket for good; this cannot be undone. Each file is checked again first and skipped if a row now names it, it is under 2 days old or it is no longer listed.`}
+              title={`Delete ${plural(chosen.length, "file", "files")}?`}
+              description={`${plural(chosen.length, "file is", "files are")} deleted from the recordings bucket for good; this cannot be undone. Each file is checked again first and skipped if a row now names it, it is under 2 days old or it is no longer listed.`}
               confirmLabel="Delete permanently"
               tone="destructive"
               requireReason={{ label: "Reason (kept in the audit log)" }}

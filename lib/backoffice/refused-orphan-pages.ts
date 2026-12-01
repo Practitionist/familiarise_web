@@ -66,8 +66,14 @@ export const reviewedOrphanDeleteShape = {
   keys: z.array(z.string().min(1).max(1024)).min(1).max(ORPHAN_PAGE_KEYS),
 };
 
+/** `ALREADY_GONE`: R2 answered the delete with not-found, so this request deleted nothing for that key. */
 export type OrphanSkipReason =
-  "OUTSIDE_PREFIX" | "NOT_LISTED" | "TOO_YOUNG" | "NAMED" | "OUT_OF_TIME";
+  | "OUTSIDE_PREFIX"
+  | "NOT_LISTED"
+  | "TOO_YOUNG"
+  | "NAMED"
+  | "OUT_OF_TIME"
+  | "ALREADY_GONE";
 
 export interface ReviewedDeleteResult {
   deleted: string[];
@@ -219,7 +225,13 @@ export async function deleteReviewedOrphans(
 
   const outcomes = await mapBounded(
     unowned,
-    async (key): Promise<{ success: boolean; error?: string } | null> => {
+    async (
+      key,
+    ): Promise<{
+      success: boolean;
+      notFound?: boolean;
+      error?: string;
+    } | null> => {
       const left = deadline - Date.now();
       if (left <= 0) return null;
       return deleteR2Object({
@@ -235,6 +247,7 @@ export async function deleteReviewedOrphans(
   unowned.forEach((key, i) => {
     const res = outcomes[i];
     if (!res) skip(key, "OUT_OF_TIME");
+    else if (res.success && res.notFound) skip(key, "ALREADY_GONE");
     else if (res.success) result.deleted.push(key);
     else result.failed.push({ key, error: res.error ?? "delete failed" });
   });
