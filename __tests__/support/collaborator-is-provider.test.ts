@@ -297,7 +297,11 @@ it("offers a learner only the ended sessions their seat held, and a host every o
       role: "CONSULTEE",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
-    select: { createdAt: true },
+    select: {
+      createdAt: true,
+      holdStartedAt: true,
+      payment: { select: { createdAt: true } },
+    },
   });
 
   // The host of both sessions has no learner seat and reports on either.
