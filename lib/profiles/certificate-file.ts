@@ -1,11 +1,16 @@
 import "server-only";
 
 import prisma from "@/lib/prisma";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { FileRouteError } from "@/lib/documents/api-error";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
 import {
+  discardStaged,
   isGrantKey,
   isKeyOfGrant,
   settlePublishedWrite,
@@ -125,6 +130,14 @@ export async function commitCertificateFile(
     row && isKeyOfGrant(row.fileStoragePath, input.storagePath)
       ? certificateFileView(row)
       : null;
+  const folder = certificationUploadFolder(userId, certificationId);
+  // Erasure purges the owner's certificate folders; an erased owner gets no replay answer and keeps no staged object.
+  if (!(await isUnerasedUser(userId))) {
+    if (isGrantKey(folder, input.storagePath)) {
+      await discardStaged(BUCKET, input.storagePath);
+    }
+    throw new FileRouteError("NOT_FOUND");
+  }
   const current = await ownCertification(userId, certificationId);
   if (!current) throw new FileRouteError("NOT_FOUND");
   const replay = replayOf(current);
@@ -133,7 +146,6 @@ export async function commitCertificateFile(
     return replay;
   }
 
-  const folder = certificationUploadFolder(userId, certificationId);
   if (!isGrantKey(folder, input.storagePath)) {
     throw new FileRouteError("INVALID_INPUT");
   }
@@ -159,18 +171,25 @@ export async function commitCertificateFile(
     fileMimeType: verified.mimeType,
     fileSize: verified.fileSize,
   };
-  // Only this commit knows its fresh key, so no other row can hold it.
+  // Only this commit knows its fresh key. The swap holds the owner's share lock; an erased
+  // owner is refused inside the transaction, so its copy and its staged object both go.
   const { count } = await settlePublishedWrite(
     copy,
-    [],
+    [FileRouteError],
     () =>
-      prisma.certification.updateMany({
-        where: {
-          id: certificationId,
-          userId,
-          fileStoragePath: current.fileStoragePath,
-        },
-        data: next,
+      prisma.$transaction(async (tx) => {
+        if (!(await lockUnerasedUserTx(tx, userId))) {
+          throw new FileRouteError("NOT_FOUND");
+        }
+        return tx.certification.updateMany({
+          where: {
+            id: certificationId,
+            userId,
+            fileStoragePath: current.fileStoragePath,
+            user: { erasedAt: null },
+          },
+          data: next,
+        });
       }),
     (result) => (result.count === 1 ? "written" : "lost"),
   );

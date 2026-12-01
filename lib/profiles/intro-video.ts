@@ -1,9 +1,14 @@
 import "server-only";
 
 import prisma from "@/lib/prisma";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { probeMp4, type Mp4Probe } from "@/lib/storage/mp4-probe";
+import { profileFolder } from "@/lib/storage/profile-folders";
 import {
   publicObjectUrl,
   storagePathFromPublicUrl,
@@ -54,7 +59,7 @@ type Refusal = { ok: false } & Pick<
 >;
 
 function folderOf(owner: IntroVideoOwner): string {
-  return `intro/${owner.consultantProfileId}`;
+  return profileFolder("intro", owner.consultantProfileId);
 }
 
 function supabaseUrl(): string {
@@ -103,6 +108,9 @@ export async function createIntroVideoUpload(
 }
 
 class RangeReadError extends Error {}
+
+/** The owner was erased while the commit was in flight. */
+class OwnerErasedError extends Error {}
 
 /**
  * Probes the claim through a 60-second signed link, one ranged GET per
@@ -161,6 +169,11 @@ export async function commitIntroVideo(
           durationSeconds: row.videoIntroDurationSeconds ?? 0,
         }
       : null;
+  // Erasure purges the intro folder; an erased owner gets no replay answer and keeps no staged object.
+  if (!(await isUnerasedUser(owner.userId))) {
+    await discardStaged(BUCKET, path);
+    return { ok: false, code: "NOT_FOUND" };
+  }
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
   const replay = replayOf(current);
@@ -220,25 +233,39 @@ export async function commitIntroVideo(
   const { copy, durationSeconds } = published;
   const url = publicObjectUrl(supabaseUrl(), BUCKET, copy.key);
 
-  // A lost swap deletes only this commit's copy; a write of unknown outcome keeps it.
-  const { count } = await settlePublishedWrite(
-    copy,
-    [],
-    () =>
-      prisma.consultantProfile.updateMany({
-        where: {
-          id: owner.consultantProfileId,
-          userId: owner.userId,
-          videoIntroPath: previous,
-        },
-        data: {
-          videoIntroPath: url,
-          videoIntroDurationSeconds: durationSeconds,
-          videoIntroUrl: null,
-        },
-      }),
-    (result) => (result.count === 1 ? "written" : "lost"),
-  );
+  // The swap holds the owner's share lock: an erased owner is refused inside the transaction, so
+  // its copy and staged object go; a lost swap deletes only the copy; an unknown outcome keeps both.
+  let count: number;
+  try {
+    ({ count } = await settlePublishedWrite(
+      copy,
+      [OwnerErasedError],
+      () =>
+        prisma.$transaction(async (tx) => {
+          if (!(await lockUnerasedUserTx(tx, owner.userId))) {
+            throw new OwnerErasedError();
+          }
+          return tx.consultantProfile.updateMany({
+            where: {
+              id: owner.consultantProfileId,
+              userId: owner.userId,
+              videoIntroPath: previous,
+              user: { erasedAt: null },
+            },
+            data: {
+              videoIntroPath: url,
+              videoIntroDurationSeconds: durationSeconds,
+              videoIntroUrl: null,
+            },
+          });
+        }),
+      (result) => (result.count === 1 ? "written" : "lost"),
+    ));
+  } catch (error) {
+    if (error instanceof OwnerErasedError)
+      return { ok: false, code: "NOT_FOUND" };
+    throw error;
+  }
   if (count !== 1) {
     const replayed = replayOf(await readCurrent(owner));
     if (!replayed) return { ok: false, code: "VIDEO_CHANGED" };

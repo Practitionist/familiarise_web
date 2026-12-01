@@ -13,6 +13,10 @@ const mockScrub = jest.fn(async () => ({ vendorFailures: [] as string[] }));
 type Block = { kind: "held"; held: Record<string, number> };
 const mockBookingBlock = jest.fn(async (): Promise<null | Block> => null);
 const mockEndCollaborations = jest.fn(async () => []);
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
   derivePseudonym: () => "pseudo-1",
   eraseStreamPrincipalFootprint: jest.fn(async () => undefined),

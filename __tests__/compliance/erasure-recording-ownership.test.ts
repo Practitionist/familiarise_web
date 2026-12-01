@@ -14,6 +14,10 @@ const mockDeleteStreamCopy = jest.fn();
 let mockRequestStatus: ErasureStatus;
 
 // Digital product erasure has its own suite; these scrubs own no products.
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
@@ -57,6 +61,8 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
+    // The erasure retry finds no aborted upload sessions to release.
+    multipartUpload: { findMany: async () => [] },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));

@@ -41,9 +41,8 @@ jest.mock("@/lib/observability/report", () => ({
 jest.mock("@/lib/data/public-cache", () => ({
   purgeExpertSurfaces: jest.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
     consultantProfile: {
       findFirst: jest.fn(async () => ({
         videoIntroPath: mockRow.videoIntroPath,
@@ -73,8 +72,13 @@ jest.mock("@/lib/prisma", () => ({
         },
       ),
     },
-  },
-}));
+    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+    // The owner is not erased: the share lock finds the user's row.
+    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: db };
+});
 
 import {
   commitIntroVideo,
