@@ -147,7 +147,9 @@ export function RecordingUploadControl({
           }
           onCancel={() => void upload.cancel()}
           onRetry={() => void upload.retry()}
-          onRemove={upload.remove}
+          // Remove gives an unfinished session back to the server; Dismiss only clears a finished row.
+          onRemove={() => void upload.cancel()}
+          onDismiss={upload.remove}
         />
       )}
       <input

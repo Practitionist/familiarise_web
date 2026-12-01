@@ -57,7 +57,13 @@ const mimeTypeSchema = z.custom<DigitalProductMimeType>(
 
 export const assetUploadRequestSchema = z
   .object({
-    fileName: z.string().trim().min(1).max(255),
+    // Postgres text cannot hold NUL; any other character is a valid file name.
+    fileName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .refine((name) => !name.includes("\u0000")),
     mimeType: mimeTypeSchema,
     // The category's own per-file cap is checked under the product row lock.
     sizeBytes: z
