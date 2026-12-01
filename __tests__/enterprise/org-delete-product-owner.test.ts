@@ -105,7 +105,12 @@ const mockDb = {
     findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
       const org = world.orgs.find((o) => o.id === where.id);
       if (!org) throw new Error("none");
-      return { _count: zeroCounts, billingAccountId: null, slug: org.slug };
+      return {
+        _count: zeroCounts,
+        billingAccountId: null,
+        name: "Acme Learning",
+        slug: org.slug,
+      };
     },
     updateMany: async ({
       where,
