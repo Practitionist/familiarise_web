@@ -1,0 +1,95 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The recording-ready and recording-failed notices go to the seat holders who
+ * may play the recording: a learner refunded out of the booking in full is left out.
+ */
+
+const mockSeats = jest.fn();
+const mockPayments = jest.fn();
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    appointmentParticipant: {
+      findMany: (...args: unknown[]) => mockSeats(...args),
+    },
+    payment: { findMany: (...args: unknown[]) => mockPayments(...args) },
+  },
+}));
+
+import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
+
+const refund = (amountPaise: number, source: string | null = null) => ({
+  amountPaise,
+  status: "SUCCEEDED",
+  metadata: source ? { source } : null,
+});
+const payment = (
+  userId: string,
+  refunds: ReturnType<typeof refund>[],
+  over: { amount?: number; paymentIntent?: string } = {},
+) => ({
+  userId,
+  appointmentId: "a-1",
+  amount: 50_000,
+  paymentIntent: "order_1",
+  refunds,
+  ...over,
+});
+
+describe("getEventAttendeeIds", () => {
+  it("leaves out a seat holder whose payment was refunded in full", async () => {
+    mockSeats.mockResolvedValue(
+      ["u-refunded", "u-partial", "u-free", "u-repurchase", "u-credit"].map(
+        (userId) => ({ userId, appointmentId: "a-1" }),
+      ),
+    );
+    mockPayments.mockResolvedValue([
+      payment("u-refunded", [refund(50_000)]),
+      payment("u-partial", [refund(10_000)]),
+      payment("u-repurchase", [refund(50_000)]),
+      payment("u-repurchase", []),
+      payment("u-credit", [refund(0, "free-credit-partial")], {
+        amount: 0,
+        paymentIntent: "free_1",
+      }),
+    ]);
+
+    await expect(
+      getEventAttendeeIds({ id: "a-1", webinar: { id: "w-1" } }),
+    ).resolves.toEqual(["u-partial", "u-free", "u-repurchase", "u-credit"]);
+
+    expect(mockPayments.mock.calls[0][0].where).toMatchObject({
+      appointment: { webinarId: "w-1" },
+      userId: {
+        in: ["u-refunded", "u-partial", "u-free", "u-repurchase", "u-credit"],
+      },
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+    });
+  });
+
+  it("judges each seat by the payments on its own booking", async () => {
+    mockSeats.mockResolvedValue([
+      { userId: "u-1", appointmentId: "a-1" },
+      { userId: "u-2", appointmentId: "a-2" },
+    ]);
+    mockPayments.mockResolvedValue([
+      { ...payment("u-1", []), appointmentId: "a-other" },
+      { ...payment("u-1", [refund(50_000)]), appointmentId: "a-1" },
+      { ...payment("u-2", [refund(50_000)]), appointmentId: "a-1" },
+    ]);
+
+    await expect(
+      getEventAttendeeIds({ id: "a-1", class: { id: "c-1" } }),
+    ).resolves.toEqual(["u-2"]);
+  });
+
+  it("reads no payments when the run has no live seat", async () => {
+    mockSeats.mockResolvedValue([]);
+    await expect(getEventAttendeeIds({ id: "a-1" })).resolves.toEqual([]);
+    expect(mockPayments).not.toHaveBeenCalled();
+  });
+});

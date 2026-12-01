@@ -36,6 +36,11 @@ const mockRetryTable = {
 };
 const mockDrive = jest.fn();
 
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: jest.fn(async () => ({})),
   sendOwedCohostEmails: jest.fn(async () => undefined),
