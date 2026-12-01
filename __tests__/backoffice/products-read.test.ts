@@ -7,6 +7,7 @@
 const mockFindMany = jest.fn();
 const mockFindUnique = jest.fn();
 const mockCount = jest.fn();
+const mockAssetFindMany = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -14,6 +15,9 @@ jest.mock("@/lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockFindMany(...args),
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
       count: (...args: unknown[]) => mockCount(...args),
+    },
+    digitalProductAsset: {
+      findMany: (...args: unknown[]) => mockAssetFindMany(...args),
     },
   },
 }));
@@ -154,12 +158,19 @@ describe("readProducts", () => {
 });
 
 describe("readProductDetail", () => {
+  beforeEach(() => {
+    mockAssetFindMany.mockResolvedValue([]);
+  });
+
   it("is null for a product that does not exist", async () => {
     mockFindUnique.mockResolvedValue(null);
     expect(await readProductDetail("dp-missing")).toBeNull();
   });
 
   it("reads every file version and report, bounded, and sums only the current files", async () => {
+    mockAssetFindMany.mockResolvedValue([
+      { sizeBytes: 2048, durationSeconds: null },
+    ]);
     const reporter = { id: "u-r", name: "Riya", email: "riya@example.com" };
     mockFindUnique.mockResolvedValue({
       ...summary({ category: "DOCUMENT" }),
@@ -217,6 +228,52 @@ describe("readProductDetail", () => {
       reports: [{ id: "r-1", reporter }],
     });
     expect(JSON.stringify(detail)).not.toMatch(/products\/|https?:|storageKey/);
+  });
+
+  it("sums the current files from their own read, so a long version history cannot crowd one out", async () => {
+    const version = (n: number) => ({
+      id: `a-0-${n}`,
+      originalName: "intro.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 10,
+      durationSeconds: 60,
+      version: n,
+      status: n === PRODUCT_DETAIL_LIMIT ? "VERIFIED" : "SUPERSEDED",
+      rejectReason: null,
+      createdAt: new Date("2026-11-02T00:00:00Z"),
+    });
+    // The first file's 100 versions fill the history; the other two files' current rows fall past it.
+    mockFindUnique.mockResolvedValue({
+      ...summary(),
+      takedownReason: null,
+      publishedAt: null,
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      assets: Array.from({ length: PRODUCT_DETAIL_LIMIT }, (_, i) =>
+        version(PRODUCT_DETAIL_LIMIT - i),
+      ),
+      reports: [],
+    });
+    mockAssetFindMany.mockResolvedValue([
+      { sizeBytes: 10, durationSeconds: 60 },
+      { sizeBytes: 500, durationSeconds: 1200 },
+      { sizeBytes: 700, durationSeconds: 1800 },
+    ]);
+
+    const detail = await readProductDetail("dp-1");
+
+    expect(mockAssetFindMany).toHaveBeenCalledTimes(1);
+    const args = mockAssetFindMany.mock.calls[0][0];
+    expect(args).toEqual({
+      where: { productId: "dp-1", status: "VERIFIED" },
+      select: { sizeBytes: true, durationSeconds: true },
+      take: 20,
+    });
+    expect(detail).toMatchObject({
+      fileCount: 3,
+      totalBytes: 1210,
+      videoSeconds: 3060,
+    });
+    expect(detail?.files).toHaveLength(PRODUCT_DETAIL_LIMIT);
   });
 });
 

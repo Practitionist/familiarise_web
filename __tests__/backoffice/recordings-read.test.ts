@@ -552,6 +552,28 @@ describe("readUploadSessions", () => {
     expect(UPLOAD_SESSIONS_PAGE_SIZE).toBeLessThanOrEqual(100);
   });
 
+  it("lists the settled uploads by when they settled, the latest first, whatever order they began in", async () => {
+    uploadTable.push(
+      uploadRow({
+        id: "began-first",
+        status: "DONE",
+        createdAt: at(-6),
+        updatedAt: at(-0.1),
+      }),
+      uploadRow({
+        id: "began-last",
+        status: "ABORTED",
+        createdAt: at(-2),
+        updatedAt: at(-1),
+      }),
+    );
+    const { settled } = await readUploadSessions(params(), NOW);
+    expect(settled.rows.map((r) => r.id)).toEqual([
+      "began-first",
+      "began-last",
+    ]);
+  });
+
   it("narrows both lists to the purpose asked for", async () => {
     uploadTable.push(
       uploadRow({ id: "live-rec" }),
@@ -582,6 +604,7 @@ describe("readUploadSessions", () => {
         status: "DONE",
         purpose: "PRODUCT_ASSET",
         createdAt: at(-2),
+        updatedAt: at(-2),
       }),
     );
     const { settled } = await readUploadSessions(params(), NOW);

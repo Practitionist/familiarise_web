@@ -15,15 +15,9 @@ let mockRequestStatus: ErasureStatus;
 
 // Digital product erasure has its own suite; these scrubs own no products.
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () => ({
-  scrubProfileFilesTx: jest.fn(async () => ({
-    "profile-images": [],
-    "profile-media": [],
-    documents: [],
-  })),
-  purgeProfileFiles: jest.fn(async () => []),
-  retryProfileFiles: jest.fn(async () => []),
-}));
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
