@@ -6,7 +6,14 @@ import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { deleteAppointmentDocument } from "@/lib/supabase-storage-core";
+import {
+  discardStaged,
+  grantKeyPrefix,
+  isGrantKey,
+  settlePublishedWrite,
+  withStagedClaim,
+  type PublishedCopy,
+} from "@/lib/storage/upload-staging";
 import { FileRouteError } from "./api-error";
 import {
   documentWriteRefusal,
@@ -19,13 +26,13 @@ import {
   withVersionConflictRetry,
 } from "./document-review";
 import { MAX_FILE_BYTES, validateUploadFile } from "./file-policy";
-import { verifyDirectUploadedObject } from "./storage-verify";
 import { getDocumentViewerUrl } from "./urls";
 
 /**
- * Presign-then-commit for session documents. The browser PUTs bytes straight
- * to storage; the commit verifies the object and writes the row under the
- * booking's `FOR UPDATE` lock, re-resolving the party and the window on `tx`.
+ * Presign-then-commit for session documents. The browser PUTs bytes to
+ * staging; the commit checks a private claim copy, copies the claim to a fresh key in
+ * `documents` and writes the row under the booking's `FOR UPDATE` lock,
+ * re-resolving the party and the window on `tx`.
  */
 
 const fileFields = {
@@ -76,20 +83,60 @@ export function documentFolder(party: DocumentParty): string {
     : `appointments/${booking.id}/consultee-${booking.learner.profileId}`;
 }
 
-/** Verifies the uploaded object belongs to this party and matches its declared type. */
-export async function verifyPartyUpload(
+/** Commits take only a grant key minted for this party's folder, never a published key. */
+export function requirePartyGrant(party: DocumentParty, storagePath: string) {
+  if (!isGrantKey(documentFolder(party), storagePath)) {
+    throw new FileRouteError("INVALID_INPUT");
+  }
+}
+
+/** Where a live row holds a key of this grant: the grant key itself or one published from it. */
+export function ofGrant(storagePath: string) {
+  return { startsWith: grantKeyPrefix(storagePath) };
+}
+
+/** The errors a document write throws on purpose inside its transaction: each one rolled it back. */
+export const DOCUMENT_WRITE_REFUSALS = [FileRouteError, ThreadSlotError];
+
+/**
+ * Checks a claim copy of this party's staged grant against its declared type
+ * (a refused one is deleted from staging), then copies the claim to a fresh
+ * key the caller writes through `settlePublishedWrite`.
+ */
+export async function publishPartyUpload(
   party: DocumentParty,
   file: UploadedFile,
-): Promise<{ fileName: string; fileSize: number; mimeType: string }> {
-  const mimeType = checkDeclaredFile(file);
-  const verified = await verifyDirectUploadedObject({
-    bucket: "documents",
-    storagePath: file.storagePath,
-    requiredPrefix: `${documentFolder(party)}/`,
-    claimedMimeType: mimeType,
-  });
-  if (!verified.ok) throw new FileRouteError(verified.code);
-  return verified;
+): Promise<{
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  copy: PublishedCopy;
+}> {
+  let mimeType: string;
+  try {
+    mimeType = checkDeclaredFile(file);
+  } catch (error) {
+    await discardStaged("documents", file.storagePath);
+    throw error;
+  }
+  requirePartyGrant(party, file.storagePath);
+  return withStagedClaim(
+    "documents",
+    file.storagePath,
+    "document-commit",
+    async (claim) => {
+      const verified = await claim.verify(mimeType);
+      if (!verified.ok) throw new FileRouteError(verified.code);
+      const copy = await claim.publish();
+      if (!copy) throw new FileRouteError("STORAGE_UNAVAILABLE");
+      return {
+        fileSize: verified.fileSize,
+        mimeType: verified.mimeType,
+        fileName: copy.key.slice(copy.key.lastIndexOf("/") + 1),
+        copy,
+      };
+    },
+  );
 }
 
 /** Locks the booking row so slot allocation and state checks serialize per booking. */
@@ -158,15 +205,9 @@ export function documentRowData(args: {
   };
 }
 
-/** Deletes an uploaded object whose row was never written. */
-export async function discardUpload(storagePath: string): Promise<void> {
-  await deleteAppointmentDocument(storagePath).catch(() => false);
-}
-
 /**
- * A live row already committed for this object. A request replayed after a
- * lost response must return that row, never write a second one and never
- * delete the bytes the first request committed.
+ * A live row already committed for this grant. A request replayed after a
+ * lost response must return that row, never write a second one.
  */
 export async function findCommittedUpload(
   tx: Pick<PrismaLike, "appointmentDocument">,
@@ -174,33 +215,12 @@ export async function findCommittedUpload(
   storagePath: string,
 ): Promise<AppointmentDocument | null> {
   return tx.appointmentDocument.findFirst({
-    where: { appointmentId, storagePath, deletedAt: null },
+    where: {
+      appointmentId,
+      storagePath: ofGrant(storagePath),
+      deletedAt: null,
+    },
   });
-}
-
-/** Best-effort delete of a refused commit's object: only the caller's own folder, never a committed file. */
-export async function discardRefusedUpload(args: {
-  appointmentId: string;
-  userId: string;
-  storagePath: string;
-}): Promise<void> {
-  try {
-    const party = await resolveDocumentParty(
-      prisma,
-      args.appointmentId,
-      args.userId,
-    );
-    if (!party) return;
-    const path = args.storagePath;
-    if (!path.startsWith(`${documentFolder(party)}/`) || path.includes(".."))
-      return;
-    const committed = await prisma.appointmentDocument.count({
-      where: { storagePath: path },
-    });
-    if (committed === 0) await discardUpload(path);
-  } catch {
-    // Best-effort: an orphan left here only costs storage.
-  }
 }
 
 /**
@@ -224,67 +244,67 @@ export async function commitDocumentUpload(args: {
   if (preflight.role === "expert" && parentDocumentId) {
     throw new FileRouteError("INVALID_INPUT");
   }
+  requirePartyGrant(preflight, input.storagePath);
+
+  // A retry whose row already exists replays before any storage call.
+  const committed = await findCommittedUpload(
+    prisma,
+    appointmentId,
+    input.storagePath,
+  );
+  if (committed) {
+    return { document: committed, party: preflight, replayed: true };
+  }
 
   try {
-    // A retry whose row already exists replays before storage verification:
-    // the object may have been swept, and the committed row is still the answer.
-    const committed = await findCommittedUpload(
-      prisma,
-      appointmentId,
-      input.storagePath,
-    );
-    if (committed) {
-      return { document: committed, party: preflight, replayed: true };
-    }
-
-    const stored = await verifyPartyUpload(preflight, input);
-    return await withVersionConflictRetry(() =>
-      prisma.$transaction(async (tx) => {
-        await lockAppointment(tx, appointmentId);
-        const replayed = await findCommittedUpload(
-          tx,
-          appointmentId,
-          input.storagePath,
-        );
-        if (replayed) {
-          const party = await resolveDocumentParty(tx, appointmentId, userId);
-          if (!party) throw new FileRouteError("NOT_FOUND");
-          return { document: replayed, party, replayed: true };
-        }
-        const party = await requireWritableParty(tx, appointmentId, userId);
-        const slot = await resolveDocumentThreadSlot(tx, {
-          appointmentId,
-          parentDocumentId,
-          uploadedByRole: party.role === "expert" ? "CONSULTANT" : "CONSULTEE",
-        });
-        const document = await tx.appointmentDocument.create({
-          data: documentRowData({
-            appointmentId,
-            party,
-            stored,
-            storagePath: input.storagePath,
-            originalName: input.originalName,
-            description: input.description?.trim() || null,
-            parentDocumentId,
-            rootDocumentId: slot.rootDocumentId,
-            versionNo: slot.versionNo,
+    const stored = await publishPartyUpload(preflight, input);
+    return await settlePublishedWrite(
+      stored.copy,
+      DOCUMENT_WRITE_REFUSALS,
+      () =>
+        withVersionConflictRetry(() =>
+          prisma.$transaction(async (tx) => {
+            await lockAppointment(tx, appointmentId);
+            const replayed = await findCommittedUpload(
+              tx,
+              appointmentId,
+              input.storagePath,
+            );
+            if (replayed) {
+              const party = await resolveDocumentParty(
+                tx,
+                appointmentId,
+                userId,
+              );
+              if (!party) throw new FileRouteError("NOT_FOUND");
+              return { document: replayed, party, replayed: true };
+            }
+            const party = await requireWritableParty(tx, appointmentId, userId);
+            const slot = await resolveDocumentThreadSlot(tx, {
+              appointmentId,
+              parentDocumentId,
+              uploadedByRole:
+                party.role === "expert" ? "CONSULTANT" : "CONSULTEE",
+            });
+            const document = await tx.appointmentDocument.create({
+              data: documentRowData({
+                appointmentId,
+                party,
+                stored,
+                storagePath: stored.copy.key,
+                originalName: input.originalName,
+                description: input.description?.trim() || null,
+                parentDocumentId,
+                rootDocumentId: slot.rootDocumentId,
+                versionNo: slot.versionNo,
+              }),
+            });
+            return { document, party, replayed: false };
           }),
-        });
-        return { document, party, replayed: false };
-      }),
+        ),
+      (outcome) => (outcome.replayed ? "replayed" : "written"),
     );
   } catch (error) {
-    // A storage timeout does not prove the object is bad; keep it so the
-    // client can retry the commit without uploading again.
-    const storageUnavailable =
-      error instanceof FileRouteError && error.code === "STORAGE_UNAVAILABLE";
-    if (!storageUnavailable) {
-      await discardRefusedUpload({
-        appointmentId,
-        userId,
-        storagePath: input.storagePath,
-      });
-    }
     if (error instanceof ThreadSlotError) {
       throw new FileRouteError(error.code);
     }

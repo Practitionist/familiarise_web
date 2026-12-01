@@ -47,17 +47,21 @@ sequenceDiagram
 
     Browser->>API: 1. POST /documents/upload-url (originalName, mimeType, fileSize, parentDocumentId)
     API->>DB: Resolve party, confirmed booking, window and thread slot (non-locking read)
-    API->>SB: createSignedUploadUrl(appointments/{aptId}/consultee-{profileId}/{ts}_{name})
+    API->>SB: createSignedUploadUrl(upload-staging, documents/appointments/{aptId}/consultee-{profileId}/{uuid}.{ext})
     API-->>Browser: { uploadUrl, storagePath, mimeType }
 
-    Browser->>SB: 2. PUT binary payload directly (with XHR progress events)
+    Browser->>SB: 2. PUT binary payload to staging (with XHR progress events)
     SB-->>Browser: 200 OK
 
     Browser->>API: 3. POST /documents { storagePath, originalName, mimeType, fileSize, description, parentDocumentId }
-    API->>SB: verifyDirectUploadedObject (4 KB range magic-byte header check)
+    API->>DB: Replay lookup: a live row whose key starts with the grant uuid answers 200
+    API->>SB: Copy the staged object to a private claim {uuid}.claim-{attemptUuid}.{ext} in staging
+    API->>SB: verifyDirectUploadedObject on the claim (4 KB range magic-byte header check)
+    API->>SB: Copy the claim to documents under {uuid}.{commitUuid}.{ext}, then delete the claim
     API->>DB: BEGIN + SELECT 1 FROM "Appointment" WHERE id = $1 FOR UPDATE
-    API->>DB: Replay lookup by storagePath, then re-resolve party on tx, repeat the checks, allocate the slot + INSERT
+    API->>DB: Replay lookup again; re-resolve party on tx, repeat the checks, allocate the slot + INSERT with the fresh key
     API->>DB: COMMIT
+    API->>SB: Delete the staged object
     API-->>Browser: 201 Created (200 when the replay found the first attempt's row)
 ```
 
@@ -67,7 +71,7 @@ An expert's reply file takes the same first two steps, but its row is written by
 
 1. **`PG_POOL_MAX=1` Transaction Discipline**:
    - Every database query inside `commitDocumentUpload` (`lib/documents/upload-pipeline.ts`) and `resolveDocumentThreadSlot` (`lib/documents/document-review.ts`) uses the transaction client `tx` exclusively.
-   - A commit replayed after a lost response finds the first attempt's row by `storagePath` inside the locked transaction and returns it with 200; it never inserts a duplicate. A refused commit or review reply deletes the object only when no row references it (`discardRefusedUpload`), except on `STORAGE_UNAVAILABLE` or a rate-limited commit, where the object is kept for the retry. A retried approve or reject with no reply file replays 200 instead of conflicting, unless a newer learner version supersedes it. When two purged rows share a path, the last one removed deletes the object.
+   - A commit replayed after a lost response finds the first attempt's row by its grant uuid inside the locked transaction and returns it with 200; it never inserts a duplicate. Each commit publishes a checked claim of the staged object to its own fresh key, so a refused commit or review reply deletes only its staged object and its own copy (`settlePublishedWrite` with `DOCUMENT_WRITE_REFUSALS`); on `STORAGE_UNAVAILABLE`, a write of unknown outcome or a rate-limited commit the staged object is kept for the retry, and after a write of unknown outcome the fresh copy is kept too. A retried approve or reject with no reply file replays 200 instead of conflicting, unless a newer learner version supersedes it. When two purged rows share a path, the last one removed deletes the object.
    - A unique-violation on `(thread, versionNo)` is retried up to twice by `withVersionConflictRetry`. Storage-path conflicts are never retried: they mean another writer already committed that object.
    - Reads enforce `keptUntil` (`file-access.ts`, `workspace.ts`); a tombstoned-but-not-yet-purged file answers `NOT_FOUND` instead of surfacing, and the Documents library hides threads past `keptUntil` through the shared `isPastRetention` (`document-dates.ts`).
 2. **Compare-and-Swap (`CAS-in-WHERE`) State Transitions**:
@@ -138,8 +142,9 @@ sequenceDiagram
 
 1. **Duplicate Upload Pipelines Across Consultant & Consultee Routes**: Previously, `app/api/appointments/[appointmentId]/documents/route.ts` and a separate `.../documents/consultant/route.ts` each duplicated 150+ lines of parsing, MIME validation, `FOR UPDATE` retry loops, and orphan rollback cleanup. All shared upload orchestration now resides in `lib/documents/upload-pipeline.ts`, and an expert's reply goes through the review route.
 2. **Separate Single and Bulk Review Routes**: Previously, a single-document `PATCH` and `POST /api/documents/bulk-review` duplicated deep nested Prisma selects to resolve notification targets. Both routes are deleted; `POST .../:docId/review` is the only review path, and `lib/documents/document-notify.ts` resolves notification targets.
-3. **Preflight-Only Version Cap Checks**: Earlier versions checked the version cap only during `/upload-url` preflight, permitting concurrent requests to race past it during commit. `resolveDocumentThreadSlot` now enforces the learner gate and the caps inside the `FOR UPDATE` critical section.
-4. **Root-Thread Pagination Helpers**: `buildRootThreadStatusWhere` and `readConsulteeDocuments` paged root threads for each dashboard separately. They are replaced by the session-paged `readDocumentLibrary`.
-5. **Flat Root-Only Library Rows**: Library `files` once held one row per thread root with the latest version's status, which hid version history. They are replaced by `LibraryDocument` threads with `versions[]`.
-6. **`lib/stream/late-join-recordings.ts` and `RecordingTable`**: The late-join helper and the flat recordings table. The late-join rule now lives in the recordings loader, and `RecordingTimeline` renders both the library and the booking page.
-7. **`LIBRARY_DOC_STATUS_LABEL` and `formatLibraryDate`**: A fixed status-label map and a fixed-zone date formatter. Status filter options now come from `libraryStatusLabel`, and dates from `useLibraryDay`; delete any import of the old names.
+3. **Uploads to the key the row references**: The browser once uploaded to the final `documents` key, so a refused commit's purge could delete an object another commit's row used, and `discardRefusedUpload` counted rows before deleting. Uploads now stage and each commit publishes to a fresh key; the counting guard is deleted.
+4. **Preflight-Only Version Cap Checks**: Earlier versions checked the version cap only during `/upload-url` preflight, permitting concurrent requests to race past it during commit. `resolveDocumentThreadSlot` now enforces the learner gate and the caps inside the `FOR UPDATE` critical section.
+5. **Root-Thread Pagination Helpers**: `buildRootThreadStatusWhere` and `readConsulteeDocuments` paged root threads for each dashboard separately. They are replaced by the session-paged `readDocumentLibrary`.
+6. **Flat Root-Only Library Rows**: Library `files` once held one row per thread root with the latest version's status, which hid version history. They are replaced by `LibraryDocument` threads with `versions[]`.
+7. **`lib/stream/late-join-recordings.ts` and `RecordingTable`**: The late-join helper and the flat recordings table. The late-join rule now lives in the recordings loader, and `RecordingTimeline` renders both the library and the booking page.
+8. **`LIBRARY_DOC_STATUS_LABEL` and `formatLibraryDate`**: A fixed status-label map and a fixed-zone date formatter. Status filter options now come from `libraryStatusLabel`, and dates from `useLibraryDay`; delete any import of the old names.

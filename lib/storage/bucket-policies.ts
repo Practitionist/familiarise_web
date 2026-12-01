@@ -49,7 +49,8 @@ export const BUCKET_POLICIES = {
   "organization-images": {
     public: true,
     fileSizeLimit: 5 * MB,
-    allowedMimeTypes: [...IMAGE_TYPES, "image/svg+xml"],
+    // No SVG: an SVG can carry script, and nothing here can sanitise one.
+    allowedMimeTypes: [...IMAGE_TYPES],
   },
   "recordings-previews": {
     public: true,
@@ -61,7 +62,20 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: SUPPORT_ATTACHMENT_MAX_BYTES,
     allowedMimeTypes: [...SUPPORT_ATTACHMENT_MIME_TYPES],
   },
+  // Every unchecked upload waits here: the largest staged target's cap and the union of their types.
+  // Each target's own cap and types are enforced at its grant and its commit.
+  "upload-staging": {
+    public: false,
+    fileSizeLimit: Math.max(MAX_FILE_BYTES, 5 * MB),
+    allowedMimeTypes: [
+      ...new Set([...ALLOWED_FILE_MIME_TYPES, ...IMAGE_TYPES]),
+    ],
+  },
 } as const satisfies Record<string, BucketPolicy>;
+
+/** The private bucket every browser upload lands in until its commit checks the bytes. */
+export const UPLOAD_STAGING_BUCKET =
+  "upload-staging" satisfies keyof typeof BUCKET_POLICIES;
 
 /** The policy for a listed bucket, with caller limits merged over it; visibility is never overridable. */
 export function bucketPolicyFor(
