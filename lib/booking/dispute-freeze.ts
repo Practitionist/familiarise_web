@@ -452,12 +452,12 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
-    const ended = await endDisputedSeat(tx, booking.id, payment, args);
-    // The seat was already released (the event was cancelled, or the learner
-    // left, under the dispute): the refund that left owed nets the bank's
-    // return, or waits whole for a figure not yet recorded, which nets it.
+    // A refund the payment already owed (the event cancelled, the learner
+    // left, a session refunded) comes off by the bank's return first, once,
+    // whether or not this verdict ends the seat; the seat's own refund is then
+    // stamped only if no marker is left, so nothing is netted twice.
     const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
-    if (!ended && dispute && !disputeAwaitsFigure(dispute)) {
+    if (dispute && !disputeAwaitsFigure(dispute)) {
       await netOwedOfDisputeReturn(
         tx,
         payment.id,
@@ -465,6 +465,7 @@ export async function applyDisputeVerdictToBooking(
         dispute.decidedAt,
       );
     }
+    await endDisputedSeat(tx, booking.id, payment, args);
   }
 }
 

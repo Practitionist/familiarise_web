@@ -497,9 +497,31 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     );
   });
 
-  it("lost on a live seat: the seat's own refund is stamped and no other marker is touched", async () => {
-    await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
-    expect(netOwedOfDisputeReturn).not.toHaveBeenCalled();
+  it("lost on a live seat that already owes a refund: the bank's return comes off it first, once, then the seat ends", async () => {
+    const order: string[] = [];
+    netOwedOfDisputeReturn.mockImplementationOnce(async () => {
+      order.push("net");
+    });
+    releaseParticipant.mockImplementationOnce(async () => {
+      order.push("release");
+      return 1;
+    });
+    const tx = seatTx({ id: "seat-1", status: "CONFIRMED" }, [
+      {
+        id: "dispute-row-1",
+        status: "LOST",
+        amountPaise: 300_000,
+        deductedAmountPaise: 300_000,
+        decidedAt: NOW,
+      },
+    ]);
+
+    await verdict(tx, "lost");
+
+    expect(netOwedOfDisputeReturn.mock.calls).toEqual([
+      [tx, "pay-1", 300_000, NOW],
+    ]);
+    expect(order).toEqual(["net", "release"]);
   });
 
   it("won: nothing is written for the seat", async () => {

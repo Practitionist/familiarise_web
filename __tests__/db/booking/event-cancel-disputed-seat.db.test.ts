@@ -349,14 +349,41 @@ describe("a figure-less close that commits while the owed refund is being driven
     return { paymentId: seat.paymentId, disputeId: dispute.disputeId };
   }
 
-  // A released seat's cancel refund comes off by the bank's 3,000. A retained
-  // seat ends at the figure's verdict, but the session refund it already owed
-  // holds the payment (first writer wins) and is not netted: it is paid up to
-  // the 5,000 the bank left.
+  // The refund already owed comes off by the bank's 3,000 whether the seat
+  // was released before or the figure's verdict ends it.
   const SEATS = [
     ["a released seat", releasedSeat, 300_000],
-    ["a retained seat", retainedSeat, 500_000],
+    ["a retained seat", retainedSeat, 300_000],
   ] as const;
+
+  it("a confirmed seat already owing 6,000 that loses 3,000: one 3,000 refund, one release, the deduction applied once under a replayed verdict", async () => {
+    const seat = await retainedSeat();
+
+    // A closure with 3,000 deducted is a loss of 3,000; it also passes the
+    // refund cap trigger before and after that trigger counts the figure.
+    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 300_000);
+    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 300_000);
+    expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(300_000);
+    await retryAutoRefunds({ limit: 50 });
+    await retryAutoRefunds({ limit: 50 });
+
+    expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    const participant = await prisma.appointmentParticipant.findFirstOrThrow({
+      where: { paymentId: seat.paymentId },
+      select: { id: true, status: true },
+    });
+    expect(participant.status).toBe("CANCELLED");
+    expect(
+      await prisma.bookingStatusHistory.count({
+        where: {
+          entity: "SEAT",
+          entityId: participant.id,
+          reason: "payment_dispute_lost",
+        },
+      }),
+    ).toBe(1);
+  });
 
   it.each(SEATS)(
     "%s: the 3,000 figure lands before the drive's clear, and exactly one refund follows",
