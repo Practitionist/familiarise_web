@@ -7,11 +7,14 @@
  */
 
 const order: string[] = [];
-const mockUpload = jest.fn(async (_a: { storagePath: string }) => {
-  order.push("upload");
-});
+const mockUpload = jest.fn(
+  async (_a: { storagePath: string; body?: Buffer }) => {
+    order.push("upload");
+  },
+);
 jest.mock("../../lib/storage/private-finance-object", () => ({
-  uploadPrivateFinanceObject: (a: { storagePath: string }) => mockUpload(a),
+  uploadPrivateFinanceObject: (a: { storagePath: string; body?: Buffer }) =>
+    mockUpload(a),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
