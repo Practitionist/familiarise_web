@@ -242,46 +242,84 @@ async function supportAttachmentPaths(): Promise<Set<string>> {
   return new Set(rows.map((row) => row.storagePath));
 }
 
+/** The documents-bucket tables that carry a missing-object flag. */
+type FlaggedTable = "appointmentDocument" | "planMaterial";
+
 interface MissingFile {
+  table: FlaggedTable;
   id: string;
   storagePath: string;
   isStorageMissing: boolean;
 }
 
+interface RecoveredFile {
+  table: FlaggedTable;
+  id: string;
+}
+
 async function findMissingFiles(
   supabase: SupabaseClient,
-): Promise<{ missingFiles: MissingFile[]; recoveredIds: string[] }> {
+): Promise<{ missingFiles: MissingFile[]; recovered: RecoveredFile[] }> {
   const missingFiles: MissingFile[] = [];
-  const recoveredIds: string[] = [];
+  const recovered: RecoveredFile[] = [];
 
   console.log("\n🔍 Checking for missing files...");
 
-  const [storageFiles, dbDocuments] = await Promise.all([
+  const flagged = { id: true, storagePath: true, isStorageMissing: true };
+  const [storageFiles, dbDocuments, dbMaterials] = await Promise.all([
     listAllFilesInBucket(supabase, "documents"),
     prisma.appointmentDocument.findMany({
       where: { deletedAt: null },
-      select: { id: true, storagePath: true, isStorageMissing: true },
+      select: flagged,
     }),
+    prisma.planMaterial.findMany({ select: flagged }),
   ]);
   const storagePaths = new Set(storageFiles.map((f) => f.path));
+  const records = [
+    ...dbDocuments.map((row) => ({
+      table: "appointmentDocument" as const,
+      row,
+    })),
+    ...dbMaterials.map((row) => ({ table: "planMaterial" as const, row })),
+  ];
 
-  console.log(`   Checking ${dbDocuments.length} document records...`);
+  console.log(`   Checking ${records.length} document records...`);
 
-  for (const doc of dbDocuments) {
-    const present = storagePaths.has(doc.storagePath);
+  for (const { table, row } of records) {
+    const present = storagePaths.has(row.storagePath);
     if (present) {
-      if (doc.isStorageMissing) recoveredIds.push(doc.id);
+      if (row.isStorageMissing) recovered.push({ table, id: row.id });
     } else {
       missingFiles.push({
-        id: doc.id,
-        storagePath: doc.storagePath,
-        isStorageMissing: doc.isStorageMissing,
+        table,
+        id: row.id,
+        storagePath: row.storagePath,
+        isStorageMissing: row.isStorageMissing,
       });
     }
   }
 
   console.log(`   Found ${missingFiles.length} missing files`);
-  return { missingFiles, recoveredIds };
+  return { missingFiles, recovered };
+}
+
+async function setMissingFlag(
+  table: FlaggedTable,
+  ids: string[],
+  missing: boolean,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const args = {
+    where: { id: { in: ids } },
+    data: missing
+      ? { isStorageMissing: true, missingDetectedAt: new Date() }
+      : { isStorageMissing: false, missingDetectedAt: null },
+  };
+  if (table === "appointmentDocument") {
+    await prisma.appointmentDocument.updateMany(args);
+  } else {
+    await prisma.planMaterial.updateMany(args);
+  }
 }
 
 /**
@@ -289,30 +327,29 @@ async function findMissingFiles(
  */
 async function persistMissingState(
   missingFiles: MissingFile[],
-  recoveredIds: string[],
+  recovered: RecoveredFile[],
 ): Promise<number> {
-  const newlyMissingIds = missingFiles
-    .filter((doc) => !doc.isStorageMissing)
-    .map((doc) => doc.id);
-
-  if (newlyMissingIds.length > 0) {
-    await prisma.appointmentDocument.updateMany({
-      where: { id: { in: newlyMissingIds } },
-      data: { isStorageMissing: true, missingDetectedAt: new Date() },
-    });
+  const newlyMissing = missingFiles.filter((doc) => !doc.isStorageMissing);
+  const tables: FlaggedTable[] = ["appointmentDocument", "planMaterial"];
+  for (const table of tables) {
+    await setMissingFlag(
+      table,
+      newlyMissing.filter((f) => f.table === table).map((f) => f.id),
+      true,
+    );
+    await setMissingFlag(
+      table,
+      recovered.filter((f) => f.table === table).map((f) => f.id),
+      false,
+    );
   }
-
-  if (recoveredIds.length > 0) {
-    await prisma.appointmentDocument.updateMany({
-      where: { id: { in: recoveredIds } },
-      data: { isStorageMissing: false, missingDetectedAt: null },
-    });
+  if (recovered.length > 0) {
     console.log(
-      `   ♻️ Cleared missing flag on ${recoveredIds.length} recovered files`,
+      `   ♻️ Cleared missing flag on ${recovered.length} recovered files`,
     );
   }
 
-  return newlyMissingIds.length;
+  return newlyMissing.length;
 }
 
 /** Claims expired pending rows before deletion; tombstones cannot be finalised. */
@@ -810,14 +847,11 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     }
 
     // Find missing files (and rows whose file has returned)
-    const { missingFiles: missingDocuments, recoveredIds } =
+    const { missingFiles: missingDocuments, recovered } =
       await findMissingFiles(supabase);
     missingFilesFound = missingDocuments.length;
 
-    missingFilesMarked = await persistMissingState(
-      missingDocuments,
-      recoveredIds,
-    );
+    missingFilesMarked = await persistMissingState(missingDocuments, recovered);
 
     if (missingDocuments.length > 0) {
       console.log("\n⚠️ Missing files (in DB but not in storage):");
