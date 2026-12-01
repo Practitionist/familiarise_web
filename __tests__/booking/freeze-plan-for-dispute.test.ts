@@ -26,7 +26,14 @@ const stageBell = jest.fn(
 );
 const stageAppointmentCancelledEmail = jest.fn(async (..._a: unknown[]) => []);
 
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+/** The transaction the poll's own freeze opens. */
+const mockOwnTx: { current: unknown } = { current: null };
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    $transaction: (fn: (tx: unknown) => unknown) => fn(mockOwnTx.current),
+  },
+}));
 jest.mock("@/lib/booking/transitions", () => ({
   LIVE_SUBSCRIPTION_STATUSES: ["APPROVED"],
   transitionOccurrenceCompletion: (...a: unknown[]) =>
@@ -75,7 +82,10 @@ jest.mock("@/lib/email/senders/booking", () => ({
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Tx } from "@/lib/prisma";
-import { freezePlanForDispute } from "@/lib/booking/dispute-freeze";
+import {
+  ensurePlanFrozenForDispute,
+  freezePlanForDispute,
+} from "@/lib/booking/dispute-freeze";
 import {
   DISPUTE_FREEZE_REASON,
   countedReleases,
@@ -118,10 +128,19 @@ function frozenTx(world: {
   sessions?: unknown[];
   /** The plan's latest freeze mark, when a freeze was applied before. */
   mark?: { reason: string; createdAt: Date };
+  /** The dispute the freeze acts for, as this transaction reads it; live unless set. */
+  dispute?: { status: string } | null;
 }) {
   const subscriptionUpdate = jest.fn();
   const writeMark = jest.fn(async (_args: unknown) => ({}));
   const tx = {
+    dispute: {
+      findUnique: jest.fn(async () =>
+        world.dispute === undefined
+          ? { status: "NEEDS_RESPONSE" }
+          : world.dispute,
+      ),
+    },
     bookingStatusHistory: {
       findFirst: jest.fn(async () => world.mark ?? null),
       create: writeMark,
@@ -259,6 +278,50 @@ describe("applied again to a plan already paused", () => {
 
     expect(writeMark).toHaveBeenCalledTimes(1);
     expect(stageBell).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the dispute is no longer live when the freeze reads it", () => {
+  const placed = {
+    wrapper: planWrapper,
+    proposal,
+    sessions: [session("occ-a", 24)],
+  };
+  const expectUntouched = (writeMark: jest.Mock) => {
+    expect(transitionRescheduleRequest).not.toHaveBeenCalled();
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(writeMark).not.toHaveBeenCalled();
+    expect(stageBell).not.toHaveBeenCalled();
+    expect(stageAppointmentCancelledEmail).not.toHaveBeenCalled();
+    expect(stageNoticesForFreedWindows).not.toHaveBeenCalled();
+  };
+
+  it.each(["WON", "LOST", "CLOSED", "WARNING_CLOSED"])(
+    "decided %s meanwhile: no session is cancelled, no proposal closed, no mark and no notice",
+    async (status) => {
+      const { tx, writeMark } = frozenTx({ ...placed, dispute: { status } });
+
+      expect(await freeze(tx)).toBeNull();
+      expectUntouched(writeMark);
+    },
+  );
+
+  it("the poll read it open and the verdict committed first: its own freeze does nothing", async () => {
+    const { tx, writeMark } = frozenTx({
+      ...placed,
+      dispute: { status: "WON" },
+    });
+    mockOwnTx.current = tx;
+
+    await ensurePlanFrozenForDispute({
+      paymentId: "pay-1",
+      disputeRowId: "dispute-row-1",
+    });
+
+    expect((tx.dispute.findUnique as jest.Mock).mock.calls[0][0]).toMatchObject(
+      { where: { id: "dispute-row-1" } },
+    );
+    expectUntouched(writeMark);
   });
 });
 

@@ -10,6 +10,7 @@ import { OccurrenceCompletionStatus, Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
+import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   LIVE_SUBSCRIPTION_STATUSES,
   transitionOccurrenceCompletion,
@@ -143,7 +144,8 @@ export interface StagedFreezeNotices {
  * side's cap, every session placed in the future (and every one the proposal
  * had released) goes back to the plan, and the host's waiters are told. The
  * first application marks the plan paused and stages one notice to each side;
- * a later one finds the mark and tells neither side again. Null when there is
+ * a later one finds the mark and tells neither side again. It acts only while
+ * the dispute, read in this transaction, is still live. Null when there is
  * nothing to send, and for any other booking: a consultation keeps its one
  * session, and a class or webinar seat is suspended at the room door.
  */
@@ -151,6 +153,14 @@ export async function freezePlanForDispute(
   tx: Tx,
   args: { paymentId: string; disputeRowId: string; now: Date },
 ): Promise<StagedFreezeNotices | null> {
+  // A verdict that committed first leaves nothing to pause; one racing this read conflicts under Serializable.
+  const dispute = await tx.dispute.findUnique({
+    where: { id: args.disputeRowId },
+    select: { status: true },
+  });
+  if (!dispute || DISPUTE_INACTIVE_FOR_GATING.includes(dispute.status)) {
+    return null;
+  }
   const payment = await tx.payment.findUnique({
     where: { id: args.paymentId },
     select: { appointment: { select: FROZEN_PLAN_SELECT } },

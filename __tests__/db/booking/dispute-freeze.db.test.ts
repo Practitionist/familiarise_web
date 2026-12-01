@@ -27,19 +27,31 @@ jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
 
-/** What the gateway answers the poll for the dispute under test. */
-const mockGateway = { chargeId: "", status: "open" };
+/**
+ * What the gateway answers the poll for the dispute under test. `decidedOnRead`
+ * commits that dispute's verdict while the poll is still reading it.
+ */
+const mockGateway: {
+  chargeId: string;
+  status: string;
+  decidedOnRead: { disputeId: string; commit: () => Promise<unknown> } | null;
+} = { chargeId: "", status: "open", decidedOnRead: null };
 jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
   ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
-  getRazorpayDispute: async (disputeId: string) => ({
-    disputeId,
-    status: mockGateway.status,
-    evidence: {},
-    isChargeRefundable: true,
-    dueBy: undefined,
-    paymentId: mockGateway.chargeId,
-    amountDeductedPaise: null,
-  }),
+  getRazorpayDispute: async (disputeId: string) => {
+    if (mockGateway.decidedOnRead?.disputeId === disputeId) {
+      await mockGateway.decidedOnRead.commit();
+    }
+    return {
+      disputeId,
+      status: mockGateway.status,
+      evidence: {},
+      isChargeRefundable: true,
+      dueBy: undefined,
+      paymentId: mockGateway.chargeId,
+      amountDeductedPaise: null,
+    };
+  },
 }));
 
 import {
@@ -278,6 +290,39 @@ it("the poll of stored disputes applies the freeze to a live dispute that was ne
     "CANCELLED",
   ]);
   expect(await pauseMarks(plan.appointmentId)).toBe(1);
+});
+
+it("the poll reads a dispute as open and its verdict commits before the freeze: the plan is not paused", async () => {
+  const plan = await seedRunningPlan();
+  await recordUnfrozenDispute(plan);
+  const endBefore = await planEndOf(plan.subscriptionId);
+  mockGateway.chargeId = plan.chargeId;
+  mockGateway.status = "open";
+  mockGateway.decidedOnRead = {
+    disputeId: plan.disputeId,
+    commit: () => handleDisputeUpdated(plan.disputeId, "won", null),
+  };
+
+  try {
+    await reconcileDisputes();
+  } finally {
+    mockGateway.decidedOnRead = null;
+  }
+
+  const stored = await prisma.dispute.findUniqueOrThrow({
+    where: { disputeId: plan.disputeId },
+    select: { status: true },
+  });
+  expect(stored.status).toBe("WON");
+  expect(await statusesOf(plan.appointmentId)).toEqual([
+    "COMPLETED",
+    "SCHEDULED",
+    "SCHEDULED",
+  ]);
+  expect(await pauseMarks(plan.appointmentId)).toBe(0);
+  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+    endBefore?.getTime(),
+  );
 });
 
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {
