@@ -26,7 +26,7 @@ The principal model is also what makes the threshold the platform's own: its tur
 | Valid, same state as the registered office | `REGISTERED`   | Charges 18 % GST (or zero-rates an export under a valid LUT)          |
 | Set but malformed, or from another state   | none           | Refuses with `GST_CONFIG_INVALID` (503); never charges 0 % by mistake |
 
-The regime is read from the environment on every pricing call, so a change takes effect on the next deploy that carries the new value. Routes that answer the refusal as a typed 503 with no Sentry event (through `refusalJson` in `lib/errors/refusal-json.ts`) include `GET /api/checkout/context`, the recording purchase, the digital-product purchase and the wallet top-up routes.
+The regime is read from the environment on every pricing call, so a change takes effect on the next deploy that carries the new value. Routes that answer the refusal as a typed 503 with no Sentry event (through `refusalJson` in `lib/errors/refusal-json.ts`) include `GET /api/checkout/context`, the digital-product purchase and the wallet top-up routes.
 
 ## 3. What each regime does
 
