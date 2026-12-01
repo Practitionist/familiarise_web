@@ -5029,6 +5029,12 @@ model AppointmentParticipant {
   role   ParticipantRole
   status ParticipantStatus @default(HELD)
 
+  /// When the hold this seat is paid under began. Set when the seat is created and
+  /// again when a lapsed seat is bought again, so a session that started before the
+  /// paid hold is never counted for the seat. Null on rows older than the column;
+  /// readers then use the row's creation time. Reserved: nothing writes or reads it yet.
+  holdStartedAt DateTime? @db.Timestamptz
+
   /// Which money row funded this seat. SetNull, not Cascade: a soft-deleted
   /// Payment must not take the participation record with it (#781 §B).
   payment   Payment? @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
