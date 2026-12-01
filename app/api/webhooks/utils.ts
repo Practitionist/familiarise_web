@@ -20,6 +20,7 @@ import {
   isTerminalDisputeChange,
   mapDisputeStatus,
   recordedDeductionPaise,
+  decidedStamp,
 } from "@/lib/payments/dispute-status";
 import {
   DisputeStatus,
@@ -1512,6 +1513,7 @@ export async function handleDisputeCreated(
             currency: toCurrencyEnum(currency),
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
+            ...decidedStamp(createdStatus ?? "NEEDS_RESPONSE"),
             disputeId,
             paymentGateway: gateway,
             dueBy: dueBy ? new Date(dueBy * 1000) : null,
@@ -2429,6 +2431,7 @@ export async function handleDisputeUpdated(
 
         const updateData = {
           status: mappedStatus,
+          ...decidedStamp(mappedStatus),
           // What the bank took rides the write that moves the status: a figure, 0, or null for not known.
           deductedAmountPaise: recordedDeductionPaise(
             mappedStatus,

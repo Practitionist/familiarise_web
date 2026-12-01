@@ -129,15 +129,20 @@ export const DISPUTE_FIGURE_WAIT_DAYS = 7;
  * hold them: a marker that spent its attempts, one a live dispute holds,
  * whether a booking change hit it or only the plan-end pass is waiting on it,
  * or one still waiting for a settled dispute's figure seven days after the
- * dispute last changed (its close, unless an operator has edited it since).
+ * dispute was decided.
  * Listed until the marker clears or the figure arrives.
  */
 export async function readStuckOwedRefunds(now = new Date()) {
+  const cutoff = new Date(
+    now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+  );
+  // Counted from the verdict; a row decided before that stamp existed falls back to its last change.
   const figureOverdue = {
     ...AWAITING_FIGURE_DISPUTE_WHERE,
-    updatedAt: {
-      lte: new Date(now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000),
-    },
+    OR: [
+      { decidedAt: { lte: cutoff } },
+      { decidedAt: null, updatedAt: { lte: cutoff } },
+    ],
   };
   const rows = await prisma.payment.findMany({
     where: {
@@ -160,7 +165,12 @@ export async function readStuckOwedRefunds(now = new Date()) {
       disputes: {
         where: { OR: [LIVE_DISPUTE, figureOverdue] },
         orderBy: { updatedAt: "asc" },
-        select: { status: true, deductedAmountPaise: true, updatedAt: true },
+        select: {
+          status: true,
+          deductedAmountPaise: true,
+          decidedAt: true,
+          updatedAt: true,
+        },
       },
       user: { select: { name: true } },
       appointment: { select: PLAN_TITLE_SELECT },
@@ -174,23 +184,24 @@ export async function readStuckOwedRefunds(now = new Date()) {
     const who = row.user?.name ?? "A buyer";
     const booking = row.appointment ? planTitle(row.appointment) : "a booking";
     const live = row.disputes.some((d) => !disputeAwaitsFigure(d));
-    const waiting = live
+    const awaiting = live
       ? undefined
       : row.disputes.find((d) => disputeAwaitsFigure(d));
+    const decidedOn = awaiting
+      ? (awaiting.decidedAt ?? awaiting.updatedAt)
+      : null;
     const message = `${
       live
         ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
-        : waiting
-          ? `${who} is owed a refund of ${owed} on ${booking} that waits for what the bank took on a dispute closed on ${formatDateLabel(waiting.updatedAt, { zone: LAUNCH_TIMEZONE })}, and no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. Find the figure on the gateway's dispute page; the refund goes out by itself, less that figure, once the figure reaches us.`
+        : decidedOn
+          ? `${who} is owed a refund of ${owed} on ${booking} that waits for what the bank took on a dispute closed on ${formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE })}, and no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. Find the figure on the gateway's dispute page; the refund goes out by itself, less that figure, once the figure reaches us.`
           : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
     } Its earnings stay held until this is settled.`;
     return {
       id: `stuck-owed:${row.id}`,
       message,
-      createdAt: waiting
-        ? new Date(
-            waiting.updatedAt.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-          )
+      createdAt: decidedOn
+        ? new Date(decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000)
         : (row.refundOwedAt ?? row.createdAt),
       paymentId: row.id,
       occurrenceId: null,

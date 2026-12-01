@@ -6566,9 +6566,13 @@ model Dispute {
   /// and on a terminal row whose figure is not known; readers then count the
   /// whole `amountPaise` for LOST, CHARGE_REFUNDED and CLOSED.
   deductedAmountPaise BigInt?
-  /// When the dispute reached its terminal status. Edits to the row after that leave
-  /// it alone, so a deadline counted from the verdict does not restart. Reserved:
-  /// nothing writes or reads it yet.
+  /// When the dispute reached its terminal status (WON, LOST, CHARGE_REFUNDED or
+  /// CLOSED), stamped by the write that moves it there: the webhook handlers (which
+  /// the discovery walk calls) and the reconcile poll. Later edits leave it alone.
+  /// The Refunds needs-human list counts the seven-day wait for a missing deducted
+  /// figure from it, and the settlement that fills the figure nets only an owed
+  /// refund stamped before it. Null while the dispute is live, and on a row decided
+  /// before the stamp existed (readers then fall back to `updatedAt`).
   decidedAt           DateTime?      @db.Timestamptz
   currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway

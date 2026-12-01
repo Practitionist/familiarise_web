@@ -887,6 +887,49 @@ describe("the deduction a terminal dispute records", () => {
     },
   );
 
+  const decidedAt = () =>
+    world.disputes.find((d) => d.disputeId === TEN.id)?.decidedAt;
+
+  test("each writer stamps when the dispute was decided on the write that moves it to its verdict, and a later fill leaves it", async () => {
+    seedPayment("pay_ten", 1_000_000);
+    await event("created", "open", 0);
+    expect(decidedAt() ?? null).toBeNull();
+
+    const before = Date.now();
+    await event("closed", "closed", null);
+    const stamped = decidedAt();
+    expect(stamped).toBeInstanceOf(Date);
+    expect((stamped as Date).getTime()).toBeGreaterThanOrEqual(before);
+
+    await event("closed", "closed", 400_000);
+    expect(recorded()).toBe(400_000);
+    expect(decidedAt()).toBe(stamped);
+  });
+
+  test("a dispute first seen decided is stamped on the write that creates it", async () => {
+    seedPayment("pay_ten", 1_000_000);
+    await event("created", "won", 0);
+    expect(decidedAt()).toBeInstanceOf(Date);
+  });
+
+  test("the poll's adoption of a verdict stamps it", async () => {
+    seedPayment("pay_ten", 1_000_000);
+    await event("created", "open", 0);
+    mockGetRazorpayDispute.mockResolvedValue({
+      disputeId: TEN.id,
+      status: "won",
+      evidence: {},
+      isChargeRefundable: false,
+      dueBy: undefined,
+      paymentId: TEN.payment_id,
+      amountDeductedPaise: 0,
+    });
+
+    await reconcileDisputes();
+
+    expect(decidedAt()).toBeInstanceOf(Date);
+  });
+
   test("a warning closed and then re-opened into a loss with no figure: the 0 does not survive as the loss's figure", async () => {
     seedPayment("pay_ten", 1_000_000);
     await event("created", "warning_needs_response", 0);

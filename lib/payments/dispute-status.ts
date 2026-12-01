@@ -22,6 +22,14 @@ export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [
   "CLOSED",
 ];
 
+/** The decision stamp a write moving a dispute to `status` carries: only a verdict sets it, once. */
+export function decidedStamp(
+  status: DisputeStatus,
+  now: Date = new Date(),
+): { decidedAt?: Date } {
+  return TERMINAL_DISPUTE_STATUSES.includes(status) ? { decidedAt: now } : {};
+}
+
 /**
  * #1019 — statuses that must NOT block an app refund or an appointment mutation.
  * The terminal verdicts plus WARNING_CLOSED: a closed early-fraud warning is

@@ -329,7 +329,13 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
                 some: {
                   status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
                   deductedAmountPaise: null,
-                  updatedAt: { lte: new Date("2026-12-02T00:00:00Z") },
+                  OR: [
+                    { decidedAt: { lte: new Date("2026-12-02T00:00:00Z") } },
+                    {
+                      decidedAt: null,
+                      updatedAt: { lte: new Date("2026-12-02T00:00:00Z") },
+                    },
+                  ],
                 },
               },
             },
@@ -350,7 +356,13 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         refundOwedAt: closedAt,
         refundOwedAttempts: 0,
         disputes: [
-          { status: "CLOSED", deductedAmountPaise: null, updatedAt: closedAt },
+          {
+            status: "CLOSED",
+            deductedAmountPaise: null,
+            decidedAt: closedAt,
+            // An operator's note since the close moves this, not the count.
+            updatedAt: new Date("2026-12-07T00:00:00Z"),
+          },
         ],
         user: { name: "Asha Rao" },
         appointment: null,
@@ -369,6 +381,8 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
       /^Asha Rao is owed a refund of ₹6,000\.00 on a booking that waits for what the bank took on a dispute closed on /,
     );
     expect(items[0].message).toContain("no figure has arrived in 7 days");
+    expect(items[0].message).toContain("1 Dec");
+    expect(items[0].createdAt).toEqual(new Date("2026-12-08T00:00:00Z"));
   });
 
   it("lists each payment once, a second marker on the same payment included", async () => {

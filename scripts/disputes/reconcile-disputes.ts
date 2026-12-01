@@ -27,6 +27,7 @@ import {
   DISPUTE_INACTIVE_FOR_GATING,
   mapDisputeStatus,
   recordedDeductionPaise,
+  decidedStamp,
 } from "@/lib/payments/dispute-status";
 import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -271,6 +272,7 @@ async function reconcileDisputesUnlocked(opts: {
             where: { disputeId: dispute.disputeId, status: dispute.status },
             data: {
               status: newStatus,
+              ...decidedStamp(newStatus),
               // What the bank took rides the write that moves the status: a figure, 0, or null for not known.
               deductedAmountPaise: recordedDeductionPaise(
                 newStatus,
