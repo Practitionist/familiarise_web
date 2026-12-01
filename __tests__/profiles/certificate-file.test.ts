@@ -562,6 +562,27 @@ describe("commit", () => {
     expect(pointed(certs[0])).toBe(committed);
   });
 
+  it("a retry after a write whose answer was lost answers the file and purges the public profile", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    const updateMany = jest.requireMock<{
+      default: { certification: { updateMany: jest.Mock } };
+    }>("@/lib/prisma").default.certification.updateMany;
+    const write = updateMany.getMockImplementation()!;
+    updateMany.mockImplementationOnce(async (args: unknown) => {
+      await write(args);
+      throw new Error("connection reset");
+    });
+    const lost = await commit(post(commitBody(grant)), params("c1"));
+    expect(lost.status).toBe(500);
+    expect(certs[0].fileStoragePath).toMatch(publishedFrom(grant));
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    const retry = await commit(post(commitBody(grant)), params("c1"));
+    expect(retry.status).toBe(200);
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
+  });
+
   it("replays a file committed under the earlier folder layout without reading storage", async () => {
     signIn("u1");
     Object.assign(certs[0], {
@@ -800,6 +821,24 @@ describe("DELETE", () => {
     expect(await res.json()).toEqual({ removed: true });
     expect(certs[0].fileStoragePath).toBeNull();
     expect(reported()).toHaveBeenCalledTimes(1);
+  });
+
+  it("a retry after a removal that cleared the columns but stopped before the purge purges the public profile", async () => {
+    signIn("u1");
+    withFile();
+    mockDeleteAsset.mockRejectedValueOnce(new Error("storage timeout"));
+    const stopped = await DELETE(
+      new Request("http://localhost/x"),
+      params("c1"),
+    );
+    expect(stopped.status).toBe(500);
+    expect(certs[0].fileStoragePath).toBeNull();
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    const retry = await DELETE(new Request("http://localhost/x"), params("c1"));
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ removed: false });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
   it("answers 404 for another user's certification", async () => {

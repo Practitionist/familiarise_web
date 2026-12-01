@@ -575,10 +575,14 @@ async function replaceCertifications(
   });
   for (const { id, cert } of updates) {
     // The owner predicate rides in the same statement; file columns are never written here.
-    await tx.certification.updateMany({
+    const { count } = await tx.certification.updateMany({
       where: { id, userId },
       data: fields(cert),
     });
+    // A row another save deleted since the read fails this save, so no file is cleaned up.
+    if (count !== 1) {
+      throw new Error("A certification was removed by another save");
+    }
   }
   if (creates.length > 0) {
     await tx.certification.createMany({
