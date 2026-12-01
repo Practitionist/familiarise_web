@@ -2234,7 +2234,12 @@ export async function createEarningsFromPayment(
     appointmentType,
     payment.appointment,
   );
-  if (!consultantProfileId && !planType) {
+  // An organisation's own digital product has no consultant and no plan; it settles to the organisation alone.
+  const orgOwnedProduct =
+    appointmentType === "DIGITAL_PRODUCT" &&
+    !consultantProfileId &&
+    Boolean(payment.appointment?.organizationId);
+  if (!consultantProfileId && !planType && !orgOwnedProduct) {
     console.warn(
       `No consultant profile found for payment ${payment.id}. Skipping earnings creation.`,
     );

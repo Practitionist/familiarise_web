@@ -275,6 +275,7 @@ async function swapPlanCover(
           slug: true,
           status: true,
           takenDownAt: true,
+          organization: { select: { slug: true } },
         },
       });
       if (product?.status === "PUBLISHED" && !product.takenDownAt) {
