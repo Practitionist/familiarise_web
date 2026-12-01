@@ -18,6 +18,16 @@ jest.mock("../../../lib/payments/index", () => ({
   })),
   cancelPaymentIntent: jest.fn(async () => undefined),
 }));
+// The capture's chat step runs after its commit, past the end of the case; chat is not under test.
+jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
+  ...jest.requireActual("../../../lib/payments/webhooks/ensure-channels"),
+  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+}));
+// The sweep reads the order at the gateway before it expires a hold: this one holds no money.
+jest.mock("../../../lib/payments/core/razorpay", () => ({
+  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+  cancelRazorpayOrder: jest.fn(async () => "no_live_payment"),
+}));
 jest.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
   checkConsent: jest.fn(async () => true),
@@ -45,7 +55,9 @@ refundOnRowsEachTest();
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 const PRICE = 100_000;
-const ago = (minutes: number) => new Date(Date.now() - minutes * MIN);
+/** Every hand-set time is measured back from one anchor taken when the case starts. */
+let anchor = 0;
+const ago = (minutes: number) => new Date(anchor - minutes * MIN);
 
 /** A ₹1,000 two-session class, both sessions ahead, that admits a late joiner until session 2. */
 async function seedTwoSessionClass() {
@@ -125,6 +137,7 @@ async function heldAt(
 }
 
 it("a seat bought again after session 1 started is no party to it and is refunded nothing for it; a seat held before it is", async () => {
+  anchor = Date.now();
   const cls = await seedTwoSessionClass();
   const [first] = cls.occurrenceIds;
   const lapsed = await seedBuyer();
@@ -185,8 +198,8 @@ it("a seat bought again after session 1 started is no party to it and is refunde
     data: {
       completionStatus: "VOIDED",
       outcome: "PLATFORM_OUTAGE",
-      outcomeAt: new Date(Date.now() - 15 * DAY),
-      voidedAt: new Date(Date.now() - 15 * DAY),
+      outcomeAt: ago((15 * DAY) / MIN),
+      voidedAt: ago((15 * DAY) / MIN),
     },
   });
   expect((await settleCancelledSessionForOne(first)).scanned).toBe(1);
