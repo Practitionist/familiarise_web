@@ -81,6 +81,12 @@ export function RecordingSourcePicker({
       await queryClient.invalidateQueries({
         queryKey: recordingKeys.appointment(appointmentId),
       });
+      toast({
+        title:
+          value === RECORDING_SOURCE_NONE
+            ? "Sharing turned off"
+            : "Recording source saved",
+      });
     } catch (error) {
       const copy =
         error instanceof FileActionError
