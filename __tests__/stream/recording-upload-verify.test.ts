@@ -499,4 +499,23 @@ describe("verify under the appointment lock", () => {
       expect.stringMatching(/^ROLLBACK TO SAVEPOINT /),
     ]);
   });
+
+  it("refuses when the Meeting a room saved first is recording", async () => {
+    tx.meeting.create.mockImplementationOnce(async () => {
+      unlessAborted();
+      state.txAborted = true;
+      throw Object.assign(new Error("dup"), { code: "P2002" });
+    });
+    tx.meeting.findUnique.mockImplementationOnce(async () => {
+      unlessAborted();
+      return { id: "m-room", isRecording: true };
+    });
+    const res = await verify();
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "RECORDING_IN_PROGRESS" }),
+    });
+    expect(tx.recording.create).not.toHaveBeenCalled();
+    expect(insideTx()).toContain("cas:ASSEMBLED->ABORTED");
+  });
 });
