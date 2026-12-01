@@ -403,26 +403,22 @@ export type StagedPayoutRetry =
  */
 export const RETRY_IN_PLACE_WINDOW_MS = 6 * 24 * 60 * 60 * 1000;
 
-/** Leads `failureReason` on a PROCESSING payout that waits for a person. */
-export const NEEDS_RECONCILIATION = "NEEDS_RECONCILIATION";
-
-/** The payouts parked for a person, on either rail: no job sends, fails or releases them. */
+/** The payouts parked for a person, on either rail: `needsReconciliationAt` is the mark, and no job sends, judges, fails or releases them. */
 export const PARKED_PAYOUT_WHERE = {
   status: "PROCESSING",
-  failureReason: { startsWith: NEEDS_RECONCILIATION },
+  needsReconciliationAt: { not: null },
 } as const;
 
-export function isParkedPayout(failureReason: string | null): boolean {
-  return failureReason?.startsWith(NEEDS_RECONCILIATION) ?? false;
-}
+/** A payout no person is waiting on: the only kind our own judgement may fail, complete, re-arm or send again. */
+export const NOT_PARKED = { needsReconciliationAt: null } as const;
 
-/** The parked payout's `failureReason`: the marker and cause, then what the last attempt recorded. */
+/** What a parked payout's `failureReason` tells the operator: the cause, then what the last attempt recorded. Text only; the mark is the column. */
 export function parkedPayoutReason(
   cause: PayoutParkCause,
   detail: string,
   lastReason: string | null,
 ): string {
-  const head = `${NEEDS_RECONCILIATION} ${cause}: ${detail}`;
+  const head = `NEEDS_RECONCILIATION ${cause}: ${detail}`;
   return (lastReason ? `${head} | ${lastReason}` : head).slice(
     0,
     FAILURE_REASON_MAX,

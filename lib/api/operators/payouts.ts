@@ -39,7 +39,7 @@ export type OperatorPayoutFilters = {
    * `/api/organizations/[orgId]/payouts` route.
    */
   orgId?: string | null;
-  /** Only payouts parked for a person: PROCESSING, marked NEEDS_RECONCILIATION. */
+  /** Only payouts parked for a person: PROCESSING with `needsReconciliationAt` set. */
   needsReconciliation?: boolean;
 };
 

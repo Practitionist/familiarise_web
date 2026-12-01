@@ -3,8 +3,10 @@
  *
  * Handles payouts stuck in PROCESSING status for too long.
  * Queries payment gateways to get actual status and updates DB.
- * Retries a payout the gateway never received up to
- * PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS attempts, then fails it.
+ * Retries a staged payout the gateway never received up to
+ * PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS sends, then parks it for an operator
+ * (`needsReconciliationAt`). A parked payout is never in a page this job
+ * takes: nothing is looked up, sent, re-armed or failed for it.
  *
  * This catches cases where:
  * - Payout webhook was missed or delayed
@@ -36,7 +38,7 @@ import {
 } from "@/lib/payments/payouts";
 import {
   type StagedPayoutRetry,
-  isParkedPayout,
+  NOT_PARKED,
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
   retryCeilingReached,
@@ -128,14 +130,19 @@ async function parkPayoutsStagedUnderAnotherDebitAccount(
         status: PayoutStatus.PROCESSING,
         providerPayoutId: null,
         netAmount: { not: null },
+        ...NOT_PARKED,
       },
-      select: { id: true, failureReason: true },
+      select: { id: true },
       orderBy: { updatedAt: "asc" },
       take: DEBIT_CHANGE_PAGE,
     }),
     await prisma.organizationPayout.findMany({
-      where: { status: PayoutStatus.PROCESSING, gatewayPayoutId: null },
-      select: { id: true, failureReason: true },
+      where: {
+        status: PayoutStatus.PROCESSING,
+        gatewayPayoutId: null,
+        ...NOT_PARKED,
+      },
+      select: { id: true },
       orderBy: { updatedAt: "asc" },
       take: DEBIT_CHANGE_PAGE,
     }),
@@ -143,7 +150,7 @@ async function parkPayoutsStagedUnderAnotherDebitAccount(
   const todo = [
     ...consultant.map((p) => ({ ...p, park: parkConsultantPayoutForOperator })),
     ...org.map((p) => ({ ...p, park: parkOrgPayoutForOperator })),
-  ].filter((p) => !isParkedPayout(p.failureReason));
+  ];
   const parked: string[] = [];
   let done = 0;
   for (const payout of todo) {
@@ -199,11 +206,12 @@ function noteRetry(
   return "skipped";
 }
 
-/** PROCESSING past the stuck threshold; the same predicate on both payout tables. */
+/** PROCESSING past the stuck threshold and not parked for a person; the same predicate on both payout tables. */
 function stuckPayoutWhere(stuckThreshold: Date) {
   return {
     status: PayoutStatus.PROCESSING,
     updatedAt: { lt: stuckThreshold },
+    ...NOT_PARKED,
   } satisfies Prisma.ConsultantPayoutWhereInput &
     Prisma.OrganizationPayoutWhereInput;
 }
@@ -490,6 +498,7 @@ async function handleStuckPayoutsUnlocked(
               id: payout.id,
               status: PayoutStatus.PROCESSING,
               providerPayoutId: null,
+              ...NOT_PARKED,
             },
             data: {
               status: PayoutStatus.APPROVED,

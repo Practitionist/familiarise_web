@@ -25,6 +25,7 @@ type Where = Record<string, unknown>;
 /** Enough of Prisma's WHERE to drive the rows below. */
 function matches(row: Row, where: Where): boolean {
   return Object.entries(where).every(([k, v]) => {
+    if (k === "OR") return (v as Where[]).some((w) => matches(row, w));
     if (v === null) return (row[k] ?? null) === null;
     if (v instanceof Date) return (row[k] as Date)?.getTime() === v.getTime();
     if (v && typeof v === "object") {
@@ -255,6 +256,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 }));
 
 import {
+  markOrgPayoutFailed,
   parkOrgPayoutForOperator,
   processOrgPayout,
   processPendingOrgPayouts,
@@ -286,6 +288,7 @@ function addPayout(id: string, over: Row = {}): Row {
     approvedBy: "admin_1",
     orgApprovedBy: "user_owner",
     failureReason: null,
+    needsReconciliationAt: null,
     createdAt: new Date(Date.now() - 24 * HOUR),
     updatedAt: new Date(),
     retryCount: 0,
@@ -579,7 +582,7 @@ describe("an operator resolves a parked organisation payout", () => {
       tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
     });
     await retryStagedOrgPayout("op_1");
-    expect(payout.failureReason).toMatch(/^NEEDS_RECONCILIATION /);
+    expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
     return payout;
   };
   const linked = () => earningsOf("op_1").map((e) => [e.status, e.orgPayoutId]);
@@ -605,7 +608,12 @@ describe("an operator resolves a parked organisation payout", () => {
     const payout = await parked();
     process.env.RAZORPAYX_KEY_ID = "kx";
     process.env.RAZORPAYX_KEY_SECRET = "sx";
-    fetchPayout.mockResolvedValue({ id: "pout_real", status: "processing" });
+    // Made by hand in the dashboard: no reference, the amount the payout would send.
+    fetchPayout.mockResolvedValue({
+      id: "pout_real",
+      status: "processing",
+      amount: 4_000_000,
+    });
 
     await resolveParkedOrgPayout("op_1", "admin_2", {
       outcome: "PAID",
@@ -616,6 +624,7 @@ describe("an operator resolves a parked organisation payout", () => {
     expect(payout).toMatchObject({
       status: "PROCESSING",
       gatewayPayoutId: "pout_real",
+      needsReconciliationAt: null,
     });
     expect(linked()).toEqual([
       ["BATCHED", "op_1"],
@@ -683,6 +692,7 @@ describe("an organisation payout held on a gateway id the gateway does not know"
     expect(payout.failureReason).toMatch(
       /^NEEDS_RECONCILIATION UNKNOWN_GATEWAY_ID/,
     );
+    expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
     expect(recordSystemEventSafe).toHaveBeenCalledTimes(1);
     expect(linked()).toEqual([
       ["BATCHED", "op_1"],
@@ -708,7 +718,14 @@ describe("an organisation payout held on a gateway id the gateway does not know"
   it("paid under another id: the operator binds the id the gateway knows", async () => {
     const payout = await held();
     fetchPayout.mockImplementation(async (id: string) => {
-      if (id === "pout_real") return { id, status: "processing" };
+      if (id === "pout_real") {
+        return {
+          id,
+          status: "processing",
+          amount: 4_000_000,
+          reference_id: "op_1",
+        };
+      }
       throw notFound();
     });
 
@@ -761,6 +778,103 @@ describe("an organisation payout held on a gateway id the gateway does not know"
       });
     },
   );
+});
+
+describe("a parked organisation payout leaves PROCESSING only through the door or on the gateway's own outcome", () => {
+  const linked = () => earningsOf("op_1").map((e) => [e.status, e.orgPayoutId]);
+  const STILL_LINKED = [
+    ["BATCHED", "op_1"],
+    ["BATCHED", "op_1"],
+  ];
+  /** The stuck-payout job, under its own lock, parks the claimed row while its first send is under way. */
+  const parkMeanwhile = () =>
+    expect(
+      parkOrgPayoutForOperator(
+        "op_1",
+        "DEBIT_ACCOUNT_CHANGED",
+        "the RazorpayX debit account changed",
+      ),
+    ).resolves.toBe("parked");
+
+  it("a failure found at the send boundary leaves a payout parked meanwhile as it is", async () => {
+    const payout = addPayout("op_1");
+    // Lands at the claim transaction's last write, after its account read.
+    mockAuditCreate.mockImplementation(async ({ data }) => {
+      if (data.action === AUDIT_ACTIONS.PAYOUT.PAYOUT_PROCESSED) {
+        (payout.orgPayoutAccount as Row).payoutsFrozenAt = new Date();
+        await parkMeanwhile();
+      }
+      return {};
+    });
+
+    await processPendingOrgPayouts();
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockStatusTrail.op_1).toEqual(["APPROVED", "PROCESSING"]);
+    expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+
+  it("the first send's definitive rejection leaves a payout parked meanwhile as it is", async () => {
+    const payout = addPayout("op_1");
+    createPayout.mockImplementationOnce(async () => {
+      await parkMeanwhile();
+      throw new RazorpayXHttpError(
+        "Invalid fund account",
+        "BAD_REQUEST_ERROR",
+        400,
+      );
+    });
+
+    await processPendingOrgPayouts();
+
+    expect(mockStatusTrail.op_1).toEqual(["APPROVED", "PROCESSING"]);
+    expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+
+  it("neither the retry nor the hourly re-drive asks the gateway about a parked payout with no gateway id", async () => {
+    const payout = addPayout("op_1", {
+      status: "PROCESSING",
+      retryCount: 2,
+      tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
+      updatedAt: new Date(Date.now() - 2 * HOUR),
+    });
+    await retryStagedOrgPayout("op_1");
+    expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
+    payout.updatedAt = new Date(Date.now() - 2 * HOUR);
+    listPayouts.mockClear();
+
+    await processPendingOrgPayouts();
+    const again = await retryStagedOrgPayout("op_1");
+
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(again).toMatchObject({ kind: "parked", first: false });
+    expect(mockStatusTrail.op_1).toEqual(["PROCESSING"]);
+  });
+
+  it("the gateway's own failure of a parked payout it holds settles it and clears the mark", async () => {
+    const payout = addPayout("op_1", {
+      status: "PROCESSING",
+      gatewayPayoutId: "pout_wrong",
+      tdsDeductedAt: new Date(Date.now() - 2 * HOUR),
+    });
+    await expect(
+      parkOrgPayoutForOperator("op_1", "UNKNOWN_GATEWAY_ID", "not found"),
+    ).resolves.toBe("parked");
+
+    await markOrgPayoutFailed("op_1", "Beneficiary bank is down");
+
+    expect(payout).toMatchObject({
+      status: "FAILED",
+      needsReconciliationAt: null,
+    });
+    expect(linked()).toEqual([
+      ["READY", null],
+      ["READY", null],
+    ]);
+  });
 });
 
 describe("before the claim, a refusing account check fails the payout", () => {

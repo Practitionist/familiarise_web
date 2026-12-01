@@ -209,6 +209,6 @@ it.each([
 it("the operator list can show only the payouts parked for reconciliation", () => {
   expect(payoutListWhere({ needsReconciliation: true })).toEqual({
     status: "PROCESSING",
-    failureReason: { startsWith: "NEEDS_RECONCILIATION" },
+    needsReconciliationAt: { not: null },
   });
 });

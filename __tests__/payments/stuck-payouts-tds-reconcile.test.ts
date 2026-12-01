@@ -249,6 +249,7 @@ describe("#1407 — retry reset loses the CAS", () => {
         id: "po_stuck_1",
         status: "PROCESSING",
         providerPayoutId: null,
+        needsReconciliationAt: null,
       },
       data: { status: "APPROVED", retryCount: { increment: 1 } },
     });

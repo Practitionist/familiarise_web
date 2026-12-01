@@ -2311,38 +2311,43 @@ model OrganizationPayout {
   netPayoutPaise    BigInt
 
   // India statutory (fields final; cron + derivation stubbed in v1)
-  tdsSectionApplied String? // "194J" | "194O" | "194C"
+  tdsSectionApplied     String? // "194J" | "194O" | "194C"
   // #1354 — the rate and the FY the withholding was reckoned in, mirroring
   // ConsultantPayout. The TDSRecord written at COMPLETED reads both, so
   // without them a re-derivation at completion time could pick a different
   // rate (rate cards are effective-dated) or file the row under the wrong FY
   // when a batch built in March settles in April.
-  tdsRateAppliedBps Int?
-  tdsFinancialYear  String?
-  tdsAmountPaise    BigInt?
+  tdsRateAppliedBps     Int?
+  tdsFinancialYear      String?
+  tdsAmountPaise        BigInt?
   /// The TDS deduction date: stamped by the claim that first submits the payout, never moved by a
   /// retry. The completion files the TDS record under this date's financial year and quarter.
-  tdsDeductedAt     DateTime?           @db.Timestamptz
-  mustPayByDate     DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
+  tdsDeductedAt         DateTime?           @db.Timestamptz
+  /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
+  /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
+  /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
+  /// or by the gateway's own terminal answer for the payout.
+  needsReconciliationAt DateTime?           @db.Timestamptz
+  mustPayByDate         DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
-  paRouteProvider   PayoutRailProvider?
-  paReferenceId     String?
-  form15caPartCRef  String?
-  form15cbRef       String?
+  paRouteProvider       PayoutRailProvider?
+  paReferenceId         String?
+  form15caPartCRef      String?
+  form15cbRef           String?
   // Pinned to match Payment.exchangeRateAtCheckout / Refund.exchangeRateAtRefund.
   // Left unbounded these are Postgres `numeric` with arbitrary precision, so the
   // same FX rate could round differently on the payment and the payout sides of
   // one booking and the reconciler would report drift that isn't real.
-  dtaaRateApplied   Decimal?            @db.Decimal(18, 6)
-  rbiPurposeCode    String? // P0802 | P0807
-  fxRateUsed        Decimal?            @db.Decimal(18, 6)
-  firceRef          String?
+  dtaaRateApplied       Decimal?            @db.Decimal(18, 6)
+  rbiPurposeCode        String? // P0802 | P0807
+  fxRateUsed            Decimal?            @db.Decimal(18, 6)
+  firceRef              String?
 
   payoutReference            String?
   failureReason              String?
   /// Sends attempted after the first. `retryStagedOrgPayout` increments it by compare-and-set to
   /// record each retry in place; the stuck-payout job reads it against
-  /// PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS and fails the payout at the ceiling.
+  /// PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS and parks the payout for an operator at the ceiling.
   retryCount                 Int       @default(0)
   processedAt                DateTime? @db.Timestamptz
   failedAt                   DateTime? @db.Timestamptz
@@ -6669,19 +6674,24 @@ model ConsultantPayout {
   kind                String? // #1771 row 6 — 'INSTANT'; null = the Monday batch
 
   // TDS (Tax Deducted at Source) — Section 194J
-  tdsDeducted       BigInt    @default(0) // TDS amount deducted from this payout, in paise
-  netAmount         BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
-  tdsRateAppliedBps Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
-  tdsFinancialYear  String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
+  tdsDeducted           BigInt    @default(0) // TDS amount deducted from this payout, in paise
+  netAmount             BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
+  tdsRateAppliedBps     Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
+  tdsFinancialYear      String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
   /// The TDS deduction date: stamped with the staged body at the first submission, never moved by
   /// a retry. The completion files the TDS record under this date's financial year and quarter.
-  tdsDeductedAt     DateTime? @db.Timestamptz
+  tdsDeductedAt         DateTime? @db.Timestamptz
+  /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
+  /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
+  /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
+  /// or by the gateway's own terminal answer for the payout.
+  needsReconciliationAt DateTime? @db.Timestamptz
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
   // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
   // collected from earlier ones (−), and excess TDS credited back in cash.
-  tdsCatchUpFy      String?
-  tdsCarryPaise     BigInt    @default(0)
-  tdsCreditPaise    BigInt    @default(0)
+  tdsCatchUpFy          String?
+  tdsCarryPaise         BigInt    @default(0)
+  tdsCreditPaise        BigInt    @default(0)
 
   // MSME 43B(h) settlement deadline; mirrors OrganizationPayout. #776 — the
   // consultant is the supplier here, so the deadline derives from the

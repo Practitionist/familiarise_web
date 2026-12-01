@@ -307,7 +307,11 @@ describe("processOrgPayout — live submission gating", () => {
     expect(failedRoll).toBeDefined();
     expect(failedRoll![0]).toEqual(
       expect.objectContaining({
-        where: { id: PAYOUT_ID, status: "PROCESSING" },
+        where: {
+          id: PAYOUT_ID,
+          status: "PROCESSING",
+          needsReconciliationAt: null,
+        },
         data: expect.objectContaining({
           status: "FAILED",
           failureReason: expect.stringContaining("Invalid fund_account_id"),

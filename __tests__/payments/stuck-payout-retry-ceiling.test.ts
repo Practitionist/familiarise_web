@@ -30,6 +30,7 @@ function matches(row: Row, where: Where): boolean {
     if (v && typeof v === "object") {
       const op = v as {
         in?: unknown[];
+        notIn?: unknown[];
         lt?: number | Date;
         startsWith?: string;
       };
@@ -38,6 +39,7 @@ function matches(row: Row, where: Where): boolean {
       }
       if ("not" in op) return (row[k] ?? null) !== (op as { not: unknown }).not;
       if (op.in) return op.in.includes(row[k]);
+      if (op.notIn) return !op.notIn.includes(row[k]);
       if (op.lt !== undefined) return (row[k] as number) < (op.lt as number);
       throw new Error(`matches: unsupported filter on ${k}`);
     }
@@ -144,8 +146,17 @@ const mockDb = strict("prisma", {
   failedEmail: {},
   organizationPayout: strict("prisma.organizationPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
-    findMany: jest.fn(async ({ where }: { where: Where }) =>
-      mockOrgPayouts.filter((r) => matches(r, where)).map((r) => ({ ...r })),
+    // Oldest write first, then `take`, as every page the job reads is ordered.
+    findMany: jest.fn(
+      async ({ where, take }: { where: Where; take?: number }) =>
+        mockOrgPayouts
+          .filter((r) => matches(r, where))
+          .sort(
+            (a, b) =>
+              (a.updatedAt as Date).getTime() - (b.updatedAt as Date).getTime(),
+          )
+          .slice(0, take)
+          .map((r) => ({ ...r })),
     ),
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Row }) => {
@@ -305,6 +316,7 @@ beforeEach(() => {
     retryCount: 0,
     approvedBy: "admin_1",
     failureReason: null,
+    needsReconciliationAt: null,
     updatedAt: new Date(0),
     payoutAccount: {
       razorpayFundAccId: "fa_1",
@@ -367,6 +379,7 @@ const expectParked = (cause: string) => {
   expect(mockTrail).toEqual(["PROCESSING"]);
   expect(mockPayout.status).toBe("PROCESSING");
   expect(mockPayout.netAmount).toBe(1_190_000);
+  expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
   expect(mockPayout.failureReason).toMatch(
     new RegExp(`^NEEDS_RECONCILIATION ${cause}`),
   );
@@ -422,24 +435,6 @@ it("sends nothing later than six days after the first submission: the gateway's 
   expect(mockPayout.retryCount).toBe(0);
   expect(run).toMatchObject({ failedCount: 0, retriedCount: 0 });
   expect(run.parked).toEqual(["po_1"]);
-});
-
-it("a parked payout the gateway turns out to hold is still bound and left for its status", async () => {
-  mockPayout.retryCount = 2;
-  await handleStuckPayouts();
-  expectParked("RETRY_CEILING");
-
-  age();
-  listPayouts.mockResolvedValue({
-    entity: "collection",
-    items: [{ id: "pout_found", reference_id: "po_1" }],
-  });
-  await handleStuckPayouts();
-
-  expect(mockPayout).toMatchObject({
-    status: "PROCESSING",
-    providerPayoutId: "pout_found",
-  });
 });
 
 it("a retry the gateway accepts binds its payout id and stays PROCESSING", async () => {
@@ -617,6 +612,7 @@ describe("an organisation payout the gateway never received shares the ceiling",
     mockPayout.status = "COMPLETED";
     mockOrgPayouts.push({
       id: "op_1",
+      needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: null,
       retryCount,
@@ -825,7 +821,12 @@ describe("an operator resolves a parked payout", () => {
 
   it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
     await park();
-    fetchPayout.mockResolvedValue({ id: "pout_real", status: "processing" });
+    // Made by hand in the dashboard: no reference, the staged amount.
+    fetchPayout.mockResolvedValue({
+      id: "pout_real",
+      status: "processing",
+      amount: 1_190_000,
+    });
 
     const out = await resolveParkedConsultantPayout("po_1", "admin_2", {
       outcome: "PAID",
@@ -840,6 +841,7 @@ describe("an operator resolves a parked payout", () => {
       netAmount: 1_190_000,
     });
     expect(mockPayout.failureReason).toMatch(/^Operator bound gateway payout/);
+    expect(mockPayout.needsReconciliationAt).toBeNull();
     expect(linked()).toEqual(STILL_LINKED);
     await expect(
       resolveParkedConsultantPayout("po_1", "admin_2", {
@@ -878,6 +880,7 @@ describe("each rail has its own share of a run's time", () => {
     jest.spyOn(Date, "now").mockImplementation(() => now);
     mockOrgPayouts.push({
       id: "op_1",
+      needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: null,
       retryCount: 0,
@@ -919,44 +922,162 @@ describe("each rail has its own share of a run's time", () => {
   });
 });
 
-it("the never-sent failure cannot take a parked payout: it is staged, so only the operator door may fail it", async () => {
-  mockPayout.retryCount = 2;
-  await handleStuckPayouts();
-  expectParked("RETRY_CEILING");
-  const reason = mockPayout.failureReason;
+describe("a parked payout leaves PROCESSING only through the door or on the gateway's own outcome", () => {
+  const { notifyPayoutFailed } = novu;
+  const park = async () => {
+    mockPayout.retryCount = 2;
+    await handleStuckPayouts();
+    expectParked("RETRY_CEILING");
+  };
+  /** Claimed and never staged, yet marked: no job may judge it. */
+  const parkedNeverStaged = () =>
+    Object.assign(mockPayout, {
+      netAmount: null,
+      tdsDeductedAt: null,
+      needsReconciliationAt: new Date(),
+    });
 
-  await expect(
-    failConsultantPayoutNeverSent("po_1", "never reached the gateway"),
-  ).resolves.toBe(false);
+  it("the job asks the gateway nothing about a parked payout with no gateway id, and never sends it", async () => {
+    await park();
+    listPayouts.mockClear();
+    age();
 
-  expect(mockPayout).toMatchObject({
-    status: "PROCESSING",
-    failureReason: reason,
+    const run = await handleStuckPayouts();
+
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ totalProcessed: 0, parked: [] });
+    expectParked("RETRY_CEILING");
   });
-  expect(linked()).toEqual(STILL_LINKED);
-});
 
-it("a gateway event that is not an outcome binds its id to a parked payout and leaves the mark", async () => {
-  mockPayout.retryCount = 2;
-  await handleStuckPayouts();
-  expectParked("RETRY_CEILING");
-  const reason = mockPayout.failureReason;
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      "the never-sent failure",
+      () => failConsultantPayoutNeverSent("po_1", "never reached the gateway"),
+    ],
+    ["the stuck-payout job's reset or ceiling", () => handleStuckPayouts()],
+    [
+      "the stuck-payout job at the ceiling",
+      () => {
+        mockPayout.retryCount = 2;
+        return handleStuckPayouts();
+      },
+    ],
+  ])(
+    "%s leaves a marked payout that was never staged as it is",
+    async (_l, act) => {
+      parkedNeverStaged();
 
-  await handlePayoutWebhook(
-    "RAZORPAY",
-    "pout_late",
-    "PENDING",
-    "Payout is queued as the balance is low",
-    undefined,
-    "po_1",
+      await act();
+
+      expect(mockTrail).toEqual(["PROCESSING"]);
+      expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
+      expect(linked()).toEqual(STILL_LINKED);
+    },
   );
 
-  expect(mockPayout).toMatchObject({
-    status: "PROCESSING",
-    providerPayoutId: "pout_late",
-    failureReason: reason,
+  it.each<[string, Error]>([
+    [
+      "a definitive rejection",
+      new RazorpayXHttpError("Invalid fund account", "BAD_REQUEST_ERROR", 400),
+    ],
+    ["a lost reply", new Error("ETIMEDOUT")],
+  ])(
+    "a park that lands while the first send is in flight survives the send's own answer: %s",
+    async (_l, answer) => {
+      Object.assign(mockPayout, {
+        status: "APPROVED",
+        netAmount: null,
+        tdsDeductedAt: null,
+      });
+      mockTrail = ["APPROVED"];
+      // The stuck-payout job, under its own lock, parks the staged row while the request is out.
+      createPayout.mockImplementationOnce(async () => {
+        await expect(
+          parkConsultantPayoutForOperator(
+            "po_1",
+            "DEBIT_ACCOUNT_CHANGED",
+            "the RazorpayX debit account changed",
+          ),
+        ).resolves.toBe("parked");
+        throw answer;
+      });
+
+      await processApprovedPayouts();
+
+      expect(mockTrail).toEqual(["APPROVED", "PROCESSING"]);
+      expect(mockPayout).toMatchObject({
+        status: "PROCESSING",
+        providerPayoutId: null,
+      });
+      expect(mockPayout.netAmount).not.toBeNull();
+      expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
+      expect(linked()).toEqual(STILL_LINKED);
+      expect(notifyPayoutFailed).toHaveBeenCalledTimes(1);
+
+      // Days later the job still neither looks it up nor sends it again.
+      age();
+      const run = await handleStuckPayouts();
+      expect(listPayouts).not.toHaveBeenCalled();
+      expect(createPayout).toHaveBeenCalledTimes(1);
+      expect(run.totalProcessed).toBe(0);
+      expect(mockPayout.status).toBe("PROCESSING");
+    },
+  );
+
+  it("a gateway event that is not an outcome binds its id and leaves the mark and the reason", async () => {
+    await park();
+    const reason = mockPayout.failureReason;
+
+    await handlePayoutWebhook(
+      "RAZORPAY",
+      "pout_late",
+      "PENDING",
+      "Payout is queued as the balance is low",
+      undefined,
+      "po_1",
+    );
+
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: "pout_late",
+      failureReason: reason,
+    });
+    expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
+    expect(linked()).toEqual(STILL_LINKED);
   });
-  expect(linked()).toEqual(STILL_LINKED);
+
+  it("the gateway's own failure of a parked payout it holds settles it and clears the mark", async () => {
+    await park();
+    // What a gateway failure touches beyond the rows above.
+    const db = mockDb as Row;
+    const payouts = mockDb.consultantPayout as Row;
+    const outbox = mockDb.notificationOutbox as Row;
+    outbox.upsert = jest.fn();
+    db.tDSRecord = { deleteMany: jest.fn() };
+    payouts.update = jest.fn(async ({ data }: { data: Row }) =>
+      apply(mockPayout, data),
+    );
+
+    await handlePayoutWebhook(
+      "RAZORPAY",
+      "pout_late",
+      "FAILED",
+      "Beneficiary bank is down",
+      undefined,
+      "po_1",
+    );
+    delete outbox.upsert;
+    delete db.tDSRecord;
+    delete payouts.update;
+
+    expect(mockPayout).toMatchObject({
+      status: "FAILED",
+      providerPayoutId: "pout_late",
+      needsReconciliationAt: null,
+    });
+    expect(linked()).toEqual(RELEASED);
+  });
 });
 
 describe("a payout held on a gateway id the gateway does not know", () => {
@@ -978,17 +1099,22 @@ describe("a payout held on a gateway id the gateway does not know", () => {
     expect(mockPayout.failureReason).toMatch(
       /^NEEDS_RECONCILIATION UNKNOWN_GATEWAY_ID/,
     );
+    const markedAt = mockPayout.needsReconciliationAt;
+    expect(markedAt).toBeInstanceOf(Date);
     expect(linked()).toEqual(STILL_LINKED);
-    expect(systemEvents.recordSystemEventSafe).toHaveBeenCalledTimes(1);
     await expect(
       parkConsultantPayoutForOperator("po_1", "UNKNOWN_GATEWAY_ID", "again"),
     ).resolves.toBe("already");
+    // Parked once: one finding, one bell, and the first mark kept.
+    expect(mockPayout.needsReconciliationAt).toBe(markedAt);
+    expect(systemEvents.recordSystemEventSafe).toHaveBeenCalledTimes(1);
   });
 
   it("an organisation payout held the same way is marked through its rail", async () => {
     mockPayout.status = "COMPLETED";
     mockOrgPayouts.push({
       id: "op_1",
+      needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: "pout_org_wrong",
       retryCount: 0,
@@ -1021,7 +1147,14 @@ describe("a payout held on a gateway id the gateway does not know", () => {
   it("paid under another id: the operator binds the id the gateway knows", async () => {
     await heldOnUnknownId();
     fetchPayout.mockImplementation(async (id: string) => {
-      if (id === "pout_real") return { id, status: "processing" };
+      if (id === "pout_real") {
+        return {
+          id,
+          status: "processing",
+          amount: 1_190_000,
+          reference_id: "po_1",
+        };
+      }
       throw new RazorpayXHttpError("not found", "BAD_REQUEST_ERROR", 404);
     });
 
@@ -1101,6 +1234,7 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
     mockPayout.updatedAt = new Date(Date.now() - 3_600_000);
     mockOrgPayouts.push({
       id: "op_1",
+      needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: null,
       retryCount: 0,
@@ -1119,6 +1253,36 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
       expect.any(String),
     );
     expect(run.parked).toEqual(["po_1", "op_1"]);
+    expect(run.checkpoint).toMatch(CHECKPOINT);
+    expect(run.checkpoint).not.toBe("debit-account:0000000000000000");
+  });
+
+  it("a full page of payouts already parked never hides one that is not: it is parked and the fingerprint advances", async () => {
+    mockReadCheckpoint.mockResolvedValue("debit-account:0000000000000000");
+    mockPayout.status = "COMPLETED";
+    for (let n = 0; n < 200; n++) {
+      mockOrgPayouts.push({
+        id: `op_parked_${n}`,
+        status: "PROCESSING",
+        gatewayPayoutId: null,
+        retryCount: 0,
+        needsReconciliationAt: new Date(0),
+        updatedAt: new Date(0),
+      });
+    }
+    mockOrgPayouts.push({
+      id: "op_staged",
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      retryCount: 0,
+      needsReconciliationAt: null,
+      updatedAt: new Date(),
+    });
+
+    const run = await handleStuckPayouts();
+
+    expect(mockParkOrg.mock.calls.map(([id]) => id)).toEqual(["op_staged"]);
+    expect(run.parked).toEqual(["op_staged"]);
     expect(run.checkpoint).toMatch(CHECKPOINT);
     expect(run.checkpoint).not.toBe("debit-account:0000000000000000");
   });

@@ -210,8 +210,20 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   expect(run.parked).toContain(payout.id);
   const parked = await payoutOf(payout.id);
   expect(parked).toMatchObject({ status: "PROCESSING", netAmount: SHARE });
+  expect(parked.needsReconciliationAt).toBeInstanceOf(Date);
   expect(parked.failureReason).toMatch(
     /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
+  );
+
+  // A later run asks the gateway nothing about it and leaves the mark as it was.
+  listPayouts.mockClear();
+  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await handleStuckPayouts({ limit: 500 });
+  expect(listPayouts.mock.calls.map(([q]) => q.referenceId)).not.toContain(
+    payout.id,
+  );
+  expect((await payoutOf(payout.id)).needsReconciliationAt).toEqual(
+    parked.needsReconciliationAt,
   );
   expect(await earningOf(earning.earningId)).toMatchObject({
     status: "BATCHED",
@@ -226,6 +238,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "FAILED",
     netAmount: null,
+    needsReconciliationAt: null,
   });
   expect(await earningOf(earning.earningId)).toMatchObject({
     status: "READY",
@@ -262,6 +275,7 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
   expect(run.held).toContain(payout.id);
   const held = await payoutOf(payout.id);
   expect(held).toMatchObject({ status: "PROCESSING", providerPayoutId });
+  expect(held.needsReconciliationAt).toBeInstanceOf(Date);
   expect(held.failureReason).toMatch(
     /^NEEDS_RECONCILIATION UNKNOWN_GATEWAY_ID/,
   );
@@ -466,6 +480,7 @@ describe("the organisation rail", () => {
     expect(run.parked).toContain(payout.id);
     const parked = await orgPayoutOf(payout.id);
     expect(parked.status).toBe("PROCESSING");
+    expect(parked.needsReconciliationAt).toBeInstanceOf(Date);
     expect(parked.failureReason).toMatch(
       /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
     );
@@ -475,10 +490,15 @@ describe("the organisation rail", () => {
     });
 
     const gatewayPayoutId = `pout_${randomUUID()}`;
-    // The gateway knows the id the operator gives; the bind is refused otherwise.
+    // The gateway holds this payout under the id the operator gives: the amount sent, our reference.
     fetchPayout.mockImplementation(async (id: string) => {
       if (id !== gatewayPayoutId) throw new Error("not this suite's payout");
-      return { id, status: "processing" };
+      return {
+        id,
+        status: "processing",
+        amount: SHARE,
+        reference_id: payout.id,
+      };
     });
     await resolveParkedOrgPayout(payout.id, "admin_dbtier", {
       outcome: "PAID",
@@ -488,6 +508,7 @@ describe("the organisation rail", () => {
     expect(await orgPayoutOf(payout.id)).toMatchObject({
       status: "PROCESSING",
       gatewayPayoutId,
+      needsReconciliationAt: null,
     });
     expect(await orgEarningOf(earningId)).toMatchObject({
       status: "BATCHED",

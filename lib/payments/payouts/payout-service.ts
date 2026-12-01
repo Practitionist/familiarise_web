@@ -110,8 +110,7 @@ import {
   resolvePayoutMsmeDeadline,
   assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
-  isParkedPayout,
-  NEEDS_RECONCILIATION,
+  NOT_PARKED,
   ParkedPayoutGatewayCheckError,
   parkedPayoutReason,
   payoutsDeductedWithin,
@@ -1594,10 +1593,11 @@ async function handleProcessSinglePayoutError(
   }
 
   // Never submitted or definitively rejected: CAS transition PROCESSING → FAILED and release BATCHED earnings back to READY.
+  // A payout parked meanwhile is left to the operator.
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
   await prisma.$transaction(async (tx) => {
     const failed = await tx.consultantPayout.updateMany({
-      where: { id: payoutId, status: PayoutStatus.PROCESSING },
+      where: { id: payoutId, status: PayoutStatus.PROCESSING, ...NOT_PARKED },
       data: {
         status: PayoutStatus.FAILED,
         failureReason: errorMessage.slice(0, 500),
@@ -1774,7 +1774,7 @@ async function processSinglePayout(
             const failed = await failUnsentConsultantPayoutTx(
               tx,
               payout.id,
-              PROCESSING_UNSENT,
+              { ...PROCESSING_UNSENT, ...NOT_PARKED },
               verdict.reason,
             );
             return failed
@@ -1996,6 +1996,7 @@ async function failUnsentConsultantPayoutTx(
     data: {
       status: PayoutStatus.FAILED,
       failureReason: reason.slice(0, 500),
+      needsReconciliationAt: null,
       ...NOTHING_WITHHELD,
     },
   });
@@ -2040,12 +2041,12 @@ export async function failConsultantPayoutNeverSent(
   payoutId: string,
   reason: string,
 ): Promise<boolean> {
-  // Never staged means never sent; a staged payout is failed only through the operator door.
+  // Never staged means never sent; a staged or a parked payout is failed only through the operator door.
   const failed = await prisma.$transaction((tx) =>
     failUnsentConsultantPayoutTx(
       tx,
       payoutId,
-      { ...PROCESSING_UNSENT, netAmount: null },
+      { ...PROCESSING_UNSENT, netAmount: null, ...NOT_PARKED },
       reason,
     ),
   );
@@ -2058,9 +2059,9 @@ export async function failConsultantPayoutNeverSent(
  * An operator resolves a payout parked for a person, by compare-and-set on the
  * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
  * expert. PAID binds a gateway payout id the gateway knows, after which the
- * status jobs and webhooks settle it like any payout the gateway holds. A
- * parked payout that carries a gateway id is resolved only while the gateway
- * still does not know that id.
+ * status jobs and webhooks settle it like any payout the gateway holds. Either
+ * outcome clears the mark. A parked payout that carries a gateway id is
+ * resolved only while the gateway still does not know that id.
  */
 export async function resolveParkedConsultantPayout(
   payoutId: string,
@@ -2075,12 +2076,10 @@ export async function resolveParkedConsultantPayout(
       failureReason: true,
       providerPayoutId: true,
       amount: true,
+      needsReconciliationAt: true,
     },
   });
-  if (
-    row?.status !== PayoutStatus.PROCESSING ||
-    !isParkedPayout(row.failureReason)
-  ) {
+  if (row?.status !== PayoutStatus.PROCESSING || !row.needsReconciliationAt) {
     throw new PayoutNotParkedError();
   }
   // A parked payout that carries a gateway id is parked because the gateway did not know that id.
@@ -2098,11 +2097,11 @@ export async function resolveParkedConsultantPayout(
     actorUserId,
     countAdmins: () => prisma.user.count({ where: { role: "ADMIN" } }),
   });
-  // The compare-and-set pins the gateway id the row was read with, absent or not.
+  // The compare-and-set takes only a marked row, with the gateway id it was read with, absent or not; either outcome clears the mark.
   const parkedUnsent = {
     status: PayoutStatus.PROCESSING,
     providerPayoutId: row.providerPayoutId,
-    failureReason: { startsWith: NEEDS_RECONCILIATION },
+    needsReconciliationAt: { not: null },
   } satisfies Prisma.ConsultantPayoutWhereInput;
   const amountPaise = Number(row.amount);
 
@@ -2132,6 +2131,7 @@ export async function resolveParkedConsultantPayout(
       where: { id: payoutId, ...parkedUnsent },
       data: {
         providerPayoutId: resolution.gatewayPayoutId,
+        needsReconciliationAt: null,
         failureReason:
           `Operator bound gateway payout ${resolution.gatewayPayoutId}: ${resolution.reason}`.slice(
             0,
@@ -2223,6 +2223,7 @@ async function parkConsultantPayoutTx(
     currency: string;
     retryCount: number;
     failureReason: string | null;
+    needsReconciliationAt: Date | null;
   },
   cause: PayoutParkCause,
   detail: string,
@@ -2233,17 +2234,19 @@ async function parkConsultantPayoutTx(
   first: boolean;
   bell: StagedTrigger | null;
 }> {
-  if (isParkedPayout(row.failureReason)) {
+  if (row.needsReconciliationAt) {
     return { kind: "parked", first: false, bell: null };
   }
+  // The mark is set by compare-and-set, so one pass parks the payout and tells the expert.
   const marked = await tx.consultantPayout.updateMany({
     where: {
       id: row.id,
       ...from,
+      ...NOT_PARKED,
       retryCount: row.retryCount,
-      failureReason: row.failureReason,
     },
     data: {
+      needsReconciliationAt: new Date(),
       failureReason: parkedPayoutReason(cause, detail, row.failureReason),
     },
   });
@@ -2311,6 +2314,7 @@ export async function parkConsultantPayoutForOperator(
             currency: true,
             retryCount: true,
             failureReason: true,
+            needsReconciliationAt: true,
           },
         });
         const hasGatewayId = Boolean(row?.providerPayoutId);
@@ -2369,9 +2373,10 @@ export async function retryStagedConsultantPayout(
         const park = (cause: PayoutParkCause, detail: string) =>
           parkConsultantPayoutTx(tx, row, cause, detail);
         // Once parked, only a person moves it: no later pass reads the gate again.
-        const parkCause = isParkedPayout(row.failureReason)
-          ? { cause: "RETRY_CEILING" as const, detail: "" }
-          : stagedRetryParkCause(row);
+        if (row.needsReconciliationAt) {
+          return { kind: "parked" as const, first: false, bell: null };
+        }
+        const parkCause = stagedRetryParkCause(row);
         if (parkCause) return park(parkCause.cause, parkCause.detail);
         const verdict = await decidePayoutSend({
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
@@ -2397,6 +2402,7 @@ export async function retryStagedConsultantPayout(
           where: {
             id: payoutId,
             ...PROCESSING_UNSENT,
+            ...NOT_PARKED,
             retryCount: row.retryCount,
           },
           data: { retryCount: { increment: 1 } },
@@ -2609,7 +2615,11 @@ async function completeZeroCashConsultantPayout(
     return prisma.$transaction(
       async (tx) => {
         const { count } = await tx.consultantPayout.updateMany({
-          where: { id: payoutId, status: PayoutStatus.PROCESSING },
+          where: {
+            id: payoutId,
+            status: PayoutStatus.PROCESSING,
+            ...NOT_PARKED,
+          },
           data: { status: PayoutStatus.COMPLETED, processedAt: new Date() },
         });
         if (count === 0) return;
@@ -3002,8 +3012,9 @@ export async function handlePayoutWebhook(
             status: terminalIncoming ? payoutStatus : PayoutStatus.PROCESSING,
             processedAt:
               payoutStatus === PayoutStatus.COMPLETED ? new Date() : undefined,
-            // Only an outcome writes a reason: a queued or pending event never replaces a note or an operator mark.
+            // Only an outcome writes a reason, and the gateway's own outcome ends an operator's wait.
             failureReason: terminalIncoming ? failureReason : undefined,
+            needsReconciliationAt: terminalIncoming ? null : undefined,
             gatewayUtr:
               payoutStatus === PayoutStatus.COMPLETED && gatewayUtr
                 ? gatewayUtr
@@ -3275,6 +3286,7 @@ export async function markConsultantPayoutReversed(
           data: {
             status: PayoutStatus.REVERSED,
             failureReason: reason.slice(0, 500),
+            needsReconciliationAt: null,
             ...stampData,
           },
         });

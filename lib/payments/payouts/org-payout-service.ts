@@ -87,8 +87,7 @@ import {
   decidePayoutSend,
   assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
-  isParkedPayout,
-  NEEDS_RECONCILIATION,
+  NOT_PARKED,
   ParkedPayoutGatewayCheckError,
   parkedPayoutReason,
   payoutsDeductedWithin,
@@ -1038,12 +1037,12 @@ async function processOrgPayoutClaim(
     const cls = classifyGatewaySubmissionError(err);
     if (cls === "PERMANENT_4XX") {
       reportSentryError(err, { subsystem: "payments", expected: true });
-      await markPayoutFailedFromSubmission(
+      const failed = await markPayoutFailedFromSubmission(
         payoutId,
         err instanceof Error ? err.message : String(err),
       );
       return {
-        status: "FAILED",
+        status: failed ? "FAILED" : "PROCESSING",
         submittedToGateway: true,
         claimed: true,
       };
@@ -1092,6 +1091,7 @@ type OrgPayoutDestinationRow = {
   retryCount: number;
   tdsDeductedAt: Date | null;
   failureReason: string | null;
+  needsReconciliationAt: Date | null;
   organization: { name: string };
   orgPayoutAccount: {
     status: string;
@@ -1121,6 +1121,7 @@ async function readOrgPayoutDestinationRow(
       retryCount: true,
       tdsDeductedAt: true,
       failureReason: true,
+      needsReconciliationAt: true,
       organization: { select: { name: true } },
       orgPayoutAccount: {
         select: {
@@ -1304,17 +1305,19 @@ async function parkOrgPayoutTx(
   first: boolean;
   bells: StagedTrigger[];
 }> {
-  if (isParkedPayout(row.failureReason)) {
+  if (row.needsReconciliationAt) {
     return { kind: "parked", first: false, bells: [] };
   }
+  // The mark is set by compare-and-set, so one pass parks the payout and tells the organisation.
   const marked = await tx.organizationPayout.updateMany({
     where: {
       id: payoutId,
       ...from,
+      ...NOT_PARKED,
       retryCount: row.retryCount,
-      failureReason: row.failureReason,
     },
     data: {
+      needsReconciliationAt: new Date(),
       failureReason: parkedPayoutReason(cause, detail, row.failureReason),
     },
   });
@@ -1416,9 +1419,10 @@ export async function retryStagedOrgPayout(
           const park = (cause: PayoutParkCause, detail: string) =>
             parkOrgPayoutTx(tx, payoutId, row, cause, detail);
           // Once parked, only a person moves it: no later pass reads the gate again.
-          const parkCause = isParkedPayout(row.failureReason)
-            ? { cause: "RETRY_CEILING" as const, detail: "" }
-            : stagedRetryParkCause(row);
+          if (row.needsReconciliationAt) {
+            return { kind: "parked" as const, first: false, bells: [] };
+          }
+          const parkCause = stagedRetryParkCause(row);
           if (parkCause) return park(parkCause.cause, parkCause.detail);
           let destination: OrgPayoutDestination | null = null;
           const verdict = await decidePayoutSend({
@@ -1460,6 +1464,7 @@ export async function retryStagedOrgPayout(
             where: {
               id: payoutId,
               ...ORG_PROCESSING_UNSENT,
+              ...NOT_PARKED,
               retryCount: row.retryCount,
             },
             data: { retryCount: { increment: 1 } },
@@ -1509,9 +1514,9 @@ export async function retryStagedOrgPayout(
  * An operator resolves a payout parked for a person, by compare-and-set on the
  * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
  * organisation. PAID binds a gateway payout id the gateway knows, after which
- * the status jobs and webhooks settle it like any payout the gateway holds. A
- * parked payout that carries a gateway id is resolved only while the gateway
- * still does not know that id.
+ * the status jobs and webhooks settle it like any payout the gateway holds.
+ * Either outcome clears the mark. A parked payout that carries a gateway id is
+ * resolved only while the gateway still does not know that id.
  */
 export async function resolveParkedOrgPayout(
   payoutId: string,
@@ -1526,9 +1531,10 @@ export async function resolveParkedOrgPayout(
       failureReason: true,
       gatewayPayoutId: true,
       amountPaise: true,
+      needsReconciliationAt: true,
     },
   });
-  if (row?.status !== "PROCESSING" || !isParkedPayout(row.failureReason)) {
+  if (row?.status !== "PROCESSING" || !row.needsReconciliationAt) {
     throw new PayoutNotParkedError();
   }
   const { readGatewayKnowledge } = await import("./payout-gateway-lookup");
@@ -1542,11 +1548,11 @@ export async function resolveParkedOrgPayout(
       "RazorpayX knows the payout id on this payout, so it settles by its status and not by hand.",
     );
   }
-  // The compare-and-set pins the gateway id the row was read with, absent or not.
+  // The compare-and-set takes only a marked row, with the gateway id it was read with, absent or not; either outcome clears the mark.
   const parkedRow = {
     status: "PROCESSING",
     gatewayPayoutId: row.gatewayPayoutId,
-    failureReason: { startsWith: NEEDS_RECONCILIATION },
+    needsReconciliationAt: { not: null },
   } satisfies Prisma.OrganizationPayoutWhereInput;
   await assertParkedPayoutResolver({
     createdBy: row.createdBy,
@@ -1584,6 +1590,7 @@ export async function resolveParkedOrgPayout(
       where: { id: payoutId, ...parkedRow },
       data: {
         gatewayPayoutId: resolution.gatewayPayoutId,
+        needsReconciliationAt: null,
         failureReason:
           `Operator bound gateway payout ${resolution.gatewayPayoutId}: ${resolution.reason}`.slice(
             0,
@@ -1599,20 +1606,22 @@ export async function resolveParkedOrgPayout(
   return { status: "PROCESSING", amountPaise };
 }
 
+/** Fails a payout the gateway definitively refused at its first send; false when it was parked or moved meanwhile. */
 async function markPayoutFailedFromSubmission(
   payoutId: string,
   reason: string,
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    // A payout parked meanwhile is left to the operator.
     const claim = await tx.organizationPayout.updateMany({
-      where: { id: payoutId, status: "PROCESSING" },
+      where: { id: payoutId, status: "PROCESSING", ...NOT_PARKED },
       data: {
         status: "FAILED",
         failureReason: reason.slice(0, 500),
         failedAt: new Date(),
       },
     });
-    if (claim.count === 0) return;
+    if (claim.count === 0) return false;
 
     await tx.organizationEarnings.updateMany({
       where: { orgPayoutId: payoutId, status: "BATCHED" },
@@ -1635,6 +1644,7 @@ async function markPayoutFailedFromSubmission(
         details: { payoutId, reason: reason.slice(0, 500) },
       },
     });
+    return true;
   });
 }
 
@@ -1662,11 +1672,15 @@ function pendingOrgPayoutWhere(): Prisma.OrganizationPayoutWhereInput {
   };
 }
 
-/** PROCESSING org payouts untouched long enough for the gateway re-drive. */
+/** PROCESSING org payouts untouched long enough for the gateway re-drive; one parked with no gateway id waits for a person and is never looked up. */
 function staleProcessingOrgPayoutWhere(
   staleBefore: Date,
 ): Prisma.OrganizationPayoutWhereInput {
-  return { status: "PROCESSING", updatedAt: { lt: staleBefore } };
+  return {
+    status: "PROCESSING",
+    updatedAt: { lt: staleBefore },
+    OR: [{ gatewayPayoutId: { not: null } }, NOT_PARKED],
+  };
 }
 
 /** `limit` caps the claims plus failures per pass; an unclaimable row does not count. */
@@ -2153,7 +2167,11 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
         const settledAt = new Date();
         const claim = await tx.organizationPayout.updateMany({
           where: { id: payoutId, status: "PROCESSING" },
-          data: { status: "COMPLETED", processedAt: settledAt },
+          data: {
+            status: "COMPLETED",
+            processedAt: settledAt,
+            needsReconciliationAt: null,
+          },
         });
         if (claim.count === 0) {
           const status = await readOrgPayoutCurrentStatus(tx, payoutId);
@@ -2518,10 +2536,14 @@ type UnpaidOrgPayoutFailure =
       notify: null;
     };
 
-/** The payout a failure may claim: PROCESSING for a gateway outcome; the _UNSENT forms only while no gateway payout is bound. */
+/** The payout a failure may claim: PROCESSING for a gateway outcome, parked or not; the _UNSENT forms are our own judgement, only while no gateway payout is bound and no person is waiting on it. */
 const UNPAID_FAILURE_FROM = {
   PROCESSING: { status: "PROCESSING" },
-  PROCESSING_UNSENT: { status: "PROCESSING", gatewayPayoutId: null },
+  PROCESSING_UNSENT: {
+    status: "PROCESSING",
+    gatewayPayoutId: null,
+    ...NOT_PARKED,
+  },
   APPROVED_UNSENT: {
     status: "APPROVED",
     platformHeldAt: null,
@@ -2546,6 +2568,7 @@ async function failUnpaidOrgPayoutTx(
       status: "FAILED",
       failureReason: reason.slice(0, 500),
       failedAt: new Date(),
+      needsReconciliationAt: null,
     },
   });
   if (claim.count === 0) {
@@ -2781,6 +2804,7 @@ export async function markOrgPayoutReversed(
             status: "REVERSED",
             failureReason: reason.slice(0, 500),
             failedAt: new Date(),
+            needsReconciliationAt: null,
           },
         });
         if (preClaim.count === 0) {
