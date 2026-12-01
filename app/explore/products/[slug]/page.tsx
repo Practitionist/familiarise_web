@@ -128,6 +128,9 @@ export default async function DigitalProductPage({
           kind: "owned",
           libraryHref: digitalProductLibraryHref(user),
           free: entitlement.amountPaise === 0,
+          refundable:
+            entitlement.amountPaise > 0 &&
+            entitlement.firstDownloadedAt === null,
           ...(views.get(entitlement.id) ?? { files: [], removed: [] }),
         };
       }

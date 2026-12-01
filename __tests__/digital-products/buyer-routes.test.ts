@@ -205,7 +205,12 @@ import { quoteDigitalProductForBuyer } from "../../lib/payments/pricing/digital-
 import { attachmentDisposition } from "../../lib/digital-products/storage";
 
 const params = { params: Promise.resolve({ productId: "dp_1" }) };
-const req = () => new Request("http://localhost/x", { method: "POST" });
+const req = () =>
+  new Request("http://localhost/x", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ refundWindowAcknowledged: true }),
+  });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -289,6 +294,32 @@ it("mints one order at the quoted amount for overlapping purchases and refuses a
   expect(empty.status).toBe(409);
   expect((await empty.json()).code).toBe("NO_DELIVERABLE");
   expect(rows).toHaveLength(0);
+});
+
+it("refuses a paid purchase whose buyer did not acknowledge the refund window, before any order", async () => {
+  const bare = await purchase(
+    new Request("http://localhost/x", { method: "POST" }),
+    params,
+  );
+  expect(bare.status).toBe(400);
+  expect((await bare.json()).code).toBe("REFUND_ACK_REQUIRED");
+  const unticked = await purchase(
+    new Request("http://localhost/x", {
+      method: "POST",
+      body: JSON.stringify({ refundWindowAcknowledged: false }),
+    }),
+    params,
+  );
+  expect(unticked.status).toBe(400);
+  expect(createRazorpayOrder).not.toHaveBeenCalled();
+  expect(rows).toHaveLength(0);
+  // A free product needs no acknowledgement: it is pointed at the claim instead.
+  product.pricePaise = 0;
+  const free = await purchase(
+    new Request("http://localhost/x", { method: "POST" }),
+    params,
+  );
+  expect((await free.json()).code).toBe("FREE_PRODUCT");
 });
 
 it("answers the owner's own purchase and claim with OWN_PRODUCT and the owner copy", async () => {

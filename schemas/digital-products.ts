@@ -111,6 +111,14 @@ export const assetPlaybackSchema = z.object({
 });
 export type AssetPlayback = z.infer<typeof assetPlaybackSchema>;
 
+/** A paid purchase carries the buyer's acknowledgement that first access ends the refund window. */
+export const purchaseDigitalProductSchema = z
+  .object({ refundWindowAcknowledged: z.literal(true) })
+  .strict();
+export type PurchaseDigitalProductBody = z.infer<
+  typeof purchaseDigitalProductSchema
+>;
+
 export const reorderAssetsSchema = z
   .object({
     assetIds: z

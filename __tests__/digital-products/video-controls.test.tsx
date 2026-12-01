@@ -407,6 +407,7 @@ describe("buyer Play control", () => {
         files={[file]}
         removed={[]}
         free={false}
+        refundable={false}
       />,
     );
     expect(screen.getByText("12 min")).toBeTruthy();
@@ -428,6 +429,7 @@ describe("buyer Play control", () => {
         files={[{ ...file, downloadable: true }]}
         removed={[]}
         free={false}
+        refundable={false}
       />,
     );
     expect(screen.getByLabelText("Download Lesson 1.mp4")).toBeTruthy();

@@ -74,11 +74,14 @@ export function VideoPlayButton({
   assetId,
   name,
   durationSeconds,
+  confirmFirst,
 }: Readonly<{
   productId: string;
   assetId: string;
   name: string;
   durationSeconds: number | null;
+  /** Set while the first play needs the buyer's confirmation; it calls `play` once they agree. */
+  confirmFirst?: (play: () => void) => void;
 }>) {
   const [open, setOpen] = useState(false);
   const fetchPlaybackUrl = useCallback(
@@ -94,7 +97,9 @@ export function VideoPlayButton({
         variant="outline"
         className="shrink-0 px-2.5 sm:px-3"
         aria-label={`Play ${name}`}
-        onClick={() => setOpen(true)}
+        onClick={() =>
+          confirmFirst ? confirmFirst(() => setOpen(true)) : setOpen(true)
+        }
       >
         <Play className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden />
         <span className="hidden sm:inline">Play</span>

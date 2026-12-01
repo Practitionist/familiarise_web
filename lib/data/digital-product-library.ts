@@ -20,6 +20,8 @@ export interface LibraryProduct {
   purchasedAt: Date;
   /** Claimed at ₹0: there is nothing to refund. */
   free: boolean;
+  /** Paid and not yet played or downloaded. */
+  refundable: boolean;
   takenDown: boolean;
   /** A file is new or updated since the buyer last downloaded it. */
   updated: boolean;
@@ -41,6 +43,7 @@ export async function readDigitalProductLibrary(
       productId: true,
       createdAt: true,
       amountPaise: true,
+      firstDownloadedAt: true,
       product: {
         select: {
           id: true,
@@ -56,26 +59,29 @@ export async function readDigitalProductLibrary(
     },
   });
   const views = await readBuyerFiles(purchases);
-  return purchases.map(({ id, createdAt, amountPaise, product }) => {
-    const { files, removed } = views.get(id) ?? { files: [], removed: [] };
-    return {
-      purchaseId: id,
-      productId: product.id,
-      slug: product.slug,
-      title: product.title,
-      category: product.category,
-      coverImagePath: product.coverImagePath,
-      // The seller: the expert, or the organisation that owns the product.
-      creatorName:
-        product.consultantProfile?.user.name ??
-        product.organization?.name ??
-        null,
-      purchasedAt: createdAt,
-      free: amountPaise === 0,
-      takenDown: product.takenDownAt !== null,
-      updated: files.some((f) => f.badge !== null),
-      files,
-      removed,
-    };
-  });
+  return purchases.map(
+    ({ id, createdAt, amountPaise, firstDownloadedAt, product }) => {
+      const { files, removed } = views.get(id) ?? { files: [], removed: [] };
+      return {
+        purchaseId: id,
+        productId: product.id,
+        slug: product.slug,
+        title: product.title,
+        category: product.category,
+        coverImagePath: product.coverImagePath,
+        // The seller: the expert, or the organisation that owns the product.
+        creatorName:
+          product.consultantProfile?.user.name ??
+          product.organization?.name ??
+          null,
+        purchasedAt: createdAt,
+        free: amountPaise === 0,
+        refundable: amountPaise > 0 && firstDownloadedAt === null,
+        takenDown: product.takenDownAt !== null,
+        updated: files.some((f) => f.badge !== null),
+        files,
+        removed,
+      };
+    },
+  );
 }

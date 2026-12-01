@@ -1,7 +1,20 @@
+"use client";
+
+import { useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { Download, FileText, FileX, PlayCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { VideoPlayButton } from "@/components/digital-products/VideoPlayButton";
 import { formatFileSize } from "@/lib/documents/document-utils";
@@ -23,21 +36,54 @@ const day = (at: Date) =>
     timeZone: "Asia/Kolkata",
   });
 
-/** A buyer's files (Play for a video, Download where allowed), then the ones the expert removed after they bought it. */
+/** The first access the buyer is asked to confirm: a play to start, or a link to follow. */
+type FirstAccess =
+  { kind: "play"; play: () => void } | { kind: "download"; href: string };
+
+/**
+ * A buyer's files (Play for a video, Download where allowed), then the ones the
+ * expert removed after they bought it. While a paid purchase is still
+ * refundable, the first Play or Download asks first, because it ends the window.
+ */
 export function BuyerFileList({
   productId,
   files,
   removed,
   free,
+  refundable,
 }: Readonly<{
   productId: string;
   files: BuyerFile[];
   removed: RemovedBuyerFile[];
   /** A ₹0 claim has nothing to refund. */
   free: boolean;
+  /** A paid purchase not yet played or downloaded. */
+  refundable: boolean;
 }>) {
+  const [windowOpen, setWindowOpen] = useState(refundable && !free);
+  const [asking, setAsking] = useState<FirstAccess | null>(null);
+  // The player dialog opens only once this one has closed and released focus.
+  const playAfterClose = useRef<(() => void) | null>(null);
+  const confirmPlay = windowOpen
+    ? (play: () => void) => setAsking({ kind: "play", play })
+    : undefined;
+  const confirmDownload =
+    (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+      if (!windowOpen) return;
+      event.preventDefault();
+      setAsking({ kind: "download", href });
+    };
+  const proceed = () => {
+    setWindowOpen(false);
+    if (asking?.kind === "play") playAfterClose.current = asking.play;
+  };
   return (
     <div className="space-y-2">
+      {windowOpen && (
+        <p className="text-xs text-muted-foreground">
+          Playing or downloading a file ends your refund window.
+        </p>
+      )}
       <ul className="divide-y rounded-md border text-sm">
         {files.map((file) => (
           <li key={file.id} className="flex items-center gap-3 p-2.5">
@@ -78,6 +124,7 @@ export function BuyerFileList({
                 assetId={file.id}
                 name={file.name}
                 durationSeconds={file.video.durationSeconds}
+                confirmFirst={confirmPlay}
               />
             )}
             {file.downloadable && (
@@ -90,6 +137,7 @@ export function BuyerFileList({
                 <a
                   href={downloadHref(productId, file.id)}
                   aria-label={`Download ${file.name}`}
+                  onClick={confirmDownload(downloadHref(productId, file.id))}
                 >
                   <Download className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden />
                   <span className="hidden sm:inline">Download</span>
@@ -133,6 +181,40 @@ export function BuyerFileList({
           </p>
         </div>
       )}
+      <AlertDialog
+        open={asking !== null}
+        onOpenChange={(open) => {
+          if (!open) setAsking(null);
+        }}
+      >
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            const play = playAfterClose.current;
+            if (!play) return;
+            playAfterClose.current = null;
+            event.preventDefault();
+            play();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>End your refund window?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You can get a refund for this purchase until you first play or
+              download a file. Once you do, it can no longer be refunded.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            {asking?.kind === "download" ? (
+              <AlertDialogAction asChild onClick={proceed}>
+                <a href={asking.href}>Download</a>
+              </AlertDialogAction>
+            ) : (
+              <AlertDialogAction onClick={proceed}>Play</AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

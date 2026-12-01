@@ -1,0 +1,125 @@
+/**
+ * A paid purchase nobody has opened yet says, beside its buttons, that the
+ * first play or download ends the refund window, and asks once before that
+ * first access; a free claim, or a purchase already opened, does neither.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
+
+const NOTE = "Playing or downloading a file ends your refund window.";
+const video = {
+  id: "as_9",
+  name: "Lesson 1.mp4",
+  sizeBytes: 1000,
+  video: { durationSeconds: 60 },
+  downloadable: true,
+  badge: null,
+  updatedAt: null,
+};
+const pdf = {
+  id: "as_2",
+  name: "Guide.pdf",
+  sizeBytes: 1000,
+  video: null,
+  downloadable: true,
+  badge: null,
+  updatedAt: null,
+};
+
+const followed: string[] = [];
+const followLink = (event: MouseEvent) => {
+  const link = (event.target as Element | null)?.closest("a");
+  if (!link) return;
+  // jsdom cannot navigate; record where the browser would have gone.
+  if (!event.defaultPrevented) followed.push(link.getAttribute("href") ?? "");
+  event.preventDefault();
+};
+
+beforeEach(() => {
+  followed.length = 0;
+  document.addEventListener("click", followLink);
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      url: "https://r2/products/as_9.mp4?sig=1",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  })) as unknown as typeof fetch;
+});
+afterEach(() => document.removeEventListener("click", followLink));
+
+it("asks before the first play of a refundable purchase, then never again", async () => {
+  render(
+    <BuyerFileList
+      productId="dp_1"
+      files={[video, pdf]}
+      removed={[]}
+      free={false}
+      refundable
+    />,
+  );
+  expect(screen.getByText(NOTE)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
+  const ask = await screen.findByRole("alertdialog");
+  expect(ask.textContent).toContain("can no longer be refunded");
+  expect(global.fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  await waitFor(() =>
+    expect(global.fetch).toHaveBeenCalledWith(
+      "/api/digital-products/dp_1/assets/as_9/play",
+      expect.anything(),
+    ),
+  );
+  expect(screen.queryByText(NOTE)).toBeNull();
+
+  // The window is closed now: a download goes straight through.
+  fireEvent.keyDown(document.activeElement ?? document.body, {
+    key: "Escape",
+  });
+  fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(followed).toEqual(["/api/digital-products/dp_1/assets/as_2/download"]);
+});
+
+it("holds the first download until it is confirmed, and Cancel downloads nothing", async () => {
+  render(
+    <BuyerFileList
+      productId="dp_1"
+      files={[pdf]}
+      removed={[]}
+      free={false}
+      refundable
+    />,
+  );
+  fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
+  await screen.findByRole("alertdialog");
+  expect(followed).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByText(NOTE)).toBeTruthy();
+
+  fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
+  await screen.findByRole("alertdialog");
+  fireEvent.click(screen.getByRole("link", { name: "Download" }));
+  expect(followed).toEqual(["/api/digital-products/dp_1/assets/as_2/download"]);
+  await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
+});
+
+it("shows no note and asks nothing once the window has ended or for a free claim", () => {
+  for (const props of [
+    { free: false, refundable: false },
+    { free: true, refundable: false },
+  ]) {
+    const { unmount } = render(
+      <BuyerFileList productId="dp_1" files={[pdf]} removed={[]} {...props} />,
+    );
+    expect(screen.queryByText(NOTE)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    unmount();
+  }
+  expect(followed).toHaveLength(2);
+});

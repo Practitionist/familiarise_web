@@ -8,6 +8,8 @@ import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { loadScript, reportPaymentsError } from "@/app/checkout/plans/utils";
 import { useCheckoutFlags } from "@/app/checkout/components/CheckoutFlags";
@@ -23,6 +25,7 @@ import type {
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
+import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
 
 export type ProductViewer =
   | { kind: "signed-out" }
@@ -38,6 +41,8 @@ export type ProductViewer =
       kind: "owned";
       libraryHref: string | null;
       free: boolean;
+      /** Paid and not yet played or downloaded. */
+      refundable: boolean;
       files: BuyerFile[];
       removed: RemovedBuyerFile[];
     };
@@ -143,6 +148,7 @@ export function ProductPurchasePanel({
   const { toast } = useToast();
   const { emiEnabled } = useCheckoutFlags();
   const [busy, setBusy] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /** A purchase checkout reported paid that is not confirmed yet. */
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
@@ -212,7 +218,13 @@ export function ProductPurchasePanel({
     try {
       const res = await fetchWithIdentity(
         `/api/digital-products/${encodeURIComponent(productId)}/purchase`,
-        { method: "POST" },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            refundWindowAcknowledged: true,
+          } satisfies PurchaseDigitalProductBody),
+        },
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
@@ -297,6 +309,7 @@ export function ProductPurchasePanel({
           files={viewer.files}
           removed={viewer.removed}
           free={viewer.free}
+          refundable={viewer.refundable}
         />
       </div>
     );
@@ -335,10 +348,27 @@ export function ProductPurchasePanel({
           , so it is no longer in your library. You can buy it again.
         </p>
       )}
+      {viewer.kind === "buyer" && !isFree && (
+        <div className="flex items-start gap-2.5">
+          <Checkbox
+            id="refund-window-ack"
+            checked={acknowledged}
+            onCheckedChange={(next) => setAcknowledged(next === true)}
+            className="mt-0.5"
+          />
+          <Label
+            htmlFor="refund-window-ack"
+            className="cursor-pointer text-sm font-normal leading-snug"
+          >
+            I understand the refund window ends when I first play or download a
+            file
+          </Label>
+        </div>
+      )}
       {viewer.kind === "buyer" && (
         <Button
           className="w-full"
-          disabled={busy}
+          disabled={busy || (!isFree && !acknowledged)}
           onClick={() => void (isFree ? claim() : buy())}
         >
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -364,7 +394,7 @@ export function ProductPurchasePanel({
       <p className="text-xs text-muted-foreground">
         {isFree
           ? "Free to download once it's in your library."
-          : "One payment, lifetime access. Refundable until your first download."}
+          : "One payment, lifetime access. Refundable until you first play or download a file."}
       </p>
     </div>
   );
