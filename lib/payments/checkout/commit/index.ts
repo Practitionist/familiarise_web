@@ -260,6 +260,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             createdAppointment = classResult.appointment || null;
             bookedPlan = classResult.plan;
             priorSeat = classResult.priorSeat;
+            seatHeldAt = classResult.heldAt;
             eventPricePaise = classResult.amount;
             engagementsForCap = classResult.engagementsConsumed;
             classEngagementIds = classResult.engagementIds;

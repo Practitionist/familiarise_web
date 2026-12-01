@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
-import { seedClassUnderWay } from "./harness-class-series";
+import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
 
 jest.mock("../../../lib/payments/index", () =>
@@ -53,43 +53,13 @@ const PRICE = 100_000;
 let anchor = 0;
 const ago = (minutes: number) => new Date(anchor - minutes * MIN);
 
-/** A ₹1,000 two-session class, both sessions ahead, that admits a late joiner until session 2. */
-async function seedTwoSessionClass() {
-  const host = await seedHost();
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
-    data: { verificationStatus: "VERIFIED" },
-  });
-  const cls = await seedClassUnderWay(host, {
-    price: PRICE,
-    sessions: 2,
-    delivered: 0,
-  });
-  const { classPlanId } = await prisma.class.findUniqueOrThrow({
-    where: { id: cls.classId },
-    select: { classPlanId: true },
-  });
-  await prisma.classPlan.update({
-    where: { id: classPlanId },
-    data: { lateJoinUntilSession: 2 },
-  });
-  return { ...cls, classPlanId };
-}
+const seedTwoSessionClass = async () =>
+  seedLateJoinClass(await seedHost(), PRICE);
 
 type Cls = Awaited<ReturnType<typeof seedTwoSessionClass>>;
 
 const checkout = (cls: Cls, userId: string) =>
-  handleCheckout(
-    {
-      appointmentType: "CLASS",
-      planId: cls.classPlanId,
-      eventId: cls.classId,
-      paymentGateway: "RAZORPAY",
-      clientIdempotencyKey: `rebought-${randomUUID()}`,
-      consumerStateCode: "29",
-    },
-    userId,
-  );
+  handleCheckout(classCheckoutInput(cls, `rebought-${randomUUID()}`), userId);
 
 const orderOf = (cls: Cls, userId: string) =>
   prisma.payment.findFirstOrThrow({
