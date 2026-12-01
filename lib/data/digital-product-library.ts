@@ -50,14 +50,13 @@ export async function readDigitalProductLibrary(
           coverImagePath: true,
           takenDownAt: true,
           consultantProfile: { select: { user: { select: { name: true } } } },
+          organization: { select: { name: true } },
         },
       },
     },
   });
   const views = await readBuyerFiles(purchases);
-  // A product with no consultant owner has no seller to show, so it is left out.
-  return purchases.flatMap(({ id, createdAt, amountPaise, product }) => {
-    if (!product.consultantProfile) return [];
+  return purchases.map(({ id, createdAt, amountPaise, product }) => {
     const { files, removed } = views.get(id) ?? { files: [], removed: [] };
     return {
       purchaseId: id,
@@ -66,7 +65,11 @@ export async function readDigitalProductLibrary(
       title: product.title,
       category: product.category,
       coverImagePath: product.coverImagePath,
-      creatorName: product.consultantProfile.user.name,
+      // The seller: the expert, or the organisation that owns the product.
+      creatorName:
+        product.consultantProfile?.user.name ??
+        product.organization?.name ??
+        null,
       purchasedAt: createdAt,
       free: amountPaise === 0,
       takenDown: product.takenDownAt !== null,

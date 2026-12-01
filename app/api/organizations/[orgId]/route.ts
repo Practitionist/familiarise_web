@@ -843,6 +843,16 @@ async function hasSettledFinancialHistory(
   );
 }
 
+/** An owned digital product keeps the row: its owner CHECK and its buyers' entitlements need the organisation. */
+async function ownsDigitalProducts(
+  tx: TxClient,
+  orgId: string,
+): Promise<boolean> {
+  return (
+    (await tx.digitalProduct.count({ where: { organizationId: orgId } })) > 0
+  );
+}
+
 export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ orgId: string }> },
@@ -866,10 +876,13 @@ export async function DELETE(
           // makes the org soft-delete (DEACTIVATED + deletedAt + contact-PII
           // scrub) — the Restrict FKs on earnings/payouts make a hard delete
           // impossible at the DB level anyway. Only a money-untouched shell
-          // may hard-delete.
+          // that owns no digital product may hard-delete.
           await assertNoLiveOrgObligations(tx, orgId);
 
-          if (!(await hasSettledFinancialHistory(tx, orgId))) {
+          if (
+            !(await hasSettledFinancialHistory(tx, orgId)) &&
+            !(await ownsDigitalProducts(tx, orgId))
+          ) {
             const strandedCalls = tx.meeting?.findMany
               ? await tx.meeting.findMany({
                   where: { organizationId: orgId, endedAt: null },
@@ -935,7 +948,11 @@ export async function DELETE(
                 "Organization soft-deleted (financial history retained)",
             },
           });
-          return { kind: "soft" as const };
+          const { slug } = await tx.organization.findUniqueOrThrow({
+            where: { id: orgId },
+            select: { slug: true },
+          });
+          return { kind: "soft" as const, slug };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
@@ -945,6 +962,8 @@ export async function DELETE(
       await settleHardDeleteStreamTeardown(outcome);
       return new NextResponse(null, { status: 204 });
     }
+    // A DEACTIVATED organisation sells nothing: drop its page and its products from the public caches.
+    purgeOrgSurfaces(outcome.slug);
     return NextResponse.json({ softDeleted: true }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {

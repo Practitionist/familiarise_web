@@ -460,7 +460,8 @@ Suspension is recoverable; deactivation is terminal to customer flows. A suspend
 so an owner can see the state and contact support. New invitations and payments are paused. Already booked sessions are not automatically
 canceled solely because a member or org became suspended; org operators must deliberately cancel/refund sessions that should stop. An org with
 settled financial history is deactivated and soft-deleted rather than physically erased. Personal contact fields are scrubbed while legal and
-financial records remain. A money-untouched shell can be hard-deleted after live obligations are cleared.
+financial records remain. An org that owns any digital product is soft-deleted the same way, so its buyers keep their products. A money-untouched shell
+that owns no digital product can be hard-deleted after live obligations are cleared.
 
 #### 2.2.4. What is available before verification
 
