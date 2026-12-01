@@ -822,6 +822,22 @@ describe("an expired live upload at open", () => {
     expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
   });
 
+  /** An expired OPEN upload R2 could not settle: the caller is told it is in progress and nothing is deleted. */
+  const expectLeftInProgress = async () => {
+    const res = await open(
+      oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-old",
+      }),
+    });
+    expect(db.updateMany).not.toHaveBeenCalled();
+    expect(r2.deleteR2Object).not.toHaveBeenCalled();
+  };
+
   it.each([
     [
       "the abort is refused",
@@ -847,18 +863,7 @@ describe("an expired live upload at open", () => {
     "when %s for an expired OPEN upload R2 still lists, deletes nothing and answers UPLOAD_IN_PROGRESS",
     async (_label, arrange) => {
       arrange();
-      const res = await open(
-        oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
-      );
-      expect(res).toEqual({
-        status: 409,
-        json: expect.objectContaining({
-          code: "UPLOAD_IN_PROGRESS",
-          uploadId: "s-old",
-        }),
-      });
-      expect(db.updateMany).not.toHaveBeenCalled();
-      expect(r2.deleteR2Object).not.toHaveBeenCalled();
+      await expectLeftInProgress();
       expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
     },
   );
@@ -887,19 +892,8 @@ describe("an expired live upload at open", () => {
     "when %s for an expired OPEN upload, deletes nothing and answers UPLOAD_IN_PROGRESS",
     async (_label, arrange) => {
       arrange();
-      const res = await open(
-        oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
-      );
-      expect(res).toEqual({
-        status: 409,
-        json: expect.objectContaining({
-          code: "UPLOAD_IN_PROGRESS",
-          uploadId: "s-old",
-        }),
-      });
-      expect(db.updateMany).not.toHaveBeenCalled();
+      await expectLeftInProgress();
       expect(r2.abortR2MultipartUpload).not.toHaveBeenCalled();
-      expect(r2.deleteR2Object).not.toHaveBeenCalled();
       expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
     },
   );
