@@ -49,6 +49,7 @@ import {
 import { reconcileDisputes } from "../../../scripts/disputes/reconcile-disputes";
 import { guardAllocationInTx } from "../../../lib/booking/allocation/guards";
 import { DISPUTE_FREEZE_REASON } from "../../../lib/booking/released-sessions";
+import { freezePlanForDispute } from "../../../lib/booking/dispute-freeze";
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -110,7 +111,7 @@ async function recordUnfrozenDispute(plan: {
     where: { appointmentId: plan.appointmentId },
     select: { id: true },
   });
-  await prisma.dispute.create({
+  const dispute = await prisma.dispute.create({
     data: {
       paymentId: payment.id,
       amountPaise: BigInt(PRICE),
@@ -120,7 +121,9 @@ async function recordUnfrozenDispute(plan: {
       paymentGateway: "RAZORPAY",
       dueBy: new Date(Date.now() + HOUR_MS),
     },
+    select: { id: true },
   });
+  return { paymentId: payment.id, disputeRowId: dispute.id };
 }
 
 const pauseMarks = (appointmentId: string) =>
@@ -194,15 +197,15 @@ it("refuses the allocator while the dispute is open", async () => {
 it("a verdict in the platform's favour moves the plan's end out once", async () => {
   const plan = await seedRunningPlan();
   const endBefore = await planEndOf(plan.subscriptionId);
-  await openDispute(plan);
-  // The plan has stood paused for twenty days.
-  await prisma.bookingStatusHistory.updateMany({
-    where: {
-      appointmentId: plan.appointmentId,
-      reason: "PAYMENT_DISPUTE_PAUSED",
-    },
-    data: { createdAt: new Date(Date.now() - 20 * DAY_MS) },
-  });
+  // The freeze was applied twenty days ago, on its own clock.
+  const dispute = await recordUnfrozenDispute(plan);
+  await prisma.$transaction((tx) =>
+    freezePlanForDispute(tx, {
+      ...dispute,
+      now: new Date(Date.now() - 20 * DAY_MS),
+    }),
+  );
+  expect(await pauseMarks(plan.appointmentId)).toBe(1);
 
   await handleDisputeUpdated(plan.disputeId, "won", null);
   const endAfter = await planEndOf(plan.subscriptionId);
