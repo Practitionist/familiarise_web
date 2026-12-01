@@ -320,4 +320,57 @@ describe("a capture on a HELD seat and the buyer's erasure", () => {
     });
     expect(user.erasedAt).toBeNull();
   });
+
+  it("a capture that lands while an erasure is checking waits; the erasure refuses on the open seat order and the seat is confirmed", async () => {
+    const { webinar, buyer, seatId } = await heldSeatOn();
+    const written = gate();
+
+    // The scrub has written the user's row and is about to ask what is live.
+    const erasing = prisma
+      .$transaction(
+        async (tx) => {
+          await eraseUserRow(tx, buyer.userId);
+          await written.park();
+          const block = await erasureBookingBlock(tx, buyer.userId);
+          if (block) throw new ErasureBlockedByBookingsError(block);
+        },
+        { maxWait: 10_000, timeout: 30_000 },
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    await written.arrived;
+    const capturing = capture(webinar.appointmentId, buyer.userId);
+    await untilLockWaiter();
+    written.open();
+
+    const refusal = await erasing;
+    if (!(refusal instanceof ErasureBlockedByBookingsError)) {
+      throw new Error("The erasure was not refused by its booking check");
+    }
+    expect(refusal.block).toMatchObject({
+      kind: "held",
+      held: { openSeatOrders: 1 },
+    });
+    expect(await capturing).toEqual({ capturedAfterTerminal: false });
+    expect(await seatStatus(seatId)).toBe("CONFIRMED");
+  });
+
+  it("an erasure once the seat's payment window has passed goes ahead, and a capture paid inside that window then releases the seat", async () => {
+    const { webinar, buyer, seatId, paymentId } = await heldSeatOn();
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+
+    expect(await erasureBookingBlock(prisma, buyer.userId)).toBeNull();
+    await eraseUserRow(prisma, buyer.userId);
+    const result = await capture(webinar.appointmentId, buyer.userId, {
+      paidInsideHold: true,
+    });
+
+    expect(result).toEqual({ capturedAfterTerminal: true, seatReleased: true });
+    expect(await seatStatus(seatId)).toBe("CANCELLED");
+  });
 });
