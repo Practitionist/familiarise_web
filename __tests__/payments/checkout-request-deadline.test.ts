@@ -136,8 +136,10 @@ import { Prisma } from "@prisma/client";
 import { POST } from "../../app/api/checkout/route";
 import { resolveOrgFunding } from "../../lib/payments/checkout/org-funding";
 import {
+  checkoutDeadline,
   CHECKOUT_PRE_COMMIT_DEADLINE_MS,
   CHECKOUT_PRE_COMMIT_TX_OPTIONS,
+  stageTxOptions,
 } from "../../lib/payments/checkout/request-deadline";
 
 function expiredTransaction(timeout: number, timeTaken: number) {
@@ -380,5 +382,43 @@ describe("nothing irreversible starts once the deadline has passed", () => {
     expect(res.status).toBe(200);
     expect(createPaymentIntent).toHaveBeenCalledTimes(1);
     expect(writes.count).toBe(1);
+  });
+});
+
+describe("a stage's connection wait as the deadline nears", () => {
+  it.each([
+    [10_000, { maxWait: 2_000, timeout: 8_000 }],
+    [5_000, { maxWait: 2_000, timeout: 3_000 }],
+    [2_000, { maxWait: 1_000, timeout: 1_000 }],
+  ])(
+    "with %i ms left the wait keeps what it can and the stage ends by the deadline",
+    (left, limits) => {
+      const deadline = checkoutDeadline(
+        clock.now + left - CHECKOUT_PRE_COMMIT_DEADLINE_MS,
+      );
+      expect(stageTxOptions(deadline, "a stage")).toEqual(limits);
+    },
+  );
+
+  it("a stage that cannot get a connection in time answers the busy retry, reported once as a warning", async () => {
+    stages({});
+    releaseSupersededHolds.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "Transaction API error: Unable to start a transaction in the given time.",
+        ),
+        { name: "TransactionManagerError", code: "P2028" },
+      ),
+    );
+
+    const res = await POST(consultationCheckout());
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException.mock.calls[0][1]).toMatchObject({
+      level: "warning",
+    });
   });
 });

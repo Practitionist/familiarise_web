@@ -36,6 +36,7 @@ import {
   isExclusionViolation,
   isQueryReadTimeout,
   isTransactionExpired,
+  isTransactionStartTimeout,
   isWriteConflict,
 } from "@/lib/db/pg-errors";
 import {
@@ -414,6 +415,7 @@ export async function POST(req: NextRequest) {
     // A checkout out of time stopped before its gateway order and commit.
     if (
       isTransactionExpired(error) ||
+      isTransactionStartTimeout(error) ||
       isQueryReadTimeout(error) ||
       error instanceof CheckoutDeadlineError
     ) {

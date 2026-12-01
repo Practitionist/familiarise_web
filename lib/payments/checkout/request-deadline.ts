@@ -40,17 +40,22 @@ function timeLeftFor(deadline: CheckoutDeadline, stage: string): number {
   return left;
 }
 
-/** A pre-commit transaction's limits: its own, shrunk to fit the time left. */
+/**
+ * A pre-commit transaction's limits, ending by the deadline: the connection
+ * wait keeps its own cap while half the time left covers it; the run gets the rest.
+ */
 export function stageTxOptions(
   deadline: CheckoutDeadline,
   stage: string,
 ): { maxWait: number; timeout: number } {
   const left = timeLeftFor(deadline, stage);
-  const { maxWait, timeout } = CHECKOUT_PRE_COMMIT_TX_OPTIONS;
-  const share = Math.min(1, left / (maxWait + timeout));
+  const maxWait = Math.min(
+    CHECKOUT_PRE_COMMIT_TX_OPTIONS.maxWait,
+    Math.floor(left / 2),
+  );
   return {
-    maxWait: Math.floor(maxWait * share),
-    timeout: Math.floor(timeout * share),
+    maxWait,
+    timeout: Math.min(CHECKOUT_PRE_COMMIT_TX_OPTIONS.timeout, left - maxWait),
   };
 }
 
