@@ -108,15 +108,15 @@ graph TD
     E --> I[consultee-user789/]
     E --> J[consultee-user321/]
 
-    G --> K["1704067200000_resume.pdf<br/>(Original: resume.pdf)"]
-    G --> L["1704067201000_tax_return.pdf<br/>(Original: 2023_tax_return.pdf)"]
-    G --> M["1704067202000_cover_letter.docx<br/>(Original: cover letter.docx)"]
+    G --> K["{uuid}.{commitUuid}.pdf<br/>(Original: resume.pdf)"]
+    G --> L["{uuid}.{commitUuid}.pdf<br/>(Original: 2023_tax_return.pdf)"]
+    G --> M["{uuid}.{commitUuid}.docx<br/>(Original: cover letter.docx)"]
 
-    H --> N["1704067300000_portfolio.pdf"]
-    H --> O["1704067301000_references.pdf"]
+    H --> N["{uuid}.{commitUuid}.pdf"]
+    H --> O["{uuid}.{commitUuid}.pdf"]
 
-    I --> P["1704067400000_transcript.pdf"]
-    J --> Q["1704067500000_diploma.jpg"]
+    I --> P["{uuid}.{commitUuid}.pdf"]
+    J --> Q["{uuid}.{commitUuid}.jpg"]
 
     %% Cleanup Process
     R[Daily Cleanup Process] --> S{Scan Each Folder}
@@ -134,12 +134,12 @@ graph TD
     CC --> DD[Generate Folder Path]
     AA -->|No| DD
     DD --> EE["appointments/{appointmentId}/<br/>consultee-{consulteeId}/"]
-    EE --> FF[Upload File with Timestamp]
+    EE --> FF[Stage, check, publish under a fresh key]
 
     %% File Naming Convention
-    GG[Original Filename] --> HH[Sanitize Special Characters]
-    HH --> II[Add Timestamp Prefix]
-    II --> JJ["timestamp_sanitized_filename.ext"]
+    GG[Original Filename kept on the row] --> HH["Grant key {uuid}.{ext} in upload-staging"]
+    HH --> II[Commit mints a commit uuid]
+    II --> JJ["{uuid}.{commitUuid}.{ext}"]
 
     style B fill:#e1f5fe
     style C fill:#f3e5f5
@@ -164,16 +164,16 @@ documents/                                              # Private bucket (signed
 ├── appointments/
 │   └── {appointmentId}/
 │       ├── consultee-{consulteeId}/
-│       │   └── {timestamp}_{sanitized_filename}        # Learner deliverables & revisions (v1..v10)
+│       │   └── {uuid}.{commitUuid}.{ext}               # Learner deliverables & revisions (v1..v10)
 │       └── consultant-{consultantProfileId}/
-│           └── {timestamp}_{sanitized_filename}        # Consultant feedback files & standalone handouts
+│           └── {uuid}.{commitUuid}.{ext}               # Consultant feedback files & standalone handouts
 ├── plans/
 │   └── {consultation|subscription|webinar|class}-plans/
 │       └── {planId}/
-│           └── {timestamp}_{sanitized_filename}        # Plan materials (max 25 per plan)
+│           └── {uuid}.{commitUuid}.{ext}               # Plan materials (max 25 per plan)
 └── verification/
-    └── {consultantProfileId}/
-        └── {timestamp}_{sanitized_filename}            # Consultant profile verification documents
+    └── {userId}/
+        └── {uuid}.{commitUuid}.{ext}                   # Consultant profile verification documents
 ```
 
 ### Naming Conventions
@@ -194,7 +194,7 @@ Every bucket the app provisions has one explicit policy in `lib/storage/bucket-p
 | `documents`           | private    | 10 MB | `lib/documents/file-policy.ts` (PDF, Office, images, text, CSV) |
 | `plan-images`         | public     | 5 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
 | `profile-images`      | public     | 2 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
-| `organization-images` | public     | 5 MB  | JPEG, PNG, WebP, SVG                                            |
+| `organization-images` | public     | 5 MB  | JPEG, PNG, WebP                                                 |
 | `recordings-previews` | public     | 50 MB | MP4, WebM, JPEG, PNG, WebP                                      |
 | `support-attachments` | private    | 20 MB | `lib/support/attachment-policy.ts`                              |
 | `upload-staging`      | private    | 10 MB | Union of every staged target's types (documents and images)     |

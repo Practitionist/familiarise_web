@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import Image from "next/image";
 import { ImageIcon, X, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,21 +70,21 @@ export function PlanImageUploader({
   progress = null,
   className,
 }: Readonly<IPlanImageUploaderProps>) {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
-  // Each preview URL is revoked when it is replaced and on unmount.
+  // The preview is the parent's staged file, so a change the parent refuses never shows.
+  const stagedFile = staged?.kind === "upload" ? staged.file : null;
+  const previewUrl = useMemo(
+    () => (stagedFile ? URL.createObjectURL(stagedFile) : null),
+    [stagedFile],
+  );
   useEffect(
     () => () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     },
     [previewUrl],
   );
-
-  const replacePreview = useCallback((file: File | null) => {
-    setPreviewUrl(file ? URL.createObjectURL(file) : null);
-  }, []);
 
   let displayImage = currentImageUrl ?? null;
   if (staged?.kind === "upload") displayImage = previewUrl;
@@ -106,18 +106,16 @@ export function PlanImageUploader({
         return;
       }
 
-      replacePreview(file);
       onStage({ kind: "upload", file });
     },
-    [toast, onStage, replacePreview],
+    [toast, onStage],
   );
 
   // Removing a not-yet-saved pick just drops it; removing the saved image is staged.
   const handleRemove = useCallback(() => {
     const pickedOnly = staged?.kind === "upload" || !currentImageUrl;
-    replacePreview(null);
     onStage(pickedOnly ? null : { kind: "remove" });
-  }, [staged, currentImageUrl, onStage, replacePreview]);
+  }, [staged, currentImageUrl, onStage]);
 
   return (
     <div className={cn("space-y-3", className)}>

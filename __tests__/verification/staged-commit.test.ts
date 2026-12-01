@@ -266,6 +266,36 @@ it("deletes the fresh copy and the staged object when the quota recheck refuses"
   expect(fakeStorage.has("upload-staging", `documents/${grant}`)).toBe(false);
 });
 
+it("answers both overlapping commits of one grant for the last free slot with the saved row", async () => {
+  for (let i = 0; i < 4; i++) {
+    mockRows.push({
+      id: `open_${i}`,
+      uploadedByUserId: "u1",
+      verificationId: null,
+      storagePath: `verification/u1/open-${i}.pdf`,
+      fileSize: 8,
+    });
+  }
+  const grant = await upload();
+  let second: Promise<Response> | null = null;
+  mockHooks.beforeTransaction = async () => {
+    mockHooks.beforeTransaction = null;
+    second = commit(grant);
+    await second;
+  };
+  const first = await commit(grant);
+  const secondRes = await second!;
+  expect(secondRes.status).toBe(200);
+  expect(first.status).toBe(200);
+  const saved = mockRows.filter((r) =>
+    r.storagePath.startsWith(grant.slice(0, -".pdf".length)),
+  );
+  expect(saved).toHaveLength(1);
+  expect((await first.json()).data.id).toBe(saved[0]!.id);
+  expect((await secondRes.json()).data.id).toBe(saved[0]!.id);
+  expect(fakeStorage.keys("documents")).toEqual([saved[0]!.storagePath]);
+});
+
 describe("a row removed by cleanup, then a replay of its grant", () => {
   async function commitThenRemove(): Promise<string> {
     const grant = await upload();

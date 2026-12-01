@@ -366,9 +366,9 @@ by the draft.
 
 Both verification inputs are labeled "(needed to get listed)": providing
 LinkedIn + ≥1 uploaded document submits the verification immediately;
-skipping defers to the dashboard (decision #12). Only documents that actually
-persisted (uploaded records or uploads with a storage URL) count toward the
-package — see `isPersistableVerificationDoc()` in onboarding-shared.ts.
+skipping defers to the dashboard (decision #12). Only a document with a
+server-issued upload id counts toward the package — see
+`isPersistableVerificationDoc()` in onboarding-shared.ts.
 
 Uses `VerificationDocumentUpload` component (drag & drop, progress, status badges).
 
@@ -692,10 +692,11 @@ Step 5: RETURN
   └─ { success: true, user, verificationWarning?, verificationDeferred? }
 ```
 
-> "Persistable document" = an existing record uploaded earlier via
-> `/api/verification/documents/commit`, or an onboarding upload carrying its storage
-> URL (`isPersistableVerificationDoc`). The same predicate gates both the
-> deferral decision and what `submitVerificationRequest` persists.
+> "Persistable document" = an entry carrying the server-issued id of a row
+> committed through `/api/verification/documents/commit`; an entry without an
+> id, or flagged `isOnboardingUpload`, is not (`isPersistableVerificationDoc`).
+> The same predicate gates both the deferral decision and what
+> `submitVerificationRequest` persists.
 
 ### Availability Slot Sync
 

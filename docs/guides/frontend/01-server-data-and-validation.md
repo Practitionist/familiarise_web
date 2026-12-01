@@ -54,14 +54,15 @@ the image pair in `lib/storage/image-upload.ts`):
   publishes under a name no earlier commit used
   (`<folder>/<upload uuid>.<commit uuid>.<ext>`), so a replaced or deleted
   file's name never becomes current again and deleting it can never remove the
-  file a row now shows. A refused commit deletes its staged object and its
-  fresh copy; a write of unknown outcome (a lost commit acknowledgement, a
-  dropped connection) keeps both for the retry or the orphan sweep
-  (`settlePublishedWrite`). Removing an image clears the column by
-  compare-and-swap first and deletes the object after; a failed delete is left
-  to the orphan sweep. Staging holds up to 50 MB, the largest staged target's
-  cap (the intro video); each target's own cap and types are enforced at its
-  grant and at its commit.
+  file a row now shows. A refused commit deletes its staged object and any
+  fresh copy; a commit that loses its compare-and-swap deletes only its fresh
+  copy and keeps the staged object for a retry; a write of unknown outcome (a
+  lost commit acknowledgement, a dropped connection) keeps both for the retry
+  or the orphan sweep (`settlePublishedWrite`). Removing an image clears the
+  column by compare-and-swap first and deletes the object after; a failed
+  delete is left to the orphan sweep. Staging holds up to 50 MB, the largest
+  staged target's cap (the intro video); each target's own cap and types are
+  enforced at its grant and at its commit.
 - **Note that `normalizeDeclaredMime` is not the check.** It only canonicalises
   the string `image/jpg` → `image/jpeg`; it inspects nothing. Reading it as
   "we normalised, therefore we verified" is the mistake to avoid.

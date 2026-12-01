@@ -16,6 +16,8 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 const calls: string[] = [];
 // The public buckets' objects, as `bucket/path`; a copy onto one answers 409 like Storage.
 const published = new Set<string>();
+/** Staged objects a commit has deleted; a copy from one answers 404 as storage does. */
+const goneStaged = new Set<string>();
 // A delete of `held.key` waits until the test releases it.
 const held: { key: string | null; reached: () => void; release: () => void } = {
   key: null,
@@ -32,6 +34,7 @@ const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
     });
   }
   published.delete(`${bucket}/${path}`);
+  if (bucket === "upload-staging") goneStaged.add(path);
   return true;
 });
 const mockHead = jest.fn();
@@ -53,6 +56,12 @@ const mockCopy = jest.fn(
   > => {
     const destination = `${opts.destinationBucket}/${to}`;
     calls.push(`copy:${bucket}/${from}->${destination}`);
+    if (bucket === "upload-staging" && goneStaged.has(from)) {
+      return {
+        data: null,
+        error: { status: 404, statusCode: "404", message: "Object not found" },
+      };
+    }
     if (published.has(destination)) {
       return {
         data: null,
@@ -215,6 +224,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
   published.clear();
+  goneStaged.clear();
   held.key = null;
   column.image = null;
 });
@@ -469,6 +479,8 @@ describe("commitImageUpload", () => {
 
   it("publishes two commits of one grant under different public keys", async () => {
     stored(PNG);
+    // X's staged object survives its first commit, so the replay can copy it.
+    mockDeleteAsset.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await commitImageUpload(avatar, path());
     await commitImageUpload(avatar, pathY);
     expect(await commitImageUpload(avatar, path())).toMatchObject({
