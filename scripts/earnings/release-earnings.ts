@@ -27,6 +27,10 @@ import {
 } from "@prisma/client";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
+import {
+  MEMBER_OVERAGE_UNPAID_PAYMENT,
+  NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
+} from "@/lib/payments/billing/overage-base-carve";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 
@@ -83,20 +87,24 @@ const ACTIVE_DISPUTE = {
 } satisfies Prisma.DisputeWhereInput;
 
 /**
- * Money owed back on a payment, one clause per reason. A payment matching any
- * clause funds no payout: release, batching and both claim gates read these.
+ * Money owed on a payment, back to the buyer or still due from a member, one
+ * clause per reason. A payment matching any clause funds no payout: release,
+ * the trust release and batching read every clause, the claim gates the
+ * refund and dispute ones.
  */
 export const MONEY_OWED_PAYMENT = {
   refundInFlight: { refunds: { some: REFUND_IN_FLIGHT } },
   activeDispute: { disputes: { some: ACTIVE_DISPUTE } },
   refundOwed: { refundOwedKey: { not: null } },
+  memberOverageUnpaid: MEMBER_OVERAGE_UNPAID_PAYMENT,
 } satisfies Record<string, Prisma.PaymentWhereInput>;
 
-/** The same three clauses negated: nothing is owed back on the payment. */
+/** The same clauses negated: nothing is owed on the payment. */
 export const NO_MONEY_OWED_PAYMENT = {
   refunds: { none: REFUND_IN_FLIGHT },
   disputes: { none: ACTIVE_DISPUTE },
   refundOwedKey: null,
+  ...NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
 } satisfies Prisma.PaymentWhereInput;
 
 /** Every live session of the booking has been delivered. */
