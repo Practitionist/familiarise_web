@@ -60,6 +60,8 @@ export async function recordParticipants(
     status?: ParticipantStatus;
     /** Set by the event checkouts only: a 1:1 booking writes no seat history. */
     seatRegistration?: SeatRegistration;
+    /** The instant the checkout decided the sale on; the hold this write opens starts there. */
+    holdStartedAt?: Date;
   } = {},
 ): Promise<void> {
   if (entries.length === 0) return;
@@ -67,7 +69,7 @@ export async function recordParticipants(
   // rejected upstream, but the join accepts one user once and so must we.
   const seen = new Set<string>();
   // The hold this write starts: a new seat, a staff row taken over, or a released seat bought again.
-  const holdStartedAt = new Date();
+  const holdStartedAt = opts.holdStartedAt ?? new Date();
   const data = entries
     .filter((e) => (seen.has(e.userId) ? false : (seen.add(e.userId), true)))
     .map((e) => ({

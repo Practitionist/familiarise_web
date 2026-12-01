@@ -18,6 +18,29 @@ jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
 );
 
+/** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier read of the same seat is `skip`ped. */
+const mockPriorSeatRead = {
+  skip: 0,
+  release: null as null | (() => Promise<void>),
+};
+jest.mock("../../../lib/payments/checkout/seats", () => {
+  const actual = jest.requireActual("../../../lib/payments/checkout/seats");
+  return {
+    ...actual,
+    findPriorSeatPayment: async (...args: unknown[]) => {
+      const prior = await actual.findPriorSeatPayment(...args);
+      if (mockPriorSeatRead.skip > 0) {
+        mockPriorSeatRead.skip -= 1;
+        return prior;
+      }
+      const release = mockPriorSeatRead.release;
+      mockPriorSeatRead.release = null;
+      await release?.();
+      return prior;
+    },
+  };
+});
+
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { Tx } from "../../../lib/prisma";
@@ -38,6 +61,9 @@ function clientIn(zone: string) {
     }),
   });
 }
+
+const ordersOf = (appointmentId: string, userId: string) =>
+  prisma.payment.count({ where: { appointmentId, userId } });
 
 const seatsOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.count({
@@ -122,6 +148,7 @@ describe.each(["Asia/Kolkata", "UTC"])(
       expect(direct.startsAt).toEqual(ahead.startsAt);
       const sold = await checkoutOf(ahead);
       expect(sold.sessionStartsAt).toEqual(direct.startsAt);
+      expect(sold.heldAt!.getTime()).toBeLessThan(direct.startsAt.getTime());
 
       await expect(checkoutOf(started)).rejects.toMatchObject({
         code: "WEBINAR_STARTED",
@@ -129,3 +156,54 @@ describe.each(["Asia/Kolkata", "UTC"])(
     });
   },
 );
+
+describe("the clock the cutoff and the hold share", () => {
+  /** A webinar starting 1.5 seconds from now, and a buyer at its checkout. */
+  async function aboutToStart() {
+    const webinar = await seedWebinar({
+      capacity: 5,
+      startsAt: new Date(Date.now() + 1_500),
+    });
+    seatedOn.push(webinar.appointmentId);
+    return { webinar, buyer: await seedSeatBuyer() };
+  }
+
+  it("sells no seat and mints no order when the start passes while checkout waits on its last read", async () => {
+    const { webinar, buyer } = await aboutToStart();
+    // The checkout's last read before the seat write returns only once the session has started.
+    mockPriorSeatRead.skip = 1;
+    mockPriorSeatRead.release = async () => {
+      while (Date.now() <= webinar.startsAt.getTime() + 100) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+
+    const refusal = await handleCheckout(
+      seatCheckoutInput(webinar, `crossing-${randomUUID()}`),
+      buyer.userId,
+    ).catch((error: unknown) => error);
+
+    expect(mockPriorSeatRead.release).toBeNull();
+    expect(refusal).toMatchObject({ code: "WEBINAR_STARTED" });
+    expect(await seatsOf(webinar.appointmentId, buyer.userId)).toBe(0);
+    expect(await ordersOf(webinar.appointmentId, buyer.userId)).toBe(0);
+  });
+
+  it("holds from the instant it decided on when the read returns before the start", async () => {
+    const { webinar, buyer } = await aboutToStart();
+
+    await handleCheckout(
+      seatCheckoutInput(webinar, `control-${randomUUID()}`),
+      buyer.userId,
+    );
+
+    const seat = await prisma.appointmentParticipant.findFirstOrThrow({
+      where: { appointmentId: webinar.appointmentId, userId: buyer.userId },
+      select: { holdStartedAt: true },
+    });
+    expect(seat.holdStartedAt!.getTime()).toBeLessThan(
+      webinar.startsAt.getTime(),
+    );
+    expect(await ordersOf(webinar.appointmentId, buyer.userId)).toBe(1);
+  });
+});

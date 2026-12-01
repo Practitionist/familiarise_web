@@ -120,6 +120,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           organizationId?: string | null;
         } | null = null;
         let priorSeat: PriorSeatPayment | null = null;
+        let seatHeldAt: Date | null = null;
         let eventPricePaise: number | null = null;
 
         const skipPayment =
@@ -224,6 +225,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             createdAppointment = webinarResult.appointment;
             bookedPlan = webinarResult.plan;
             priorSeat = webinarResult.priorSeat;
+            seatHeldAt = webinarResult.heldAt;
             eventPricePaise = webinarResult.amount;
             engagementsForCap = 1;
             break;
@@ -283,6 +285,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           bookedPlan,
           skipPayment,
           priorSeat,
+          seatHeldAt,
           eventPricePaise,
         });
         // No capture follows a free seat, so its booked notice commits with the join here.

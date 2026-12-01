@@ -94,15 +94,6 @@ export async function handleWebinarCheckout(
     );
   }
 
-  // Sales close when the session starts; a seat held before it and paid inside its hold is honoured at capture.
-  const sessionStartsAt = await webinarSessionStartsAt(
-    tx,
-    webinar.appointment.id,
-  );
-  if (!sessionStartsAt || webinarSaleClosed(sessionStartsAt)) {
-    throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
-  }
-
   // Check if user is already registered for this webinar
   const isAlreadyRegistered = isUserRegisteredForWebinar([webinar], userId);
   if (isAlreadyRegistered) {
@@ -113,6 +104,9 @@ export async function handleWebinarCheckout(
   let appointment = webinar.appointment;
   // Read before the revive below, which would make a left seat look held again.
   let priorSeat: PriorSeatPayment | null = null;
+  /** The instant the sale was decided on, and the hold it opened starts at. */
+  let heldAt: Date | null = null;
+  let sessionStartsAt: Date | null = null;
   if (!appointment) {
     // Webinar appointments are SHARED across registrants — multiple
     // attendees from different orgs can join the same webinar. So we
@@ -149,11 +143,19 @@ export async function handleWebinarCheckout(
     // webinar can seat B2C attendees and members of several orgs, and each
     // org sees, pays for and reports on only its own seats.
     priorSeat = await findPriorSeatPayment(tx, userId, appointment.id);
+    // Sales close when the session starts. The cutoff and the hold share one instant, taken at the
+    // seat write; a seat held before the start and paid inside its hold is honoured at capture.
+    sessionStartsAt = await webinarSessionStartsAt(tx, appointment.id);
+    heldAt = new Date();
+    if (!sessionStartsAt || webinarSaleClosed(sessionStartsAt, heldAt)) {
+      throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
+    }
     await recordParticipants(
       tx,
       appointment.id,
       [{ userId, role: "CONSULTEE" }],
       {
+        holdStartedAt: heldAt,
         status: _skipPayment ? "CONFIRMED" : "HELD",
         organizationId: payerOrganizationId,
         seatRegistration: seatRegistrationFor(priorSeat, userId, "WEBINAR"),
@@ -169,7 +171,14 @@ export async function handleWebinarCheckout(
     });
   }
 
-  return { appointment, plan, amount: plan.price, priorSeat, sessionStartsAt };
+  return {
+    appointment,
+    plan,
+    amount: plan.price,
+    priorSeat,
+    heldAt,
+    sessionStartsAt,
+  };
 }
 
 /**

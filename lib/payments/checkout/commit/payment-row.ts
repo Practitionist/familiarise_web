@@ -44,6 +44,8 @@ export async function writeCheckoutPayment(
     skipPayment: boolean;
     /** The buyer's earlier payment on this event, read by the handler before its revive; null otherwise. */
     priorSeat: PriorSeatPayment | null;
+    /** The instant the handler decided the seat sale on; a re-mint's hold starts there too. */
+    seatHeldAt?: Date | null;
     /** The event's price as the handler read it under the checkout lock; null for a 1:1 booking. */
     eventPricePaise: number | null;
   },
@@ -226,7 +228,7 @@ export async function writeCheckoutPayment(
     // A new hold on the seat this order funds: the seat is dated from it, not from the lapsed attempt.
     await tx.appointmentParticipant.updateMany({
       where: { paymentId: priorSeatPayment.id, role: "CONSULTEE" },
-      data: { holdStartedAt: new Date() },
+      data: { holdStartedAt: carried.seatHeldAt ?? new Date() },
     });
     await tombstonePriorIntent(
       tx,
