@@ -131,6 +131,8 @@ function setupHappyClaim() {
     currency: "INR",
     paymentGateway: "RAZORPAY",
     createdAt: new Date(),
+    // As the send boundary reads it: the claim recorded the fund account it sends to.
+    sentFundAccountId: FUND_ACCT,
     orgPayoutAccount: SNAPSHOT_ACCOUNT,
   });
   // The batched earnings still owe what the payout was minted for.
@@ -409,10 +411,10 @@ describe("processOrgPayout — live submission gating", () => {
       .mockResolvedValueOnce([{ id: PAYOUT_ID }])
       .mockResolvedValueOnce([]);
     setupHappyClaim();
-    // The row is APPROVED: the claim lands only if its WHERE admits APPROVED.
+    // The row is APPROVED: the claim lands only if its WHERE admits APPROVED; the first-send stamp names no status.
     mockedPrisma.organizationPayout.updateMany.mockImplementation(
-      async (args: { where: { status: { in: string[] } } }) => ({
-        count: args.where.status.in.includes("APPROVED") ? 1 : 0,
+      async (args: { where: { status?: { in: string[] } } }) => ({
+        count: args.where.status?.in.includes("APPROVED") ? 1 : 0,
       }),
     );
     setupVerifiedAccount();
