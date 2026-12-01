@@ -704,7 +704,13 @@ export async function restoreSessionCredits(input: {
             eligible,
             seatLive,
           });
-          const asked = Number(ledger.unitPaise) * input.sessions;
+          const unit = Number(ledger.unitPaise);
+          // Returning the last purchased session when none was delivered gives back the unit's rounding remainder too.
+          const returnsLast =
+            eligible === ledger.heldCount &&
+            unit * input.sessions ===
+              unit * eligible - (creditValue - stillUsed);
+          const asked = returnsLast ? stillUsed : unit * input.sessions;
           const refundRow = await tx.refund.create({
             data: {
               paymentId: payment.id,
@@ -886,7 +892,10 @@ async function subscriptionCreditBounds(
   const status = row?.subscription?.status;
   const seatLive = status !== "CANCELLED" && status !== "COMPLETED";
   return {
-    ledger: { unitPaise: BigInt(creditValue) / BigInt(Math.max(total, 1)) },
+    ledger: {
+      unitPaise: BigInt(creditValue) / BigInt(Math.max(total, 1)),
+      heldCount: total,
+    },
     eligible: seatLive ? 0 : Math.max(0, total - delivered),
     seatLive,
   };
