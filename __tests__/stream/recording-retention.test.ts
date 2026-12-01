@@ -307,6 +307,7 @@ describe("expireRecordings", () => {
       title: "Career review",
       meeting: {
         occurrence: {
+          ordinal: 1,
           appointment: {
             id: "apt_1",
             organizationId: null,
@@ -324,6 +325,7 @@ describe("expireRecordings", () => {
       recordingId: "soon",
       recordingTitle: "Career review",
       deadline: expect.any(Date),
+      ordinal: 1,
       appointment: {
         id: "apt_1",
         organizationId: null,

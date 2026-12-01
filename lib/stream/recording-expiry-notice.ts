@@ -21,22 +21,49 @@ const lastDay = (deadline: Date) =>
     timeZone: "Asia/Kolkata",
   });
 
+/** Of `candidates`, those the playback route would let play this recording now. */
+async function canStillWatch(
+  candidates: string[],
+  target: { id: string; appointmentId: string; ordinal: number },
+): Promise<string[]> {
+  // Dynamic import: recording-slots reads the retention module, which loads this one.
+  const { viewerPlaybackAccess } = await import("@/lib/stream/recording-slots");
+  const watchers: string[] = [];
+  for (const userId of candidates) {
+    const access = await viewerPlaybackAccess(userId, {
+      ...target,
+      expired: false,
+    });
+    if (access.allowed) watchers.push(userId);
+  }
+  return watchers;
+}
+
 /**
- * Ring everyone the recording-ready notice reaches (`getEventAttendeeIds`) and
- * email only its host, the live CONSULTANT rows among them. Both channels are
- * claimed per recording and deadline (`IdempotencyRecord`), so a later run, or
- * the same run repeated, stages nothing new.
+ * Ring those of the recording-ready audience (`getEventAttendeeIds`) who may
+ * still play the recording (`viewerPlaybackAccess`), and email only the host, the
+ * live CONSULTANT rows among them. Both channels are claimed per recording and
+ * deadline (`IdempotencyRecord`), so a later run, or the same run repeated, stages nothing new.
  */
 export async function stageRecordingExpiringNotice(args: {
   recordingId: string;
   recordingTitle: string;
   deadline: Date;
+  /** The recording's session: which run of the plan, and which session of it. */
+  ordinal: number;
   appointment: Parameters<typeof getEventAttendeeIds>[0] & {
     id: string;
     organizationId: string | null;
   };
 }): Promise<number> {
-  const userIds = await getEventAttendeeIds(args.appointment);
+  const userIds = await canStillWatch(
+    await getEventAttendeeIds(args.appointment),
+    {
+      id: args.recordingId,
+      appointmentId: args.appointment.id,
+      ordinal: args.ordinal,
+    },
+  );
   if (userIds.length === 0) return 0;
   const once = `${args.recordingId}:${args.deadline.toISOString().slice(0, 10)}`;
   const dashboardUrl = appointmentRecordingsHref(

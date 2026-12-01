@@ -626,6 +626,7 @@ async function warnExpiringRecordings(
             select: {
               occurrence: {
                 select: {
+                  ordinal: true,
                   appointment: {
                     select: {
                       id: true,
@@ -640,12 +641,14 @@ async function warnExpiringRecordings(
           },
         },
       });
-      const appointment = row?.meeting?.occurrence?.appointment;
-      if (!row || !appointment) continue;
+      const occurrence = row?.meeting?.occurrence;
+      const appointment = occurrence?.appointment;
+      if (!row || !occurrence || !appointment) continue;
       await stageRecordingExpiringNotice({
         recordingId: candidate.id,
         recordingTitle: row.title,
         deadline,
+        ordinal: occurrence.ordinal,
         appointment: {
           id: appointment.id,
           organizationId: appointment.organizationId,
