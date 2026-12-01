@@ -22,13 +22,16 @@ import {
   notifyDocumentReviewOutcome,
 } from "@/lib/documents/document-notify";
 import {
+  DOCUMENT_WRITE_REFUSALS,
   UploadedFileSchema,
-  discardRefusedUpload,
   documentRowData,
   lockAppointment,
+  ofGrant,
+  publishPartyUpload,
+  requirePartyGrant,
   requireWritableParty,
-  verifyPartyUpload,
 } from "@/lib/documents/upload-pipeline";
+import { settlePublishedWrite } from "@/lib/storage/upload-staging";
 
 type RouteContext = {
   params: Promise<{ appointmentId: string; documentId: string }>;
@@ -71,13 +74,14 @@ export async function POST(request: Request, { params }: RouteContext) {
     const preflight = await resolveDocumentParty(prisma, appointmentId, userId);
     if (!preflight) throw new FileRouteError("NOT_FOUND");
     if (preflight.role !== "expert") throw new FileRouteError("FORBIDDEN");
-    // A committed reply replays without re-verifying storage: the object may
-    // have been swept, and the transaction below owns the authoritative lookup.
+    if (body.reply) requirePartyGrant(preflight, body.reply.storagePath);
+    // A committed reply replays before any storage call; the transaction
+    // below owns the authoritative lookup.
     const committedReply = body.reply
       ? await prisma.appointmentDocument.findFirst({
           where: {
             appointmentId,
-            storagePath: body.reply.storagePath,
+            storagePath: ofGrant(body.reply.storagePath),
             deletedAt: null,
             uploadedByRole: "CONSULTANT",
           },
@@ -89,71 +93,130 @@ export async function POST(request: Request, { params }: RouteContext) {
     try {
       const stored =
         body.reply && !committedReply
-          ? await verifyPartyUpload(preflight, body.reply)
+          ? await publishPartyUpload(preflight, body.reply)
           : null;
-      outcome = await withVersionConflictRetry(() =>
-        prisma.$transaction(async (tx) => {
-          await lockAppointment(tx, appointmentId);
+      const write = () =>
+        withVersionConflictRetry(() =>
+          prisma.$transaction(async (tx) => {
+            await lockAppointment(tx, appointmentId);
 
-          // A replay of a request whose response was lost returns the rows the
-          // first attempt wrote, before the window and status checks can turn
-          // a success into a refusal.
-          const replayedReply = body.reply
-            ? await tx.appointmentDocument.findFirst({
+            // A replay of a request whose response was lost returns the rows the
+            // first attempt wrote, before the window and status checks can turn
+            // a success into a refusal.
+            const replayedReply = body.reply
+              ? await tx.appointmentDocument.findFirst({
+                  where: {
+                    appointmentId,
+                    storagePath: ofGrant(body.reply.storagePath),
+                    deletedAt: null,
+                    uploadedByRole: "CONSULTANT",
+                  },
+                  select: {
+                    id: true,
+                    originalName: true,
+                    rootDocumentId: true,
+                    versionNo: true,
+                  },
+                })
+              : null;
+            if (replayedReply) {
+              const target = await tx.appointmentDocument.findFirst({
+                where: { id: documentId, appointmentId, deletedAt: null },
+                select: {
+                  id: true,
+                  originalName: true,
+                  rootDocumentId: true,
+                  versionNo: true,
+                  reviewStatus: true,
+                },
+              });
+              if (!target) throw new FileRouteError("NOT_FOUND");
+              // The reply must belong to the target's thread; a replay against
+              // an unrelated document is not a replay of this request.
+              const replyRoot =
+                replayedReply.rootDocumentId ?? replayedReply.id;
+              const targetRoot = target.rootDocumentId ?? target.id;
+              if (replyRoot !== targetRoot)
+                throw new FileRouteError("NOT_FOUND");
+              return {
+                party: null,
+                doc: target,
+                statusChanged: false,
+                nextStatus: target.reviewStatus,
+                reply: replayedReply,
+              };
+            }
+
+            // A retried close without a reply file finds the status it set and
+            // answers as the first write did.
+            if (
+              !body.reply &&
+              body.reviewStatus &&
+              CLOSED.has(body.reviewStatus)
+            ) {
+              const closed = await tx.appointmentDocument.findFirst({
                 where: {
+                  id: documentId,
                   appointmentId,
-                  storagePath: body.reply.storagePath,
                   deletedAt: null,
-                  uploadedByRole: "CONSULTANT",
+                  uploadedByRole: "CONSULTEE",
+                  reviewStatus: body.reviewStatus,
                 },
                 select: {
                   id: true,
                   originalName: true,
                   rootDocumentId: true,
                   versionNo: true,
+                  reviewStatus: true,
+                  reviewNotes: true,
                 },
-              })
-            : null;
-          if (replayedReply) {
-            const target = await tx.appointmentDocument.findFirst({
-              where: { id: documentId, appointmentId, deletedAt: null },
-              select: {
-                id: true,
-                originalName: true,
-                rootDocumentId: true,
-                versionNo: true,
-                reviewStatus: true,
-              },
-            });
-            if (!target) throw new FileRouteError("NOT_FOUND");
-            // The reply must belong to the target's thread; a replay against
-            // an unrelated document is not a replay of this request.
-            const replyRoot = replayedReply.rootDocumentId ?? replayedReply.id;
-            const targetRoot = target.rootDocumentId ?? target.id;
-            if (replyRoot !== targetRoot) throw new FileRouteError("NOT_FOUND");
-            return {
-              party: null,
-              doc: target,
-              statusChanged: false,
-              nextStatus: target.reviewStatus,
-              reply: replayedReply,
-            };
-          }
+              });
+              // A newer learner version supersedes the close; the main path answers SUPERSEDED.
+              const superseded =
+                closed !== null &&
+                (await tx.appointmentDocument.count({
+                  where: {
+                    deletedAt: null,
+                    uploadedByRole: "CONSULTEE",
+                    versionNo: { gt: closed.versionNo },
+                    OR: [
+                      { id: closed.rootDocumentId ?? closed.id },
+                      { rootDocumentId: closed.rootDocumentId ?? closed.id },
+                    ],
+                  },
+                })) > 0;
+              if (
+                closed &&
+                !superseded &&
+                (body.reviewNotes === undefined ||
+                  (body.reviewNotes || null) === closed.reviewNotes)
+              ) {
+                return {
+                  party: null,
+                  doc: closed,
+                  statusChanged: false,
+                  nextStatus: closed.reviewStatus,
+                  reply: null,
+                };
+              }
+            }
 
-          // A retried close without a reply file finds the status it set and
-          // answers as the first write did.
-          if (
-            !body.reply &&
-            body.reviewStatus &&
-            CLOSED.has(body.reviewStatus)
-          ) {
-            const closed = await tx.appointmentDocument.findFirst({
+            // The pre-read skipped verification because a row existed. If that
+            // row vanished before the lock, refuse rather than write a reply
+            // whose object was never checked.
+            if (body.reply && !stored) {
+              throw new FileRouteError("STORAGE_MISSING");
+            }
+
+            const party = await requireWritableParty(tx, appointmentId, userId);
+            if (party.role !== "expert") throw new FileRouteError("FORBIDDEN");
+
+            const doc = await tx.appointmentDocument.findFirst({
               where: {
                 id: documentId,
                 appointmentId,
                 deletedAt: null,
                 uploadedByRole: "CONSULTEE",
-                reviewStatus: body.reviewStatus,
               },
               select: {
                 id: true,
@@ -161,161 +224,105 @@ export async function POST(request: Request, { params }: RouteContext) {
                 rootDocumentId: true,
                 versionNo: true,
                 reviewStatus: true,
-                reviewNotes: true,
+                isStorageMissing: true,
               },
             });
-            // A newer learner version supersedes the close; the main path answers SUPERSEDED.
-            const superseded =
-              closed !== null &&
-              (await tx.appointmentDocument.count({
-                where: {
-                  deletedAt: null,
-                  uploadedByRole: "CONSULTEE",
-                  versionNo: { gt: closed.versionNo },
-                  OR: [
-                    { id: closed.rootDocumentId ?? closed.id },
-                    { rootDocumentId: closed.rootDocumentId ?? closed.id },
-                  ],
-                },
-              })) > 0;
+            if (!doc) throw new FileRouteError("NOT_FOUND");
+            if (doc.isStorageMissing)
+              throw new FileRouteError("STORAGE_MISSING");
+            const rootId = doc.rootDocumentId ?? doc.id;
+            const newerLearnerVersion = {
+              deletedAt: null,
+              uploadedByRole: "CONSULTEE" as const,
+              versionNo: { gt: doc.versionNo },
+            };
+            const newer = await tx.appointmentDocument.count({
+              where: {
+                ...newerLearnerVersion,
+                OR: [{ id: rootId }, { rootDocumentId: rootId }],
+              },
+            });
+            if (newer > 0) throw new FileRouteError("SUPERSEDED");
+
+            const nextStatus = body.reviewStatus ?? doc.reviewStatus;
+            const statusChanged = nextStatus !== doc.reviewStatus;
             if (
-              closed &&
-              !superseded &&
-              (body.reviewNotes === undefined ||
-                (body.reviewNotes || null) === closed.reviewNotes)
+              statusChanged &&
+              !isReviewTransitionAllowed(doc.reviewStatus, nextStatus)
             ) {
-              return {
-                party: null,
-                doc: closed,
-                statusChanged: false,
-                nextStatus: closed.reviewStatus,
-                reply: null,
-              };
+              throw new FileRouteError("INVALID_REVIEW_TRANSITION");
             }
-          }
+            if (!statusChanged && CLOSED.has(doc.reviewStatus)) {
+              throw new FileRouteError("THREAD_CLOSED");
+            }
 
-          // The pre-read skipped verification because a row existed. If that
-          // row vanished before the lock, refuse rather than write a reply
-          // whose object was never checked.
-          if (body.reply && !stored) {
-            throw new FileRouteError("STORAGE_MISSING");
-          }
-
-          const party = await requireWritableParty(tx, appointmentId, userId);
-          if (party.role !== "expert") throw new FileRouteError("FORBIDDEN");
-
-          const doc = await tx.appointmentDocument.findFirst({
-            where: {
-              id: documentId,
-              appointmentId,
-              deletedAt: null,
-              uploadedByRole: "CONSULTEE",
-            },
-            select: {
-              id: true,
-              originalName: true,
-              rootDocumentId: true,
-              versionNo: true,
-              reviewStatus: true,
-              isStorageMissing: true,
-            },
-          });
-          if (!doc) throw new FileRouteError("NOT_FOUND");
-          if (doc.isStorageMissing) throw new FileRouteError("STORAGE_MISSING");
-          const rootId = doc.rootDocumentId ?? doc.id;
-          const newerLearnerVersion = {
-            deletedAt: null,
-            uploadedByRole: "CONSULTEE" as const,
-            versionNo: { gt: doc.versionNo },
-          };
-          const newer = await tx.appointmentDocument.count({
-            where: {
-              ...newerLearnerVersion,
-              OR: [{ id: rootId }, { rootDocumentId: rootId }],
-            },
-          });
-          if (newer > 0) throw new FileRouteError("SUPERSEDED");
-
-          const nextStatus = body.reviewStatus ?? doc.reviewStatus;
-          const statusChanged = nextStatus !== doc.reviewStatus;
-          if (
-            statusChanged &&
-            !isReviewTransitionAllowed(doc.reviewStatus, nextStatus)
-          ) {
-            throw new FileRouteError("INVALID_REVIEW_TRANSITION");
-          }
-          if (!statusChanged && CLOSED.has(doc.reviewStatus)) {
-            throw new FileRouteError("THREAD_CLOSED");
-          }
-
-          const reviewed = await tx.appointmentDocument.updateMany({
-            where: {
-              id: doc.id,
-              deletedAt: null,
-              uploadedByRole: "CONSULTEE",
-              reviewStatus: doc.reviewStatus,
-              ...(doc.rootDocumentId
-                ? {
-                    rootDocument: {
-                      is: { threadVersions: { none: newerLearnerVersion } },
-                    },
-                  }
-                : { threadVersions: { none: newerLearnerVersion } }),
-            },
-            data: {
-              ...(statusChanged && {
-                reviewStatus: nextStatus,
-                reviewedAt: new Date(),
-                reviewedById: userId,
-              }),
-              ...(body.reviewNotes !== undefined && {
-                reviewNotes: body.reviewNotes || null,
-              }),
-            },
-          });
-          if (reviewed.count === 0) throw new FileRouteError("SUPERSEDED");
-
-          let reply = null;
-          if (body.reply && stored) {
-            const slot = await resolveDocumentThreadSlot(tx, {
-              appointmentId,
-              parentDocumentId: doc.id,
-              uploadedByRole: "CONSULTANT",
-            });
-            reply = await tx.appointmentDocument.create({
-              data: documentRowData({
-                appointmentId,
-                party,
-                stored,
-                storagePath: body.reply.storagePath,
-                originalName: body.reply.originalName,
-                description: null,
-                parentDocumentId: doc.id,
-                rootDocumentId: slot.rootDocumentId,
-                versionNo: slot.versionNo,
-              }),
-              select: {
-                id: true,
-                originalName: true,
-                versionNo: true,
-                rootDocumentId: true,
+            const reviewed = await tx.appointmentDocument.updateMany({
+              where: {
+                id: doc.id,
+                deletedAt: null,
+                uploadedByRole: "CONSULTEE",
+                reviewStatus: doc.reviewStatus,
+                ...(doc.rootDocumentId
+                  ? {
+                      rootDocument: {
+                        is: { threadVersions: { none: newerLearnerVersion } },
+                      },
+                    }
+                  : { threadVersions: { none: newerLearnerVersion } }),
+              },
+              data: {
+                ...(statusChanged && {
+                  reviewStatus: nextStatus,
+                  reviewedAt: new Date(),
+                  reviewedById: userId,
+                }),
+                ...(body.reviewNotes !== undefined && {
+                  reviewNotes: body.reviewNotes || null,
+                }),
               },
             });
-          }
-          return { party, doc, statusChanged, nextStatus, reply };
-        }),
-      );
+            if (reviewed.count === 0) throw new FileRouteError("SUPERSEDED");
+
+            let reply = null;
+            if (body.reply && stored) {
+              const slot = await resolveDocumentThreadSlot(tx, {
+                appointmentId,
+                parentDocumentId: doc.id,
+                uploadedByRole: "CONSULTANT",
+              });
+              reply = await tx.appointmentDocument.create({
+                data: documentRowData({
+                  appointmentId,
+                  party,
+                  stored,
+                  storagePath: stored.copy.key,
+                  originalName: body.reply.originalName,
+                  description: null,
+                  parentDocumentId: doc.id,
+                  rootDocumentId: slot.rootDocumentId,
+                  versionNo: slot.versionNo,
+                }),
+                select: {
+                  id: true,
+                  originalName: true,
+                  versionNo: true,
+                  rootDocumentId: true,
+                },
+              });
+            }
+            return { party, doc, statusChanged, nextStatus, reply };
+          }),
+        );
+      // A replay answered without a publish leaves storage untouched.
+      outcome = stored
+        ? await settlePublishedWrite(
+            stored.copy,
+            DOCUMENT_WRITE_REFUSALS,
+            write,
+            (o) => (o.party && o.reply ? "written" : "replayed"),
+          )
+        : await write();
     } catch (error) {
-      // A storage timeout does not prove the object is bad; keep it for a retry.
-      const storageUnavailable =
-        error instanceof FileRouteError && error.code === "STORAGE_UNAVAILABLE";
-      if (body.reply && !storageUnavailable) {
-        await discardRefusedUpload({
-          appointmentId,
-          userId,
-          storagePath: body.reply.storagePath,
-        });
-      }
       if (error instanceof ThreadSlotError) {
         throw new FileRouteError(error.code);
       }

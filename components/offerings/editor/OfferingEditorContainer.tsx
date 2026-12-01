@@ -41,6 +41,7 @@ import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import type { OfferingManifest, OfferingType } from "./manifest";
 import {
   applySponsorPricingHintToManifest,
@@ -158,6 +159,8 @@ export function OfferingEditorContainer({
   const [stagedImage, setStagedImage] = React.useState<StagedPlanImage | null>(
     null,
   );
+  const [imageProgress, setImageProgress] =
+    React.useState<ImageUploadProgress | null>(null);
 
   const existingPlan = initialEvent ? adapter.planOf(initialEvent) : undefined;
   const copySource = duplicateOf ? adapter.planOf(duplicateOf) : undefined;
@@ -311,7 +314,12 @@ export function OfferingEditorContainer({
   const commitStagedImage = async (): Promise<boolean> => {
     if (!stagedImage || !planId) return true;
     try {
-      await commitPlanImage(adapter.imageType, planId, stagedImage);
+      await commitPlanImage(
+        adapter.imageType,
+        planId,
+        stagedImage,
+        setImageProgress,
+      );
       setStagedImage(null);
       return true;
     } catch (imageError) {
@@ -432,8 +440,11 @@ export function OfferingEditorContainer({
                   staged: stagedImage,
                   // Ignored mid-save so a staged image can't pair with a stale save.
                   onStage: (image) => {
-                    if (savingAction === null) setStagedImage(image);
+                    if (savingAction !== null) return;
+                    setStagedImage(image);
+                    setImageProgress(null);
                   },
+                  progress: imageProgress,
                 }
               : undefined
           }
