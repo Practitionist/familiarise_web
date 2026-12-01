@@ -583,8 +583,8 @@ export async function verifyRecordingUpload(
         if (aborted !== 1) throw new UploadSettledElsewhere();
         return { kind: "refused", code: refusal ?? "NOT_FOUND" };
       }
-      const meetingId =
-        row.meeting?.id ??
+      const meeting =
+        row.meeting ??
         (
           await findOrCreateOccurrenceMeetingTx(tx, {
             appointmentOccurrenceId: row.id,
@@ -594,7 +594,18 @@ export async function verifyRecordingUpload(
             endedReason: UPLOAD_ROOM_END,
             attendanceSettledAt: now,
           })
-        ).meeting.id;
+        ).meeting;
+      // A room saved by a visit that won the insert race may be recording by now.
+      if (meeting.isRecording) {
+        const aborted = await settleAssembledUploadTx(
+          tx,
+          session.id,
+          "ABORTED",
+        );
+        if (aborted !== 1) throw new UploadSettledElsewhere();
+        return { kind: "refused", code: "RECORDING_IN_PROGRESS" };
+      }
+      const meetingId = meeting.id;
       const group = consentRegimeFor(row.appointment) === "ACKNOWLEDGE";
       await tx.recording.create({
         data: {

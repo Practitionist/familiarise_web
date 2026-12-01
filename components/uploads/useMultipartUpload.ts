@@ -9,6 +9,7 @@ import {
   completeUpload,
   fingerprintLocalFile,
   openUpload,
+  PermanentPartError,
   probeLocalFile,
   readUpload,
   sendMissingParts,
@@ -61,7 +62,8 @@ function failureOf(error: unknown): { message: string; retryable: boolean } {
     error instanceof UploadRequestError ? error.code : "SERVER_ERROR";
   return {
     message: friendlyFileError(code).description,
-    retryable: RETRYABLE.has(code),
+    // R2 refused a part for good: sending the same bytes again cannot help.
+    retryable: !(error instanceof PermanentPartError) && RETRYABLE.has(code),
   };
 }
 
@@ -90,6 +92,9 @@ export function useMultipartUpload(opts: {
     value: string;
   } | null>(null);
   const [hasFile, setHasFile] = useState(false);
+  /** Bumped by Retry after the reload's session read failed, to read it again. */
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const restoreFailed = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
   /** Cancels waiting for the server; while any is, nothing else may start on the row. */
   const cancelling = useRef(0);
@@ -143,21 +148,34 @@ export function useMultipartUpload(opts: {
         error instanceof UploadRequestError &&
         error.code === "UPLOAD_EXPIRED"
       ) {
-        sessionRef.current = null;
-        void cancelUpload(session.id).catch(() => undefined);
+        // The session is forgotten only once the server gives it back; until then Remove retries.
+        const forget = () => {
+          if (sessionRef.current?.id === session.id) sessionRef.current = null;
+        };
+        void cancelUpload(session.id).then(forget, (cancelError: unknown) => {
+          if (
+            cancelError instanceof UploadRequestError &&
+            CLOSED.has(cancelError.code)
+          ) {
+            forget();
+          }
+        });
       }
     },
     [patch],
   );
 
+  /** Completes and verifies; a run whose `signal` fired (pause, cancel, unmount) stops and writes nothing. */
   const finish = useCallback(
-    async (session: UploadSessionView) => {
+    async (session: UploadSessionView, signal: AbortSignal) => {
       patch({ state: "assembling", uploadedBytes: session.sizeBytes });
       if (session.status === "OPEN") await completeUpload(session.id);
+      if (signal.aborted) return;
       patch({ state: "verifying" });
       for (let attempt = 1; ; attempt++) {
         try {
           const result = await verifyUpload(session.id);
+          if (signal.aborted) return;
           if (result.status === "DONE") {
             patch({ state: "done", message: null });
             onDoneRef.current(result.recordingId);
@@ -176,6 +194,7 @@ export function useMultipartUpload(opts: {
             attempt < VERIFY_ATTEMPTS;
           if (!retry) throw error;
           await new Promise((r) => setTimeout(r, 2_000 * attempt));
+          if (signal.aborted) return;
         }
       }
     },
@@ -200,7 +219,7 @@ export function useMultipartUpload(opts: {
           contentFingerprint: fingerprint,
           onProgress: (uploadedBytes) => patch({ uploadedBytes }),
         });
-        await finish(session);
+        await finish(session, controller.signal);
       } catch (error) {
         // A pause or cancel already set the row.
         if (controller.signal.aborted) return;
@@ -230,14 +249,28 @@ export function useMultipartUpload(opts: {
           setRow({ ...base, state: "resumable" });
         } else if (session.status === "ASSEMBLED") {
           setRow({ ...base, state: "verifying" });
-          await finish(session).catch(fail);
+          const controller = new AbortController();
+          controllerRef.current = controller;
+          await finish(session, controller.signal).catch(fail);
         }
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        const active = controllerRef.current;
+        if (cancelled || (active && !active.signal.aborted)) return;
+        // The session could not be read: Retry reads it again.
+        restoreFailed.current = true;
+        setRow({
+          state: "failed",
+          name: "Unfinished upload",
+          sizeBytes: 0,
+          uploadedBytes: 0,
+          ...failureOf(error),
+        });
+      });
     return () => {
       cancelled = true;
     };
-  }, [liveUploadId, finish, fail]);
+  }, [liveUploadId, restoreAttempt, finish, fail]);
 
   const start = useCallback(
     async (file: File, attested: boolean) => {
@@ -366,7 +399,7 @@ export function useMultipartUpload(opts: {
           if (signal.aborted) return;
           sessionRef.current = session;
           if (session.status === "OPEN") patch({ state: "resumable" });
-          else await finish(session);
+          else await finish(session, signal);
           return;
         }
         const fingerprint = await fingerprintOf(
@@ -381,8 +414,9 @@ export function useMultipartUpload(opts: {
         }
         const session = await readUpload(known.id);
         if (signal.aborted) return;
-        if (session.status === "ASSEMBLED") {
-          await finish(session);
+        // Only an OPEN session takes parts; any other goes to verify, which answers its outcome.
+        if (session.status !== "OPEN") {
+          await finish(session, signal);
           return;
         }
         await drive(session, file, fingerprint);
@@ -436,9 +470,16 @@ export function useMultipartUpload(opts: {
 
   /** A failed row resumes its session; one that never opened starts over. */
   const retry = useCallback(async () => {
-    if (sessionRef.current) await resume();
-    else remove();
-  }, [remove, resume]);
+    if (sessionRef.current) {
+      await resume();
+    } else if (restoreFailed.current) {
+      restoreFailed.current = false;
+      patch({ state: "checking", message: null });
+      setRestoreAttempt((n) => n + 1);
+    } else {
+      remove();
+    }
+  }, [patch, remove, resume]);
 
   return {
     row,
