@@ -39,6 +39,8 @@ export function chatRevocationMock(): object {
     revokeEndedSeatAccess: jest.fn(async () => undefined),
     persistSeatRevocation: jest.fn(async () => undefined),
     persistSeatRevocationInTx: jest.fn(async () => null),
+    // A due revocation another suite left in the shared database is drained as done.
+    redriveAccessRevocation: jest.fn(async () => null),
   };
 }
 
