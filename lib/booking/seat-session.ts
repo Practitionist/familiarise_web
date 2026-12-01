@@ -3,7 +3,10 @@
  * applies, shared with the notice that promises its refund.
  */
 
-/** When a seat funded by this payment could first attend: the later of the two rows. */
+/**
+ * When a seat funded by this payment could first attend: the later of the two rows.
+ * Checkout writes both when it takes the hold, so a payment arriving later inside it changes nothing.
+ */
 export function seatJoinedAt(
   seat: { createdAt: Date },
   payment?: { createdAt: Date } | null,
