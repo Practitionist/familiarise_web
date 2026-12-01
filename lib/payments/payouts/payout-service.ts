@@ -25,7 +25,10 @@ import {
 } from "@prisma/client";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
-import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  isTransientTransactionAbort,
+  withSerializableRetry,
+} from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
 import {
   INSTANT_PAYOUT_AUTO_APPROVE_PAISE,
@@ -1839,15 +1842,24 @@ async function processSinglePayout(
       );
     let staged: ConsultantStageOutcome;
     try {
-      staged = await stage(plan);
+      try {
+        staged = await withSerializableRetry(() => stage(plan));
+      } catch (err) {
+        // The database allows one catch-up per expert per FY; the loser pays on its own gross.
+        if (!plan.catchUpFy || !isTdsCatchUpRace(err)) throw err;
+        plan = await planConsultantPayoutTds(prisma, {
+          ...tdsInput,
+          allowCatchUp: false,
+        });
+        staged = await withSerializableRetry(() => stage(plan));
+      }
     } catch (err) {
-      // The database allows one catch-up per expert per FY; the loser pays on its own gross.
-      if (!plan.catchUpFy || !isTdsCatchUpRace(err)) throw err;
-      plan = await planConsultantPayoutTds(prisma, {
-        ...tdsInput,
-        allowCatchUp: false,
-      });
-      staged = await stage(plan);
+      // A conflict that outlasts the retries staged and sent nothing: the payout stays claimed for the stuck-payout job.
+      if (!isTransientTransactionAbort(err)) throw err;
+      staged = {
+        kind: "held",
+        reason: "the staging transaction kept conflicting",
+      };
     }
     if (staged.kind === "held") {
       console.warn(`[Payouts] Payout ${payout.id} held — ${staged.reason}`);

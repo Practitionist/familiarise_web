@@ -61,6 +61,16 @@ function reportSerializableRetry(
  * VERSION_CONFLICT 409s, validation errors) propagates immediately on the first
  * attempt so business rejections are never retried into accidental success.
  */
+/** True for a transaction Postgres rolled back as a serialization failure or a deadlock victim: nothing it wrote committed. */
+export function isTransientTransactionAbort(error: unknown): boolean {
+  return (
+    (error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034") ||
+    isWriteConflict(error) ||
+    isDeadlock(error)
+  );
+}
+
 export async function withSerializableRetry<T>(
   fn: () => Promise<T>,
   maxRetries = SERIALIZABLE_MAX_RETRIES,

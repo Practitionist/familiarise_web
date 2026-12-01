@@ -1863,4 +1863,35 @@ describe("the staging step at the send", () => {
       getIndianFinancialYear(mockPayout.tdsDeductedAt),
     );
   });
+
+  it("a serialization conflict that outlasts the retries leaves the payout claimed and unsent, never failed", async () => {
+    approvedUnsent();
+    const { Prisma } = jest.requireActual("@prisma/client");
+    const conflict = () =>
+      new Prisma.PrismaClientKnownRequestError("write conflict", {
+        code: "P2034",
+        clientVersion: "test",
+      });
+    // Every staging transaction is aborted; the claim before it is not.
+    mockPlanTds.mockImplementationOnce(async () => {
+      (mockDb.$transaction as jest.Mock).mockImplementation(async () => {
+        throw conflict();
+      });
+    });
+
+    await processApprovedPayouts();
+    (mockDb.$transaction as jest.Mock).mockImplementation(
+      async (fn: (tx: unknown) => unknown) => fn(mockDb),
+    );
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockTrail).toEqual(["APPROVED", "PROCESSING"]);
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      netAmount: null,
+      providerPayoutId: null,
+    });
+    expect(linked()).toEqual(STILL_LINKED);
+    expect(novu.notifyPayoutFailed).not.toHaveBeenCalled();
+  });
 });
