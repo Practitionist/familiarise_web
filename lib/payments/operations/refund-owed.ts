@@ -1435,6 +1435,7 @@ async function countFailedAttempt(
   const { counted, stuck } = await bumpOwedAttempt(prisma, {
     paymentId: marker.paymentId,
     key: marker.key,
+    owedPaise: marker.amountPaise,
     attempts,
     permanent,
   }).catch(() => ({ counted: false, ...nextAttempt(attempts, permanent) }));
@@ -1459,14 +1460,18 @@ async function countFailedAttempt(
 }
 
 /**
- * One failed drive, by CAS on the marker's key and the attempt count read,
- * with the sweep's next drive scheduled; a permanent failure spends the budget.
+ * One failed drive, by CAS on the marker's key, the attempt count read and,
+ * from a drive, the amount it drove: a marker netted or reduced meanwhile is
+ * left due and uncounted. The sweep's next drive is scheduled; a permanent
+ * failure spends the budget.
  */
 async function bumpOwedAttempt(
   db: Pick<Tx, "payment">,
   args: {
     paymentId: string;
     key: string;
+    /** The amount the drive read; absent where the caller re-read the marker in its own transaction. */
+    owedPaise?: number | null;
     attempts: number;
     permanent: boolean;
   },
@@ -1477,6 +1482,9 @@ async function bumpOwedAttempt(
       id: args.paymentId,
       refundOwedKey: args.key,
       refundOwedAttempts: args.attempts,
+      ...(args.owedPaise === undefined
+        ? {}
+        : { refundOwedPaise: args.owedPaise }),
     },
     data: {
       refundOwedAttempts: next,

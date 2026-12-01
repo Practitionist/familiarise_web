@@ -1331,6 +1331,26 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     },
   );
 
+  it("a drive whose gateway call fails after the figure netted its marker spends no attempt and does not postpone the remainder", async () => {
+    seat("d1", 800_000);
+    const owed = marker("d1", 600_000);
+    mockRefundBookingPayment.mockImplementationOnce(async () => {
+      Object.assign(mockRows.get("d1")!, {
+        refundOwedPaise: 300_000,
+        refundOwedNextAt: null,
+      });
+      throw new Error("gateway 503");
+    });
+
+    expect((await driveRefundOwed(owed)).kind).toBe("failed");
+
+    expect(mockRows.get("d1")).toMatchObject({
+      refundOwedPaise: 300_000,
+      refundOwedAttempts: 0,
+      refundOwedNextAt: null,
+    });
+  });
+
   it("a figure at or above what is owed clears the marker, and nothing is paid", async () => {
     waiting();
     mockRows.get("d1")!.awaitsFigure = false;
