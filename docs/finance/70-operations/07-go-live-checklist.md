@@ -32,17 +32,38 @@ Four preconditions decide whether real money may move. Each is a gate, not a ste
 
 - **Precondition.** The database the production site reads and writes is a separate Postgres from the one that deploy previews, the `dev` branch deploy and local checkouts use, and it holds no test-mode money rows. Owner decision of 2026-12-01: the split is tied to turning on live keys, not to the arrival of customers. Today one Supabase project serves every environment ([the environment split](../../start-here/10-environment-split.md), [the database split plan](../../deployment/db-split-plan.md)).
 - **Who.** The owner. The split writes to databases, so no agent runs it (`AGENTS.md` section 2.3). The mechanics are in the split plan.
-- **What it protects against.** Test-mode earnings and test owed-refund markers being paid with real money after cutover. A test-mode checkout leaves a `ConsultantEarnings` row that the weekly batch can gather into a payout, and a test-mode refund that Razorpay could not honour leaves a `Payment.refundOwedKey` marker. Neither carries a "test" flag, so once live keys and `ENABLE_LIVE_PAYOUTS` are on, the code treats them like real obligations. The record is in the comments of issue 2210: on 2026-11-04 and 2026-11-05 three test earnings (₹1,686.74, ₹1,686.74 and ₹1,568.17) were already batched into `APPROVED` consultant payouts, and five spent owed-refund markers (for example ₹2,487.94 on an order the gateway answered "No payment found for this order") sat in the shared database. They had to be cancelled or left behind before `ENABLE_LIVE_PAYOUTS`.
-- **Verify.** First, in the Netlify UI, the production and deploy-preview `DATABASE_URL` values name different project references (the verification list in the split plan). Second, read-only on the production database, before the live keys go in:
+- **What it protects against.** Test-mode earnings and test owed-refund markers being paid with real money after cutover. A test-mode checkout leaves a `ConsultantEarnings` row (an `OrganizationEarnings` row for a host organisation), and a test-mode refund that Razorpay could not honour leaves a `Payment.refundOwedKey` marker. The weekly batch claims earnings that are `READY` with no payout row at all (`BATCHABLE_EARNINGS` in `lib/payments/payouts/payout-service.ts`, and the same predicate in `createOrgPayoutBatches` and `createOrgPayoutBatch` in `lib/payments/payouts/org-payout-service.ts`), and an earning that is still `PENDING`, `HELD` or `PENDING_TRUST` becomes `READY` later when its hold passes or is released. So a payout row is not needed for a test earning to be paid: a ₹1,686.74 `READY` earning with no payout row is claimed by the first batch after `ENABLE_LIVE_PAYOUTS`. Issue 2210's comments record the same risk in practice: three test earnings (₹1,686.74, ₹1,686.74 and ₹1,568.17) were already batched into `APPROVED` consultant payouts, and five spent owed-refund markers (for example ₹2,487.94 on an order the gateway answered "No payment found for this order") sat in the shared database.
+- **How a test capture is told from a live one.** It is not, in today's schema. Razorpay's mode is read from the key at run time (`razorpayKeyMode` in `lib/payments/core/razorpay-key-mode.ts`) and is not stored on the `Payment`, the earning or the webhook row. The only columns that help are `Payment.isMockPayment` (a capture that never reached the gateway, so it is test data by definition), `Payment.createdAt` (every capture made before the live keys are set is a test capture, so the date of the cutover is the dividing line) and the gateway ids, which look the same in both modes. The gate is therefore: **the production database starts empty of earnings, or every unbatched earning in the inventory below is accounted for by hand.**
+- **Verify.** First, in the Netlify UI, the production and deploy-preview `DATABASE_URL` values name different project references (the verification list in the split plan). Second, read-only on the production database, before the live keys go in, run all three queries. The first counts owed-refund markers. The second lists payouts that could still send money. The third lists every earning no payout has claimed yet and that could be claimed now or later, on both rails, with its payment's provenance.
 
   ```sql
   SELECT count(*) AS owed_refund_markers FROM "Payment" WHERE "refundOwedKey" IS NOT NULL AND "deletedAt" IS NULL;
-  SELECT 'consultant' AS rail, id, status, amount FROM "ConsultantPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING')
+
+  SELECT 'consultant' AS rail, id::text AS payout_id, status::text AS status, amount AS amount_paise
+  FROM "ConsultantPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING')
   UNION ALL
-  SELECT 'organisation', id, status, amount FROM "OrganizationPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING');
+  SELECT 'organisation', id::text, status::text, "amountPaise"
+  FROM "OrganizationPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING');
+
+  SELECT 'consultant' AS rail, e.id::text AS earning_id, e.status::text AS status,
+         e."consultantSharePaise" - e."refundedShareAmount" AS owed_paise, e."holdUntil",
+         p.id::text AS payment_id, p."createdAt" AS payment_created_at, p."isMockPayment",
+         p."paymentStatus"::text AS payment_status, p."paymentIntent", p."gatewayPaymentId",
+         (p."refundOwedKey" IS NOT NULL) AS refund_owed
+  FROM "ConsultantEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
+  WHERE e."payoutId" IS NULL AND e.status IN ('READY', 'PENDING', 'HELD', 'PENDING_TRUST')
+  UNION ALL
+  SELECT 'organisation', e.id::text, e.status::text,
+         e."orgSharePaise" - e."refundedAmountPaise", e."holdUntil",
+         p.id::text, p."createdAt", p."isMockPayment",
+         p."paymentStatus"::text, p."paymentIntent", p."gatewayPaymentId",
+         (p."refundOwedKey" IS NOT NULL)
+  FROM "OrganizationEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
+  WHERE e."orgPayoutId" IS NULL AND e.status IN ('READY', 'PENDING', 'HELD', 'PENDING_TRUST')
+  ORDER BY 1, 7;
   ```
 
-  The count must be `0` and the second query must return no row, unless the owner has looked at that row and written down why it is real. A row left over from sandbox testing is cancelled by an administrator or removed by the reset, never paid.
+  The gate blocks when any query returns a row other than a zero count. The first count must be `0`. The second must return no row. The third must return no row, which is the expected result on a database that starts empty of earnings. If a row exists, the owner accounts for it by hand before the live keys go in: a row from sandbox testing is removed by the owner-run reset, and the decision is written against the cutover issue. A row is never left for the first batch to find. The third query lists `READY` rows, which the next batch claims, and `PENDING`, `HELD` and `PENDING_TRUST` rows, which can mature after the switch; the payment's `createdAt` shows whether it predates the live keys.
 
 - **Open point.** The split plan's option 1 puts previews and `dev` on a new project and leaves production on the existing one. That alone does not satisfy this gate, because the existing project is where the test rows are. Either production moves to the fresh project, or the existing project is reset of its test rows before the live keys. The owner has not recorded which; value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend) once decided.
 
