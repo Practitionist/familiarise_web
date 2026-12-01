@@ -5,6 +5,7 @@ import { stageDocumentAndRecordingEmailOnce } from "@/lib/email/senders/booking"
 import { appointmentRecordingsHref } from "@/lib/novu/resolve-href";
 import { notifyRecordingExpiring } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
+import { liveParticipant } from "@/lib/booking/participants";
 import { getEventAttendeeIds } from "@/lib/stream/recording-utils";
 
 /** How long before its retention deadline a recording's watchers are told. */
@@ -21,9 +22,10 @@ const lastDay = (deadline: Date) =>
   });
 
 /**
- * Stage the expiring notice to everyone the recording-ready notice reaches
- * (`getEventAttendeeIds`). Both channels are claimed per recording and deadline
- * (`IdempotencyRecord`), so a later run, or the same run repeated, stages nothing new.
+ * Ring everyone the recording-ready notice reaches (`getEventAttendeeIds`) and
+ * email only its host, the live CONSULTANT rows among them. Both channels are
+ * claimed per recording and deadline (`IdempotencyRecord`), so a later run, or
+ * the same run repeated, stages nothing new.
  */
 export async function stageRecordingExpiringNotice(args: {
   recordingId: string;
@@ -42,22 +44,40 @@ export async function stageRecordingExpiringNotice(args: {
     args.appointment.id,
   );
   const expiresOn = lastDay(args.deadline);
+  const { appointment } = args;
+  const scope = appointment.webinar
+    ? { appointment: { webinarId: appointment.webinar.id } }
+    : appointment.class
+      ? { appointment: { classId: appointment.class.id } }
+      : { appointmentId: appointment.id };
+  const hosts = await prisma.appointmentParticipant.findMany({
+    where: {
+      ...scope,
+      ...liveParticipant(),
+      userId: { in: userIds },
+      role: "CONSULTANT",
+    },
+    select: { userId: true },
+  });
+  const hostIds = [...new Set(hosts.map((h) => h.userId))];
   // Emails first: each is claimed per recipient, so a run that stops before the bell repeats nothing.
-  await stageDocumentAndRecordingEmailOnce(
-    {
-      entityId: args.recordingId,
-      userIds,
-      kind: "RECORDING_EXPIRING",
-      fileName: args.recordingTitle,
-      expiresOn,
-      dashboardUrl,
-    },
-    {
-      scope: CLAIM_SCOPE,
-      key: (userId) => `recording-expiring:${once}:${userId}`,
-      ttlMs: CLAIM_TTL_MS,
-    },
-  );
+  if (hostIds.length > 0) {
+    await stageDocumentAndRecordingEmailOnce(
+      {
+        entityId: args.recordingId,
+        userIds: hostIds,
+        kind: "RECORDING_EXPIRING",
+        fileName: args.recordingTitle,
+        expiresOn,
+        dashboardUrl,
+      },
+      {
+        scope: CLAIM_SCOPE,
+        key: (userId) => `recording-expiring:${once}:${userId}`,
+        ttlMs: CLAIM_TTL_MS,
+      },
+    );
+  }
   // The bell's own key names its recipients, so the recording and deadline are claimed with it.
   await prisma.$transaction(async (tx) => {
     const claimed = await tx.idempotencyRecord.createMany({
