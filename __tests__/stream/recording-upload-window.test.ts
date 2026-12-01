@@ -87,6 +87,10 @@ jest.mock("@/lib/prisma", () => {
   };
   return { __esModule: true, default: client };
 });
+// The uploader's notice has its own suite; here it only must not fail the reap.
+jest.mock("@/lib/storage/upload-closed-notice", () => ({
+  stageRecordingUploadClosedNotice: async () => {},
+}));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => null,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),

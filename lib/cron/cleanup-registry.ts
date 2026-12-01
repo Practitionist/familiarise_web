@@ -907,7 +907,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire recordings",
       description:
-        "Queue recording retention, abandoned upload and recordings bucket cleanup",
+        "Queue recording retention, expiry notices, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },

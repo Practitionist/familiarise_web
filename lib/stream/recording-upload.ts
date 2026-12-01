@@ -22,7 +22,8 @@ import { lockAppointment } from "@/lib/documents/upload-pipeline";
 import { resolveAppointmentOrgId } from "@/lib/meetings/call-provisioning";
 import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
-import prisma, { type PrismaLike } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { stageRecordingUploadClosedNotice } from "@/lib/storage/upload-closed-notice";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
   insertRecordingUpload,
@@ -458,8 +459,16 @@ async function announce(occurrenceId: string, recordingId: string) {
 async function rejected(
   session: UploadSession,
   reason: UploadRejectReason,
+  notifyUploader: boolean,
 ): Promise<VerifyOutcome> {
-  return (await rejectUpload(session, reason))
+  const stage = notifyUploader
+    ? (tx: Tx) =>
+        stageRecordingUploadClosedNotice(tx, session, {
+          outcome: "rejected",
+          reason,
+        })
+    : undefined;
+  return (await rejectUpload(session, reason, stage))
     ? { kind: "rejected", reason }
     : { kind: "closed" };
 }
@@ -473,7 +482,10 @@ export async function verifyRecordingUpload(
   session: UploadSession,
   userId: string,
   now: Date,
+  /** Set by the sweep, which verifies after the uploader has left: a rejection tells them. */
+  opts: { notifyUploader?: boolean } = {},
 ): Promise<VerifyOutcome> {
+  const notifyUploader = opts.notifyUploader ?? false;
   const { occurrenceId, recordingId } = session;
   if (!occurrenceId || !recordingId) return { kind: "closed" };
   switch (session.status) {
@@ -504,7 +516,7 @@ export async function verifyRecordingUpload(
   try {
     const head = await headR2Object({ key: session.storageKey, signal });
     if (!head || head.contentLength !== session.sizeBytes) {
-      return rejected(session, "SIZE_MISMATCH");
+      return rejected(session, "SIZE_MISMATCH", notifyUploader);
     }
     probe = await probeMp4({
       size: session.sizeBytes,
@@ -529,7 +541,7 @@ export async function verifyRecordingUpload(
   } finally {
     clearTimeout(timer);
   }
-  if (!probe.ok) return rejected(session, probe.reason);
+  if (!probe.ok) return rejected(session, probe.reason, notifyUploader);
   const video = probe;
 
   const [anchor] = await prisma.appointmentOccurrence.findMany({

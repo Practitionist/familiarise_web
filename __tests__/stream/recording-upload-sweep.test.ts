@@ -88,6 +88,10 @@ jest.mock("@/lib/stream/recording-storage", () => ({
 jest.mock("@/lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
 }));
+const mockClosedNotice = jest.fn(async (..._a: unknown[]) => {});
+jest.mock("@/lib/storage/upload-closed-notice", () => ({
+  stageRecordingUploadClosedNotice: (...a: unknown[]) => mockClosedNotice(...a),
+}));
 const mockVerify = jest.fn();
 jest.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (...a: unknown[]) => mockVerify(...a),
@@ -288,6 +292,23 @@ describe("expired upload sessions", () => {
     expect(r2.abort).toHaveBeenCalledTimes(1);
     expect(r2.delete).not.toHaveBeenCalled();
     expect(result.uploadsAborted).toBe(0);
+    expect(mockClosedNotice).not.toHaveBeenCalled();
+  });
+
+  it("tells the uploader of each reaped session once, in the transaction of its CAS", async () => {
+    store.expired = [session("s1"), session("s2", { status: "ASSEMBLED" })];
+
+    await expireRecordings();
+
+    expect(
+      mockClosedNotice.mock.calls.map(([, s, closed]) => [
+        (s as Row).id,
+        closed,
+      ]),
+    ).toEqual([
+      ["s1", { outcome: "expired" }],
+      ["s2", { outcome: "expired" }],
+    ]);
   });
 
   it("a failed R2 abort leaves the row ABORTED; a later run's settled arm retries it and deletes the row only once R2 confirms", async () => {
@@ -564,7 +585,10 @@ describe("assembled uploads no browser verified", () => {
     expect(
       Date.now() - (where.updatedAt.lt?.getTime() ?? 0),
     ).toBeGreaterThanOrEqual(10 * MIN);
-    expect(mockVerify).toHaveBeenCalledWith(s, "host-1", expect.any(Date));
+    // The sweep verifies after the uploader left, so a rejection tells them.
+    expect(mockVerify).toHaveBeenCalledWith(s, "host-1", expect.any(Date), {
+      notifyUploader: true,
+    });
     expect(result).toMatchObject({ uploadsVerified: 1, failed: 0 });
   });
 
