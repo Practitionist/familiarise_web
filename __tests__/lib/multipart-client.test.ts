@@ -218,6 +218,79 @@ describe("sendMissingParts", () => {
     }
   });
 
+  it("starts no PUT once a pause lands while the part was being signed", async () => {
+    const controller = new AbortController();
+    const methods: string[] = [];
+    let signParts: () => void = () => undefined;
+    const signed = new Promise<void>((resolve) => {
+      signParts = resolve;
+    });
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      methods.push(init.method ?? "GET");
+      if (url.endsWith("/parts")) {
+        await signed;
+        const { partNumbers } = presignPartsBodySchema.parse(
+          JSON.parse(String(init.body)),
+        );
+        return Response.json({
+          parts: partNumbers.map((n) => ({
+            partNumber: n,
+            url: `https://r2/part/${n}`,
+          })),
+        });
+      }
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    const done = sendMissingParts(session(), file, {
+      signal: controller.signal,
+      contentFingerprint: FINGERPRINT,
+      onProgress: () => undefined,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    controller.abort(new Error("paused"));
+    signParts();
+    await expect(done).rejects.toThrow("paused");
+    expect(methods).not.toContain("PUT");
+  });
+
+  it("gives up a stalled part-signing request at its deadline and signs again", async () => {
+    jest.useFakeTimers();
+    try {
+      let presigns = 0;
+      global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/parts")) return new Response(null, { status: 200 });
+        presigns += 1;
+        if (presigns === 1) {
+          return new Promise<Response>((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            ),
+          );
+        }
+        const { partNumbers } = presignPartsBodySchema.parse(
+          JSON.parse(String(init.body)),
+        );
+        return Response.json({
+          parts: partNumbers.map((n) => ({
+            partNumber: n,
+            url: `https://r2/part/${n}`,
+          })),
+        });
+      }) as unknown as typeof fetch;
+      const done = sendMissingParts(session(), file, {
+        signal: new AbortController().signal,
+        contentFingerprint: FINGERPRINT,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      });
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(presigns).toBeGreaterThan(1);
+      await expect(done).resolves.toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("pausing aborts the in-flight PUTs and sends nothing that would close the session", async () => {
     const controller = new AbortController();
     const calls: string[] = [];

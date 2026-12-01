@@ -713,9 +713,13 @@ export async function abortR2MultipartUpload(opts: {
       headers: signed.headers,
       signal: AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
     });
-    if (response.status === 404) return { success: true, notFound: true };
+    const text = response.ok ? "" : await response.text().catch(() => "");
+    // Only NoSuchUpload confirms the upload is gone; NoSuchBucket and other 404s confirm nothing.
+    if (isNoSuchUpload(response.status, text)) {
+      return { success: true, notFound: true };
+    }
     if (!response.ok) {
-      const detail = formatR2ErrorDetail(await response.text().catch(() => ""));
+      const detail = formatR2ErrorDetail(text);
       return {
         success: false,
         error: `R2 AbortMultipartUpload failed (${response.status} ${response.statusText})${detail}`,
