@@ -16,6 +16,7 @@
 
 import {
   DISPUTE_GATED_PAYMENT_WHERE,
+  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
   REFUND_GATED_PAYMENT_WHERE,
 } from "../../lib/payments/payouts/shared-lifecycle";
 
@@ -83,7 +84,7 @@ const mockCopy = (r: Row): Row => ({
 let mockEarnings: Row[];
 let mockOrgPayouts: Row[];
 let mockLive: boolean;
-let mockGated: "dispute" | "refund" | null;
+let mockGated: "dispute" | "refund" | "member_overage" | null;
 /** Every status the consultant payout has held, in order. */
 let mockTrail: string[];
 const mockPlanTds = jest.fn();
@@ -116,7 +117,9 @@ const mockDb = strict("prisma", {
           ? "dispute"
           : where.payment === REFUND_GATED_PAYMENT_WHERE
             ? "refund"
-            : null;
+            : where.payment === MEMBER_OVERAGE_GATED_PAYMENT_WHERE
+              ? "member_overage"
+              : null;
       return gate !== null && gate === mockGated ? { id: "ce_1" } : null;
     }),
     aggregate: jest.fn(async ({ where }: { where: Where }) => {
@@ -467,6 +470,7 @@ describe("the retry passes the send gate", () => {
     ["live payouts switched off", () => (mockLive = false)],
     ["an open dispute on one of its payments", () => (mockGated = "dispute")],
     ["a refund in flight or owed", () => (mockGated = "refund")],
+    ["a member overage still unpaid", () => (mockGated = "member_overage")],
   ])(
     "%s holds it PROCESSING: nothing sent, no attempt spent",
     async (_l, arrange) => {
@@ -779,6 +783,40 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     });
     expect(linked()).toEqual(STILL_LINKED);
     expect(results[0]).toMatchObject({ success: false, skipped: true });
+  });
+
+  it("a member overage unpaid when the payout is claimed holds it APPROVED with its earnings, under its own reason", async () => {
+    approvedUnsent();
+    mockGated = "member_overage";
+
+    await processApprovedPayouts();
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockPayout.status).toBe("APPROVED");
+    expect(linked()).toEqual(STILL_LINKED);
+    expect(report.reportSentryError.mock.calls[0][1]).toMatchObject({
+      op: "payout.held-by-member-overage",
+      expected: true,
+    });
+  });
+
+  it("a member overage that becomes unpaid after the claim stops the send: held with nothing staged", async () => {
+    approvedUnsent();
+    const taxInfo = (mockDb.consultantTaxInfo as Row).findUnique as jest.Mock;
+    taxInfo.mockImplementationOnce(async () => {
+      mockGated = "member_overage";
+      return { isIndianResident: true };
+    });
+
+    await processApprovedPayouts();
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      netAmount: null,
+      providerPayoutId: null,
+    });
+    expect(linked()).toEqual(STILL_LINKED);
   });
 
   it("a blocked payout is reported once for the run, not once for the row", async () => {

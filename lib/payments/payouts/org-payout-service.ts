@@ -103,6 +103,7 @@ import {
   computeResidentPayoutTds,
   DISPUTE_GATED_PAYMENT_WHERE,
   PayoutMakerCheckerError,
+  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
   REFUND_GATED_PAYMENT_WHERE,
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
@@ -1258,7 +1259,7 @@ function orgMoneyChecks(
   payout: { id: string; amountPaise: number; netPayoutPaise: number | null },
 ): Pick<
   PayoutSendChecks,
-  "activeDispute" | "refundInFlightOrOwed" | "shortfall"
+  "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
     (await tx.organizationEarnings.findFirst({
@@ -1268,6 +1269,7 @@ function orgMoneyChecks(
   return {
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
     refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
+    memberOverageUnpaid: () => gated(MEMBER_OVERAGE_GATED_PAYMENT_WHERE),
     shortfall: async () => {
       const owedAgg = await tx.organizationEarnings.aggregate({
         where: { orgPayoutId: payout.id },

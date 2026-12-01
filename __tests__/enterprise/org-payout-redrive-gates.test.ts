@@ -12,6 +12,7 @@
 
 import {
   DISPUTE_GATED_PAYMENT_WHERE,
+  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
   REFUND_GATED_PAYMENT_WHERE,
 } from "../../lib/payments/payouts/shared-lifecycle";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "../../lib/payments/payouts/payout-requirements";
@@ -64,6 +65,8 @@ let mockEarnings: Row[];
 let mockDisputedPayments: Set<string>;
 /** Payments carrying an owed-refund marker and no refund row. */
 let mockOwedRefundPayments: Set<string>;
+/** Parent payments whose member overage is still unpaid. */
+let mockMemberOveragePayments: Set<string>;
 /** Every status each payout has held, in order. */
 let mockStatusTrail: Record<string, string[]>;
 
@@ -166,6 +169,13 @@ const mockDb = strict("prisma", {
           return (
             batch.find((e) =>
               matchesWhere(paymentOf(e), REFUND_GATED_PAYMENT_WHERE),
+            ) ?? null
+          );
+        }
+        if (where.payment === MEMBER_OVERAGE_GATED_PAYMENT_WHERE) {
+          return (
+            batch.find((e) =>
+              mockMemberOveragePayments.has(e.paymentId as string),
             ) ?? null
           );
         }
@@ -333,6 +343,7 @@ beforeEach(() => {
   mockStatusTrail = {};
   mockDisputedPayments = new Set();
   mockOwedRefundPayments = new Set();
+  mockMemberOveragePayments = new Set();
   getAccountBalance.mockResolvedValue(100_000_000);
   listPayouts.mockResolvedValue({ entity: "collection", items: [] });
   createPayout.mockResolvedValue({ id: "pout_1", status: "queued" });
@@ -408,6 +419,12 @@ describe("a stale payout the gateway never received", () => {
       "an owed refund on one of its payments",
       () => {
         mockOwedRefundPayments.add("op_1_pay_2");
+      },
+    ],
+    [
+      "a member overage still unpaid on one of its payments",
+      () => {
+        mockMemberOveragePayments.add("op_1_pay_2");
       },
     ],
     [
@@ -538,6 +555,10 @@ describe("money that becomes owed after the claim, before the send", () => {
   it.each<[string, () => void]>([
     ["an owed refund", () => mockOwedRefundPayments.add("op_1_pay_2")],
     ["an open dispute", () => mockDisputedPayments.add("op_1_pay_2")],
+    [
+      "a member overage still unpaid",
+      () => mockMemberOveragePayments.add("op_1_pay_2"),
+    ],
   ])(
     "%s committed between the claim and the send stops it: zero gateway calls, the payout held",
     async (_label, commit) => {

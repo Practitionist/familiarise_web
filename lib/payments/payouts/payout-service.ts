@@ -105,6 +105,7 @@ import {
   decidePayoutSend,
   DISPUTE_GATED_PAYMENT_WHERE,
   PayoutMakerCheckerError,
+  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
   REFUND_GATED_PAYMENT_WHERE,
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
@@ -1365,6 +1366,7 @@ export async function previewInstantPayout(
 type ClaimGateOutcome =
   | { kind: "dispute_blocked" }
   | { kind: "refund_blocked" }
+  | { kind: "member_overage_blocked" }
   | {
       kind: "shortfall";
       owedPaise: number;
@@ -1393,7 +1395,9 @@ async function runConsultantPayoutClaimGate(
       ? { kind: "dispute_blocked" }
       : verdict.hold === "REFUND"
         ? { kind: "refund_blocked" }
-        : { kind: "held", reason: verdict.reason };
+        : verdict.hold === "MEMBER_OVERAGE"
+          ? { kind: "member_overage_blocked" }
+          : { kind: "held", reason: verdict.reason };
   }
   if (verdict.kind === "fail") {
     // Nothing was sent: the payout fails from APPROVED, its earnings return, and the expert is told in the same transaction.
@@ -1462,6 +1466,20 @@ async function claimConsultantPayoutForDisbursement(
       "payout.held-by-refund",
       new Error(
         "Payout held: an earning's payment has a refund in flight or owed",
+      ),
+      { payoutId },
+      { expected: true },
+    );
+    return { payoutId, success: false, skipped: true };
+  }
+  if (claimOutcome.kind === "member_overage_blocked") {
+    console.warn(
+      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a member overage still unpaid`,
+    );
+    failures.add(
+      "payout.held-by-member-overage",
+      new Error(
+        "Payout held: an earning's payment has a member overage still unpaid",
       ),
       { payoutId },
       { expected: true },
@@ -2188,7 +2206,7 @@ function consultantMoneyChecks(
   amount: number,
 ): Pick<
   PayoutSendChecks,
-  "activeDispute" | "refundInFlightOrOwed" | "shortfall"
+  "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
     (await db.consultantEarnings.findFirst({
@@ -2198,6 +2216,7 @@ function consultantMoneyChecks(
   return {
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
     refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
+    memberOverageUnpaid: () => gated(MEMBER_OVERAGE_GATED_PAYMENT_WHERE),
     shortfall: async () => {
       const owedAgg = await db.consultantEarnings.aggregate({
         where: { payoutId },

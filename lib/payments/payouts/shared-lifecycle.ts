@@ -25,6 +25,10 @@ export const REFUND_GATED_PAYMENT_WHERE = {
   OR: [MONEY_OWED_PAYMENT.refundInFlight, MONEY_OWED_PAYMENT.refundOwed],
 } satisfies Prisma.PaymentWhereInput;
 
+/** Claim gate, both payout rails: a member overage still unpaid on an earning's parent payment blocks the payout. */
+export const MEMBER_OVERAGE_GATED_PAYMENT_WHERE =
+  MONEY_OWED_PAYMENT.memberOverageUnpaid;
+
 export type PayableLedgerAccount =
   | { kind: "CONSULTANT_PAYABLE"; consultantProfileId: string }
   | { kind: "ORG_PAYABLE"; organizationId: string };
@@ -294,6 +298,7 @@ export interface PayoutSendChecks {
   destination: () => Promise<PayoutDestinationCheck>;
   activeDispute: () => Promise<boolean>;
   refundInFlightOrOwed: () => Promise<boolean>;
+  memberOverageUnpaid: () => Promise<boolean>;
   /** What the batched earnings still owe, when that is less than the payout was built for. */
   shortfall: () => Promise<{ owedPaise: number; expectedPaise: number } | null>;
 }
@@ -303,7 +308,8 @@ export type PayoutSendHold =
   | "PLATFORM_HOLD"
   | "DESTINATION_CHANGED"
   | "DISPUTE"
-  | "REFUND";
+  | "REFUND"
+  | "MEMBER_OVERAGE";
 
 export type PayoutSendVerdict =
   | { kind: "send" }
@@ -354,6 +360,12 @@ export async function decidePayoutSend(
     return hold(
       "REFUND",
       "an earning's payment has a refund in flight or owed",
+    );
+  }
+  if (await checks.memberOverageUnpaid()) {
+    return hold(
+      "MEMBER_OVERAGE",
+      "an earning's payment has a member overage still unpaid",
     );
   }
   const short = await checks.shortfall();
