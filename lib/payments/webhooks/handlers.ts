@@ -1079,7 +1079,12 @@ export async function handlePaymentSuccess(
             tx,
             appointment.id,
             payment.userId,
-            { holdExpired, now: confirmNow, paidInsideHold },
+            {
+              holdExpired,
+              now: confirmNow,
+              paidInsideHold,
+              paidAt: options?.gatewayCapturedAt,
+            },
           );
 
           console.log(
@@ -1993,6 +1998,8 @@ async function confirmSeatAfterCapture(
     holdExpired: boolean;
     /** The gateway took the money while the hold was live: only an ended event or a busy buyer refuses. */
     paidInsideHold: boolean;
+    /** When the gateway took the money, if the door knows it. */
+    paidAt?: Date;
   },
 ): Promise<SeatCaptureOutcome> {
   // A HELD seat is promoted only while checkout would still sell it to this
@@ -2075,6 +2082,7 @@ async function heldSeatRefusal(
     now: Date;
     holdExpired: boolean;
     paidInsideHold: boolean;
+    paidAt?: Date;
   },
 ): Promise<string | null> {
   const { kind, eventId, now } = args;
@@ -2108,8 +2116,11 @@ async function heldSeatRefusal(
     const first = sessions.find((s) => !isDeadOccurrence(s));
     if (!first) return "the webinar has no live session";
     if (first.endsAt < now) return "the webinar has ended";
-    // Checkout's own sale rule; a seat paid inside its hold skips it.
-    if (!args.paidInsideHold && webinarSaleClosed(first.startsAt, now)) {
+    // Checkout's own sale rule, judged when the gateway took the money; a seat paid inside its hold skips it.
+    if (
+      !args.paidInsideHold &&
+      webinarSaleClosed(first.startsAt, args.paidAt ?? now)
+    ) {
       return "the webinar has started";
     }
   } else {
@@ -2375,6 +2386,8 @@ export async function confirmExistingAppointment(
     now?: Date;
     /** The gateway took the money at or before the seat's hold deadline. */
     paidInsideHold?: boolean;
+    /** The gateway's own time for the payment; absent, the processing time decides. */
+    paidAt?: Date;
   },
 ): Promise<{
   capturedAfterTerminal: boolean;
@@ -2658,6 +2671,7 @@ export async function confirmExistingAppointment(
       now: opts?.now ?? new Date(),
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
+      paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };

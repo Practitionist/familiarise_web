@@ -99,7 +99,7 @@ async function refusedBlock(erasing: Promise<unknown>) {
 const capture = (
   appointmentId: string,
   payerUserId: string,
-  opts?: { paidInsideHold: boolean },
+  opts?: { paidInsideHold: boolean; paidAt?: Date },
 ) =>
   prisma.$transaction(
     (tx) => confirmExistingAppointment(tx, appointmentId, payerUserId, opts),
@@ -197,6 +197,29 @@ describe("a capture on a HELD webinar seat", () => {
       select: { message: true },
     });
     expect(event?.message).toContain("the webinar has started");
+  });
+
+  it("judges a lapsed hold's capture after the start by when the gateway took the money, not when it was processed", async () => {
+    // Both sessions started ten minutes ago; both holds had lapsed when the money was taken.
+    const startedAt = new Date(Date.now() - 10 * 60_000);
+    const paidBefore = await heldSeatOn(startedAt);
+    const paidAfter = await heldSeatOn(startedAt);
+
+    expect(
+      await capture(paidBefore.webinar.appointmentId, paidBefore.buyer.userId, {
+        paidInsideHold: false,
+        paidAt: new Date(startedAt.getTime() - 60_000),
+      }),
+    ).toEqual({ capturedAfterTerminal: false });
+    expect(await seatStatus(paidBefore.seatId)).toBe("CONFIRMED");
+
+    expect(
+      await capture(paidAfter.webinar.appointmentId, paidAfter.buyer.userId, {
+        paidInsideHold: false,
+        paidAt: new Date(startedAt.getTime() + 60_000),
+      }),
+    ).toEqual({ capturedAfterTerminal: true, seatReleased: true });
+    expect(await seatStatus(paidAfter.seatId)).toBe("CANCELLED");
   });
 
   it("releases the seat when the buyer holds a confirmed session at that time", async () => {
