@@ -6072,7 +6072,8 @@ model DigitalProductReport {
   @@index([reporterId])
 }
 
-// Model for storing recording details with dual storage support
+// A session recording: Stream's 14-day copy until the transfer job copies it to the
+// private R2 recordings bucket, or a host upload written straight to that bucket.
 
 model Recording {
   id                String   @id @default(cuid())
