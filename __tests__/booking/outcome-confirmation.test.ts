@@ -696,7 +696,7 @@ describe("participant reports", () => {
   it("a seat taken after the session started can neither apply its verdict early nor hold it", async () => {
     // Lena joined the class half an hour into session one; Priya held that session.
     const withLena = {
-      ...verdict("x").appointment,
+      ...(verdict("x").appointment as Row),
       participants: [
         { userId: "priya", createdAt: at(-600) },
         { userId: "lena", createdAt: at(30) },
