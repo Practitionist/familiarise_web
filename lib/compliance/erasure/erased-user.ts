@@ -19,5 +19,5 @@ export async function isUserErasedForShare(
       Prisma.sql`SELECT "erasedAt" FROM users WHERE "id" = ${userId} FOR SHARE`,
     ),
   );
-  return !row || row.erasedAt !== null;
+  return row?.erasedAt !== null;
 }
