@@ -386,12 +386,44 @@ describe("the window-close pass", () => {
       const rows = (await read(args)) as Row[];
       // A fresh array, so the page the pass judges still shows no report.
       const pageRows = rows.map((r) => ({ ...r, supportCases: [] }));
-      row("strong").supportCases = [filed("attendee_attended", "priya")];
+      row("strong").supportCases = [
+        {
+          ...filed("attendee_attended", "priya"),
+          requester: seatOn("apt-strong"),
+        },
+      ];
       return pageRows;
     });
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run.confirmed).toBe(0);
     expect(row("strong").outcomeConfirmedAt).toBeNull();
+  });
+
+  it("rechecks a dispute filed since the read against the seats live at the write, not the read's", async () => {
+    // Omar's seat was released at the read and is live again, from before the start; Lena's was taken after it.
+    occurrences.rows.push(verdict("omar-held"), verdict("lena-late"));
+    const read = occurrences.findMany.getMockImplementation()!;
+    occurrences.findMany.mockImplementationOnce(async (args) => {
+      const rows = (await read(args)) as Row[];
+      const pageRows = rows.map((r) => ({ ...r, supportCases: [] }));
+      row("omar-held").supportCases = [
+        {
+          ...filed("attendee_attended", "omar"),
+          requester: seatOn("apt-omar-held"),
+        },
+      ];
+      row("lena-late").supportCases = [
+        {
+          ...filed("attendee_attended", "lena"),
+          requester: seatOn("apt-lena-late", at(30)),
+        },
+      ];
+      return pageRows;
+    });
+    const run = await confirmClosedOutcomes(NOW, () => false);
+    expect(run.confirmed).toBe(1);
+    expect(row("omar-held").outcomeConfirmedAt).toBeNull();
+    expect(row("lena-late").outcomeConfirmedAt).toEqual(NOW);
   });
 
   it("holds each row only on a dispute inside its own window, even when the rows are stamped together", async () => {
@@ -407,7 +439,11 @@ describe("the window-close pass", () => {
       // Both answered 5 hours ago, after the read: late for A, inside B's window.
       for (const id of ["a", "b"]) {
         row(id).supportCases = [
-          { ...filed("attendee_attended", "priya"), flowReasonAt: hoursAgo(5) },
+          {
+            ...filed("attendee_attended", "priya"),
+            flowReasonAt: hoursAgo(5),
+            requester: seatOn(`apt-${id}`),
+          },
         ];
       }
       return pageRows;
@@ -539,6 +575,13 @@ const filed = (flowReason: string, requesterUserId: string): Row => ({
   ownershipScope: "PERSONAL",
   flowReasonAt: hoursAgo(49),
   deletedAt: null,
+});
+
+/** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
+const seatOn = (appointmentId: string, createdAt = at(-600)): Row => ({
+  appointmentParticipations: [
+    { appointmentId, role: "CONSULTEE", status: "CONFIRMED", createdAt },
+  ],
 });
 
 /** Priya waited the hour and Hannah never came: a strong host absence. */

@@ -1093,32 +1093,51 @@ function judgeRowReports(
 
 /**
  * A dispute that may count against this verdict: its outcome's reason, from a party of the session, outside an org operator's case, answered in its window.
+ * Learner seats are read at the write, as `reportParties` counts them, so a seat live again since the read is a party here too.
  * Whether the reporter is on the reason's side stays with the per-row judgement, so the recheck only errs toward ops.
  */
 function disputeSinceReadWhere(
   outcome: NegativeMoneyOutcome,
-  row: { endsAt: Date; outcomeAt: Date; partyUserIds: readonly string[] },
+  row: JudgedVerdict,
 ): Prisma.SupportCaseWhereInput {
   return {
     deletedAt: null,
     ownershipScope: { not: "ORG_OPERATIONS" },
-    requesterUserId: { in: [...row.partyUserIds] },
+    OR: [
+      { requesterUserId: { in: [...row.hostUserIds] } },
+      {
+        requester: {
+          appointmentParticipations: {
+            some: {
+              ...liveLearnerSeat(),
+              appointmentId: row.appointmentId,
+              createdAt: { lt: row.startsAt },
+            },
+          },
+        },
+      },
+    ],
     flowReason: { in: [...REPORT_EFFECT[outcome].dispute] },
     flowReasonAt: { gte: row.endsAt, lte: reportWindowClosesAt(row.outcomeAt) },
   };
 }
 
+/** A row the page judged, as its confirmation CAS reads it. */
+interface JudgedVerdict {
+  id: string;
+  appointmentId: string;
+  outcome: NegativeMoneyOutcome;
+  startsAt: Date;
+  endsAt: Date;
+  outcomeAt: Date;
+  /** The host side the session had. */
+  hostUserIds: readonly string[];
+}
+
 /** The CAS that confirms one judged row: still a candidate, the verdict it judged (outcome and time), and no dispute in that verdict's window. */
 function confirmGuard(
   where: Prisma.AppointmentOccurrenceWhereInput,
-  row: {
-    id: string;
-    outcome: NegativeMoneyOutcome;
-    endsAt: Date;
-    outcomeAt: Date;
-    /** The hosts the session had and the learner seats that held it. */
-    partyUserIds: readonly string[];
-  },
+  row: JudgedVerdict,
 ): Prisma.AppointmentOccurrenceWhereInput {
   return {
     AND: [
@@ -1142,7 +1161,7 @@ const isClassVoid = (row: ConfirmRow) =>
 /** Stamps a class void and re-checks its series in the same transaction; the notices go after the commit. */
 async function confirmClassVoid(
   where: Prisma.AppointmentOccurrenceWhereInput,
-  row: Parameters<typeof confirmGuard>[1] & { appointmentId: string },
+  row: JudgedVerdict,
   now: Date,
 ): Promise<boolean> {
   const voided = await prisma.$transaction(async (tx) => {
@@ -1187,16 +1206,8 @@ async function confirmPage(
   // Every window overlapping a row's booked time, however many the history holds.
   const outages = await readOverlappingOutages(prisma, rows);
   const closedBefore = now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000;
-  const strong: {
-    id: string;
-    appointmentId: string;
-    outcome: NegativeMoneyOutcome;
-    endsAt: Date;
-    outcomeAt: Date;
-    partyUserIds: string[];
-    claim: boolean;
-    classVoid: boolean;
-  }[] = [];
+  const strong: (JudgedVerdict & { claim: boolean; classVoid: boolean })[] =
+    [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
     const parties = reportParties(row.appointment, row);
@@ -1214,9 +1225,10 @@ async function confirmPage(
         id: row.id,
         appointmentId: row.appointmentId,
         outcome: row.outcome,
+        startsAt: row.startsAt,
         endsAt: row.endsAt,
         outcomeAt: row.outcomeAt,
-        partyUserIds: [...parties.hostUserIds, ...parties.learnerUserIds],
+        hostUserIds: parties.hostUserIds,
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
       });
