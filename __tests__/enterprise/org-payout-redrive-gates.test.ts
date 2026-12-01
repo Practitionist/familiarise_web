@@ -517,13 +517,6 @@ describe("a stale payout the gateway never received", () => {
         p.tdsDeductedAt = new Date(Date.now() - 6 * 24 * HOUR - 60_000);
       },
     ],
-    [
-      "with no first-submission date",
-      "NO_FIRST_SUBMISSION_DATE",
-      (p) => {
-        p.tdsDeductedAt = null;
-      },
-    ],
   ])(
     "%s it is parked once: still PROCESSING, earnings linked, one finding, the organisation told once",
     async (_label, cause, arrange) => {
@@ -1589,5 +1582,49 @@ describe("a gateway read runs only under the debit account the payout's first se
       ["BATCHED", "op_1"],
       ["BATCHED", "op_1"],
     ]);
+  });
+});
+
+describe("the TDS date is the first submission, not the claim", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("a payout claimed at 23:50 IST on 31 March, held at the send and first sent on 2 April, is dated 2 April", async () => {
+    jest.useFakeTimers({
+      advanceTimers: true,
+      now: new Date("2027-03-31T18:20:00Z"),
+    });
+    const payout = addPayout("op_1");
+    // A refund becomes owed between the claim and the send.
+    mockAuditCreate.mockImplementationOnce(async () => {
+      mockOwedRefundPayments.add("op_1_pay_2");
+      return {};
+    });
+
+    await processOrgPayout("op_1");
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(payout).toMatchObject({ status: "PROCESSING", tdsDeductedAt: null });
+
+    mockOwedRefundPayments.clear();
+    const firstSend = new Date("2027-04-02T05:00:00Z");
+    jest.setSystemTime(firstSend);
+    const out = await retryStagedOrgPayout("op_1");
+
+    expect(out).toMatchObject({ kind: "sent" });
+    expect(payout.tdsDeductedAt).toEqual(firstSend);
+  });
+
+  it("a payout sent at its claim is dated just before that send", async () => {
+    const payout = addPayout("op_1");
+    let datedBeforeSend: unknown = "unset";
+    createPayout.mockImplementationOnce(async () => {
+      datedBeforeSend = payout.tdsDeductedAt;
+      return { id: "pout_1", status: "queued" };
+    });
+
+    await processOrgPayout("op_1");
+
+    expect(datedBeforeSend).toBeInstanceOf(Date);
+    expect(payout.gatewayPayoutId).toBe("pout_1");
   });
 });

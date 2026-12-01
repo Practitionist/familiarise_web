@@ -850,14 +850,13 @@ async function processOrgPayoutClaim(
           }
 
           // A platform hold parks the payout; release lets the next pass claim it.
-          // The claim is the first submission: its instant is the TDS deduction date.
           const claim = await tx.organizationPayout.updateMany({
             where: {
               id: payoutId,
               status: { in: PAYOUT_ALLOWED_FROM.PROCESSING },
               platformHeldAt: null,
             },
-            data: { status: "PROCESSING", tdsDeductedAt: new Date() },
+            data: { status: "PROCESSING" },
           });
           const claimedDestination = destination as OrgPayoutDestination | null;
           if (claim.count > 0 && claimedDestination) {
@@ -1042,6 +1041,19 @@ async function processOrgPayoutClaim(
     };
   }
 
+  // The first submission's instant is the TDS deduction date, written just before the send; a payout parked or moved meanwhile is not sent.
+  const dated = await prisma.organizationPayout.updateMany({
+    where: {
+      id: payoutId,
+      ...ORG_PROCESSING_UNSENT,
+      ...NOT_PARKED,
+      tdsDeductedAt: null,
+    },
+    data: { tdsDeductedAt: new Date() },
+  });
+  if (dated.count === 0) {
+    return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+  }
   try {
     await submitOrgPayoutToGateway(payoutId, freshDestination);
     return {
@@ -1465,7 +1477,9 @@ export async function retryStagedOrgPayout(
             debitAccountFingerprint(),
           );
           if (doubt) return park(doubt.cause, doubt.detail);
-          const parkCause = stagedRetryParkCause(row);
+          // Held at the send after its claim, it was never submitted: this send is its first, and dates its TDS.
+          const firstSubmission = row.tdsDeductedAt === null;
+          const parkCause = firstSubmission ? null : stagedRetryParkCause(row);
           if (parkCause) return park(parkCause.cause, parkCause.detail);
           let destination: OrgPayoutDestination | null = null;
           const verdict = await decidePayoutSend({
@@ -1475,10 +1489,9 @@ export async function retryStagedOrgPayout(
               const check = await orgPayoutAccountRefusal(tx, row);
               if (check.kind !== "ok") return check;
               if (
-                !row.tdsDeductedAt ||
-                check.accountUpdatedAt > row.tdsDeductedAt ||
-                (row.sentFundAccountId !== null &&
-                  check.destination.fundAccountId !== row.sentFundAccountId)
+                (row.tdsDeductedAt !== null &&
+                  check.accountUpdatedAt > row.tdsDeductedAt) ||
+                check.destination.fundAccountId !== row.sentFundAccountId
               ) {
                 return {
                   kind: "changed",
@@ -1511,8 +1524,12 @@ export async function retryStagedOrgPayout(
               ...ORG_PROCESSING_UNSENT,
               ...NOT_PARKED,
               retryCount: row.retryCount,
+              tdsDeductedAt: row.tdsDeductedAt,
             },
-            data: { retryCount: { increment: 1 } },
+            data: {
+              retryCount: { increment: 1 },
+              ...(firstSubmission ? { tdsDeductedAt: new Date() } : {}),
+            },
           });
           if (attempt.count === 0 || !destination) return moved;
           return { kind: "send" as const, destination };

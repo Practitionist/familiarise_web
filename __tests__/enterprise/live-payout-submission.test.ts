@@ -411,10 +411,15 @@ describe("processOrgPayout — live submission gating", () => {
       .mockResolvedValueOnce([{ id: PAYOUT_ID }])
       .mockResolvedValueOnce([]);
     setupHappyClaim();
-    // The row is APPROVED: the claim lands only if its WHERE admits APPROVED; the first-send stamp names no status.
+    // The row is APPROVED: the claim lands only if its WHERE admits APPROVED; the deduction date is then written on the PROCESSING row before the send.
     mockedPrisma.organizationPayout.updateMany.mockImplementation(
-      async (args: { where: { status?: { in: string[] } } }) => ({
-        count: args.where.status?.in.includes("APPROVED") ? 1 : 0,
+      async (args: { where: { status?: string | { in: string[] } } }) => ({
+        count:
+          args.where.status === "PROCESSING" ||
+          (typeof args.where.status === "object" &&
+            args.where.status.in.includes("APPROVED"))
+            ? 1
+            : 0,
       }),
     );
     setupVerifiedAccount();
@@ -435,8 +440,11 @@ describe("processOrgPayout — live submission gating", () => {
     });
     expect(mockedPrisma.organizationPayout.updateMany).toHaveBeenCalledWith({
       where: { id: PAYOUT_ID, status: payable, platformHeldAt: null },
-      data: { status: "PROCESSING", tdsDeductedAt: expect.any(Date) },
+      data: { status: "PROCESSING" },
     });
+    expect(mockedPrisma.organizationPayout.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { tdsDeductedAt: expect.any(Date) } }),
+    );
     expect(run.advanced).toBe(1);
     expect(createPayout).toHaveBeenCalledTimes(1);
   });
