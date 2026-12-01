@@ -7,7 +7,7 @@ import { planMaterialFolder } from "@/lib/plans/material-folder";
 import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import { profileFolder } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
-import { stagingKey } from "@/lib/storage/upload-staging";
+import { stagedFolder } from "@/lib/storage/upload-staging";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
 import type { PlanType } from "@/lib/supabase";
 
@@ -299,9 +299,9 @@ async function erasedFolders(
     [PROFILE_IMAGES]: images,
     [PROFILE_MEDIA]: media,
     [UPLOAD_STAGING_BUCKET]: [
-      ...images.map((folder) => stagingKey(PROFILE_IMAGES, folder)),
-      ...media.map((folder) => stagingKey(PROFILE_MEDIA, folder)),
-      ...documents.map((folder) => stagingKey(DOCUMENTS, folder)),
+      ...images.map((folder) => stagedFolder(PROFILE_IMAGES, folder)),
+      ...media.map((folder) => stagedFolder(PROFILE_MEDIA, folder)),
+      ...documents.map((folder) => stagedFolder(DOCUMENTS, folder)),
     ],
     [DOCUMENTS]: documents,
   };
@@ -342,7 +342,7 @@ export async function purgeProfileFiles(
       const nested =
         (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
         (bucket === UPLOAD_STAGING_BUCKET &&
-          folder === stagingKey(DOCUMENTS, certificateFolder(userId)));
+          folder === stagedFolder(DOCUMENTS, certificateFolder(userId)));
       try {
         for (const path of await listFolder(bucket, folder, nested))
           paths.add(path);

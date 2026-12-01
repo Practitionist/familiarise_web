@@ -28,6 +28,18 @@ function stagingKey(bucket: string, path: string): string {
   return `${bucket}/${path}`;
 }
 
+/**
+ * The staging-bucket folder holding every staged object and claim under `bucket/folder`, for a
+ * purge to list. Every staged key ends in a name with a dot, so a folder whose last name has one is refused.
+ */
+export function stagedFolder(bucket: string, folder: string): string {
+  const name = folder.slice(folder.lastIndexOf("/") + 1);
+  if (name === "" || name.includes(".")) {
+    throw new RangeError("A staged folder never names a staged object");
+  }
+  return stagingKey(bucket, folder);
+}
+
 /** A signed upload URL for the staged copy of `bucket/path`; it cannot replace an existing object. Null when storage is unavailable. */
 export async function signStagedUpload(
   bucket: string,
