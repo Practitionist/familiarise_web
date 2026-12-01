@@ -103,7 +103,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     // The standing read under a share lock is the only tx call this suite meets.
     $transaction: jest.fn(async (fn: (t: unknown) => unknown) =>
-      fn({ $queryRaw: jest.fn(async () => []) }),
+      fn({
+        $queryRaw: jest.fn(async () => []),
+        $executeRaw: jest.fn(async () => 0),
+      }),
     ),
   },
 }));

@@ -11,8 +11,10 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
+  gate,
   seedConsultee,
   seedHost,
+  untilLockWaiter,
   type SeededHost,
 } from "./harness";
 import { publishEveryHour, seedBuyer } from "./harness-host";
@@ -31,16 +33,41 @@ jest.mock("../../../lib/payments/index", () => ({
 const afterCapLock: { current: (() => Promise<void>) | null } = {
   current: null,
 };
+/** When true, the request-cap lease is never taken: Redis lost it, or never had it. */
+const mockLeaseLost = { current: false };
+const LOST_LEASE = { key: "request-cap:lost" };
 jest.mock("../../../utils/appointmentlock", () => {
   const actual = jest.requireActual("../../../utils/appointmentlock");
   return {
     ...actual,
     lockRequestCap: async (...args: unknown[]) => {
-      const lock = await actual.lockRequestCap(...args);
+      const lock = mockLeaseLost.current
+        ? LOST_LEASE
+        : await actual.lockRequestCap(...args);
       const hook = afterCapLock.current;
       afterCapLock.current = null;
       if (hook) await hook();
       return lock;
+    },
+    renewRequestCap: async (lock: unknown, ...rest: unknown[]) =>
+      lock === LOST_LEASE ? undefined : actual.renewRequestCap(lock, ...rest),
+    unlockRequestCap: async (lock: unknown) =>
+      lock === LOST_LEASE ? undefined : actual.unlockRequestCap(lock),
+  };
+});
+
+/** Runs after each door's open-request count, inside its write transaction. */
+const afterCount: { current: (() => Promise<void>) | null } = {
+  current: null,
+};
+jest.mock("../../../lib/booking/request-caps", () => {
+  const actual = jest.requireActual("../../../lib/booking/request-caps");
+  return {
+    ...actual,
+    capacityRefusal: async (...args: unknown[]) => {
+      const refusal = await actual.capacityRefusal(...args);
+      await afterCount.current?.();
+      return refusal;
     },
   };
 });
@@ -147,6 +174,43 @@ describe("a 1:1 request", () => {
     expect(["CONSULTANT_AT_CAPACITY", "REQUEST_CAP_BUSY"]).toContain(
       refused?.code,
     );
+    expect(await requestsFor(door.planId)).toBe(1);
+  }, 30_000);
+});
+
+describe("the cap without the Redis lease", () => {
+  afterEach(() => {
+    mockLeaseLost.current = false;
+    afterCount.current = null;
+  });
+
+  it("two requests racing for the last place: exactly one is accepted", async () => {
+    const door = await requestableHost();
+    await settle(door.host, { maxOpenRequests: 1 });
+    mockLeaseLost.current = true;
+    // The first request parks right after its count; the second either counts
+    // too (nothing serializes them) or waits on a lock behind the first.
+    const firstCounted = gate();
+    let secondCounted!: () => void;
+    const second = new Promise<"counted">((resolve) => {
+      secondCounted = () => resolve("counted");
+    });
+    let counts = 0;
+    afterCount.current = async () => {
+      counts += 1;
+      if (counts === 1) await firstCounted.park();
+      else secondCounted();
+    };
+
+    const first = postRequest(door, futureAt(6, 8));
+    await firstCounted.arrived;
+    const other = postRequest(door, futureAt(6, 12));
+    await Promise.race([second, untilLockWaiter(3_000).catch(() => undefined)]);
+    firstCounted.open();
+    const results = await Promise.all([first, other]);
+
+    expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+    expect(results.map((res) => res.code)).toContain("CONSULTANT_AT_CAPACITY");
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 });

@@ -50,6 +50,7 @@ import {
   REQUEST_CAP_REACHED,
   capacityRefusal,
   countActiveConsultationRequests,
+  lockRequestCapInTx,
   pausedRefusal,
 } from "@/lib/booking/request-caps";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
@@ -616,6 +617,8 @@ export async function POST(req: NextRequest) {
               // The requester's own time, whoever the expert is.
               [{ userId: session.user.id, startsAt, endsAt }],
             );
+            // Waits for any other request to this expert to commit its count.
+            await lockRequestCapInTx(tx, consultantProfileId);
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
             const standing = await assertExpertStandsInTx(

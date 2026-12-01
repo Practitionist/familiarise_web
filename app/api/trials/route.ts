@@ -48,7 +48,10 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { assertWindowMatchesPlanDuration } from "@/lib/booking/slot-validation";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
-import { capacityRefusal } from "@/lib/booking/request-caps";
+import {
+  capacityRefusal,
+  lockRequestCapInTx,
+} from "@/lib/booking/request-caps";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -630,6 +633,8 @@ export async function POST(request: NextRequest) {
                 startsAt,
                 endsAt,
               });
+              // Waits for any other request to this expert to commit its count.
+              await lockRequestCapInTx(tx, consultantProfileId);
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
                 tx,
