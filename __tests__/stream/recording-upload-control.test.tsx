@@ -753,4 +753,30 @@ describe("upload row ownership", () => {
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent(/^0% · /);
   });
+
+  it("Retry after a reload verifies an assembled upload without asking for the file", async () => {
+    let verifies = 0;
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/verify")) {
+        verifies += 1;
+        return verifies <= 3
+          ? json({ code: "STORAGE_UNAVAILABLE" }, 503)
+          : json({ status: "DONE", recordingId: "r-1" });
+      }
+      return json({ ...sessionJson("ASSEMBLED"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    const retry = await screen.findByRole(
+      "button",
+      { name: /retry talk\.mp4/i },
+      { timeout: 10_000 },
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+  }, 20_000);
 });

@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ProductUploadItem } from "@/components/offerings/editor/ProductUploadItem";
 
 const PATH = "/api/digital-products/dp_1/assets/a_1/upload";
+const COMMIT = "/api/digital-products/dp_1/assets/a_1/commit";
 
 const sessionJson = (status: string) => ({
   id: "s-1",
@@ -78,4 +79,26 @@ describe("a product file's multipart row", () => {
     expect(onDismiss).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%\. ./);
   });
+
+  it("Retry after a reload verifies an assembled file without asking for it", async () => {
+    let commits = 0;
+    mockRoutes("ASSEMBLED", (_method, url) => {
+      if (url !== COMMIT) return null;
+      commits += 1;
+      return commits <= 2
+        ? json({ error: "Storage is unavailable" }, 503)
+        : json({ data: { status: "VERIFIED", reason: null } });
+    });
+    renderItem();
+    const retry = await screen.findByRole(
+      "button",
+      { name: /retry course\.mp4/i },
+      { timeout: 5_000 },
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(sent).not.toContain(`POST ${PATH}/parts`);
+  }, 15_000);
 });
