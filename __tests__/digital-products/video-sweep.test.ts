@@ -694,6 +694,12 @@ describe("dead uploads R2 cannot settle", () => {
     expect(events).toContainEqual(
       expect.stringMatching(/^retire:.*"in":\["a_behind"\]/),
     );
+    // Only the file the second page retired is told, and once.
+    expect(
+      mockClosedNotice.mock.calls.map(
+        ([, n]) => (n as { entityId: string }).entityId,
+      ),
+    ).toEqual(["a_behind"]);
     expect(result).toMatchObject({ uploadsCleared: 1, failed: 2 });
   });
 

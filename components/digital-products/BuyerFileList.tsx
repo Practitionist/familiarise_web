@@ -42,7 +42,7 @@ type FirstAccess =
 
 /**
  * A buyer's files (Play for a video, Download where allowed), then the ones the
- * expert removed after they bought it. While a paid purchase is still
+ * seller removed after they bought it. While a paid purchase is still
  * refundable, the first Play or Download asks first, because it ends the window.
  */
 export function BuyerFileList({
