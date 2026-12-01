@@ -249,6 +249,7 @@ export interface LibraryRecordingPart {
 /** What a session row says; `recorded` carries no badge. */
 export type RecordingRowState =
   | "recorded"
+  | "shared"
   | "catch_up"
   | "removed"
   | "declined"
@@ -280,6 +281,8 @@ export interface LibraryRecording {
   durationInMinutes: number;
   /** A catch-up's source: another batch (class) or run (webinar), and when it was recorded. */
   catchUp: { from: "batch" | "run"; recordedAt: string } | null;
+  /** The run the host pinned as this row's source ("the batch that started 3 Oct"), and whether a host is reading. */
+  shared: { from: string; unit: "batch" | "run"; host: boolean } | null;
   /** When it was first removed, and every distinct remover by name. */
   removed: { at: string | null; by: string[] } | null;
   /** A 1:1 session someone declined to record: their name, when known. */
