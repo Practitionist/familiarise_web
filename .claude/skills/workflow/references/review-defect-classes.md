@@ -67,3 +67,43 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `tryAutoConfirmProposal` in `lib/booking/reschedule-auto-confirm.ts` reads the proposal and checks that it is `PENDING_REVIEW` before `withAppointmentLock`. That status is re-decided inside the allocation transaction's `inTx` callback by `closeConfirmedProposal` (`lib/booking/reschedule-confirm.ts`), which only moves a proposal from `PENDING_REVIEW`. Any rule added before the lock needs the same re-decision inside `inTx`.
 
 **How to look for it.** For each guard the diff adds, ask whether its inputs can change between the check and the write's commit (the clock, the other party's answer, a row another request can move). If they can, look for the same decision inside the transaction's callback, and for a test that changes the input during the lock wait.
+
+## i. A second writer of a status that skips the effects every other writer of it runs
+
+**Pattern.** A status has a canonical set of effects that must commit with it, and a newer or rarer path writes the same status with its own compare-and-set and returns, so the effects never happen on that path.
+
+**Where it bites now.** A refund moved to `FAILED` must give back the owed refund a hand refund settled and count a marker's own failed drive in the same transaction (`restoreOwedOnFailedRefund` and `countOwedDriveFailure`, run together by `failRefund` in `lib/payments/operations/refund-owed.ts`). `bindGatewayRefundToPlaceholder` in `scripts/refunds/reconcile-pending-refunds.ts` binds a lost-reply placeholder that the gateway lists as failed through `failRefund`, as the front door, the real-id poll and the `refund.failed` webhook do.
+
+**How to look for it.** For each status the diff writes, `git grep -nE "status: (RefundStatus\.)?\"?FAILED" -- lib scripts app` (or the status in question) lists every writer of it; check that each one runs the same shared function on its successful compare-and-set, and that the new path does not write the status in a generic update whose other branches return early.
+
+## j. A gate written as a status-scoped hold that a status it does not list walks around
+
+**Pattern.** A rule ("this earning waits for X") is enforced by placing a hold on rows in the statuses the author thought of, so a row parked in another status never carries it and a later transition moves it past the rule. The rule belongs in the payment predicate every release and batch path already reads.
+
+**Where it bites now.** The member-overage hold (`holdParentEarningsForMemberOverage` in `lib/payments/billing/overage-base-carve.ts`) holds PENDING earnings only, and an invoice-funded earning parked `PENDING_TRUST` never got it. `NO_MEMBER_OVERAGE_UNPAID_PAYMENT`, part of `NO_MONEY_OWED_PAYMENT` in `scripts/earnings/release-earnings.ts`, keeps such a row from the release job, the trust release (`releaseSponsorTrustPark`) and both batch writers whatever its status.
+
+**How to look for it.** For each hold or gate the diff adds, list the statuses its `where` admits and every status the guarded rows can take (`EarningStatus` and the like), and for each status it omits, follow the transitions out of it (`git grep -n 'status: EarningStatus.READY' -- lib scripts`) to see whether one of them skips the rule.
+
+## k. A completion mark written by predicate instead of by what the work covered
+
+**Pattern.** After an export, a send or a batch, the rows are marked done with the same broad predicate the work read earlier, so a row that started matching between the read and the mark is marked though the work never covered it.
+
+**Where it bites now.** `runGstOutwardRegisterExport` in `jobs/compliance/gst-outward-register-export.ts` stamps `gstr1ExportedAt` only on the ids `collectRows` read for the uploaded file, so a credit note issued in the period while the file uploaded stays unstamped.
+
+**How to look for it.** For each `updateMany` the diff adds after a read-then-act sequence, compare its `where` with the read's: a period window, a status set or a "not yet marked" filter alone is the defect; `id: { in: <ids the work used> }` is the fix. A test should create a matching row between the read and the mark.
+
+## l. A notice that announces an outcome its state has not reached
+
+**Pattern.** A door sends "done" copy (refunded, paid, confirmed) from a result that can also mean "started", or sends a notice another path already sends on the real outcome, so the recipient hears it early or twice.
+
+**Where it bites now.** A refund door's settle announces a settled refund, and the `refund.processed` webhook or `reconcile-pending-refunds` a `PENDING` one when it settles. The consultant no-show claim in `lib/booking/consultant-no-show.ts` words its cancellation line through `refundNoticeText` (started while `PENDING`) and sends its own processed notice only for a gateway refund answered with no settlement status.
+
+**How to look for it.** For each notice the diff sends after a money call, list the statuses the call can return (`DrivenRefund.status`, a payment's `paymentStatus`) and the copy each one gets, and `git grep -n 'notifyRefundProcessed\|stageRefundProcessedEmail'` to see whether the outcome's own settle path already sends the same notice.
+
+## m. An accumulator keyed coarser than the document it feeds
+
+**Pattern.** An aggregation keyed by one dimension (the payee) keeps the first value of another (the section, the currency, the rate) for the whole group, while the document it feeds groups by both, so later records are filed under the first one's value.
+
+**Where it bites now.** `accumulateByDeductee` in `jobs/compliance/tds-26q-draft-export.ts` keys by deductee and section, as the return builder (`buildTdsReturnDraft` in `lib/compliance/tds-return.ts`) groups, while the PAN lookup and the earlier-quarter baseline stay keyed by deductee (`tdsDeducteeKey`).
+
+**How to look for it.** For each accumulator in the diff, compare its map key with the grouping key of whatever consumes its output, and look for a field set once when the entry is created (`createEmpty...(x, r.field)`) but read per line downstream. A test with two records of one payee and two values of that field shows it.
