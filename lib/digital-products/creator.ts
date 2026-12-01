@@ -125,9 +125,13 @@ export async function viewerManagesProduct(
     : false;
 }
 
+const ORG_SUSPENDED_PRODUCT_WRITE =
+  "This organization is suspended, so its products cannot be changed. Contact support to restore access.";
+
 /**
  * The product, when the signed-in user manages it: its consultant, or a
- * catalog manager of its organisation (checked on every request). Anyone else gets 404.
+ * catalog manager of its ACTIVE organisation (checked on every request). A
+ * catalog manager of a suspended organisation gets 409; anyone else gets 404.
  */
 export async function requireProductManager(
   productId: string,
@@ -154,11 +158,25 @@ export async function requireProductManager(
     },
     select: OWNED_PRODUCT_SELECT,
   });
-  if (
-    orgProduct?.organizationId &&
-    (await managesOrgProducts(orgProduct.organizationId, "write"))
-  ) {
-    return { ok: true, product: orgProduct, userId };
+  if (orgProduct?.organizationId) {
+    if (await managesOrgProducts(orgProduct.organizationId, "write")) {
+      return { ok: true, product: orgProduct, userId };
+    }
+    // Only a catalog manager (the read gate) learns that the organisation is suspended.
+    const reader = await requireOrgAccess(
+      orgProduct.organizationId,
+      ORG_PRODUCT_GATES.read,
+    );
+    if (
+      !reader.error &&
+      reader.session.user.role !== "ADMIN" &&
+      reader.org.status === "SUSPENDED"
+    ) {
+      return {
+        ok: false,
+        error: jsonError(409, "ORG_NOT_ACTIVE", ORG_SUSPENDED_PRODUCT_WRITE),
+      };
+    }
   }
   return {
     ok: false,
