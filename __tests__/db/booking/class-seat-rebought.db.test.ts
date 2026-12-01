@@ -1,0 +1,205 @@
+/**
+ * A class seat bought again after its first hold lapsed is dated from the hold that was paid, on real Postgres:
+ * a session that started before that hold is not the seat's to report on or to be refunded for. A seat held
+ * before the start and paid inside its hold after it is the control.
+ */
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
+import { seedHost } from "./harness";
+import { seedBuyer } from "./harness-host";
+import { seedClassUnderWay } from "./harness-class-series";
+import { refundOnRowsEachTest } from "./harness-refunds";
+
+jest.mock("../../../lib/payments/index", () => ({
+  __esModule: true,
+  createPaymentIntent: jest.fn(async () => ({
+    id: `order_${randomUUID()}`,
+    client_secret: null,
+  })),
+  cancelPaymentIntent: jest.fn(async () => undefined),
+}));
+jest.mock("../../../lib/compliance/dpdp", () => ({
+  __esModule: true,
+  checkConsent: jest.fn(async () => true),
+}));
+jest.mock("../../../lib/cron/with-cron-lock", () => ({
+  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
+    run(),
+}));
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/novu/stage-then-attempt", () =>
+  jest.requireActual("./harness-edges").noFlushMock(),
+);
+
+import { handleCheckout } from "../../../lib/payments/checkout";
+import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
+import { cleanupAbandonedPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
+import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
+import { buildSupportContext } from "../../../lib/support/context";
+
+refundOnRowsEachTest();
+
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const PRICE = 100_000;
+const ago = (minutes: number) => new Date(Date.now() - minutes * MIN);
+
+/** A ₹1,000 two-session class, both sessions ahead, that admits a late joiner until session 2. */
+async function seedTwoSessionClass() {
+  const host = await seedHost();
+  await prisma.consultantProfile.update({
+    where: { id: host.consultantProfileId },
+    data: { verificationStatus: "VERIFIED" },
+  });
+  const cls = await seedClassUnderWay(host, {
+    price: PRICE,
+    sessions: 2,
+    delivered: 0,
+  });
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: cls.classId },
+    select: { classPlanId: true },
+  });
+  await prisma.classPlan.update({
+    where: { id: classPlanId },
+    data: { lateJoinUntilSession: 2 },
+  });
+  return { ...cls, classPlanId };
+}
+
+type Cls = Awaited<ReturnType<typeof seedTwoSessionClass>>;
+
+const checkout = (cls: Cls, userId: string) =>
+  handleCheckout(
+    {
+      appointmentType: "CLASS",
+      planId: cls.classPlanId,
+      eventId: cls.classId,
+      paymentGateway: "RAZORPAY",
+      clientIdempotencyKey: `rebought-${randomUUID()}`,
+      consumerStateCode: "29",
+    },
+    userId,
+  );
+
+const orderOf = (cls: Cls, userId: string) =>
+  prisma.payment.findFirstOrThrow({
+    where: { userId, appointmentId: cls.appointmentId },
+  });
+
+const capture = async (cls: Cls, userId: string, gatewayCapturedAt: Date) => {
+  const order = await orderOf(cls, userId);
+  await handlePaymentSuccess(
+    order.paymentIntent,
+    {
+      appointmentId: "pending",
+      appointmentType: "CLASS",
+      userId,
+      planId: cls.classPlanId,
+      eventId: cls.classId,
+    },
+    Number(order.amount),
+    undefined,
+    { gatewayCapturedAt },
+  );
+};
+
+/** The checkout's own rows for one buyer, moved to when that hold was taken. */
+async function heldAt(
+  cls: Cls,
+  userId: string,
+  at: { heldAt: Date; expiresAt: Date },
+) {
+  const order = await orderOf(cls, userId);
+  await prisma.payment.update({
+    where: { id: order.id },
+    data: { createdAt: at.heldAt, expiresAt: at.expiresAt },
+  });
+  await prisma.appointmentParticipant.updateMany({
+    where: { appointmentId: cls.appointmentId, userId },
+    data: { createdAt: at.heldAt, holdStartedAt: at.heldAt },
+  });
+}
+
+it("a seat bought again after session 1 started is no party to it and is refunded nothing for it; a seat held before it is", async () => {
+  const cls = await seedTwoSessionClass();
+  const [first] = cls.occurrenceIds;
+  const lapsed = await seedBuyer();
+  const control = await seedBuyer();
+
+  // Both hold a ₹1,000 seat through the real checkout while the class is ahead.
+  await checkout(cls, lapsed.userId);
+  await checkout(cls, control.userId);
+  // Hand-set: the holds were taken at 09:30 and 09:55, and session 1 ran 10:00 to 10:15.
+  await heldAt(cls, lapsed.userId, { heldAt: ago(50), expiresAt: ago(35) });
+  await heldAt(cls, control.userId, { heldAt: ago(25), expiresAt: ago(10) });
+  const session1 = await prisma.appointmentOccurrence.update({
+    where: { id: first },
+    data: { startsAt: ago(20), endsAt: ago(5) },
+  });
+  // The control paid at 10:02, inside its hold.
+  await capture(cls, control.userId, ago(18));
+  // The lapsed buyer's unpaid hold is swept.
+  await cleanupAbandonedPayments();
+  expect((await orderOf(cls, lapsed.userId)).paymentStatus).toBe("EXPIRED");
+
+  // 10:20: the lapsed buyer buys again, for session 2 only, and pays.
+  await checkout(cls, lapsed.userId);
+  const rebought = await orderOf(cls, lapsed.userId);
+  expect(Number(rebought.amount)).toBe(PRICE / 2);
+  await capture(cls, lapsed.userId, new Date());
+  const seatOf = (userId: string) =>
+    prisma.appointmentParticipant.findFirstOrThrow({
+      where: { appointmentId: cls.appointmentId, userId },
+      select: { status: true, createdAt: true, holdStartedAt: true },
+    });
+  const lapsedSeat = await seatOf(lapsed.userId);
+  expect(lapsedSeat.status).toBe("CONFIRMED");
+  // The first attempt's row time is kept; the paid hold began after session 1 started.
+  expect(lapsedSeat.createdAt.getTime()).toBeLessThan(
+    session1.startsAt.getTime(),
+  );
+  expect(lapsedSeat.holdStartedAt!.getTime()).toBeGreaterThan(
+    session1.startsAt.getTime(),
+  );
+
+  const offered = async (userId: string) =>
+    (
+      await buildSupportContext(
+        "db-tier",
+        cls.appointmentId,
+        userId,
+        "NO_SHOW",
+        first,
+      )
+    )?.reportOccurrenceId;
+  expect(await offered(lapsed.userId)).toBeNull();
+  expect(await offered(control.userId)).toBe(first);
+
+  // Session 1 is voided by an outage. Hand-set: the void is dated 15 days back so it is in the refund cohort.
+  await prisma.appointmentOccurrence.update({
+    where: { id: first },
+    data: {
+      completionStatus: "VOIDED",
+      outcome: "PLATFORM_OUTAGE",
+      outcomeAt: new Date(Date.now() - 15 * DAY),
+      voidedAt: new Date(Date.now() - 15 * DAY),
+    },
+  });
+  expect((await settleCancelledSessionForOne(first)).scanned).toBe(1);
+
+  const refundedFor = async (userId: string) =>
+    (
+      await prisma.refund.findMany({
+        where: { payment: { userId, appointmentId: cls.appointmentId } },
+        select: { dedupeKey: true, amountPaise: true },
+      })
+    ).map((r) => [r.dedupeKey?.split(":pay:")[0], Number(r.amountPaise)]);
+  expect(await refundedFor(lapsed.userId)).toEqual([]);
+  expect(await refundedFor(control.userId)).toEqual([
+    [`occ:${first}`, PRICE / 2],
+  ]);
+});

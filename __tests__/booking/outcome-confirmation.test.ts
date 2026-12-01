@@ -127,7 +127,6 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
       presences: [{ userId: "hannah", joinedAt: at(0), leftAt: at(60) }],
       ...meeting,
     },
-    supportCases: [],
     appointment: {
       subscriptionId: null,
       participants: [{ userId: "priya", createdAt: at(-600) }],
@@ -227,8 +226,8 @@ describe("who may report on each side", () => {
           },
         },
         participants: [
-          { userId: "priya", createdAt: at(-600) },
-          { userId: "omar", createdAt: at(-600) },
+          { userId: "priya", ...seatTimes(at(-600)) },
+          { userId: "omar", ...seatTimes(at(-600)) },
         ],
       },
       { startsAt: at(0), endsAt: at(60) },
@@ -241,7 +240,9 @@ describe("who may report on each side", () => {
 });
 
 describe("which learner seats count for a session", () => {
-  const seats = (...participants: { userId: string; createdAt: Date }[]) => ({
+  const seats = (
+    ...participants: (ReturnType<typeof seatTimes> & { userId: string })[]
+  ) => ({
     consultation: null,
     subscription: null,
     trial: null,
@@ -255,9 +256,11 @@ describe("which learner seats count for a session", () => {
   it("only a seat that held it: one taken at or after its start is left out", () => {
     const parties = reportParties(
       seats(
-        { userId: "priya", createdAt: at(-600) },
-        { userId: "at-the-bell", createdAt: at(0) },
-        { userId: "lena", createdAt: at(30) },
+        { userId: "priya", ...seatTimes(at(-600)) },
+        { userId: "at-the-bell", ...seatTimes(at(0)) },
+        { userId: "lena", ...seatTimes(at(30)) },
+        // Her first hold lapsed before the start; the hold she paid began 20 minutes in.
+        { userId: "rebought", ...seatTimes(at(-600), at(20)) },
       ),
       { startsAt: at(0), endsAt: at(60) },
     );
@@ -618,6 +621,11 @@ const filed = (flowReason: string, requesterUserId: string): Row => ({
   flowReasonAt: hoursAgo(49),
   deletedAt: null,
 });
+
+/** A seat's times as `SEAT_HELD_SESSION_SELECT` reads them, its order created with it. */
+function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
+  return { createdAt, holdStartedAt, payment: { createdAt } };
+}
 
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
 const seatOn = (appointmentId: string, createdAt = at(-600)): Row => ({

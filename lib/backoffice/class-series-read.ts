@@ -5,6 +5,7 @@
  * app/api/admin/class-series.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import prisma from "@/lib/prisma";
 import { seatLedgerFrom, seriesLedgerFrom } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
@@ -138,6 +139,7 @@ async function readSeats(
       userId: true,
       status: true,
       createdAt: true,
+      holdStartedAt: true,
       sessionsPurchased: true,
       user: { select: { name: true } },
       payment: {
@@ -165,8 +167,7 @@ async function readSeats(
     const pay = p.payment;
     const rail = pay ? fundingRailForIntent(pay.paymentIntent) : null;
     const valuePaise = seatValuePaise(pay, rail);
-    const joinedAt =
-      pay && pay.createdAt > p.createdAt ? pay.createdAt : p.createdAt;
+    const joinedAt = seatJoinedAt(p, pay);
     const ledger = seatLedgerFrom({
       N,
       amountPaise: valuePaise,

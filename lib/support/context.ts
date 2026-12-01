@@ -16,7 +16,10 @@ import {
   liveLearnerSeat,
   seatOrganizationId,
 } from "@/lib/booking/participants";
-import { seatHeldSession } from "@/lib/booking/seat-session";
+import {
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
+} from "@/lib/booking/seat-session";
 import {
   currentSessionHostUserIds,
   SESSION_HOSTS_SELECT,
@@ -108,7 +111,7 @@ export async function buildSupportContext(
       // The caller's own live learner seat: it decides which ended sessions they may report on.
       participants: {
         where: { ...liveLearnerSeat(), userId },
-        select: { createdAt: true },
+        select: SEAT_HELD_SESSION_SELECT,
       },
       consultation: {
         select: {

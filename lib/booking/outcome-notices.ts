@@ -50,6 +50,7 @@ import {
 import { liveLearnerSeat } from "./participants";
 import { occurrenceRefundKey } from "./class-sessions";
 import {
+  SEAT_HELD_SESSION_SELECT,
   seatHeldSession,
   seatSessionClaim,
   sessionRefundSpent,
@@ -109,8 +110,8 @@ const PARTIES_SELECT = {
       userId: true,
       organizationId: true,
       status: true,
-      createdAt: true,
       paymentId: true,
+      ...SEAT_HELD_SESSION_SELECT,
     },
   },
   payment: {

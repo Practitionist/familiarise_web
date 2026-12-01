@@ -48,7 +48,11 @@ import {
   type PresenceInterval,
   type SessionOutcomeVerdict,
 } from "./session-outcome";
-import { seatHeldSession, seatHeldSessionWhere } from "./seat-session";
+import {
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
+  seatHeldSessionWhere,
+} from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
@@ -926,7 +930,7 @@ export const REPORT_PARTIES_SELECT = {
   ...SESSION_HOSTS_SELECT,
   participants: {
     where: liveLearnerSeat(),
-    select: { userId: true, createdAt: true },
+    select: { userId: true, ...SEAT_HELD_SESSION_SELECT },
   },
 } satisfies Prisma.AppointmentSelect;
 
