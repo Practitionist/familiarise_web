@@ -33,6 +33,9 @@ const audit = {
 };
 jest.mock("@/lib/prisma", () => {
   const client = {
+    // The ownership reads run in one read-only repeatable-read transaction.
+    $executeRaw: async () => 0,
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(client),
     recording: {
       findMany: async ({ where }: { where: Where }) =>
         where.storagePath

@@ -80,7 +80,10 @@ const assetUpdateMany = jest.fn(async (args: { where: object }) => {
   events.push(`retire:${JSON.stringify(args.where)}`);
   return { count: 1 };
 });
-const assetDeleteMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
+const assetDeleteMany = jest.fn(async (args: { where: object }) => {
+  events.push(`drop-row:${JSON.stringify(args.where)}`);
+  return { count: 1 };
+});
 const uploadUpdateMany = jest.fn(async (args: { where: object }) => {
   events.push(`session:${JSON.stringify(args.where)}`);
   return { count: 1 };
@@ -110,7 +113,7 @@ jest.mock("../../lib/prisma", () => ({
     digitalProductAsset: {
       findMany: (...a: unknown[]) => assetFindMany(...a),
       updateMany: (a: { where: object }) => assetUpdateMany(a),
-      deleteMany: (a: unknown) => assetDeleteMany(a),
+      deleteMany: (a: { where: object }) => assetDeleteMany(a),
     },
     multipartUpload: {
       findMany: (a: unknown) => uploadFindMany(a),
@@ -201,7 +204,14 @@ it("aborts an abandoned multipart upload, then retires the row, deletes the obje
   expect(events[1]).toMatch(/^claim:.*"in":\["a_open","a_fail"\]/);
   expect(events.slice(2, 4).sort()).toEqual(["abort:up_1", "abort:up_fail"]);
   expect(events[4]).toMatch(/^retire:.*"in":\["a_open","a_fail","a_single"\]/);
-  expect(events.slice(5).every((e) => e.startsWith("delete:"))).toBe(true);
+  // Objects go first; a row is dropped only after its object's delete was confirmed.
+  const drop = events.findIndex((e) => e.startsWith("drop-row:"));
+  expect(events.slice(5, drop).every((e) => e.startsWith("delete:"))).toBe(
+    true,
+  );
+  expect(events.slice(drop)).toEqual([
+    expect.stringMatching(/^drop-row:.*"in":\["a_open","a_single","a_done"\]/),
+  ]);
   // A completed (REJECTED) session has no upload left to abort.
   expect(mockR2.abort).toHaveBeenCalledTimes(3);
   // The failed abort keeps its row, so its upload id is not lost.
@@ -595,5 +605,99 @@ describe("claims only uploads that are still dead", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("dead uploads R2 cannot settle", () => {
+  const PART = 16 * 1024 * 1024;
+  const stuck = (id: string) => ({
+    id,
+    storageKey: `products/p/${id}/v.mp4`,
+    status: "PENDING",
+    multipartUpload: {
+      id: `s_${id}`,
+      purpose: "PRODUCT_ASSET",
+      storageKey: `products/p/${id}/v.mp4`,
+      r2UploadId: `up_${id}`,
+      status: "OPEN",
+      sizeBytes: 3 * PART,
+      partSizeBytes: PART,
+      expiresAt: ago(HOUR),
+      updatedAt: ago(48 * HOUR),
+    },
+  });
+
+  it("a full page of uploads R2 cannot answer for does not keep the run from the files behind it", async () => {
+    const head = [stuck("a_stuck1"), stuck("a_stuck2")];
+    const behind = stuck("a_behind");
+    const all = [...head, behind];
+    assetFindMany.mockImplementation(
+      async (args: {
+        where: { OR?: unknown; id?: { in?: string[]; notIn?: string[] } };
+      }) => {
+        if (args.where.OR) {
+          const skip = args.where.id?.notIn ?? [];
+          return all.filter((r) => !skip.includes(r.id)).slice(0, 2);
+        }
+        const ids = args.where.id?.in ?? [];
+        return all
+          .filter((r) => ids.includes(r.id))
+          .map((r) => ({ id: r.id, storageKey: r.storageKey }));
+      },
+    );
+    mockR2.listParts.mockImplementation(async (o) => {
+      if (o.uploadId !== "up_a_behind") throw new Error("R2 500");
+      return listHeldParts(o);
+    });
+
+    const result = await reconcileDigitalProductStorage({ limit: 2 });
+
+    expect(uploadClaim).toHaveBeenCalledTimes(1);
+    expect(uploadClaim.mock.calls[0][0].where.productAssetId.in).toEqual([
+      "a_behind",
+    ]);
+    expect(events).toContainEqual(
+      expect.stringMatching(/^retire:.*"in":\["a_behind"\]/),
+    );
+    expect(result).toMatchObject({ uploadsCleared: 1, failed: 2 });
+  });
+
+  it("does not count a file whose cleanup R2 refused, so a page of them leaves room for the files behind", async () => {
+    const failing = (id: string) => ({
+      id,
+      storageKey: `products/p/${id}/v.mp4`,
+      status: "REJECTED",
+      multipartUpload: {
+        ...stuck(id).multipartUpload,
+        r2UploadId: "up_fail",
+        status: "ABORTED",
+      },
+    });
+    const all = [failing("a_fail1"), failing("a_fail2"), stuck("a_behind")];
+    assetFindMany.mockImplementation(
+      async (args: {
+        where: { OR?: unknown; id?: { in?: string[]; notIn?: string[] } };
+      }) => {
+        if (args.where.OR) {
+          const skip = args.where.id?.notIn ?? [];
+          return all.filter((r) => !skip.includes(r.id)).slice(0, 2);
+        }
+        const ids = args.where.id?.in ?? [];
+        return all
+          .filter((r) => ids.includes(r.id))
+          .map((r) => ({ id: r.id, storageKey: r.storageKey }));
+      },
+    );
+
+    const result = await reconcileDigitalProductStorage({ limit: 2 });
+
+    expect(uploadClaim).toHaveBeenCalledTimes(1);
+    expect(uploadClaim.mock.calls[0][0].where.productAssetId.in).toEqual([
+      "a_behind",
+    ]);
+    expect(assetDeleteMany).toHaveBeenLastCalledWith({
+      where: { id: { in: ["a_behind"] }, status: "REJECTED" },
+    });
+    expect(result.failed).toBe(2);
   });
 });

@@ -7,18 +7,15 @@ import {
 } from "@/lib/compliance/erasure/live-owner";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { FileRouteError } from "@/lib/documents/api-error";
-import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
 import { reportSentryMessage } from "@/lib/observability/report";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
 import {
-  discardPublished,
   discardStaged,
   isGrantKey,
   isKeyOfGrant,
-  publishStaged,
+  settlePublishedWrite,
   signStagedUpload,
-  stagingKey,
+  withStagedClaim,
 } from "@/lib/storage/upload-staging";
 import {
   deleteAsset,
@@ -34,7 +31,7 @@ import type {
 /**
  * A certificate file on a certification: the browser PUTs it to private
  * staging at `documents/certifications/<userId>/<certificationId>/<uuid>.<ext>`;
- * the commit checks the staged bytes, copies them to a fresh key in the same
+ * the commit checks a private claim copy's bytes, copies the claim to a fresh key in the same
  * folder of `documents`, swaps the file columns by compare-and-swap on the
  * previous path, and only then deletes the staged and previous objects.
  */
@@ -121,7 +118,7 @@ export async function createCertificateUpload(
  * Commits a staged certificate file onto the caller's certification. A replay
  * of the grant the row holds is answered before any storage read; a refused
  * staged object is deleted; a write this commit does not win deletes only the
- * copy it made and keeps the staged object.
+ * copy it made, and a write of unknown outcome keeps it; both keep the staged object.
  */
 export async function commitCertificateFile(
   userId: string,
@@ -148,62 +145,57 @@ export async function commitCertificateFile(
   if (!isGrantKey(folder, input.storagePath)) {
     throw new FileRouteError("INVALID_INPUT");
   }
-  const verified = await verifyDirectUploadedObject({
-    bucket: UPLOAD_STAGING_BUCKET,
-    storagePath: stagingKey(BUCKET, input.storagePath),
-    requiredPrefix: stagingKey(BUCKET, `${folder}/`),
-    claimedMimeType: normalizeDeclaredMime(input.mimeType),
-  });
-  if (!verified.ok) throw new FileRouteError(verified.code);
-  const key = await publishStaged(
+  const published = await withStagedClaim(
     BUCKET,
     input.storagePath,
     "commitCertificateFile",
+    async (claim) => {
+      const verified = await claim.verify(
+        normalizeDeclaredMime(input.mimeType),
+      );
+      if (!verified.ok) throw new FileRouteError(verified.code);
+      const copy = await claim.publish();
+      if (!copy) throw new FileRouteError("STORAGE_UNAVAILABLE");
+      return { verified, copy };
+    },
   );
-  if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
+  const { verified, copy } = published;
 
   const next = {
-    fileStoragePath: key,
+    fileStoragePath: copy.key,
     fileOriginalName: input.originalName,
     fileMimeType: verified.mimeType,
     fileSize: verified.fileSize,
   };
-  // Only this commit knows its fresh key, so no other row can hold it.
-  let count: number | null;
-  try {
-    // Under the owner's share lock, so the swap never lands on a user erasure has scrubbed.
-    count = await prisma.$transaction(async (tx) => {
-      if (!(await lockUnerasedUserTx(tx, userId))) return null;
-      const swapped = await tx.certification.updateMany({
-        where: {
-          id: certificationId,
-          userId,
-          fileStoragePath: current.fileStoragePath,
-          user: { erasedAt: null },
-        },
-        data: next,
-      });
-      return swapped.count;
-    });
-  } catch (error) {
-    await discardPublished(BUCKET, key);
-    throw error;
-  }
-  if (count === null) {
-    // Erasure purges this folder; a refused commit removes its own copies and nothing else.
-    await discardPublished(BUCKET, key);
-    await discardStaged(BUCKET, input.storagePath);
-    throw new FileRouteError("NOT_FOUND");
-  }
+  // Only this commit knows its fresh key. The swap holds the owner's share lock; an erased
+  // owner is refused inside the transaction, so its copy and its staged object both go.
+  const { count } = await settlePublishedWrite(
+    copy,
+    [FileRouteError],
+    () =>
+      prisma.$transaction(async (tx) => {
+        if (!(await lockUnerasedUserTx(tx, userId))) {
+          throw new FileRouteError("NOT_FOUND");
+        }
+        return tx.certification.updateMany({
+          where: {
+            id: certificationId,
+            userId,
+            fileStoragePath: current.fileStoragePath,
+            user: { erasedAt: null },
+          },
+          data: next,
+        });
+      }),
+    (result) => (result.count === 1 ? "written" : "lost"),
+  );
   if (count !== 1) {
-    await discardPublished(BUCKET, key);
     const now = await ownCertification(userId, certificationId);
     const view = replayOf(now);
     if (view) return view;
     throw new FileRouteError(now ? "SUPERSEDED" : "NOT_FOUND");
   }
   await purgeOwnerProfile(userId);
-  await discardStaged(BUCKET, input.storagePath);
 
   const previous = current.fileStoragePath;
   if (previous?.startsWith(certificateFolder(userId))) {

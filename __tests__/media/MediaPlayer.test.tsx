@@ -75,3 +75,97 @@ it("shows the error after a second failure in a row, and no Retry for a refusal 
   expect(screen.getByText("You don't own this product.")).toBeTruthy();
   expect(screen.queryByText("Retry")).toBeNull();
 });
+
+/** A playback-link fetch the test answers, rejecting as fetch does when its signal aborts. */
+function heldFetches() {
+  const answers: Array<(url: string) => void> = [];
+  const fetchPlaybackUrl = jest.fn(
+    (signal: AbortSignal) =>
+      new Promise<string>((resolve, reject) => {
+        answers.push(resolve);
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        );
+      }),
+  );
+  return { fetchPlaybackUrl, answers };
+}
+
+it("keeps the viewer's position when a replacement link fails before its metadata", async () => {
+  const fetchPlaybackUrl = jest
+    .fn<Promise<string>, [AbortSignal]>()
+    .mockResolvedValueOnce(link("fresh"))
+    .mockResolvedValueOnce(link("retry"));
+  render(
+    <MediaPlayer
+      title="Lesson 3"
+      initialUrl={link("old")}
+      fetchPlaybackUrl={fetchPlaybackUrl}
+    />,
+  );
+  const video = screen.getByLabelText<HTMLVideoElement>("Lesson 3");
+  Object.defineProperty(video, "currentTime", { writable: true, value: 1234 });
+  await act(async () => {
+    fireEvent.timeUpdate(video);
+    fireEvent.error(video);
+  });
+  // The replacement source starts at zero and fails before its metadata.
+  video.currentTime = 0;
+  await act(async () => {
+    fireEvent.error(video);
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByText("Retry"));
+  });
+  const retried = screen.getByLabelText<HTMLVideoElement>("Lesson 3");
+  await act(async () => {
+    fireEvent.loadedMetadata(retried);
+  });
+  expect(retried.currentTime).toBe(1234);
+});
+
+it("a Retry superseded by a newer link request does not reload the old source", async () => {
+  const load = jest
+    .spyOn(HTMLMediaElement.prototype, "load")
+    .mockImplementation(() => undefined);
+  try {
+    const first = jest
+      .fn<Promise<string>, [AbortSignal]>()
+      .mockResolvedValueOnce(link("broken"));
+    const held = heldFetches();
+    const fetchPlaybackUrl = jest.fn((signal: AbortSignal) =>
+      first.mock.calls.length === 0
+        ? first(signal)
+        : held.fetchPlaybackUrl(signal),
+    );
+    render(
+      <MediaPlayer
+        title="Lesson 4"
+        initialUrl={link("old")}
+        fetchPlaybackUrl={fetchPlaybackUrl}
+      />,
+    );
+    const video = screen.getByLabelText<HTMLVideoElement>("Lesson 4");
+    await act(async () => {
+      fireEvent.error(video);
+    });
+    await act(async () => {
+      fireEvent.error(video);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("Retry"));
+    });
+    load.mockClear();
+    // The old source fails while Retry's request is pending: a newer request replaces it.
+    await act(async () => {
+      fireEvent.error(screen.getByLabelText<HTMLVideoElement>("Lesson 4"));
+    });
+    expect(load).not.toHaveBeenCalled();
+    await act(async () => {
+      held.answers.at(-1)!(link("fresh"));
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+  } finally {
+    load.mockRestore();
+  }
+});

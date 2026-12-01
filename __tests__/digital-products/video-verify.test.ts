@@ -217,8 +217,9 @@ function putSized(
   version: number,
   sizeBytes: number,
   status = "PENDING",
+  codec = "avc1",
 ) {
-  const boxes = concat(ftyp(), moov(video(), audio()));
+  const boxes = concat(ftyp(), moov(video(codec), audio()));
   const row = put(
     id,
     version,
@@ -281,6 +282,25 @@ it("rejects HEVC with a reason that names the codec and the fix, and deletes the
   ]);
 });
 
+it("rejects an HEVC multipart upload by its session's claim: the session goes REJECTED with the file", async () => {
+  const row = putSized("as_1", 1, MULTIPART_BYTES, "PENDING", "hvc1");
+  mockSessions.push({ productAssetId: "as_1", status: "ASSEMBLED" });
+  expect(await verifyDigitalProductAsset(row)).toEqual({
+    status: "REJECTED",
+    reason: "VIDEO_UNSUPPORTED_VIDEO_CODEC:hvc1",
+  });
+  expect(mockSessions[0].status).toBe("REJECTED");
+  expect(mockR2.deleteR2Object).toHaveBeenCalledTimes(1);
+});
+
+it("rejects nothing once the sweep took an HEVC multipart upload's session: the file stays for the sweep", async () => {
+  const row = putSized("as_1", 1, MULTIPART_BYTES, "PENDING", "hvc1");
+  mockSessions.push({ productAssetId: "as_1", status: "ABORTED" });
+  expect(await verifyDigitalProductAsset(row)).toEqual({ status: "CLOSED" });
+  expect(row.status).toBe("PENDING");
+  expect(mockR2.deleteR2Object).not.toHaveBeenCalled();
+});
+
 it("refuses a video over 2 GiB on commit, whatever the browser declared", async () => {
   const row = put("as_1", 1, h264);
   const bigger = 2 * 1024 * 1024 * 1024 + 1;
@@ -289,6 +309,8 @@ it("refuses a video over 2 GiB on commit, whatever the browser declared", async 
     etag: '"x"',
   });
   row.sizeBytes = bigger;
+  // Above the multipart threshold the file went up in parts, so it has a live session to reject with it.
+  mockSessions.push({ productAssetId: "as_1", status: "ASSEMBLED" });
   expect(await verifyDigitalProductAsset(row)).toEqual({
     status: "REJECTED",
     reason: "SIZE_MISMATCH",

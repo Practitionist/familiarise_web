@@ -5,8 +5,8 @@
 /**
  * The consultant cover and display image targets: the cover's authoriser
  * admits only the profile's own user, the display image can only ever be the
- * caller's own, both upload to private staging, the commit checks the staged
- * bytes and copies them to a fresh key in the public bucket, the cover swap
+ * caller's own, both upload to private staging, the commit checks a private
+ * claim copy of the staged bytes and copies the claim to a fresh key in the public bucket, the cover swap
  * carries the owner predicate, and a replace deletes the staged and previous
  * objects after the write.
  * Every storage client is mocked; no request leaves the process.
@@ -17,6 +17,8 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
 const calls: string[] = [];
 const copied: string[] = [];
+// The claims commits made, as `upload-staging/<claim key>`.
+const claimed: string[] = [];
 const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
   calls.push(`delete:${bucket}/${path}`);
   return true;
@@ -43,7 +45,11 @@ jest.mock("@/lib/supabase-storage-core", () => ({
           opts: { destinationBucket: string },
         ) => {
           calls.push(`copy:${bucket}/${from}->${opts.destinationBucket}/${to}`);
-          copied.push(to);
+          if (opts.destinationBucket === "upload-staging") {
+            claimed.push(`upload-staging/${to}`);
+          } else {
+            copied.push(to);
+          }
           return { data: { path: to }, error: null };
         },
       }),
@@ -168,6 +174,12 @@ const stagedCover = `upload-staging/profile-media/${coverKey}`;
 const FRESH = /^[0-9a-f-]{36}\.[0-9a-f-]{36}\.jpg$/;
 /** The key the last commit published at; a fresh `<grantUuid>.<commitUuid>.<ext>` name. */
 const lastCopy = () => copied[copied.length - 1];
+/** The claim the last commit checked, as `upload-staging/<claim key>`. */
+const lastClaim = () => claimed[claimed.length - 1];
+const CLAIM = (folder: string, bucket: string) =>
+  new RegExp(
+    `^upload-staging/${bucket}/${folder}/${KEY}\\.claim-[0-9a-f-]{36}\\.jpg$`,
+  );
 const displayKey = `display/u1/${KEY}.jpg`;
 const stagedDisplay = `upload-staging/profile-images/${displayKey}`;
 
@@ -175,6 +187,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
   copied.length = 0;
+  claimed.length = 0;
   profile.coverImagePath = null;
   user.profileDisplayImage = null;
   mockOwner.erased = false;
@@ -258,12 +271,18 @@ describe("CONSULTANT_COVER upload and commit", () => {
     ).resolves.toEqual({ ok: false, code: "IMAGE_TYPE_UNSUPPORTED" });
   });
 
-  it("deletes a renamed executable and writes nothing", async () => {
+  it("deletes a renamed executable and its claim, publishes nothing and writes nothing", async () => {
     stored(EXE);
     await expect(
       commitImageUpload(cover, `covers/cp1/${KEY}.jpg`),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CONTENT_MISMATCH" });
-    expect(calls).toEqual([`delete:${stagedCover}`]);
+    expect(lastClaim()).toMatch(CLAIM("covers/cp1", "profile-media"));
+    expect(calls).toEqual([
+      `copy:${stagedCover}->${lastClaim()}`,
+      `delete:${stagedCover}`,
+      `delete:${lastClaim()}`,
+    ]);
+    expect(copied).toEqual([]);
     expect(profile.coverImagePath).toBeNull();
   });
 
@@ -281,10 +300,11 @@ describe("CONSULTANT_COVER upload and commit", () => {
       user: { erasedAt: null },
     });
     expect(profile.coverImagePath).toBe(url);
-    expect(mockHead).toHaveBeenCalledWith(
-      "upload-staging",
-      `profile-media/${coverKey}`,
-    );
+    // The bytes checked are the claim's, never the staged key's.
+    expect(lastClaim()).toMatch(CLAIM("covers/cp1", "profile-media"));
+    expect(mockHead.mock.calls).toEqual([
+      ["upload-staging", lastClaim().slice("upload-staging/".length)],
+    ]);
     expect(mockPurgeExpert).toHaveBeenCalledWith("cp1");
   });
 
@@ -296,7 +316,9 @@ describe("CONSULTANT_COVER upload and commit", () => {
     stored(JPEG);
     await commitImageUpload(cover, coverKey);
     expect(calls).toEqual([
-      `copy:${stagedCover}->profile-media/${lastCopy()}`,
+      `copy:${stagedCover}->${lastClaim()}`,
+      `copy:${lastClaim()}->profile-media/${lastCopy()}`,
+      `delete:${lastClaim()}`,
       "write",
       `delete:${stagedCover}`,
       `delete:profile-media/covers/cp1/${OTHER}.jpg`,
@@ -312,7 +334,11 @@ describe("CONSULTANT_COVER upload and commit", () => {
       ),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CHANGED" });
     expect(profile.coverImagePath).toBeNull();
-    expect(mockDeleteAsset.mock.calls).toEqual([["profile-media", lastCopy()]]);
+    // Its claim and its own public copy go; the staged object stays for a retry.
+    expect(mockDeleteAsset.mock.calls).toEqual([
+      ["upload-staging", lastClaim().slice("upload-staging/".length)],
+      ["profile-media", lastCopy()],
+    ]);
   });
 
   it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
@@ -324,7 +350,9 @@ describe("CONSULTANT_COVER upload and commit", () => {
     });
     expect(profile.coverImagePath).toBeNull();
     expect(calls).toEqual([
-      `copy:${stagedCover}->profile-media/${lastCopy()}`,
+      `copy:${stagedCover}->${lastClaim()}`,
+      `copy:${lastClaim()}->profile-media/${lastCopy()}`,
+      `delete:${lastClaim()}`,
       `delete:profile-media/${lastCopy()}`,
       `delete:${stagedCover}`,
     ]);
@@ -363,7 +391,9 @@ describe("DISPLAY_IMAGE replace", () => {
     ).resolves.toMatchObject({ ok: true });
     expect(lastCopy().startsWith(`display/u1/${KEY}.`)).toBe(true);
     expect(calls).toEqual([
-      `copy:${stagedDisplay}->profile-images/${lastCopy()}`,
+      `copy:${stagedDisplay}->${lastClaim()}`,
+      `copy:${lastClaim()}->profile-images/${lastCopy()}`,
+      `delete:${lastClaim()}`,
       "write",
       `delete:${stagedDisplay}`,
       `delete:profile-images/display/u1/${OTHER}.jpg`,
@@ -379,13 +409,15 @@ describe("DISPLAY_IMAGE replace", () => {
     expect(user.profileDisplayImage).toBeNull();
     expect(lastCopy().startsWith(`display/u1/${KEY}.`)).toBe(true);
     expect(calls).toEqual([
-      `copy:${stagedDisplay}->profile-images/${lastCopy()}`,
+      `copy:${stagedDisplay}->${lastClaim()}`,
+      `copy:${lastClaim()}->profile-images/${lastCopy()}`,
+      `delete:${lastClaim()}`,
       `delete:profile-images/${lastCopy()}`,
       `delete:${stagedDisplay}`,
     ]);
   });
 
-  it("deletes a renamed executable", async () => {
+  it("deletes a renamed executable and its claim, and publishes nothing", async () => {
     stored(EXE);
     await expect(
       commitImageUpload(
@@ -393,6 +425,12 @@ describe("DISPLAY_IMAGE replace", () => {
         `display/u1/${KEY}.jpg`,
       ),
     ).resolves.toEqual({ ok: false, code: "IMAGE_CONTENT_MISMATCH" });
-    expect(calls).toEqual([`delete:${stagedDisplay}`]);
+    expect(lastClaim()).toMatch(CLAIM("display/u1", "profile-images"));
+    expect(calls).toEqual([
+      `copy:${stagedDisplay}->${lastClaim()}`,
+      `delete:${stagedDisplay}`,
+      `delete:${lastClaim()}`,
+    ]);
+    expect(copied).toEqual([]);
   });
 });
