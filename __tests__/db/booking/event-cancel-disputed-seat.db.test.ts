@@ -228,6 +228,25 @@ describe("a dispute that closes with no figure: an 8,000-rupee seat, 2 of 8 deli
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
   });
 
+  it("an operator's note at day 6 does not restart the count: the row appears at day 7 from the close", async () => {
+    const seat = await closedWithoutFigure();
+    // The close was six days ago; the note is written now, at day 6.
+    await prisma.dispute.updateMany({
+      where: { disputeId: seat.disputeId },
+      data: {
+        decidedAt: new Date(Date.now() - 6 * DAY_MS),
+        internalNotes: "Asked the gateway for the deducted amount",
+      },
+    });
+    const rowsAt = async (days: number) =>
+      (await readStuckOwedRefunds(new Date(Date.now() + days * DAY_MS))).filter(
+        (row) => row.paymentId === seat.paymentId,
+      );
+
+    expect(await rowsAt(0)).toHaveLength(0);
+    expect(await rowsAt(1.01)).toHaveLength(1);
+  });
+
   it("no figure by day 7: one row for a person, raised once, and the marker is still held", async () => {
     const seat = await closedWithoutFigure();
     await retryAutoRefunds({ limit: 50 });
@@ -330,12 +349,18 @@ describe("a figure-less close that commits while the owed refund is being driven
     return { paymentId: seat.paymentId, disputeId: dispute.disputeId };
   }
 
-  it.each([
-    ["a released seat", releasedSeat],
-    ["a retained seat", retainedSeat],
-  ])(
-    "%s: the 3,000 figure lands before the drive's clear, and exactly one 3,000 refund follows",
-    async (_label, seed) => {
+  // A released seat's cancel refund comes off by the bank's 3,000. A retained
+  // seat ends at the figure's verdict, but the session refund it already owed
+  // holds the payment (first writer wins) and is not netted: it is paid up to
+  // the 5,000 the bank left.
+  const SEATS = [
+    ["a released seat", releasedSeat, 300_000],
+    ["a retained seat", retainedSeat, 500_000],
+  ] as const;
+
+  it.each(SEATS)(
+    "%s: the 3,000 figure lands before the drive's clear, and exactly one refund follows",
+    async (_label, seed, refunded) => {
       const seat = await seed();
       closeDuringDrive(seat.disputeId, 300_000);
 
@@ -343,17 +368,14 @@ describe("a figure-less close that commits while the owed refund is being driven
       await retryAutoRefunds({ limit: 50 });
       await retryAutoRefunds({ limit: 50 });
 
-      expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
+      expect(await refundsOf(seat.paymentId)).toEqual([refunded]);
       expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
     },
   );
 
-  it.each([
-    ["a released seat", releasedSeat],
-    ["a retained seat", retainedSeat],
-  ])(
+  it.each(SEATS)(
     "%s: the figure is still unknown when the door refuses, so the 6,000 waits whole until 3,000 arrives",
-    async (_label, seed) => {
+    async (_label, seed, refunded) => {
       const seat = await seed();
       closeDuringDrive(seat.disputeId, null);
 
@@ -366,7 +388,7 @@ describe("a figure-less close that commits while the owed refund is being driven
       await retryAutoRefunds({ limit: 50 });
       await retryAutoRefunds({ limit: 50 });
 
-      expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
+      expect(await refundsOf(seat.paymentId)).toEqual([refunded]);
       expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
     },
   );

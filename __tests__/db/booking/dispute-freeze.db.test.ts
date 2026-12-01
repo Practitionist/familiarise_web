@@ -72,6 +72,10 @@ import {
   refundableBalancePaise,
 } from "../../../lib/payments/refundable-balance";
 import { seedSeatBuyer } from "./harness-seats";
+import { bookingIsFrozen } from "../../../lib/payments/dispute-guard";
+import { recordDisputeDeductionTx } from "../../../app/api/webhooks/utils";
+import { withSerializableRetry } from "../../../lib/db/serializable-retry";
+import { Prisma } from "@prisma/client";
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -577,4 +581,137 @@ it("a dispute first recorded as won leaves the plan as it was: sessions, end dat
   expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
     endBefore?.getTime(),
   );
+});
+
+describe("a verdict against the platform with no deducted figure: a 4,000-rupee plan, 3,000 taken", () => {
+  const TAKEN = 300_000;
+
+  /** What the books, the earning and the plan say about the dispute, read from the rows. */
+  async function booked(plan: Awaited<ReturnType<typeof seedRunningPlan>>) {
+    const payment = await prisma.payment.findFirstOrThrow({
+      where: { appointmentId: plan.appointmentId },
+      select: { id: true },
+    });
+    const journals = await prisma.ledgerTransaction.findMany({
+      where: { idempotencyKey: `chargeback:${plan.disputeId}` },
+      select: {
+        entries: {
+          select: {
+            direction: true,
+            amountPaise: true,
+            account: { select: { kind: true } },
+          },
+        },
+      },
+    });
+    const earnings = await prisma.consultantEarnings.findMany({
+      where: { paymentId: payment.id },
+      select: {
+        status: true,
+        consultantSharePaise: true,
+        refundedShareAmount: true,
+      },
+    });
+    const dispute = await prisma.dispute.findUniqueOrThrow({
+      where: { disputeId: plan.disputeId },
+      select: { id: true },
+    });
+    const creditNotes = await prisma.consumerCreditNote.findMany({
+      where: { disputeId: dispute.id },
+      select: { totalPaise: true },
+    });
+    return {
+      journals: journals.map((j) =>
+        j.entries
+          .filter(
+            (e) =>
+              e.account.kind === "GATEWAY_CLEARING" && e.direction === "CREDIT",
+          )
+          .reduce((sum, e) => sum + Number(e.amountPaise), 0),
+      ),
+      // Plain values, so two reads compare without comparing database rows.
+      earnings: earnings.map((e) => ({
+        status: e.status,
+        share: Number(e.consultantSharePaise),
+        reversed: Number(e.refundedShareAmount),
+      })),
+      creditNotes: creditNotes.map((c) => Number(c.totalPaise)),
+      refundable: await refundableOf(plan.appointmentId),
+      frozen: await bookingIsFrozen(prisma, {
+        appointmentId: plan.appointmentId,
+      }),
+      planEnd: (await planEndOf(plan.subscriptionId))?.getTime(),
+    };
+  }
+
+  it.each([["lost"], ["closed"]])(
+    "%s with no figure books nothing and keeps the plan frozen; 3,000 delivered twice is settled once on 3,000",
+    async (status) => {
+      const plan = await seedRunningPlan();
+      await postBookingJournal(plan.appointmentId);
+      await openDispute(plan);
+      const endBefore = await planEndOf(plan.subscriptionId);
+
+      await handleDisputeUpdated(plan.disputeId, status, null, null, null);
+
+      const waiting = await booked(plan);
+      expect(waiting.journals).toEqual([]);
+      expect(waiting.creditNotes).toEqual([]);
+      expect(waiting.earnings.map((e) => e.status)).toEqual(
+        waiting.earnings.map(() => "HELD"),
+      );
+      expect(waiting.refundable).toBe(0);
+      expect(waiting.frozen).toBe(true);
+      expect(waiting.planEnd).toBe(endBefore?.getTime());
+
+      const before = Date.now();
+      await handleDisputeUpdated(plan.disputeId, status, null, null, TAKEN);
+      const settled = await booked(plan);
+      await handleDisputeUpdated(plan.disputeId, status, null, null, TAKEN);
+
+      expect(await booked(plan)).toEqual(settled);
+      expect(settled.journals).toEqual([TAKEN]);
+      expect(settled.creditNotes.every((c) => c === TAKEN)).toBe(true);
+      expect(settled.creditNotes.length).toBeLessThanOrEqual(1);
+      expect(settled.earnings.map((e) => e.reversed)).toEqual(
+        settled.earnings.map((e) => Math.floor((e.share * TAKEN) / PRICE)),
+      );
+      expect(settled.refundable).toBe(PRICE - TAKEN);
+      expect(settled.frozen).toBe(false);
+      expect(settled.planEnd).toBeGreaterThanOrEqual(before);
+      expect(settled.planEnd).toBeLessThanOrEqual(Date.now());
+    },
+  );
+
+  it("the operator's door racing a webhook replay of the figure settles once", async () => {
+    const plan = await seedRunningPlan();
+    await postBookingJournal(plan.appointmentId);
+    await openDispute(plan);
+    await handleDisputeUpdated(plan.disputeId, "lost", null, null, null);
+    const row = await prisma.dispute.findUniqueOrThrow({
+      where: { disputeId: plan.disputeId },
+      select: { id: true },
+    });
+
+    const outcomes = await Promise.allSettled([
+      withSerializableRetry(() =>
+        prisma.$transaction(
+          (tx) => recordDisputeDeductionTx(tx, row.id, TAKEN),
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        ),
+      ),
+      handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN),
+    ]);
+
+    // The webhook never refuses; the door either settled or was refused as recorded meanwhile.
+    expect(outcomes[1].status).toBe("fulfilled");
+    const door = outcomes[0];
+    expect(
+      door.status === "fulfilled" ||
+        (door.reason as { code?: string }).code === "FIGURE_ALREADY_RECORDED",
+    ).toBe(true);
+    const settled = await booked(plan);
+    expect(settled.journals).toEqual([TAKEN]);
+    expect(settled.refundable).toBe(PRICE - TAKEN);
+  });
 });
