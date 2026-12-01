@@ -107,3 +107,77 @@ it("stamps nothing when the upload fails", async () => {
   expect(db.consumerInvoice.updateMany).not.toHaveBeenCalled();
   expect(db.creditNote.updateMany).not.toHaveBeenCalled();
 });
+
+it("stamps only the documents the uploaded file carries, not one issued in the period while it uploaded", async () => {
+  type Note = { id: string; issuedAt: Date; gstr1ExportedAt: Date | null };
+  const notes: Note[] = [
+    {
+      id: "ccn_in_file",
+      issuedAt: new Date("2026-11-01T06:00:00Z"),
+      gstr1ExportedAt: null,
+    },
+  ];
+  const inPeriod = (n: Note, w: { gte: Date; lt: Date }) =>
+    n.issuedAt >= w.gte && n.issuedAt < w.lt;
+  db.consumerCreditNote.findMany.mockImplementationOnce((async (args: {
+    where: { issuedAt: { gte: Date; lt: Date } };
+  }) =>
+    notes
+      .filter((n) => inPeriod(n, args.where.issuedAt))
+      .map((n) => ({
+        id: n.id,
+        creditNoteNumber: n.id,
+        issuedAt: n.issuedAt,
+        taxableValuePaise: 10_000,
+        cgstPaise: 900,
+        sgstPaise: 900,
+        igstPaise: 0,
+        totalPaise: 11_800,
+        consumerInvoice: {
+          invoiceNumber: "INV-1",
+          supplyDate: n.issuedAt,
+          placeOfSupply: "06",
+          sacCode: "999293",
+          paymentId: "p1",
+          needsBuyerAddress: false,
+        },
+      }))) as never);
+  // A ₹118 credit note issued in the same month after the read, before the upload finished.
+  mockUpload.mockImplementationOnce(async () => {
+    notes.push({
+      id: "ccn_after_read",
+      issuedAt: new Date("2026-11-02T04:45:30Z"),
+      gstr1ExportedAt: null,
+    });
+    order.push("upload");
+  });
+  db.consumerCreditNote.updateMany.mockImplementationOnce((async (args: {
+    where: {
+      id?: { in: string[] };
+      issuedAt?: { gte: Date; lt: Date };
+      gstr1ExportedAt: null;
+    };
+    data: { gstr1ExportedAt: Date };
+  }) => {
+    const hit = notes.filter(
+      (n) =>
+        n.gstr1ExportedAt === null &&
+        (!args.where.id || args.where.id.in.includes(n.id)) &&
+        (!args.where.issuedAt || inPeriod(n, args.where.issuedAt)),
+    );
+    for (const n of hit) n.gstr1ExportedAt = args.data.gstr1ExportedAt;
+    return { count: hit.length };
+  }) as never);
+
+  await runGstOutwardRegisterExport({ limit: 2, period: "2026-11" });
+
+  const csv = String(mockUpload.mock.calls[0][0].body);
+  expect(csv).toContain("ccn_in_file");
+  expect(csv).not.toContain("ccn_after_read");
+  expect(
+    notes.find((n) => n.id === "ccn_in_file")?.gstr1ExportedAt,
+  ).not.toBeNull();
+  expect(
+    notes.find((n) => n.id === "ccn_after_read")?.gstr1ExportedAt,
+  ).toBeNull();
+});
