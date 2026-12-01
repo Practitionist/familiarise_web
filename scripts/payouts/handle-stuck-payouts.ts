@@ -538,6 +538,8 @@ async function handleStuckPayoutsUnlocked(
               id: payout.id,
               status: PayoutStatus.PROCESSING,
               providerPayoutId: null,
+              // Staged while the lookup was out means it may have been sent: never re-armed.
+              netAmount: null,
               ...NOT_PARKED,
             },
             data: {

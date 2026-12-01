@@ -1895,3 +1895,22 @@ describe("the staging step at the send", () => {
     expect(novu.notifyPayoutFailed).not.toHaveBeenCalled();
   });
 });
+
+it("the never-staged reset leaves a payout staged while the lookup was out", async () => {
+  Object.assign(mockPayout, {
+    netAmount: null,
+    tdsDeductedAt: null,
+    debitAccountHash: null,
+  });
+  listPayouts.mockImplementation(async () => {
+    // A stager writes the body while the job is out on the gateway.
+    mockPayout.netAmount = 1_190_000;
+    return { entity: "collection", items: [] };
+  });
+
+  const run = await handleStuckPayouts();
+
+  expect(mockPayout.status).toBe("PROCESSING");
+  expect(mockTrail).toEqual(["PROCESSING"]);
+  expect(run).toMatchObject({ retriedCount: 0, skippedCount: 1 });
+});
