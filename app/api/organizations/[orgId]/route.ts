@@ -949,20 +949,20 @@ export async function DELETE(
                 "Organization soft-deleted (financial history retained)",
             },
           });
-          const org = await tx.organization.findUnique({
+          const org = await tx.organization.findUniqueOrThrow({
             where: { id: orgId },
-            select: { name: true },
+            select: { name: true, slug: true },
           });
           await stageOrgDeactivatedNotices(tx, {
             organizationId: orgId,
-            orgName: org?.name ?? "Your organisation",
+            orgName: org.name,
             actorUserId: access.member.userId,
             actorName:
               access.session.user.name ??
               access.session.user.email ??
               "An owner",
           });
-          return { kind: "soft" as const };
+          return { kind: "soft" as const, slug: org.slug };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
@@ -972,6 +972,8 @@ export async function DELETE(
       await settleHardDeleteStreamTeardown(outcome);
       return new NextResponse(null, { status: 204 });
     }
+    // A DEACTIVATED organisation sells nothing: drop its page and its products from the public caches.
+    purgeOrgSurfaces(outcome.slug);
     return NextResponse.json({ softDeleted: true }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {

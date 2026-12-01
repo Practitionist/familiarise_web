@@ -24,14 +24,18 @@ const ACTORS: Record<string, Actor> = {
   consultant: { id: "u_cp", role: "USER", consultantProfileId: "cp_x" },
   operator: { id: "u_admin", role: "ADMIN", consultantProfileId: null },
 };
-let mockActor: Actor = ACTORS.manager;
+// null is a signed-out caller.
+let mockActor: Actor | null = ACTORS.manager;
 
 jest.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
-  lookupSession: async () => ({
-    kind: "found",
-    session: { user: { ...mockActor, twoFactorEnabled: true } },
-  }),
+  lookupSession: async () =>
+    mockActor
+      ? {
+          kind: "found",
+          session: { user: { ...mockActor, twoFactorEnabled: true } },
+        }
+      : { kind: "none" },
 }));
 jest.mock("next/cache", () => ({
   revalidatePath: jest.fn(),
@@ -86,12 +90,51 @@ const mockProduct = {
 const mockCreated: Array<Record<string, unknown>> = [];
 const mockWrites: string[] = [];
 
+/** Evaluates the product `where` shapes these routes send against `mockProduct` and `orgs`. */
+function mockMatches(where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([key, cond]) => {
+    switch (key) {
+      case "AND":
+        return (cond as Record<string, unknown>[]).every(mockMatches);
+      case "OR":
+        return (cond as Record<string, unknown>[]).some(mockMatches);
+      case "organization": {
+        const org = mockProduct.organizationId
+          ? orgs[mockProduct.organizationId]
+          : undefined;
+        return (
+          !!org &&
+          Object.entries(cond as Record<string, unknown>).every(
+            ([k, v]) => org[k as keyof typeof org] === v,
+          )
+        );
+      }
+      case "id":
+      case "consultantProfileId":
+      case "organizationId":
+      case "status":
+      case "visibility":
+      case "takenDownAt": {
+        const value = mockProduct[key];
+        if (cond && typeof cond === "object" && "in" in cond) {
+          return (cond as { in: unknown[] }).in.includes(value);
+        }
+        if (cond && typeof cond === "object" && "not" in cond) {
+          return value !== (cond as { not: unknown }).not;
+        }
+        return value === cond;
+      }
+      default:
+        throw new Error(`unexpected where key ${key}`);
+    }
+  });
+}
+
 jest.mock("../../lib/prisma", () => {
   const product = {
     findUnique: async () => ({ ...mockProduct }),
-    // Honours the owner predicate: a consultant id never matches an organisation's product.
     findFirst: async ({ where }: { where: Record<string, unknown> }) =>
-      typeof where.consultantProfileId === "string" ? null : { ...mockProduct },
+      mockMatches(where) ? { ...mockProduct } : null,
     findMany: async () => [],
     update: async () => {
       mockWrites.push("update");
@@ -177,6 +220,18 @@ import {
 } from "../../app/api/digital-products/[productId]/route";
 import { POST as publish } from "../../app/api/digital-products/[productId]/publish/route";
 import { POST as archive } from "../../app/api/digital-products/[productId]/archive/route";
+import { POST as uploadUrl } from "../../app/api/digital-products/[productId]/assets/upload-url/route";
+import { POST as reorder } from "../../app/api/digital-products/[productId]/assets/reorder/route";
+import { DELETE as deleteAsset } from "../../app/api/digital-products/[productId]/assets/[assetId]/route";
+import { POST as commitAsset } from "../../app/api/digital-products/[productId]/assets/[assetId]/commit/route";
+import { POST as replaceAsset } from "../../app/api/digital-products/[productId]/assets/[assetId]/replace/route";
+import {
+  GET as uploadSession,
+  DELETE as cancelUpload,
+} from "../../app/api/digital-products/[productId]/assets/[assetId]/upload/route";
+import { POST as uploadParts } from "../../app/api/digital-products/[productId]/assets/[assetId]/upload/parts/route";
+import { POST as completeUpload } from "../../app/api/digital-products/[productId]/assets/[assetId]/upload/complete/route";
+import { NextRequest } from "next/server";
 import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
 import { GET as play } from "../../app/api/digital-products/[productId]/assets/[assetId]/play/route";
 import {
@@ -203,6 +258,25 @@ const OWNER_DOORS: Array<[string, () => Promise<Response>]> = [
   ["publish", () => publish(new Request("http://x"), params)],
   ["archive", () => archive(new Request("http://x"), params)],
 ];
+const nextRequest = () => new NextRequest("http://x", { method: "POST" });
+// Every product write door, the owner doors and the file doors.
+const WRITE_DOORS: Array<[string, () => Promise<Response>]> = [
+  ...OWNER_DOORS,
+  ["upload-url", () => uploadUrl(json({}), params)],
+  ["reorder", () => reorder(json({}), params)],
+  ["asset DELETE", () => deleteAsset(new Request("http://x"), fileParams)],
+  ["commit", () => commitAsset(new Request("http://x"), fileParams)],
+  ["replace", () => replaceAsset(json({}), fileParams)],
+  ["upload GET", () => uploadSession(nextRequest(), fileParams)],
+  ["upload DELETE", () => cancelUpload(nextRequest(), fileParams)],
+  ["upload parts", () => uploadParts(nextRequest(), fileParams)],
+  ["upload complete", () => completeUpload(nextRequest(), fileParams)],
+];
+const SUSPENDED_REFUSAL = {
+  code: "ORG_NOT_ACTIVE",
+  error:
+    "This organization is suspended, so its products cannot be changed. Contact support to restore access.",
+};
 
 beforeEach(() => {
   process.env.ENABLE_HOST_ORGS = "true";
@@ -212,6 +286,7 @@ beforeEach(() => {
   mockAccess.entitled = false;
   mockAccess.mimeType = "application/pdf";
   orgs.org_a = { status: "ACTIVE", canHost: true };
+  mockProduct.status = "DRAFT";
 });
 
 describe("the owner doors of an organisation's product", () => {
@@ -232,12 +307,48 @@ describe("the owner doors of an organisation's product", () => {
     expect(mockWrites).toEqual([]);
   });
 
-  it("refuses a manager of an organisation that is no longer ACTIVE", async () => {
-    mockActor = ACTORS.manager;
-    orgs.org_a = { status: "SUSPENDED", canHost: true };
-    expect((await publish(new Request("http://x"), params)).status).toBe(404);
-    expect(mockWrites).toEqual([]);
-  });
+  it.each(WRITE_DOORS)(
+    "refuses a manager of a suspended organisation %s with 409 and the reason, nothing written",
+    async (_name, call) => {
+      mockActor = ACTORS.manager;
+      orgs.org_a = { status: "SUSPENDED", canHost: true };
+      const res = await call();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual(SUSPENDED_REFUSAL);
+      expect(mockWrites).toEqual([]);
+    },
+  );
+
+  it.each(
+    [null, "member", "otherOrg", "consultant", "operator"].flatMap((who) =>
+      WRITE_DOORS.map(([name, call]) => [who, name, call] as const),
+    ),
+  )(
+    "a non-manager (%s) of a suspended organisation is refused %s as before, nothing written",
+    async (who, _n, call) => {
+      mockActor = who ? ACTORS[who] : null;
+      orgs.org_a = { status: "SUSPENDED", canHost: true };
+      const res = await call();
+      // A signed-out caller is asked to sign in; nobody else learns of the product or the suspension.
+      expect(res.status).toBe(who ? 404 : 401);
+      expect(mockWrites).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["deactivated", { status: "DEACTIVATED", canHost: true }],
+    ["not hosting", { status: "ACTIVE", canHost: false }],
+  ])(
+    "refuses a manager of an organisation that is %s with 404, nothing written",
+    async (_c, org) => {
+      mockActor = ACTORS.manager;
+      orgs.org_a = org;
+      for (const [, call] of WRITE_DOORS) {
+        expect((await call()).status).toBe(404);
+      }
+      expect(mockWrites).toEqual([]);
+    },
+  );
 
   it("refuses publishing while hosting organisations are off", async () => {
     mockActor = ACTORS.manager;
@@ -262,6 +373,17 @@ describe("the owner view and the owner arm of download", () => {
       // A draft is not public, so anyone but its manager is told it is not found.
       expect(res.status).toBe(404);
     }
+  });
+
+  it("a catalog manager of a suspended organisation keeps the owner view", async () => {
+    mockActor = ACTORS.manager;
+    orgs.org_a = { status: "SUSPENDED", canHost: true };
+    const res = await getProduct(new Request("http://x"), params);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({
+      buyerCount: 0,
+      assets: [],
+    });
   });
 
   it("a catalog manager and an operator download without a purchase; others need one", async () => {
@@ -299,6 +421,60 @@ describe("the owner view and the owner arm of download", () => {
       mockActor = ACTORS[who];
       await expect(managesOrgProducts("org_a", "write")).resolves.toBe(false);
     }
+  });
+});
+
+describe("the public answer of a published organisation product", () => {
+  const PUBLIC_VIEWERS = [null, "member", "otherOrg", "consultant", "operator"];
+
+  it("is the public listing while its organisation may sell", async () => {
+    mockProduct.status = "PUBLISHED";
+    for (const who of PUBLIC_VIEWERS) {
+      mockActor = who ? ACTORS[who] : null;
+      const res = await getProduct(new Request("http://x"), params);
+      expect(res.status).toBe(200);
+      const { data } = await res.json();
+      expect(data.title).toBe("Org guide");
+      expect(data).not.toHaveProperty("buyerCount");
+    }
+  });
+
+  it.each([
+    ["suspended", { status: "SUSPENDED", canHost: true }],
+    ["not hosting", { status: "ACTIVE", canHost: false }],
+  ])(
+    "is not found when its organisation is %s, as on the public pages",
+    async (_c, org) => {
+      mockProduct.status = "PUBLISHED";
+      orgs.org_a = org;
+      for (const who of PUBLIC_VIEWERS) {
+        mockActor = who ? ACTORS[who] : null;
+        const res = await getProduct(new Request("http://x"), params);
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({
+          error: "Product not found",
+          code: "NOT_FOUND",
+        });
+      }
+    },
+  );
+
+  it("is not found while hosting organisations are off", async () => {
+    mockProduct.status = "PUBLISHED";
+    delete process.env.ENABLE_HOST_ORGS;
+    mockActor = null;
+    expect((await getProduct(new Request("http://x"), params)).status).toBe(
+      404,
+    );
+  });
+
+  it("leaves a suspended organisation's manager the owner view", async () => {
+    mockProduct.status = "PUBLISHED";
+    orgs.org_a = { status: "SUSPENDED", canHost: true };
+    mockActor = ACTORS.manager;
+    const res = await getProduct(new Request("http://x"), params);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ buyerCount: 0 });
   });
 });
 

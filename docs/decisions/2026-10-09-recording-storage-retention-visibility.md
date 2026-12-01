@@ -45,7 +45,7 @@ On top of those rules: the owner and accepted co-presenters (webinar and class) 
 
 Clients never receive a raw storage URL in a payload. `GET /api/stream/recordings/[recordingId]` runs the access check and returns a one-hour presigned R2 URL for `AVAILABLE` rows or Stream's URL for `READY` rows, and answers `410` once Stream's link has expired for a row that was never copied. Appointment detail and notifications link to the in-app player. `scripts/stream/ensure-call-type-grants.ts` revokes the `list-recordings` permission from the `user` and `call_member` roles so the browser SDK cannot bypass the check; operators must run it against each Stream app.
 
-> **Correction, 2026-11-29.** The sentence above overstates what the route does. `getBestRecordingUrl` (`lib/stream/recording-storage.ts`) returns Stream's own signed link for a `READY` or `TRANSFERRING` recording until it is copied; after the copy every link is a short-lived presigned R2 link (4 to 24 hours by length). No list or page payload carries an object key.
+> **Correction, 2026-11-29.** The sentence above overstates what the route does. `getBestRecordingUrl` (`lib/stream/recording-storage.ts`) returns Stream's own signed link for a `READY` or `TRANSFERRING` recording until it is copied; after the copy every link is a short-lived presigned R2 link (4 to 24 hours by length). No list or page payload carries a recording's object key; the one exception is the back-office refused-pages panel, which lists recordings-bucket objects that no row names.
 
 ### Retention: platform-set, one schedule
 

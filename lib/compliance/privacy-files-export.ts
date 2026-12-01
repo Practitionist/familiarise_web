@@ -20,6 +20,7 @@ export async function readFilesExport(userId: string) {
     user,
     profile,
     certificates,
+    verificationRows,
     documentRows,
     materialRows,
     recordingRows,
@@ -40,12 +41,27 @@ export async function readFilesExport(userId: string) {
     prisma.certification.findMany({
       where: { userId, fileStoragePath: { not: null } },
       orderBy: { createdAt: "desc" },
+      take: FILES_LISTED + 1,
       select: {
         name: true,
         fileOriginalName: true,
         fileMimeType: true,
         fileSize: true,
         updatedAt: true,
+      },
+    }),
+    // The verification documents the user uploaded, linked to a request or not.
+    prisma.profileVerificationDocument.findMany({
+      where: { uploadedByUserId: userId },
+      orderBy: { uploadedAt: "desc" },
+      take: FILES_LISTED + 1,
+      select: {
+        originalName: true,
+        mimeType: true,
+        fileSize: true,
+        description: true,
+        uploadedAt: true,
+        linkedAt: true,
       },
     }),
     // The files the user put on a session: as the learner, and as the expert.
@@ -144,13 +160,23 @@ export async function readFilesExport(userId: string) {
           ? profile.videoIntroDurationSeconds
           : null,
       },
-      certificateFiles: certificates.map((c) => ({
+      certificateFiles: listed(certificates).map((c) => ({
         certificationName: c.name,
         fileName: c.fileOriginalName,
         mimeType: c.fileMimeType,
         sizeBytes: c.fileSize,
         updatedAt: c.updatedAt,
       })),
+      certificateFilesTruncated: certificates.length > FILES_LISTED,
+      verificationDocuments: listed(verificationRows).map((v) => ({
+        fileName: v.originalName,
+        mimeType: v.mimeType,
+        sizeBytes: v.fileSize,
+        documentType: v.description,
+        uploadedAt: v.uploadedAt,
+        linkedToRequestAt: v.linkedAt,
+      })),
+      verificationDocumentsTruncated: verificationRows.length > FILES_LISTED,
       sessionDocuments: listed(documentRows).map((d) => ({
         fileName: d.originalName,
         mimeType: d.mimeType,

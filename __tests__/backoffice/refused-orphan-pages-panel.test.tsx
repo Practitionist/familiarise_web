@@ -5,7 +5,13 @@
  * the selected keys, shows the outcome counts and reloads the list.
  */
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 // jsdom has no matchMedia for the real dialog; this stand-in shows what the panel asks it to say.
 jest.mock("@/components/dashboard/ConfirmDialog", () => ({
@@ -14,19 +20,26 @@ jest.mock("@/components/dashboard/ConfirmDialog", () => ({
     title,
     description,
     onConfirm,
+    requireReason,
   }: {
     trigger: ReactNode;
     title: ReactNode;
     description: ReactNode;
     onConfirm: (ctx: { reason?: string }) => Promise<void>;
+    requireReason?: { label: string };
   }) => (
     <div>
       {trigger}
       <p data-testid="confirm-title">{title}</p>
       <p data-testid="confirm-description">{description}</p>
+      {/* Like the real dialog, a reason reaches onConfirm only when the panel asks for one. */}
       <button
         type="button"
-        onClick={() => void onConfirm({ reason: "Reviewed old files" })}
+        onClick={() =>
+          void onConfirm({
+            reason: requireReason ? "Reviewed old files" : undefined,
+          })
+        }
       >
         Confirm
       </button>
@@ -110,6 +123,11 @@ it("lists the files, deletes the selected ones behind a stated confirmation and 
   expect(
     await screen.findByText("Nothing left to delete on this page"),
   ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /stays on this list until the sweep lists this exact page again/,
+    ),
+  ).toBeTruthy();
 });
 
 it("shows storage-not-configured as a state", async () => {
@@ -129,4 +147,139 @@ it("shows a viewer who may not delete the files with no delete control and who c
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Delete selected/ })).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+type Page = { cursor: string; orphans: ReturnType<typeof orphan>[] };
+const ready = (total: number, offset: number, pages: Page[]) => ({
+  state: "ready",
+  total,
+  offset,
+  limit: 3,
+  pages: pages.map((p) => ({ listed: 4, named: 1, ...p })),
+});
+const threePages = (offset: number): Page[] =>
+  [0, 1, 2].map((i) => ({
+    cursor: `c${offset + i}`,
+    orphans: [orphan(`p${offset + i}`)],
+  }));
+const offsetOf = (url: string) =>
+  Number(new URL(url, "https://x.test").searchParams.get("offset"));
+
+it("shows the page last asked for when an earlier request answers after it", async () => {
+  const late: Array<() => void> = [];
+  mockFetch.mockImplementation((url: string) => {
+    const offset = offsetOf(url);
+    const body = json(ready(9, offset, threePages(offset)));
+    if (offset !== 6) return body;
+    // The request for the last pages answers only when the test says so.
+    return new Promise((resolve) => late.push(() => resolve(body)));
+  });
+
+  render(<RefusedOrphanPagesPanel canDelete />);
+  expect(await screen.findByText("Pages 1–3 of 9")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Pages 4–6 of 9")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() => expect(late).toHaveLength(1));
+  // The old pager is still showing pages 4–6, so Previous asks for the first pages.
+  fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+  expect(await screen.findByText("Pages 1–3 of 9")).toBeTruthy();
+
+  // A macrotask lets every step of the late answer run before the check.
+  await act(async () => {
+    late[0]();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(screen.getByText("Pages 1–3 of 9")).toBeTruthy();
+  expect(screen.queryByText("Pages 7–9 of 9")).toBeNull();
+  expect(screen.getByText("recordings/p0/recording.mp4")).toBeTruthy();
+});
+
+it("moves back to the last pages that exist when the list shrinks under the current offset", async () => {
+  let total = 4;
+  mockFetch.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      total = 3;
+      return json({ deleted: 1, skipped: 0, failed: 0, opsActionId: "ops-1" });
+    }
+    const offset = offsetOf(url);
+    const pages =
+      offset === 0
+        ? threePages(0)
+        : offset < total
+          ? [{ cursor: "c3", orphans: [orphan("p3")] }]
+          : [];
+    return json(ready(total, offset, pages));
+  });
+
+  render(<RefusedOrphanPagesPanel canDelete />);
+  expect(await screen.findByText("Pages 1–3 of 4")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("recordings/p3/recording.mp4")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(await screen.findByText("recordings/p0/recording.mp4")).toBeTruthy();
+  expect(screen.queryByText("No refused pages")).toBeNull();
+  const offsets = mockFetch.mock.calls
+    .filter(([, init]) => init?.method !== "POST")
+    .map(([url]) => offsetOf(url));
+  expect(offsets).toEqual([0, 3, 3, 0]);
+});
+
+it("deletes and counts only the selected files that are still listed after a refresh", async () => {
+  let refreshed = false;
+  mockFetch.mockImplementation((_url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      refreshed = true;
+      return json({ deleted: 1, skipped: 0, failed: 0, opsActionId: "ops-1" });
+    }
+    return json(
+      ready(2, 0, [
+        {
+          cursor: "",
+          orphans: refreshed ? [orphan("b")] : [orphan("a"), orphan("b")],
+        },
+        { cursor: "c1", orphans: refreshed ? [] : [orphan("c")] },
+      ]),
+    );
+  });
+
+  render(<RefusedOrphanPagesPanel canDelete />);
+  fireEvent.click(
+    await screen.findByRole("checkbox", {
+      name: "Select recordings/a/recording.mp4",
+    }),
+  );
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Select recordings/c/recording.mp4" }),
+  );
+  // Delete the second page's file; the refresh drops file a from the first page.
+  fireEvent.click(screen.getAllByRole("button", { name: "Confirm" })[1]);
+  expect(
+    await screen.findByText("Nothing left to delete on this page"),
+  ).toBeTruthy();
+
+  expect(
+    screen.getByRole("button", { name: "Delete selected (0)" }),
+  ).toHaveProperty("disabled", true);
+  expect(screen.getByTestId("confirm-title").textContent).toBe(
+    "Delete 0 files?",
+  );
+
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Select recordings/b/recording.mp4" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() =>
+    expect(
+      mockFetch.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(2),
+  );
+  const [, last] = mockFetch.mock.calls.filter(
+    ([, init]) => init?.method === "POST",
+  )[1];
+  expect(JSON.parse(last.body).keys).toEqual(["recordings/b/recording.mp4"]);
 });

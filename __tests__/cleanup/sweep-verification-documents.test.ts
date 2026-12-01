@@ -66,6 +66,7 @@ const deleteMany = jest.fn(async (args: { where: { AND: Where[] } }) => {
   return { count: 1 };
 });
 const count = jest.fn(async () => 0);
+const verificationFindMany = jest.fn(async () => []);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -74,7 +75,9 @@ jest.mock("../../lib/prisma", () => ({
       deleteMany: (args: { where: { AND: Where[] } }) => deleteMany(args),
       count: () => count(),
     },
-    consultantProfileVerification: { findMany: jest.fn(async () => []) },
+    consultantProfileVerification: {
+      findMany: () => verificationFindMany(),
+    },
   },
 }));
 
@@ -232,6 +235,50 @@ describe("sweepVerification's document arms", () => {
       op: "sweepVerification.deleteDocuments",
       extra: { count: 3 },
     });
+  });
+
+  it("still sends the collected failures when a later arm's read throws", async () => {
+    pages.unlinked = [{ id: "u1", storagePath: "verification/a/u1.pdf" }];
+    deleteAsset.mockResolvedValueOnce(false);
+    findMany
+      .mockImplementationOnce(async () => pages.unlinked.splice(0))
+      .mockRejectedValueOnce(new Error("decided read failed"));
+
+    await expect(sweepVerification(NOW)).rejects.toThrow("decided read failed");
+
+    expect(reportSentryError).toHaveBeenCalledTimes(1);
+    expect(reportSentryError.mock.calls[0][1]).toMatchObject({
+      op: "sweepVerification.deleteDocuments",
+      extra: { count: 1 },
+    });
+  });
+
+  it("stops starting documents at half the run's start budget and still runs the reminders and closures", async () => {
+    let clock = 1_000_000;
+    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+    // Each storage call takes nine seconds: the first row spends the documents' eight.
+    deleteAsset.mockImplementation(async (bucket: string, path: string) => {
+      events.push(`storage:${bucket}:${path}`);
+      clock += 9_000;
+      return true;
+    });
+    pages.unlinked = [
+      { id: "u1", storagePath: "verification/a/u1.pdf" },
+      { id: "u2", storagePath: "verification/a/u2.pdf" },
+    ];
+    pages.decided = [{ id: "d1", storagePath: "verification/b/d1.pdf" }];
+
+    const result = await sweepVerification(NOW).finally(() =>
+      now.mockRestore(),
+    );
+
+    expect(result).toMatchObject({ unlinkedDeleted: 1, decidedDeleted: 0 });
+    expect(events).toEqual([
+      "row:u1",
+      "storage:documents:verification/a/u1.pdf",
+    ]);
+    // The reminder read and the closure read.
+    expect(verificationFindMany).toHaveBeenCalledTimes(2);
   });
 
   it("sends no Sentry event for a clean run", async () => {
