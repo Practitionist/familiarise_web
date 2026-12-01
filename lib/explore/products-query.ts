@@ -1,5 +1,6 @@
-import { DigitalProductCategory } from "@prisma/client";
 import { z } from "zod";
+
+import { SELECTABLE_DIGITAL_PRODUCT_CATEGORIES } from "@/lib/digital-products/constants";
 
 export const PRODUCTS_PER_PAGE = 24;
 const MAX_PAGE = 500;
@@ -14,7 +15,11 @@ export const PRODUCT_SORTS = [
 /** A bad or repeated value in the URL falls back to "not set" instead of failing the page. */
 const ProductsQuerySchema = z.object({
   q: z.string().trim().min(1).max(100).optional().catch(undefined),
-  category: z.nativeEnum(DigitalProductCategory).optional().catch(undefined),
+  // Only a category the filter offers; any other value reads as not set.
+  category: z
+    .enum(SELECTABLE_DIGITAL_PRODUCT_CATEGORIES)
+    .optional()
+    .catch(undefined),
   price: z.enum(["free", "paid"]).optional().catch(undefined),
   sort: z.enum(PRODUCT_SORTS).catch("newest"),
   page: z.coerce.number().int().min(1).max(MAX_PAGE).catch(1),
