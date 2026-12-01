@@ -59,7 +59,8 @@ export const POST = withOpsAction(
           id: body.cursor || RECORDINGS_PREFIX,
         },
         after: outcome,
-        response: outcome,
+        // Storage error text stays in the audit row and the one Sentry warning.
+        response: { ...outcome, failedKeys: result.failed.map((f) => f.key) },
       };
     },
   },
