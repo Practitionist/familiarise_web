@@ -43,8 +43,22 @@ jest.mock("../../lib/documents/storage-verify", () => ({
     mimeType: "application/pdf",
   })),
 }));
-jest.mock("../../lib/supabase", () => ({
-  deletePlanMaterial: jest.fn(async () => true),
+// Each commit claims and publishes its own fresh copy, and a read answers as storage being down; storage itself is never reached.
+jest.mock("../../lib/supabase-storage-core", () => ({
+  ...jest.requireActual("../../lib/supabase-storage-core"),
+  supabaseAdmin: {
+    storage: {
+      from: () => ({
+        copy: async (_from: string, to: string) => ({
+          data: { path: to },
+          error: null,
+        }),
+        info: async () => ({ data: null, error: { status: 503 } }),
+      }),
+    },
+  },
+  ensureBucketExists: async () => true,
+  deleteAsset: async () => true,
 }));
 
 const CLASS_CONFIG: PlanMaterialsConfig = {
