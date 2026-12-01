@@ -369,7 +369,7 @@ export function useMultipartUpload(opts: {
           sessionRef.current = session;
           fileRef.current = file;
           setHasFile(true);
-          await finish(session).catch(fail);
+          await finish(session, signal).catch(fail);
           return;
         }
       }
