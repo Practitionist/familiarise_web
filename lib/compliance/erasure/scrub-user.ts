@@ -75,7 +75,6 @@ import type { Prisma } from "@prisma/client";
 import type { Db, PrismaLike } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
-  purgeRecordingSurfaces,
   purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -534,7 +533,6 @@ async function purgeSingleUserRecordingOnErasure(
   const claimSelect = {
     id: true,
     storagePath: true,
-    previewClipStoragePath: true,
     streamCallId: true,
     streamRecordingId: true,
     removedAt: true,
@@ -576,15 +574,10 @@ async function purgeSingleUserRecordingOnErasure(
       id: rec.id,
       status: "EXPIRED",
       storagePath: rec.storagePath,
-      previewClipStoragePath: rec.previewClipStoragePath,
       streamRecordingId: rec.streamRecordingId,
     },
     data: {
       storagePath: null,
-      previewClipUrl: null,
-      previewClipStoragePath: null,
-      previewClipDuration: null,
-      previewTranscript: null,
       thumbnailUrl: null,
       streamRecordingId: null,
       removedAt: rec.removedAt ?? now,
@@ -596,14 +589,12 @@ async function purgeSingleUserRecordingOnErasure(
       select: {
         status: true,
         storagePath: true,
-        previewClipStoragePath: true,
         streamRecordingId: true,
       },
     });
     if (
       current?.status === "EXPIRED" &&
       current.storagePath === null &&
-      current.previewClipStoragePath === null &&
       current.streamRecordingId === null
     ) {
       return;
@@ -612,58 +603,18 @@ async function purgeSingleUserRecordingOnErasure(
   }
 }
 
-async function unpublishHostedGroupRecordingsOnErasure(
+/** Withdraw every recording consent the user granted. */
+async function declineRecordingConsentsOnErasure(
   db: Db,
   userId: string,
   now: Date,
 ): Promise<void> {
-  let listedSlugs: (string | null)[] = [];
-  if (db.recording?.updateMany) {
-    const where: Prisma.RecordingWhereInput = {
-      listingStatus: "PUBLISHED",
-      meeting: {
-        occurrence: {
-          appointment: {
-            OR: [
-              {
-                webinar: {
-                  webinarPlan: { consultantProfile: { userId } },
-                },
-              },
-              {
-                class: {
-                  classPlan: { consultantProfile: { userId } },
-                },
-              },
-            ],
-          },
-        },
-      },
-    };
-    const listed =
-      (await db.recording.findMany?.({
-        where,
-        select: { slug: true },
-      })) ?? [];
-    await db.recording.updateMany({
-      where,
-      data: {
-        listingStatus: "UNPUBLISHED",
-        unpublishedAt: now,
-      },
-    });
-    if (Array.isArray(listed)) listedSlugs = listed.map((row) => row.slug);
-  }
-
   if (db.recordingConsent?.updateMany) {
     await db.recordingConsent.updateMany({
       where: { userId, decision: "GRANTED" },
       data: { decision: "DECLINED", decidedAt: now },
     });
   }
-
-  // After the scrub transaction has committed, and last so a purge failure cannot skip the steps above.
-  if (listedSlugs.length > 0) purgeRecordingSurfaces(listedSlugs);
 }
 
 async function cleanupUserRecordingsOnErasure(
@@ -685,12 +636,10 @@ async function cleanupUserRecordingsOnErasure(
             status: "EXPIRED",
             OR: [
               { storagePath: { not: null } },
-              { previewClipStoragePath: { not: null } },
               { streamRecordingId: { not: null } },
             ],
           },
         ],
-        purchases: { none: {} },
         meeting: {
           occurrence: {
             appointment: {
@@ -766,7 +715,7 @@ async function cleanupUserRecordingsOnErasure(
       }
     }
 
-    await unpublishHostedGroupRecordingsOnErasure(db, userId, now);
+    await declineRecordingConsentsOnErasure(db, userId, now);
   } catch (error_) {
     failures.push(
       "recording_cleanup: could not complete recording erasure — re-run required",
@@ -1132,7 +1081,8 @@ export async function scrubUser(
   // The collaborator intents written when no request owns an outbox.
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
-  let archivedProducts: { consultantProfileId: string; slug: string }[] = [];
+  let archivedProducts: { consultantProfileId: string | null; slug: string }[] =
+    [];
   let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
@@ -1528,7 +1478,7 @@ export async function scrubUser(
     supportAttachmentPathsToRemove,
     userId,
   );
-  // After commit, whether or not the creator had replays: a cached listing would keep their products.
+  // After commit: a cached listing would keep their products.
   for (const product of archivedProducts) purgeDigitalProductSurfaces(product);
   const productFileFailures = await purgeErasedCreatorFiles(
     prisma,

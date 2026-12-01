@@ -2222,7 +2222,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover standalone purchases",
       description:
-        "Settle digital product and replay purchases whose capture never arrived; fail empty orders after 24 hours",
+        "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2269,7 +2269,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       alwaysRun:
-        "Compares objects in the R2 product bucket (R2_DIGITAL_PRODUCTS_BUCKET) with product file rows; vendor state.",
+        "Compares R2 product-bucket objects with product file rows; vendor state.",
     },
     build: () =>
       cleanupRoute({

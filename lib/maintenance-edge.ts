@@ -187,7 +187,6 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/admin/class-series/*/skip-make-up",
   "/api/admin/class-series/sweeps",
   "/api/payments/*/recover",
-  "/api/recordings/*/purchase",
   "/api/overage/*/order",
   "/api/participants",
   "/api/meetings/*/join",

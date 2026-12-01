@@ -570,7 +570,6 @@ function RecordingRetentionCard({
               Classes: {RECORDING_RETENTION_SCHEDULE.groupDays} days after the
               final session
             </li>
-            <li>Published or bought replays: never</li>
           </ul>
           <p className="mt-2">
             A cap shorter than the schedule wins. Lowering the cap removes older
