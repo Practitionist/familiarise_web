@@ -64,7 +64,7 @@ While maintenance is DEGRADED, the admin approve, hold and release doors are blo
 
 ## Disbursement
 
-`processPendingOrgPayouts` runs inside `process-payouts`, five organisation payouts per run. It takes approved payouts least recently touched first, and it skips a payout that the administrator who started the run approved (maker-checker). It then reads the RazorpayX balance once for what the run can disburse, as the consultant rail does: if the balance is short it holds them all as APPROVED for the next run. It then calls `processOrgPayout` for each payout.
+`processPendingOrgPayouts` runs inside `process-payouts`, five organisation payouts per run. It takes approved payouts least recently touched first, and it skips a payout that the administrator who started the run approved (maker-checker). It then reads the RazorpayX balance once for what the run can disburse, as the consultant rail does: if the balance is short it holds them all as APPROVED for the next run. It then calls `processOrgPayout` for each payout. A payout the claim holds does not count toward the five and is passed, but no payout is claimed that would take the amounts claimed in the run past the total the balance check summed, as on the consultant rail.
 
 1. If live payouts are off, `processOrgPayout` returns the current status and claims nothing. An approved payout stays APPROVED.
 2. In one Serializable transaction, it reads the payout and its account. A payout that already carries a RazorpayX payout id (a webhook can bind one by reference to an APPROVED payout) is moved to PROCESSING and sent nothing: the re-drive below reconciles it by that id, and it is never failed or sent again from here.
