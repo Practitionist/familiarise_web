@@ -1020,7 +1020,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
       continue;
     }
     if (run.outOfTime()) break;
-    const failures = await releaseUploadStorage([row], run.deadline);
+    const failures = await releaseUploadStorage([row], {
+      deadline: run.deadline,
+    });
     if (failures.length === 0) {
       ids.push(row.id);
       continue;

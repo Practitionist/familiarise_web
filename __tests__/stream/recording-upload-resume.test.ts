@@ -82,7 +82,7 @@ import { NextRequest } from "next/server";
 import { GET } from "@/app/api/stream/recordings/uploads/[uploadId]/route";
 import { POST as presign } from "@/app/api/stream/recordings/uploads/[uploadId]/parts/route";
 import { R2NoSuchUploadError } from "@/lib/storage/r2-client";
-import { uploadSessionSchema } from "@/lib/stream/recording-upload-contract";
+import { uploadSessionSchema } from "@/lib/storage/multipart-contract";
 
 const params = { params: Promise.resolve({ uploadId: "s-1" }) };
 const readStatus = async () => {
