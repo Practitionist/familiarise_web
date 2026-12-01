@@ -8,8 +8,6 @@ import {
   MultipartUploadStatus,
   OrgAuditCategory,
   Prisma,
-  RecordingListingStatus,
-  RecordingPurchaseStatus,
   RecordingStatus,
   RecordingStorageType,
 } from "@prisma/client";
@@ -19,7 +17,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
-const retentionProgressSchema = z.object({
+export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
   copies: z.string().nullable(),
@@ -78,14 +76,14 @@ const EXPIRED_UPLOAD_PAGES = 4;
 /** A settled upload row is kept this long for a resuming browser to read. */
 const SETTLED_UPLOAD_KEEP_MS = DAY_MS;
 /** An unnamed object younger than this may belong to a write whose row is not committed yet. */
-const ORPHAN_MIN_AGE_MS = 2 * DAY_MS;
+export const ORPHAN_MIN_AGE_MS = 2 * DAY_MS;
 /** One ListObjectsV2 page per run; the checkpoint resumes after its last key. */
-const ORPHAN_PAGE_KEYS = 200;
+export const ORPHAN_PAGE_KEYS = 200;
 /** The checkpoint keeps the newest this many refused-page cursors. */
 const REFUSED_ORPHAN_PAGES_KEPT = 20;
 const ORPHAN_DELETE_CONCURRENCY = 10;
 const R2_CALL_TIMEOUT_MS = 15_000;
-const RECORDINGS_PREFIX = "recordings/";
+export const RECORDINGS_PREFIX = "recordings/";
 const ATTEMPT_KEY = /^recordings\/([^/]+)\/attempt-(\d+)\.mp4$/;
 const SETTLED_UPLOAD_STATUSES: MultipartUploadStatus[] = [
   MultipartUploadStatus.DONE,
@@ -93,15 +91,9 @@ const SETTLED_UPLOAD_STATUSES: MultipartUploadStatus[] = [
   MultipartUploadStatus.ABORTED,
 ];
 const R2_SKIP: ConfigSkip = "R2 recordings bucket not configured";
-const LIVE_PURCHASE_STATUSES: RecordingPurchaseStatus[] = [
-  RecordingPurchaseStatus.PENDING,
-  RecordingPurchaseStatus.SUCCEEDED,
-];
-/** Live, unpublished and unbought: the only rows retention may expire. */
+/** Live rows: the only rows retention may expire. */
 const retainableWhere = {
   status: { in: [RecordingStatus.READY, RecordingStatus.AVAILABLE] },
-  listingStatus: { not: RecordingListingStatus.PUBLISHED },
-  purchases: { none: { status: { in: LIVE_PURCHASE_STATUSES } } },
 } satisfies Prisma.RecordingWhereInput;
 
 /** What the recording's session was; end dates in the future mean "still running". */
@@ -117,9 +109,6 @@ export interface RetentionInput {
   recordedAt: Date;
   /** Null when the recording's appointment cannot be resolved. */
   session: RetentionSession | null;
-  published: boolean;
-  /** Any PENDING or SUCCEEDED replay purchase. */
-  hasLivePurchase: boolean;
   /** The org's cap; pass null for personal recordings. */
   orgRetentionDays: number | null;
 }
@@ -148,11 +137,10 @@ function platformDeadline(input: RetentionInput): Date | null {
 }
 
 /**
- * When a recording is deleted, or null for never. Published or bought replays
- * are exempt; an org cap can only shorten the platform schedule.
+ * When a recording is deleted, or null while its subscription or class still
+ * runs; an org cap can only shorten the platform schedule.
  */
 export function recordingRetentionDeadline(input: RetentionInput): Date | null {
-  if (input.published || input.hasLivePurchase) return null;
   const platform = platformDeadline(input);
   if (input.orgRetentionDays === null) return platform;
   const cap = addDays(input.recordedAt, input.orgRetentionDays);
@@ -330,15 +318,13 @@ export async function sessionRetentionDeadline(
     now,
     recordedAt: session.startsAt,
     session: await resolveSession(candidate, chainEnds, Infinity, db),
-    published: false,
-    hasLivePurchase: false,
     orgRetentionDays: session.organizationId ? session.orgRetentionDays : null,
   });
 }
 
 /** What a recording's "kept until" label says; computed by the same rule the sweep applies. */
 export type RecordingRetentionLabel =
-  { kind: "DATE"; until: Date } | { kind: "WHILE_ACTIVE" } | { kind: "NEVER" };
+  { kind: "DATE"; until: Date } | { kind: "WHILE_ACTIVE" };
 
 /** Retention labels for a page of recordings, keyed by recording id. */
 export async function recordingRetentionLabels(
@@ -349,30 +335,14 @@ export async function recordingRetentionLabels(
   if (recordingIds.length === 0) return labels;
   const rows = await prisma.recording.findMany({
     where: { id: { in: [...recordingIds] } },
-    select: {
-      ...candidateSelect,
-      listingStatus: true,
-      purchases: {
-        where: { status: { in: LIVE_PURCHASE_STATUSES } },
-        select: { id: true },
-        take: 1,
-      },
-    },
+    select: candidateSelect,
   });
   const chainEnds = new Map<string, Promise<Date>>();
   for (const row of rows) {
-    const published = row.listingStatus === RecordingListingStatus.PUBLISHED;
-    const hasLivePurchase = row.purchases.length > 0;
-    if (published || hasLivePurchase) {
-      labels.set(row.id, { kind: "NEVER" });
-      continue;
-    }
     const until = recordingRetentionDeadline({
       now,
       recordedAt: row.recordedAt,
       session: await resolveSession(row, chainEnds),
-      published,
-      hasLivePurchase,
       orgRetentionDays: row.organizationId
         ? (row.organization?.streamRecordingRetentionDays ?? null)
         : null,
@@ -589,13 +559,10 @@ async function isDue(
   now: Date,
   resolutionDeadline: number,
 ): Promise<boolean> {
-  // Published and purchased rows are already excluded by retainableWhere.
   const deadline = recordingRetentionDeadline({
     now,
     recordedAt: candidate.recordedAt,
     session: await resolveSession(candidate, undefined, resolutionDeadline),
-    published: false,
-    hasLivePurchase: false,
     orgRetentionDays: candidate.organizationId
       ? (candidate.organization?.streamRecordingRetentionDays ?? null)
       : null,
@@ -730,10 +697,6 @@ export async function purgeExpiredRecordingAssets(
       where: { id: row.id, status: RecordingStatus.EXPIRED },
       data: {
         storagePath: null,
-        previewClipUrl: null,
-        previewClipStoragePath: null,
-        previewClipDuration: null,
-        previewTranscript: null,
         thumbnailUrl: null,
         ...(streamCopy.success ? { streamRecordingId: null } : {}),
       },
@@ -766,7 +729,6 @@ async function cleanExpiredAssets(
       status: RecordingStatus.EXPIRED,
       OR: [
         { storagePath: { not: null } },
-        { previewClipStoragePath: { not: null } },
         { thumbnailUrl: { not: null } },
         { streamRecordingId: { not: null } },
       ],
@@ -1046,7 +1008,7 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  * one read-only repeatable-read snapshot, so a verify committing between them
  * cannot hide a key from both. A database error throws.
  */
-async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
+export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
     ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
   ];

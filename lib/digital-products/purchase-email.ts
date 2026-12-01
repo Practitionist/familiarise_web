@@ -61,7 +61,8 @@ async function buildReceipt(
       select: { consulteeProfileId: true, consultantProfileId: true },
     }),
   ]);
-  if (!product) return null;
+  // A product with no consultant owner has no creator to name on the receipt.
+  if (!product?.consultantProfile) return null;
   return await prepareDigitalProductPurchaseEmail({
     purchaseId: input.purchaseId,
     buyerId: input.buyerId,

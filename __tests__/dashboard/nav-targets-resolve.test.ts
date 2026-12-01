@@ -38,9 +38,13 @@ import {
 
 const APP = join(process.cwd(), "app/dashboard");
 
-/** A route resolves if any of its candidate segment dirs has a page.tsx. */
+/** A route resolves if any of its candidate segment dirs has a page.tsx, directly or in its `(index)` group. */
 function resolves(...candidates: string[]): boolean {
-  return candidates.some((c) => existsSync(join(APP, c, "page.tsx")));
+  return candidates.some(
+    (c) =>
+      existsSync(join(APP, c, "page.tsx")) ||
+      existsSync(join(APP, c, "(index)", "page.tsx")),
+  );
 }
 
 /** A money section resolves through the shared `money/[tab]` page, if known. */

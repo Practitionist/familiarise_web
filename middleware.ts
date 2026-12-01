@@ -66,7 +66,6 @@ const ROUTE_PATTERNS = {
     "/api/user/reviews",
     "/api/plans/classes",
     "/api/plans/webinars",
-    "/api/explore/recordings",
     "/api/scheduling/availability/",
     "/api/scheduling/availability-with-allocation/",
   ],
@@ -222,12 +221,6 @@ const RATE_LIMIT_RULES: RateRule[] = [
   {
     label: "public: consultant search / explore",
     match: (p) => p.startsWith("/api/user/consultants"),
-    limiter: searchLimiter,
-    skipLocalhost: false,
-  },
-  {
-    label: "public: recordings library browse",
-    match: (p) => p.startsWith("/api/explore/recordings"),
     limiter: searchLimiter,
     skipLocalhost: false,
   },

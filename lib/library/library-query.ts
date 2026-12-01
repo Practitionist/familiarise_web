@@ -270,12 +270,12 @@ export interface LibraryRemovedPart {
 
 /** One session of the viewer's own booking, in order, whatever its state. */
 export interface LibraryRecording {
-  /** `<appointmentId>:slot-<ordinal>`, or the recording id for a purchased replay. */
+  /** `<appointmentId>:slot-<ordinal>`. */
   id: string;
   title: string;
-  /** The session number on the viewer's booking; null for a purchased replay. */
+  /** The session number on the viewer's booking. */
   slotOrdinal: number | null;
-  /** The viewer's own session (a replay's recording date). */
+  /** The viewer's own session. */
   sessionAt: string;
   state: RecordingRowState;
   durationInMinutes: number;
@@ -332,8 +332,6 @@ export interface LibraryPage<F> {
   page: number;
   pageSize: number;
   facets?: { people: { id: string; name: string }[] };
-  /** Recordings only: replays the viewer bought, outside their own bookings. */
-  purchased?: F[];
 }
 
 /** The flat view: every file of the page's sessions, tagged with its session. */

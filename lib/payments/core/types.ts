@@ -17,7 +17,7 @@ export interface PaymentIntentParams {
   amount: number; // Amount in base currency (e.g., 100.00 for $100)
   currency: string;
   // Booking checkouts set appointmentId/appointmentType; standalone goods
-  // (#366 recording_purchase) have no booking context and omit them. Kept as
+  // (digital products) have no booking context and omit them. Kept as
   // a flat Record because Razorpay/Stripe metadata params reject
   // optional-property index signatures (`string | undefined`).
   metadata: Record<string, string>;
