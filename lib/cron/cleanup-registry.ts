@@ -2270,7 +2270,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       alwaysRun:
-        "Compares objects in the R2 product bucket (R2_DIGITAL_PRODUCTS_BUCKET) with product file rows; vendor state.",
+        "Compares R2 product-bucket objects with product file rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
