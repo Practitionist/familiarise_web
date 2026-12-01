@@ -103,7 +103,7 @@ export function UploadRow({
         >
           {label}
         </p>
-        {row.state === "checking" && (
+        {row.state === "checking" && row.readingFile && (
           <p className="text-muted-foreground">
             The whole file is read before it uploads, so a large file can take a
             while.

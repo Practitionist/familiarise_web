@@ -204,6 +204,7 @@ describe("RecordingUploadControl", () => {
       title: "Recording added",
       description: "It's on this session now.",
     });
+    expect(mockToast).toHaveBeenCalledTimes(1);
     const open = sent.find((s) => s.url.endsWith("/uploads"));
     const fingerprint = await fingerprintOf(file);
     expect(openUploadBodySchema.parse(open?.body)).toEqual({
@@ -997,6 +998,78 @@ describe("upload row ownership", () => {
       expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
     );
   });
+
+  it("says the whole file is read only while a file is being read, not while Retry re-reads the session", async () => {
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      sent.push({ method: init.method ?? "GET", url, body: null });
+      reads += 1;
+      if (reads === 1) return json({ code: "SERVER_ERROR" }, 503);
+      await held;
+      return json({ ...sessionJson("OPEN"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: /retry/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    expect(
+      screen.queryByText(/whole file is read before it uploads/),
+    ).toBeNull();
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+  });
+
+  it("confirms a verified upload once when Retry finishes it after a reload", async () => {
+    let verifies = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/verify")) {
+        verifies += 1;
+        return verifies <= 3
+          ? json({ code: "STORAGE_UNAVAILABLE" }, 503)
+          : json({ status: "DONE", recordingId: "r-1" });
+      }
+      // The reload's read answers at once; Retry's read waits so its checking state can be seen.
+      if (verifies >= 3) await held;
+      return json({ ...sessionJson("ASSEMBLED"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    const retry = await screen.findByRole(
+      "button",
+      { name: /retry talk\.mp4/i },
+      { timeout: 10_000 },
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    // Retry without the file reads only the session.
+    expect(
+      screen.queryByText(/whole file is read before it uploads/),
+    ).toBeNull();
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(
+      mockToast.mock.calls.filter(([t]) => t.title === "Recording added"),
+    ).toHaveLength(1);
+  }, 20_000);
 
   it("sends no further verify once the control unmounts during a retry wait", async () => {
     let verifies = 0;
