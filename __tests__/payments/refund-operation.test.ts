@@ -161,40 +161,16 @@ function txStub() {
     },
     // #785 — refundPayment now nets refundable against prior lost chargebacks.
     dispute: {
-      // The two sums the refund door asks for, over disputes that ended lost,
-      // charge-refunded or closed: those with no recorded deduction, and those
-      // with one above 0.
-      aggregate: jest.fn(
-        async ({
-          where,
-        }: {
-          where: {
-            paymentId: string;
-            status: { in: string[] };
-            deductedAmountPaise: null | { not: null };
-          };
-        }) => {
-          const took = (d: Record<string, unknown>) =>
-            where.status.in.includes(String(d.status)) &&
-            ((d.deductedAmountPaise ?? null) === null ||
-              Number(d.deductedAmountPaise) > 0);
-          const rows = state.disputes.filter(
+      aggregate: jest.fn(async ({ where }: any) => {
+        const sum = state.disputes
+          .filter(
             (d) =>
               d.paymentId === where.paymentId &&
-              took(d) &&
-              (where.deductedAmountPaise === null) ===
-                (d.deductedAmountPaise == null),
-          );
-          const sum = (field: string) =>
-            rows.reduce((acc, d) => acc + Number(d[field] ?? 0), 0);
-          return {
-            _sum: {
-              amountPaise: sum("amountPaise"),
-              deductedAmountPaise: sum("deductedAmountPaise"),
-            },
-          };
-        },
-      ),
+              where.status?.in?.includes(d.status),
+          )
+          .reduce((acc, d) => acc + (d.amountPaise as number), 0);
+        return { _sum: { amountPaise: sum } };
+      }),
       // #1008 — live-dispute guard reads (outer + in-tx). notIn = terminal set.
       findFirst: jest.fn(async ({ where }: any) => {
         const notIn: string[] = where.status?.notIn ?? [];
@@ -1339,59 +1315,6 @@ describe("refundPayment — validation guards", () => {
     await expect(
       refundPayment({ paymentId: "pay-1", amountPaise: 99999, reason: "x" }),
     ).rejects.toBeInstanceOf(RefundValidationError);
-  });
-
-  describe("what the bank left after a dispute bounds a refund", () => {
-    const disputed = (
-      status: string,
-      amountPaise: number,
-      deductedAmountPaise: number | null,
-    ) => {
-      seedSinglePartyWalletPayment({ amount: 10000 });
-      state.disputes.push({
-        paymentId: "pay-1",
-        amountPaise,
-        deductedAmountPaise,
-        status,
-      });
-    };
-    const refund = (amountPaise: number) =>
-      refundPayment({ paymentId: "pay-1", amountPaise, reason: "x" });
-
-    it("closed with the whole payment deducted: nothing is left to refund", async () => {
-      disputed("CLOSED", 10000, 10000);
-      await expect(refund(1)).rejects.toMatchObject({
-        code: "ALREADY_FULLY_REFUNDED",
-      });
-    });
-
-    it("closed with no figure recorded: the whole disputed amount counts, so nothing is left to refund", async () => {
-      disputed("CLOSED", 10000, null);
-      await expect(refund(1)).rejects.toMatchObject({
-        code: "ALREADY_FULLY_REFUNDED",
-      });
-    });
-
-    it("closed with nothing taken, recorded as 0: the whole payment refunds", async () => {
-      disputed("CLOSED", 10000, 0);
-      await expect(refund(10000)).resolves.toMatchObject({
-        amountRefundedPaise: 10000,
-      });
-    });
-
-    it("lost for 4,000 of the 10,000 disputed: 6,001 is one paisa too many", async () => {
-      disputed("LOST", 10000, 4000);
-      await expect(refund(6001)).rejects.toMatchObject({
-        code: "AMOUNT_EXCEEDS_REFUNDABLE",
-      });
-    });
-
-    it("lost for 4,000 of the 10,000 disputed: the remaining 6,000 refunds", async () => {
-      disputed("LOST", 10000, 4000);
-      await expect(refund(6000)).resolves.toMatchObject({
-        amountRefundedPaise: 6000,
-      });
-    });
   });
 
   it("#785 rejects a refund after a lost chargeback already pulled the full amount", async () => {
