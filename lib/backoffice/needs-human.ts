@@ -4,9 +4,13 @@ import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
 import {
+  AWAITING_FIGURE_DISPUTE_WHERE,
+  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
+import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
+import { formatDateLabel } from "@/lib/time/display";
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 import { SUPPORT_REFUND_SEND_GRACE_MS } from "@/lib/support/money-policy";
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
@@ -117,13 +121,24 @@ const LIVE_DISPUTE = {
   status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
 } as const;
 
+/** How long an owed refund waits for a closed dispute's figure before a person is asked. */
+export const DISPUTE_FIGURE_WAIT_DAYS = 7;
+
 /**
  * Owed refunds no automatic path will settle, read from the payments that
- * hold them: a marker that spent its attempts, or one a live dispute holds,
- * whether a booking change hit it or only the plan-end pass is waiting on it.
- * Listed until the marker clears.
+ * hold them: a marker that spent its attempts, one a live dispute holds,
+ * whether a booking change hit it or only the plan-end pass is waiting on it,
+ * or one still waiting for a settled dispute's figure seven days after the
+ * dispute last changed (its close, unless an operator has edited it since).
+ * Listed until the marker clears or the figure arrives.
  */
-export async function readStuckOwedRefunds() {
+export async function readStuckOwedRefunds(now = new Date()) {
+  const figureOverdue = {
+    ...AWAITING_FIGURE_DISPUTE_WHERE,
+    updatedAt: {
+      lte: new Date(now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000),
+    },
+  };
   const rows = await prisma.payment.findMany({
     where: {
       refundOwedKey: { not: null },
@@ -131,6 +146,7 @@ export async function readStuckOwedRefunds() {
       OR: [
         { refundOwedAttempts: { gte: MAX_REFUND_OWED_ATTEMPTS } },
         { disputes: { some: LIVE_DISPUTE } },
+        { disputes: { some: figureOverdue } },
       ],
     },
     orderBy: [{ refundOwedAt: "asc" }, { id: "asc" }],
@@ -141,7 +157,11 @@ export async function readStuckOwedRefunds() {
       refundOwedPaise: true,
       refundOwedAt: true,
       refundOwedAttempts: true,
-      disputes: { where: LIVE_DISPUTE, select: { id: true }, take: 1 },
+      disputes: {
+        where: { OR: [LIVE_DISPUTE, figureOverdue] },
+        orderBy: { updatedAt: "asc" },
+        select: { status: true, deductedAmountPaise: true, updatedAt: true },
+      },
       user: { select: { name: true } },
       appointment: { select: PLAN_TITLE_SELECT },
     },
@@ -153,15 +173,25 @@ export async function readStuckOwedRefunds() {
         : inr(Number(row.refundOwedPaise));
     const who = row.user?.name ?? "A buyer";
     const booking = row.appointment ? planTitle(row.appointment) : "a booking";
+    const live = row.disputes.some((d) => !disputeAwaitsFigure(d));
+    const waiting = live
+      ? undefined
+      : row.disputes.find((d) => disputeAwaitsFigure(d));
     const message = `${
-      row.disputes.length > 0
+      live
         ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
-        : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
+        : waiting
+          ? `${who} is owed a refund of ${owed} on ${booking} that waits for what the bank took on a dispute closed on ${formatDateLabel(waiting.updatedAt, { zone: LAUNCH_TIMEZONE })}, and no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. Find the figure on the gateway's dispute page; the refund goes out by itself, less that figure, once the figure reaches us.`
+          : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
     } Its earnings stay held until this is settled.`;
     return {
       id: `stuck-owed:${row.id}`,
       message,
-      createdAt: row.refundOwedAt ?? row.createdAt,
+      createdAt: waiting
+        ? new Date(
+            waiting.updatedAt.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+          )
+        : (row.refundOwedAt ?? row.createdAt),
       paymentId: row.id,
       occurrenceId: null,
       unitPaise: null,

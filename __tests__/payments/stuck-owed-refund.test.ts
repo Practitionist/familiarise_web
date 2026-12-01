@@ -314,7 +314,8 @@ describe("restoreOwedOnFailedRefund", () => {
 describe("needs-human lists stuck markers from the payments that hold them", () => {
   it("asks for a spent or dispute-held marker, however it was found", async () => {
     mockPaymentFindMany.mockResolvedValue([]);
-    await readStuckOwedRefunds();
+    const now = new Date("2026-12-09T00:00:00Z");
+    await readStuckOwedRefunds(now);
     expect(mockPaymentFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -323,10 +324,51 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
           OR: [
             { refundOwedAttempts: { gte: MAX_REFUND_OWED_ATTEMPTS } },
             { disputes: { some: expect.anything() } },
+            {
+              disputes: {
+                some: {
+                  status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+                  deductedAmountPaise: null,
+                  updatedAt: { lte: new Date("2026-12-02T00:00:00Z") },
+                },
+              },
+            },
           ],
         },
       }),
     );
+  });
+
+  it("asks a person about an owed refund whose dispute closed seven days ago with no figure, once, and says the refund still waits", async () => {
+    const closedAt = new Date("2026-12-01T00:00:00Z");
+    mockPaymentFindMany.mockResolvedValue([
+      {
+        id: "pay-3",
+        createdAt: closedAt,
+        refundOwedKey: "event-cancel:cls-1:pay:pay-3",
+        refundOwedPaise: 600_000,
+        refundOwedAt: closedAt,
+        refundOwedAttempts: 0,
+        disputes: [
+          { status: "CLOSED", deductedAmountPaise: null, updatedAt: closedAt },
+        ],
+        user: { name: "Asha Rao" },
+        appointment: null,
+      },
+    ]);
+
+    const items = await readStuckOwedRefunds(new Date("2026-12-09T00:00:00Z"));
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: "stuck-owed:pay-3",
+      paymentId: "pay-3",
+      kind: "stuck-owed-refund",
+    });
+    expect(items[0].message).toMatch(
+      /^Asha Rao is owed a refund of ₹6,000\.00 on a booking that waits for what the bank took on a dispute closed on /,
+    );
+    expect(items[0].message).toContain("no figure has arrived in 7 days");
   });
 
   it("lists each payment once, a second marker on the same payment included", async () => {
