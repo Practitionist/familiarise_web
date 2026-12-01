@@ -3,7 +3,7 @@ title: Verification lifecycle
 band: onboarding
 audience: sde1
 status: live
-last-reviewed: 2026-11-21
+last-reviewed: 2026-11-29
 ---
 
 # Verification lifecycle
@@ -53,7 +53,14 @@ A request for more information is a round. Rounds are counted as request rows si
 
 ## The sweep
 
-`scripts/cleanup/sweep-verification.ts` runs daily at 03:20 UTC on the Netlify ticker (target `sweep-verification`) and through its HTTP twin `POST /api/cleanup/sweep-verification`. It deletes unlinked uploads older than 7 days — the row first, guarded on `verificationId` still being null, then the object, so a submission that links the row between the read and the delete keeps both and the worst case of a failed object removal is one orphaned object rather than a linked row whose file is gone. It sends the day-7 reminder with the `reminderSentAt` stamp and the outbox row committed in one transaction (a stamp without a row would silence the reminder for good), and it closes the day-14 stale requests with the profile update and the decision bell and email staged in the same per-row transaction. It imports the storage leaf module (`lib/supabase-storage-core`) rather than `lib/supabase`, which carries `server-only` and cannot load in a bare Node process (#1270).
+`scripts/cleanup/sweep-verification.ts` runs daily at 03:20 UTC on the Netlify ticker (target `sweep-verification`) and through its HTTP twin `POST /api/cleanup/sweep-verification`. Two arms delete documents, each through the same loop (`deleteDocumentsWhere`): the row first, with the arm's own filter repeated in the `deleteMany`, then, when exactly that row was deleted, the object through `deleteAsset`, which calls `removeObjects` and confirms the key is gone. No other row can name the object: every commit copies the staged upload to a key minted for that commit, and a commit takes only a grant key, so a replay of a swept row's grant publishes a new key or, once its staged object is gone, is refused, and the swept key is never named again. A submission or carry-over that links the document after the sweep read it moves the row out of the filter, so the delete misses and row and object both stay. An object storage does not confirm is counted (`objectsNotDeleted`) and left with no row naming it; the storage reconciler's orphan sweep deletes it, since it is past the 7-day grace. Each arm takes at most five pages of 100 a run, and both arms stop starting rows once half the run's 16-second start budget (`startDeadlineShare` in `lib/cron/run-deadline.ts`) is spent, so the reminder and closure steps keep the rest; unstarted rows wait for the next run. Every failure of a run goes into one Sentry event (`sweepVerification.deleteDocuments`), sent even when an arm's read throws.
+
+| Arm      | Filter                                                                                                                                                                                                                          | Window              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Unlinked | `unlinkedUploadWhere`: `verificationId` null                                                                                                                                                                                    | 7 days after upload |
+| Decided  | `decidedDocumentWhere`: the request is `APPROVED` or `REJECTED`, and both `reviewedAt` (the reviewer's decision) and `updatedAt` (moved by the day-14 close, which keeps the reviewer's `reviewedAt`) are older than the window | 180 days            |
+
+Example: a request approved on 1 March keeps its documents until 28 August and the run after that deletes them. A request staff asked for more information on 1 March and the sweep closed as `REJECTED` on 15 March is held until 11 September, 180 days after the close. `PENDING`, `NEEDS_INFO` and `SUPERSEDED` requests are never matched; a `SUPERSEDED` request keeps the flagged documents the re-file did not carry over. Nothing needs a decided request's documents afterwards: the booking doors' `assertExpertVerified` reads `ConsultantProfile.verificationStatus`, and the review modal (`GET /api/admin/verification/[id]`) and the expert's status page only display what is left, so after the window they show the request with no documents. The sweep also sends the day-7 reminder with the `reminderSentAt` stamp and the outbox row committed in one transaction (a stamp without a row would silence the reminder for good), and it closes the day-14 stale requests with the profile update and the decision bell and email staged in the same per-row transaction. It imports the storage leaf module (`lib/supabase-storage-core`) rather than `lib/supabase`, which carries `server-only` and cannot load in a bare Node process (#1270).
 
 ## What verification gates
 
@@ -70,4 +77,11 @@ A moderation reject (`PROFILE_UNVERIFIED`) sets the profile to `REJECTED`, so th
 
 ## Tests
 
-`__tests__/db/booking/unverified-expert-doors.db.test.ts` and `unverified-expert-plans.db.test.ts` pin what verification gates. `__tests__/verification/sniff-mime.test.ts`, `upload-admission.test.ts`, `submit-request.test.ts` (CAS, ownership, empty request) and `review.test.ts` (reason codes, CAS, round cap) pin the rules above; `__tests__/maintenance/workflow-import-env.test.ts` and `cron-lock-registry.test.ts` keep the sweep loadable and locked.
+`__tests__/db/booking/unverified-expert-doors.db.test.ts` and `unverified-expert-plans.db.test.ts` pin what verification gates. `__tests__/verification/sniff-mime.test.ts`, `upload-admission.test.ts`, `submit-request.test.ts` (CAS, ownership, empty request) and `review.test.ts` (reason codes, CAS, round cap) pin the rules above; `__tests__/maintenance/workflow-import-env.test.ts` and `cron-lock-registry.test.ts` keep the sweep loadable and locked. `__tests__/cleanup/sweep-verification-documents.test.ts` pins the document arms' order, the row and object a submit or carry-over keeps, the object another row names, the counted unconfirmed delete and the one Sentry event a run; `__tests__/db/erasure-profile-files.db.test.ts` pins `decidedDocumentWhere` on Postgres (181 days deleted, 179 kept, open, answered and recently closed requests kept).
+
+## Deprecated & Superseded Approaches
+
+- **Unlinked uploads deleted row first, unguarded.** The sweep deleted the row, then the object, and only logged a failed object delete, so a failed delete left an object no row named and no later run retried. Row first is kept, now guarded by the arm's filter, with the orphan sweep owning a failed object delete.
+- **A count of other rows before the object delete.** The sweep deleted an object only when no other row named its path. Each commit now publishes its own key, so no two rows share one and the count is gone.
+- **Object first.** Both arms deleted the object, then the row under the arm's filter, so a submission or carry-over that linked the document in between kept its row and lost its file.
+- **Linked documents kept with no end date.** A decided request's documents stayed for as long as the account did; they now go 180 days after the decision.

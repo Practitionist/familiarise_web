@@ -161,9 +161,23 @@ const mockUpdateMany = jest.fn(
     return { count: 1 };
   },
 );
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
+    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: Object.assign(db, mockModels()) };
+});
+function mockModels() {
+  return {
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+      })),
+    },
     consultantProfile: {
       findFirst: jest.fn(
         async (args: { where: { id: string; userId: string } }) =>
@@ -176,8 +190,8 @@ jest.mock("@/lib/prisma", () => ({
       ),
       updateMany: (args: never) => mockUpdateMany(args),
     },
-  },
-}));
+  };
+}
 
 /** Serves ranged GETs of the stored objects behind the signed links. */
 const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -267,6 +281,8 @@ beforeEach(() => {
   objects.clear();
   sizes.clear();
   mintedKey = KEY_A;
+  mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
   heldDelete = null;
   Object.assign(row, {
     videoIntroPath: null,
@@ -336,6 +352,7 @@ describe("commitIntroVideo", () => {
       id: "cp1",
       userId: "u1",
       videoIntroPath: null,
+      user: { erasedAt: null },
     });
     const [claim] = claims();
     expect(claim).toMatch(CLAIM);
@@ -417,6 +434,21 @@ describe("commitIntroVideo", () => {
     expect(calls).toEqual([]);
     expect(mockHead).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an owner already erased before the replay lookup and any storage read, and deletes only the staged object", async () => {
+    await committed(KEY_A, 30);
+    const url = row.videoIntroPath;
+    stage(KEY_A, mp4({ seconds: 30 }));
+    mockOwner.erasedAtStart = true;
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(calls).toEqual([`delete:${stagedOf(KEY_A)}`]);
+    expect(mockHead).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(row.videoIntroPath).toBe(url);
   });
 
   it("a retry after a write whose answer was lost answers the video and purges the public profile", async () => {
@@ -519,6 +551,28 @@ describe("commitIntroVideo", () => {
     expect(row.videoIntroPath).toBe(winner);
     expect(objects.has(stagedOf(KEY_B))).toBe(true);
     expect(objects.has(previous)).toBe(true);
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stage(KEY_A, mp4());
+    mockOwner.erased = true;
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(row.videoIntroPath).toBeNull();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    const [published] = copies();
+    const [claim] = claims();
+    expect(published).toMatch(FRESH);
+    expect(calls).toEqual([
+      `copy:${stagedOf(KEY_A)}->${claim}`,
+      `copy:${claim}->${published}`,
+      `delete:${claim}`,
+      `delete:${published}`,
+      `delete:${stagedOf(KEY_A)}`,
+    ]);
+    expect(mockPurge).not.toHaveBeenCalled();
   });
 
   it("two tabs racing: one video is live and the loser deletes only its own copy", async () => {

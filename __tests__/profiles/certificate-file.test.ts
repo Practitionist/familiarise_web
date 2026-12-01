@@ -153,9 +153,23 @@ const pick = (r: CertRow) => ({
   fileMimeType: r.fileMimeType,
   fileSize: r.fileSize,
 });
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
+    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: Object.assign(db, mockModels()) };
+});
+function mockModels() {
+  return {
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+      })),
+    },
     certification: {
       findFirst: jest.fn(async (args: { where: Partial<CertRow> }) => {
         const r = certs.find((c) =>
@@ -196,8 +210,8 @@ jest.mock("@/lib/prisma", () => ({
     consultantProfile: {
       findUnique: jest.fn(async () => ({ id: "cp1" })),
     },
-  },
-}));
+  };
+}
 
 import { GET, DELETE } from "@/app/api/user/certifications/[id]/file/route";
 import { POST as uploadUrl } from "@/app/api/user/certifications/[id]/file/upload-url/route";
@@ -255,6 +269,8 @@ beforeEach(() => {
   objects.clear();
   gates.clear();
   certs.length = 0;
+  mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
   certs.push(
     {
       id: "c1",
@@ -408,6 +424,25 @@ describe("commit", () => {
     expect(certs[0].fileStoragePath).toBeNull();
   });
 
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    mockOwner.erased = true;
+    const res = await commit(post(commitBody(grant)), params("c1"));
+    expect(res.status).toBe(404);
+    expect(certs[0].fileStoragePath).toBeNull();
+    const [, [, , published]] = copy.mock.calls;
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->documents/${published}`,
+      `delete:${claimOf()}`,
+      `delete:documents/${published}`,
+      `delete:${stagedOf(grant)}`,
+    ]);
+    expect(objects.size).toBe(0);
+    expect(mockPurge).not.toHaveBeenCalled();
+  });
+
   it("keeps the fresh copy and the staged object when the write fails with an unknown outcome", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
@@ -506,6 +541,24 @@ describe("commit", () => {
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
     expect(info).not.toHaveBeenCalled();
+    expect(pointed(certs[0])).toBe(committed);
+  });
+
+  it("refuses an owner already erased before the replay lookup and any storage read, and deletes only the staged object", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    await commit(post(commitBody(grant)), params("c1"));
+    const committed = pointed(certs[0]);
+    calls.length = 0;
+    info.mockClear();
+    copy.mockClear();
+    stage(grant, PDF);
+    mockOwner.erasedAtStart = true;
+    const res = await commit(post(commitBody(grant)), params("c1"));
+    expect(res.status).toBe(404);
+    expect(calls).toEqual([`delete:${stagedOf(grant)}`]);
+    expect(info).not.toHaveBeenCalled();
+    expect(copy).not.toHaveBeenCalled();
     expect(pointed(certs[0])).toBe(committed);
   });
 

@@ -34,21 +34,55 @@ jest.mock(
   "@/lib/supabase-storage-core",
   () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
 );
+// The verification sweep runs against the same rows and storage.
+jest.mock("@/lib/cron/with-cron-lock", () => ({
+  withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
+}));
+jest.mock("@/lib/email", () => ({
+  attemptOnboardingEmail: jest.fn(),
+  stageVerificationDecidedEmail: jest.fn(),
+}));
+jest.mock("@/lib/novu", () => ({
+  attemptTrigger: jest.fn(),
+  notifyVerificationStatusChanged: jest.fn(),
+}));
 
 type Row = Record<string, unknown> & { id: string; storagePath: string };
 const mockRows: Row[] = [];
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
+  erased: boolean;
   /** The transaction keeps its writes and then throws, as a lost commit acknowledgement does. */
   failAfterCommit: boolean;
-} = { beforeTransaction: null, failTransaction: false, failAfterCommit: false };
+} = {
+  beforeTransaction: null,
+  failTransaction: false,
+  erased: false,
+  failAfterCommit: false,
+};
 let mockNextId = 0;
 jest.mock("@/lib/prisma", () => {
   const { matchesWhere: match } = jest.requireActual(
     "../fixtures/fake-object-storage",
   );
   const table = {
+    findMany: jest.fn(
+      async ({
+        where,
+        take,
+      }: {
+        where: Record<string, unknown>;
+        take: number;
+      }) => mockRows.filter((r) => match(r, where)).slice(0, take),
+    ),
+    deleteMany: jest.fn(
+      async ({ where }: { where: Record<string, unknown> }) => {
+        const hit = mockRows.filter((r) => match(r, where));
+        for (const row of hit) mockRows.splice(mockRows.indexOf(row), 1);
+        return { count: hit.length };
+      },
+    ),
     findFirst: jest.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockRows.find((r) => match(r, where)) ?? null,
@@ -83,7 +117,15 @@ jest.mock("@/lib/prisma", () => {
   };
   const db: Record<string, unknown> = {
     consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
+    consultantProfileVerification: { findMany: jest.fn(async () => []) },
     profileVerificationDocument: table,
+    user: {
+      findUnique: jest.fn(async () => ({
+        erasedAt: mockHooks.erased ? new Date(0) : null,
+      })),
+    },
+    // The uploader's share lock finds a live user.
+    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
       await mockHooks.beforeTransaction?.();
       if (mockHooks.failTransaction) throw new Error("connection reset");
@@ -100,6 +142,7 @@ jest.mock("@/lib/prisma", () => {
 
 import { POST as uploadUrl } from "@/app/api/verification/documents/upload-url/route";
 import { POST as commitRoute } from "@/app/api/verification/documents/commit/route";
+import { sweepVerification } from "@/scripts/cleanup/sweep-verification";
 
 const MB = 1024 * 1024;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -137,6 +180,7 @@ beforeEach(() => {
   mockRows.length = 0;
   mockHooks.beforeTransaction = null;
   mockHooks.failTransaction = false;
+  mockHooks.erased = false;
   mockHooks.failAfterCommit = false;
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
@@ -320,6 +364,44 @@ describe("a row removed by cleanup, then a replay of its grant", () => {
   });
 });
 
+describe("the verification sweep removes a row, then a replay of its grant", () => {
+  /** Commits a grant, ages its unlinked row past the window and runs the sweep. */
+  async function commitThenSweep(): Promise<{ grant: string; swept: string }> {
+    const grant = await upload();
+    await commit(grant);
+    const swept = mockRows[0]!.storagePath;
+    mockRows[0]!.uploadedAt = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    const result = await sweepVerification(new Date());
+    expect(result).toMatchObject({ unlinkedDeleted: 1, objectsNotDeleted: 0 });
+    expect(mockRows).toEqual([]);
+    expect(fakeStorage.has("documents", swept)).toBe(false);
+    return { grant, swept };
+  }
+
+  it("is refused once the staged object is gone, and no row names the swept key", async () => {
+    const { grant, swept } = await commitThenSweep();
+    expect((await commit(grant)).status).toBe(404);
+    expect(mockRows).toEqual([]);
+    expect(fakeStorage.has("documents", swept)).toBe(false);
+  });
+
+  it("publishes a new key while the staged object survives; the swept key is never named again", async () => {
+    const { grant, swept } = await commitThenSweep();
+    fakeStorage.put("upload-staging", `documents/${grant}`, PDF_BYTES);
+    expect((await commit(grant)).status).toBe(200);
+    expect(mockRows).toHaveLength(1);
+    expect(mockRows[0]!.storagePath).not.toBe(swept);
+    expect(
+      mockRows[0]!.storagePath.startsWith(grant.slice(0, -"pdf".length)),
+    ).toBe(true);
+    expect(rowsPointAtObjects()).toBe(true);
+    // A replay of the swept key itself is not a grant key: refused before any storage call.
+    fakeStorage.calls.length = 0;
+    expect((await commit(swept)).status).toBe(400);
+    expect(fakeStorage.calls).toEqual([]);
+  });
+});
+
 it("refuses a published key as a commit path before any storage call", async () => {
   const grant = await upload();
   await commit(grant);
@@ -328,6 +410,20 @@ it("refuses a published key as a commit path before any storage call", async () 
   fakeStorage.calls.length = 0;
   expect((await commit(key)).status).toBe(400);
   expect(fakeStorage.calls).toEqual([]);
+});
+
+it("a late staged upload for an uploader erased since the grant: the commit is refused and removes it, publishing nothing", async () => {
+  const grant = await upload();
+  // The uploader is erased after the grant; the PUT lands later, in staging only.
+  mockHooks.erased = true;
+  fakeStorage.calls.length = 0;
+  const res = await commit(grant);
+  expect(res.status).toBe(403);
+  expect(mockRows).toEqual([]);
+  expect(fakeStorage.calls).toEqual([
+    `remove:upload-staging/documents/${grant}`,
+  ]);
+  expect(fakeStorage.has("upload-staging", `documents/${grant}`)).toBe(false);
 });
 
 describe("the private claim", () => {

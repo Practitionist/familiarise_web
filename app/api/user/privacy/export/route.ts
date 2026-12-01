@@ -7,7 +7,8 @@
  * Returns a JSON bundle containing:
  *   1. `personalDataSummary` (§11(1)(a)): The user's account profile, role
  *      profiles, professional background, booking history, collaborations on
- *      other experts' plans, payments/invoices,
+ *      other experts' plans, payments/invoices, digital product purchases,
+ *      metadata of the files the user uploaded (never bytes, paths or URLs),
  *      support tickets, staff access to their booking chats, DPDP grievances,
  *      notification/cookie preferences, and the sign-in access log (start, end,
  *      end reason, IP address and user agent of each session).
@@ -35,6 +36,7 @@ import {
   PURPOSE_CODE_META,
 } from "@/lib/compliance/purpose-codes";
 import { readSupportExport } from "@/lib/support/privacy-export";
+import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readSessionAccessLog } from "@/lib/auth/session-access-log";
 import {
   MEMBER_ROLE_LABEL,
@@ -77,6 +79,7 @@ export async function GET() {
       participations,
       sessionAccessLog,
       collaborationRows,
+      filesExport,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -281,6 +284,7 @@ export async function GET() {
           classPlan: { select: { title: true } },
         },
       }),
+      readFilesExport(userId),
     ]);
 
     if (!user) {
@@ -320,7 +324,7 @@ export async function GET() {
         role: "Service provider that handles data for us",
         legalRole: "Data Processor",
         sharedData: [
-          "Account profile, authentication records, booking history, and encrypted verification documents",
+          "Account profile, authentication records, booking history, and the files you upload: profile images and intro video, certificate and verification documents, session documents and plan materials",
         ],
         purpose: "Stores your account data and files so the service can run.",
         purposeCodes: ["PRIMARY_PROCESSING"],
@@ -452,6 +456,7 @@ export async function GET() {
           education: user.education,
           certifications: user.certifications,
         },
+        files: filesExport.files,
         organizationMemberships: user.memberships,
         preferences: {
           cookies: user.cookiePreferences,
@@ -464,6 +469,9 @@ export async function GET() {
             collaborationRows.length > COLLABORATIONS_LISTED,
           payments,
           consumerInvoices,
+          digitalProductPurchases: filesExport.digitalProductPurchases,
+          digitalProductPurchasesTruncated:
+            filesExport.digitalProductPurchasesTruncated,
           ...support,
           dpdpGrievances: grievances,
           sessionAccessLog: sessionAccessLog.rows,
