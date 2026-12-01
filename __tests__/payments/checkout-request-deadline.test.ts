@@ -136,6 +136,10 @@ import { Prisma } from "@prisma/client";
 import { POST } from "../../app/api/checkout/route";
 import { resolveOrgFunding } from "../../lib/payments/checkout/org-funding";
 import {
+  ConsulteeBookingBusyError,
+  lockConsulteeBooking,
+} from "../../utils/appointmentlock";
+import {
   checkoutDeadline,
   CHECKOUT_PRE_COMMIT_DEADLINE_MS,
   CHECKOUT_PRE_COMMIT_TX_OPTIONS,
@@ -420,5 +424,53 @@ describe("a stage's connection wait as the deadline nears", () => {
     expect(captureException.mock.calls[0][1]).toMatchObject({
       level: "warning",
     });
+  });
+});
+
+describe("a lock wait the deadline cuts short", () => {
+  const sentry = jest.requireMock("@sentry/nextjs") as {
+    metrics: { count: jest.Mock };
+  };
+  const conflictsCounted = () =>
+    sentry.metrics.count.mock.calls.filter(
+      ([name]) => name === "checkout.conflict",
+    ).length;
+
+  /** The consultee tier as a slow Redis call leaves it: cut at `at`, answering its busy error. */
+  function consulteeTierRefusedAt(
+    at: (budget: { deadlineAt: number }) => number,
+  ) {
+    jest
+      .mocked(lockConsulteeBooking)
+      .mockImplementationOnce(async (_user, _ttl, budget) => {
+        clock.now = at(budget as { deadlineAt: number });
+        throw new ConsulteeBookingBusyError();
+      });
+  }
+
+  it("at the request deadline answers the busy retry, not another device's checkout", async () => {
+    stages({ pricing: 9_000 });
+    consulteeTierRefusedAt((budget) => budget.deadlineAt);
+
+    const res = await POST(consultationCheckout());
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
+    expect(conflictsCounted()).toBe(0);
+    expect(revalidateInsideLock).not.toHaveBeenCalled();
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  });
+
+  it("before the request deadline is still the account's busy answer", async () => {
+    stages({ pricing: 9_000 });
+    consulteeTierRefusedAt((budget) => budget.deadlineAt - 300);
+
+    const res = await POST(consultationCheckout());
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      errorType: "CONSULTEE_BOOKING_BUSY",
+    });
+    expect(conflictsCounted()).toBe(1);
   });
 });

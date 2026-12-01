@@ -23,8 +23,10 @@ import {
   ApprovalLock,
   ConsulteeBookingBusyError,
   EventCheckoutBusyError,
+  LockContentionError,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
+import { SlotLockError } from "@/utils/errors/SlotLockError";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import {
   mintPreMintedSeatOrder,
@@ -101,6 +103,16 @@ import {
   stageTxOptions,
   type CheckoutDeadline,
 } from "@/lib/payments/checkout/request-deadline";
+
+/** A checkout lock tier's busy answer: its key is held, or its wait ran out. */
+function isLockTierBusy(error: unknown): boolean {
+  return (
+    error instanceof LockContentionError ||
+    error instanceof EventCheckoutBusyError ||
+    error instanceof ConsulteeBookingBusyError ||
+    error instanceof SlotLockError
+  );
+}
 
 export const REFERRAL_CREDITS_DROPPED_NOTICE =
   "Referral credits can't be used on organisation-funded bookings, so none were spent.";
@@ -287,14 +299,24 @@ export async function handleCheckout(
         : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
     const lockBudget = stageLockBudget(deadline, requestLockBudget());
+    // A tier refused once the deadline has passed ran out of time, not into another checkout.
+    const outOfTime = (error: unknown): never => {
+      throw deadline() && isLockTierBusy(error)
+        ? new CheckoutDeadlineError("the checkout lock")
+        : error;
+    };
     if (isSlotBasedCheckout) {
       if (planSalesProfileId) {
         planSalesLock = await lockExpertPlanSales(
           planSalesProfileId,
           lockBudget,
-        );
+        ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(userId, undefined, lockBudget);
+      consulteeLock = await lockConsulteeBooking(
+        userId,
+        undefined,
+        lockBudget,
+      ).catch(outOfTime);
     }
     const buyerProfile = isSlotBasedCheckout
       ? await prisma.consultantProfile.findUnique({
@@ -307,16 +329,20 @@ export async function handleCheckout(
       planData,
       buyerProfile?.id ?? null,
       lockBudget,
-    );
+    ).catch(outOfTime);
     lockType = validatedData.startsAt ? "slot-based" : "event-based";
     if (!isSlotBasedCheckout) {
       if (planSalesProfileId) {
         planSalesLock = await lockExpertPlanSales(
           planSalesProfileId,
           lockBudget,
-        );
+        ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(userId, undefined, lockBudget);
+      consulteeLock = await lockConsulteeBooking(
+        userId,
+        undefined,
+        lockBudget,
+      ).catch(outOfTime);
       if (
         (appointmentType === "WEBINAR" || appointmentType === "CLASS") &&
         validatedData.eventId
@@ -326,7 +352,7 @@ export async function handleCheckout(
           appointmentType,
           validatedData.eventId,
           lockBudget,
-        );
+        ).catch(outOfTime);
       }
     }
 
