@@ -27,7 +27,7 @@ VERIFIED 2026-10-17 from [R2 pricing](https://developers.cloudflare.com/r2/prici
 
 ## 4. Guardrails to set
 
-Dashboard, R2, bucket settings: add a lifecycle rule to delete or transition old recordings to match the retention decision, and enable billing notifications (Account, Notifications, Billing: usage-based billing alert). Set a CORS rule on the recordings bucket (`PUT`; `content-type`, `content-length`; origins for production, dev and the preview under test) and the product bucket, or browser uploads fail before any byte is sent; this is an owner step. Keep the token scoped to the two buckets. Cloudflare DNS has no per-query bill, but never delete the custom domains on the standby (`docs/deployment/README.md`).
+Dashboard, R2, bucket settings: on both buckets, add only the lifecycle rule that aborts incomplete multipart uploads after 3 days. Never add a rule that deletes or transitions objects by age: retention differs by session type and organisation and is enforced by `expire-recordings` (`lib/stream/recording-retention.ts`), so a bucket-wide age rule would delete recordings before their retention ends. Enable billing notifications (Account, Notifications, Billing: usage-based billing alert). Set a CORS rule on the recordings bucket (`PUT`; `content-type`, `content-length`; origins for production, dev and the preview under test) and the product bucket, or browser uploads fail before any byte is sent; this is an owner step. Keep the token scoped to the two buckets. Cloudflare DNS has no per-query bill, but never delete the custom domains on the standby (`docs/deployment/README.md`).
 
 ## 5. Monitor
 
