@@ -43,7 +43,7 @@ jest.mock("../../lib/documents/storage-verify", () => ({
     mimeType: "application/pdf",
   })),
 }));
-// Each commit claims and publishes its own fresh copy; storage itself is never reached.
+// Each commit claims and publishes its own fresh copy, and a read answers as storage being down; storage itself is never reached.
 jest.mock("../../lib/supabase-storage-core", () => ({
   ...jest.requireActual("../../lib/supabase-storage-core"),
   supabaseAdmin: {
@@ -53,6 +53,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
           data: { path: to },
           error: null,
         }),
+        info: async () => ({ data: null, error: { status: 503 } }),
       }),
     },
   },
