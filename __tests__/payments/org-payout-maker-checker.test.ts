@@ -77,6 +77,7 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   getRazorpayPayoutsService: jest.fn(() => ({})),
+  debitAccountFingerprint: () => "debit-account:test",
 }));
 jest.mock("../../lib/redis", () => ({
   acquireLock: jest.fn(async () => "tok"),
@@ -167,6 +168,7 @@ it("leaves a stale payout the gateway never saw PROCESSING and unsent, whoever t
     {
       id: "op-mine",
       gatewayPayoutId: null,
+      debitAccountHash: "debit-account:test",
       approvedBy: "admin_1",
       orgApprovedBy: "member_1",
       updatedAt: OLD_UPDATE,
@@ -174,6 +176,7 @@ it("leaves a stale payout the gateway never saw PROCESSING and unsent, whoever t
     {
       id: "op-theirs",
       gatewayPayoutId: null,
+      debitAccountHash: "debit-account:test",
       approvedBy: "admin_2",
       orgApprovedBy: "member_1",
       updatedAt: OLD_UPDATE,

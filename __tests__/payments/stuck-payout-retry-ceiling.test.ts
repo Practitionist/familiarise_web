@@ -244,7 +244,7 @@ jest.mock("../../lib/payments/payouts/consultant-tds", () => ({
   earningsGrossPaise: async (_db: unknown, _w: unknown, fallback: number) =>
     fallback,
   planConsultantPayoutTds: async (...a: unknown[]) => {
-    mockPlanTds(...a);
+    await mockPlanTds(...a);
     return {
       withholdPaise: 0,
       creditPaise: 0,
@@ -283,7 +283,10 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   }),
 }));
 
-import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
+import {
+  debitAccountFingerprint,
+  RazorpayXHttpError,
+} from "../../lib/payments/payouts/razorpay-payouts";
 import {
   failConsultantPayoutNeverSent,
   handlePayoutWebhook,
@@ -308,8 +311,16 @@ const age = () => {
 /** First submitted two days ago: inside the six days a retry in place may be sent. */
 const SUBMITTED_AT = new Date(Date.now() - 2 * 86_400_000);
 
+/** The debit account this deploy is configured with; the staged payout recorded it at its first send. */
+const DEBIT_ACCOUNT = "2323230099990001";
+const savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+afterAll(() => {
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = DEBIT_ACCOUNT;
   mockLive = true;
   mockGated = null;
   mockTrail = ["PROCESSING"];
@@ -331,6 +342,7 @@ beforeEach(() => {
     approvedBy: "admin_1",
     failureReason: null,
     needsReconciliationAt: null,
+    debitAccountHash: debitAccountFingerprint(),
     updatedAt: new Date(0),
     payoutAccount: {
       razorpayFundAccId: "fa_1",
@@ -630,6 +642,7 @@ describe("an organisation payout the gateway never received shares the ceiling",
       needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: null,
+      debitAccountHash: debitAccountFingerprint(),
       retryCount,
       updatedAt: new Date(0),
     });
@@ -1060,6 +1073,7 @@ describe("each rail has its own share of a run's time", () => {
       needsReconciliationAt: null,
       status: "PROCESSING",
       gatewayPayoutId: null,
+      debitAccountHash: debitAccountFingerprint(),
       retryCount: 0,
       updatedAt: new Date(0),
     });
@@ -1398,17 +1412,14 @@ describe("a payout held on a gateway id the gateway does not know", () => {
 
 describe("the RazorpayX debit account changed since the job last ran", () => {
   const CHECKPOINT = /^debit-account:[0-9a-f]{16}$/;
-  let savedAccount: string | undefined;
-  beforeEach(() => {
-    savedAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-    process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230099990001";
-  });
-  afterEach(() => {
-    process.env.RAZORPAYX_ACCOUNT_NUMBER = savedAccount;
-  });
+  /** Staged before the first send recorded its debit account. */
+  const unrecorded = () => {
+    mockPayout.debitAccountHash = null;
+  };
 
-  it("parks every staged payout with no gateway id, however fresh, asks the gateway nothing about them, and only then keeps the new fingerprint", async () => {
+  it("parks every staged payout that records no debit account, however fresh, asks the gateway nothing about them, and only then keeps the new fingerprint", async () => {
     mockReadCheckpoint.mockResolvedValue("debit-account:0000000000000000");
+    unrecorded();
     // Staged an hour ago from the old account: not yet stuck, and never to be retried from the new one.
     mockPayout.updatedAt = new Date(Date.now() - 3_600_000);
     mockOrgPayouts.push({
@@ -1466,8 +1477,9 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
     expect(run.checkpoint).not.toBe("debit-account:0000000000000000");
   });
 
-  it("keeps the old fingerprint when the run is out of time before all are parked, and judges nothing", async () => {
+  it("keeps the old fingerprint when the run is out of time before all are parked, and starts nothing", async () => {
     mockReadCheckpoint.mockResolvedValue("debit-account:0000000000000000");
+    unrecorded();
 
     const run = await handleStuckPayouts({ startedAt: Date.now() - 60_000 });
 
@@ -1492,8 +1504,9 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
     return run.checkpoint as string;
   };
 
-  it("with no fingerprint stored, a payout staged before the run is parked as unverifiable: not looked up, not retried, and the run judges nothing", async () => {
+  it("with no fingerprint stored, a payout staged before the run that records no debit account is parked as unverifiable: not looked up, not retried", async () => {
     mockReadCheckpoint.mockResolvedValue(null);
+    unrecorded();
 
     const run = await handleStuckPayouts();
 
@@ -1507,7 +1520,9 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
 
   it("with no fingerprint stored, a payout staged after the run began is left to its own send", async () => {
     mockReadCheckpoint.mockResolvedValue(null);
+    unrecorded();
     mockPayout.tdsDeductedAt = new Date(Date.now() + 1_000);
+    mockPayout.updatedAt = new Date();
 
     const run = await handleStuckPayouts();
 
@@ -1527,7 +1542,44 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
     expect(run.checkpoint).toBe(fingerprint);
     expect(run.parked).toEqual([]);
     expect(createPayout).toHaveBeenCalledTimes(1);
+    // The retry leaves the account the first send recorded as it was.
+    expect(mockPayout.debitAccountHash).toBe(debitAccountFingerprint());
   });
+
+  it("a payout that recorded the configured account is judged on its own evidence when the fingerprint on record changes: retried, not parked", async () => {
+    mockReadCheckpoint.mockResolvedValue("debit-account:0000000000000000");
+    age();
+
+    const run = await handleStuckPayouts();
+
+    expect(run.parked).toEqual([]);
+    expect(listPayouts).toHaveBeenCalledTimes(1);
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(run.checkpoint).toBe(debitAccountFingerprint());
+  });
+
+  it.each<[string, string | null, string]>([
+    [
+      "another account",
+      "debit-account:ffffffffffffffff",
+      "DEBIT_ACCOUNT_CHANGED",
+    ],
+    ["no account", null, "DEBIT_ACCOUNT_UNVERIFIED"],
+  ])(
+    "a stuck payout that recorded %s is parked at its lookup: never looked up, never sent again",
+    async (_l, recorded, cause) => {
+      mockReadCheckpoint.mockResolvedValue(debitAccountFingerprint());
+      mockPayout.debitAccountHash = recorded;
+      age();
+
+      const run = await handleStuckPayouts();
+
+      expect(listPayouts).not.toHaveBeenCalled();
+      expect(createPayout).not.toHaveBeenCalled();
+      expectParked(cause);
+      expect(run.parked).toEqual(["po_1"]);
+    },
+  );
 
   it.each<[string, string | null, boolean]>([
     ["no fingerprint is stored", null, true],
@@ -1560,4 +1612,73 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
       );
     },
   );
+});
+
+describe("two deploys configured with different debit accounts", () => {
+  const ACCOUNT_A = "2323230000000001";
+  const ACCOUNT_B = "2323230000000002";
+  let savedAccount: string | undefined;
+  beforeEach(() => {
+    savedAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  });
+  afterEach(() => {
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = savedAccount;
+  });
+  /** One run of the stuck-payout job on a deploy configured with `account`. */
+  const runOn = async (account: string, stored: string | null) => {
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = account;
+    mockReadCheckpoint.mockResolvedValueOnce(stored);
+    return handleStuckPayouts();
+  };
+
+  it("B finishes its scan before A stages and sends under A; a day later B parks the payout and never sends it", async () => {
+    // What each deploy records as its account: a run with nothing staged.
+    mockPayout.status = "COMPLETED";
+    const recordedA = (await runOn(ACCOUNT_A, null)).checkpoint;
+    Object.assign(mockPayout, {
+      status: "APPROVED",
+      netAmount: null,
+      tdsDeductedAt: null,
+      debitAccountHash: null,
+    });
+    mockTrail = ["APPROVED"];
+
+    // Worker A claims; worker B's whole run, scan included, falls between A's claim and A's stage.
+    let recordedB: string | null = null;
+    mockPlanTds.mockImplementationOnce(async () => {
+      const scan = await runOn(ACCOUNT_B, recordedA);
+      expect(scan.parked).toEqual([]);
+      recordedB = scan.checkpoint;
+      process.env.RAZORPAYX_ACCOUNT_NUMBER = ACCOUNT_A;
+    });
+    // A's request leaves under A and its reply is lost.
+    createPayout.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = ACCOUNT_A;
+    await processApprovedPayouts();
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: null,
+    });
+    expect(mockPayout.netAmount).not.toBeNull();
+    // The stage recorded the account the send went out under.
+    expect(mockPayout.debitAccountHash).toBe(recordedA);
+    expect(recordedB).not.toBe(recordedA);
+
+    // A day later, B's recovery.
+    age();
+    createPayout.mockClear();
+    listPayouts.mockClear();
+    const run = await runOn(ACCOUNT_B, recordedB);
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(run.parked).toEqual(["po_1"]);
+    expect(mockPayout.status).toBe("PROCESSING");
+    expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
+    expect(mockPayout.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION DEBIT_ACCOUNT_CHANGED/,
+    );
+    expect(linked()).toEqual(STILL_LINKED);
+  });
 });

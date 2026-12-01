@@ -47,7 +47,10 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
 }));
 
 import { stampRefundOwed } from "../../../lib/payments/operations/refund-owed";
-import { RazorpayXHttpError } from "../../../lib/payments/payouts/razorpay-payouts";
+import {
+  debitAccountFingerprint,
+  RazorpayXHttpError,
+} from "../../../lib/payments/payouts/razorpay-payouts";
 import {
   createPayoutBatch,
   markConsultantPayoutReversed,
@@ -69,12 +72,14 @@ let mine: Set<string>;
 let savedDebitAccount: string | undefined;
 beforeAll(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
-  // No debit account is configured, so the job compares none: its debit-account pass would park every staged payout in the shared database.
+  // This file's staged payouts record the configured debit account at their first send.
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
 });
 afterAll(() => {
-  if (savedDebitAccount !== undefined) {
+  if (savedDebitAccount === undefined) {
+    delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  } else {
     process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
   }
 });
@@ -160,6 +165,7 @@ async function stageStuck(
       netAmount: BigInt(SHARE),
       tdsDeducted: BigInt(0),
       tdsDeductedAt: submittedAt,
+      debitAccountHash: debitAccountFingerprint(),
       failureReason:
         "Gateway outcome unknown; awaiting reconcile by reference id: HTTP 503",
       retryCount: over.retryCount ?? 0,
@@ -422,6 +428,7 @@ describe("the organisation rail", () => {
         periodStart: new Date(submittedAt.getTime() - TWO_DAYS_MS),
         periodEnd: submittedAt,
         tdsDeductedAt: submittedAt,
+        debitAccountHash: debitAccountFingerprint(),
         retryCount: over.retryCount ?? 0,
         failureReason:
           over.status === "PROCESSING"

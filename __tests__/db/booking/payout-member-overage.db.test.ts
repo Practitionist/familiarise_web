@@ -100,9 +100,9 @@ let mine: Set<string>;
 let savedDebitAccount: string | undefined;
 beforeAll(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
-  // No debit account is configured, so the stuck-payout job compares none.
+  // The first sends here record this debit account, so the stuck-payout job may look them up.
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
 });
 afterAll(() => {
   if (savedDebitAccount === undefined) {

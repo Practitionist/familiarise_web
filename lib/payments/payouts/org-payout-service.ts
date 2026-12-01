@@ -27,6 +27,7 @@ import { acquireLock, releaseLock } from "@/lib/redis";
 import { assertPayoutBalance, reportPayoutBalance } from "./balance-preflight";
 import { PAYOUT_CONSTANTS } from "./constants";
 import { isMakerCheckerDisbursementBlocked } from "./maker-checker";
+import { debitAccountFingerprint } from "./razorpay-payouts";
 import {
   payoutAccountChangedAt,
   payoutAccountHold,
@@ -87,6 +88,7 @@ import {
   decidePayoutSend,
   assertGatewayPayoutIsOurs,
   assertParkedPayoutResolver,
+  debitAccountDoubt,
   firstSendFundAccount,
   GatewayPayoutAlreadyBoundError,
   NOT_PARKED,
@@ -858,6 +860,9 @@ async function processOrgPayoutClaim(
             },
             data: { status: "PROCESSING", tdsDeductedAt: new Date() },
           });
+          if (claim.count > 0) {
+            await stampFirstSendDebitAccount(tx, payoutId);
+          }
           if (claim.count === 0) {
             const status = await readOrgPayoutCurrentStatus(tx, payoutId);
             console.log(
@@ -1093,6 +1098,7 @@ type OrgPayoutDestinationRow = {
   netPayoutPaise: number;
   retryCount: number;
   tdsDeductedAt: Date | null;
+  debitAccountHash: string | null;
   failureReason: string | null;
   needsReconciliationAt: Date | null;
   organization: { name: string };
@@ -1123,6 +1129,7 @@ async function readOrgPayoutDestinationRow(
       netPayoutPaise: true,
       retryCount: true,
       tdsDeductedAt: true,
+      debitAccountHash: true,
       failureReason: true,
       needsReconciliationAt: true,
       organization: { select: { name: true } },
@@ -1284,6 +1291,19 @@ function orgMoneyChecks(
   };
 }
 
+/** Records the debit account the claim's send goes out under, once: a retry never overwrites it. */
+async function stampFirstSendDebitAccount(
+  tx: Tx,
+  payoutId: string,
+): Promise<void> {
+  const debitAccountHash = debitAccountFingerprint();
+  if (!debitAccountHash) return;
+  await tx.organizationPayout.updateMany({
+    where: { id: payoutId, debitAccountHash: null },
+    data: { debitAccountHash },
+  });
+}
+
 /** A payout nothing reached the gateway for: still PROCESSING, no gateway payout bound. */
 const ORG_PROCESSING_UNSENT = {
   status: "PROCESSING",
@@ -1427,6 +1447,12 @@ export async function retryStagedOrgPayout(
           if (row.needsReconciliationAt) {
             return { kind: "parked" as const, first: false, bells: [] };
           }
+          // A retry runs only under the debit account its first send recorded.
+          const doubt = debitAccountDoubt(
+            row.debitAccountHash,
+            debitAccountFingerprint(),
+          );
+          if (doubt) return park(doubt.cause, doubt.detail);
           const parkCause = stagedRetryParkCause(row);
           if (parkCause) return park(parkCause.cause, parkCause.detail);
           let destination: OrgPayoutDestination | null = null;
@@ -1822,7 +1848,12 @@ export async function processPendingOrgPayouts(
 const ORG_PROCESSING_REDRIVE_AFTER_MS = 60 * 60 * 1000;
 
 async function redriveSingleOrgPayoutRow(
-  p: { id: string; gatewayPayoutId: string | null; updatedAt: Date },
+  p: {
+    id: string;
+    gatewayPayoutId: string | null;
+    debitAccountHash: string | null;
+    updatedAt: Date;
+  },
   result: OrgProcessingResult,
   held: RunFailureReporter,
 ): Promise<void> {
@@ -1831,6 +1862,15 @@ async function redriveSingleOrgPayoutRow(
   let gatewayPayoutId = p.gatewayPayoutId;
 
   if (!gatewayPayoutId) {
+    // A reference lookup runs only under the debit account the first send recorded.
+    const doubt = debitAccountDoubt(
+      p.debitAccountHash,
+      debitAccountFingerprint(),
+    );
+    if (doubt) {
+      await parkOrgPayoutForOperator(p.id, doubt.cause, doubt.detail);
+      return;
+    }
     const lookup = await findRazorpayPayoutByReference(p.id);
     if (lookup.kind === "found") {
       gatewayPayoutId = lookup.providerPayoutId;
@@ -1921,7 +1961,12 @@ async function redriveStaleProcessingOrgPayouts(
   const staleBefore = new Date(Date.now() - ORG_PROCESSING_REDRIVE_AFTER_MS);
   const stale = await prisma.organizationPayout.findMany({
     where: staleProcessingOrgPayoutWhere(staleBefore),
-    select: { id: true, gatewayPayoutId: true, updatedAt: true },
+    select: {
+      id: true,
+      gatewayPayoutId: true,
+      debitAccountHash: true,
+      updatedAt: true,
+    },
     orderBy: { updatedAt: "asc" },
     take: limit,
   });

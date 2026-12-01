@@ -1002,6 +1002,21 @@ export function resolveRazorpayXCredentials(): {
   };
 }
 
+/**
+ * A hash of the RazorpayX debit account and the key payouts are sent under,
+ * never either value; null when no debit account is configured.
+ */
+export function debitAccountFingerprint(): string | null {
+  const account = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  if (!account) return null;
+  const { keyId } = resolveRazorpayXCredentials();
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${account}\n${keyId}`)
+    .digest("hex");
+  return `debit-account:${digest.slice(0, 16)}`;
+}
+
 export function getRazorpayPayoutsService(): RazorpayPayoutsService {
   if (!razorpayPayoutsInstance) {
     const { keyId, keySecret } = resolveRazorpayXCredentials();

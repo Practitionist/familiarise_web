@@ -469,6 +469,32 @@ export function stagedRetryParkCause(
   return null;
 }
 
+/**
+ * Why a reference lookup or a retry of a staged payout may not run under the
+ * RazorpayX debit account configured now: the account its first send recorded
+ * is another one, or none was recorded. Null when the two match.
+ */
+export function debitAccountDoubt(
+  recorded: string | null,
+  configured: string | null,
+): {
+  cause: "DEBIT_ACCOUNT_CHANGED" | "DEBIT_ACCOUNT_UNVERIFIED";
+  detail: string;
+} | null {
+  if (recorded && recorded === configured) return null;
+  return recorded
+    ? {
+        cause: "DEBIT_ACCOUNT_CHANGED",
+        detail:
+          "this payout was first sent under a RazorpayX debit account other than the one configured now; a lookup or a retry under it proves nothing",
+      }
+    : {
+        cause: "DEBIT_ACCOUNT_UNVERIFIED",
+        detail:
+          "this payout records no RazorpayX debit account for its first send; a lookup or a retry under the account configured now proves nothing",
+      };
+}
+
 /** What an operator found for a parked payout, with the reason the audit row keeps. */
 export type ParkedPayoutResolution =
   | { outcome: "NOT_PAID"; reason: string }

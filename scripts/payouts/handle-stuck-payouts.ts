@@ -20,7 +20,6 @@
 
 import prisma, { type PrismaLike } from "../../lib/prisma";
 import { PayoutStatus, PaymentGateway, type Prisma } from "@prisma/client";
-import { createHash } from "node:crypto";
 import {
   withCronLock,
   readJobCheckpoint,
@@ -41,6 +40,7 @@ import {
   NOT_PARKED,
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
+  debitAccountDoubt,
   retryCeilingReached,
   retryCeilingReason,
 } from "@/lib/payments/payouts/shared-lifecycle";
@@ -49,7 +49,10 @@ import {
   parkConsultantPayoutForOperator,
   retryStagedConsultantPayout,
 } from "@/lib/payments/payouts/payout-service";
-import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
+import {
+  debitAccountFingerprint,
+  resolveRazorpayXCredentials,
+} from "@/lib/payments/payouts/razorpay-payouts";
 import {
   type PayoutLookup,
   getRazorpayPayoutStatus,
@@ -96,19 +99,11 @@ export interface StuckPayoutsResult {
   parked: string[];
   errors: string[];
   timestamp: string;
-  /** The fingerprint of the RazorpayX debit account every staged payout without a gateway id has been judged under. */
+  /** The configured debit account's fingerprint once every payout that records none is parked; the stored one while any is left. */
   checkpoint: string | null;
 }
 
 const JOB_NAME = "handle-stuck-payouts";
-
-/** A hash of the configured RazorpayX debit account, never the number; null when none is configured. */
-function debitAccountFingerprint(): string | null {
-  const account = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  if (!account) return null;
-  const digest = createHash("sha256").update(account).digest("hex");
-  return `debit-account:${digest.slice(0, 16)}`;
-}
 
 /** The most staged payouts one run parks per rail after a debit-account change; more wait for the next run. */
 const DEBIT_CHANGE_PAGE = 200;
@@ -128,10 +123,9 @@ const DEBIT_DOUBT_DETAIL = {
 } as const;
 
 /**
- * A reference lookup or a retry asks the account configured now, which may not
- * be the one a payout was sent from. Every unparked payout staged with no
- * gateway id that the doubt covers is parked for an operator before anything
- * is looked up. `remaining` is true while any is left.
+ * The backstop for payouts staged before the first send recorded its debit
+ * account: on a changed or missing fingerprint, every unparked one with no
+ * gateway id the doubt covers is parked early. `remaining` is true while any is left.
  */
 async function parkPayoutsOfDoubtfulDebitAccount(
   doubt: DebitAccountDoubt,
@@ -153,6 +147,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
         status: PayoutStatus.PROCESSING,
         providerPayoutId: null,
         netAmount: { not: null },
+        debitAccountHash: null,
         ...NOT_PARKED,
         ...staged,
       },
@@ -164,6 +159,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
       where: {
         status: PayoutStatus.PROCESSING,
         gatewayPayoutId: null,
+        debitAccountHash: null,
         ...NOT_PARKED,
         ...staged,
       },
@@ -336,9 +332,10 @@ async function handleStuckPayoutsUnlocked(
   const parked: string[] = [];
   const failures = createRunFailureReporter("payments");
 
-  // The debit account is checked before any payout is looked up: a "none" from an account the payout was not sent from proves nothing.
+  // Each lookup and retry below requires the payout's own recorded debit account; this pass only parks early the ones that record none.
   const fingerprint = debitAccountFingerprint();
   const stored = await readJobCheckpoint(JOB_NAME);
+  let checkpoint = fingerprint ?? stored;
   if (fingerprint && stored !== fingerprint) {
     const doubt: DebitAccountDoubt = stored
       ? { cause: "DEBIT_ACCOUNT_CHANGED" }
@@ -356,37 +353,21 @@ async function handleStuckPayoutsUnlocked(
           : "payout.debit-account-unverified",
         new Error(
           stored
-            ? "The RazorpayX debit account changed; staged payouts with no gateway id are parked for an operator"
-            : "No RazorpayX debit account was on record; payouts staged with no gateway id before this run are parked for an operator",
+            ? "The RazorpayX debit account changed; staged payouts that record no debit account are parked for an operator"
+            : "No RazorpayX debit account was on record; payouts staged before this run that record none are parked for an operator",
         ),
         { parked: change.parked.length, remaining: change.remaining },
         { level: "error" },
       );
     }
-    // The fingerprint on record is kept while any is left, so the next run parks the rest before it judges anything.
-    // A run that found none on record judges nothing: it only parks and, once none is left, records the account.
-    if (change.remaining || !stored) {
-      failures.flush();
-      return {
-        success: !change.remaining,
-        totalProcessed: 0,
-        reconciledCount: 0,
-        retriedCount: 0,
-        failedCount: 0,
-        skippedCount: 0,
-        held,
-        parked,
-        errors: change.remaining
-          ? [
-              "RazorpayX debit account not verified for every staged payout: they are still being parked; nothing else was judged this run",
-            ]
-          : [],
-        timestamp: new Date().toISOString(),
-        checkpoint: change.remaining ? stored : fingerprint,
-      };
+    // The fingerprint on record is kept while any is left, so the next run parks the rest.
+    if (change.remaining) {
+      checkpoint = stored;
+      errors.push(
+        "Payouts that record no RazorpayX debit account are still being parked; the rest wait for the next run",
+      );
     }
   }
-  const checkpoint = fingerprint ?? stored;
 
   const stuckThreshold = new Date(
     Date.now() - STUCK_THRESHOLD_HOURS * 60 * 60 * 1000,
@@ -474,6 +455,21 @@ async function handleStuckPayoutsUnlocked(
         if (!razorpayConfigured) {
           console.log(`   Skipping - Razorpay credentials not configured`);
           skippedCount++;
+          return;
+        }
+        // A staged payout is looked up only under the debit account its first send recorded.
+        const doubt =
+          payout.netAmount === null
+            ? null
+            : debitAccountDoubt(payout.debitAccountHash, fingerprint);
+        if (doubt) {
+          const out = await parkConsultantPayoutForOperator(
+            payout.id,
+            doubt.cause,
+            doubt.detail,
+          );
+          if (out === "moved") skippedCount++;
+          else parked.push(payout.id);
           return;
         }
         const ref = await findRazorpayPayoutByReference(payout.id);
@@ -708,6 +704,7 @@ async function handleStuckOrgPayouts(
       id: true,
       gatewayPayoutId: true,
       retryCount: true,
+      debitAccountHash: true,
     },
     orderBy: [LEAST_RECENTLY_RECONCILED, { updatedAt: "asc" }],
     take: limit,
@@ -744,6 +741,7 @@ async function reconcileStuckOrgPayout(
     id: string;
     gatewayPayoutId: string | null;
     retryCount: number;
+    debitAccountHash: string | null;
   },
   run: StuckOrgPayoutsRun,
   runEndsAt: number,
@@ -751,6 +749,21 @@ async function reconcileStuckOrgPayout(
 ): Promise<void> {
   let gatewayPayoutId = payout.gatewayPayoutId;
   if (!gatewayPayoutId) {
+    // Looked up only under the debit account its first send recorded.
+    const doubt = debitAccountDoubt(
+      payout.debitAccountHash,
+      debitAccountFingerprint(),
+    );
+    if (doubt) {
+      const out = await parkOrgPayoutForOperator(
+        payout.id,
+        doubt.cause,
+        doubt.detail,
+      );
+      if (out === "moved") run.skipped++;
+      else run.parked.push(payout.id);
+      return;
+    }
     const ref = await findRazorpayPayoutByReference(payout.id);
     if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
       run.errors.push(

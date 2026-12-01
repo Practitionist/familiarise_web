@@ -284,7 +284,10 @@ import {
   PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts/shared-lifecycle";
-import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
+import {
+  debitAccountFingerprint,
+  RazorpayXHttpError,
+} from "../../lib/payments/payouts/razorpay-payouts";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -310,6 +313,9 @@ function addPayout(id: string, over: Row = {}): Row {
     updatedAt: new Date(),
     retryCount: 0,
     tdsDeductedAt: null,
+    // A claimed payout recorded the debit account its first send went out under.
+    debitAccountHash:
+      over.status === "PROCESSING" ? debitAccountFingerprint() : null,
     orgPayoutAccount: {
       status: "VERIFIED",
       razorpayFundAccountId: "fa_org",
@@ -336,8 +342,10 @@ function addPayout(id: string, over: Row = {}): Row {
 const earningsOf = (id: string) =>
   mockEarnings.filter((e) => String(e.id).startsWith(`${id}_`));
 
+const savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
 beforeEach(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230099990001";
   mockPayouts = [];
   mockEarnings = [];
   mockStatusTrail = {};
@@ -352,6 +360,7 @@ beforeEach(() => {
 
 afterAll(() => {
   delete process.env.ENABLE_LIVE_PAYOUTS;
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
 });
 
 describe("a stale payout the gateway never received", () => {
@@ -548,6 +557,65 @@ describe("a stale payout the gateway never received", () => {
     expect(out.kind).toBe("held");
     expect(payout).toMatchObject({ status: "PROCESSING", retryCount: 1 });
     expect(linked()).toEqual(STILL_LINKED);
+  });
+  it.each<[string, string | null, string]>([
+    [
+      "under another debit account",
+      "debit-account:ffffffffffffffff",
+      "DEBIT_ACCOUNT_CHANGED",
+    ],
+    ["with no debit account recorded", null, "DEBIT_ACCOUNT_UNVERIFIED"],
+  ])(
+    "first sent %s, it is parked: never sent again under the account configured now",
+    async (_l, recorded, cause) => {
+      const payout = stale();
+      payout.debitAccountHash = recorded;
+
+      const out = await retryStagedOrgPayout("op_1");
+
+      expect(out).toMatchObject({ kind: "parked", cause, first: true });
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(payout).toMatchObject({ status: "PROCESSING", retryCount: 0 });
+      expect(payout.debitAccountHash).toBe(recorded);
+      expect(linked()).toEqual(STILL_LINKED);
+    },
+  );
+
+  it("the hourly re-drive never looks up a payout first sent under another debit account: it parks it", async () => {
+    const payout = stale();
+    payout.debitAccountHash = "debit-account:ffffffffffffffff";
+
+    await processPendingOrgPayouts();
+
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
+    expect(payout.failureReason).toMatch(
+      /^NEEDS_RECONCILIATION DEBIT_ACCOUNT_CHANGED/,
+    );
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+
+  it("a retry keeps the debit account the first send recorded", async () => {
+    const payout = stale();
+    const recorded = payout.debitAccountHash;
+
+    await retryStagedOrgPayout("op_1");
+
+    expect(payout).toMatchObject({ gatewayPayoutId: "pout_1", retryCount: 1 });
+    expect(payout.debitAccountHash).toBe(recorded);
+  });
+});
+
+describe("the first send records its debit account", () => {
+  it("the claim stamps the configured account's fingerprint", async () => {
+    const payout = addPayout("op_1");
+    expect(payout.debitAccountHash).toBeNull();
+
+    await processOrgPayout("op_1");
+
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(payout.debitAccountHash).toBe(debitAccountFingerprint());
   });
 });
 

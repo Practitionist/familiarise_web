@@ -22,12 +22,13 @@ const handlePayoutWebhook = jest.fn().mockResolvedValue(undefined);
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   // The debit account these runs see is the one the job last recorded.
-  readJobCheckpoint: jest.fn(async () => {
-    const { createHash } =
-      jest.requireActual<typeof import("node:crypto")>("node:crypto");
-    const account = process.env.RAZORPAYX_ACCOUNT_NUMBER ?? "";
-    return `debit-account:${createHash("sha256").update(account).digest("hex").slice(0, 16)}`;
-  }),
+  readJobCheckpoint: jest.fn(async () =>
+    jest
+      .requireActual<
+        typeof import("../../lib/payments/payouts/razorpay-payouts")
+      >("../../lib/payments/payouts/razorpay-payouts")
+      .debitAccountFingerprint(),
+  ),
   withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},

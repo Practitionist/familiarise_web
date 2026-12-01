@@ -33,6 +33,8 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
+  // Every row here carries a gateway id, which no debit-account check reads.
+  debitAccountFingerprint: () => null,
 }));
 jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   getRazorpayPayoutStatus: jest.fn(async () => ({

@@ -38,6 +38,7 @@ import {
 } from "./payout-requirements";
 import { isUnimplementedGateway } from "@/lib/payments/constants";
 import {
+  debitAccountFingerprint,
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
 } from "./razorpay-payouts";
@@ -110,6 +111,7 @@ import {
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
   assertGatewayPayoutIsOurs,
+  debitAccountDoubt,
   firstSendFundAccount,
   assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
@@ -1824,9 +1826,9 @@ async function processSinglePayout(
               tdsCreditPaise: p.creditPaise,
             },
           });
-          return written.count === 0
-            ? { kind: "moved" }
-            : { kind: "staged", account };
+          if (written.count === 0) return { kind: "moved" };
+          await stampFirstSendDebitAccount(tx.consultantPayout, payout.id);
+          return { kind: "staged", account };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
@@ -1998,6 +2000,19 @@ const NOTHING_WITHHELD = {
   tdsCarryPaise: 0,
   tdsCreditPaise: 0,
 } satisfies Prisma.ConsultantPayoutUpdateManyMutationInput;
+
+/** Records the debit account of a payout's first send, once: a retry never overwrites it. */
+async function stampFirstSendDebitAccount(
+  payouts: Pick<Tx["consultantPayout"], "updateMany">,
+  payoutId: string,
+): Promise<void> {
+  const debitAccountHash = debitAccountFingerprint();
+  if (!debitAccountHash) return;
+  await payouts.updateMany({
+    where: { id: payoutId, debitAccountHash: null },
+    data: { debitAccountHash },
+  });
+}
 
 /** A payout the gateway holds nothing for: still PROCESSING, no gateway payout bound. */
 const PROCESSING_UNSENT = {
@@ -2430,6 +2445,12 @@ export async function retryStagedConsultantPayout(
         if (row.needsReconciliationAt) {
           return { kind: "parked" as const, first: false, bell: null };
         }
+        // A retry runs only under the debit account its first send recorded.
+        const doubt = debitAccountDoubt(
+          row.debitAccountHash,
+          debitAccountFingerprint(),
+        );
+        if (doubt) return park(doubt.cause, doubt.detail);
         const parkCause = stagedRetryParkCause(row);
         if (parkCause) return park(parkCause.cause, parkCause.detail);
         const verdict = await decidePayoutSend({

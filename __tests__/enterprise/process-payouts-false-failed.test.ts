@@ -154,9 +154,10 @@ beforeEach(() => {
 describe("processApprovedPayouts — #785 false-FAILED guard (service path)", () => {
   it("gateway accepted + post-submit DB write fails → does NOT FAIL or unlink earnings (no double-pay)", async () => {
     cp.findMany.mockResolvedValue([APPROVED]);
-    // claim, TDS stage, then the persist-after-gateway throws; the catch's
-    // re-persist succeeds.
+    // claim, TDS stage, debit-account stamp, then the persist-after-gateway
+    // throws; the catch's re-persist succeeds.
     cp.updateMany
+      .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 })
       .mockRejectedValueOnce(new Error("DB write failed"))

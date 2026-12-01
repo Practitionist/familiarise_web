@@ -57,7 +57,8 @@ jest.mock("../../lib/auth-helpers", () => ({
   })),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn(async () => null),
+  // The job has recorded the debit account configured now.
+  readJobCheckpoint: jest.fn(async () => "debit-account:test"),
   withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1000,
 }));
@@ -86,6 +87,7 @@ const createPayout = jest.fn(async () => ({ id: "pout_1" }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
+  debitAccountFingerprint: () => "debit-account:test",
   getRazorpayPayoutsService: () => ({
     generateIdempotencyKey: (id: string) => `idem_${id}`,
     determinePayoutMode: () => "IMPS",
@@ -351,6 +353,8 @@ it("retries a stuck org payout in place only when the gateway confirms it holds 
     status: "PROCESSING",
     gatewayPayoutId: null,
     retryCount: 0,
+    // Its first send recorded the debit account configured now.
+    debitAccountHash: "debit-account:test",
     updatedAt: new Date(0),
   };
   retryStagedOrgPayout.mockResolvedValue({
