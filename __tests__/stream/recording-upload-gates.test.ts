@@ -34,6 +34,8 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 const db = {
   rows: [] as unknown[],
+  /** Replaces the plain row answer, to evaluate the select a test is about. */
+  findMany: null as null | ((args: unknown) => unknown[]),
   create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
     ...data,
     rejectReason: null,
@@ -43,7 +45,10 @@ const db = {
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointmentOccurrence: { findMany: async () => db.rows },
+    appointmentOccurrence: {
+      findMany: async (args: unknown) =>
+        db.findMany ? db.findMany(args) : db.rows,
+    },
     consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
     subscription: { findUnique: async () => null },
     multipartUpload: { create: (a: never) => db.create(a) },
@@ -153,6 +158,7 @@ const open = async (row: unknown, payload = body()) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  db.findMany = null;
   session.current = { user: { id: "host-1", consultantProfileId: "cp-1" } };
 });
 
@@ -384,6 +390,78 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith(
       expect.objectContaining({ uploadId: "u-1" }),
     );
+  });
+});
+
+describe("the five-upload limit", () => {
+  type Where = Record<string, unknown>;
+  /** One field of a Prisma `where`: equality, `not`, `in` or `notIn`. */
+  const matches = (value: unknown, cond: unknown) => {
+    if (cond && typeof cond === "object") {
+      const c = cond as { not?: unknown; in?: unknown[]; notIn?: unknown[] };
+      if ("not" in c) return value !== c.not;
+      if (c.in) return c.in.includes(value);
+      if (c.notIn) return !c.notIn.includes(value);
+    }
+    return value === cond;
+  };
+  /** Counts the session's recordings with the `_count` filter the gate select carries. */
+  const counted = (recordings: Array<Record<string, string>>) => {
+    db.findMany = (args) => {
+      const where = (
+        args as {
+          select: {
+            meeting: {
+              select: {
+                _count: { select: { recordings: { where: Where } } };
+              };
+            };
+          };
+        }
+      ).select.meeting.select._count.select.recordings.where;
+      const n = recordings.filter((r) =>
+        Object.entries(where).every(([k, cond]) => matches(r[k], cond)),
+      ).length;
+      return [withMeeting(oneToOne(), { _count: { recordings: n } })];
+    };
+  };
+  const uploaded = (status: string) => ({ origin: "UPLOAD", status });
+
+  it("refuses a sixth upload while five are present", async () => {
+    counted(Array.from({ length: 5 }, () => uploaded("AVAILABLE")));
+    const res = await open(oneToOne());
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "RECORDING_UPLOAD_LIMIT" }),
+    });
+  });
+
+  it("opens once the host removed one of five", async () => {
+    counted([
+      ...Array.from({ length: 4 }, () => uploaded("AVAILABLE")),
+      uploaded("EXPIRED"),
+    ]);
+    expect((await open(oneToOne())).status).toBe(201);
+  });
+
+  it("does not count recordings Stream made", async () => {
+    counted([
+      ...Array.from({ length: 4 }, () => uploaded("AVAILABLE")),
+      { origin: "STREAM", status: "AVAILABLE" },
+    ]);
+    expect((await open(oneToOne())).status).toBe(201);
+  });
+});
+
+describe("a failed session insert", () => {
+  it("aborts the R2 upload it created and answers a server error", async () => {
+    db.create.mockRejectedValueOnce(new Error("connection reset"));
+    const res = await open(oneToOne());
+    expect(res.status).toBe(500);
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith({
+      key: expect.stringMatching(/^recordings\/.+\.mp4$/),
+      uploadId: "u-1",
+    });
   });
 });
 

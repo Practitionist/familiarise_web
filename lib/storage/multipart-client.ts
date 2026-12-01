@@ -197,6 +197,33 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 /** A part PUT R2 refused for good: retrying the same bytes cannot help. */
 class PermanentPartError extends Error {}
 
+/** Timeouts and throttling pass with time; every other 4xx answers the same on retry. */
+const TRANSIENT_STATUSES = new Set([408, 429]);
+
+/** What a part PUT's status asks for: done, a fresh URL, another try, or giving up. */
+function partPutAction(
+  status: number,
+): "ok" | "resign" | "retry" | "permanent" {
+  if (status >= 200 && status < 300) return "ok";
+  // An expired or mis-signed URL is signed again.
+  if (status === 403) return "resign";
+  if (status >= 400 && status < 500 && !TRANSIENT_STATUSES.has(status)) {
+    return "permanent";
+  }
+  return "retry";
+}
+
+/** Whether a caught error ends the part: a refusal from R2 or the upload API that a retry cannot change. */
+function isPermanentPartFailure(error: unknown): boolean {
+  if (error instanceof PermanentPartError) return true;
+  return (
+    error instanceof UploadRequestError &&
+    error.code !== "NETWORK" &&
+    error.status < 500 &&
+    !TRANSIENT_STATUSES.has(error.status)
+  );
+}
+
 interface SendPartsOptions {
   signal: AbortSignal;
   /** The fingerprint of `file`; the server signs parts only when it matches the session's. */
@@ -281,27 +308,16 @@ export async function sendMissingParts(
           body,
           signal,
         });
-        if (res.ok) return;
-        // An expired or mis-signed URL is signed again; another 4xx will not change on retry.
-        fresh = res.status === 403;
-        if (
-          res.status >= 400 &&
-          res.status < 500 &&
-          ![403, 408, 429].includes(res.status)
-        ) {
+        const action = partPutAction(res.status);
+        if (action === "ok") return;
+        fresh = action === "resign";
+        if (action === "permanent") {
           throw new PermanentPartError(
             `Part ${partNumber} refused (${res.status})`,
           );
         }
       } catch (error) {
-        if (signal.aborted || error instanceof PermanentPartError) throw error;
-        if (
-          error instanceof UploadRequestError &&
-          error.code !== "NETWORK" &&
-          error.status < 500
-        ) {
-          throw error;
-        }
+        if (signal.aborted || isPermanentPartFailure(error)) throw error;
       }
       if (attempt >= PART_ATTEMPTS) {
         throw new UploadRequestError("NETWORK", 0);

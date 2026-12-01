@@ -550,7 +550,10 @@ export async function listR2MultipartParts(opts: {
       headers: signed.headers,
       signal: opts.signal,
     });
-    const xml = await response.text().catch(() => "");
+    // A body that fails to arrive after a 200 is no part list: the read's error propagates.
+    const xml = response.ok
+      ? await response.text()
+      : await response.text().catch(() => "");
     if (isNoSuchUpload(response.status, xml)) {
       throw new R2NoSuchUploadError(opts.key);
     }

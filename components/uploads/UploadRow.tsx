@@ -124,6 +124,7 @@ export function UploadRow({
           </>
         )}
         {row.state === "rejected" && action("Remove", actions.onRemove)}
+        {row.state === "done" && action("Dismiss", actions.onRemove)}
       </div>
     </div>
   );

@@ -40,6 +40,21 @@ function file(bytes: Uint8Array, size = bytes.length) {
 const probe = (f: ReturnType<typeof file>) =>
   probeMp4({ size: f.size, read: f.read });
 
+/** A track whose `stsd` declares `count` sample descriptions (the entries given by default). */
+const describedTrak = (
+  handler: string,
+  entries: Uint8Array[],
+  count = entries.length,
+) =>
+  box(
+    "trak",
+    box(
+      "mdia",
+      box("hdlr", fullBox(0), u32(0), ascii(handler), zeros(12), ascii("x\0")),
+      box("minf", box("stbl", box("stsd", fullBox(0), u32(count), ...entries))),
+    ),
+  );
+
 describe("probeMp4", () => {
   it("accepts H.264 with AAC and reads codec, duration and size", async () => {
     const f = file(concat(ftyp(), moov(video(), audio()), mdat(1024)));
@@ -181,6 +196,49 @@ describe("probeMp4", () => {
     const f = file(concat(ftyp(), ...skips, moov(video())));
     await expect(probe(f)).resolves.toEqual({ ok: false, reason: "TRUNCATED" });
     expect(f.reads).toBe(8);
+  });
+
+  it.each([
+    [
+      "an encrypted second video description",
+      describedTrak("vide", [visual("avc1"), visual("encv")]),
+      { ok: false, reason: "ENCRYPTED", codec: "encv" },
+    ],
+    [
+      "an HEVC second video description",
+      describedTrak("vide", [visual("avc1"), visual("hvc1")]),
+      { ok: false, reason: "UNSUPPORTED_VIDEO_CODEC", codec: "hvc1" },
+    ],
+    [
+      "more descriptions declared than the box holds",
+      describedTrak("vide", [visual("avc1")], 2),
+      { ok: false, reason: "TRUNCATED" },
+    ],
+  ])("judges every sample description: %s", async (_label, track, verdict) => {
+    const result = await probe(file(concat(ftyp(), moov(track, audio()))));
+    expect(result).toEqual(verdict);
+  });
+
+  it("accepts a track whose descriptions are all H.264", async () => {
+    const track = describedTrak("vide", [visual("avc1"), visual("avc3")]);
+    const result = await probe(file(concat(ftyp(), moov(track))));
+    expect(result).toMatchObject({ ok: true, videoCodec: "avc1", width: 1280 });
+  });
+
+  it("refuses a moov of tiny boxes once the box budget is spent, before building them all", async () => {
+    const filler = Array.from({ length: 5_000 }, () => box("free"));
+    const result = await probe(
+      file(concat(ftyp(), moov(video(), audio(), ...filler))),
+    );
+    expect(result).toEqual({ ok: false, reason: "MOOV_TOO_LARGE" });
+  });
+
+  it("keeps ordinary metadata inside the box budget", async () => {
+    const extras = Array.from({ length: 200 }, () => box("free", zeros(4)));
+    const result = await probe(
+      file(concat(ftyp(), moov(video(), audio(), ...extras))),
+    );
+    expect(result).toMatchObject({ ok: true, videoCodec: "avc1" });
   });
 
   it.each([

@@ -123,6 +123,57 @@ describe("sendMissingParts", () => {
     ).rejects.toThrow(/refused/);
   });
 
+  /** The presign route answers `status` the first `times` times, then signs every asked part. */
+  function throttledPresign(status: number, code: string, times = 1) {
+    let presigns = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      if (!url.endsWith("/parts")) return new Response(null, { status: 200 });
+      presigns += 1;
+      if (presigns <= times) return Response.json({ code }, { status });
+      const { partNumbers } = presignPartsBodySchema.parse(
+        JSON.parse(String(init.body)),
+      );
+      return Response.json({
+        parts: partNumbers.map((n) => ({
+          partNumber: n,
+          url: `https://r2/part/${n}`,
+        })),
+      });
+    }) as unknown as typeof fetch;
+    return () => presigns;
+  }
+
+  it.each([
+    [429, "RATE_LIMITED"],
+    [408, "not-a-code"],
+  ])(
+    "backs off and retries a %s from the presign route instead of failing the upload",
+    async (status, code) => {
+      const presigns = throttledPresign(status, code);
+      await expect(
+        sendMissingParts(session(), file, {
+          signal: new AbortController().signal,
+          contentFingerprint: FINGERPRINT,
+          onProgress: () => undefined,
+          backoffMs: 1,
+        }),
+      ).resolves.toBeUndefined();
+      expect(presigns()).toBeGreaterThan(1);
+    },
+  );
+
+  it("fails at once on a presign refusal a retry cannot change", async () => {
+    throttledPresign(409, "UPLOAD_CLOSED", Infinity);
+    await expect(
+      sendMissingParts(session(), file, {
+        signal: new AbortController().signal,
+        contentFingerprint: FINGERPRINT,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      }),
+    ).rejects.toMatchObject({ code: "UPLOAD_CLOSED", status: 409 });
+  });
+
   it("pausing aborts the in-flight PUTs and sends nothing that would close the session", async () => {
     const controller = new AbortController();
     const calls: string[] = [];
