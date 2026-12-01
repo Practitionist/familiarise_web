@@ -48,7 +48,7 @@ function slot(
             durationInMinutes: 30,
             makeUp: false,
             keptUntil: { kind: "DATE", until: "2027-10-09T00:00:00.000Z" },
-            listing: null,
+            manageable: false,
           },
         ]
       : [],
