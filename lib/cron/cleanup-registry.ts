@@ -2223,7 +2223,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover standalone purchases",
       description:
-        "Settle digital product and replay purchases whose capture never arrived; fail empty orders after 24 hours",
+        "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },

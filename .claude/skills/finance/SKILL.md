@@ -43,12 +43,13 @@ This is the index for the finance domain: how money truth is written and proven 
 
 Detailed invariants and regime facts live in `references/doctrine.md`; verification procedures live in `references/verification.md`.
 
-## Standalone sales (replays and digital products)
+## Standalone sales (digital products)
 
-- Settle each rail only in its handler: `handleRecordingPurchaseSuccess` (`lib/payments/webhooks/recording-purchase.ts`) and `handleDigitalProductPurchaseSuccess` (`lib/payments/webhooks/digital-product-purchase.ts`), routed by `routeCapturedPayment` on the order notes' `type`. Stage a capture that fulfils nothing with `stageCaptureRefund` in `lib/payments/webhooks/standalone-sale-capture.ts`; never grant it.
+- Recordings are not sold: they are included with the booking, and there is no replay rail. A capture whose notes name `recording_purchase` resolves to no rail and is handled as any unknown order.
+- Settle the rail only in its handler: `handleDigitalProductPurchaseSuccess` (`lib/payments/webhooks/digital-product-purchase.ts`), routed by `routeCapturedPayment` on the order notes' `type`. Stage a capture that fulfils nothing with `stageCaptureRefund` in `lib/payments/webhooks/standalone-sale-capture.ts`; never grant it.
 - Revoke on full refund or lost chargeback through `revokeStandaloneSaleEntitlement` (`lib/payments/digital-product-entitlement.ts`), which looks the sale up by `paymentId`. Never infer what a payment bought from `appointmentId === null`.
 - A free digital product claim is a `SUCCEEDED` purchase of 0 paise with no order, Payment, invoice or earnings.
-- Resume a pending replay or product purchase only when its stored amount equals the price derived in the same request; otherwise retire it (`PENDING` to `FAILED`, count checked) and mint a new order. Insert a purchase only after a same-transaction conditional write on the recording or product proves it is still for sale, and for a product still at the quoted price (`NOT_ELIGIBLE` / `NOT_FOR_SALE` / `PRICE_CHANGED` otherwise).
+- Resume a pending product purchase only when its stored amount equals the price derived in the same request; otherwise retire it (`PENDING` to `FAILED`, count checked) and mint a new order. Insert a purchase only after a same-transaction conditional write on the product proves it is still for sale at the quoted price (`NOT_FOR_SALE` / `PRICE_CHANGED` otherwise).
 - Never delete a purchase row that holds a gateway order: the reconcile sweep finds a lost capture only through that row. A product with any purchase row answers `409 HAS_PURCHASES` or `409 HAS_ORDERS` on DELETE and is archived instead.
 - Digital product earnings use `DIGITAL_PRODUCT` (168 h hold); the invoice SAC comes from `DIGITAL_PRODUCT_SAC_CODES` in `lib/payments/payouts/constants.ts` (998431 or 998439, pending CA sign-off).
 - Refund a digital product through the existing support and admin doors; the operator checks `firstDownloadedAt`, which no door enforces.

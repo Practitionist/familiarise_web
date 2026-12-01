@@ -57,7 +57,6 @@ export interface WindDownDeactivatedOrgsResult {
   eventChannelsFrozen: number;
   dmChannelsFrozen: number;
   tokensRevoked: number;
-  recordingsUnpublished: number;
   recordingsPurged: number;
   removedMembersDrained: number;
   errors: string[];
@@ -242,7 +241,6 @@ async function windDownDeactivatedOrgsUnlocked(
     eventChannelsFrozen: 0,
     dmChannelsFrozen: 0,
     tokensRevoked: 0,
-    recordingsUnpublished: 0,
     recordingsPurged: 0,
     removedMembersDrained: 0,
     errors: [],
@@ -544,7 +542,6 @@ async function purgeSingleOrgRecording(
     id: string;
     status: string;
     storagePath: string | null;
-    previewClipStoragePath: string | null;
   },
   now: Date,
   result: WindDownDeactivatedOrgsResult,
@@ -558,9 +555,6 @@ async function purgeSingleOrgRecording(
         organizationId: orgId,
         status: { in: ["READY", "AVAILABLE", "EXPIRED"] },
         storagePath: rec.storagePath,
-        previewClipStoragePath: rec.previewClipStoragePath,
-        listingStatus: { not: "PUBLISHED" },
-        purchases: { none: {} },
       },
       data: {
         status: "EXPIRED",
@@ -610,7 +604,6 @@ async function purgeExpiredOrgRecordings(
     where: {
       organizationId: org.id,
       status: "TRANSFERRING",
-      purchases: { none: {} },
     },
     select: { id: true },
   });
@@ -628,13 +621,11 @@ async function purgeExpiredOrgRecordings(
           status: "EXPIRED",
           OR: [
             { storagePath: { not: null } },
-            { previewClipStoragePath: { not: null } },
             { streamRecordingId: { not: null } },
             { thumbnailUrl: { not: null } },
           ],
         },
       ],
-      purchases: { none: {} },
       ...(deactivatedAnchor <= retentionCutoff
         ? {}
         : { createdAt: { lte: retentionCutoff } }),
@@ -643,7 +634,6 @@ async function purgeExpiredOrgRecordings(
       id: true,
       status: true,
       storagePath: true,
-      previewClipStoragePath: true,
     },
     orderBy: { updatedAt: "asc" },
     take: MAX_RECORDINGS_PER_ORG,
@@ -716,14 +706,6 @@ async function windDownSingleOrg(
       failures,
     );
     await freezeOrgDmChannels(chat, org.id, dmChannelIds, result, failures);
-
-    if (prisma.recording?.updateMany) {
-      const unpublished = await prisma.recording.updateMany({
-        where: { organizationId: org.id, listingStatus: "PUBLISHED" },
-        data: { listingStatus: "UNPUBLISHED", unpublishedAt: now },
-      });
-      result.recordingsUnpublished += unpublished.count;
-    }
 
     if (result.errors.length === errorsBefore && prisma.orgAuditLog?.create) {
       await prisma.orgAuditLog.create({

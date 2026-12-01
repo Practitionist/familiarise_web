@@ -89,7 +89,7 @@ interface SettlingPurchase {
   gatewayPaymentId: string | null;
   product: {
     id: string;
-    consultantProfileId: string;
+    consultantProfileId: string | null;
     organizationId: string | null;
     visibility: OrgPlanVisibility;
     status: DigitalProductStatus;
@@ -210,6 +210,7 @@ async function settleProductSale(
   tx: Tx,
   input: {
     purchase: SettlingPurchase;
+    consultantProfileId: string;
     orderPayment: Omit<CreateEarningsParams["payment"], "appointment"> | null;
     orderId: string;
     gatewayPaymentId: string | undefined;
@@ -290,7 +291,7 @@ async function settleProductSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile: { id: product.consultantProfileId },
+        consultantProfile: { id: input.consultantProfileId },
         organizationId: product.organizationId,
         webinar: null,
         class: null,
@@ -407,6 +408,18 @@ async function settleCapture(
       `NO_DELIVERABLE capture on digital product order ${orderId}; the product has no verified file or was taken down`,
     );
   }
+  // Earnings need an owner to pay; a product without one is refunded, never granted.
+  const consultantProfileId = purchase.product.consultantProfileId;
+  if (!consultantProfileId) {
+    Sentry.captureMessage(
+      `[${RAIL}] capture on a product with no owner: ${orderId}`,
+      { level: "error", tags: { subsystem: "payments" } },
+    );
+    return refundCapture(
+      orderId,
+      `NO_OWNER capture on digital product order ${orderId}; the product has no consultant owner`,
+    );
+  }
 
   // Expected prior status in WHERE: PENDING, or FAILED for a late retry.
   const claimed = await tx.digitalProductPurchase.updateMany({
@@ -420,6 +433,7 @@ async function settleCapture(
 
   return settleProductSale(tx, {
     purchase,
+    consultantProfileId,
     orderPayment,
     orderId,
     gatewayPaymentId,

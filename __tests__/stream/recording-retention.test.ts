@@ -63,8 +63,6 @@ const input = (overrides: Partial<RetentionInput>): RetentionInput => ({
   now: NOW,
   recordedAt: day("2027-01-01"),
   session: { kind: "CONSULTATION", sessionEndedAt: day("2027-01-01") },
-  published: false,
-  hasLivePurchase: false,
   orgRetentionDays: null,
   ...overrides,
 });
@@ -162,23 +160,16 @@ describe("recordingRetentionDeadline", () => {
     ).toEqual(plusDays("2027-01-01", 60));
   });
 
-  it("exempts published replays and live purchases, even under an org cap", () => {
+  it("gives every ended webinar a deadline: no recording is exempt", () => {
+    const webinar = {
+      session: { kind: "WEBINAR", sessionEndedAt: day("2027-01-01") },
+    } as const;
+    expect(recordingRetentionDeadline(input(webinar))).toEqual(
+      plusDays("2027-01-01", 365),
+    );
     expect(
-      recordingRetentionDeadline(
-        input({ published: true, orgRetentionDays: 7 }),
-      ),
-    ).toBeNull();
-    expect(
-      recordingRetentionDeadline(
-        input({ hasLivePurchase: true, orgRetentionDays: 7 }),
-      ),
-    ).toBeNull();
-  });
-
-  it("does not exempt a recording whose only purchases were refunded", () => {
-    expect(
-      recordingRetentionDeadline(input({ hasLivePurchase: false })),
-    ).not.toBeNull();
+      recordingRetentionDeadline(input({ ...webinar, orgRetentionDays: 7 })),
+    ).toEqual(plusDays("2027-01-01", 7));
   });
 
   it("uses only the platform schedule for personal recordings", () => {
@@ -202,7 +193,7 @@ describe("expireRecordings", () => {
     (reportSentryMessage as jest.Mock).mockClear();
   });
 
-  it("filters exemptions in the query, audits only CAS-expired ids and requeues a failed asset delete", async () => {
+  it("scans live rows with no exemption, audits only CAS-expired ids and requeues a failed asset delete", async () => {
     const orgRow = (id: string) => ({
       id,
       recordedAt: day("2020-01-01"),
@@ -240,10 +231,9 @@ describe("expireRecordings", () => {
     const result = await expireRecordings();
 
     const scanWhere = mockRecording.findMany.mock.calls[1][0].where;
-    expect(scanWhere).toMatchObject({
-      listingStatus: { not: "PUBLISHED" },
-      purchases: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
-    });
+    expect(scanWhere.status).toEqual({ in: ["READY", "AVAILABLE"] });
+    expect(scanWhere).not.toHaveProperty("listingStatus");
+    expect(scanWhere).not.toHaveProperty("purchases");
     const orgArm = scanWhere.OR.find(
       (arm: { organization?: unknown }) => arm.organization !== undefined,
     );

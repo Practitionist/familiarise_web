@@ -31,8 +31,8 @@ describe("file error model", () => {
     const res = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), { status });
     await expect(
-      friendlyErrorFromResponse(res(409, { code: "RECORDING_HAS_BUYERS" })),
-    ).resolves.toMatchObject({ code: "RECORDING_HAS_BUYERS" });
+      friendlyErrorFromResponse(res(409, { code: "RECORDING_CHANGED" })),
+    ).resolves.toMatchObject({ code: "RECORDING_CHANGED" });
     await expect(
       friendlyErrorFromResponse(res(503, { error: "raw vendor text" })),
     ).resolves.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
