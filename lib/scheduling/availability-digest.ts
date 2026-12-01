@@ -25,6 +25,12 @@ export interface AvailabilityDigestInput {
   customRows: readonly { startsAt: Date; endsAt: Date }[];
 }
 
+/** Orders by UTF-16 code unit, so the digest is the same in every locale. */
+function byCodeUnit(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 /**
  * Names the schedule a settings save replaces: both row tables, the schedule
  * type and the profile zone. Row order and ids do not count; any other change does.
@@ -40,10 +46,10 @@ export function availabilityDigest(input: AvailabilityDigestInput): string {
         row.localEndMinutes,
       ].join(" "),
     )
-    .sort();
+    .sort(byCodeUnit);
   const custom = input.customRows
     .map((row) => `${row.startsAt.toISOString()}/${row.endsAt.toISOString()}`)
-    .sort();
+    .sort(byCodeUnit);
   return createHash("sha256")
     .update(
       JSON.stringify([input.scheduleType, input.profileZone, weekly, custom]),

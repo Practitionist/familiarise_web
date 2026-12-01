@@ -37,6 +37,25 @@ it("is stable under row order", () => {
   ).toBe(availabilityDigest(base));
 });
 
+it("is the same for non-ASCII and mixed-case values in either order", () => {
+  const rows = [
+    weekly(600, 720, "America/Argentina/ComodRivadavia"),
+    weekly(600, 720, "america/Bogotá"),
+    weekly(600, 720, "Europe/Zürich"),
+    weekly(600, 720, "Etc/GMT+1"),
+  ];
+  const input = { ...base, profileZone: "Asia/Ho_Chi_Minh", weeklyRows: rows };
+  expect(
+    availabilityDigest({ ...input, weeklyRows: [...rows].reverse() }),
+  ).toBe(availabilityDigest(input));
+  expect(
+    availabilityDigest({
+      ...input,
+      weeklyRows: [rows[2], rows[0], rows[3], rows[1]],
+    }),
+  ).toBe(availabilityDigest(input));
+});
+
 it.each<[string, Partial<AvailabilityDigestInput>]>([
   ["the schedule type", { scheduleType: "CUSTOM" }],
   ["the profile zone", { profileZone: "Europe/London" }],
