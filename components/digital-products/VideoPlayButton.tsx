@@ -75,6 +75,7 @@ export function VideoPlayButton({
   name,
   durationSeconds,
   confirmFirst,
+  onPlayResult,
 }: Readonly<{
   productId: string;
   assetId: string;
@@ -82,11 +83,22 @@ export function VideoPlayButton({
   durationSeconds: number | null;
   /** Set while the first play needs the buyer's confirmation; it calls `play` once they agree. */
   confirmFirst?: (play: () => void) => void;
+  /** Told whether each play request succeeded; only a success means the server recorded the play. */
+  onPlayResult?: (ok: boolean) => void;
 }>) {
   const [open, setOpen] = useState(false);
   const fetchPlaybackUrl = useCallback(
-    (signal: AbortSignal) => fetchAssetPlaybackUrl(productId, assetId, signal),
-    [productId, assetId],
+    async (signal: AbortSignal) => {
+      try {
+        const url = await fetchAssetPlaybackUrl(productId, assetId, signal);
+        onPlayResult?.(true);
+        return url;
+      } catch (error) {
+        onPlayResult?.(false);
+        throw error;
+      }
+    },
+    [productId, assetId, onPlayResult],
   );
   const length = formatRunningTime(durationSeconds);
   return (

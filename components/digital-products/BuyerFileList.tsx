@@ -60,7 +60,11 @@ export function BuyerFileList({
   /** A paid purchase not yet played or downloaded. */
   refundable: boolean;
 }>) {
-  const [windowOpen, setWindowOpen] = useState(refundable && !free);
+  // "trying": a confirmed first play whose request has not succeeded yet.
+  const [refundWindow, setRefundWindow] = useState<"open" | "trying" | "ended">(
+    refundable && !free ? "open" : "ended",
+  );
+  const windowOpen = refundWindow === "open";
   const [asking, setAsking] = useState<FirstAccess | null>(null);
   // The player dialog opens only once this one has closed and released focus.
   const playAfterClose = useRef<(() => void) | null>(null);
@@ -74,9 +78,18 @@ export function BuyerFileList({
       setAsking({ kind: "download", href });
     };
   const proceed = () => {
-    setWindowOpen(false);
-    if (asking?.kind === "play") playAfterClose.current = asking.play;
+    if (asking?.kind === "play") {
+      setRefundWindow("trying");
+      playAfterClose.current = asking.play;
+    } else {
+      setRefundWindow("ended");
+    }
   };
+  // Only a successful play request records first use; a failed first play leaves the window open.
+  const onPlayResult = (ok: boolean) =>
+    setRefundWindow((current) =>
+      ok ? "ended" : current === "trying" ? "open" : current,
+    );
   return (
     <div className="space-y-2">
       {windowOpen && (
@@ -125,6 +138,7 @@ export function BuyerFileList({
                 name={file.name}
                 durationSeconds={file.video.durationSeconds}
                 confirmFirst={confirmPlay}
+                onPlayResult={onPlayResult}
               />
             )}
             {file.downloadable && (

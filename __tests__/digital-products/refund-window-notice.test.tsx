@@ -87,6 +87,37 @@ it("asks before the first play of a refundable purchase, then never again", asyn
   expect(followed).toEqual(["/api/digital-products/dp_1/assets/as_2/download"]);
 });
 
+it("a first play whose request fails leaves the window open, so the next play asks again", async () => {
+  global.fetch = jest.fn(async () => ({
+    ok: false,
+    status: 500,
+    json: async () => ({ error: "Internal error" }),
+  })) as unknown as typeof fetch;
+  render(
+    <BuyerFileList
+      productId="dp_1"
+      files={[video, pdf]}
+      removed={[]}
+      free={false}
+      refundable
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
+  await screen.findByRole("alertdialog");
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  await screen.findByText("Something went wrong. Try again.");
+  // The server recorded no play, so the note is back while the player shows its error.
+  expect(screen.getByText(NOTE)).toBeTruthy();
+
+  fireEvent.keyDown(document.activeElement ?? document.body, {
+    key: "Escape",
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
+  expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  expect(followed).toEqual([]);
+});
+
 it("holds the first download until it is confirmed, and Cancel downloads nothing", async () => {
   render(
     <BuyerFileList
