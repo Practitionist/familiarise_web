@@ -116,6 +116,8 @@ jest.mock("../../lib/prisma", () => ({
         ),
     },
     refund: { findMany: async () => store.refunds },
+    // No decided dispute is waiting for its figure.
+    dispute: { findMany: async () => [] },
     payment: {
       findMany: async (args: { where: { id?: unknown } }) =>
         args.where.id

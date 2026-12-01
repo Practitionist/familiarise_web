@@ -8,11 +8,13 @@
  * and the needs-human queue lists a stuck one until it is gone.
  */
 const mockPaymentFindMany = jest.fn();
+const mockDisputeFindMany = jest.fn();
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findMany: (...a: unknown[]) => mockPaymentFindMany(...a) },
+    dispute: { findMany: (...a: unknown[]) => mockDisputeFindMany(...a) },
   },
 }));
 const mockRecordSystemError = jest.fn();
@@ -25,7 +27,10 @@ jest.mock("@/lib/payments/operations/booking-refund", () => ({
 }));
 
 import type { Tx } from "@/lib/prisma";
-import { readStuckOwedRefunds } from "@/lib/backoffice/needs-human";
+import {
+  readDisputesAwaitingFigure,
+  readStuckOwedRefunds,
+} from "@/lib/backoffice/needs-human";
 import { settleOwedByHand } from "@/lib/payments/operations/refund-owed";
 import {
   MAX_REFUND_OWED_ATTEMPTS,
@@ -315,8 +320,7 @@ describe("restoreOwedOnFailedRefund", () => {
 describe("needs-human lists stuck markers from the payments that hold them", () => {
   it("asks for a spent or dispute-held marker, however it was found", async () => {
     mockPaymentFindMany.mockResolvedValue([]);
-    const now = new Date("2026-12-09T00:00:00Z");
-    await readStuckOwedRefunds(now);
+    await readStuckOwedRefunds();
     expect(mockPaymentFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -325,65 +329,10 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
           OR: [
             { refundOwedAttempts: { gte: MAX_REFUND_OWED_ATTEMPTS } },
             { disputes: { some: expect.anything() } },
-            {
-              disputes: {
-                some: {
-                  status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
-                  deductedAmountPaise: null,
-                  OR: [
-                    { decidedAt: { lte: new Date("2026-12-02T00:00:00Z") } },
-                    {
-                      decidedAt: null,
-                      updatedAt: { lte: new Date("2026-12-02T00:00:00Z") },
-                    },
-                  ],
-                },
-              },
-            },
           ],
         },
       }),
     );
-  });
-
-  it("asks a person about an owed refund whose dispute closed seven days ago with no figure, once, and says the refund still waits", async () => {
-    const closedAt = new Date("2026-12-01T00:00:00Z");
-    mockPaymentFindMany.mockResolvedValue([
-      {
-        id: "pay-3",
-        createdAt: closedAt,
-        refundOwedKey: "event-cancel:cls-1:pay:pay-3",
-        refundOwedPaise: 600_000,
-        refundOwedAt: closedAt,
-        refundOwedAttempts: 0,
-        disputes: [
-          {
-            status: "CLOSED",
-            deductedAmountPaise: null,
-            decidedAt: closedAt,
-            // An operator's note since the close moves this, not the count.
-            updatedAt: new Date("2026-12-07T00:00:00Z"),
-          },
-        ],
-        user: { name: "Asha Rao" },
-        appointment: null,
-      },
-    ]);
-
-    const items = await readStuckOwedRefunds(new Date("2026-12-09T00:00:00Z"));
-
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      id: "stuck-owed:pay-3",
-      paymentId: "pay-3",
-      kind: "stuck-owed-refund",
-    });
-    expect(items[0].message).toMatch(
-      /^Asha Rao is owed a refund of ₹6,000\.00 on a booking that waits for what the bank took on a dispute closed on /,
-    );
-    expect(items[0].message).toContain("no figure has arrived in 7 days");
-    expect(items[0].message).toContain("1 Dec");
-    expect(items[0].createdAt).toEqual(new Date("2026-12-08T00:00:00Z"));
   });
 
   it("lists each payment once, a second marker on the same payment included", async () => {
@@ -480,5 +429,77 @@ describe("a marker's own refund confirmed FAILED", () => {
     await countOwedDriveFailure(tx as unknown as Tx, "rf-1");
 
     expect(bumps).toHaveLength(1);
+  });
+});
+
+describe("needs-human lists each decided dispute still waiting for its figure after seven days", () => {
+  const closedAt = new Date("2026-12-01T00:00:00Z");
+  const row = (payment: Record<string, unknown>) => ({
+    id: "dsp_row_3",
+    decidedAt: closedAt,
+    // An operator's note since the close moves this, not the count.
+    updatedAt: new Date("2026-12-07T00:00:00Z"),
+    paymentId: "pay_3",
+    payment: {
+      refundOwedKey: null,
+      refundOwedPaise: null,
+      user: { name: "Asha Rao" },
+      appointment: null,
+      ...payment,
+    },
+  });
+
+  it("reads the disputes themselves, counted from the decision, whether or not a refund is owed", async () => {
+    mockDisputeFindMany.mockResolvedValue([]);
+    await readDisputesAwaitingFigure(new Date("2026-12-09T00:00:00Z"));
+    const cutoff = new Date("2026-12-02T00:00:00Z");
+    expect(mockDisputeFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+          deductedAmountPaise: null,
+          OR: [
+            { decidedAt: { lte: cutoff } },
+            { decidedAt: null, updatedAt: { lte: cutoff } },
+          ],
+        },
+      }),
+    );
+  });
+
+  it("with no refund owed: one actionable row naming what is held", async () => {
+    mockDisputeFindMany.mockResolvedValue([row({})]);
+
+    const items = await readDisputesAwaitingFigure(
+      new Date("2026-12-09T00:00:00Z"),
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: "dispute-figure:dsp_row_3",
+      kind: "dispute-awaiting-figure",
+      disputeRowId: "dsp_row_3",
+      paymentId: "pay_3",
+      createdAt: new Date("2026-12-08T00:00:00Z"),
+    });
+    expect(items[0].message).toMatch(/^Asha Rao's dispute on a booking/);
+    expect(items[0].message).toContain(
+      "the booking stays frozen and the expert's earnings stay held",
+    );
+  });
+
+  it("with a refund owed: the row shows the amount", async () => {
+    mockDisputeFindMany.mockResolvedValue([
+      row({
+        refundOwedKey: "event-cancel:cls-1:pay:pay_3",
+        refundOwedPaise: 600_000,
+      }),
+    ]);
+
+    const [item] = await readDisputesAwaitingFigure(
+      new Date("2026-12-09T00:00:00Z"),
+    );
+
+    expect(item.message).toContain("is owed a refund of ₹6,000.00");
   });
 });

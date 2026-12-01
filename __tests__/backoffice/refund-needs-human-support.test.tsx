@@ -98,18 +98,18 @@ it("keeps a session-count remedy's record refs in its details, not its message",
   );
 });
 
-it("offers Record the amount taken on a refund waiting seven days for a dispute's figure, and nowhere else", async () => {
+it("offers Record the amount taken, and no hand refund, on a dispute waiting seven days for its figure, and nowhere else", async () => {
   global.fetch = jest.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       items: [
         {
-          id: "stuck-owed:pay_3",
+          id: "dispute-figure:dsp_row_3",
           message:
             "Asha Rao is owed a refund of ₹6,000.00 on a booking that waits for what the bank took on a dispute closed on 1 Dec 2026, and no figure has arrived in 7 days.",
           createdAt: "2026-12-08T00:00:00.000Z",
           paymentId: "pay_3",
-          kind: "stuck-owed-refund",
+          kind: "dispute-awaiting-figure",
           disputeRowId: "dsp_row_3",
         },
         {
@@ -118,7 +118,6 @@ it("offers Record the amount taken on a refund waiting seven days for a dispute'
           createdAt: "2026-12-08T00:00:00.000Z",
           paymentId: "pay_4",
           kind: "stuck-owed-refund",
-          disputeRowId: null,
         },
       ],
     }),
@@ -136,4 +135,8 @@ it("offers Record the amount taken on a refund waiting seven days for a dispute'
   expect(
     screen.getAllByRole("button", { name: "Record the amount taken" }),
   ).toHaveLength(1);
+  // The panel's own door and the failed marker's row; none on the dispute's row.
+  expect(screen.getAllByRole("button", { name: "Issue refund" })).toHaveLength(
+    2,
+  );
 });

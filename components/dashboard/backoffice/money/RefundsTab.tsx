@@ -33,6 +33,7 @@ const NeedsHumanList = z.object({
           "held-paid-seat",
           "incident-no-show-claim",
           "dispute-figure-mismatch",
+          "dispute-awaiting-figure",
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
@@ -200,6 +201,8 @@ export function RefundDoorsPanel() {
                     item.kind !== "incident-no-show-claim" &&
                     // The difference is posted through the money doors after checking both numbers.
                     item.kind !== "dispute-figure-mismatch" &&
+                    // The figure, not a hand refund, settles a dispute waiting for it.
+                    item.kind !== "dispute-awaiting-figure" &&
                     item.paymentId &&
                     // A settled top-up only waits for its hold release, on the earning.
                     !(

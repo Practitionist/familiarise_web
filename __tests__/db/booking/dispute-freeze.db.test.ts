@@ -78,7 +78,10 @@ import {
   settleLostDispute,
 } from "../../../app/api/webhooks/utils";
 import { applyDisputeVerdictToBooking } from "../../../lib/booking/dispute-freeze";
-import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
+import {
+  readDisputesAwaitingFigure,
+  readRefundNeedsHuman,
+} from "../../../lib/backoffice/needs-human";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { Prisma } from "@prisma/client";
 
@@ -777,6 +780,41 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain("₹4,000.00");
     expect(found[0].message).toContain("₹3,000.00");
+  });
+
+  it("a plan with no refund owed whose dispute closed with no figure is listed at day 8, and recording the figure ends the plan and clears the row", async () => {
+    const plan = await seedRunningPlan();
+    await postBookingJournal(plan.appointmentId);
+    await openDispute(plan);
+    await handleDisputeUpdated(plan.disputeId, "closed", null, null, null);
+    const row = await prisma.dispute.findUniqueOrThrow({
+      where: { disputeId: plan.disputeId },
+      select: { id: true },
+    });
+    const listed = async () =>
+      (
+        await readDisputesAwaitingFigure(new Date(Date.now() + 8 * DAY_MS))
+      ).filter((item) => item.disputeRowId === row.id);
+
+    const items = await listed();
+    expect(items).toHaveLength(1);
+    expect(items[0].message).toContain("the booking stays frozen");
+    expect(
+      (await readRefundNeedsHuman()).filter((i) => i.id === items[0].id),
+    ).toHaveLength(0);
+
+    const before = Date.now();
+    await withSerializableRetry(() =>
+      prisma.$transaction((tx) => recordDisputeDeductionTx(tx, row.id, TAKEN), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      }),
+    );
+
+    expect(await listed()).toHaveLength(0);
+    const settled = await booked(plan);
+    expect(settled.journals).toEqual([TAKEN]);
+    expect(settled.frozen).toBe(false);
+    expect(settled.planEnd).toBeGreaterThanOrEqual(before);
   });
 
   it("the operator's door racing a webhook replay of the figure settles once", async () => {

@@ -5,7 +5,6 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
-  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -122,29 +121,16 @@ const LIVE_DISPUTE = {
   status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
 } as const;
 
-/** How long an owed refund waits for a closed dispute's figure before a person is asked. */
+/** How long a decided dispute waits for its deducted figure before a person is asked. */
 export const DISPUTE_FIGURE_WAIT_DAYS = 7;
 
 /**
  * Owed refunds no automatic path will settle, read from the payments that
- * hold them: a marker that spent its attempts, one a live dispute holds,
- * whether a booking change hit it or only the plan-end pass is waiting on it,
- * or one still waiting for a settled dispute's figure seven days after the
- * dispute was decided.
- * Listed until the marker clears or the figure arrives.
+ * hold them: a marker that spent its attempts, or one a live dispute holds,
+ * whether a booking change hit it or only the plan-end pass is waiting on it.
+ * Listed until the marker clears.
  */
-export async function readStuckOwedRefunds(now = new Date()) {
-  const cutoff = new Date(
-    now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-  );
-  // Counted from the verdict; a row decided before that stamp existed falls back to its last change.
-  const figureOverdue = {
-    ...AWAITING_FIGURE_DISPUTE_WHERE,
-    OR: [
-      { decidedAt: { lte: cutoff } },
-      { decidedAt: null, updatedAt: { lte: cutoff } },
-    ],
-  };
+export async function readStuckOwedRefunds() {
   const rows = await prisma.payment.findMany({
     where: {
       refundOwedKey: { not: null },
@@ -152,7 +138,6 @@ export async function readStuckOwedRefunds(now = new Date()) {
       OR: [
         { refundOwedAttempts: { gte: MAX_REFUND_OWED_ATTEMPTS } },
         { disputes: { some: LIVE_DISPUTE } },
-        { disputes: { some: figureOverdue } },
       ],
     },
     orderBy: [{ refundOwedAt: "asc" }, { id: "asc" }],
@@ -163,17 +148,7 @@ export async function readStuckOwedRefunds(now = new Date()) {
       refundOwedPaise: true,
       refundOwedAt: true,
       refundOwedAttempts: true,
-      disputes: {
-        where: { OR: [LIVE_DISPUTE, figureOverdue] },
-        orderBy: { updatedAt: "asc" },
-        select: {
-          id: true,
-          status: true,
-          deductedAmountPaise: true,
-          decidedAt: true,
-          updatedAt: true,
-        },
-      },
+      disputes: { where: LIVE_DISPUTE, select: { id: true }, take: 1 },
       user: { select: { name: true } },
       appointment: { select: PLAN_TITLE_SELECT },
     },
@@ -185,32 +160,89 @@ export async function readStuckOwedRefunds(now = new Date()) {
         : inr(Number(row.refundOwedPaise));
     const who = row.user?.name ?? "A buyer";
     const booking = row.appointment ? planTitle(row.appointment) : "a booking";
-    const live = row.disputes.some((d) => !disputeAwaitsFigure(d));
-    const awaiting = live
-      ? undefined
-      : row.disputes.find((d) => disputeAwaitsFigure(d));
-    const decidedOn = awaiting
-      ? (awaiting.decidedAt ?? awaiting.updatedAt)
-      : null;
     const message = `${
-      live
+      row.disputes.length > 0
         ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
-        : decidedOn
-          ? `${who} is owed a refund of ${owed} on ${booking} that waits for what the bank took on a dispute closed on ${formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE })}, and no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the refund then goes out by itself, less that amount.`
-          : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
+        : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
     } Its earnings stay held until this is settled.`;
     return {
       id: `stuck-owed:${row.id}`,
       message,
-      createdAt: decidedOn
-        ? new Date(decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000)
-        : (row.refundOwedAt ?? row.createdAt),
+      createdAt: row.refundOwedAt ?? row.createdAt,
       paymentId: row.id,
       occurrenceId: null,
       unitPaise: null,
       kind: "stuck-owed-refund" as const,
-      /** The dispute whose missing figure an operator may record. */
-      disputeRowId: awaiting && decidedOn ? awaiting.id : null,
+      caseId: null,
+      creditPlan: false,
+    };
+  });
+}
+
+/**
+ * Disputes decided against the platform whose deducted figure has not arrived
+ * seven days after the decision (or, for a row decided before that stamp,
+ * after its last change), read from the disputes themselves, one row each,
+ * whether or not a refund is owed on the payment. Each carries the dispute an
+ * operator records the figure on. Listed until the figure is recorded.
+ */
+export async function readDisputesAwaitingFigure(now = new Date()) {
+  const cutoff = new Date(
+    now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+  );
+  const rows = await prisma.dispute.findMany({
+    where: {
+      ...AWAITING_FIGURE_DISPUTE_WHERE,
+      OR: [
+        { decidedAt: { lte: cutoff } },
+        { decidedAt: null, updatedAt: { lte: cutoff } },
+      ],
+    },
+    orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
+    take: 500,
+    select: {
+      id: true,
+      decidedAt: true,
+      updatedAt: true,
+      paymentId: true,
+      payment: {
+        select: {
+          refundOwedKey: true,
+          refundOwedPaise: true,
+          user: { select: { name: true } },
+          appointment: { select: PLAN_TITLE_SELECT },
+        },
+      },
+    },
+  });
+  return rows.map((row) => {
+    const decidedOn = row.decidedAt ?? row.updatedAt;
+    const who = row.payment.user?.name ?? "A buyer";
+    const booking = row.payment.appointment
+      ? planTitle(row.payment.appointment)
+      : "a booking";
+    const closed = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
+    const record =
+      "Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the dispute is then settled on it once.";
+    const owed = row.payment.refundOwedKey
+      ? row.payment.refundOwedPaise === null
+        ? "the full balance"
+        : inr(Number(row.payment.refundOwedPaise))
+      : null;
+    const message = owed
+      ? `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute closed on ${closed}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`
+      : `${who}'s dispute on ${booking} closed on ${closed} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    return {
+      id: `dispute-figure:${row.id}`,
+      message,
+      createdAt: new Date(
+        decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+      ),
+      paymentId: row.paymentId,
+      occurrenceId: null,
+      unitPaise: null,
+      kind: "dispute-awaiting-figure" as const,
+      disputeRowId: row.id,
       caseId: null,
       creditPlan: false,
     };
@@ -741,6 +773,7 @@ export async function readRefundNeedsHuman() {
     select: EVENT_SELECT,
   });
   const stuck = await readStuckOwedRefunds();
+  const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
   const unsent = await readUnsentSupportRefunds();
   const items = [
@@ -752,6 +785,7 @@ export async function readRefundNeedsHuman() {
       id: e.correlationId ?? e.id,
     })),
     ...stuck,
+    ...awaitingFigure,
     ...owedHeld,
     ...unsent,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

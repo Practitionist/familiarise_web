@@ -24,7 +24,7 @@ import {
 
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
-import { readStuckOwedRefunds } from "../../../lib/backoffice/needs-human";
+import { readDisputesAwaitingFigure } from "../../../lib/backoffice/needs-human";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -239,9 +239,9 @@ describe("a dispute that closes with no figure: an 8,000-rupee seat, 2 of 8 deli
       },
     });
     const rowsAt = async (days: number) =>
-      (await readStuckOwedRefunds(new Date(Date.now() + days * DAY_MS))).filter(
-        (row) => row.paymentId === seat.paymentId,
-      );
+      (
+        await readDisputesAwaitingFigure(new Date(Date.now() + days * DAY_MS))
+      ).filter((row) => row.paymentId === seat.paymentId);
 
     expect(await rowsAt(0)).toHaveLength(0);
     expect(await rowsAt(1.01)).toHaveLength(1);
@@ -251,9 +251,9 @@ describe("a dispute that closes with no figure: an 8,000-rupee seat, 2 of 8 deli
     const seat = await closedWithoutFigure();
     await retryAutoRefunds({ limit: 50 });
     const rowsAt = async (days: number) =>
-      (await readStuckOwedRefunds(new Date(Date.now() + days * DAY_MS))).filter(
-        (row) => row.paymentId === seat.paymentId,
-      );
+      (
+        await readDisputesAwaitingFigure(new Date(Date.now() + days * DAY_MS))
+      ).filter((row) => row.paymentId === seat.paymentId);
 
     expect(await rowsAt(6)).toHaveLength(0);
     const first = await rowsAt(8);
