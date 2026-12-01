@@ -2248,7 +2248,8 @@ function consultantMoneyChecks(
 /**
  * The destination of a staged retry. The staged body took its fund account and
  * mode from the account row, so a row written since the first submission
- * (`updatedAt` after `tdsDeductedAt`) may no longer give the same body.
+ * (`updatedAt` after `tdsDeductedAt`), or one whose last write is unknown, may
+ * no longer give the same body.
  */
 function stagedRetryDestination(payout: {
   tdsDeductedAt: Date | null;
@@ -2265,7 +2266,8 @@ function stagedRetryDestination(payout: {
   }
   if (
     !payout.tdsDeductedAt ||
-    (account.updatedAt && account.updatedAt > payout.tdsDeductedAt)
+    !account.updatedAt ||
+    account.updatedAt > payout.tdsDeductedAt
   ) {
     return {
       kind: "changed",

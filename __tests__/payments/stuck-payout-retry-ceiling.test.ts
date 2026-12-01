@@ -513,6 +513,12 @@ describe("the retry passes the send gate", () => {
         );
       },
     ],
+    [
+      "an account whose last write is unknown",
+      () => {
+        delete (mockPayout.payoutAccount as Row).updatedAt;
+      },
+    ],
   ])(
     "%s parks it: a none never releases the earnings of a payout that may have been sent",
     async (_l, arrange) => {
