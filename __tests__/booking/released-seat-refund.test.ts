@@ -113,7 +113,9 @@ describe("a seat a lost payment dispute ended: 8 sessions for 800,000 paise, 2 d
       undeliveredPaise,
       occurrenceRefundsPaise: 0,
       payment: { amount: 800_000, refunds: [], disputes: [dispute] },
-      lessDisputeReturn,
+      lessReturnedPaise: lessDisputeReturn
+        ? (dispute.deductedAmountPaise ?? 0)
+        : 0,
     });
 
   it("300,000 lost: the bank returned half of the 600,000 undelivered, so 300,000 more is owed", () => {

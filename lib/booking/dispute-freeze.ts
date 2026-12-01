@@ -31,7 +31,7 @@ import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
 import {
   netOwedOfDisputeReturn,
-  stampRefundOwed,
+  stampOwedOrHeld,
 } from "@/lib/payments/operations/refund-owed";
 import {
   disputeAwaitsFigure,
@@ -451,19 +451,27 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
-    // A refund the payment already owed (the event cancelled, the learner
-    // left, a session refunded) comes off by the bank's return first, once,
-    // whether or not this verdict ends the seat; the seat's own refund is then
-    // stamped only if no marker is left, so nothing is netted twice.
+    // A refund the payment already owed comes off by the bank's return first,
+    // once; the seat's share then comes off by only what that refund did not absorb.
     const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
-    if (dispute && !disputeAwaitsFigure(dispute)) {
-      await netOwedOfDisputeReturn(
-        tx,
-        payment.id,
-        disputeReturnedPaise(dispute),
-      );
-    }
-    await endDisputedSeat(tx, booking.id, payment, args);
+    const unabsorbed =
+      dispute && !disputeAwaitsFigure(dispute)
+        ? await netOwedOfDisputeReturn(
+            tx,
+            payment.id,
+            disputeReturnedPaise(dispute),
+          )
+        : 0;
+    const otherReturns = payment.disputes
+      .filter((d) => d.id !== args.disputeRowId && !disputeAwaitsFigure(d))
+      .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
+    await endDisputedSeat(
+      tx,
+      booking.id,
+      payment,
+      args,
+      unabsorbed + otherReturns,
+    );
   }
 }
 
@@ -561,6 +569,7 @@ async function endDisputedSeat(
   appointmentId: string,
   payment: DisputedPayment,
   args: VerdictArgs,
+  lessReturnedPaise: number,
 ): Promise<boolean> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: {
@@ -589,11 +598,11 @@ async function endDisputedSeat(
     payment,
     releasedAt: args.now,
     cause: "payment dispute lost",
-    lessDisputeReturn: true,
+    lessReturnedPaise,
   });
-  // Another door's owed refund already on the payment stays; this one adds nothing.
+  // Another door's refund still owed keeps the payment; this share is then recorded for a person.
   if (owed?.amountPaise) {
-    await stampRefundOwed(tx, {
+    await stampOwedOrHeld(tx, {
       paymentId: payment.id,
       amountPaise: owed.amountPaise,
       key: disputeLostRefundKey(args.disputeRowId, payment.id),

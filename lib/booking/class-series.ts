@@ -27,11 +27,7 @@ import type {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import {
-  disputeAwaitsFigure,
-  disputeReturnedPaise,
-  owedBalancePaise,
-} from "@/lib/payments/refundable-balance";
+import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { classEnrolmentFrom } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
@@ -214,8 +210,8 @@ export function releasedSeatRefundPaise(args: {
 /**
  * What a released seat is still owed in money: its undelivered share less the
  * sessions already refunded one by one, never above the payment's balance. A
- * seat a lost payment dispute ended also takes off what the bank returned, so
- * the learner ends with the undelivered share and no more.
+ * seat a lost payment dispute ended also takes off what the bank returned and
+ * no other owed refund absorbed, so the learner ends with the undelivered share and no more.
  */
 export function releasedSeatOwedPaise(args: {
   undeliveredPaise: number;
@@ -229,18 +225,15 @@ export function releasedSeatOwedPaise(args: {
       deductedAmountPaise: number | null;
     }[];
   };
-  lessDisputeReturn?: boolean;
+  lessReturnedPaise?: number;
 }): number {
   const { payment } = args;
-  const returnedByBank = args.lessDisputeReturn
-    ? payment.disputes
-        .filter((d) => !disputeAwaitsFigure(d))
-        .reduce((sum, d) => sum + disputeReturnedPaise(d), 0)
-    : 0;
   return Math.max(
     0,
     Math.min(
-      args.undeliveredPaise - args.occurrenceRefundsPaise - returnedByBank,
+      args.undeliveredPaise -
+        args.occurrenceRefundsPaise -
+        (args.lessReturnedPaise ?? 0),
       owedBalancePaise(Number(payment.amount), payment),
     ),
   );

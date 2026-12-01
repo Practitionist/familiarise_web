@@ -693,25 +693,26 @@ export async function stampRefundOwed(
 
 /**
  * A dispute decided against the platform returned `returnedPaise` through the
- * bank, so a refund this payment already owed when the dispute was decided
- * comes off by it: reduced by CAS on the marker's key and amount, cleared when
- * nothing is left. A marker stamped while the figure was unknown was stamped
- * whole, so it is netted too. A credit restoration carries no amount and is left alone.
+ * bank, so a refund this payment already owes comes off by it: reduced by CAS
+ * on the marker's key and amount, cleared when nothing is left. A marker
+ * stamped while the figure was unknown was stamped whole, so it is netted too;
+ * a credit restoration carries no amount and is left alone. Answers the part
+ * of `returnedPaise` no marker absorbed.
  */
 export async function netOwedOfDisputeReturn(
   tx: Pick<Tx, "payment">,
   paymentId: string,
   returnedPaise: number,
-): Promise<void> {
-  if (returnedPaise <= 0) return;
+): Promise<number> {
+  if (returnedPaise <= 0) return 0;
   const row = await tx.payment.findUnique({
     where: { id: paymentId },
     select: { refundOwedKey: true, refundOwedPaise: true },
   });
-  if (!row?.refundOwedKey || row.refundOwedPaise === null) return;
+  if (!row?.refundOwedKey || row.refundOwedPaise === null) return returnedPaise;
   const owedPaise = Number(row.refundOwedPaise);
   const leftPaise = owedPaise - returnedPaise;
-  await tx.payment.updateMany({
+  const netted = await tx.payment.updateMany({
     where: {
       id: paymentId,
       refundOwedKey: row.refundOwedKey,
@@ -719,6 +720,7 @@ export async function netOwedOfDisputeReturn(
     },
     data: leftPaise > 0 ? { refundOwedPaise: leftPaise } : CLEARED_MARKER,
   });
+  return netted.count === 1 ? Math.max(0, -leftPaise) : returnedPaise;
 }
 
 /** A door's refund that another door's owed refund already held: the door added nothing. */

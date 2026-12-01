@@ -30,6 +30,8 @@ import {
   leaveEventSeat,
   quoteSeatLeave,
 } from "../../../lib/booking/seat-leave";
+import { incidentRefundKey } from "../../../lib/booking/incident-keys";
+import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/payouts/earnings-holds";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -373,6 +375,17 @@ describe("a figure-less close that commits while the owed refund is being driven
 
     expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    // The seat's own 5,000 met the 3,000 left on the session refund: 2,000 is for a person, raised once.
+    const held = await prisma.systemEvent.findMany({
+      where: {
+        correlationId: {
+          startsWith: `${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:`,
+        },
+      },
+      select: { context: true },
+    });
+    expect(held).toHaveLength(1);
+    expect(held[0].context).toMatchObject({ owedPaise: 200_000 });
     const participant = await prisma.appointmentParticipant.findFirstOrThrow({
       where: { paymentId: seat.paymentId },
       select: { id: true, status: true },
@@ -496,4 +509,38 @@ describe("a verdict with no figure, then the seat ends: an 8,000-rupee seat, 2 o
       expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
     },
   );
+});
+
+describe("a lost verdict on a live seat that already owes another refund: an 8,000-rupee seat, 2 of 8 delivered", () => {
+  const OWNER = { price: 800_000, sessions: 8, delivered: 2 };
+  const TAKEN = 300_000;
+
+  it("2,000 owed for the two delivered sessions voided, 6,000 undelivered, 3,000 taken: 5,000 is refunded, however often the verdict is replayed", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+    await prisma.payment.update({
+      where: { id: seat.paymentId },
+      data: {
+        refundOwedKey: incidentRefundKey(
+          "inc-dbtier",
+          cls.occurrenceIds[0],
+          seat.userId,
+        ),
+        refundOwedPaise: 200_000,
+        refundOwedReason: "platform incident: delivered sessions voided",
+        refundOwedAt: new Date(Date.now() - 20 * 60_000),
+      },
+    });
+
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+    await pastGrace(seat.paymentId);
+    await retryAutoRefunds({ limit: 50 });
+    await retryAutoRefunds({ limit: 50 });
+
+    expect(await refundedPaise(seat.paymentId)).toBe(500_000);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
 });

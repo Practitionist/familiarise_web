@@ -52,14 +52,18 @@ const releasedSeatOwedTx = jest.fn(
   async (..._a: unknown[]): Promise<{ amountPaise: number | null } | null> =>
     null,
 );
-const stampRefundOwed = jest.fn(async (..._a: unknown[]) => true);
+const stampOwedOrHeld = jest.fn(async (..._a: unknown[]) => null);
 jest.mock("@/lib/payments/operations/event-refunds", () => ({
   releasedSeatOwedTx: (...a: unknown[]) => releasedSeatOwedTx(...a),
 }));
-const netOwedOfDisputeReturn = jest.fn(async (..._a: unknown[]) => undefined);
+const netOwedOfDisputeReturn = jest.fn(
+  async (_tx: unknown, _paymentId: string, returnedPaise: number) =>
+    returnedPaise,
+);
 jest.mock("@/lib/payments/operations/refund-owed", () => ({
-  stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...a),
-  netOwedOfDisputeReturn: (...a: unknown[]) => netOwedOfDisputeReturn(...a),
+  stampOwedOrHeld: (...a: unknown[]) => stampOwedOrHeld(...a),
+  netOwedOfDisputeReturn: (tx: unknown, paymentId: string, paise: number) =>
+    netOwedOfDisputeReturn(tx, paymentId, paise),
 }));
 jest.mock("@/lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
@@ -399,9 +403,16 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     );
   });
 
+  const lostInPart = {
+    id: "dispute-row-1",
+    status: "LOST",
+    amountPaise: 800_000,
+    deductedAmountPaise: 300_000,
+  };
+
   it("lost in part: what is undelivered and still held is stamped owed in the verdict's transaction, net of what the bank took", async () => {
     releasedSeatOwedTx.mockResolvedValueOnce({ amountPaise: 300_000 });
-    const tx = seatTx({ id: "seat-1", status: "CONFIRMED" });
+    const tx = seatTx({ id: "seat-1", status: "CONFIRMED" }, [lostInPart]);
 
     await verdict(tx, "lost");
 
@@ -411,10 +422,10 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         appointmentId: "apt-class",
         userId: "u-seat",
         releasedAt: NOW,
-        lessDisputeReturn: true,
+        lessReturnedPaise: 300_000,
       }),
     );
-    expect(stampRefundOwed).toHaveBeenCalledWith(tx, {
+    expect(stampOwedOrHeld).toHaveBeenCalledWith(tx, {
       paymentId: "pay-1",
       amountPaise: 300_000,
       key: "dispute-lost:dispute-row-1:pay:pay-1",
@@ -424,7 +435,24 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
   it("lost in full: nothing is owed, so nothing is stamped", async () => {
     await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
-    expect(stampRefundOwed).not.toHaveBeenCalled();
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+  });
+
+  it("an owed refund already on the payment absorbs 200,000 of the 300,000 taken: the seat's share comes off by the other 100,000 only, and a held payment records the rest for a person", async () => {
+    netOwedOfDisputeReturn.mockResolvedValueOnce(100_000);
+    releasedSeatOwedTx.mockResolvedValueOnce({ amountPaise: 500_000 });
+    const tx = seatTx({ id: "seat-1", status: "CONFIRMED" }, [lostInPart]);
+
+    await verdict(tx, "lost");
+
+    expect(releasedSeatOwedTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ lessReturnedPaise: 100_000 }),
+    );
+    expect(stampOwedOrHeld).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ amountPaise: 500_000 }),
+    );
   });
 
   it("lost after the event was already cancelled: the refund the cancel left owed comes off by what the bank returned", async () => {
@@ -434,7 +462,6 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         status: "LOST",
         amountPaise: 300_000,
         deductedAmountPaise: 300_000,
-        decidedAt: NOW,
       },
     ]);
 
@@ -481,9 +508,9 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
     expect(releasedSeatOwedTx).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ lessDisputeReturn: true }),
+      expect.objectContaining({ lessReturnedPaise: 100_000 }),
     );
-    expect(stampRefundOwed).toHaveBeenCalledWith(
+    expect(stampOwedOrHeld).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ amountPaise: 600_000 }),
     );
@@ -493,6 +520,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     const order: string[] = [];
     netOwedOfDisputeReturn.mockImplementationOnce(async () => {
       order.push("net");
+      return 0;
     });
     releaseParticipant.mockImplementationOnce(async () => {
       order.push("release");
@@ -504,7 +532,6 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         status: "LOST",
         amountPaise: 300_000,
         deductedAmountPaise: 300_000,
-        decidedAt: NOW,
       },
     ]);
 

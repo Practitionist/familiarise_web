@@ -647,8 +647,8 @@ export async function releasedSeatOwedTx(
     releasedAt: Date;
     /** Why the seat was released, for the operator's queue row. */
     cause: string;
-    /** A lost payment dispute ended the seat: what the bank returned comes off the share. */
-    lessDisputeReturn?: boolean;
+    /** A lost payment dispute ended the seat: what the bank returned, less what an owed refund absorbed. */
+    lessReturnedPaise?: number;
   },
 ): Promise<{ amountPaise: number | null } | null> {
   const { payment } = args;
@@ -697,7 +697,7 @@ export async function releasedSeatOwedTx(
     undeliveredPaise: Number(refundPaise),
     occurrenceRefundsPaise: await occurrenceRefundsPaise(tx, payment.id),
     payment,
-    lessDisputeReturn: args.lessDisputeReturn,
+    lessReturnedPaise: args.lessReturnedPaise,
   });
   return amountPaise > 0 ? { amountPaise } : null;
 }

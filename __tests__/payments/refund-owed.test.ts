@@ -1377,6 +1377,16 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     expect(mockRows.get("d1")!.refundOwedPaise).toBe(300_000);
   });
 
+  it("a figure above the marker clears it and answers what is left of the figure", async () => {
+    waiting();
+    mockRows.get("d1")!.refundOwedPaise = 200_000;
+
+    expect(await netOwedOfDisputeReturn(mockDb as never, "d1", 300_000)).toBe(
+      100_000,
+    );
+    expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+  });
+
   it("a figure of 0 leaves the whole 600,000 owed and due", async () => {
     waiting();
     mockRows.get("d1")!.refundOwedNextAt = new Date(Date.now() + HOUR);
