@@ -458,9 +458,15 @@ export async function readFeasibilitySpans(
   return { windows: clip(windows, range.fromMs, range.toMs), busy };
 }
 
+/** The client a feasibility read needs: the hours, the held time and the sold plans. */
+type FeasibilityDb = Pick<
+  Tx,
+  "consultantProfile" | "appointmentOccurrence" | "subscription"
+>;
+
 /** Read and assess in one call: the shape every caller (editor, checkout, tray) uses. */
 export async function assessExpertFeasibility(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence" | "subscription">,
+  db: FeasibilityDb,
   params: Omit<FeasibilityInput, "windows" | "busy" | "reservedSessions"> & {
     consultantProfileId: string;
     /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
@@ -527,7 +533,7 @@ export interface PlanFeasibilityOutcome {
  * week to week, while the published hours are what the plan is sold against.
  */
 export async function planPublishFeasibility(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence" | "subscription">,
+  db: FeasibilityDb,
   params: {
     consultantProfileId: string;
     sessionsPerWeek: number;
@@ -627,7 +633,7 @@ export function sessionLongerThanWindowsWarning(
  * saved either way: hours change after publishing, so this warns, never refuses.
  */
 export async function consultationPublishWarnings(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence" | "subscription">,
+  db: FeasibilityDb,
   params: { consultantProfileId: string; sessionMinutes: number },
   now: Date = new Date(),
 ): Promise<FeasibilityReason[]> {
