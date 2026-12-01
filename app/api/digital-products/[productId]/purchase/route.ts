@@ -70,6 +70,8 @@ export async function POST(request: Request, { params }: RouteParams) {
       { code: "REFUND_ACK_REQUIRED" },
     );
     if (acknowledged.error) return acknowledged.error;
+    // The buyer's acknowledgement is stored on the purchase this request creates; a resumed order keeps its own.
+    const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
     const [customerId, { buyerCountry, derived }] = await Promise.all([
@@ -175,6 +177,7 @@ export async function POST(request: Request, { params }: RouteParams) {
                 gatewayOrderId: order.id,
                 amountPaise: derived.amount,
                 status: "PENDING",
+                refundWindowAcknowledgedAt: acknowledgedAt,
               },
               select: { id: true },
             });

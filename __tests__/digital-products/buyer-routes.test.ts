@@ -92,6 +92,7 @@ interface Row {
   gatewayOrderId?: string;
   amountPaise: number;
   status: string;
+  refundWindowAcknowledgedAt?: Date;
 }
 const rows: Row[] = [];
 const stamp = jest.fn(async () => ({ count: 1 }));
@@ -294,6 +295,25 @@ it("mints one order at the quoted amount for overlapping purchases and refuses a
   expect(empty.status).toBe(409);
   expect((await empty.json()).code).toBe("NO_DELIVERABLE");
   expect(rows).toHaveLength(0);
+});
+
+it("records when the buyer acknowledged the refund window on a paid purchase, keeps the first on a resumed order and records none on a free claim", async () => {
+  const before = Date.now();
+  expect((await purchase(req(), params)).status).toBe(201);
+  const acknowledgedAt = rows[0].refundWindowAcknowledgedAt;
+  expect(acknowledgedAt).toBeInstanceOf(Date);
+  expect(acknowledgedAt?.getTime()).toBeGreaterThanOrEqual(before);
+  expect(acknowledgedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+
+  // A resumed order writes nothing, so the first acknowledgement stands.
+  expect((await purchase(req(), params)).status).toBe(200);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].refundWindowAcknowledgedAt).toBe(acknowledgedAt);
+
+  rows.length = 0;
+  product.pricePaise = 0;
+  expect((await claim(req(), params)).status).toBe(201);
+  expect(rows[0].refundWindowAcknowledgedAt).toBeUndefined();
 });
 
 it("refuses a paid purchase whose buyer did not acknowledge the refund window, before any order", async () => {
