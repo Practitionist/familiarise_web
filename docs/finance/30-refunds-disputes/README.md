@@ -39,7 +39,7 @@ flowchart LR
 ## What is shared
 
 - **One front door for refunds.** Every refund, whatever started it, goes through `refundBookingPayment`, which picks the gateway, in-ledger or credits rail from the payment's intent.
-- **Hard limits that apply to all three.** A payment can never have more refunded and charged back than it was paid: the `payment_refunds_within_amount` trigger refuses a `Refund` write that would exceed `Payment.amount` once chargebacks lost are counted. A live dispute blocks a new refund, and an uncascaded or pending refund blocks a payout.
+- **Hard limits that apply to all three.** A payment can never have more refunded and charged back than it was paid: the `payment_refunds_within_amount` trigger refuses a `Refund` write that would exceed `Payment.amount` once what the bank took on ended disputes is counted. A lost, charge-refunded or closed dispute counts its recorded deduction, or its whole disputed amount while none is recorded (₹10,000 paid and disputed, ₹4,000 taken: up to ₹6,000 can still be refunded). A live dispute blocks a new refund, and an uncascaded or pending refund blocks a payout.
 - **Money in integer paise, INR only, with balanced immutable journals.** See [the double-entry model](../20-ledger/01-double-entry-model.md).
 
 Legal credit-note and GST treatment is in [GST invoices and credit notes](../60-tax/02-gst-invoices-and-credit-notes.md). The support product that owns a complaint end to end is in [the support docs](../../support/README.md); its refund and hold doors are in [support money remedies](../../support/05-money-remedies.md).
