@@ -89,3 +89,32 @@ it("asks a free claim for no acknowledgement", () => {
     false,
   );
 });
+
+it("names the members-only refusal instead of saying the product is not available", async () => {
+  mockFetch.mockResolvedValueOnce({
+    ok: false,
+    status: 403,
+    json: async () => ({
+      error: "This product is not available",
+      code: "ORG_MEMBERSHIP_REQUIRED",
+    }),
+  } as unknown as Awaited<ReturnType<typeof mockFetch>>);
+  render(
+    <ProductPurchasePanel
+      productId="dp_1"
+      slug="guide-1"
+      title="Guide"
+      quote={null}
+      viewer={{ kind: "buyer" }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Get for free" }));
+  await waitFor(() =>
+    expect(mockToast).toHaveBeenCalledWith({
+      title: "You're not an active member",
+      description:
+        "This product is sold only to the organisation's active members.",
+      variant: "destructive",
+    }),
+  );
+});

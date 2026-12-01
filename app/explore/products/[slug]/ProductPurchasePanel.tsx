@@ -15,7 +15,9 @@ import { loadScript, reportPaymentsError } from "@/app/checkout/plans/utils";
 import { useCheckoutFlags } from "@/app/checkout/components/CheckoutFlags";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
+import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
+import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { useSession } from "@/lib/auth-client";
 import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
 import type {
@@ -63,6 +65,8 @@ const purchaseStatusSchema = z.object({
 });
 type PurchaseStatus = z.infer<typeof purchaseStatusSchema>["data"]["status"];
 
+const MEMBERS_ONLY =
+  "This product is sold only to the organisation's active members.";
 const POLL_FIRST_MS = 1_000;
 const POLL_MAX_MS = 5_000;
 const CONFIRM_BUDGET_MS = 60_000;
@@ -163,6 +167,18 @@ export function ProductPurchasePanel({
       description,
       variant: "destructive",
     });
+  /** A refused buy or claim: the members-only refusal has its own words. */
+  const refused = (body: unknown, fallback: string) => {
+    const parsed = apiErrorSchema.safeParse(body);
+    if (parsed.success && parsed.data.code === "ORG_MEMBERSHIP_REQUIRED") {
+      toast({
+        ...getErrorToast(ErrorTypes.ORG_MEMBERSHIP_REQUIRED, MEMBERS_ONLY),
+        variant: "destructive",
+      });
+      return;
+    }
+    failed(errorMessageFromBody(body, fallback));
+  };
 
   const settle = async (purchaseId: string) => {
     setBusy(true);
@@ -201,7 +217,7 @@ export function ProductPurchasePanel({
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
-        failed(errorMessageFromBody(body, "Couldn't add it to your library."));
+        refused(body, "Couldn't add it to your library.");
         router.refresh();
         return;
       }
@@ -228,7 +244,7 @@ export function ProductPurchasePanel({
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
-        failed(errorMessageFromBody(body, "Couldn't start the payment."));
+        refused(body, "Couldn't start the payment.");
         router.refresh();
         return;
       }

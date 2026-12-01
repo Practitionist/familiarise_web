@@ -101,6 +101,12 @@ export function UploadRow({
         >
           {label}
         </p>
+        {row.state === "checking" && (
+          <p className="text-muted-foreground">
+            The whole file is read before it uploads, so a large file can take a
+            while.
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-1">
         {row.state === "queued" && action("Remove", actions.onRemove)}

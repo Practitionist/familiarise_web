@@ -3,6 +3,11 @@ import { webcrypto } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+const mockToast = jest.fn();
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
+}));
+
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
 import {
   fingerprintLocalFile,
@@ -34,6 +39,9 @@ const slot = (over: Partial<UploadSlot> = {}): UploadSlot => ({
   refusal: null,
   hasRecording: false,
   liveUploadId: null,
+  uploadedCount: 1,
+  uploadLimit: 5,
+  addUntil: "2027-03-01T00:00:00.000Z",
   ...over,
 });
 
@@ -176,15 +184,26 @@ describe("RecordingUploadControl", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
+    // The limits are stated before a file is chosen.
+    expect(
+      screen.getByText(/1 of 5 uploaded recordings for this session\./),
+    ).toHaveTextContent("You can add one until 1 Mar 2027");
     const picker = screen.getByLabelText(/choose or drop the mp4/i);
     expect(picker).toBeDisabled();
+    expect(screen.getByText(/Tick the box to choose a file/)).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox"));
     expect(picker).not.toBeDisabled();
+    expect(screen.queryByText(/Tick the box to choose a file/)).toBeNull();
     fireEvent.change(picker, { target: { files: [file] } });
 
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
     );
+    // Verified: a passive confirmation.
+    expect(mockToast).toHaveBeenCalledWith({
+      title: "Recording added",
+      description: "It's on this session now.",
+    });
     const open = sent.find((s) => s.url.endsWith("/uploads"));
     const fingerprint = await fingerprintOf(file);
     expect(openUploadBodySchema.parse(open?.body)).toEqual({
@@ -464,6 +483,9 @@ describe("RecordingUploadControl", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
     );
+    expect(
+      screen.getByText(/whole file is read before it uploads/),
+    ).toBeTruthy();
     expect(calls()).toEqual(["GET /s-1"]);
 
     release();

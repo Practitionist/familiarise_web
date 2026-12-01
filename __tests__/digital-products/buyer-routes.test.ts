@@ -349,6 +349,32 @@ const downloadOnce = () =>
     params: Promise.resolve({ productId: "dp_1", assetId: "as_1" }),
   });
 
+it("sends a browser refused a download back with a notice instead of raw JSON", async () => {
+  const browserDownload = () =>
+    download(
+      new Request("http://localhost/x", { headers: { accept: "text/html" } }),
+      { params: Promise.resolve({ productId: "dp_1", assetId: "as_1" }) },
+    );
+  // Refunded: no live purchase to lock.
+  lockPurchase.mockResolvedValueOnce([]);
+  const refunded = await browserDownload();
+  expect(refunded.status).toBe(303);
+  expect(refunded.headers.get("location")).toBe(
+    "http://localhost/explore/products/guide-1?notice=not-entitled",
+  );
+  // Taken down: the product page is gone for buyers, so the Library explains it.
+  assetFindFirst.mockResolvedValueOnce({
+    ...asset(1, "VERIFIED"),
+    product: { consultantProfileId: "cp_owner", takenDownAt: new Date() },
+  });
+  const takenDown = await browserDownload();
+  expect(takenDown.status).toBe(303);
+  expect(takenDown.headers.get("location")).toBe(
+    "http://localhost/dashboard/go/library?tab=purchases",
+  );
+  expect(downloadCreate).not.toHaveBeenCalled();
+});
+
 it("locks the live purchase in the download transaction: revoked first, download first, repeat", async () => {
   // A refund committed first: no SUCCEEDED row to lock, no URL, no download row.
   lockPurchase.mockResolvedValueOnce([]);

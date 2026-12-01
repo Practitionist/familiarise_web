@@ -34,6 +34,8 @@ import {
 } from "@/lib/storage/multipart-client";
 import { uploadRejectCopy } from "@/lib/storage/multipart-contract";
 import type { UploadSlot } from "@/lib/stream/recording-upload-contract";
+import { useZonedFormat } from "@/lib/time/zoned-format";
+import { useToast } from "@/hooks/use-toast";
 
 /** Refusals the host can do nothing about here: no line, no button. */
 const SILENT = new Set([
@@ -95,6 +97,8 @@ export function RecordingUploadControl({
   slot,
 }: Readonly<{ appointmentId: string; slot: UploadSlot }>) {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const format = useZonedFormat();
   const attestId = useId();
   const resumeInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -105,6 +109,10 @@ export function RecordingUploadControl({
     livePath: slot.liveUploadId ? recordingUploadPath(slot.liveUploadId) : null,
     verify: verifyRecording,
     onDone: () => {
+      toast({
+        title: "Recording added",
+        description: "It's on this session now.",
+      });
       void queryClient.invalidateQueries({
         queryKey: recordingKeys.appointment(appointmentId),
       });
@@ -173,6 +181,12 @@ export function RecordingUploadControl({
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              {slot.uploadedCount} of {slot.uploadLimit} uploaded recordings for
+              this session.
+              {slot.addUntil &&
+                ` You can add one until ${format(slot.addUntil, "d MMM yyyy")}, when this session's recordings are deleted.`}
+            </p>
             {slot.hasRecording && (
               <p
                 role="note"
@@ -193,7 +207,14 @@ export function RecordingUploadControl({
                   Everyone on this recording was told it was being recorded.
                 </Label>
               </div>
-            ) : (
+            ) : null}
+            {group && !attested && (
+              <p className="text-xs text-muted-foreground">
+                Tick the box to choose a file: a group recording can be added
+                only if everyone on it was told.
+              </p>
+            )}
+            {!group && (
               <p className="text-xs text-muted-foreground">
                 The learner agreed to recording in the session lobby, so you can
                 add this session&apos;s recording.

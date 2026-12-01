@@ -653,6 +653,7 @@ export async function loadUploadSlots(
   const slots: UploadSlot[] = [];
   for (const [ordinal, row] of byOrdinal) {
     const own = row.multipartUploads.find((u) => u.uploadedById === userId);
+    const retentionDeadline = await retentionOf(prisma, row, now, chainEnds);
     slots.push({
       ordinal,
       occurrenceId: row.id,
@@ -661,11 +662,14 @@ export async function loadUploadSlots(
         consultantProfileId,
         attested: true,
         now,
-        retentionDeadline: await retentionOf(prisma, row, now, chainEnds),
+        retentionDeadline,
         selfUploadId: own?.id ?? null,
       }),
       hasRecording: (row.meeting?.recordings.length ?? 0) > 0,
       liveUploadId: own?.id ?? null,
+      uploadedCount: row.meeting?._count.recordings ?? 0,
+      uploadLimit: MAX_UPLOADED_RECORDINGS_PER_SESSION,
+      addUntil: retentionDeadline?.toISOString() ?? null,
     });
   }
   return slots;
