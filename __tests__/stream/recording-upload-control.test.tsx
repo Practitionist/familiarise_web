@@ -756,4 +756,149 @@ describe("upload row ownership", () => {
     await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
+
+  it("a part R2 refuses for good fails without Retry", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === "PUT") return json(null, 400);
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await screen.findByRole("button", { name: /remove talk\.mp4/i });
+    expect(
+      screen.queryByRole("button", { name: /retry talk\.mp4/i }),
+    ).toBeNull();
+  });
+
+  it("an expired session whose give-back fails can still be given back with Remove", async () => {
+    const file = mp4();
+    const fingerprint = await fingerprintOf(file);
+    let deletes = 0;
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/uploads")) {
+        return json({ code: "UPLOAD_IN_PROGRESS", uploadId: "s-1" }, 409);
+      }
+      if (url.endsWith("/parts")) return json({ code: "UPLOAD_EXPIRED" }, 410);
+      if (method === "DELETE") {
+        deletes += 1;
+        return deletes === 1
+          ? json({ code: "SERVER_ERROR" }, 503)
+          : json({ status: "ABORTED" });
+      }
+      return json({
+        ...sessionJson("OPEN", [], fingerprint),
+        sizeBytes: file.size,
+      });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    const remove = await screen.findByRole("button", {
+      name: /remove talk\.mp4/i,
+    });
+    await waitFor(() => expect(deletes).toBe(1));
+    fireEvent.click(remove);
+    await waitFor(() => expect(deletes).toBe(2));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("a session read that fails after a reload offers Retry, which restores the row", async () => {
+    let reads = 0;
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      reads += 1;
+      return reads === 1
+        ? json({ code: "SERVER_ERROR" }, 503)
+        : json({ ...sessionJson("OPEN"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    const retry = await screen.findByRole("button", { name: /retry/i });
+    expect(
+      screen.queryByRole("button", { name: /upload a recording/i }),
+    ).toBeNull();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+  });
+
+  it("sends no further verify once the control unmounts during a retry wait", async () => {
+    let verifies = 0;
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/verify")) {
+        verifies += 1;
+        return json({ code: "STORAGE_UNAVAILABLE" }, 503);
+      }
+      return json({ ...sessionJson("ASSEMBLED"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    const view = renderControl(slot({ liveUploadId: "s-1" }));
+    await waitFor(() => expect(verifies).toBe(1));
+    view.unmount();
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(verifies).toBe(1);
+  }, 10_000);
+
+  it("Retry after a verify answer was lost finishes a DONE upload instead of sending parts", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    let verifies = 0;
+    let done = false;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (url.endsWith("/uploads")) {
+        const body = JSON.parse(String(init.body));
+        return json(
+          {
+            ...sessionJson("OPEN", [], body.contentFingerprint),
+            sizeBytes: file.size,
+          },
+          201,
+        );
+      }
+      if (url.endsWith("/verify")) {
+        sent.push({ method, url, body: null });
+        verifies += 1;
+        if (verifies <= 3) {
+          // The server committed the recording, but its answer never arrived.
+          done = true;
+          return json({ code: "STORAGE_UNAVAILABLE" }, 503);
+        }
+        return json({ status: "DONE", recordingId: "r-1" });
+      }
+      if (method === "GET") {
+        sent.push({ method, url, body: null });
+        return json({
+          ...sessionJson(done ? "DONE" : "OPEN"),
+          sizeBytes: file.size,
+        });
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    const retry = await screen.findByRole(
+      "button",
+      { name: /retry talk\.mp4/i },
+      { timeout: 10_000 },
+    );
+    const partsBefore = calls().filter((c) => c.endsWith("/parts")).length;
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(calls().filter((c) => c.endsWith("/parts")).length).toBe(
+      partsBefore,
+    );
+  }, 20_000);
 });
