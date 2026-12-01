@@ -43,6 +43,11 @@ import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { cleanupAbandonedPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { buildSupportContext } from "../../../lib/support/context";
+import {
+  classSeriesLedgers,
+  releasedSeatOwedTx,
+} from "../../../lib/payments/operations/event-refunds";
+import { seriesCancelRefundPaise } from "../../../lib/booking/class-series";
 
 refundOnRowsEachTest();
 
@@ -100,7 +105,11 @@ async function heldAt(
   });
 }
 
-it("a seat bought again after session 1 started is no party to it and is refunded nothing for it; a seat held before it is", async () => {
+/**
+ * A ₹1,000 two-session class: the lapsed buyer held at 09:30 and lapsed, session 1 ran 10:00 to 10:15, and at
+ * 10:20 the lapsed buyer bought session 2 again for ₹500 and paid; the control held at 09:55 and paid at 10:02.
+ */
+async function rebuyAfterSession1() {
   anchor = Date.now();
   const cls = await seedTwoSessionClass();
   const [first] = cls.occurrenceIds;
@@ -128,6 +137,11 @@ it("a seat bought again after session 1 started is no party to it and is refunde
   const rebought = await orderOf(cls, lapsed.userId);
   expect(Number(rebought.amount)).toBe(PRICE / 2);
   await capture(cls, lapsed.userId, new Date());
+  return { cls, first, session1, lapsed, control };
+}
+
+it("a seat bought again after session 1 started is no party to it and is refunded nothing for it; a seat held before it is", async () => {
+  const { cls, first, session1, lapsed, control } = await rebuyAfterSession1();
   const seatOf = (userId: string) =>
     prisma.appointmentParticipant.findFirstOrThrow({
       where: { appointmentId: cls.appointmentId, userId },
@@ -179,4 +193,29 @@ it("a seat bought again after session 1 started is no party to it and is refunde
   expect(await refundedFor(control.userId)).toEqual([
     [`occ:${first}`, PRICE / 2],
   ]);
+});
+
+it("a series cancel and a release owe the re-bought seat the session it paid for, not the one before its paid hold", async () => {
+  const { cls, first, lapsed } = await rebuyAfterSession1();
+  await prisma.appointmentOccurrence.update({
+    where: { id: first },
+    data: { completionStatus: "COMPLETED" },
+  });
+  const rebought = await orderOf(cls, lapsed.userId);
+
+  const ledger = (await classSeriesLedgers(cls.classId)).get(rebought.id);
+  expect(seriesCancelRefundPaise(ledger!, rebought.amount)).toBe(
+    BigInt(PRICE / 2),
+  );
+
+  const owed = await prisma.$transaction((tx) =>
+    releasedSeatOwedTx(tx, {
+      appointmentId: cls.appointmentId,
+      userId: lapsed.userId,
+      payment: { ...rebought, refunds: [], disputes: [] },
+      releasedAt: new Date(),
+      cause: "database tier",
+    }),
+  );
+  expect(owed).toEqual({ amountPaise: PRICE / 2 });
 });
