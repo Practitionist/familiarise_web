@@ -4,6 +4,7 @@
 
 const mockFindMany = jest.fn();
 const mockCount = jest.fn();
+jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
