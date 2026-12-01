@@ -162,7 +162,11 @@ jest.mock("@/lib/booking/dispute-freeze", () => {
 
 import { razorpayWebhookEnvelopeSchema } from "@/schemas/webhooks/razorpay";
 import { processRazorpayWebhookEvent } from "@/app/api/webhooks/razorpay-dispatch";
-import { DeferSignal, handleDisputeCreated } from "@/app/api/webhooks/utils";
+import {
+  DeferSignal,
+  handleDisputeCreated,
+  recordDisputeDeductionTx,
+} from "@/app/api/webhooks/utils";
 import { reconcileDisputes } from "@/scripts/disputes/reconcile-disputes";
 import { notifyDisputeCreated, notifyDisputeResolved } from "@/lib/novu";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
@@ -1373,6 +1377,63 @@ describe("the amount a lost dispute settles on, through each caller", () => {
       ]);
     },
   );
+
+  describe("an operator recording the figure from the gateway's dashboard", () => {
+    const rowId = () =>
+      String(world.disputes.find((d) => d.disputeId === TRIAL.id)?.id);
+    const record = (paise: number) =>
+      mockRunTransaction((t) => recordDisputeDeductionTx(t, rowId(), paise));
+
+    test("settles once on it, and a webhook replay carrying a figure afterwards settles nothing", async () => {
+      seedPaidTrial();
+      await verdict("webhook", "lost", null);
+
+      await expect(record(5_000)).resolves.toMatchObject({
+        deductedAmountPaise: 5_000,
+      });
+      await figureArrives("lost", 5_000);
+
+      expect(settledOn()).toEqual(SETTLED_ON_5000);
+      expect(verdicts()).toHaveLength(1);
+    });
+
+    test("is refused once the figure is recorded, so a webhook that won first is not settled twice", async () => {
+      seedPaidTrial();
+      await verdict("webhook", "lost", null);
+      await figureArrives("lost", 5_000);
+
+      await expect(record(5_000)).rejects.toMatchObject({
+        code: "FIGURE_ALREADY_RECORDED",
+      });
+      expect(settledOn()).toEqual(SETTLED_ON_5000);
+    });
+
+    test.each([
+      ["a lost dispute recorded as 0: a loss took money", "lost", 0],
+      ["more than was disputed", "lost", 11_301],
+    ] as const)("refuses %s", async (_label, status, paise) => {
+      seedPaidTrial();
+      await verdict("webhook", status, null);
+
+      await expect(record(paise)).rejects.toMatchObject({
+        code: "INVALID_FIGURE",
+      });
+      expect(settledOn()).toEqual(NOTHING_FINAL);
+    });
+
+    test("refuses a dispute that is not waiting for its figure", async () => {
+      seedPaidTrial();
+      await deliver("payment.dispute.created", {
+        ...TRIAL,
+        status: "open",
+        phase: "chargeback",
+      });
+
+      await expect(record(5_000)).rejects.toMatchObject({
+        code: "NOT_AWAITING_FIGURE",
+      });
+    });
+  });
 
   test("a loss with no figure whose figure arrives as 0 releases the holds and settles the booking in the platform's favour, once", async () => {
     seedSubscription();

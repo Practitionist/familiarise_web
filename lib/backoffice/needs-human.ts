@@ -164,6 +164,7 @@ export async function readStuckOwedRefunds(now = new Date()) {
         where: { OR: [LIVE_DISPUTE, figureOverdue] },
         orderBy: { updatedAt: "asc" },
         select: {
+          id: true,
           status: true,
           deductedAmountPaise: true,
           decidedAt: true,
@@ -192,7 +193,7 @@ export async function readStuckOwedRefunds(now = new Date()) {
       live
         ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
         : decidedOn
-          ? `${who} is owed a refund of ${owed} on ${booking} that waits for what the bank took on a dispute closed on ${formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE })}, and no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. Find the figure on the gateway's dispute page; the refund goes out by itself, less that figure, once the figure reaches us.`
+          ? `${who} is owed a refund of ${owed} on ${booking} that waits for what the bank took on a dispute closed on ${formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE })}, and no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the refund then goes out by itself, less that amount.`
           : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
     } Its earnings stay held until this is settled.`;
     return {
@@ -205,6 +206,8 @@ export async function readStuckOwedRefunds(now = new Date()) {
       occurrenceId: null,
       unitPaise: null,
       kind: "stuck-owed-refund" as const,
+      /** The dispute whose missing figure an operator may record. */
+      disputeRowId: awaiting && decidedOn ? awaiting.id : null,
       caseId: null,
       creditPlan: false,
     };

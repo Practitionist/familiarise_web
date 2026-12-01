@@ -1715,6 +1715,87 @@ async function fillUnrecordedDeduction(
   return settlement;
 }
 
+/** Why an operator's figure for a dispute was not recorded. */
+export class DisputeDeductionRefusal extends Error {
+  constructor(
+    readonly code:
+      | "NOT_FOUND"
+      | "NOT_AWAITING_FIGURE"
+      | "FIGURE_ALREADY_RECORDED"
+      | "INVALID_FIGURE",
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "DisputeDeductionRefusal";
+  }
+}
+
+/**
+ * An operator records what the bank took on a dispute decided against the
+ * platform with no figure, read from the gateway's dashboard: the same fill
+ * and settlement as a replay, through the same compare-and-set, so a webhook
+ * that records it first wins and this one is refused.
+ */
+export async function recordDisputeDeductionTx(
+  tx: Tx,
+  disputeRowId: string,
+  figurePaise: number,
+): Promise<{
+  deductedAmountPaise: number;
+  settlement: DisputeVerdictSettlement;
+}> {
+  const dispute = await tx.dispute.findUnique({
+    where: { id: disputeRowId },
+    include: { payment: { select: { id: true, amount: true } } },
+  });
+  if (!dispute) {
+    throw new DisputeDeductionRefusal("NOT_FOUND", "Dispute not found", 404);
+  }
+  if (
+    !disputeKeepsBookingFrozen(dispute) ||
+    !TERMINAL_DISPUTE_STATUSES.has(dispute.status)
+  ) {
+    throw new DisputeDeductionRefusal(
+      dispute.deductedAmountPaise === null
+        ? "NOT_AWAITING_FIGURE"
+        : "FIGURE_ALREADY_RECORDED",
+      dispute.deductedAmountPaise === null
+        ? "This dispute is not decided against us with a missing amount."
+        : "The amount the bank took is already recorded for this dispute.",
+      409,
+    );
+  }
+  if (
+    !Number.isSafeInteger(figurePaise) ||
+    figurePaise < 0 ||
+    figurePaise > dispute.amountPaise ||
+    (figurePaise === 0 && dispute.status !== "CLOSED")
+  ) {
+    throw new DisputeDeductionRefusal(
+      "INVALID_FIGURE",
+      dispute.status === "CLOSED"
+        ? "Enter what the bank took, from 0 up to the disputed amount."
+        : "A lost dispute took money: enter what the bank took, above 0 and up to the disputed amount.",
+      400,
+    );
+  }
+  const settlement = await fillUnrecordedDeduction(
+    tx,
+    dispute,
+    dispute.status,
+    figurePaise,
+  );
+  if (!settlement) {
+    throw new DisputeDeductionRefusal(
+      "FIGURE_ALREADY_RECORDED",
+      "The amount the bank took was recorded meanwhile; nothing more was settled.",
+      409,
+    );
+  }
+  return { deductedAmountPaise: figurePaise, settlement };
+}
+
 /** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
 const DISPUTE_BEFORE_JOURNAL = "dispute_before_booking_journal";
 
@@ -1765,7 +1846,7 @@ async function reportFirstSeenSettlement(
 }
 
 /** Pages operations about paid shares a lost dispute booked as receivables; after the settlement commits. */
-function reportConsultantClawbackPage(
+export function reportConsultantClawbackPage(
   page: NonNullable<LostDisputeSettlement["consultantClawbackPage"]>,
 ): void {
   void recordSystemErrorSafe({

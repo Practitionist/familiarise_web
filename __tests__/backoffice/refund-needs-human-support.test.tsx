@@ -97,3 +97,43 @@ it("keeps a session-count remedy's record refs in its details, not its message",
     "/dashboard/admin/support/c_case_2",
   );
 });
+
+it("offers Record the amount taken on a refund waiting seven days for a dispute's figure, and nowhere else", async () => {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      items: [
+        {
+          id: "stuck-owed:pay_3",
+          message:
+            "Asha Rao is owed a refund of ₹6,000.00 on a booking that waits for what the bank took on a dispute closed on 1 Dec 2026, and no figure has arrived in 7 days.",
+          createdAt: "2026-12-08T00:00:00.000Z",
+          paymentId: "pay_3",
+          kind: "stuck-owed-refund",
+          disputeRowId: "dsp_row_3",
+        },
+        {
+          id: "stuck-owed:pay_4",
+          message: "Ravi is owed a refund of ₹500.00 that failed 3 times.",
+          createdAt: "2026-12-08T00:00:00.000Z",
+          paymentId: "pay_4",
+          kind: "stuck-owed-refund",
+          disputeRowId: null,
+        },
+      ],
+    }),
+  });
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <RefundDoorsPanel />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Asha Rao is owed/)).toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button", { name: "Record the amount taken" }),
+  ).toHaveLength(1);
+});
