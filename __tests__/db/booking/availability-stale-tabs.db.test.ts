@@ -16,6 +16,29 @@ jest.mock("../../../lib/data/public-cache", () => ({
   purgeExpertSurfaces: () => undefined,
 }));
 
+// A route's seam between its first reads and its transaction: a one-shot hook
+// runs there, standing in for another request that commits first.
+const beforeNextTransaction: { current: (() => Promise<void>) | null } = {
+  current: null,
+};
+jest.mock("../../../lib/db/serializable-retry", () => {
+  const actual = jest.requireActual<
+    typeof import("../../../lib/db/serializable-retry")
+  >("../../../lib/db/serializable-retry");
+  return {
+    ...actual,
+    withSerializableRetry: async <T>(
+      fn: () => Promise<T>,
+      maxRetries?: number,
+    ) => {
+      const hook = beforeNextTransaction.current;
+      beforeNextTransaction.current = null;
+      if (hook) await hook();
+      return actual.withSerializableRetry(fn, maxRetries);
+    },
+  };
+});
+
 import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
 import { POST as convertZone } from "../../../app/api/scheduling/availability/weekly/zone/route";
 
@@ -277,4 +300,43 @@ it("a stale Availability tab cannot undo a time-zone conversion", async () => {
     "Europe/London TUESDAY 1080-1200",
     "Europe/London TUESDAY 600-720",
   ]);
+});
+
+it("a conversion refuses when the profile zone changes after its first read", async () => {
+  const host = await expertWithBothWindows();
+  await prisma.user.update({
+    where: { id: host.userId },
+    data: { timezone: "Europe/London" },
+  });
+  beforeNextTransaction.current = async () => {
+    await prisma.user.update({
+      where: { id: host.userId },
+      data: { timezone: "America/New_York" },
+    });
+  };
+
+  const converted = await convertTo("Europe/London");
+
+  expect(converted.status).toBe(409);
+  expect(((await converted.json()) as { code?: string }).code).toBe(
+    "ZONE_NOT_PROFILE_ZONE",
+  );
+  expect(await weeklyRows(host)).toEqual([
+    "Asia/Kolkata TUESDAY 1080-1200",
+    "Asia/Kolkata TUESDAY 600-720",
+  ]);
+});
+
+it("an hours save then a conversion: the conversion moves the saved hours", async () => {
+  const host = await expertWithBothWindows();
+  expect((await saveHours(host, await loadTab(host), morningOnly)).status).toBe(
+    200,
+  );
+  await prisma.user.update({
+    where: { id: host.userId },
+    data: { timezone: "Europe/London" },
+  });
+
+  expect((await convertTo("Europe/London")).status).toBe(200);
+  expect(await weeklyRows(host)).toEqual(["Europe/London TUESDAY 600-720"]);
 });
