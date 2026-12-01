@@ -6,6 +6,7 @@ import {
   CronLockUnavailableError,
 } from "@/lib/cron/cron-lock-errors";
 import { isPoolExhaustion, isUniqueViolation } from "@/lib/db/pg-errors";
+import type { PrismaLike } from "@/lib/prisma";
 import { jobOutcome } from "@/lib/cron/job-outcome";
 import {
   currentRun,
@@ -118,8 +119,10 @@ async function touchRedisHeartbeat(): Promise<void> {
  */
 export async function readJobCheckpoint(
   jobName: string,
+  db?: Pick<PrismaLike, "$queryRaw">,
 ): Promise<string | null> {
-  const { default: prisma } = await import("@/lib/prisma");
+  // A caller inside a transaction reads through it; the pool may hold one connection.
+  const prisma = db ?? (await import("@/lib/prisma")).default;
   // Prisma's JSON filters cannot test for a key, and a missing key differs from a JSON null only in SQL.
   const rows = await prisma.$queryRaw<{ result: unknown }[]>`
     SELECT "result" FROM "SystemJobExecution"

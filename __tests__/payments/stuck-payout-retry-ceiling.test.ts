@@ -25,6 +25,7 @@ type Where = Record<string, unknown>;
 /** Enough of Prisma's WHERE and update data to drive the rows below. */
 function matches(row: Row, where: Where): boolean {
   return Object.entries(where).every(([k, v]) => {
+    if (k === "OR") return (v as Where[]).some((w) => matches(row, w));
     if (v === null) return (row[k] ?? null) === null;
     if (v instanceof Date) return (row[k] as Date)?.getTime() === v.getTime();
     if (v && typeof v === "object") {
@@ -40,7 +41,10 @@ function matches(row: Row, where: Where): boolean {
       if ("not" in op) return (row[k] ?? null) !== (op as { not: unknown }).not;
       if (op.in) return op.in.includes(row[k]);
       if (op.notIn) return !op.notIn.includes(row[k]);
-      if (op.lt !== undefined) return (row[k] as number) < (op.lt as number);
+      if (op.lt !== undefined) {
+        const actual = row[k] ?? null;
+        return actual !== null && (actual as number) < (op.lt as number);
+      }
       throw new Error(`matches: unsupported filter on ${k}`);
     }
     return row[k] === v;
@@ -288,7 +292,10 @@ import {
   PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts/shared-lifecycle";
-import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
+import {
+  handleStuckPayouts,
+  hasStuckPayoutWork,
+} from "../../scripts/payouts/handle-stuck-payouts";
 
 /** A day passes, so the job sees the row as stuck. */
 const age = () => {
@@ -1378,24 +1385,87 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
     expect(mockPayout.failureReason).toBeNull();
   });
 
-  it.each<[string, (fp: string) => string | null]>([
-    ["a first run with nothing stored", () => null],
-    ["an unchanged account", (fp) => fp],
+  const { reportSentryError } = jest.requireMock(
+    "../../lib/observability/report",
+  ) as { reportSentryError: jest.Mock };
+  /** A run with nothing staged and nothing stored records the account and finds nothing to report. */
+  const recordedFingerprint = async () => {
+    Object.assign(mockPayout, { status: "COMPLETED" });
+    mockReadCheckpoint.mockResolvedValue(null);
+    const run = await handleStuckPayouts();
+    expect(run).toMatchObject({ success: true, parked: [], errors: [] });
+    expect(run.checkpoint).toMatch(CHECKPOINT);
+    expect(reportSentryError).not.toHaveBeenCalled();
+    mockPayout.status = "PROCESSING";
+    return run.checkpoint as string;
+  };
+
+  it("with no fingerprint stored, a payout staged before the run is parked as unverifiable: not looked up, not retried, and the run judges nothing", async () => {
+    mockReadCheckpoint.mockResolvedValue(null);
+
+    const run = await handleStuckPayouts();
+
+    expect(listPayouts).not.toHaveBeenCalled();
+    expect(createPayout).not.toHaveBeenCalled();
+    expectParked("DEBIT_ACCOUNT_UNVERIFIED");
+    expect(run).toMatchObject({ parked: ["po_1"], totalProcessed: 0 });
+    // None is left unparked, so the account is recorded for the next run.
+    expect(run.checkpoint).toMatch(CHECKPOINT);
+  });
+
+  it("with no fingerprint stored, a payout staged after the run began is left to its own send", async () => {
+    mockReadCheckpoint.mockResolvedValue(null);
+    mockPayout.tdsDeductedAt = new Date(Date.now() + 1_000);
+
+    const run = await handleStuckPayouts();
+
+    expect(run.parked).toEqual([]);
+    expect(mockPayout.needsReconciliationAt).toBeNull();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(run.checkpoint).toMatch(CHECKPOINT);
+  });
+
+  it("an unchanged account parks nothing, retries as usual and keeps the fingerprint", async () => {
+    const fingerprint = await recordedFingerprint();
+    age();
+    mockReadCheckpoint.mockResolvedValue(fingerprint);
+
+    const run = await handleStuckPayouts();
+
+    expect(run.checkpoint).toBe(fingerprint);
+    expect(run.parked).toEqual([]);
+    expect(createPayout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, string | null, boolean]>([
+    ["no fingerprint is stored", null, true],
+    [
+      "another account's fingerprint is stored",
+      "debit-account:0000000000000000",
+      true,
+    ],
+    ["this account's fingerprint is stored", "same", false],
   ])(
-    "%s parks nothing, retries as usual and keeps the fingerprint",
-    async (_l, stored) => {
-      mockReadCheckpoint.mockResolvedValue(null);
-      const fingerprint = (await handleStuckPayouts()).checkpoint as string;
-      expect(fingerprint).toMatch(CHECKPOINT);
-      createPayout.mockClear();
-      age();
-      mockReadCheckpoint.mockResolvedValue(stored(fingerprint));
+    "the job has work when %s, with no payout stuck",
+    async (_l, stored, work) => {
+      const fingerprint = await recordedFingerprint();
+      mockPayout.status = "COMPLETED";
+      const db = {
+        ...mockDb,
+        consultantPayout: { findFirst: async () => null },
+        organizationPayout: { findFirst: async () => null },
+      } as unknown as Parameters<typeof hasStuckPayoutWork>[0];
+      mockReadCheckpoint.mockResolvedValue(
+        stored === "same" ? fingerprint : stored,
+      );
 
-      const run = await handleStuckPayouts();
-
-      expect(run.checkpoint).toBe(fingerprint);
-      expect(run.parked).toEqual([]);
-      expect(createPayout).toHaveBeenCalledTimes(1);
+      await expect(
+        hasStuckPayoutWork(db, new Date(), () => false),
+      ).resolves.toBe(work);
+      expect(mockReadCheckpoint).toHaveBeenLastCalledWith(
+        "handle-stuck-payouts",
+        db,
+      );
     },
   );
 });

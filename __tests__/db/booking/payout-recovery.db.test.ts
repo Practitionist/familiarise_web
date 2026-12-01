@@ -66,8 +66,17 @@ const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 /** Only this file's payouts get a gateway answer; any other stuck row in the shared database reads as a lookup error and is held. */
 let mine: Set<string>;
 
+let savedDebitAccount: string | undefined;
 beforeAll(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
+  // No debit account is configured, so the job compares none: its debit-account pass would park every staged payout in the shared database.
+  savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
+});
+afterAll(() => {
+  if (savedDebitAccount !== undefined) {
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
+  }
 });
 beforeEach(() => {
   jest.clearAllMocks();

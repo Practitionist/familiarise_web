@@ -382,7 +382,9 @@ export type PayoutParkCause =
   /** The row carries a gateway payout id the gateway says it does not know. */
   | "UNKNOWN_GATEWAY_ID"
   /** The RazorpayX debit account changed after the payout was first sent, so a lookup or a retry now asks the wrong account. */
-  | "DEBIT_ACCOUNT_CHANGED";
+  | "DEBIT_ACCOUNT_CHANGED"
+  /** No debit account was on record when the payout was staged, so the account a lookup or a retry would ask cannot be shown to be the one it was sent from. */
+  | "DEBIT_ACCOUNT_UNVERIFIED";
 
 /** What one retry in place of a staged payout did. */
 export type StagedPayoutRetry =
