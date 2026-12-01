@@ -45,6 +45,7 @@ import {
   refusedOrphanCursors,
 } from "@/lib/backoffice/refused-orphan-pages";
 import { formatFileSize } from "@/lib/documents/document-utils";
+import { reportSentryError } from "@/lib/observability/report";
 import { keptUntilText } from "@/lib/stream/recording-copy";
 import { auditOperatorRecordingAccess } from "@/lib/stream/recording-operator-access";
 import { OperatorTimeStack } from "@/lib/time/operator-time";
@@ -196,7 +197,14 @@ export default async function BackofficeRecordingsPage({
       ...uploads.settled.rows,
     ].flatMap((r) => (r.organizationId ? [r.organizationId] : [])),
   });
-  const refusedPages = await refusedOrphanCursors();
+  // Only the review degrades on an unreadable checkpoint; the lists and their audit above stay fail-closed.
+  const refusedPages = await refusedOrphanCursors().catch((error: unknown) => {
+    reportSentryError(error, {
+      subsystem: "stream",
+      op: "recording-orphans.checkpoint",
+    });
+    return null;
+  });
   const here = `${cap.basePath}/recordings`;
   // Every list's filters and page, so paging one list keeps the others where they are.
   const state = {
@@ -213,6 +221,19 @@ export default async function BackofficeRecordingsPage({
     ...state,
     [param]: undefined,
   });
+  // Each filter form keeps the other lists' filters and pages, and restarts only its own lists at page 1.
+  const recordingQuery = {
+    status: state.status,
+    storage: state.storage,
+    origin: state.origin,
+    attention: state.attention,
+    page: state.page,
+  };
+  const uploadQuery = {
+    purpose: state.purpose,
+    livePage: state.livePage,
+    settledPage: state.settledPage,
+  };
 
   return (
     <>
@@ -221,13 +242,20 @@ export default async function BackofficeRecordingsPage({
         description="Every session recording, newest first, and the upload sessions in flight. No recording can be changed or played here."
       />
       <DashboardContent>
-        {refusedPages.length > 0 ? (
+        {refusedPages === null ? (
+          <p role="alert" className="mb-6 text-sm text-destructive">
+            The bucket pages the sweep refused could not be read. Reload to try
+            again.
+          </p>
+        ) : null}
+        {refusedPages && refusedPages.length > 0 ? (
           <RefusedOrphanPagesPanel
             canDelete={can(cap, ORPHAN_DELETE_SURFACE)}
           />
         ) : null}
         <ListFilterForm
           action={here}
+          keep={uploadQuery}
           selects={[
             {
               name: "status",
@@ -342,11 +370,12 @@ export default async function BackofficeRecordingsPage({
 
         <Section
           title="Upload sessions"
-          description="Live uploads, oldest first, and the uploads that settled in the last 7 days, newest first."
+          description="Live uploads, oldest first, and the uploads that settled in the last 7 days, the most recently settled first."
           className="mt-8"
         >
           <ListFilterForm
             action={here}
+            keep={recordingQuery}
             selects={[
               {
                 name: "purpose",

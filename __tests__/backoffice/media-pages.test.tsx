@@ -19,6 +19,11 @@ jest.mock("@/lib/auth-session-lookup", () => ({
   lookupSession: async () => ({ kind: "found", session: mockSession() }),
 }));
 jest.mock("@sentry/nextjs", () => ({}));
+const mockReportError = jest.fn();
+jest.mock("@/lib/observability/report", () => ({
+  ...jest.requireActual("@/lib/observability/report"),
+  reportSentryError: (...args: unknown[]) => mockReportError(...args),
+}));
 jest.mock("@/lib/observability/identity", () => ({
   setSentryIdentityFromSession: jest.fn(),
   setSentryOrgContext: jest.fn(),
@@ -555,6 +560,66 @@ describe("Recordings page", () => {
     );
     mockRefusedCursors.mockResolvedValue([""]);
     expect(await recordingsPage()).toContain("Bucket pages the sweep refused");
+  });
+
+  it("keeps the lists and their audit when the sweep's checkpoint cannot be read, and says so in the review's place", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    mockRefusedCursors.mockRejectedValue(new Error("checkpoint unreadable"));
+    const html = await recordingsPage();
+    expect(mockAudit).toHaveBeenCalledTimes(1);
+    expect(html).toContain("Systems design");
+    expect(html).toContain("batch-3.mp4");
+    expect(html).toContain(
+      "The bucket pages the sweep refused could not be read. Reload to try again.",
+    );
+    expect(html).not.toContain("Bucket pages the sweep refused<");
+    expect(mockReportError).toHaveBeenCalledTimes(1);
+
+    // The audit stays fail-closed whatever the checkpoint does.
+    mockOrgAuditCreateMany.mockRejectedValue(new Error("audit sink down"));
+    mockReadRecordings.mockResolvedValue({
+      rows: [{ ...recording, organizationId: "org-a" }],
+      total: 1,
+      page: 1,
+    });
+    await expect(recordingsPage()).rejects.toThrow("audit sink down");
+  });
+
+  it("carries the other list's filters and pages through each filter form's Apply and Clear", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    const html = await recordingsPage({
+      status: "FAILED",
+      attention: "1",
+      page: "2",
+      purpose: "PRODUCT_ASSET",
+      livePage: "3",
+      settledPage: "4",
+    });
+    const forms = html.split("<form").slice(1);
+    expect(forms).toHaveLength(2);
+    const [recordingForm, uploadForm] = forms;
+    const hidden = (form: string) =>
+      [...form.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)]
+        .map(([, name, value]) => `${name}=${value}`)
+        .sort();
+    // Applying the recording filters keeps the upload lists as they are and starts the recordings at page 1.
+    expect(hidden(recordingForm)).toEqual([
+      "livePage=3",
+      "purpose=PRODUCT_ASSET",
+      "settledPage=4",
+    ]);
+    expect(recordingForm).toContain(
+      'href="/dashboard/staff/recordings?purpose=PRODUCT_ASSET&amp;livePage=3&amp;settledPage=4"',
+    );
+    // Applying the upload filter keeps the recordings as they are and starts both upload lists at page 1.
+    expect(hidden(uploadForm)).toEqual([
+      "attention=1",
+      "page=2",
+      "status=FAILED",
+    ]);
+    expect(uploadForm).toContain(
+      'href="/dashboard/staff/recordings?status=FAILED&amp;attention=1&amp;page=2"',
+    );
   });
 
   it("offers no playback and prints no storage location", async () => {

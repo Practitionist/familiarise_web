@@ -352,7 +352,7 @@ async function readUploadPage(
 
 /**
  * Live uploads oldest first, so no newer session hides one, and those settled
- * in the last 7 days newest first; each list paged on its own.
+ * in the last 7 days the most recently settled first; each list paged on its own.
  */
 export async function readUploadSessions(
   { purpose, livePage, settledPage }: UploadListParams,
@@ -374,7 +374,7 @@ export async function readUploadSessions(
         updatedAt: { gte: new Date(now.getTime() - RECENT_UPLOAD_MS) },
         ...ofPurpose,
       },
-      [{ createdAt: "desc" }, { id: "desc" }],
+      [{ updatedAt: "desc" }, { id: "desc" }],
       settledPage,
     ),
   ]);

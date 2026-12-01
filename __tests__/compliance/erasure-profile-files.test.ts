@@ -358,6 +358,25 @@ describe("scrubUser and the files a profile names", () => {
     });
   });
 
+  it("marks the expert profile deleted before the booking gate reads, so an unpaid sale cannot slip past both the gate and the departing-plan read", async () => {
+    await scrubUser(db as never, USER);
+
+    const inTx = calls.filter((c) => c.client === "tx");
+    const marked = inTx.findIndex(
+      (c) =>
+        c.model === "consultantProfile" &&
+        c.method === "updateMany" &&
+        JSON.stringify(c.args).includes('"deletedAt"'),
+    );
+    const gate = inTx.findIndex(
+      (c) => c.model === "consultantProfile" && c.method === "findFirst",
+    );
+    const planRead = inTx.findIndex((c) => c.model === "consultationPlan");
+    expect(marked).toBeGreaterThan(-1);
+    expect(marked).toBeLessThan(gate);
+    expect(gate).toBeLessThan(planRead);
+  });
+
   it("deletes every object after commit through removeObjects, folder contents included", async () => {
     const result = await scrubUser(db as never, USER);
 

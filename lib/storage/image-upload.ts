@@ -175,13 +175,17 @@ async function readPlanCover(
 /** "won" wrote `next`; "lost" found another value; "erased" found the owning user erased. */
 type SwapOutcome = "won" | "lost" | "erased";
 
-/** A user-owned swap under the owner's share lock, so a commit never lands on an erased user. */
+/**
+ * A user-owned swap under the owner's row lock, so a commit never lands on an erased user.
+ * A swap of the user's own row takes the write lock, so two swaps queue instead of deadlocking.
+ */
 async function swapForLiveUser(
   userId: string,
+  lock: "share" | "write",
   swap: (tx: Tx) => Promise<{ count: number }>,
 ): Promise<SwapOutcome> {
   return prisma.$transaction(async (tx) => {
-    if (!(await lockUnerasedUserTx(tx, userId))) return "erased";
+    if (!(await lockUnerasedUserTx(tx, userId, lock))) return "erased";
     return (await swap(tx)).count === 1 ? "won" : "lost";
   });
 }
@@ -196,14 +200,14 @@ async function swapColumn(
   const outcome = (won: boolean): SwapOutcome => (won ? "won" : "lost");
   switch (owner.target) {
     case "AVATAR":
-      return swapForLiveUser(owner.userId, (tx) =>
+      return swapForLiveUser(owner.userId, "write", (tx) =>
         tx.user.updateMany({
           where: { id: owner.userId, image: previous, erasedAt: null },
           data: { image: next },
         }),
       );
     case "DISPLAY_IMAGE":
-      return swapForLiveUser(owner.userId, (tx) =>
+      return swapForLiveUser(owner.userId, "write", (tx) =>
         tx.user.updateMany({
           where: {
             id: owner.userId,
@@ -215,7 +219,7 @@ async function swapColumn(
       );
     case "CONSULTANT_COVER": {
       // The owner predicate rides in the same statement as the swap.
-      const swapped = await swapForLiveUser(owner.userId, (tx) =>
+      const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
         tx.consultantProfile.updateMany({
           where: {
             id: owner.consultantProfileId,

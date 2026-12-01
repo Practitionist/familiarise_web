@@ -2,16 +2,23 @@ import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
 
+const ROW_LOCK = {
+  share: Prisma.sql`FOR SHARE`,
+  write: Prisma.sql`FOR NO KEY UPDATE`,
+} as const;
+
 /**
- * Share-locks the user's row while the user is not erased; false once erased or gone.
+ * Locks the user's row while the user is not erased; false once erased or gone.
  * The scrub updates that row first, so a commit holding this lock lands before the scrub's reads or is refused.
+ * `write` is for a commit that then updates this row: two share holders upgrading to a write would deadlock.
  */
 export async function lockUnerasedUserTx(
   tx: Tx,
   userId: string,
+  mode: keyof typeof ROW_LOCK = "share",
 ): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>(
-    Prisma.sql`SELECT u."id" FROM users u WHERE u."id" = ${userId} AND u."erasedAt" IS NULL FOR SHARE`,
+    Prisma.sql`SELECT u."id" FROM users u WHERE u."id" = ${userId} AND u."erasedAt" IS NULL ${ROW_LOCK[mode]}`,
   );
   return rows.length === 1;
 }
