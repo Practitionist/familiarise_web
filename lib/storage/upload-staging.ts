@@ -249,15 +249,15 @@ export async function discardStaged(
   );
 }
 
-/** What a commit's write proved: its row holds the copy, another row holds the grant, or a compare-and-swap matched no row. */
-export type PublishedWrite = "written" | "replayed" | "lost";
+/** What a commit's write proved: its row holds the copy, another row holds the grant, the write declined the owner, or a compare-and-swap matched no row. */
+export type PublishedWrite = "written" | "replayed" | "refused" | "lost";
 
 type ErrorClass = abstract new (...args: never[]) => Error;
 
 /**
  * Runs the write that records a published copy and settles the attempt's
  * objects by what is known. Written: the staged object goes.
- * Replayed: the copy and the staged object go. Lost: the copy goes and the
+ * Replayed or refused: the copy and the staged object go. Lost: the copy goes and the
  * staged object stays for a retry. A thrown `refusals` class was thrown by the
  * write's own code before it returned, so the write rolled back: the copy and
  * the staged object go. Any other error leaves the write's outcome unknown:

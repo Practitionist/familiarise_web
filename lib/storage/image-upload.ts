@@ -436,11 +436,7 @@ export async function commitImageUpload(
     [],
     () => swapColumn(owner, previous, url, copy.key),
     (outcome) =>
-      outcome === "won"
-        ? "written"
-        : outcome === "erased"
-          ? "replayed"
-          : "lost",
+      outcome === "won" ? "written" : outcome === "erased" ? "refused" : "lost",
   );
   if (swapped === "erased") return { ok: false, code: "FORBIDDEN" };
   if (swapped === "lost") {
