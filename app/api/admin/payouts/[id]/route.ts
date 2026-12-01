@@ -66,8 +66,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
  * `resolve-not-paid` and `resolve-paid` settle a payout parked for
  * reconciliation, including one held on a gateway id the gateway does not
  * know: the first fails it and returns its earnings, the second binds a
- * gateway payout id the gateway knows (`gatewayPayoutId`) so the status jobs
- * settle it. Same permission, step-up, reason and audit row; maker-checker as approval.
+ * gateway payout the gateway knows (`gatewayPayoutId`) that is this payout by
+ * amount, currency, reference and fund account and is bound to no other payout,
+ * so the status jobs settle it. Same permission, step-up, reason and audit row; maker-checker as approval.
  */
 export const POST = withOpsAction(
   "payouts.manage",

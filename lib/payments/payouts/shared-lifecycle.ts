@@ -482,11 +482,79 @@ export class GatewayPayoutAlreadyBoundError extends Error {
 export class ParkedPayoutGatewayCheckError extends Error {
   constructor(
     readonly code:
-      "GATEWAY_KNOWS_PAYOUT" | "GATEWAY_PAYOUT_UNKNOWN" | "GATEWAY_UNREADABLE",
+      | "GATEWAY_KNOWS_PAYOUT"
+      | "GATEWAY_PAYOUT_UNKNOWN"
+      | "GATEWAY_UNREADABLE"
+      | "GATEWAY_PAYOUT_AMOUNT_MISMATCH"
+      | "GATEWAY_PAYOUT_CURRENCY_MISMATCH"
+      | "GATEWAY_PAYOUT_REFERENCE_MISMATCH"
+      | "GATEWAY_PAYOUT_DESTINATION_MISMATCH",
     message: string,
   ) {
     super(message);
     this.name = "ParkedPayoutGatewayCheckError";
+  }
+}
+
+/** What the gateway holds under a payout id an operator names. */
+export type GatewayPayoutFacts =
+  | { known: false }
+  | {
+      known: true;
+      amountPaise: number | null;
+      currency: string | null;
+      referenceId: string | null;
+      fundAccountId: string | null;
+    };
+
+/**
+ * An operator may bind a gateway payout to a parked payout only when it is
+ * that payout: the reference, when the gateway payout has one, is this
+ * payout's id; the amount is the staged amount; the currency is the payout's;
+ * and the fund account, when the gateway names one, is the one on the payout's
+ * account. One made by hand has no reference and is accepted on the rest.
+ */
+export function assertGatewayPayoutIsOurs(
+  facts: GatewayPayoutFacts,
+  ours: {
+    payoutId: string;
+    stagedAmountPaise: number | null;
+    currency: string;
+    fundAccountId: string | null;
+  },
+): void {
+  if (!facts.known) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_UNKNOWN",
+      "RazorpayX does not know that payout id, so it was not bound.",
+    );
+  }
+  if (facts.referenceId && facts.referenceId !== ours.payoutId) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_REFERENCE_MISMATCH",
+      "The reference of that RazorpayX payout names another payout, so it was not bound.",
+    );
+  }
+  if (
+    ours.stagedAmountPaise === null ||
+    facts.amountPaise !== ours.stagedAmountPaise
+  ) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_AMOUNT_MISMATCH",
+      "The amount of that RazorpayX payout differs from the amount this payout was staged with, so it was not bound.",
+    );
+  }
+  if (facts.currency?.toUpperCase() !== ours.currency.toUpperCase()) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_CURRENCY_MISMATCH",
+      "The currency of that RazorpayX payout differs from this payout's, so it was not bound.",
+    );
+  }
+  if (facts.fundAccountId && facts.fundAccountId !== ours.fundAccountId) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_DESTINATION_MISMATCH",
+      "That RazorpayX payout went to a fund account other than the one on this payout's account, so it was not bound.",
+    );
   }
 }
 

@@ -100,7 +100,14 @@ function ordered(rows: Row[], orderBy?: OrderBy | OrderBy[], take?: number) {
   return take === undefined ? sorted : sorted.slice(0, take);
 }
 const mockAuditCreate = jest.fn(async (_a: { data: Row }) => ({}));
+/** No consultant payout carries the gateway id an operator names, unless a test says so. */
+const mockConsultantPayoutFindFirst = jest.fn(
+  async (_a: { where: Where }): Promise<Row | null> => null,
+);
 const mockDb = strict("prisma", {
+  consultantPayout: strict("prisma.consultantPayout", {
+    findFirst: (a: { where: Where }) => mockConsultantPayoutFindFirst(a),
+  }),
   organizationPayout: strict("prisma.organizationPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(
@@ -608,11 +615,13 @@ describe("an operator resolves a parked organisation payout", () => {
     const payout = await parked();
     process.env.RAZORPAYX_KEY_ID = "kx";
     process.env.RAZORPAYX_KEY_SECRET = "sx";
-    // Made by hand in the dashboard: no reference, the amount the payout would send.
+    // Made by hand in the dashboard: no reference; the amount the payout would send, to its fund account.
     fetchPayout.mockResolvedValue({
       id: "pout_real",
       status: "processing",
       amount: 4_000_000,
+      currency: "INR",
+      fund_account_id: "fa_org",
     });
 
     await resolveParkedOrgPayout("op_1", "admin_2", {
@@ -636,6 +645,79 @@ describe("an operator resolves a parked organisation payout", () => {
         reason: "second thoughts",
       }),
     ).rejects.toBeInstanceOf(PayoutNotParkedError);
+  });
+
+  it.each<[string, Row, string]>([
+    ["another amount", { amount: 3_900_000 }, "GATEWAY_PAYOUT_AMOUNT_MISMATCH"],
+    [
+      "another currency",
+      { currency: "USD" },
+      "GATEWAY_PAYOUT_CURRENCY_MISMATCH",
+    ],
+    [
+      "another payout's reference",
+      { reference_id: "op_other" },
+      "GATEWAY_PAYOUT_REFERENCE_MISMATCH",
+    ],
+    [
+      "another fund account",
+      { fund_account_id: "fa_other" },
+      "GATEWAY_PAYOUT_DESTINATION_MISMATCH",
+    ],
+  ])(
+    "paid: refuses a known, processed gateway payout with %s, and writes nothing",
+    async (_l, differs, code) => {
+      const payout = await parked();
+      process.env.RAZORPAYX_KEY_ID = "kx";
+      process.env.RAZORPAYX_KEY_SECRET = "sx";
+      const before = { ...payout };
+      fetchPayout.mockResolvedValue({
+        id: "pout_real",
+        status: "processed",
+        amount: 4_000_000,
+        currency: "INR",
+        reference_id: "op_1",
+        fund_account_id: "fa_org",
+        ...differs,
+      });
+
+      await expect(
+        resolveParkedOrgPayout("op_1", "admin_2", {
+          outcome: "PAID",
+          gatewayPayoutId: "pout_real",
+          reason: "statement shows the transfer",
+        }),
+      ).rejects.toMatchObject({ code });
+
+      expect(payout).toEqual(before);
+    },
+  );
+
+  it("paid: refuses a gateway payout already bound to a consultant payout, and writes nothing", async () => {
+    const payout = await parked();
+    process.env.RAZORPAYX_KEY_ID = "kx";
+    process.env.RAZORPAYX_KEY_SECRET = "sx";
+    const before = { ...payout };
+    fetchPayout.mockResolvedValue({
+      id: "pout_real",
+      status: "processed",
+      amount: 4_000_000,
+      currency: "INR",
+    });
+    mockConsultantPayoutFindFirst.mockResolvedValueOnce({ id: "po_9" });
+
+    await expect(
+      resolveParkedOrgPayout("op_1", "admin_2", {
+        outcome: "PAID",
+        gatewayPayoutId: "pout_real",
+        reason: "statement shows the transfer",
+      }),
+    ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_ALREADY_BOUND" });
+
+    expect(payout).toEqual(before);
+    expect(mockConsultantPayoutFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { providerPayoutId: "pout_real" } }),
+    );
   });
 
   it("refuses a payout that is not parked, and the admin who created it", async () => {
@@ -723,7 +805,9 @@ describe("an organisation payout held on a gateway id the gateway does not know"
           id,
           status: "processing",
           amount: 4_000_000,
+          currency: "INR",
           reference_id: "op_1",
+          fund_account_id: "fa_org",
         };
       }
       throw notFound();

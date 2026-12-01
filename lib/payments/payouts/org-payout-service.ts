@@ -85,6 +85,7 @@ import {
   classifyGatewaySubmissionError,
   classifyPayoutStatusRead,
   decidePayoutSend,
+  assertGatewayPayoutIsOurs,
   assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
   NOT_PARKED,
@@ -1513,10 +1514,11 @@ export async function retryStagedOrgPayout(
 /**
  * An operator resolves a payout parked for a person, by compare-and-set on the
  * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
- * organisation. PAID binds a gateway payout id the gateway knows, after which
- * the status jobs and webhooks settle it like any payout the gateway holds.
- * Either outcome clears the mark. A parked payout that carries a gateway id is
- * resolved only while the gateway still does not know that id.
+ * organisation. PAID binds a gateway payout the gateway knows and that is this
+ * payout (`assertGatewayPayoutIsOurs`), after which the status jobs and
+ * webhooks settle it like any payout the gateway holds. Either outcome clears
+ * the mark. A parked payout that carries a gateway id is resolved only while
+ * the gateway still does not know that id.
  */
 export async function resolveParkedOrgPayout(
   payoutId: string,
@@ -1531,17 +1533,19 @@ export async function resolveParkedOrgPayout(
       failureReason: true,
       gatewayPayoutId: true,
       amountPaise: true,
+      currency: true,
       needsReconciliationAt: true,
+      orgPayoutAccount: { select: { razorpayFundAccountId: true } },
     },
   });
   if (row?.status !== "PROCESSING" || !row.needsReconciliationAt) {
     throw new PayoutNotParkedError();
   }
-  const { readGatewayKnowledge } = await import("./payout-gateway-lookup");
+  const { readGatewayPayoutFacts } = await import("./payout-gateway-lookup");
   // A parked payout that carries a gateway id is parked because the gateway did not know that id.
   if (
     row.gatewayPayoutId &&
-    (await readGatewayKnowledge(row.gatewayPayoutId)) === "KNOWN"
+    (await readGatewayPayoutFacts(row.gatewayPayoutId)).known
   ) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_KNOWS_PAYOUT",
@@ -1579,25 +1583,43 @@ export async function resolveParkedOrgPayout(
     return { status: "FAILED", amountPaise };
   }
 
-  if ((await readGatewayKnowledge(resolution.gatewayPayoutId)) !== "KNOWN") {
-    throw new ParkedPayoutGatewayCheckError(
-      "GATEWAY_PAYOUT_UNKNOWN",
-      "RazorpayX does not know that payout id, so it was not bound.",
-    );
-  }
+  // The cash an organisation payout sends is `amountPaise`.
+  assertGatewayPayoutIsOurs(
+    await readGatewayPayoutFacts(resolution.gatewayPayoutId),
+    {
+      payoutId,
+      stagedAmountPaise: row.amountPaise,
+      currency: row.currency,
+      fundAccountId: row.orgPayoutAccount?.razorpayFundAccountId ?? null,
+    },
+  );
+  const { gatewayPayoutId } = resolution;
   try {
-    const bound = await prisma.organizationPayout.updateMany({
-      where: { id: payoutId, ...parkedRow },
-      data: {
-        gatewayPayoutId: resolution.gatewayPayoutId,
-        needsReconciliationAt: null,
-        failureReason:
-          `Operator bound gateway payout ${resolution.gatewayPayoutId}: ${resolution.reason}`.slice(
-            0,
-            500,
-          ),
-      },
-    });
+    const bound = await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          // One gateway payout settles one payout, on either rail; the unique index covers this rail.
+          const onOtherRail = await tx.consultantPayout.findFirst({
+            where: { providerPayoutId: gatewayPayoutId },
+            select: { id: true },
+          });
+          if (onOtherRail) throw new GatewayPayoutAlreadyBoundError();
+          return tx.organizationPayout.updateMany({
+            where: { id: payoutId, ...parkedRow },
+            data: {
+              gatewayPayoutId,
+              needsReconciliationAt: null,
+              failureReason:
+                `Operator bound gateway payout ${gatewayPayoutId}: ${resolution.reason}`.slice(
+                  0,
+                  500,
+                ),
+            },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
     if (bound.count === 0) throw new PayoutNotParkedError();
   } catch (err) {
     if (isUniqueViolation(err)) throw new GatewayPayoutAlreadyBoundError();

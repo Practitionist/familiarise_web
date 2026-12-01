@@ -497,6 +497,7 @@ describe("the organisation rail", () => {
         id,
         status: "processing",
         amount: SHARE,
+        currency: "INR",
         reference_id: payout.id,
       };
     });

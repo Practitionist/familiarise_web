@@ -13,8 +13,9 @@ import { gatewayPayoutIdSchema } from "@/schemas/payouts";
 /**
  * Settles an organisation payout parked for reconciliation, including one held
  * on a gateway id the gateway does not know. `not-paid` fails it and returns
- * its earnings; `paid` binds a gateway payout id the gateway knows
- * (`gatewayPayoutId`) so the status jobs settle it. ADMIN, step-up, a reason
+ * its earnings; `paid` binds a gateway payout the gateway knows
+ * (`gatewayPayoutId`) that is this payout by amount, currency, reference and
+ * fund account and is bound to no other payout, so the status jobs settle it. ADMIN, step-up, a reason
  * and an ops log row; not by the admin who created the payout.
  */
 export const POST = withOpsAction(

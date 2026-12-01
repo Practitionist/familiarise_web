@@ -145,6 +145,10 @@ const mockDb = strict("prisma", {
   user: { count: jest.fn(async () => 2) },
   failedEmail: {},
   organizationPayout: strict("prisma.organizationPayout", {
+    findFirst: jest.fn(
+      async ({ where }: { where: Where }) =>
+        mockOrgPayouts.find((r) => matches(r, where)) ?? null,
+    ),
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     // Oldest write first, then `take`, as every page the job reads is ordered.
     findMany: jest.fn(
@@ -821,11 +825,13 @@ describe("an operator resolves a parked payout", () => {
 
   it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
     await park();
-    // Made by hand in the dashboard: no reference, the staged amount.
+    // Made by hand in the dashboard: no reference; the staged amount to the staged fund account.
     fetchPayout.mockResolvedValue({
       id: "pout_real",
       status: "processing",
       amount: 1_190_000,
+      currency: "INR",
+      fund_account_id: "fa_1",
     });
 
     const out = await resolveParkedConsultantPayout("po_1", "admin_2", {
@@ -849,6 +855,78 @@ describe("an operator resolves a parked payout", () => {
         reason: "second thoughts",
       }),
     ).rejects.toBeInstanceOf(PayoutNotParkedError);
+  });
+
+  it.each<[string, Row, string]>([
+    ["another amount", { amount: 1_200_000 }, "GATEWAY_PAYOUT_AMOUNT_MISMATCH"],
+    [
+      "another currency",
+      { currency: "USD" },
+      "GATEWAY_PAYOUT_CURRENCY_MISMATCH",
+    ],
+    [
+      "another payout's reference",
+      { reference_id: "po_other" },
+      "GATEWAY_PAYOUT_REFERENCE_MISMATCH",
+    ],
+    [
+      "another fund account",
+      { fund_account_id: "fa_other" },
+      "GATEWAY_PAYOUT_DESTINATION_MISMATCH",
+    ],
+  ])(
+    "paid: refuses a known, processed gateway payout with %s, and writes nothing",
+    async (_l, differs, code) => {
+      await park();
+      const before = { ...mockPayout };
+      fetchPayout.mockResolvedValue({
+        id: "pout_real",
+        status: "processed",
+        amount: 1_190_000,
+        currency: "INR",
+        reference_id: "po_1",
+        fund_account_id: "fa_1",
+        ...differs,
+      });
+
+      await expect(
+        resolveParkedConsultantPayout("po_1", "admin_2", {
+          outcome: "PAID",
+          gatewayPayoutId: "pout_real",
+          reason: "statement shows the transfer",
+        }),
+      ).rejects.toMatchObject({ code });
+
+      expect(mockPayout).toEqual(before);
+    },
+  );
+
+  it("paid: refuses a gateway payout already bound to an organisation payout, and writes nothing", async () => {
+    await park();
+    const before = { ...mockPayout };
+    fetchPayout.mockResolvedValue({
+      id: "pout_real",
+      status: "processed",
+      amount: 1_190_000,
+      currency: "INR",
+    });
+    mockOrgPayouts.push({
+      id: "op_9",
+      status: "COMPLETED",
+      gatewayPayoutId: "pout_real",
+      needsReconciliationAt: null,
+      updatedAt: new Date(),
+    });
+
+    await expect(
+      resolveParkedConsultantPayout("po_1", "admin_2", {
+        outcome: "PAID",
+        gatewayPayoutId: "pout_real",
+        reason: "statement shows the transfer",
+      }),
+    ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_ALREADY_BOUND" });
+
+    expect(mockPayout).toEqual(before);
   });
 
   it("refuses a payout that is not parked, and the admin who created it", async () => {
@@ -1152,7 +1230,9 @@ describe("a payout held on a gateway id the gateway does not know", () => {
           id,
           status: "processing",
           amount: 1_190_000,
+          currency: "INR",
           reference_id: "po_1",
+          fund_account_id: "fa_1",
         };
       }
       throw new RazorpayXHttpError("not found", "BAD_REQUEST_ERROR", 404);

@@ -5,6 +5,7 @@
  */
 
 import {
+  type GatewayPayoutFacts,
   classifyPayoutStatusRead,
   gatewayKnowsPayout,
   ParkedPayoutGatewayCheckError,
@@ -24,6 +25,11 @@ export type PayoutLookup =
       failureMessage?: string;
       failureReason?: string;
       utr?: string;
+      /** What the gateway holds for the payout, when the body carries it: amount, currency, `reference_id` and fund account. */
+      amountPaise?: number;
+      currency?: string | null;
+      referenceId?: string | null;
+      fundAccountId?: string | null;
     }
   | { kind: "unknown_id"; detail: string }
   | { kind: "gateway_error"; detail: string };
@@ -49,9 +55,23 @@ export async function getRazorpayPayoutStatus(
   try {
     const payout =
       await getRazorpayPayoutsService().fetchPayout(providerPayoutId);
+    // The client does not re-case the body, so it keeps RazorpayX's snake_case fields.
+    const raw = payout as {
+      amount?: unknown;
+      currency?: unknown;
+      reference_id?: unknown;
+      fund_account_id?: unknown;
+    };
+    const text = (v: unknown) => (typeof v === "string" && v ? v : null);
     return {
       kind: "status",
       status: payout.status,
+      amountPaise: Number.isSafeInteger(raw.amount)
+        ? (raw.amount as number)
+        : undefined,
+      currency: text(raw.currency),
+      referenceId: text(raw.reference_id),
+      fundAccountId: text(raw.fund_account_id),
       failureReason:
         payout.failure_reason ??
         payout.status_details?.description ??
@@ -144,20 +164,29 @@ export async function findRazorpayPayoutByReference(
 }
 
 /**
- * Asks the gateway whether it knows a payout id, before an operator's finding
- * is applied to it. A read that fails proves nothing and refuses the action.
+ * Asks the gateway what it holds under a payout id, before an operator's
+ * finding is applied to it. A read that fails proves nothing and refuses the
+ * action.
  */
-export async function readGatewayKnowledge(
+export async function readGatewayPayoutFacts(
   gatewayPayoutId: string,
-): Promise<"KNOWN" | "UNKNOWN"> {
-  const knowledge = gatewayKnowsPayout(
-    classifyPayoutStatusRead(await getRazorpayPayoutStatus(gatewayPayoutId)),
-  );
+): Promise<GatewayPayoutFacts> {
+  const lookup = await getRazorpayPayoutStatus(gatewayPayoutId);
+  const knowledge = gatewayKnowsPayout(classifyPayoutStatusRead(lookup));
   if (knowledge === "UNREADABLE") {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_UNREADABLE",
       "RazorpayX could not be read just now, so nothing was changed. Try again.",
     );
   }
-  return knowledge;
+  if (knowledge === "UNKNOWN" || lookup.kind !== "status") {
+    return { known: false };
+  }
+  return {
+    known: true,
+    amountPaise: lookup.amountPaise ?? null,
+    currency: lookup.currency ?? null,
+    referenceId: lookup.referenceId ?? null,
+    fundAccountId: lookup.fundAccountId ?? null,
+  };
 }

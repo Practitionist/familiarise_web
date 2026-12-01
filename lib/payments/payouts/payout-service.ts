@@ -108,6 +108,7 @@ import {
   REFUND_GATED_PAYMENT_WHERE,
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
+  assertGatewayPayoutIsOurs,
   assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
   NOT_PARKED,
@@ -124,7 +125,7 @@ import {
 } from "./shared-lifecycle";
 import {
   findRazorpayPayoutByReference,
-  readGatewayKnowledge,
+  readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 
@@ -2058,10 +2059,11 @@ export async function failConsultantPayoutNeverSent(
 /**
  * An operator resolves a payout parked for a person, by compare-and-set on the
  * parked row. NOT_PAID fails it, returns its earnings to READY and tells the
- * expert. PAID binds a gateway payout id the gateway knows, after which the
- * status jobs and webhooks settle it like any payout the gateway holds. Either
- * outcome clears the mark. A parked payout that carries a gateway id is
- * resolved only while the gateway still does not know that id.
+ * expert. PAID binds a gateway payout the gateway knows and that is this
+ * payout (`assertGatewayPayoutIsOurs`), after which the status jobs and
+ * webhooks settle it like any payout the gateway holds. Either outcome clears
+ * the mark. A parked payout that carries a gateway id is resolved only while
+ * the gateway still does not know that id.
  */
 export async function resolveParkedConsultantPayout(
   payoutId: string,
@@ -2076,7 +2078,10 @@ export async function resolveParkedConsultantPayout(
       failureReason: true,
       providerPayoutId: true,
       amount: true,
+      netAmount: true,
+      currency: true,
       needsReconciliationAt: true,
+      payoutAccount: { select: { razorpayFundAccId: true } },
     },
   });
   if (row?.status !== PayoutStatus.PROCESSING || !row.needsReconciliationAt) {
@@ -2085,7 +2090,7 @@ export async function resolveParkedConsultantPayout(
   // A parked payout that carries a gateway id is parked because the gateway did not know that id.
   if (
     row.providerPayoutId &&
-    (await readGatewayKnowledge(row.providerPayoutId)) === "KNOWN"
+    (await readGatewayPayoutFacts(row.providerPayoutId)).known
   ) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_KNOWS_PAYOUT",
@@ -2120,25 +2125,42 @@ export async function resolveParkedConsultantPayout(
     return { status: PayoutStatus.FAILED, amountPaise };
   }
 
-  if ((await readGatewayKnowledge(resolution.gatewayPayoutId)) !== "KNOWN") {
-    throw new ParkedPayoutGatewayCheckError(
-      "GATEWAY_PAYOUT_UNKNOWN",
-      "RazorpayX does not know that payout id, so it was not bound.",
-    );
-  }
+  assertGatewayPayoutIsOurs(
+    await readGatewayPayoutFacts(resolution.gatewayPayoutId),
+    {
+      payoutId,
+      stagedAmountPaise: row.netAmount,
+      currency: row.currency,
+      fundAccountId: row.payoutAccount?.razorpayFundAccId ?? null,
+    },
+  );
+  const { gatewayPayoutId } = resolution;
   try {
-    const bound = await prisma.consultantPayout.updateMany({
-      where: { id: payoutId, ...parkedUnsent },
-      data: {
-        providerPayoutId: resolution.gatewayPayoutId,
-        needsReconciliationAt: null,
-        failureReason:
-          `Operator bound gateway payout ${resolution.gatewayPayoutId}: ${resolution.reason}`.slice(
-            0,
-            500,
-          ),
-      },
-    });
+    const bound = await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          // One gateway payout settles one payout, on either rail; the unique index covers this rail.
+          const onOtherRail = await tx.organizationPayout.findFirst({
+            where: { gatewayPayoutId },
+            select: { id: true },
+          });
+          if (onOtherRail) throw new GatewayPayoutAlreadyBoundError();
+          return tx.consultantPayout.updateMany({
+            where: { id: payoutId, ...parkedUnsent },
+            data: {
+              providerPayoutId: gatewayPayoutId,
+              needsReconciliationAt: null,
+              failureReason:
+                `Operator bound gateway payout ${gatewayPayoutId}: ${resolution.reason}`.slice(
+                  0,
+                  500,
+                ),
+            },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
     if (bound.count === 0) throw new PayoutNotParkedError();
   } catch (err) {
     if (isUniqueViolation(err)) throw new GatewayPayoutAlreadyBoundError();
