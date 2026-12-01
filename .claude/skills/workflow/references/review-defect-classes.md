@@ -75,3 +75,19 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `seatHeldSession` in `lib/booking/seat-session.ts` counts a learner seat for a session only when the seat's `createdAt` is before the session's start. It decides report intake (`buildSupportContext` in `lib/support/context.ts`), the verdict judgement (`reportParties` in `lib/booking/session-outcome-sweep.ts`) and the notices. `seedOneToOne` in `__tests__/db/booking/harness.ts` therefore sets both seats' `createdAt` a day before the session's start, as checkout would.
 
 **How to look for it.** When the diff makes a rule read `createdAt` (or any column that defaults to `now()`), list the database-tier harnesses that create that model (`git grep -nE '<model>\.(create|createMany)\(' -- __tests__/db`) and check that each one sets the column to a time consistent with the sessions it seeds.
+
+## j. A rule takes the later of several timestamps, and one of them is written after the instant the decision used
+
+**Pattern.** A decision is made at one instant, and a row a later statement in the same transaction inserts carries its own `@default(now())`. A downstream rule that takes the later of both then dates the decision by the row's time instead. Prisma fills `now()` in the client when each query runs, not once per transaction.
+
+**Where it bites now.** Checkout decides a seat sale at one instant and stamps it as `AppointmentParticipant.holdStartedAt`; the `Payment` row is inserted later in the same commit. `seatJoinedAt` in `lib/booking/seat-session.ts` therefore returns `holdStartedAt` alone when it is set, and only an unstamped row falls back to the later of the seat and payment rows.
+
+**How to look for it.** For each instant the diff passes from a decision into a stored column, list every other column the same rule reads (`git grep -n 'Math.max\|seatJoinedAt(' -- lib scripts`), and ask which statement writes it and whether that statement runs after the decision. A rule that should use the decided instant reads only the stamped column.
+
+## k. One definition of a fact is introduced, and some readers keep their own copy of the old rule
+
+**Pattern.** A helper becomes the single definition of a fact, but some readers still compute the fact inline from the old fields. They compile and their tests pass, so nothing flags them.
+
+**Where it bites now.** "When did this seat join" is `seatJoinedAt` (`lib/booking/seat-session.ts`), with its query form `seatHeldSessionWhere`. Every seat-time reader calls it: settlement, the class ledgers, leave quotes, the make-up skip, incident remedies, the series-cancel and release ledgers in `lib/payments/operations/event-refunds.ts`, the operator's per-session refund guard in `lib/backoffice/refund-doors.ts` and the recording floor in `lib/stream/recording-slots.ts`.
+
+**How to look for it.** When a diff adds a canonical helper, grep for the old expression's shape across the whole tree, not only the files the diff touches (`git grep -nE 'createdAt (>|<) [a-z.]*createdAt|Math.max\(\s*[a-z.]*createdAt' -- lib scripts app`, and every importer of the module the old rule lived in). Each hit either calls the helper or states why it does not.
