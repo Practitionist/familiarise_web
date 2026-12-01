@@ -34,6 +34,7 @@ import {
   stampRefundOwed,
 } from "@/lib/payments/operations/refund-owed";
 import {
+  disputeAwaitsFigure,
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
@@ -450,13 +451,14 @@ export async function applyDisputeVerdictToBooking(
   ) {
     const ended = await endDisputedSeat(tx, booking.id, payment, args);
     // The seat was already released (the event was cancelled, or the learner
-    // left, under the dispute): the refund that left owed nets the bank's return.
-    if (!ended) {
-      const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
+    // left, under the dispute): the refund that left owed nets the bank's
+    // return, or waits whole for a figure not yet recorded, which nets it.
+    const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
+    if (!ended && dispute && !disputeAwaitsFigure(dispute)) {
       await netOwedOfDisputeReturn(
         tx,
         payment.id,
-        dispute ? disputeReturnedPaise(dispute) : 0,
+        disputeReturnedPaise(dispute),
       );
     }
   }
@@ -581,7 +583,11 @@ async function endDisputedSeat(
   const owed = await releasedSeatOwedTx(tx, {
     appointmentId,
     userId: payment.userId,
-    payment,
+    // A dispute with no figure yet is left out: its figure nets the marker when it arrives.
+    payment: {
+      ...payment,
+      disputes: payment.disputes.filter((d) => !disputeAwaitsFigure(d)),
+    },
     releasedAt: args.now,
     cause: "payment dispute lost",
     lessDisputeReturn: true,

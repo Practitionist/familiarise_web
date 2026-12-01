@@ -443,6 +443,54 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(tx, "pay-1", 300_000);
   });
 
+  it("lost with no figure after the event was already cancelled: the cancel's owed refund is kept whole for the figure to net", async () => {
+    const tx = seatTx(null, [
+      {
+        id: "dispute-row-1",
+        status: "LOST",
+        amountPaise: 300_000,
+        deductedAmountPaise: null,
+      },
+    ]);
+
+    await verdict(tx, "lost");
+
+    expect(netOwedOfDisputeReturn).not.toHaveBeenCalled();
+  });
+
+  it("lost with no figure on a live seat: the undelivered share is stamped without the bank's return, for the figure to net", async () => {
+    releasedSeatOwedTx.mockResolvedValueOnce({ amountPaise: 600_000 });
+    const known = {
+      id: "dispute-row-0",
+      status: "LOST",
+      amountPaise: 100_000,
+      deductedAmountPaise: 100_000,
+    };
+    const tx = seatTx({ id: "seat-1", status: "CONFIRMED" }, [
+      known,
+      {
+        id: "dispute-row-1",
+        status: "CLOSED",
+        amountPaise: 300_000,
+        deductedAmountPaise: null,
+      },
+    ]);
+
+    await verdict(tx, "lost");
+
+    expect(releasedSeatOwedTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        lessDisputeReturn: true,
+        payment: expect.objectContaining({ disputes: [known] }),
+      }),
+    );
+    expect(stampRefundOwed).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ amountPaise: 600_000 }),
+    );
+  });
+
   it("lost on a live seat: the seat's own refund is stamped and no other marker is touched", async () => {
     await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
     expect(netOwedOfDisputeReturn).not.toHaveBeenCalled();

@@ -49,6 +49,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
+  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -1360,6 +1361,7 @@ export function planEndSettlement(
 /**
  * The pro-rata share of the undelivered sessions, less whatever this payment
  * already returned (an incident or goodwill refund paid some of them back).
+ * A dispute with no figure yet is left out: its figure nets the marker later.
  */
 export function planEndMarker(
   subscriptionId: string,
@@ -1367,13 +1369,20 @@ export function planEndMarker(
     id: string;
     amount: number;
     refunds: { amountPaise: number; status: string }[];
-    disputes: { amountPaise: number; status: string }[];
+    disputes: {
+      amountPaise: number;
+      status: string;
+      deductedAmountPaise: number | null;
+    }[];
   },
   unused: number,
   total: number,
 ): RefundOwedMarker | null {
   if (unused <= 0 || total <= 0) return null;
-  const balance = refundableBalancePaise(payment.amount, payment);
+  const balance = refundableBalancePaise(payment.amount, {
+    refunds: payment.refunds,
+    disputes: payment.disputes.filter((d) => !disputeAwaitsFigure(d)),
+  });
   const returned = payment.amount - balance;
   const share = Math.floor((payment.amount * Math.min(unused, total)) / total);
   const amountPaise = Math.min(share - returned, balance);

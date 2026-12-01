@@ -555,7 +555,7 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
   const owed = (dispute: {
     status: string;
     amountPaise: number;
-    deductedAmountPaise?: number | null;
+    deductedAmountPaise: number | null;
   }) =>
     planEndMarker(
       "sub-1",
@@ -595,11 +595,18 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
       900_000,
     ],
     [
-      "closed with no figure recorded: the whole disputed amount counts, nothing more",
+      "closed with no figure recorded: the whole undelivered share is stamped, for the figure to net when it arrives",
       "CLOSED",
       2_400_000,
       null,
-      0,
+      1_900_000,
+    ],
+    [
+      "1,000,000 disputed and lost with no figure: the whole undelivered share is stamped, for the figure to net",
+      "LOST",
+      1_000_000,
+      null,
+      1_900_000,
     ],
     [
       "closed with nothing taken, recorded as 0: the whole undelivered share",
