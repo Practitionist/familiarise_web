@@ -106,8 +106,8 @@ export async function postJson(
   return res;
 }
 
-/** Sends a commit; no answer or a 5xx may hide a saved row, so the same grant is sent once more. */
-export async function postCommit(
+/** Sends a commit; no answer or a 5xx may hide a saved row, so the same grant is sent once more. Answers the last response. */
+export async function sendCommit(
   url: string,
   body: unknown,
   method: "POST" | "PUT" = "POST",
@@ -118,8 +118,17 @@ export async function postCommit(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-  let res = await send().catch(() => null);
-  if (!res || res.status >= 500) res = await send();
+  const first = await send().catch(() => null);
+  return first && first.status < 500 ? first : send();
+}
+
+/** Sends a commit through `sendCommit`; a refusal is thrown as fixed copy. */
+export async function postCommit(
+  url: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<Response> {
+  const res = await sendCommit(url, body, method);
   if (!res.ok) throw new FileActionError(await friendlyErrorFromResponse(res));
   return res;
 }
