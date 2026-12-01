@@ -38,15 +38,9 @@ const mockDrive = jest.fn();
 
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () => ({
-  scrubProfileFilesTx: jest.fn(async () => ({
-    "profile-images": [],
-    "profile-media": [],
-    documents: [],
-  })),
-  purgeProfileFiles: jest.fn(async () => []),
-  retryProfileFiles: jest.fn(async () => []),
-}));
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/storage/multipart-upload", () => ({
   abortUserUploadsTx: jest.fn(async () => []),
   releaseErasedUserUploads: jest.fn(async () => []),
