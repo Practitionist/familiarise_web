@@ -6,7 +6,8 @@
  * An organisation that owns any digital product is soft-deactivated on DELETE,
  * never hard-deleted: the product's organisation link and the owner CHECK need
  * the row, and a buyer's entitlement outlives the organisation. An organisation
- * with no product and no money history still hard-deletes.
+ * with no product and no money history still hard-deletes. A soft delete takes
+ * its products off sale, so the public listings are purged once it commits.
  */
 
 jest.mock("@sentry/nextjs", () => ({
@@ -19,11 +20,13 @@ jest.mock("../../lib/auth-helpers", () => ({
     member: { id: "mem_1", role: "OWNER" },
   })),
 }));
+// Records whether the delete had committed when the purge ran.
+const mockPurgeOrgSurfaces = jest.fn((..._slugs: unknown[]) => world.committed);
 jest.mock("../../lib/data/public-cache", () => ({
-  purgeOrgSurfaces: jest.fn(),
+  purgeOrgSurfaces: (...slugs: unknown[]) => mockPurgeOrgSurfaces(...slugs),
 }));
 
-type Org = { id: string; status: string; deletedAt: Date | null };
+type Org = { id: string; slug: string; status: string; deletedAt: Date | null };
 type Product = {
   id: string;
   organizationId: string | null;
@@ -42,6 +45,7 @@ type Purchase = {
 };
 
 const world = {
+  committed: false,
   orgs: [] as Org[],
   products: [] as Product[],
   purchases: [] as Purchase[],
@@ -64,8 +68,9 @@ const mockDb = {
         : null;
     },
     findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
-      if (!world.orgs.some((o) => o.id === where.id)) throw new Error("none");
-      return { _count: zeroCounts, billingAccountId: null };
+      const org = world.orgs.find((o) => o.id === where.id);
+      if (!org) throw new Error("none");
+      return { _count: zeroCounts, billingAccountId: null, slug: org.slug };
     },
     updateMany: async ({
       where,
@@ -130,7 +135,11 @@ jest.mock("../../lib/prisma", () => ({
     {
       get: (_target, key: string) =>
         key === "$transaction"
-          ? async (fn: (tx: typeof mockDb) => Promise<unknown>) => fn(mockDb)
+          ? async (fn: (tx: typeof mockDb) => Promise<unknown>) => {
+              const result = await fn(mockDb);
+              world.committed = true;
+              return result;
+            }
           : mockDb[key as keyof typeof mockDb],
     },
   ),
@@ -163,7 +172,11 @@ function product(overrides: Partial<Product>): Product {
 }
 
 beforeEach(() => {
-  world.orgs = [{ id: "org_1", status: "ACTIVE", deletedAt: null }];
+  mockPurgeOrgSurfaces.mockClear();
+  world.committed = false;
+  world.orgs = [
+    { id: "org_1", slug: "acme", status: "ACTIVE", deletedAt: null },
+  ];
   world.products = [];
   world.purchases = [];
 });
@@ -209,6 +222,27 @@ describe("DELETE /api/organizations/[orgId] for an organisation that owns produc
         "buyer_1",
       ),
     ).resolves.toMatchObject({ id: "dpp_1", amountPaise: 0 });
+  });
+
+  it("purges the organisation's page and the product listing after the soft delete commits", async () => {
+    world.products = [product({ status: "PUBLISHED" })];
+
+    const res = await del();
+
+    expect(res.status).toBe(200);
+    expect(mockPurgeOrgSurfaces).toHaveBeenCalledTimes(1);
+    expect(mockPurgeOrgSurfaces).toHaveBeenCalledWith("acme");
+    expect(mockPurgeOrgSurfaces.mock.results[0].value).toBe(true);
+  });
+
+  it("purges nothing when the soft delete is refused", async () => {
+    world.products = [product({ status: "PUBLISHED" })];
+    world.orgs[0].status = "DEACTIVATED";
+
+    const res = await del();
+
+    expect(res.status).toBe(409);
+    expect(mockPurgeOrgSurfaces).not.toHaveBeenCalled();
   });
 
   it("still hard-deletes an organisation with no product and no money history", async () => {

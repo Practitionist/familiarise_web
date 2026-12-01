@@ -8,6 +8,7 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
 import { requireApiSession } from "@/lib/auth-helpers";
+import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { updateDigitalProductSchema } from "@/schemas/digital-products";
 import {
   jsonError,
@@ -130,13 +131,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
       },
     });
   }
-  if (
-    product.status !== "PUBLISHED" ||
-    product.takenDownAt ||
-    product.visibility === "ORG_ONLY"
-  ) {
-    return jsonError(404, "NOT_FOUND", "Product not found");
-  }
+  // The public listing answers exactly when the public pages list the product.
+  const discoverable = await prisma.digitalProduct.findFirst({
+    where: { id: productId, ...digitalProductDiscoverableWhere() },
+    select: { id: true },
+  });
+  if (!discoverable) return jsonError(404, "NOT_FOUND", "Product not found");
   const verified = await prisma.digitalProductAsset.findMany({
     where: { productId, status: "VERIFIED" },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
