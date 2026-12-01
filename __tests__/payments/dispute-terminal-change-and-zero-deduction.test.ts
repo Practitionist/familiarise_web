@@ -309,6 +309,15 @@ function makeTx(): Tx {
             a.select,
           ),
       ),
+      updateMany: jest.fn(async (a: { where: Where; data: Row }) => {
+        let count = 0;
+        for (const p of world.payments) {
+          if (!matchesWhere(p, a.where)) continue;
+          applyData(p, a.data);
+          count++;
+        }
+        return { count };
+      }),
     },
     dispute: {
       findUnique: jest.fn(
@@ -959,6 +968,30 @@ describe("the deduction a terminal dispute records", () => {
       expect(recorded()).toBe(0);
       expect(refundable()).toBe(1_000_000);
       untouched();
+    });
+
+    test("an owed refund that waited for the figure comes off by it, once: 6,000 owed, 4,000 taken, 2,000 left and due", async () => {
+      seedUnrecorded();
+      const payment = world.payments[0];
+      Object.assign(payment, {
+        refundOwedKey: "event-cancel:cls_1:pay:pay_ten",
+        refundOwedPaise: 600_000,
+        refundOwedNextAt: new Date(Date.now() + 3_600_000),
+      });
+
+      await event("closed", "closed", 400_000);
+
+      expect(payment).toMatchObject({
+        refundOwedKey: "event-cancel:cls_1:pay:pay_ten",
+        refundOwedPaise: 200_000,
+        refundOwedNextAt: null,
+      });
+      untouched();
+
+      // A replay finds the figure stored and nets nothing again.
+      await event("closed", "closed", 400_000);
+
+      expect(payment.refundOwedPaise).toBe(200_000);
     });
 
     test("a replay with no figure leaves it not known", async () => {

@@ -103,6 +103,7 @@ import {
   restoreOwedOnFailedRefund,
   resettleOwedOnLateSuccess,
   countOwedDriveFailure,
+  netOwedOnDisputeFigure,
 } from "@/lib/payments/operations/refund-owed";
 import {
   EMAIL_BUDGET_MS,
@@ -1649,12 +1650,14 @@ export async function handleDisputeCreated(
 /**
  * A replay of the status a decided dispute already holds fills the deduction
  * it never recorded, by compare-and-set on the missing figure; a figure once
- * stored is never replaced, and nothing else is written.
+ * stored is never replaced. The fill that wins also nets the refund owed on
+ * the payment, which waited for this figure.
  */
 async function fillUnrecordedDeduction(
   tx: Tx,
   dispute: {
     id: string;
+    paymentId: string;
     status: DisputeStatus;
     amountPaise: number;
     deductedAmountPaise: number | null;
@@ -1675,7 +1678,7 @@ async function fillUnrecordedDeduction(
     reportedPaise,
   );
   if (figure === null) return;
-  await tx.dispute.updateMany({
+  const filled = await tx.dispute.updateMany({
     where: {
       id: dispute.id,
       status: dispute.status,
@@ -1683,6 +1686,9 @@ async function fillUnrecordedDeduction(
     },
     data: { deductedAmountPaise: figure },
   });
+  if (filled.count === 1) {
+    await netOwedOnDisputeFigure(tx, dispute.paymentId, figure);
+  }
 }
 
 /** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
