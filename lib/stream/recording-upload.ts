@@ -51,11 +51,13 @@ import {
   retentionOccurrenceSelect,
   sessionRetentionDeadline,
 } from "@/lib/stream/recording-retention";
+import type {
+  UploadRejectReason,
+  UploadSessionView,
+} from "@/lib/storage/multipart-contract";
 import {
   UPLOAD_CONTENT_TYPE,
   type OpenUploadBody,
-  type UploadRejectReason,
-  type UploadSessionView,
   type UploadSlot,
 } from "@/lib/stream/recording-upload-contract";
 import {
@@ -151,6 +153,7 @@ const uploadGateSelect = {
     where: { status: { in: LIVE_UPLOAD } },
     select: {
       id: true,
+      purpose: true,
       uploadedById: true,
       status: true,
       expiresAt: true,

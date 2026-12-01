@@ -17,9 +17,22 @@ import {
 import { Label } from "@/components/ui/label";
 import { UploadDropzone } from "@/components/uploads/UploadDropzone";
 import { UploadRow } from "@/components/uploads/UploadRow";
-import { useMultipartUpload } from "@/components/uploads/useMultipartUpload";
+import {
+  useMultipartUpload,
+  type StartedUpload,
+  type UploadVerdict,
+} from "@/components/uploads/useMultipartUpload";
 import { friendlyFileError } from "@/lib/documents/file-errors";
 import { recordingKeys } from "@/lib/documents/query-keys";
+import {
+  checkLocalVideo,
+  openUpload,
+  readUpload,
+  recordingUploadPath,
+  UploadRequestError,
+  verifyUpload,
+} from "@/lib/storage/multipart-client";
+import { uploadRejectCopy } from "@/lib/storage/multipart-contract";
 import type { UploadSlot } from "@/lib/stream/recording-upload-contract";
 
 /** Refusals the host can do nothing about here: no line, no button. */
@@ -29,6 +42,42 @@ const SILENT = new Set([
   "SESSION_NOT_HELD",
   "SESSION_NOT_ENDED",
 ]);
+
+async function verifyRecording(path: string): Promise<UploadVerdict> {
+  const result = await verifyUpload(path);
+  return result.status === "DONE"
+    ? { status: "done" }
+    : { status: "rejected", message: uploadRejectCopy(result.reason) };
+}
+
+/** Opens the session's upload, or answers the host's own live one; the hook resumes that only for the same file. */
+async function openRecording(
+  occurrenceId: string,
+  file: File,
+  attested: boolean,
+  contentFingerprint: string,
+): Promise<StartedUpload> {
+  try {
+    const session = await openUpload({
+      occurrenceId,
+      originalName: file.name,
+      sizeBytes: file.size,
+      attested,
+      contentFingerprint,
+    });
+    return { path: recordingUploadPath(session.id), session, joined: false };
+  } catch (error) {
+    const own =
+      error instanceof UploadRequestError &&
+      error.code === "UPLOAD_IN_PROGRESS" &&
+      typeof error.fields.uploadId === "string"
+        ? error.fields.uploadId
+        : null;
+    if (!own) throw error;
+    const path = recordingUploadPath(own);
+    return { path, session: await readUpload(path), joined: true };
+  }
+}
 
 /** Whether the session's row shows the control or a refusal line at all. */
 export const uploadSlotVisible = (slot: UploadSlot) =>
@@ -53,8 +102,8 @@ export function RecordingUploadControl({
   const group = slot.regime === "ACKNOWLEDGE";
 
   const upload = useMultipartUpload({
-    occurrenceId: slot.occurrenceId,
-    liveUploadId: slot.liveUploadId,
+    livePath: slot.liveUploadId ? recordingUploadPath(slot.liveUploadId) : null,
+    verify: verifyRecording,
     onDone: () => {
       void queryClient.invalidateQueries({
         queryKey: recordingKeys.appointment(appointmentId),
@@ -157,9 +206,19 @@ export function RecordingUploadControl({
               hint="MP4 (H.264 video, AAC audio) · up to 2 GB"
               accept="video/mp4"
               disabled={group && !attested}
-              onFile={(file) => {
+              onFiles={([file]) => {
+                if (!file) return;
                 setOpen(false);
-                void upload.start(file, group ? attested : false);
+                void upload.start(file, async (picked) => {
+                  await checkLocalVideo(picked);
+                  return (fingerprint) =>
+                    openRecording(
+                      slot.occurrenceId,
+                      picked,
+                      group ? attested : false,
+                      fingerprint,
+                    );
+                });
               }}
             />
           </DialogBody>

@@ -152,12 +152,20 @@ const ownedAssetSchema = z.object({
   displayName: z.string(),
   mimeType: z.string(),
   sizeBytes: z.number(),
+  /** A verified video's length; null for any other file. */
+  durationSeconds: z.number().nullable(),
   order: z.number(),
   version: z.number(),
   status: z.nativeEnum(DigitalProductAssetStatus),
   rejectReason: z.string().nullable(),
   verifiedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** The file's multipart session; null for a single-PUT upload. */
+  multipartUpload: z
+    .object({
+      status: z.enum(["OPEN", "ASSEMBLED", "DONE", "REJECTED", "ABORTED"]),
+    })
+    .nullable(),
 });
 export type OwnedProductAsset = z.infer<typeof ownedAssetSchema>;
 
@@ -171,6 +179,7 @@ const ownedProductSchema = z.object({
   pricePaise: z.number(),
   status: z.nativeEnum(DigitalProductStatus),
   coverImagePath: z.string().nullable(),
+  allowVideoDownload: z.boolean(),
   takenDownAt: z.string().nullable(),
   takedownReason: z.string().nullable(),
   assets: z.array(ownedAssetSchema),

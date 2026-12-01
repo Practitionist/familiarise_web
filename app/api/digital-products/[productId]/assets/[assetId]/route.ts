@@ -7,11 +7,43 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { deleteR2Object } from "@/lib/storage/r2-client";
+import {
+  abortProductAssetUploads,
+  releaseUploadStorage,
+} from "@/lib/storage/multipart-upload";
 import { jsonError, requireOwnedProduct } from "@/lib/digital-products/creator";
 import { digitalProductsBucket } from "@/lib/digital-products/storage";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
 
 type RouteParams = { params: Promise<{ productId: string; assetId: string }> };
+
+const UPLOAD_SELECT = {
+  select: { id: true, storageKey: true, r2UploadId: true },
+} as const;
+
+/** Deletes a retired upload's object, aborting its multipart upload first when it has one; true once R2 confirms. */
+async function releaseRetired(
+  bucket: string,
+  row: {
+    storageKey: string;
+    multipartUpload: {
+      id: string;
+      storageKey: string;
+      r2UploadId: string;
+    } | null;
+  },
+): Promise<boolean> {
+  if (row.multipartUpload) {
+    const failures = await releaseUploadStorage([row.multipartUpload], {
+      bucket,
+    });
+    return failures.length === 0;
+  }
+  const removed = await deleteR2Object({ key: row.storageKey, bucket }).catch(
+    () => ({ success: false }),
+  );
+  return removed.success;
+}
 
 export async function DELETE(_request: Request, { params }: RouteParams) {
   const { productId, assetId } = await params;
@@ -20,35 +52,44 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
 
   const asset = await prisma.digitalProductAsset.findFirst({
     where: { id: assetId, productId },
-    select: { id: true, status: true, storageKey: true, lineageId: true },
+    select: {
+      id: true,
+      status: true,
+      storageKey: true,
+      lineageId: true,
+      multipartUpload: UPLOAD_SELECT,
+    },
   });
   if (!asset) return jsonError(404, "NOT_FOUND", "File not found");
 
   if (asset.status === "PENDING" || asset.status === "REJECTED") {
-    // Retire a PENDING row before touching R2, so a racing commit cannot verify it afterwards.
-    if (asset.status === "PENDING") {
-      const retired = await prisma.digitalProductAsset.updateMany({
-        where: { id: asset.id, status: "PENDING" },
-        data: { status: "REJECTED", rejectReason: "REMOVED" },
-      });
-      if (retired.count === 0) {
-        const now = await prisma.digitalProductAsset.findUnique({
-          where: { id: asset.id },
-          select: { status: true },
+    // Retire a PENDING row and close its upload session together, before touching R2,
+    // so neither a racing commit nor another part can reach it afterwards.
+    const settled = await prisma.$transaction(async (tx) => {
+      if (asset.status === "PENDING") {
+        const retired = await tx.digitalProductAsset.updateMany({
+          where: { id: asset.id, status: "PENDING" },
+          data: { status: "REJECTED", rejectReason: "REMOVED" },
         });
-        if (now?.status !== "REJECTED") {
-          return NextResponse.json({
-            data: { id: asset.id, status: now?.status ?? "REJECTED" },
+        if (retired.count === 0) {
+          const now = await tx.digitalProductAsset.findUnique({
+            where: { id: asset.id },
+            select: { status: true },
           });
+          if (now?.status !== "REJECTED") return now?.status ?? "REJECTED";
         }
       }
-    }
-    const removed = await deleteR2Object({
-      key: asset.storageKey,
-      bucket: digitalProductsBucket(),
+      if (asset.multipartUpload) {
+        await abortProductAssetUploads(tx, [asset.id]);
+      }
+      return null;
     });
+    if (settled) {
+      return NextResponse.json({ data: { id: asset.id, status: settled } });
+    }
+    const removed = await releaseRetired(digitalProductsBucket(), asset);
     // The row names the key until the object is gone; the storage sweep retries a failure.
-    if (!removed.success) {
+    if (!removed) {
       return NextResponse.json({ data: { id: asset.id, status: "REJECTED" } });
     }
     await prisma.digitalProductAsset.deleteMany({
@@ -86,12 +127,16 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
     // Retire in-flight replacements before any R2 delete, so none becomes current later.
     const pending = await tx.digitalProductAsset.findMany({
       where: { lineageId: asset.lineageId, status: "PENDING" },
-      select: { id: true, storageKey: true },
+      select: { id: true, storageKey: true, multipartUpload: UPLOAD_SELECT },
     });
+    const pendingIds = pending.map((p) => p.id);
     await tx.digitalProductAsset.updateMany({
-      where: { id: { in: pending.map((p) => p.id) }, status: "PENDING" },
+      where: { id: { in: pendingIds }, status: "PENDING" },
       data: { status: "REJECTED", rejectReason: "LINEAGE_DELETED" },
     });
+    if (pending.some((p) => p.multipartUpload)) {
+      await abortProductAssetUploads(tx, pendingIds);
+    }
     return { retired: pending };
   });
   if (removed === "SOLD") {
@@ -111,14 +156,10 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   // A failed delete leaves the REJECTED row naming its key for the storage sweep.
   const bucket = digitalProductsBucket();
   const results = await Promise.all(
-    removed.retired.map((p) =>
-      deleteR2Object({ key: p.storageKey, bucket }).catch(() => ({
-        success: false,
-      })),
-    ),
+    removed.retired.map((p) => releaseRetired(bucket, p)),
   );
   const clearedIds = removed.retired
-    .filter((_, i) => results[i].success)
+    .filter((_, i) => results[i])
     .map((p) => p.id);
   if (clearedIds.length > 0) {
     await prisma.digitalProductAsset.deleteMany({

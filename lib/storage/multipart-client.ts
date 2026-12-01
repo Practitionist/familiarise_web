@@ -1,7 +1,9 @@
 /**
- * Browser side of a recording upload: opens the session, PUTs the file's parts
- * straight to R2 three at a time with per-part retry, and resumes from the
- * part list the server reads from R2. The browser never handles ETags.
+ * Browser side of a multipart upload: PUTs the file's parts straight to R2
+ * three at a time with per-part retry, and resumes from the part list the
+ * server reads from R2. Each consumer opens its own session; the session's
+ * routes live under one path (GET status, DELETE cancel, `/parts`,
+ * `/complete`). The browser never handles ETags.
  */
 
 import type { z } from "zod";
@@ -17,14 +19,18 @@ import {
   completeResultSchema,
   MAX_PARTS_PER_PRESIGN,
   presignedPartsSchema,
+  UPLOAD_MAX_BYTES,
+  uploadRejectCopy,
   uploadSessionSchema,
+  type UploadSessionView,
+} from "@/lib/storage/multipart-contract";
+import {
   verifyResultSchema,
   type OpenUploadBody,
-  type UploadSessionView,
   type VerifyResult,
 } from "@/lib/stream/recording-upload-contract";
 
-const BASE = "/api/stream/recordings/uploads";
+const RECORDING_BASE = "/api/stream/recordings/uploads";
 const PART_CONCURRENCY = 3;
 const PART_ATTEMPTS = 5;
 const BACKOFF_BASE_MS = 1_000;
@@ -83,14 +89,29 @@ export class UploadRequestError extends Error {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-async function call<T extends z.ZodTypeAny>(
-  path: string,
+/** A refusal of the file before any byte is sent, with its reason and fix. */
+export class UploadRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UploadRejectedError";
+  }
+}
+
+/** An opened session and the path its routes live under. */
+export interface OpenedUpload {
+  path: string;
+  session: UploadSessionView;
+}
+
+/** Calls an upload route and parses its answer; a refusal throws `UploadRequestError`. */
+async function callUploadRoute<T extends z.ZodTypeAny>(
+  url: string,
   init: RequestInit,
   schema: T,
 ): Promise<z.infer<T>> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await fetch(url, {
       ...init,
       headers: init.body ? { "Content-Type": "application/json" } : undefined,
     });
@@ -115,40 +136,40 @@ async function call<T extends z.ZodTypeAny>(
 
 const json = (body: unknown) => JSON.stringify(body);
 
-export function openUpload(body: OpenUploadBody): Promise<UploadSessionView> {
-  return call("", { method: "POST", body: json(body) }, uploadSessionSchema);
-}
+/** Where a recording upload's session routes live. */
+export const recordingUploadPath = (id: string) =>
+  `${RECORDING_BASE}/${encodeURIComponent(id)}`;
 
-export function readUpload(id: string): Promise<UploadSessionView> {
-  return call(
-    `/${encodeURIComponent(id)}`,
-    { method: "GET" },
+export function openUpload(body: OpenUploadBody): Promise<UploadSessionView> {
+  return callUploadRoute(
+    RECORDING_BASE,
+    { method: "POST", body: json(body) },
     uploadSessionSchema,
   );
 }
 
-export async function completeUpload(id: string): Promise<void> {
-  await call(
-    `/${encodeURIComponent(id)}/complete`,
+export function readUpload(path: string): Promise<UploadSessionView> {
+  return callUploadRoute(path, { method: "GET" }, uploadSessionSchema);
+}
+
+export async function completeUpload(path: string): Promise<void> {
+  await callUploadRoute(
+    `${path}/complete`,
     { method: "POST" },
     completeResultSchema,
   );
 }
 
-export function verifyUpload(id: string): Promise<VerifyResult> {
-  return call(
-    `/${encodeURIComponent(id)}/verify`,
+export function verifyUpload(path: string): Promise<VerifyResult> {
+  return callUploadRoute(
+    `${path}/verify`,
     { method: "POST" },
     verifyResultSchema,
   );
 }
 
-export async function cancelUpload(id: string): Promise<void> {
-  await call(
-    `/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-    cancelResultSchema,
-  );
+export async function cancelUpload(path: string): Promise<void> {
+  await callUploadRoute(path, { method: "DELETE" }, cancelResultSchema);
 }
 
 function readBlob(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
@@ -173,6 +194,19 @@ export function probeLocalFile(file: Blob): Promise<Mp4Probe> {
   });
 }
 
+/** Refuses a video before upload when it is over 2 GiB or the probe rejects it; an unreadable file is left to the server. */
+export async function checkLocalVideo(file: Blob): Promise<void> {
+  if (file.size > UPLOAD_MAX_BYTES) {
+    throw new UploadRejectedError(
+      "This file is over 2 GB. Export a shorter or smaller H.264 MP4.",
+    );
+  }
+  const probe = await probeLocalFile(file).catch(() => null);
+  if (probe && !probe.ok) {
+    throw new UploadRejectedError(uploadRejectCopy(probe.reason, probe.codec));
+  }
+}
+
 /** The local file's content fingerprint, its parts cut at `partSizeBytes`; an abort stops it before the next part. */
 export function fingerprintLocalFile(
   file: Blob,
@@ -188,6 +222,14 @@ export function fingerprintLocalFile(
     },
   });
 }
+
+/** A session takes parts only of the file whose fingerprint it holds; one holding none takes no file. */
+export const sameUploadFile = (
+  fingerprint: string,
+  session: Pick<UploadSessionView, "contentFingerprint">,
+) =>
+  session.contentFingerprint !== null &&
+  session.contentFingerprint === fingerprint;
 
 const partLength = (s: UploadSessionView, partNumber: number) =>
   partNumber < s.partCount
@@ -274,6 +316,7 @@ interface SendPartsOptions {
  * leaves the session OPEN for a later resume.
  */
 export async function sendMissingParts(
+  path: string,
   session: UploadSessionView,
   file: Blob,
   opts: SendPartsOptions,
@@ -296,8 +339,8 @@ export async function sendMissingParts(
       signal,
       PRESIGN_DEADLINE_MS,
       (attemptSignal) =>
-        call(
-          `/${encodeURIComponent(session.id)}/parts`,
+        callUploadRoute(
+          `${path}/parts`,
           {
             method: "POST",
             body: json({

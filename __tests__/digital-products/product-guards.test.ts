@@ -20,8 +20,10 @@ jest.mock("next/cache", () => ({
   revalidatePath: (path: string) => revalidatePath(path),
   revalidateTag: jest.fn(),
 }));
+// Every r2-client call the file-removal route can make, a multipart abort included.
 jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: async () => ({ success: true }),
+  abortR2MultipartUpload: async () => ({ success: true }),
 }));
 type Door = {
   run: (

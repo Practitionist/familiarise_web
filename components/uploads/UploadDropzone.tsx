@@ -5,28 +5,31 @@ import { UploadCloud } from "lucide-react";
 
 import { cn } from "@/utils/tailwind";
 
-/** Drop, click or press Enter on the focused picker to choose one file; the hint names the accepted types and size cap. */
+/** Drop, click or press Enter on the focused picker to choose a file (or several); the hint names the accepted types and size cap. */
 export function UploadDropzone({
   label,
   hint,
   accept,
+  multiple = false,
   disabled = false,
-  onFile,
+  onFiles,
 }: Readonly<{
   label: string;
   hint: string;
   accept: string;
+  multiple?: boolean;
   disabled?: boolean;
-  onFile: (file: File) => void;
+  onFiles: (files: File[]) => void;
 }>) {
   const inputId = useId();
   const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  const take = (files: FileList | null) => {
-    const file = files?.[0];
-    if (file && !disabled) onFile(file);
+  const take = (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    const picked = multiple ? files : files.slice(0, 1);
+    if (picked.length > 0 && !disabled) onFiles(picked);
     if (inputRef.current) inputRef.current.value = "";
   };
 
@@ -59,6 +62,7 @@ export function UploadDropzone({
         id={inputId}
         type="file"
         accept={accept}
+        multiple={multiple}
         disabled={disabled}
         aria-describedby={hintId}
         className="sr-only"

@@ -9,7 +9,7 @@ import {
   partCountOf,
   presignUploadParts,
 } from "@/lib/storage/multipart-upload";
-import { presignPartsBodySchema } from "@/lib/stream/recording-upload-contract";
+import { presignPartsBodySchema } from "@/lib/storage/multipart-contract";
 import { authorizeOwnUpload } from "@/lib/stream/recording-upload-route";
 
 /** Presigned PUT URLs (one hour each) for up to 20 parts of an OPEN, unexpired upload of the file it was opened with. */
