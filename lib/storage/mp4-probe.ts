@@ -159,8 +159,38 @@ interface TrackFacts {
   entries: string[];
   /** Samples the track's own sample table holds; a fragmented file keeps them in `moof` boxes instead. */
   samples: number;
+  /** The track id from `tkhd`, which a fragment's `tfhd` names; 0 when absent. */
+  trackId: number;
+  /** Where the track's last chunk starts in the file (`stco` or `co64`); null without a chunk table. */
+  lastChunkOffset: number | null;
   width: number;
   height: number;
+}
+
+/** `tkhd`'s track_ID: after FullBox (4), two times of 4 bytes (8 in version 1). */
+function trackIdOf(moov: Uint8Array, base: number, trakKids: Box[]): number {
+  const tkhd = child(trakKids, "tkhd");
+  if (!tkhd) return 0;
+  const at = tkhd.body - base;
+  const offset = moov[at] === 1 ? 20 : 12;
+  if (tkhd.end - tkhd.body < offset + 4) throw new Truncated();
+  return u32(moov, at + offset);
+}
+
+/** The last entry of `stco` (32-bit offsets) or `co64` (64-bit): FullBox (4), entry_count (4), entries. */
+function lastChunkOffsetOf(
+  moov: Uint8Array,
+  base: number,
+  stblKids: Box[],
+): number | null {
+  const table = child(stblKids, "stco") ?? child(stblKids, "co64");
+  if (!table || table.end - table.body < 8) return null;
+  const count = u32(moov, table.body - base + 4);
+  if (count === 0) return null;
+  const width = table.type === "co64" ? 8 : 4;
+  const last = table.body + 8 + (count - 1) * width;
+  if (last + width > table.end) throw new Truncated();
+  return width === 8 ? u64(moov, last - base) : u32(moov, last - base);
 }
 
 /** The sample count of `stsz` or `stz2`: FullBox (4), then 4 bytes of size fields, then the count. */
@@ -177,8 +207,15 @@ function readTrack(
   trak: Box,
   budget: BoxBudget,
 ): TrackFacts {
-  const none = { entries: [], samples: 0, width: 0, height: 0 };
   const trakKids = children(moov, base, trak.body, trak.end, budget);
+  const none = {
+    entries: [],
+    samples: 0,
+    trackId: trackIdOf(moov, base, trakKids),
+    lastChunkOffset: null,
+    width: 0,
+    height: 0,
+  };
   const mdia = child(trakKids, "mdia");
   if (!mdia) return { handler: "", ...none };
   const mdiaKids = children(moov, base, mdia.body, mdia.end, budget);
@@ -214,6 +251,8 @@ function readTrack(
     handler,
     entries: entries.map((e) => e.type),
     samples: sampleCount(moov, base, stblKids),
+    trackId: none.trackId,
+    lastChunkOffset: lastChunkOffsetOf(moov, base, stblKids),
     width: sized ? u16(moov, visual) : 0,
     height: sized ? u16(moov, visual + 2) : 0,
   };
@@ -254,12 +293,22 @@ function readDuration(
 const firstOutside = (tracks: TrackFacts[], allowed: Set<string>) =>
   tracks.flatMap((t) => t.entries).find((e) => !allowed.has(e));
 
-/** The verdict on `moov`, and whether a video track's own sample table holds any sample. */
+/** What `moov` says of its video: whether its own tables hold samples, its track ids, where its last chunk starts. */
+interface VideoFacts {
+  samples: boolean;
+  trackIds: number[];
+  lastChunkOffset: number | null;
+}
+
+/** The verdict on `moov`, and the facts about its video tracks the rest of the file is checked against. */
 function judgeMoov(
   moov: Uint8Array,
   box: Box,
-): { probe: Mp4Probe; videoSamples: boolean } {
-  const refuse = (probe: Mp4Probe) => ({ probe, videoSamples: false });
+): { probe: Mp4Probe; video: VideoFacts } {
+  const refuse = (probe: Mp4Probe) => ({
+    probe,
+    video: { samples: false, trackIds: [], lastChunkOffset: null },
+  });
   const base = box.start;
   const budget: BoxBudget = { left: MAX_MOOV_BOXES };
   const kids = children(moov, base, box.body, box.end, budget);
@@ -307,8 +356,42 @@ function judgeMoov(
       height: first.height,
       fragmented: Boolean(child(kids, "mvex")),
     },
-    videoSamples: video.some((t) => t.samples > 0),
+    video: {
+      samples: video.some((t) => t.samples > 0),
+      trackIds: video.map((t) => t.trackId),
+      lastChunkOffset: video.reduce<number | null>(
+        (last, t) =>
+          t.samples > 0 && t.lastChunkOffset !== null
+            ? Math.max(last ?? 0, t.lastChunkOffset)
+            : last,
+        null,
+      ),
+    },
   };
+}
+
+/** Whether a `moof` has a track run of at least one sample for one of `trackIds` (`tfhd` and `trun`: FullBox, then the field). */
+function fragmentAddsVideo(
+  bytes: Uint8Array,
+  moof: Box,
+  trackIds: number[],
+): boolean {
+  const base = moof.start;
+  const budget: BoxBudget = { left: MAX_MOOV_BOXES };
+  const field = (box: Box | undefined) => {
+    if (!box) return 0;
+    if (box.end - box.body < 8) throw new Truncated();
+    return u32(bytes, box.body - base + 4);
+  };
+  return children(bytes, base, moof.body, moof.end, budget)
+    .filter((b) => b.type === "traf")
+    .some((traf) => {
+      const kids = children(bytes, base, traf.body, traf.end, budget);
+      return (
+        trackIds.includes(field(child(kids, "tfhd"))) &&
+        kids.some((b) => b.type === "trun" && field(b) > 0)
+      );
+    });
 }
 
 function isMp4Brand(bytes: Uint8Array, ftyp: Box): boolean {
@@ -357,28 +440,43 @@ export async function probeMp4(opts: {
       return readBox(header, 0, at, size);
     };
 
+    /** The whole of a top-level box, from the head when it lies there. */
+    const bodyOf = (box: Box) =>
+      box.end <= head.length
+        ? head.subarray(box.start, box.end)
+        : read(box.start, box.end - 1);
+
     let at = ftyp.end;
-    let judged: Mp4Probe | null = null;
+    let judged: { probe: Mp4Probe; trackIds: number[] } | null = null;
     while (at < size) {
       const box = await boxAt(at);
       at = box.end;
+      const indexBox = box.type === "moov" || box.type === "moof";
+      if (indexBox && box.end - box.start > MOOV_MAX_BYTES) {
+        return { ok: false, reason: "MOOV_TOO_LARGE" };
+      }
       if (judged) {
-        // A fragmented file's media: its first fragment after `moov`.
-        if (box.type === "moof") return judged;
+        // A fragmented file's media: a fragment that adds samples to a video track; audio-only ones are passed.
+        if (
+          box.type === "moof" &&
+          fragmentAddsVideo(await bodyOf(box), box, judged.trackIds)
+        ) {
+          return judged.probe;
+        }
         continue;
       }
       if (box.type !== "moov") continue;
-      if (box.end - box.start > MOOV_MAX_BYTES) {
-        return { ok: false, reason: "MOOV_TOO_LARGE" };
+      const { probe, video } = judgeMoov(await bodyOf(box), box);
+      if (!probe.ok) return probe;
+      if (video.samples) {
+        // The index must point inside the file: a last video chunk at or past its end means the data was cut short.
+        if (video.lastChunkOffset !== null && video.lastChunkOffset >= size) {
+          return { ok: false, reason: "TRUNCATED" };
+        }
+        return probe;
       }
-      const moov =
-        box.end <= head.length
-          ? head.subarray(box.start, box.end)
-          : await read(box.start, box.end - 1);
-      const { probe, videoSamples } = judgeMoov(moov, box);
-      if (!probe.ok || videoSamples) return probe;
       if (!probe.fragmented) return { ok: false, reason: "NO_VIDEO_TRACK" };
-      judged = probe;
+      judged = { probe, trackIds: video.trackIds };
     }
     return judged
       ? { ok: false, reason: "NO_VIDEO_TRACK" }

@@ -14,6 +14,8 @@ import {
   fullBox,
   mdat,
   moov,
+  idTrak,
+  moof,
   mvhd,
   stsz,
   trak,
@@ -218,6 +220,73 @@ describe("probeMp4", () => {
     });
   });
 
+  it("reads past an audio-only fragment to the video one after it", async () => {
+    const f = file(
+      concat(
+        ftyp(),
+        fragmentedInit(),
+        moof([2, 40]),
+        mdat(16),
+        moof([1, 30]),
+        mdat(16),
+      ),
+    );
+    await expect(probe(f)).resolves.toMatchObject({
+      ok: true,
+      fragmented: true,
+    });
+  });
+
+  it("refuses a fragmented file whose fragments carry no video sample", async () => {
+    const f = file(
+      concat(
+        ftyp(),
+        fragmentedInit(),
+        moof([2, 40]),
+        mdat(16),
+        moof([1, 0]),
+        mdat(16),
+      ),
+    );
+    await expect(probe(f)).resolves.toEqual({
+      ok: false,
+      reason: "NO_VIDEO_TRACK",
+    });
+  });
+
+  it("refuses a fast-start file whose last video chunk starts past its end", async () => {
+    const head = concat(
+      ftyp(),
+      box("moov", mvhd(), idTrak(1, "vide", visual("avc1"), 3, [0, 0, 0])),
+    );
+    const whole = (lastChunkAt: number, mdatBytes: number) =>
+      concat(
+        ftyp(),
+        box(
+          "moov",
+          mvhd(),
+          idTrak(1, "vide", visual("avc1"), 3, [
+            head.length + 8,
+            head.length + 1_000,
+            lastChunkAt,
+          ]),
+        ),
+        mdat(mdatBytes),
+      );
+    // The intact file: the last chunk starts inside the data.
+    const intact = whole(head.length + 2_000, 3_000);
+    await expect(probe(file(intact))).resolves.toMatchObject({ ok: true });
+    // The same index over data cut short at 1,500 bytes.
+    const cut = whole(head.length + 2_000, 3_000).subarray(
+      0,
+      head.length + 1_500,
+    );
+    await expect(probe(file(cut))).resolves.toEqual({
+      ok: false,
+      reason: "TRUNCATED",
+    });
+  });
+
   it("refuses a plain MP4 whose video track holds no samples", async () => {
     const empty = moov(trak("vide", visual("avc1"), 0), audio());
     await expect(probe(file(concat(ftyp(), empty)))).resolves.toEqual({
@@ -226,15 +295,25 @@ describe("probeMp4", () => {
     });
   });
 
-  it("accepts a fragmented recording whose samples are in a fragment after moov, past the first read", async () => {
-    const init = box(
+  /** An initialisation segment: video track 1 and audio track 2, both with empty sample tables. */
+  const fragmentedInit = () =>
+    box(
       "moov",
       mvhd(0, 1000),
-      trak("vide", visual("avc1"), 0),
+      idTrak(1, "vide", visual("avc1"), 0),
+      idTrak(2, "soun", audioEntry("mp4a"), 0),
       box("mvex", box("mehd", fullBox(0), u32(42_000))),
     );
+
+  it("accepts a fragmented recording whose video samples are in a fragment after moov, past the first read", async () => {
     const f = file(
-      concat(ftyp(), init, box("free", zeros(70_000)), box("moof"), mdat(16)),
+      concat(
+        ftyp(),
+        fragmentedInit(),
+        box("free", zeros(70_000)),
+        moof([1, 30], [2, 40]),
+        mdat(16),
+      ),
     );
     await expect(probe(f)).resolves.toMatchObject({
       ok: true,
