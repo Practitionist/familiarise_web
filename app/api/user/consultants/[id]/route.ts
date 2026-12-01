@@ -26,6 +26,7 @@ import {
 import {
   availabilityDigest,
   readAvailabilityDigest,
+  type AvailabilityDigestInput,
 } from "@/lib/scheduling/availability-digest";
 import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
 import { checkActiveAppointments } from "@/lib/booking/active-appointments";
@@ -108,6 +109,36 @@ async function authorizeOwner(
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
   return owner;
+}
+
+/** The hours a consultant read carries, enough to name them with a digest. */
+interface DigestSource {
+  scheduleType: AvailabilityDigestInput["scheduleType"];
+  user: { timezone: string | null } | null;
+  availabilityWindowsWeekly: AvailabilityDigestInput["weeklyRows"];
+  availabilityWindowsCustom: AvailabilityDigestInput["customRows"];
+}
+
+/**
+ * The GET's `data`: the public contract's parse, plus, for the owner, the
+ * digest of the hours shown, which the settings page sends back with an hours save.
+ */
+function consultantPayload(
+  consultant: DigestSource | null,
+  privileged: boolean,
+) {
+  if (!consultant) return null;
+  const payload = consultantPublicApiSchema.parse(consultant);
+  if (!privileged) return payload;
+  return {
+    ...payload,
+    availabilityDigest: availabilityDigest({
+      scheduleType: consultant.scheduleType,
+      profileZone: consultant.user?.timezone ?? null,
+      weeklyRows: consultant.availabilityWindowsWeekly,
+      customRows: consultant.availabilityWindowsCustom,
+    }),
+  };
 }
 
 export async function GET(
@@ -232,27 +263,10 @@ export async function GET(
       },
     });
 
-    const payload = consultant
-      ? consultantPublicApiSchema.parse(consultant)
-      : null;
     return NextResponse.json(
       // Zod output contract: fails closed if any statutory-PII key ever appears —
       // defense-in-depth over the select allowlist. (#946)
-      {
-        // The owner's settings page sends the digest back with an hours save.
-        data:
-          payload && consultant && isPrivilegedAccess
-            ? {
-                ...payload,
-                availabilityDigest: availabilityDigest({
-                  scheduleType: consultant.scheduleType,
-                  profileZone: consultant.user?.timezone ?? null,
-                  weeklyRows: consultant.availabilityWindowsWeekly,
-                  customRows: consultant.availabilityWindowsCustom,
-                }),
-              }
-            : payload,
-      },
+      { data: consultantPayload(consultant, isPrivilegedAccess) },
       {
         headers: isPrivilegedAccess
           ? // Owner/admin payloads vary by session: never shared-cache them,
