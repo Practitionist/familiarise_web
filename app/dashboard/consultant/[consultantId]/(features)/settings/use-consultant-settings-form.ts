@@ -22,14 +22,16 @@ import {
   isExpectedRefusal,
   userMessageFrom,
 } from "@/lib/errors/client-refusal";
-import { requireJsonResponse } from "@/lib/fetch-helpers";
+import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import type { SlotsType } from "@/utils/schedule/types";
 import {
   consultantSettingsQueryKey,
   getInitialCustomSlots,
   getInitialFormData,
   getInitialWeeklySlots,
+  settingsSavePayload,
   weeklyScheduleZone,
+  type SettingsSaveBody,
   type Domain,
   type FormData,
   type SubDomain,
@@ -41,31 +43,43 @@ import {
   availabilitySavePreviewSchema,
   type AvailabilitySavePreview,
 } from "@/schemas/availability-preview";
+import { AVAILABILITY_CHANGED } from "@/schemas/consultant-settings";
+
+/** The toast and dialog copy when an hours save meets newer hours. */
+export const HOURS_CHANGED_TITLE = "Your hours changed in another tab";
+export const HOURS_CHANGED_MESSAGE =
+  "We've loaded the latest hours. Check them, then make your changes again.";
+
+const isHoursChanged = (error: unknown) =>
+  error instanceof ApiResponseError && error.code === AVAILABILITY_CHANGED.code;
 
 /**
  * Which extra reads a section needs on top of the profile it was given.
  * `content` is the domain/sub-domain/tag lists the Profile section renders;
- * `scheduleSwitch` is the WEEKLY↔CUSTOM lock the Availability page shows.
+ * `scheduleSwitch` is the WEEKLY↔CUSTOM lock the Availability page shows;
+ * `hours` makes the save send the schedule (the Availability page only).
  */
 export interface SettingsFormOptions {
   content?: boolean;
   scheduleSwitch?: boolean;
+  hours?: boolean;
 }
 
 /**
  * The one form behind Profile, Availability and Booking mode.
  *
- * The three sections used to be tabs of a single component and are now three
- * pages, but the save contract did not move: `PUT /api/user/consultants/[id]`
- * is a strict schema that wants the whole profile plus the active schedule's
- * slots on every call. Each page therefore holds the FULL form state seeded
- * from the profile, shows only its own fields, and sends the same payload the
- * tabbed form sent — a save from Availability carries the untouched profile
- * fields, and a save from Profile carries the untouched slots.
+ * Each page holds the full form state seeded from the profile and shows only
+ * its own fields. `PUT /api/user/consultants/[id]` wants the profile fields on
+ * every call; only a page with `hours` adds the schedule, with the digest of
+ * the hours it loaded, so a save from an older copy is refused, not applied.
  */
 export function useConsultantSettingsForm(
   consultant: TConsultantProfile,
-  { content = false, scheduleSwitch = false }: SettingsFormOptions = {},
+  {
+    content = false,
+    scheduleSwitch = false,
+    hours = false,
+  }: SettingsFormOptions = {},
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -79,7 +93,7 @@ export function useConsultantSettingsForm(
   );
   const [isSaving, setIsSaving] = useState(false);
   const [pendingSave, setPendingSave] = useState<{
-    payload: Record<string, unknown>;
+    payload: SettingsSaveBody;
     preview: AvailabilitySavePreview;
     /** Saved: the dialog now lists the bookings with their links. */
     saved: boolean;
@@ -101,11 +115,15 @@ export function useConsultantSettingsForm(
   const [canSwitchSchedule, setCanSwitchSchedule] = useState(true);
   const [scheduleSwitchBlockedReason, setScheduleSwitchBlockedReason] =
     useState<string | null>(null);
+  const [availabilityDigest, setAvailabilityDigest] = useState(
+    consultant.availabilityDigest,
+  );
 
   useEffect(() => {
     if (!timezoneLoading && timezone) {
       setWeeklySlots(getInitialWeeklySlots(consultant));
       setCustomSlots(getInitialCustomSlots(consultant, timezone));
+      setAvailabilityDigest(consultant.availabilityDigest);
     }
   }, [consultant, timezone, timezoneLoading]);
 
@@ -397,20 +415,22 @@ export function useConsultantSettingsForm(
     e.preventDefault();
     if (!consultant?.id) return;
 
-    const currentSlots =
-      scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots;
-    const validation = validateAllSlotsDetailed(currentSlots);
-    if (!validation.isValid) {
-      const errorMessage =
-        validation.errors.length > 0
-          ? `Please fix the following issues:\n${validation.errors.slice(0, 3).join("\n")}${validation.errors.length > 3 ? "\n...and more" : ""}`
-          : "Please ensure all time slots are valid before saving.";
-      toast({
-        title: "Validation Error",
-        description: errorMessage,
-        variant: "destructive",
-      });
-      return;
+    if (hours) {
+      const currentSlots =
+        scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots;
+      const validation = validateAllSlotsDetailed(currentSlots);
+      if (!validation.isValid) {
+        const errorMessage =
+          validation.errors.length > 0
+            ? `Please fix the following issues:\n${validation.errors.slice(0, 3).join("\n")}${validation.errors.length > 3 ? "\n...and more" : ""}`
+            : "Please ensure all time slots are valid before saving.";
+        toast({
+          title: "Validation Error",
+          description: errorMessage,
+          variant: "destructive",
+        });
+        return;
+      }
     }
     if (!formData.domainId) {
       toast({
@@ -423,29 +443,30 @@ export function useConsultantSettingsForm(
 
     setIsSaving(true);
     try {
-      const updatedData = {
-        ...formData,
+      if (!hours) {
+        await save(settingsSavePayload(formData));
+        return;
+      }
+      const updatedData = settingsSavePayload(formData, {
+        digest: availabilityDigest ?? "",
         scheduleType,
-        availabilityWindowsWeekly:
-          scheduleType === ScheduleType.WEEKLY
-            ? formatSlotsForApi(weeklySlots, true, weeklyTimezone)
-            : [],
-        ...(scheduleType === ScheduleType.WEEKLY ? { weeklyTimezone } : {}),
-        availabilityWindowsCustom:
-          scheduleType === ScheduleType.CUSTOM
-            ? formatSlotsForApi(customSlots, false, timezone || "UTC")
-            : [],
-        headline: formData.headline || null,
-        websiteUrl: formData.websiteUrl || null,
-        twitterUrl: formData.twitterUrl || null,
-        githubUrl: formData.githubUrl || null,
-        linkedinUrl: formData.linkedinUrl || null,
-        videoIntroUrl: formData.videoIntroUrl || null,
-        languages: formData.languages || [],
-        toolsAndTechnologies: formData.toolsAndTechnologies || [],
-        mentoringStyle: formData.mentoringStyle || null,
-        offeringFormats: formData.offeringFormats || [],
-      };
+        ...(scheduleType === ScheduleType.WEEKLY
+          ? {
+              weeklyTimezone,
+              availabilityWindowsWeekly: formatSlotsForApi(
+                weeklySlots,
+                true,
+                weeklyTimezone,
+              ),
+            }
+          : {
+              availabilityWindowsCustom: formatSlotsForApi(
+                customSlots,
+                false,
+                timezone || "UTC",
+              ),
+            }),
+      });
 
       // Ask first when the new hours leave bookings outside them or a weekly
       // save would remove custom dates; the save waits for the confirm.
@@ -498,7 +519,30 @@ export function useConsultantSettingsForm(
     }
   };
 
-  const save = async (updatedData: Record<string, unknown>) => {
+  /** Puts the saved profile and hours back in the form, digest included. */
+  const loadLatest = async () => {
+    const updatedResponse = await fetch(
+      `/api/user/consultants/${consultant.id}`,
+    );
+    if (updatedResponse.ok) {
+      const { data: updatedConsultant } = (await updatedResponse.json()) as {
+        data: TConsultantProfile;
+      };
+      setWeeklySlots(getInitialWeeklySlots(updatedConsultant));
+      setCustomSlots(
+        getInitialCustomSlots(updatedConsultant, timezone || "UTC"),
+      );
+      setFormData(getInitialFormData(updatedConsultant));
+      setScheduleType(updatedConsultant.scheduleType);
+      setAvailabilityDigest(updatedConsultant.availabilityDigest);
+    }
+    // The Requests page reads the same query for its paused banner.
+    await queryClient.invalidateQueries({
+      queryKey: consultantSettingsQueryKey(consultant.id),
+    });
+  };
+
+  const save = async (updatedData: SettingsSaveBody) => {
     if (!consultant?.id) return;
     const response = await fetch(`/api/user/consultants/${consultant.id}`, {
       method: "PUT",
@@ -519,23 +563,7 @@ export function useConsultantSettingsForm(
       };
     };
 
-    const updatedResponse = await fetch(
-      `/api/user/consultants/${consultant.id}`,
-    );
-    if (updatedResponse.ok) {
-      const { data: updatedConsultant } = await updatedResponse.json();
-      setWeeklySlots(getInitialWeeklySlots(updatedConsultant));
-      setCustomSlots(
-        getInitialCustomSlots(updatedConsultant, timezone || "UTC"),
-      );
-      setFormData(getInitialFormData(updatedConsultant));
-      setScheduleType(updatedConsultant.scheduleType);
-    }
-
-    // The Requests page reads the same query for its paused banner.
-    await queryClient.invalidateQueries({
-      queryKey: consultantSettingsQueryKey(consultant.id),
-    });
+    await loadLatest();
 
     // A booking keeps its time when the hours shrink; say how many sit
     // outside the new hours instead of refusing (docs/onboarding/03-availability-contract.md).
@@ -555,6 +583,16 @@ export function useConsultantSettingsForm(
   };
 
   const reportSaveFailure = (error: unknown) => {
+    // Newer hours win: show them and ask for the edits again, never merge.
+    if (isHoursChanged(error)) {
+      void loadLatest();
+      toast({
+        title: HOURS_CHANGED_TITLE,
+        description: HOURS_CHANGED_MESSAGE,
+        variant: "destructive",
+      });
+      return `${HOURS_CHANGED_TITLE}. ${HOURS_CHANGED_MESSAGE}`;
+    }
     // formatSlotsForApi throws rather than degrading, so a slot-formatting
     // regression lands here instead of shipping a short payload.
     if (!isExpectedRefusal(error)) {

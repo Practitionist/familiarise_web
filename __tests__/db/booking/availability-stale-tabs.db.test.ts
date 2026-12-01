@@ -1,0 +1,247 @@
+/**
+ * A settings save made from an older copy of the expert's hours cannot replace
+ * newer ones: two tabs on one weekly or custom schedule, a Profile save after
+ * an Availability change and a confirm that follows a preview each leave the
+ * newer hours standing.
+ */
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { futureAt, HOUR_MS, seedHost, type SeededHost } from "./harness";
+
+const sessionUser = { current: { id: "" } as Record<string, unknown> };
+jest.mock("../../../lib/auth-server", () => ({
+  getSession: async () => ({ user: sessionUser.current }),
+}));
+jest.mock("../../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: () => undefined,
+}));
+
+import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+
+/** Tuesday in Asia/Kolkata on the wire: the local day, the UTC clock time. */
+const tuesday = (fromUtc: string, toUtc: string) => ({
+  dayOfWeekforStartTimeInUTC: "TUESDAY",
+  dayOfWeekforEndTimeInUTC: "TUESDAY",
+  startsAt: `2026-01-06T${fromUtc}:00.000Z`,
+  endsAt: `2026-01-06T${toUtc}:00.000Z`,
+});
+const MORNING = tuesday("04:30", "06:30"); // 10:00–12:00 IST
+const EVENING = tuesday("12:30", "14:30"); // 18:00–20:00 IST
+
+type Hours =
+  | {
+      scheduleType: "WEEKLY";
+      weeklyTimezone?: string;
+      availabilityWindowsWeekly: object[];
+    }
+  | { scheduleType: "CUSTOM"; availabilityWindowsCustom: object[] };
+
+/** What a settings page holds once loaded: the digest of the hours it shows. */
+interface Tab {
+  domainId: string;
+  digest: string;
+}
+
+async function seedExpert(): Promise<SeededHost & { domainId: string }> {
+  const host = await seedHost();
+  sessionUser.current = { id: host.userId };
+  await prisma.user.update({
+    where: { id: host.userId },
+    data: { timezone: "Asia/Kolkata" },
+  });
+  const { domainId } = await prisma.consultantProfile.findUniqueOrThrow({
+    where: { id: host.consultantProfileId },
+    select: { domainId: true },
+  });
+  return { ...host, domainId };
+}
+
+async function loadTab(host: SeededHost & { domainId: string }): Promise<Tab> {
+  const res = await GET(
+    new NextRequest(
+      `http://localhost/api/user/consultants/${host.consultantProfileId}`,
+    ),
+    { params: Promise.resolve({ id: host.consultantProfileId }) },
+  );
+  expect(res.status).toBe(200);
+  const { data } = (await res.json()) as {
+    data: { availabilityDigest: string };
+  };
+  return { domainId: host.domainId, digest: data.availabilityDigest };
+}
+
+async function put(
+  host: SeededHost,
+  body: Record<string, unknown>,
+  query = "",
+) {
+  const res = await PUT(
+    new NextRequest(
+      `http://localhost/api/user/consultants/${host.consultantProfileId}${query}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+    { params: Promise.resolve({ id: host.consultantProfileId }) },
+  );
+  return { status: res.status, body: (await res.json()) as { code?: string } };
+}
+
+const profileFields = (tab: Tab) => ({
+  domainId: tab.domainId,
+  subDomainIds: [],
+  tagIds: [],
+});
+
+/** The Availability page's save: the hours it shows, with the digest it loaded. */
+const saveHours = (host: SeededHost, tab: Tab, hours: Hours, query = "") =>
+  put(
+    host,
+    {
+      ...profileFields(tab),
+      availability: {
+        digest: tab.digest,
+        ...(hours.scheduleType === "WEEKLY"
+          ? { weeklyTimezone: "Asia/Kolkata" }
+          : {}),
+        ...hours,
+      },
+    },
+    query,
+  );
+
+/** The Profile page's save: a headline edit and no hours. */
+const saveProfile = (host: SeededHost, tab: Tab) =>
+  put(host, { ...profileFields(tab), headline: "Career coach" });
+
+async function weeklyRows(host: SeededHost) {
+  const rows = await prisma.availabilityWindowWeekly.findMany({
+    where: { consultantProfileId: host.consultantProfileId },
+    select: {
+      timezone: true,
+      localStartDay: true,
+      localStartMinutes: true,
+      localEndMinutes: true,
+    },
+  });
+  return rows
+    .map(
+      (row) =>
+        `${row.timezone} ${row.localStartDay} ${row.localStartMinutes}-${row.localEndMinutes}`,
+    )
+    .sort();
+}
+
+const bothWeekly: Hours = {
+  scheduleType: "WEEKLY",
+  availabilityWindowsWeekly: [MORNING, EVENING],
+};
+const morningOnly: Hours = {
+  scheduleType: "WEEKLY",
+  availabilityWindowsWeekly: [MORNING],
+};
+
+async function expertWithBothWindows() {
+  const host = await seedExpert();
+  const first = await saveHours(host, await loadTab(host), bothWeekly);
+  expect(first.status).toBe(200);
+  return host;
+}
+
+it("a stale weekly tab cannot put back the evening hours the expert removed", async () => {
+  const host = await expertWithBothWindows();
+  const fresh = await loadTab(host);
+  const stale = await loadTab(host);
+
+  expect((await saveHours(host, fresh, morningOnly)).status).toBe(200);
+  const second = await saveHours(host, stale, bothWeekly);
+
+  expect(second.status).toBe(409);
+  expect(second.body.code).toBe("AVAILABILITY_CHANGED");
+  expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 600-720"]);
+});
+
+it("a stale custom tab cannot put back a date the expert removed", async () => {
+  const host = await seedExpert();
+  const day1 = futureAt(5, 4, 30);
+  const day2 = futureAt(6, 4, 30);
+  const span = (start: Date) => ({
+    startsAt: start.toISOString(),
+    endsAt: new Date(start.getTime() + 2 * HOUR_MS).toISOString(),
+  });
+  const both: Hours = {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [span(day1), span(day2)],
+  };
+  expect((await saveHours(host, await loadTab(host), both)).status).toBe(200);
+  const fresh = await loadTab(host);
+  const stale = await loadTab(host);
+
+  const dropDay2: Hours = {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [span(day1)],
+  };
+  expect((await saveHours(host, fresh, dropDay2)).status).toBe(200);
+  const second = await saveHours(host, stale, both);
+
+  expect(second.status).toBe(409);
+  expect(second.body.code).toBe("AVAILABILITY_CHANGED");
+  const rows = await prisma.availabilityWindowCustom.findMany({
+    where: { consultantProfileId: host.consultantProfileId },
+    select: { startsAt: true },
+  });
+  expect(rows.map((row) => row.startsAt.toISOString())).toEqual([
+    day1.toISOString(),
+  ]);
+});
+
+it("a Profile save after an Availability change leaves the hours alone", async () => {
+  const host = await expertWithBothWindows();
+  const profileTab = await loadTab(host);
+  const availabilityTab = await loadTab(host);
+
+  expect((await saveHours(host, availabilityTab, morningOnly)).status).toBe(
+    200,
+  );
+  const profileSave = await saveProfile(host, profileTab);
+
+  expect(profileSave.status).toBe(200);
+  expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 600-720"]);
+  const { headline } = await prisma.consultantProfile.findUniqueOrThrow({
+    where: { id: host.consultantProfileId },
+    select: { headline: true },
+  });
+  expect(headline).toBe("Career coach");
+});
+
+it("a save confirmed after a preview is refused once another save has landed", async () => {
+  const host = await expertWithBothWindows();
+  const previewing = await loadTab(host);
+  const other = await loadTab(host);
+
+  const preview = await saveHours(
+    host,
+    previewing,
+    morningOnly,
+    "?preview=availability",
+  );
+  expect(preview.status).toBe(200);
+  expect(
+    (
+      await saveHours(host, other, {
+        scheduleType: "WEEKLY",
+        availabilityWindowsWeekly: [EVENING],
+      })
+    ).status,
+  ).toBe(200);
+
+  const confirmed = await saveHours(host, previewing, morningOnly);
+  expect(confirmed.status).toBe(409);
+  expect(confirmed.body.code).toBe("AVAILABILITY_CHANGED");
+  const previewAgain = await saveHours(
+    host,
+    previewing,
+    morningOnly,
+    "?preview=availability",
+  );
+  expect(previewAgain.body.code).toBe("AVAILABILITY_CHANGED");
+  expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 1080-1200"]);
+});

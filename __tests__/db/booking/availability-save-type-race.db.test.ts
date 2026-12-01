@@ -38,7 +38,21 @@ jest.mock("../../../lib/db/serializable-retry", () => {
   };
 });
 
-import { PUT } from "../../../app/api/user/consultants/[id]/route";
+import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+
+/** The digest the settings page loads with the hours it shows. */
+async function loadedDigest(consultantProfileId: string): Promise<string> {
+  const res = await GET(
+    new NextRequest(
+      `http://localhost/api/user/consultants/${consultantProfileId}`,
+    ),
+    { params: Promise.resolve({ id: consultantProfileId }) },
+  );
+  const { data } = (await res.json()) as {
+    data: { availabilityDigest: string };
+  };
+  return data.availabilityDigest;
+}
 
 async function save(
   consultantProfileId: string,
@@ -46,6 +60,7 @@ async function save(
   hours:
     | { scheduleType: "WEEKLY"; availabilityWindowsWeekly: object[] }
     | { scheduleType: "CUSTOM"; availabilityWindowsCustom: object[] },
+  digest: string,
 ) {
   const res = await PUT(
     new NextRequest(
@@ -56,8 +71,13 @@ async function save(
           domainId,
           subDomainIds: [],
           tagIds: [],
-          weeklyTimezone: "Asia/Kolkata",
-          ...hours,
+          availability: {
+            digest,
+            ...(hours.scheduleType === "WEEKLY"
+              ? { weeklyTimezone: "Asia/Kolkata" }
+              : {}),
+            ...hours,
+          },
         }),
       },
     ),
@@ -83,26 +103,33 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
       },
     ],
   };
+  const digest = await loadedDigest(host.consultantProfileId);
   beforeNextTransaction.current = async () => {
     const switched = await save(
       host.consultantProfileId,
       domainId,
       switchToCustom,
+      await loadedDigest(host.consultantProfileId),
     );
     expect(switched.status).toBe(200);
   };
 
-  const weekly = await save(host.consultantProfileId, domainId, {
-    scheduleType: "WEEKLY",
-    availabilityWindowsWeekly: [
-      {
-        dayOfWeekforStartTimeInUTC: "MONDAY",
-        dayOfWeekforEndTimeInUTC: "MONDAY",
-        startsAt: "2026-01-05T04:30:00.000Z",
-        endsAt: "2026-01-05T06:30:00.000Z",
-      },
-    ],
-  });
+  const weekly = await save(
+    host.consultantProfileId,
+    domainId,
+    {
+      scheduleType: "WEEKLY",
+      availabilityWindowsWeekly: [
+        {
+          dayOfWeekforStartTimeInUTC: "MONDAY",
+          dayOfWeekforEndTimeInUTC: "MONDAY",
+          startsAt: "2026-01-05T04:30:00.000Z",
+          endsAt: "2026-01-05T06:30:00.000Z",
+        },
+      ],
+    },
+    digest,
+  );
 
   expect(weekly).toEqual({
     status: 409,

@@ -15,7 +15,10 @@ import { useConsultantSettingsForm } from "../settings/use-consultant-settings-f
 export function AvailabilityForm({
   consultant,
 }: Readonly<{ consultant: TConsultantProfile }>) {
-  const form = useConsultantSettingsForm(consultant, { scheduleSwitch: true });
+  const form = useConsultantSettingsForm(consultant, {
+    scheduleSwitch: true,
+    hours: true,
+  });
 
   if (form.timezoneLoading) return <SettingsSkeleton />;
 
