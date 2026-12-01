@@ -6,7 +6,11 @@
  * status:
  *  - processed: the refund went out, so it settles once and nothing is owed again;
  *  - failed: the owed refund is given back once, and the sweep pays it once;
- *  - pending: nothing is given back, and a later webhook settles the row.
+ *  - pending: the row is revived to PENDING and nothing is given back, so the
+ *    gateway's later answer settles it: failed gives the owed refund back
+ *    once, processed settles it once;
+ *  - processed with a crash before the settle: the revived row stays PENDING
+ *    for the webhook or the reconcile pass.
  * Each answer is replayed by its webhook, then swept twice.
  */
 import "./harness-cancel-route";
@@ -36,6 +40,24 @@ jest.mock("../../../lib/payments/index", () => ({
     };
   },
 }));
+
+/** A crash between the retirement's commit and the late settle, once. */
+const mockCrash = { beforeSettle: false };
+jest.mock("../../../lib/payments/operations/refund-placeholder", () => {
+  const actual = jest.requireActual(
+    "../../../lib/payments/operations/refund-placeholder",
+  );
+  return {
+    ...actual,
+    settleAdoptedLateSuccess: async (...args: unknown[]) => {
+      if (mockCrash.beforeSettle) {
+        mockCrash.beforeSettle = false;
+        throw new Error("instance recycled");
+      }
+      return actual.settleAdoptedLateSuccess(...args);
+    },
+  };
+});
 
 import { refundPayment } from "../../../lib/payments/operations/refund";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
@@ -74,7 +96,14 @@ async function owingSeat() {
     await webhook("pending");
     await webhook("failed");
   };
-  return { paymentId: payment.id, webhook };
+  const status = async () =>
+    (
+      await prisma.refund.findUniqueOrThrow({
+        where: { refundId },
+        select: { status: true },
+      })
+    ).status;
+  return { paymentId: payment.id, webhook, status };
 }
 
 const handRefund = (paymentId: string) =>
@@ -143,7 +172,7 @@ describe("a hand refund that settled an owed refund, adopting a webhook row stor
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
   });
 
-  it("the gateway says pending: nothing is owed again or paid, and the processed webhook later settles the one refund", async () => {
+  it("the gateway says pending, then processes it: the row waits as PENDING, nothing is owed again, and it settles once", async () => {
     mockGateway.answer = "PENDING";
     const seat = await owingSeat();
 
@@ -151,8 +180,43 @@ describe("a hand refund that settled an owed refund, adopting a webhook row stor
     await seat.webhook("pending");
     await sweepTwice(seat.paymentId);
 
+    expect(await seat.status()).toBe("PENDING");
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
-    expect(await movedOf(seat.paymentId)).toEqual([]);
+
+    await seat.webhook("processed");
+    await seat.webhook("processed");
+    await sweepTwice(seat.paymentId);
+
+    expect(await seat.status()).toBe("SUCCEEDED");
+    expect(await movedOf(seat.paymentId)).toEqual([OWED]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("the gateway says pending, then fails it: the ₹1,500 is owed again once, and the sweep pays it once", async () => {
+    mockGateway.answer = "PENDING";
+    const seat = await owingSeat();
+
+    await handRefund(seat.paymentId);
+    await seat.webhook("failed");
+    await seat.webhook("failed");
+
+    expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(OWED);
+    await sweepTwice(seat.paymentId);
+    expect(await movedOf(seat.paymentId)).toEqual([OWED]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("the gateway says processed and the door dies before the settle: the row is left PENDING, nothing is owed again, and the webhook settles it once", async () => {
+    mockGateway.answer = "SUCCEEDED";
+    mockCrash.beforeSettle = true;
+    const seat = await owingSeat();
+
+    await expect(handRefund(seat.paymentId)).rejects.toThrow(
+      "instance recycled",
+    );
+    expect(await seat.status()).toBe("PENDING");
+    await sweepTwice(seat.paymentId);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
 
     await seat.webhook("processed");
     await seat.webhook("processed");

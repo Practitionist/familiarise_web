@@ -18,9 +18,10 @@ export type GatewayRefundAnswer = "processed" | "failed" | "pending";
 /**
  * Retires a `pending_` placeholder whose gateway refund id a webhook row already holds, re-pointing a bound support
  * recommendation first (its FK is Restrict). A winner already SUCCEEDED decides its seat here, from the inherited intent.
- * A winner stored FAILED gives back the owed refund the placeholder settled, and counts the failed drive, only when the
- * gateway says failed; when it says processed, `settlesLate` asks the caller to run {@link settleAdoptedLateSuccess}
- * after this commits; when it says pending, nothing is given back and a later webhook or pass settles the row.
+ * A winner stored FAILED follows the gateway: failed gives back the owed refund the placeholder settled and counts the
+ * failed drive; pending or processed revives it to PENDING by CAS (one row per refund), so a later webhook or the
+ * reconcile pass settles it, and for processed `settlesLate` asks the caller to run {@link settleAdoptedLateSuccess}
+ * after this commits.
  */
 export async function retireSupersededPlaceholderTx(
   tx: Tx,
@@ -68,22 +69,34 @@ export async function retireSupersededPlaceholderTx(
       } as Prisma.InputJsonValue,
     },
   });
-  // A winner stored FAILED now carries the placeholder's owed-refund claim: given back only on the gateway's own failure.
-  if (winner.status === "FAILED" && gatewaySays === "failed") {
-    await restoreOwedOnFailedRefund(tx, winnerId);
-    await countOwedDriveFailure(tx, winnerId);
+  let status = winner.status;
+  let revivedFromFailed = false;
+  if (winner.status === "FAILED") {
+    if (gatewaySays === "failed") {
+      // The winner now carries the placeholder's owed-refund claim: given back, and the drive counted.
+      await restoreOwedOnFailedRefund(tx, winnerId);
+      await countOwedDriveFailure(tx, winnerId);
+    } else {
+      // The webhook's revival of a failed reservation the gateway still has in flight or processed.
+      const revived = await tx.refund.updateMany({
+        where: { id: winnerId, status: "FAILED" },
+        data: { status: "PENDING", updatedAt: new Date() },
+      });
+      revivedFromFailed = revived.count === 1;
+      if (revivedFromFailed) status = "PENDING";
+    }
   }
   // Runs in the caller's Serializable transaction; a PENDING winner is decided by its own settle.
   return {
-    status: winner.status,
+    status,
     seat: await settleRefundSeatTx(tx, winnerId),
-    settlesLate: winner.status === "FAILED" && gatewaySays === "processed",
+    settlesLate: revivedFromFailed && gatewaySays === "processed",
   };
 }
 
 /**
- * A winner stored FAILED whose refund the gateway processed takes the webhook's late success, in its own transaction:
- * it settles once (`cascadedAt`), takes any given-back owed refund off again, and decides the seat.
+ * A revived winner whose refund the gateway processed settles through the webhook's own path, in its own transaction:
+ * once (`cascadedAt`), taking any given-back owed refund off again, and deciding the seat.
  */
 export async function settleAdoptedLateSuccess(
   winnerId: string,

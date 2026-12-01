@@ -28,6 +28,7 @@ function fakeTx(deleted: number, survivor: { id: string } | null) {
       deleteMany: jest.fn().mockResolvedValue({ count: deleted }),
       findUnique: jest.fn().mockResolvedValue(survivor),
       update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     supportFinancialRecommendation: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -126,13 +127,13 @@ describe("retireSupersededPlaceholderTx", () => {
   });
 
   it.each([
-    ["FAILED", "failed", 1, false],
-    ["FAILED", "processed", 0, true],
-    ["FAILED", "pending", 0, false],
-    ["PENDING", "failed", 0, false],
+    ["FAILED", "failed", 1, "FAILED", false],
+    ["FAILED", "processed", 0, "PENDING", true],
+    ["FAILED", "pending", 0, "PENDING", false],
+    ["PENDING", "failed", 0, "PENDING", false],
   ] as const)(
-    "a %s winner the gateway says is %s: the owed-refund claim is given back %i times, and a late success is asked for: %s",
-    async (status, gatewaySays, times, settlesLate) => {
+    "a %s winner the gateway says is %s: the owed-refund claim is given back %i times, the row reads %s, and a late settle is asked for: %s",
+    async (status, gatewaySays, times, after, settlesLate) => {
       const tx = fakeTx(1, null);
       tx.refund.findUniqueOrThrow.mockResolvedValue({ metadata: {}, status });
       const settledOwed = {
@@ -151,7 +152,15 @@ describe("retireSupersededPlaceholderTx", () => {
         gatewaySays,
       );
 
-      expect(retired?.settlesLate).toBe(settlesLate);
+      expect(retired).toMatchObject({ status: after, settlesLate });
+      // The CAS revival from FAILED, when the gateway has the refund in flight or processed.
+      const revival = {
+        where: { id: "w-1", status: "FAILED" },
+        data: { status: "PENDING", updatedAt: expect.any(Date) },
+      };
+      expect(tx.refund.updateMany.mock.calls).toEqual(
+        Array(Number(after !== status)).fill([revival]),
+      );
 
       expect(mockRestoreOwed.mock.calls).toEqual(
         Array(times).fill([tx, "w-1"]),
