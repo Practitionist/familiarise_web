@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -53,11 +54,36 @@ export function RecordingSourcePicker({
   const [saving, setSaving] = useState(false);
   const url = recordingSourceUrl(kind, instanceId);
   const queryKey = [...recordingKeys.appointment(appointmentId), "source"];
-  const { data } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey,
     queryFn: () => fetchSource(url),
     staleTime: 30_000,
   });
+  // A load that failed is shown with Retry; only a successful answer can hide the control.
+  if (error && data === undefined) {
+    const copy =
+      error instanceof FileActionError
+        ? error.message
+        : friendlyFileError("SERVER_ERROR").description;
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Share recordings from</AlertTitle>
+        <AlertDescription className="flex flex-wrap items-center gap-2">
+          <span>{copy}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
   // A plan with no other run that has held a session has nothing to offer.
   if (!data || (data.options.length === 0 && !data.sourceId)) return null;
 
