@@ -117,6 +117,7 @@ import { SessionReviewCard } from "@/components/reviews/SessionReviewCard";
 import { useSessionFeedback } from "@/hooks/useSessionFeedback";
 import {
   ResourceSnapshot,
+  SessionFiles,
   type ResourceHrefs,
   type ResourcesWithheld,
 } from "./ResourceSnapshot";
@@ -613,6 +614,10 @@ export function AppointmentDetailClient({
   // status on each seat plus a total; an attendee's `payments` is already
   // just their own (scopeAppointmentDetail).
   const isGroup = isGroupKind(vm.kind);
+  // Every resource route refuses a closed (soft-deleted) booking and a non-party.
+  let resourcesWithheld: ResourcesWithheld | null = null;
+  if (operatorView) resourcesWithheld = "operator";
+  else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const seatPayments = seatPaymentsByUser(payments);
   // The plan's settlement currency names the total, not whichever row came
   // first.
@@ -962,6 +967,16 @@ export function AppointmentDetailClient({
           sessionsPerWeek={sessionsPerWeek}
           footnote={returnActions.footnote}
           cancelledNote={classCancelledNote}
+          renderSessionFiles={
+            isGroup && !resourcesWithheld
+              ? (session) => (
+                  <SessionFiles
+                    appointmentId={appointmentId}
+                    occurrenceId={session.occurrenceId}
+                  />
+                )
+              : undefined
+          }
         />
       ) : keptSession ? (
         <p className="text-sm text-muted-foreground">
@@ -1244,10 +1259,6 @@ export function AppointmentDetailClient({
     </Section>
   );
 
-  // Every resource route refuses a closed (soft-deleted) booking and a non-party.
-  let resourcesWithheld: ResourcesWithheld | null = null;
-  if (operatorView) resourcesWithheld = "operator";
-  else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const resourcesCard = (
     <Section title="Resources">
       <ResourceSnapshot

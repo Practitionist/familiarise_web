@@ -1,7 +1,8 @@
 /**
- * The `MultipartUpload` session of a session-recording upload: a short-lived
- * row beside an R2 multipart upload, never the system of record. Status moves
- * only by compare-and-set; R2 is never called inside a transaction.
+ * The `MultipartUpload` session of a browser upload to R2 (a session's
+ * recording, or a product file): a short-lived row beside an R2 multipart
+ * upload, never the system of record. Its purpose names the bucket. Status
+ * moves only by compare-and-set; R2 is never called inside a transaction.
  */
 
 import {
@@ -11,6 +12,7 @@ import {
 } from "@prisma/client";
 
 import { isUniqueViolation } from "@/lib/db/pg-errors";
+import { digitalProductsBucket } from "@/lib/digital-products/storage";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
@@ -26,7 +28,7 @@ import {
   UPLOAD_PART_SIZE_BYTES,
   type UploadRejectReason,
   type UploadSessionView,
-} from "@/lib/stream/recording-upload-contract";
+} from "@/lib/storage/multipart-contract";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = DAY_MS;
@@ -42,6 +44,7 @@ const LIVE: MultipartUploadStatus[] = [
 
 const uploadSessionSelect = {
   id: true,
+  purpose: true,
   status: true,
   storageKey: true,
   r2UploadId: true,
@@ -50,6 +53,7 @@ const uploadSessionSelect = {
   originalName: true,
   occurrenceId: true,
   recordingId: true,
+  productAssetId: true,
   uploadedById: true,
   rejectReason: true,
   contentFingerprint: true,
@@ -62,14 +66,22 @@ export type UploadSession = NonNullable<
   Awaited<ReturnType<typeof findOwnUpload>>
 >;
 
+/** The bucket a session's object lives in: product files have their own, recordings use the default. */
+function bucketOf(session: {
+  purpose: MultipartUploadPurpose;
+}): string | undefined {
+  return session.purpose === MultipartUploadPurpose.PRODUCT_ASSET
+    ? digitalProductsBucket()
+    : undefined;
+}
+
 /** Assembled at or before this instant, an ASSEMBLED session is past its window. */
 export const assembledCutoff = (now: Date) =>
   new Date(now.getTime() - ASSEMBLED_TTL_MS);
 
-/** A live recording upload that may be reaped: OPEN past its session TTL, or ASSEMBLED past its own window. */
-export function expiredLiveUploadWhere(now: Date) {
+/** A live upload past its window: OPEN past its session TTL, or ASSEMBLED past its own window. */
+function pastWindowWhere(now: Date) {
   return {
-    purpose: MultipartUploadPurpose.SESSION_RECORDING,
     OR: [
       { status: MultipartUploadStatus.OPEN, expiresAt: { lte: now } },
       {
@@ -77,6 +89,22 @@ export function expiredLiveUploadWhere(now: Date) {
         updatedAt: { lte: assembledCutoff(now) },
       },
     ],
+  } satisfies Prisma.MultipartUploadWhereInput;
+}
+
+/** A live recording upload that may be reaped. Product sessions are the digital-products sweep's. */
+export function expiredLiveUploadWhere(now: Date) {
+  return {
+    purpose: MultipartUploadPurpose.SESSION_RECORDING,
+    ...pastWindowWhere(now),
+  } satisfies Prisma.MultipartUploadWhereInput;
+}
+
+/** An ASSEMBLED session still inside its window from assembly: its file may yet be verified. */
+export function assembledInWindowWhere(now: Date) {
+  return {
+    status: MultipartUploadStatus.ASSEMBLED,
+    updatedAt: { gt: assembledCutoff(now) },
   } satisfies Prisma.MultipartUploadWhereInput;
 }
 
@@ -94,7 +122,7 @@ export function isExpiredLiveUpload(
   );
 }
 
-/** Recording upload sessions matching `where`, least recently changed first. */
+/** Recording upload sessions matching `where`, least recently changed first; never a product session. */
 export function findRecordingUploads(
   where: Prisma.MultipartUploadWhereInput,
   take: number,
@@ -179,6 +207,59 @@ export function findOwnUpload(
   });
 }
 
+/**
+ * Inserts a product file's OPEN session on `tx`, in the transaction that
+ * reserves its PENDING asset; the object takes the asset's own key.
+ */
+export function insertProductAssetUploadTx(
+  tx: Tx,
+  input: {
+    productAssetId: string;
+    uploadedById: string;
+    originalName: string;
+    sizeBytes: number;
+    contentFingerprint: string;
+    storageKey: string;
+    r2UploadId: string;
+    now: Date;
+  },
+) {
+  return tx.multipartUpload.create({
+    data: {
+      purpose: MultipartUploadPurpose.PRODUCT_ASSET,
+      status: MultipartUploadStatus.OPEN,
+      storageKey: input.storageKey,
+      r2UploadId: input.r2UploadId,
+      sizeBytes: input.sizeBytes,
+      partSizeBytes: UPLOAD_PART_SIZE_BYTES,
+      originalName: input.originalName,
+      contentFingerprint: input.contentFingerprint,
+      uploadedById: input.uploadedById,
+      productAssetId: input.productAssetId,
+      expiresAt: new Date(input.now.getTime() + SESSION_TTL_MS),
+    },
+    select: uploadSessionSelect,
+  });
+}
+
+/** A product file's session; the product and its owner ride in the same read, so another product's id reads as none. */
+export function findProductAssetUpload(
+  db: Pick<PrismaLike, "multipartUpload">,
+  where: { assetId: string; productId: string; consultantProfileId: string },
+) {
+  return db.multipartUpload.findFirst({
+    where: {
+      purpose: MultipartUploadPurpose.PRODUCT_ASSET,
+      productAsset: {
+        id: where.assetId,
+        productId: where.productId,
+        product: { consultantProfileId: where.consultantProfileId },
+      },
+    },
+    select: uploadSessionSelect,
+  });
+}
+
 /** Presigned part URLs, each signing its part's exact byte count. */
 export function presignUploadParts(
   session: UploadSession,
@@ -194,6 +275,7 @@ export function presignUploadParts(
       contentLength: partLengthOf(session, partNumber),
       expiresInSeconds: PART_URL_TTL_SECONDS,
       now,
+      bucket: bucketOf(session),
     }),
   }));
 }
@@ -201,7 +283,7 @@ export function presignUploadParts(
 /** The fields an R2 read-back of a session needs. */
 type UploadStorageRef = Pick<
   UploadSession,
-  "id" | "storageKey" | "r2UploadId" | "sizeBytes" | "partSizeBytes"
+  "id" | "purpose" | "storageKey" | "r2UploadId" | "sizeBytes" | "partSizeBytes"
 >;
 
 /** Part numbers R2 holds at the declared size; throws `R2NoSuchUploadError` once R2 no longer holds the upload. */
@@ -210,6 +292,7 @@ async function heldParts(session: UploadStorageRef, signal?: AbortSignal) {
   const parts = await listR2MultipartParts({
     key: session.storageKey,
     uploadId: session.r2UploadId,
+    bucket: bucketOf(session),
     signal,
   });
   return parts.filter(
@@ -311,10 +394,14 @@ async function markAssembled(
 
 /** R2 no longer holds the upload: it was completed when the object is there at the declared size. */
 async function vanishedUploadCompleted(
-  session: Pick<UploadSession, "storageKey" | "sizeBytes">,
+  session: Pick<UploadSession, "purpose" | "storageKey" | "sizeBytes">,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  const head = await headR2Object({ key: session.storageKey, signal });
+  const head = await headR2Object({
+    key: session.storageKey,
+    bucket: bucketOf(session),
+    signal,
+  });
   return head?.contentLength === session.sizeBytes;
 }
 
@@ -378,6 +465,7 @@ export async function completeUpload(
       key: session.storageKey,
       uploadId: session.r2UploadId,
       parts: parts.map((p) => ({ partNumber: p.partNumber, etag: p.etag })),
+      bucket: bucketOf(session),
     });
   } catch (error) {
     if (error instanceof R2NoSuchUploadError) {
@@ -398,7 +486,7 @@ export async function rejectUpload(
     data: { status: MultipartUploadStatus.REJECTED, rejectReason: reason },
   });
   if (count !== 1) return false;
-  await releaseUploadStorage([session]);
+  await releaseUploadStorage([session], { bucket: bucketOf(session) });
   return true;
 }
 
@@ -415,49 +503,63 @@ export async function settleAssembledUploadTx(
   return count;
 }
 
-/** The host cancels: CAS OPEN|ASSEMBLED → ABORTED, then discards the upload and the object. */
+/**
+ * Cancel: CAS OPEN|ASSEMBLED → ABORTED (a product session matched by its asset,
+ * a recording by its uploader), then discard the upload and the object. A
+ * repeat on an ABORTED session retries that release; "aborted" only once R2 confirms both.
+ */
 export async function cancelUpload(
   session: UploadSession,
-): Promise<"aborted" | "closed"> {
+): Promise<"aborted" | "unreleased" | "closed"> {
   const { count } = await prisma.multipartUpload.updateMany({
     where: {
       id: session.id,
-      uploadedById: session.uploadedById,
+      ...(session.purpose === MultipartUploadPurpose.PRODUCT_ASSET
+        ? { productAssetId: session.productAssetId }
+        : { uploadedById: session.uploadedById }),
       status: { in: LIVE },
     },
     data: { status: MultipartUploadStatus.ABORTED },
   });
-  if (count === 1) {
-    await releaseUploadStorage([session]);
-    return "aborted";
+  if (count !== 1) {
+    const now = await prisma.multipartUpload.findUnique({
+      where: { id: session.id },
+      select: { status: true },
+    });
+    if (now?.status !== MultipartUploadStatus.ABORTED) return "closed";
   }
-  const now = await prisma.multipartUpload.findUnique({
-    where: { id: session.id },
-    select: { status: true },
+  const failures = await releaseUploadStorage([session], {
+    bucket: bucketOf(session),
   });
-  return now?.status === MultipartUploadStatus.ABORTED ? "aborted" : "closed";
+  return failures.length === 0 ? "aborted" : "unreleased";
 }
 
-/** CAS a session matching `guard` to ABORTED, then release its R2 storage; a failed release leaves the row ABORTED. */
+/**
+ * CAS a session matching `guard` (and its own purpose) to ABORTED, then
+ * release its R2 storage in that purpose's bucket; a failed release leaves the row ABORTED.
+ */
 export async function abortUploadWhere(
-  session: Pick<UploadSession, "id" | "storageKey" | "r2UploadId">,
+  session: Pick<UploadSession, "id" | "purpose" | "storageKey" | "r2UploadId">,
   guard: Prisma.MultipartUploadWhereInput,
   deadline?: number,
 ): Promise<{ aborted: boolean; failures: string[] }> {
   const { count } = await prisma.multipartUpload.updateMany({
-    where: { ...guard, id: session.id },
+    where: { purpose: session.purpose, ...guard, id: session.id },
     data: { status: MultipartUploadStatus.ABORTED },
   });
   if (count !== 1) return { aborted: false, failures: [] };
   return {
     aborted: true,
-    failures: await releaseUploadStorage([session], deadline),
+    failures: await releaseUploadStorage([session], {
+      bucket: bucketOf(session),
+      deadline,
+    }),
   };
 }
 
-/** Reaps one expired live session; the open route and the sweep share it. */
+/** Reaps one expired live recording session; the open route and the sweep share it. A product session never matches. */
 export function reapExpiredUpload(
-  session: Pick<UploadSession, "id" | "storageKey" | "r2UploadId">,
+  session: Pick<UploadSession, "id" | "purpose" | "storageKey" | "r2UploadId">,
   now: Date,
   deadline?: number,
 ) {
@@ -524,6 +626,7 @@ export async function reconcileExpiredOpenUpload(
         abortR2MultipartUpload({
           key: session.storageKey,
           uploadId: session.r2UploadId,
+          bucket: bucketOf(session),
           signal,
         }),
       );
@@ -549,12 +652,12 @@ export async function reconcileExpiredOpenUpload(
 }
 
 /**
- * Aborts each R2 upload and deletes its object, each call bounded by the per-call
- * cap and `deadline`; one failure line per upload that did not confirm both.
+ * Aborts each R2 upload and deletes its object in `bucket`, each call bounded by the
+ * per-call cap and `deadline`; one failure line per upload that did not confirm both.
  */
 export async function releaseUploadStorage(
   sessions: Array<Pick<UploadSession, "id" | "storageKey" | "r2UploadId">>,
-  deadline?: number,
+  { bucket, deadline }: { bucket?: string; deadline?: number } = {},
 ): Promise<string[]> {
   const failures: string[] = [];
   for (const session of sessions) {
@@ -562,11 +665,12 @@ export async function releaseUploadStorage(
       abortR2MultipartUpload({
         key: session.storageKey,
         uploadId: session.r2UploadId,
+        bucket,
         signal,
       }),
     );
     const deleted = await withReleaseSignal(deadline, (signal) =>
-      deleteR2Object({ key: session.storageKey, signal }),
+      deleteR2Object({ key: session.storageKey, bucket, signal }),
     ).catch((error: unknown) => ({
       success: false,
       error: error instanceof Error ? error.message : String(error),
@@ -578,6 +682,56 @@ export async function releaseUploadStorage(
     }
   }
   return failures;
+}
+
+/** CAS the live sessions of these product files to ABORTED; their assets are being discarded. */
+export function abortProductAssetUploads(
+  db: Pick<PrismaLike, "multipartUpload">,
+  productAssetIds: string[],
+) {
+  return db.multipartUpload.updateMany({
+    where: {
+      purpose: MultipartUploadPurpose.PRODUCT_ASSET,
+      productAssetId: { in: productAssetIds },
+      status: { in: LIVE },
+    },
+    data: { status: MultipartUploadStatus.ABORTED },
+  });
+}
+
+/**
+ * Sweep: CAS to ABORTED the sessions of these product files that are still past their
+ * window when the write runs; answers the files whose session this call took.
+ */
+export async function claimExpiredProductAssetUploads(
+  productAssetIds: string[],
+  now: Date,
+): Promise<Set<string>> {
+  if (productAssetIds.length === 0) return new Set();
+  const taken = await prisma.multipartUpload.updateManyAndReturn({
+    where: {
+      purpose: MultipartUploadPurpose.PRODUCT_ASSET,
+      productAssetId: { in: productAssetIds },
+      ...pastWindowWhere(now),
+    },
+    data: { status: MultipartUploadStatus.ABORTED },
+    select: { productAssetId: true },
+  });
+  return new Set(
+    taken.flatMap((r) => (r.productAssetId ? [r.productAssetId] : [])),
+  );
+}
+
+/** Settles a product file's session on `tx` with its asset's verdict; a single-PUT file has none. */
+export function settleProductAssetUploadTx(
+  tx: Tx,
+  productAssetId: string,
+  to: "DONE" | "REJECTED",
+) {
+  return tx.multipartUpload.updateMany({
+    where: { productAssetId, status: { in: LIVE } },
+    data: { status: to },
+  });
 }
 
 /** Erasure: CAS the user's live recording uploads to ABORTED inside the scrub transaction. */
