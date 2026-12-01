@@ -226,6 +226,7 @@ describe("reject and cancel", () => {
     });
     expect(r2.deleteR2Object).toHaveBeenCalledWith({
       key: "recordings/r-1/upload-s-1.mp4",
+      signal: expect.any(AbortSignal),
     });
 
     jest.clearAllMocks();

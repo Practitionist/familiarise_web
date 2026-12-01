@@ -693,13 +693,15 @@ export async function completeR2MultipartUpload(opts: {
 }
 
 /**
- * Discards the upload and its parts under its own deadline, since it often
- * runs after the caller's signal fired. An upload R2 no longer holds is success.
+ * Discards the upload and its parts under `signal`, or under its own deadline
+ * when given none, since it often runs after the caller's signal fired. An
+ * upload R2 no longer holds is success.
  */
 export async function abortR2MultipartUpload(opts: {
   key: string;
   uploadId: string;
   bucket?: string;
+  signal?: AbortSignal;
 }): Promise<{ success: boolean; notFound?: boolean; error?: string }> {
   try {
     const signed = signR2Request({
@@ -711,7 +713,7 @@ export async function abortR2MultipartUpload(opts: {
     const response = await fetch(signed.url, {
       method: "DELETE",
       headers: signed.headers,
-      signal: AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
+      signal: opts.signal ?? AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
     });
     const text = response.ok ? "" : await response.text().catch(() => "");
     // Only NoSuchUpload confirms the upload is gone; NoSuchBucket and other 404s confirm nothing.
