@@ -357,19 +357,14 @@ export async function netOwedOnDisputeFigure(
 
 /**
  * A drive that found the marker waiting for a dispute's figure: the marker is
- * kept whole, no attempt is spent, and the sweep rests it, by CAS on the key
- * and the attempt count read.
+ * kept whole, no attempt is spent, and the sweep rests it, by CAS on its key.
  */
 async function waitForDisputeFigure(
   marker: RefundOwedMarker,
 ): Promise<RefundOwedOutcome> {
   await readOrNull(() =>
     prisma.payment.updateMany({
-      where: {
-        id: marker.paymentId,
-        refundOwedKey: marker.key,
-        refundOwedAttempts: marker.attempts ?? 0,
-      },
+      where: { id: marker.paymentId, refundOwedKey: marker.key },
       data: {
         refundOwedNextAt: new Date(Date.now() + DISPUTE_FIGURE_RECHECK_MS),
       },

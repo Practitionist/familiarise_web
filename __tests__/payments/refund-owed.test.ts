@@ -1243,6 +1243,19 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
   });
 
+  it("an inline drive that read no attempt count still rests a marker that failed before", async () => {
+    const owed = waiting();
+    mockRows.get("d1")!.refundOwedAttempts = 1;
+    const at = Date.now();
+
+    await driveRefundOwed(owed);
+
+    expect(
+      mockRows.get("d1")!.refundOwedNextAt!.getTime() - at,
+    ).toBeGreaterThanOrEqual(6 * HOUR);
+    expect(mockRows.get("d1")!.refundOwedAttempts).toBe(1);
+  });
+
   it("a figure at or above what is owed clears the marker, and nothing is paid", async () => {
     waiting();
     mockRows.get("d1")!.awaitsFigure = false;
