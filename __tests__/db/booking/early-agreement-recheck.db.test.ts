@@ -35,17 +35,24 @@ jest.mock("../../../lib/stream/event-channel-service", () => ({
   ...jest.requireActual("../../../lib/stream/event-channel-service"),
   removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
 }));
-/** Runs once between the pass's page read and its writes. */
-const mockAfterRead = { run: null as null | (() => Promise<void>) };
+/** Runs once between the read and the writes of the page holding `forId`, with that row as the page read it. */
+type PageRow = { id: string; supportCases: { flowReason: string | null }[] };
+const mockAfterRead = {
+  forId: "",
+  run: null as null | ((row: PageRow) => Promise<void>),
+};
 jest.mock("../../../lib/booking/outage-windows", () => {
   const actual = jest.requireActual("../../../lib/booking/outage-windows");
   return {
     ...actual,
-    readOverlappingOutages: async (...args: unknown[]) => {
+    readOverlappingOutages: async (db: unknown, rows: PageRow[]) => {
+      const row = rows.find((r) => r.id === mockAfterRead.forId);
       const run = mockAfterRead.run;
-      mockAfterRead.run = null;
-      await run?.();
-      return actual.readOverlappingOutages(...args);
+      if (row && run) {
+        mockAfterRead.run = null;
+        await run(row);
+      }
+      return actual.readOverlappingOutages(db, rows);
     },
   };
 });
@@ -131,14 +138,22 @@ const confirmedAt = async (id: string) =>
     })
   ).outcomeConfirmedAt;
 
-const pass = async () => {
+/** One window-close pass over the shared database; only this suite's rows are asserted on. */
+const pass = async (sessionId: string) => {
   const run = await confirmClosedOutcomes(new Date(), () => false);
-  expect(run.errors).toEqual([]);
+  expect(run.errors.filter((e) => e.includes(sessionId))).toEqual([]);
   return run;
 };
 
+const voidConfirmedFor = (occurrenceId: string) =>
+  mockVoidConfirmed.mock.calls.filter(
+    ([, args]) =>
+      (args as { occurrenceId: string }).occurrenceId === occurrenceId,
+  ).length;
+
 beforeEach(() => {
   mockAfterRead.run = null;
+  mockAfterRead.forId = "";
   mockVoidConfirmed.mockClear();
 });
 
@@ -146,7 +161,11 @@ it("does not stamp early when the only agreeing seat is removed between the page
   const { host, cls, priya, omar, sessionId } = await seedOpenHostVoid();
   await reports(priya.userId, cls.appointmentId, sessionId, "provider_no_show");
   // The page reads Priya's agreement; the host removes her before the write.
-  mockAfterRead.run = async () => {
+  mockAfterRead.forId = sessionId;
+  mockAfterRead.run = async (read) => {
+    expect(read.supportCases.map((c) => c.flowReason)).toEqual([
+      "provider_no_show",
+    ]);
     const removed = await removeAttendeeForConduct({
       appointmentId: cls.appointmentId,
       targetUserId: priya.userId,
@@ -158,22 +177,22 @@ it("does not stamp early when the only agreeing seat is removed between the page
     expect(removed).not.toBeNull();
   };
 
-  await pass();
+  await pass(sessionId);
 
   expect(mockAfterRead.run).toBeNull();
   expect(await confirmedAt(sessionId)).toBeNull();
-  expect(mockVoidConfirmed).not.toHaveBeenCalled();
+  expect(voidConfirmedFor(sessionId)).toBe(0);
   // Unconfirmed, the void is not in the refund cohort.
   expect((await settleCancelledSessionForOne(sessionId)).scanned).toBe(0);
 
   // A later pass reads the removal: nothing counts, so the window runs.
-  await pass();
+  await pass(sessionId);
   expect(await confirmedAt(sessionId)).toBeNull();
 
   await reports(omar.userId, cls.appointmentId, sessionId, "provider_no_show");
-  await pass();
+  await pass(sessionId);
   expect(await confirmedAt(sessionId)).not.toBeNull();
-  expect(mockVoidConfirmed).toHaveBeenCalledTimes(1);
+  expect(voidConfirmedFor(sessionId)).toBe(1);
 });
 
 it("does not stamp when a counted dispute commits between the page read and the write", async () => {
@@ -208,8 +227,10 @@ it("does not stamp when a counted dispute commits between the page read and the 
       leftAt: session.endsAt,
     },
   });
-  // Priya's "I attended", answered inside the window, commits after the page read.
-  mockAfterRead.run = async () => {
+  // Priya's "I attended", answered inside the window, commits after a page read that saw no report.
+  mockAfterRead.forId = first;
+  mockAfterRead.run = async (read) => {
+    expect(read.supportCases).toEqual([]);
     const { supportCase } = await createOrReuseSupportCase(
       intakeFor(priya.userId, {
         category: "NO_SHOW",
@@ -226,12 +247,19 @@ it("does not stamp when a counted dispute commits between the page read and the 
     });
   };
 
-  const run = await pass();
+  await pass(first);
 
   expect(mockAfterRead.run).toBeNull();
-  expect(run.disputed).toBe(0);
   expect(await confirmedAt(first)).toBeNull();
-  // The next pass reads the dispute and lists it for ops.
-  expect((await pass()).disputed).toBeGreaterThanOrEqual(1);
+  // The next pass reads the dispute on the row and leaves it for ops.
+  let reread: PageRow | null = null;
+  mockAfterRead.forId = first;
+  mockAfterRead.run = async (read) => {
+    reread = read;
+  };
+  await pass(first);
+  expect(reread!.supportCases.map((c) => c.flowReason)).toEqual([
+    "attendee_attended",
+  ]);
   expect(await confirmedAt(first)).toBeNull();
 });
