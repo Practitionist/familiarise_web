@@ -46,7 +46,8 @@ const live: SessionSnapshot = {
   ipAddress: "203.0.113.7",
   userAgent: "Firefox",
   createdAt: new Date("2026-11-01T10:00:00Z"),
-  expiresAt: new Date("2026-12-01T10:00:00Z"),
+  // Relative to the real clock: the revoke path reads it, and a fixed date lapses.
+  expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
 };
 const lapsed: SessionSnapshot = {
   ...live,

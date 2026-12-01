@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { DigitalProductCategory } from "@prisma/client";
 import {
   DIGITAL_PRODUCT_MAX_FILE_BYTES,
   DIGITAL_PRODUCT_MAX_FILES,
   DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
+  SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
   isDigitalProductMime,
   type DigitalProductMimeType,
 } from "@/lib/digital-products/constants";
@@ -19,7 +19,7 @@ const productFields = {
   title: z.string().trim().min(3).max(120),
   subtitle: z.string().trim().max(200).nullable().optional(),
   description: z.string().trim().min(10).max(10_000),
-  category: z.nativeEnum(DigitalProductCategory),
+  category: z.enum(SELECTABLE_DIGITAL_PRODUCT_CATEGORIES),
   pricePaise: z
     .number()
     .int()

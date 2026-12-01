@@ -76,3 +76,8 @@ export function parseSlotIdFromCallId(callCidOrId: string): string | null {
   const match = bare.match(/^(?:slot|occurrence)-(.+?)(?:-r[a-z0-9]+)?$/i);
   return match?.[1] ?? null;
 }
+
+/** The call id a session's room is first created under; a rebuilt room appends `-r<base36>`. */
+export function canonicalCallId(occurrenceId: string): string {
+  return `occurrence-${occurrenceId}`;
+}
