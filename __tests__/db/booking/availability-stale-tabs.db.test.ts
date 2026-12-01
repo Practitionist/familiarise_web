@@ -1,8 +1,8 @@
 /**
  * A settings save made from an older copy of the expert's hours cannot replace
  * newer ones: two tabs on one weekly or custom schedule, a Profile save after
- * an Availability change and a confirm that follows a preview each leave the
- * newer hours standing.
+ * an Availability change, a confirm that follows a preview, and a stale weekly
+ * zone after a conversion each leave the newer hours standing.
  */
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -17,6 +17,7 @@ jest.mock("../../../lib/data/public-cache", () => ({
 }));
 
 import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+import { POST as convertZone } from "../../../app/api/scheduling/availability/weekly/zone/route";
 
 /** Tuesday in Asia/Kolkata on the wire: the local day, the UTC clock time. */
 const tuesday = (fromUtc: string, toUtc: string) => ({
@@ -129,6 +130,17 @@ async function weeklyRows(host: SeededHost) {
     )
     .sort();
 }
+
+const convertTo = (timezone: string) =>
+  convertZone(
+    new NextRequest(
+      "http://localhost/api/scheduling/availability/weekly/zone",
+      {
+        method: "POST",
+        body: JSON.stringify({ timezone }),
+      },
+    ),
+  );
 
 const bothWeekly: Hours = {
   scheduleType: "WEEKLY",
@@ -244,4 +256,25 @@ it("a save confirmed after a preview is refused once another save has landed", a
   );
   expect(previewAgain.body.code).toBe("AVAILABILITY_CHANGED");
   expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 1080-1200"]);
+});
+
+it("a stale Availability tab cannot undo a time-zone conversion", async () => {
+  const host = await expertWithBothWindows();
+  const stale = await loadTab(host);
+
+  await prisma.user.update({
+    where: { id: host.userId },
+    data: { timezone: "Europe/London" },
+  });
+  const converted = await convertTo("Europe/London");
+  expect(converted.status).toBe(200);
+
+  const second = await saveHours(host, stale, bothWeekly);
+
+  expect(second.status).toBe(409);
+  expect(second.body.code).toBe("AVAILABILITY_CHANGED");
+  expect(await weeklyRows(host)).toEqual([
+    "Europe/London TUESDAY 1080-1200",
+    "Europe/London TUESDAY 600-720",
+  ]);
 });
