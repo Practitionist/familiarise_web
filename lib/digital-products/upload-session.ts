@@ -9,7 +9,7 @@ import {
   findProductAssetUpload,
   type UploadSession,
 } from "@/lib/storage/multipart-upload";
-import { requireOwnedProduct } from "@/lib/digital-products/creator";
+import { requireProductManager } from "@/lib/digital-products/creator";
 
 const idSchema = z.string().min(1).max(64);
 
@@ -30,7 +30,7 @@ export async function authorizeAssetUpload(
   if (!productId.success || !assetId.success) {
     return { response: fileApiError("NOT_FOUND") };
   }
-  const owned = await requireOwnedProduct(productId.data);
+  const owned = await requireProductManager(productId.data);
   if (!owned.ok) return { response: owned.error };
   const limited = await applyRateLimit(
     digitalProductUploadLimiter,
@@ -40,7 +40,10 @@ export async function authorizeAssetUpload(
   const upload = await findProductAssetUpload(prisma, {
     assetId: assetId.data,
     productId: productId.data,
-    consultantProfileId: owned.product.consultantProfileId,
+    owner: {
+      consultantProfileId: owned.product.consultantProfileId,
+      organizationId: owned.product.organizationId,
+    },
   });
   if (!upload) return { response: fileApiError("NOT_FOUND") };
   return { upload, productId: productId.data, assetId: assetId.data };

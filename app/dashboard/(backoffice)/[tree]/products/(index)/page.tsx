@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { ListFilterForm } from "@/components/dashboard/backoffice/ListFilterForm";
 import { ListPager } from "@/components/dashboard/backoffice/ListPager";
+import { OrganizationOwner } from "@/components/dashboard/backoffice/OrganizationOwner";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import {
   PRODUCT_STATUS,
@@ -144,7 +145,11 @@ export default async function BackofficeProductsPage({
                   ) : null}
                 </TableCell>
                 <TableCell>
-                  <PersonCell person={row.owner} />
+                  {row.owner ? (
+                    <PersonCell person={row.owner} />
+                  ) : (
+                    <OrganizationOwner name={row.organizationName} />
+                  )}
                 </TableCell>
                 <TableCell>
                   {DIGITAL_PRODUCT_CATEGORY_LABEL[row.category]}

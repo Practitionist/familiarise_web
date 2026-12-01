@@ -7,3 +7,5 @@ process.env.BETTER_AUTH_SECRET ??= "jest-auth-secret-0123456789abcdef";
 
 // Suites send to example addresses; the pre-launch guard's own pin unsets this.
 process.env.EMAIL_DELIVERY_MODE ??= "live";
+// No test may reach Resend with a real key; suites that need a client set a fake one.
+delete process.env.RESEND_API_KEY;
