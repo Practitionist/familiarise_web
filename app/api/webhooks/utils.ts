@@ -1728,7 +1728,7 @@ async function fillUnrecordedDeduction(
         strict: true,
         category: "PAYMENT",
         severity: "WARN",
-        message: `Dispute ${dispute.disputeId} was settled on ${settledEarlier.bookedPaise === null ? "an amount with no chargeback journal" : formatCurrencyAmount(settledEarlier.bookedPaise, "INR")}, and the bank reports it took ${formatCurrencyAmount(figure, "INR")}. Nothing was settled again: post the difference through the money doors.`,
+        message: `Dispute ${dispute.disputeId} was settled earlier ${earlierBookingCopy(settledEarlier.bookedPaise)}, and the bank reports it took ${formatCurrencyAmount(figure, "INR")}. Nothing was settled again: check the payment's refunds before posting any difference through the money doors.`,
         context: {
           disputeRowId: dispute.id,
           disputeId: dispute.disputeId,
@@ -1777,6 +1777,13 @@ async function earlierSettlementOf(
   }
   if (dispute.decidedAt !== null) return null;
   return { bookedPaise: dispute.status === "CLOSED" ? 0 : null };
+}
+
+/** How an earlier settlement booked a dispute, for its mismatch finding. */
+function earlierBookingCopy(bookedPaise: number | null): string {
+  if (bookedPaise === null) return "with no chargeback journal";
+  if (bookedPaise === 0) return "as won, with nothing taken";
+  return `with a chargeback journal of ${formatCurrencyAmount(bookedPaise, "INR")}, net of any refund already made on the payment`;
 }
 
 /** Why an operator's figure for a dispute was not recorded. */
@@ -2570,13 +2577,8 @@ export async function handleDisputeUpdated(
         const freezeIfHeld = (
           status: DisputeStatus,
           deducted: number | null,
-          decidedAt: Date | null,
         ) =>
-          disputeKeepsBookingFrozen({
-            status,
-            deductedAmountPaise: deducted,
-            decidedAt,
-          })
+          disputeKeepsBookingFrozen({ status, deductedAmountPaise: deducted })
             ? freezePlanForDispute(tx, {
                 paymentId: dispute.paymentId,
                 disputeRowId: dispute.id,
@@ -2609,11 +2611,7 @@ export async function handleDisputeUpdated(
                 : null,
             freeze: filled
               ? null
-              : await freezeIfHeld(
-                  priorStatus,
-                  dispute.deductedAmountPaise,
-                  dispute.decidedAt,
-                ),
+              : await freezeIfHeld(priorStatus, dispute.deductedAmountPaise),
             unadopted: terminalChange
               ? ({
                   severity: "ERROR",
@@ -2682,7 +2680,6 @@ export async function handleDisputeUpdated(
           freeze: await freezeIfHeld(
             mappedStatus,
             updateData.deductedAmountPaise,
-            updateData.decidedAt ?? null,
           ),
         };
       },

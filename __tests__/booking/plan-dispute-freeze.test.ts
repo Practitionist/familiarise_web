@@ -573,7 +573,6 @@ it("the guard reads live disputes, and decided ones still waiting for their figu
         {
           status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
           deductedAmountPaise: null,
-          decidedAt: { not: null },
         },
       ],
     },

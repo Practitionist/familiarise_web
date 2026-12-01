@@ -54,8 +54,7 @@ const SETTLED_AGAINST: DisputeStatus[] = ["LOST", "CHARGE_REFUNDED", "CLOSED"];
 /**
  * A dispute keeps the booking it was raised on frozen while it is live, and
  * after a verdict against the platform until its deducted figure is known:
- * only the figure decides the booking. A verdict with no decision stamp was
- * settled, booking included, by the runtime before the stamp, so it does not.
+ * only the figure decides the booking.
  */
 export const BOOKING_FROZEN_DISPUTE_WHERE = {
   OR: [
@@ -63,7 +62,6 @@ export const BOOKING_FROZEN_DISPUTE_WHERE = {
     {
       status: { in: SETTLED_AGAINST },
       deductedAmountPaise: null,
-      decidedAt: { not: null },
     },
   ],
 } satisfies Prisma.DisputeWhereInput;
@@ -72,13 +70,11 @@ export const BOOKING_FROZEN_DISPUTE_WHERE = {
 export function disputeKeepsBookingFrozen(dispute: {
   status: DisputeStatus;
   deductedAmountPaise: number | null;
-  decidedAt: Date | null;
 }): boolean {
   return (
     !DISPUTE_INACTIVE_FOR_GATING.includes(dispute.status) ||
     (SETTLED_AGAINST.includes(dispute.status) &&
-      dispute.deductedAmountPaise === null &&
-      dispute.decidedAt !== null)
+      dispute.deductedAmountPaise === null)
   );
 }
 

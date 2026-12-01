@@ -181,10 +181,9 @@ export async function readStuckOwedRefunds() {
 
 /**
  * Disputes decided against the platform whose deducted figure has not arrived
- * seven days after the decision (or, for a row decided before that stamp,
- * after its last change), read from the disputes themselves, one row each,
- * whether or not a refund is owed on the payment. Each carries the dispute an
- * operator records the figure on. Listed until the figure is recorded.
+ * seven days after the decision, read from the disputes themselves, one row
+ * each, whether or not a refund is owed on the payment. Each carries the
+ * dispute an operator records the figure on. Listed until the figure is recorded.
  */
 export async function readDisputesAwaitingFigure(now = new Date()) {
   const cutoff = new Date(
@@ -193,17 +192,13 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
   const rows = await prisma.dispute.findMany({
     where: {
       ...AWAITING_FIGURE_DISPUTE_WHERE,
-      OR: [
-        { decidedAt: { lte: cutoff } },
-        { decidedAt: null, updatedAt: { lte: cutoff } },
-      ],
+      decidedAt: { lte: cutoff },
     },
     orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
     take: 500,
     select: {
       id: true,
       decidedAt: true,
-      updatedAt: true,
       paymentId: true,
       payment: {
         select: {
@@ -215,13 +210,14 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
       },
     },
   });
-  return rows.map((row) => {
-    const decidedOn = row.decidedAt ?? row.updatedAt;
+  return rows.flatMap((row) => {
+    const decidedOn = row.decidedAt;
+    if (!decidedOn) return [];
     const who = row.payment.user?.name ?? "A buyer";
     const booking = row.payment.appointment
       ? planTitle(row.payment.appointment)
       : "a booking";
-    const closed = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
+    const decided = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
     const record =
       "Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the dispute is then settled on it once.";
     const owed = row.payment.refundOwedKey
@@ -230,22 +226,24 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
         : inr(Number(row.payment.refundOwedPaise))
       : null;
     const message = owed
-      ? `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute closed on ${closed}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`
-      : `${who}'s dispute on ${booking} closed on ${closed} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
-    return {
-      id: `dispute-figure:${row.id}`,
-      message,
-      createdAt: new Date(
-        decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-      ),
-      paymentId: row.paymentId,
-      occurrenceId: null,
-      unitPaise: null,
-      kind: "dispute-awaiting-figure" as const,
-      disputeRowId: row.id,
-      caseId: null,
-      creditPlan: false,
-    };
+      ? `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute decided against the platform on ${decided}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`
+      : `${who}'s dispute on ${booking} was decided against the platform on ${decided} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    return [
+      {
+        id: `dispute-figure:${row.id}`,
+        message,
+        createdAt: new Date(
+          decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+        ),
+        paymentId: row.paymentId,
+        occurrenceId: null,
+        unitPaise: null,
+        kind: "dispute-awaiting-figure" as const,
+        disputeRowId: row.id,
+        caseId: null,
+        creditPlan: false,
+      },
+    ];
   });
 }
 

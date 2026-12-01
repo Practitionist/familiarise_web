@@ -458,10 +458,7 @@ describe("needs-human lists each decided dispute still waiting for its figure af
         where: {
           status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
           deductedAmountPaise: null,
-          OR: [
-            { decidedAt: { lte: cutoff } },
-            { decidedAt: null, updatedAt: { lte: cutoff } },
-          ],
+          decidedAt: { lte: cutoff },
         },
       }),
     );
