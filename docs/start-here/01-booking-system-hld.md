@@ -326,25 +326,43 @@ The generated reference for every transition map is [docs/booking/18-state-machi
 
 ### 6.1 Request and group-event status
 
+A consultation and a plan (subscription) share the `AppointmentStatus` enum but not the rules. The consultation follows `REQUEST_ALLOWED_FROM` and the plan follows `SUBSCRIPTION_ALLOWED_FROM`, both in `lib/booking/transitions.ts`. A plan is paid at checkout, so it never awaits payment and has no `APPROVED_PENDING_PAYMENT` edge.
+
 ```mermaid
 stateDiagram-v2
   direction LR
-  state "Consultation & Subscription (AppointmentStatus)" as Req {
-    [*] --> PENDING : Checkout or Request created
-    PENDING --> APPROVED_PENDING_PAYMENT : Consultant approves unpaid Consultation
-    APPROVED_PENDING_PAYMENT --> APPROVED : Payment captured
-    PENDING --> APPROVED : Direct checkout captured (Consultation) or 1st plan week allocated (Subscription)
-    APPROVED --> APPROVED : Later plan week allocated (self-edge)
-    APPROVED_PENDING_PAYMENT --> PENDING : Reschedule opened from awaiting-payment
-    APPROVED --> PENDING : Whole-booking reschedule opened
-    PENDING --> REJECTED : Consultant declines a request never confirmed (refused 409 while the booking is being moved)
-    APPROVED_PENDING_PAYMENT --> REJECTED : Consultant declines
-    PENDING --> CANCELLED : Cancelled by actor
-    APPROVED_PENDING_PAYMENT --> CANCELLED : Cancelled by actor, or consultant withdraws the approval
-    APPROVED --> CANCELLED : Cancelled by actor (triggers policy refund)
-    PENDING --> EXPIRED : 48h unpaid consultation / 48h unallocated paid subscription (100% refund) / 30d unpaid sub
-    APPROVED_PENDING_PAYMENT --> EXPIRED : Pay window lapses, too close to pay, or first session started before capture
-    APPROVED --> COMPLETED : Auto-complete sweep (all sessions ended > 1h ago and remaining == 0)
+  state "Consultation (REQUEST_ALLOWED_FROM)" as Con {
+    [*] --> C_PENDING : Checkout or request created
+    C_PENDING --> C_APPROVED_PENDING_PAYMENT : Consultant approves an unpaid consultation
+    C_APPROVED_PENDING_PAYMENT --> C_APPROVED : Payment captured
+    C_PENDING --> C_APPROVED : Direct checkout captured
+    C_APPROVED --> C_APPROVED : Re-allocation of a paid booking (self-edge through fromIn)
+    C_APPROVED --> C_APPROVED_PENDING_PAYMENT : An approval finds no settled payment
+    C_APPROVED_PENDING_PAYMENT --> C_PENDING : Reschedule opened from awaiting-payment
+    C_APPROVED --> C_PENDING : Whole-booking reschedule opened
+    C_PENDING --> C_REJECTED : Consultant declines (409 while the booking is being moved)
+    C_APPROVED_PENDING_PAYMENT --> C_REJECTED : Consultant declines before payment
+    C_PENDING --> C_CANCELLED : Cancelled by actor
+    C_APPROVED_PENDING_PAYMENT --> C_CANCELLED : Cancelled by actor, or consultant withdraws the approval
+    C_APPROVED --> C_CANCELLED : Cancelled by actor (triggers policy refund)
+    C_PENDING --> C_EXPIRED : 48h unanswered or unpaid
+    C_APPROVED_PENDING_PAYMENT --> C_EXPIRED : Pay window lapses, too close to pay, or first session started before capture
+    C_APPROVED --> C_EXPIRED : Allowed by the map; the sweep that writes it is the plan's
+    C_APPROVED --> C_COMPLETED : Auto-complete sweep (all sessions ended > 1h ago)
+    C_COMPLETED --> C_APPROVED : Incident rebook reopens a voided consultation (fromIn)
+  }
+
+  state "Subscription plan (SUBSCRIPTION_ALLOWED_FROM)" as Sub {
+    [*] --> S_PENDING : Paid at checkout, nothing placed yet
+    S_PENDING --> S_APPROVED : 1st plan week allocated
+    S_APPROVED --> S_APPROVED : Later plan week allocated (self-edge)
+    S_APPROVED --> S_PENDING : Whole-plan reschedule opened (fromIn)
+    S_PENDING --> S_REJECTED : Consultant declines a plan that is not yet confirmed
+    S_PENDING --> S_CANCELLED : Cancelled by actor
+    S_APPROVED --> S_CANCELLED : Cancelled by actor (triggers policy refund)
+    S_PENDING --> S_EXPIRED : 48h unallocated after capture (100% refund), or 30 days in PENDING
+    S_APPROVED --> S_EXPIRED : Never scheduled for 30 days (refund)
+    S_APPROVED --> S_COMPLETED : Auto-complete sweep
   }
 
   state "Webinar & Class (EventStatus)" as Ev {
@@ -356,6 +374,8 @@ stateDiagram-v2
     SCHEDULED --> CANCELLED : Host cancels whole event (100% refund to undelivered seats)
   }
 ```
+
+In the diagram, a state prefixed `C_` or `S_` is the status of the same name for that product; Mermaid needs unique names across the groups. The edges that are not in the map but are legal because a caller widens the guard with `fromIn` are the self-edge on re-allocation, the reschedule edges into `PENDING` (`app/api/appointments/[appointmentId]/reschedule/route.ts`) and the incident rebook from `COMPLETED` back to `APPROVED` (`reopenBooking` in `lib/booking/incident-rebook.ts`).
 
 ### 6.2 Participant seat, reschedule request and session outcome
 
@@ -371,7 +391,10 @@ stateDiagram-v2
     ATTENDED --> CANCELLED : Series cancelled
     HELD --> REFUNDED : Refund cascade
     CONFIRMED --> REFUNDED : Refund cascade
+    ATTENDED --> REFUNDED : Refund cascade
     CANCELLED --> REFUNDED : Refund lands after cancel
+    CANCELLED --> HELD : Seat bought again (revive)
+    REFUNDED --> HELD : Seat bought again (revive)
   }
 
   state "RescheduleRequest" as Res {
@@ -389,11 +412,19 @@ stateDiagram-v2
     SCHEDULED --> VOIDED : Outcome CUT_SHORT, PLATFORM_OUTAGE, or HOST_ABSENT (earnings held, 14d make-up or refund)
     SCHEDULED --> UNVERIFIED : Outcome NOBODY_JOINED, INCONCLUSIVE, or OFFLINE (parked for Ops review)
     SCHEDULED --> CANCELLED : Host cancels class session (14d make-up or 1-unit refund) or whole booking cancelled
+    SCHEDULED --> RESCHEDULED : Replaced by a later session (reschedule or re-allocation)
+    RESCHEDULED --> SCHEDULED : Reschedule restored or declined
+    RESCHEDULED --> CANCELLED : Replaced by the new time, or the unanswered move went stale
     UNVERIFIED --> COMPLETED : Ops overrides via session.set-outcome (a negative outcome is confirmed at once)
     UNVERIFIED --> VOIDED : Ops overrides via session.set-outcome
+    UNVERIFIED --> CANCELLED : Consultant no-show confirmed by a strike
+    COMPLETED --> UNVERIFIED : Maintenance drain pulls back a session it cut short
+    COMPLETED --> VOIDED : Ops overturns a forfeit it judges was ours
     VOIDED --> COMPLETED : Ops overturns before settlement
   }
 ```
+
+The seat edges are `PARTICIPANT_ALLOWED_FROM` in `lib/booking/participants.ts`: `HELD` is entry-only, `CONFIRMED` comes from `HELD`, `ATTENDED` from `CONFIRMED`, `CANCELLED` from any live status, and `REFUNDED` from any live status or from `CANCELLED`. The revive edge back to `HELD` is not in the map: `recordParticipants` widens the guard with `fromIn` so a released seat that is bought again is the same row, not a duplicate. The session edges are `OCCURRENCE_COMPLETION_ALLOWED_FROM` in `lib/booking/transitions.ts`; callers narrow it with `fromIn` (for example, automated completion passes `SCHEDULED` only, so it never lifts a session held for review).
 
 The approved-but-unpaid request has two honest endings. When the window runs out (the pay-link lapses, the window is too short to open, or the session starts before the money lands) the request is `EXPIRED`. When the consultant withdraws the approval, a party with standing ended it, so it is `CANCELLED` (`lapseApprovedRequest` in `lib/booking/lapse-approved-request.ts`). A webinar or class has no "in progress" status: an event goes from `SCHEDULED` straight to `COMPLETED` or `CANCELLED`, and "under way" is read from the clock.
 

@@ -846,13 +846,18 @@ A learner leaving a class already under way is quoted per session. Each seat has
 
 ### State Transition Diagram
 
+A webinar or class is `DRAFT` until its host publishes it, and publishing sets `SCHEDULED`; there is no `PUBLISHED` status. `CANCELLED_WC` below is only this diagram's name for the `CANCELLED` state inside the webinar and class group, because a state name must be unique in the whole diagram and the consultation group already uses `CANCELLED`. The edges follow `EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`, where `CANCELLED` is allowed from `DRAFT` and `SCHEDULED`. The full consultation machine, including the reschedule and incident-rebook edges, is in [the booking lifecycle](./06-booking-lifecycle.md#8a-appointmentstatus-consultations-and-subscriptions).
+
 ```mermaid
 stateDiagram-v2
     state "Consultation / Subscription" as CS {
         [*] --> PENDING: Created
         PENDING --> APPROVED: Approved
+        PENDING --> APPROVED_PENDING_PAYMENT: Approved, awaiting payment
+        APPROVED_PENDING_PAYMENT --> APPROVED: Payment captured
         APPROVED --> CANCELLED: Cancelled
         PENDING --> CANCELLED: Cancelled
+        APPROVED_PENDING_PAYMENT --> CANCELLED: Cancelled
         PENDING --> REJECTED: Rejected
 
         state CANCELLED {
@@ -867,8 +872,9 @@ stateDiagram-v2
 
     state "Webinar / Class" as WC {
         [*] --> DRAFT: Created
-        DRAFT --> PUBLISHED: Published
-        PUBLISHED --> CANCELLED_WC: Cancelled
+        DRAFT --> SCHEDULED: Published
+        DRAFT --> CANCELLED_WC: Cancelled
+        SCHEDULED --> CANCELLED_WC: Cancelled
 
         state CANCELLED_WC {
             state "Minimal State" as MS
@@ -931,8 +937,8 @@ Green marks a row that comes through untouched, amber a row whose status column 
 | `RescheduleRequest` (open)         | `PENDING_REVIEW` or similar                        | `status = "DECLINED"`, `openForAppointmentId` cleared | An open proposal would reserve the appointment forever and feed the expiry cron                                                                |
 | `Consultation` (if applicable)     | `status = "APPROVED"`                              | `status = "CANCELLED"` + audit fields                 | Preserved for refund decisions and analytics                                                                                                   |
 | `Subscription` (if applicable)     | `status = "APPROVED"`                              | `status = "CANCELLED"` + audit fields                 | Same reasoning as consultation                                                                                                                 |
-| `Webinar` (if applicable)          | `status = "PUBLISHED"`                             | `status = "CANCELLED"`                                | Preserved but with minimal state change                                                                                                        |
-| `Class` (if applicable)            | `status = "PUBLISHED"`                             | `status = "CANCELLED"`                                | Same reasoning as webinar                                                                                                                      |
+| `Webinar` (if applicable)          | `status = "SCHEDULED"`                             | `status = "CANCELLED"`                                | Preserved but with minimal state change                                                                                                        |
+| `Class` (if applicable)            | `status = "SCHEDULED"`                             | `status = "CANCELLED"`                                | Same reasoning as webinar                                                                                                                      |
 | `Payment` / `PaymentOrder`         | Various statuses                                   | Preserved; a `Refund` row is added when due           | The policy frozen at checkout decides the amount, not an admin                                                                                 |
 | `Earning` / `PayoutItem`           | May exist if payment was captured                  | Refunded share incremented by the cascade             | Earnings reversal rides the same transaction as the refund                                                                                     |
 

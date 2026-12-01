@@ -134,7 +134,7 @@ Settlement writes `ConsultantEarnings` (and `OrganizationEarnings` for host orga
 ```text
   PaymentStatus:   PENDING ──(capture)──▶ SUCCEEDED
                       ├──(gateway failure)─▶ FAILED
-                      └──(timeout)─────────▶ EXPIRED   (a late capture on EXPIRED is auto-refunded in full)
+                      └──(timeout)─────────▶ EXPIRED   (a late capture on EXPIRED or FAILED is auto-refunded in full)
 
   EarningStatus:   PENDING / PENDING_TRUST ──(holdUntil elapsed)──▶ READY ──(Monday batch)──▶ BATCHED ──(payout.processed)──▶ PAID
                    any holdable status ──(first hold)──▶ HELD ──(last hold released)──▶ prior status
@@ -144,6 +144,22 @@ Settlement writes `ConsultantEarnings` (and `OrganizationEarnings` for host orga
 
   RefundStatus:    PENDING (Serializable reservation) ──(gateway success + applyRefundCascade)──▶ SUCCEEDED (or FAILED)
 ```
+
+The sketch above shows only the main path. The edges it leaves out (a late capture on a payment whose hold was already released, a failed refund that revives, a payout the bank returns) are drawn on the pages below. This page draws no state machine of its own, so there is one picture of each and nothing to keep in step.
+
+| State machine                                                             | Where it is drawn                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Payment` (`PaymentStatus`), including the late-capture and re-mint edges | [glossary and status reference, section 2.1](../finance/00-overview/02-glossary-and-status-reference.md#21-paymentstatus); the booking side is in [the booking lifecycle, section 8d](../booking/06-booking-lifecycle.md#8d-paymentstatus)        |
+| A gateway delivery being processed (`WebhookEvent`)                       | [capture, confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md)                                                                                                                                              |
+| An approved request's pay link                                            | [approval payments](../finance/10-money-in/05-approval-payments.md)                                                                                                                                                                               |
+| `Refund` (`RefundStatus`)                                                 | [glossary and status reference, section 2.2](../finance/00-overview/02-glossary-and-status-reference.md#22-refundstatus) and [refunds](../finance/30-refunds-disputes/01-refunds.md)                                                              |
+| `Dispute` (`DisputeStatus`)                                               | [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md)                                                                                                                                                                                   |
+| `ConsultantEarnings` and `OrganizationEarnings` (`EarningStatus`)         | [earnings lifecycle](../finance/40-payouts/02-earnings-lifecycle.md)                                                                                                                                                                              |
+| `ConsultantPayout` (`PayoutStatus`)                                       | [consultant payouts](../finance/40-payouts/03-consultant-payouts.md)                                                                                                                                                                              |
+| `OrganizationPayout` and its clawbacks                                    | [organisation payouts and clawbacks](../finance/40-payouts/05-org-payouts-and-clawbacks.md)                                                                                                                                                       |
+| A referral credit (pending, vested, void)                                 | [referral credits](../finance/20-ledger/07-referral-credits.md)                                                                                                                                                                                   |
+| A gateway settlement line matched to a payment                            | [gateway clearing and settlement](../finance/20-ledger/05-gateway-clearing-and-settlement.md)                                                                                                                                                     |
+| Wallet top-up, overage event, organisation invoice                        | [wallet and top-ups](../finance/50-b2b/02-wallet-and-top-ups.md), [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md), [invoices, purchase orders and dunning](../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md) |
 
 Every status change on `Payment`, `Appointment`, `Refund` and `Payout` is a conditional `updateMany` with the expected prior status in the `WHERE`. Every status value is listed in the [glossary and status reference](../finance/00-overview/02-glossary-and-status-reference.md).
 

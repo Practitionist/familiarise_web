@@ -773,7 +773,7 @@ flowchart TD
 The system creates the slot BEFORE payment with `isTentative = true`. This means:
 
 1. **The slot is visible to validation queries** -- Other users attempting to book the same time will see it is taken (tentative slots are included in availability checks). This prevents double-booking.
-2. **The slot can be cleaned up** -- If payment never completes, a cron job runs every 2 hours to delete tentative slots older than 24 hours (`TENTATIVE_EXPIRATION_HOURS = 24`, reduced from 7 days by #833). Users can also release their own hold immediately via `DELETE /api/checkout/pending/[paymentId]` (#849). The slot is not permanently blocked.
+2. **The slot can be cleaned up** -- If payment never completes, the hold lapses at the payment's own deadline (30 minutes for a 1:1 checkout) and the `abandoned-payments` sweep, which runs every 15 minutes on the ticker, expires the payment and cancels the slot with a tombstone. The backstop sweep `tentative-occurrences` does the same for any hold still unpaid 24 hours after its last write. Users can also release their own hold immediately via `DELETE /api/checkout/pending/[paymentId]`. The slot is not permanently blocked.
 3. **The payment metadata includes the appointmentId** -- When the webhook arrives, it knows exactly which appointment to confirm. No guessing, no race conditions.
 
 ### Why Two Phases in the Webhook Handler?
@@ -804,10 +804,10 @@ This is a real-world failure mode. The payment gateway charged the user but the 
 
 1. The payment record stays `PENDING` in the database
 2. The slot stays `isTentative = true`
-3. After 24 hours, the `cleanup-tentative-occurrences` sweep cancels the tentative slot (`CANCELLED` with `deletedAt` set, so the row survives as a tombstone)
-4. The payment gateway's dashboard shows the charge succeeded
+3. When the hold lapses, the `abandoned-payments` sweep asks the gateway about the order before it expires anything. A payment the gateway already holds is left `PENDING` and the slot stays, so `reconcile-payment-status` can confirm it. If the gateway has no payment, the sweep expires the row and cancels the slot with a tombstone (`CANCELLED` with `deletedAt` set).
+4. A capture that reaches an order already closed is refunded automatically: `reconcile-payment-status` re-reads orders closed in the last 72 hours, and `retry-auto-refunds` drives the owed refund.
 
-Resolution: The admin must manually reconcile. The system provides a `sync-payment-earnings` background job and admin dashboard for this purpose. In the future, a webhook retry mechanism from the gateway should handle most cases.
+The gateway's own webhook retries cover most cases before any of this runs.
 
 ### What Happens If the Webhook Arrives Twice?
 
@@ -916,7 +916,7 @@ The `bookingSource` field on Consultation and Subscription records is set to `"D
 
 ### 8a. AppointmentStatus (Consultations and Subscriptions)
 
-Used by `Consultation.status` and `Subscription.status`. This is the most complex status enum because it covers both approval and direct checkout paths.
+Used by `Consultation.status` and `Subscription.status`. This is the most complex status enum because it covers both approval and direct checkout paths. The enforcers are two maps keyed by target state in `lib/booking/transitions.ts`: `REQUEST_ALLOWED_FROM` for a consultation and `SUBSCRIPTION_ALLOWED_FROM` for a plan. The diagram below is the consultation. A plan uses only the subset listed after it.
 
 ```mermaid
 stateDiagram-v2
@@ -929,9 +929,14 @@ stateDiagram-v2
     PENDING --> CANCELLED: Consultee cancels their request
 
     APPROVED_PENDING_PAYMENT --> APPROVED: Webhook confirms payment (consultation only)
+    APPROVED_PENDING_PAYMENT --> PENDING: A reschedule is opened and the request re-enters the queue
+    APPROVED_PENDING_PAYMENT --> REJECTED: Consultant declines before payment
     APPROVED_PENDING_PAYMENT --> EXPIRED: Pay link lapsed
     APPROVED_PENDING_PAYMENT --> CANCELLED: Consultant withdraws the approval
 
+    APPROVED --> APPROVED_PENDING_PAYMENT: Approval of a request that has no settled payment
+    APPROVED --> PENDING: A reschedule is opened and the booking re-enters the queue
+    APPROVED --> EXPIRED: A paid plan the consultant never scheduled for 30 days (refunded)
     APPROVED --> COMPLETED: Auto-complete after every session ended + 1 hour
     APPROVED --> CANCELLED: Either party cancels
 
@@ -943,9 +948,21 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
-**Enum values** (from `prisma/schema.prisma`): `PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT`, `SCHEDULED`, `COMPLETED`, `REJECTED`, `CANCELLED`, `EXPIRED`.
+**What the diagram adds to the older picture.** Five edges were missing from earlier versions of this page, and each is legal in the code:
 
-**Important nuance for subscriptions**: a plan is paid at checkout and stays `PENDING` after the capture; the capture moves no plan status. The move to `APPROVED` happens when the consultant places the first cycle (`allocate()`). A plan never enters `APPROVED_PENDING_PAYMENT` (`SUBSCRIPTION_ALLOWED_FROM`). Neither a consultation nor a plan has a `SCHEDULED` status: a confirmed booking is `APPROVED` until it completes, and the incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) moves a `COMPLETED` consultation whose session a declared platform incident voided back to `APPROVED`.
+- `APPROVED_PENDING_PAYMENT` to `PENDING` and `APPROVED` to `PENDING`. The reschedule route (`app/api/appointments/[appointmentId]/reschedule/route.ts`) widens the guard with `fromIn` to the booking's current status so a reschedule re-enters the consultant's queue. A restore undoes it back to the recorded origin status (`lib/booking/reschedule-restore.ts`). `REQUEST_ALLOWED_FROM.PENDING` itself lists only `APPROVED_PENDING_PAYMENT`, so the reschedule edge from `APPROVED` is a caller's widening, not a map entry.
+- `APPROVED` to `APPROVED_PENDING_PAYMENT`. `REQUEST_ALLOWED_FROM.APPROVED_PENDING_PAYMENT` lists `PENDING` and `APPROVED`. The consultation detail `PATCH` (`app/api/bookings/consultations/[consultationId]/route.ts`) uses that default when an approval finds no payment, so an approved row with no payment can go back to awaiting payment. The allocator's `approveByMoney` (`lib/booking/allocation/event-data.ts`) is narrower and takes the edge only from `PENDING` or `APPROVED_PENDING_PAYMENT`.
+- `APPROVED_PENDING_PAYMENT` to `REJECTED`. The decline door can refuse an approval that is still unpaid.
+- `APPROVED` to `EXPIRED`. Both maps allow it. The writer is the plan sweep: a paid plan that nobody scheduled for 30 days expires with a refund (`PENDING_EXPIRATION_DAYS` in `scripts/appointments/expire-stale-requests.ts`), and the sweep passes `fromIn: [APPROVED]` so it touches only that shape.
+- `COMPLETED` to `APPROVED`, the incident rebook, below.
+
+**A plan (subscription) uses fewer edges.** `SUBSCRIPTION_ALLOWED_FROM` allows `PENDING` to `APPROVED`, `REJECTED`, `CANCELLED` and `EXPIRED`, and `APPROVED` to `COMPLETED`, `CANCELLED` and `EXPIRED`. It allows nothing into `APPROVED_PENDING_PAYMENT`, because a plan is paid at checkout. A whole-plan reschedule re-enters `PENDING` the same way a consultation does, through `fromIn`.
+
+**Enum values** (from `prisma/schema.prisma`): `PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT`, `COMPLETED`, `REJECTED`, `CANCELLED`, `EXPIRED`. Neither a consultation nor a plan has a `SCHEDULED` status: a confirmed booking is `APPROVED` until it completes.
+
+**Important nuance for subscriptions**: a plan is paid at checkout and stays `PENDING` after the capture; the capture moves no plan status. The move to `APPROVED` happens when the consultant places the first cycle (`allocate()`).
+
+**The incident rebook.** When a declared platform incident voided the only session of a booking that then auto-completed, `reopenBooking` (`lib/booking/incident-rebook.ts`) moves a `COMPLETED` consultation back to `APPROVED` with `fromIn: ["COMPLETED"]`, so the rebooked session completes and cancels like any other. The shared map does not allow it, which is why the edge is stated in the caller and drawn here.
 
 ### 8b. TrialStatus
 
@@ -963,6 +980,7 @@ stateDiagram-v2
     SCHEDULED --> CANCELLED: Either party cancels before the session
 
     COMPLETED --> CONVERTED: Consultee purchases subscription from same consultant
+    COMPLETED --> SCHEDULED: Incident rebook reopens a trial whose only session was voided
 
     CONVERTED --> [*]
     COMPLETED --> [*]
@@ -970,6 +988,8 @@ stateDiagram-v2
 ```
 
 **Enum values**: `AWAITING_PAYMENT`, `SCHEDULED`, `COMPLETED`, `CONVERTED`, `CANCELLED`.
+
+The map is `TRIAL_ALLOWED_FROM` in `lib/booking/transitions.ts`. The `COMPLETED` to `SCHEDULED` edge is not in it: `reopenBooking` (`lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` and clears `completedAt`, so a trial whose session a declared platform incident voided can be rebooked and complete again. For a paid trial it also clears the earnings hold that the first completion started, so the rebooked session starts it again.
 
 **Important**: `COMPLETED` to `CONVERTED` is not triggered by the cron job. It happens inside `handleSubscriptionCheckout()` when the system finds a completed trial from the same consultee for the same consultant and links it to the new subscription.
 
@@ -997,29 +1017,35 @@ stateDiagram-v2
 
 ### 8d. PaymentStatus
 
-Used by `Payment.paymentStatus`.
+Used by `Payment.paymentStatus`. A payment is not terminal after `EXPIRED` or `FAILED`: a capture can still arrive for a payment whose hold was already released, and a buyer can re-buy. The glossary draws the same machine with its enum block ([money status reference](../finance/00-overview/02-glossary-and-status-reference.md#21-paymentstatus)).
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING: Payment intent created at checkout
+    [*] --> PENDING: Checkout commits the row with its hold deadline
+    [*] --> SUCCEEDED: Wallet, invoice, licence, free and mock rails
 
-    PENDING --> SUCCEEDED: Webhook - payment success
-    PENDING --> FAILED: Webhook - payment failure
-    PENDING --> EXPIRED: Gateway - payment intent expires (typically 30 min)
+    PENDING --> SUCCEEDED: Capture confirmed by handlePaymentSuccess
+    PENDING --> EXPIRED: Hold lapses (abandoned-payments sweep) or the buyer cancels
+    PENDING --> FAILED: payment.failed arrives after the hold has lapsed
+
+    EXPIRED --> SUCCEEDED: Late capture, stamped for automatic refund
+    FAILED --> SUCCEEDED: Late capture, stamped for automatic refund
+    EXPIRED --> PENDING: Pay link re-minted, or a webinar/class seat re-bought
+    FAILED --> PENDING: A webinar/class seat re-bought
 
     SUCCEEDED --> [*]
-    FAILED --> [*]
-    EXPIRED --> [*]
 
-    note right of SUCCEEDED: Idempotent - second webhook returns null
-    note right of FAILED: Guard prevents SUCCEEDED -> FAILED
+    note right of SUCCEEDED: A second webhook returns null; a later payment.failed is ignored
 ```
 
-**Important guards**:
+**How long the hold is.** `Payment.expiresAt` is set at checkout. A 1:1 consultation or plan checkout holds for 30 minutes (`DIRECT_CHECKOUT_HOLD_MS`). A webinar or class seat holds for 15 minutes: a 12-minute gateway window plus a 3-minute capture grace (`SEAT_CHECKOUT_HOLD_MS`). An approved request's pay link holds for up to 24 hours but never past 15 minutes before the first session (`payWindowEnd`). All three are in `lib/payments/constants.ts` and `lib/payments/operations/approval-payment.ts`.
 
-- If payment is already `SUCCEEDED`, the success handler returns `null` (idempotency)
-- If payment is already `FAILED`, the failure handler returns early (idempotency)
-- If payment is already `SUCCEEDED`, the failure handler will NOT override it to FAILED (protects against late failure webhooks)
+**Important guards**, each a compare-and-set `updateMany` with the expected prior status in its `WHERE` (inline in `lib/payments/webhooks/handlers.ts`, `lib/payments/checkout/commit/payment-row.ts` and `lib/payments/checkout/order-reuse.ts`):
+
+- A capture on a `PENDING` payment moves it to `SUCCEEDED` only if it is still `PENDING`. A second webhook finds `SUCCEEDED` and returns `null`.
+- `payment.failed` marks the payment `FAILED` only when the hold deadline has lapsed. Inside the hold it only logs, because the buyer may retry on the same order. A late failure never overrides `SUCCEEDED` or `EXPIRED`.
+- A capture that finds the payment `EXPIRED` or `FAILED` stamps it `SUCCEEDED` with a description saying the booking was not confirmed, parks the capture and refunds it in full (the `captured_after_release` outcome). The booking is never revived.
+- A re-bought seat or a re-minted pay link rewrites the old row back to `PENDING` with a new order, and only from `EXPIRED` or `FAILED`.
 
 ### 8e. AppointmentOccurrence.isTentative
 
@@ -1030,12 +1056,19 @@ stateDiagram-v2
     [*] --> tentative_true: Created during checkout (real payment)
     [*] --> tentative_false: Created during checkout (mock/free) or by consultant
 
-    tentative_true --> tentative_false: Webhook confirms payment
-    tentative_true --> DELETED: Cleanup cron (24 hours, no payment)
-    tentative_true --> DELETED: Payment failure handler
+    tentative_true --> tentative_false: Webhook confirms payment inside the hold
+    tentative_true --> released: Hold lapses and the abandoned-payments sweep releases it
+    tentative_true --> released: Payment failure handler, or the buyer releases it
+    tentative_true --> released: Backstop sweep, 24 hours since the last write with no payment
 
     tentative_false --> [*]: Slot is confirmed and permanent
+
+    note right of released: The occurrence becomes CANCELLED with deletedAt set. The row survives as a tombstone.
 ```
+
+**How long a hold lasts.** The slot stops counting as occupied when the payment's own deadline passes, which is 30 minutes after checkout for a 1:1 or a plan, and up to 24 hours for an approved request's pay link. The sweeps only tidy the row afterwards. The 24 hours in the diagram is the age threshold of the backstop sweep `cleanup-tentative-occurrences` (`TENTATIVE_EXPIRATION_HOURS`), which measures from the row's last write and exists for holds the faster path missed. The earlier claim that the whole hold is 24 hours, or that it is "typically 30 min" for every type, mixed these three clocks up.
+
+**What a released hold becomes.** Nothing is deleted. The occurrence moves to `CANCELLED` through `transitionOccurrenceCompletion` and gets `deletedAt` set, the `HELD` seats move to `CANCELLED`, and for a request that never had a confirmed slot the wrapper `Appointment` is tombstoned with `deletedAt` too. A `Payment` row points at the appointment, so the row must survive: the database refuses to delete an appointment a payment references. The full sequence, with the late-capture case, is in [the tentative hold sequence](./13-cron-jobs-and-background-tasks.md#the-tentative-hold-and-its-expiry-sweep).
 
 ---
 
