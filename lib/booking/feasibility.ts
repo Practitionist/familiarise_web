@@ -597,3 +597,61 @@ export function hostFeasibilityWarnings(
     `${short} of the next ${report.weeks.length} weeks can't fit ${sessionsPerWeek} sessions around your other bookings. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
   ];
 }
+
+const durationWords = (minutes: number) => {
+  if (minutes % 60 !== 0) return `${minutes} minutes`;
+  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+};
+
+/**
+ * The expert's warning when no open window holds one whole session: a session
+ * cannot span two windows, so no learner can book it until a longer one opens.
+ */
+export function sessionLongerThanWindowsWarning(
+  sessionMinutes: number,
+  longestWindowMinutes: number,
+): FeasibilityReason | null {
+  if (longestWindowMinutes >= sessionMinutes) return null;
+  const hours =
+    longestWindowMinutes > 0
+      ? `your longest open window in the next ${PLAN_FEASIBILITY_WEEKS} weeks is ${longestWindowMinutes} minutes`
+      : `you have no open hours in the next ${PLAN_FEASIBILITY_WEEKS} weeks`;
+  return {
+    code: "SESSION_LONGER_THAN_WINDOWS",
+    message: `Learners can't book this yet: each session is ${durationWords(sessionMinutes)}, but ${hours}. Add a window of at least ${durationWords(sessionMinutes)} on your Availability page.`,
+  };
+}
+
+/**
+ * A published consultation is checked against the expert's open hours and
+ * saved either way: hours change after publishing, so this warns, never refuses.
+ */
+export async function consultationPublishWarnings(
+  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence" | "subscription">,
+  params: { consultantProfileId: string; sessionMinutes: number },
+  now: Date = new Date(),
+): Promise<FeasibilityReason[]> {
+  const owner = await db.consultantProfile.findUnique({
+    where: { id: params.consultantProfileId },
+    select: { user: { select: { timezone: true } } },
+  });
+  const report = await assessExpertFeasibility(
+    db,
+    {
+      consultantProfileId: params.consultantProfileId,
+      zone: resolveSchedulingTimezone(owner?.user?.timezone),
+      sessionMinutes: params.sessionMinutes,
+      sessionsPerWeek: 1,
+      perDayCap: 1,
+      notBeforeMs: now.getTime(),
+      weeks: PLAN_FEASIBILITY_WEEKS,
+      countBookings: false,
+    },
+    now,
+  );
+  const warning = sessionLongerThanWindowsWarning(
+    params.sessionMinutes,
+    report.longestWindowMinutes,
+  );
+  return warning ? [warning] : [];
+}
