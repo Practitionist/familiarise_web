@@ -18,6 +18,8 @@ type Row = {
   refundOwedAttempts: number;
   refundOwedNextAt: Date | null;
   disputed: boolean;
+  /** A dispute settled against the platform with no figure recorded yet. */
+  awaitsFigure: boolean;
 };
 type RefundRow = {
   id: string;
@@ -54,6 +56,7 @@ function seat(id: string, amount: number, paymentIntent = `order_${id}`): Row {
     refundOwedAttempts: 0,
     refundOwedNextAt: null,
     disputed: false,
+    awaitsFigure: false,
   };
   mockRows.set(id, row);
   return row;
@@ -153,6 +156,9 @@ const mockDb = {
       [...mockRows.values()]
         .filter((r) => r.disputed)
         .map((r) => ({ paymentId: r.id, status: "UNDER_REVIEW" })),
+    ),
+    findFirst: jest.fn(async ({ where }: { where: { paymentId: string } }) =>
+      mockRows.get(where.paymentId)?.awaitsFigure ? { id: "dsp_row_1" } : null,
     ),
   },
   refund: {
@@ -318,9 +324,11 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
 
 import { refundWholeEventPayments } from "../../lib/payments/operations/event-refunds";
 import {
+  claimOwedMarker,
   driveRefundOwed,
   failRefund,
   netOwedOfDisputeReturn,
+  netOwedOnDisputeFigure,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
 } from "../../lib/payments/operations/refund-owed";
@@ -1173,5 +1181,146 @@ describe("retry-auto-refunds: the owed cohort", () => {
         },
       }),
     );
+  });
+});
+
+describe("an owed refund on a payment whose dispute closed with no figure: 800,000 seat, 600,000 owed", () => {
+  const HOUR = 60 * 60_000;
+  const { RefundValidationError } = jest.requireMock<{
+    RefundValidationError: new (message: string, code: string) => Error;
+  }>("../../lib/payments/operations/refund");
+  const waiting = () => {
+    seat("d1", 800_000).awaitsFigure = true;
+    return marker("d1", 600_000);
+  };
+  const kept = () =>
+    expect(mockRows.get("d1")).toMatchObject({
+      refundOwedKey: "cancel:appt:d1",
+      refundOwedPaise: 600_000,
+      refundOwedAttempts: 0,
+    });
+
+  it("the drive keeps the marker whole and delays it: nothing is refunded and no attempt is spent", async () => {
+    const owed = waiting();
+    const at = Date.now();
+
+    expect(await driveRefundOwed(owed)).toEqual({
+      kind: "blocked",
+      by: "dispute-figure",
+    });
+
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    kept();
+    expect(
+      mockRows.get("d1")!.refundOwedNextAt!.getTime() - at,
+    ).toBeGreaterThanOrEqual(6 * HOUR);
+    // Delayed, so the sweep does not take it again on every run.
+    await retryAutoRefunds();
+    expect((await retryAutoRefunds()).owed.scanned).toBe(0);
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it("the figure arriving as 300,000 nets the marker to 300,000, makes it due, and the sweep pays exactly that once", async () => {
+    const owed = waiting();
+    await driveRefundOwed(owed);
+
+    mockRows.get("d1")!.awaitsFigure = false;
+    await netOwedOnDisputeFigure(mockDb as never, "d1", 300_000);
+    expect(mockRows.get("d1")).toMatchObject({
+      refundOwedPaise: 300_000,
+      refundOwedNextAt: null,
+    });
+    await retryAutoRefunds();
+    await retryAutoRefunds();
+
+    expect(mockRefunds).toEqual([
+      expect.objectContaining({
+        paymentId: "d1",
+        amountPaise: 300_000,
+        dedupeKey: "cancel:appt:d1",
+      }),
+    ]);
+    expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+  });
+
+  it("a figure at or above what is owed clears the marker, and nothing is paid", async () => {
+    waiting();
+    mockRows.get("d1")!.awaitsFigure = false;
+
+    await netOwedOnDisputeFigure(mockDb as never, "d1", 800_000);
+    await retryAutoRefunds();
+
+    expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+    expect(mockRefunds).toHaveLength(0);
+  });
+
+  it("a figure of 0 leaves the whole 600,000 owed and due", async () => {
+    waiting();
+    mockRows.get("d1")!.refundOwedNextAt = new Date(Date.now() + HOUR);
+    mockRows.get("d1")!.awaitsFigure = false;
+
+    await netOwedOnDisputeFigure(mockDb as never, "d1", 0);
+
+    expect(mockRows.get("d1")).toMatchObject({
+      refundOwedPaise: 600_000,
+      refundOwedNextAt: null,
+    });
+  });
+
+  it("a verdict that commits figure-less during the drive: the door finds nothing left, and the marker is kept, not cleared", async () => {
+    seat("d1", 800_000);
+    const owed = marker("d1", 600_000);
+    mockRefundBookingPayment.mockImplementationOnce(async () => {
+      mockRows.get("d1")!.awaitsFigure = true;
+      throw new RefundValidationError("charged back", "ALREADY_FULLY_REFUNDED");
+    });
+
+    expect((await driveRefundOwed(owed)).kind).toBe("blocked");
+    kept();
+  });
+
+  it("the refund's own transaction finds the figure missing: the drive waits, spending no attempt", async () => {
+    seat("d1", 800_000);
+    const owed = marker("d1", 600_000);
+    mockRefundBookingPayment.mockImplementationOnce(async () => {
+      throw new RefundValidationError("awaits", "OWED_AWAITS_DISPUTE_FIGURE");
+    });
+
+    expect(await driveRefundOwed(owed)).toEqual({
+      kind: "blocked",
+      by: "dispute-figure",
+    });
+    kept();
+  });
+
+  it("a marker drive is refused inside the refund's transaction while the figure is missing", async () => {
+    const owed = waiting();
+
+    await expect(
+      claimOwedMarker(
+        mockDb as never,
+        "d1",
+        { owedMarker: { key: owed.key, amountPaise: 600_000 } },
+        { kind: "amount", handPaise: 600_000, refundableBeforePaise: 600_000 },
+      ),
+    ).rejects.toMatchObject({ code: "OWED_AWAITS_DISPUTE_FIGURE" });
+  });
+
+  it("a whole-event cancel reports the seat as waiting for the dispute", async () => {
+    seat("d1", 1_000).awaitsFigure = true;
+
+    const summary = await refundWholeEventPayments(
+      "webinar",
+      "web1",
+      "cancelled",
+      "u1",
+    );
+
+    expect(summary.refundsIssued).toBe(0);
+    expect(summary.failures[0]).toMatchObject({
+      paymentId: "d1",
+      waitsForDispute: true,
+    });
+    expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
   });
 });

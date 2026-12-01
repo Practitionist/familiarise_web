@@ -20,6 +20,7 @@ import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import type { FundingRail } from "@/lib/payments/funding-rail";
 import { GATEWAY_NOT_FOUND } from "@/lib/payments/core/types";
 import {
+  AWAITING_FIGURE_DISPUTE_WHERE,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -270,7 +271,7 @@ export async function settleOwedByHand(
  * leaves the marker for the next drive to read afresh.
  */
 async function assertOwedMarkerHeld(
-  tx: Pick<Tx, "payment">,
+  tx: Pick<Tx, "payment" | "dispute">,
   paymentId: string,
   owed: { key: string; amountPaise: number | null },
 ): Promise<void> {
@@ -291,6 +292,105 @@ async function assertOwedMarkerHeld(
       "OWED_MARKER_CHANGED",
     );
   }
+  // Re-read here so a figure-less verdict that commits during the drive still stops it.
+  if (await awaitsDisputeFigure(tx, paymentId)) {
+    throw new RefundValidationError(
+      `Payment ${paymentId}'s owed refund ${owed.key} waits for the amount the bank took on a dispute`,
+      OWED_AWAITS_DISPUTE_FIGURE,
+    );
+  }
+}
+
+/** The refusal of a marker drive while a dispute on its payment has no figure. */
+const OWED_AWAITS_DISPUTE_FIGURE = "OWED_AWAITS_DISPUTE_FIGURE";
+
+/** How long a drive waiting for a dispute's figure rests; the figure's arrival makes the marker due at once. */
+const DISPUTE_FIGURE_RECHECK_MS = 6 * 60 * 60_000;
+
+/** True while a dispute on the payment, settled against the platform, has no figure recorded. */
+export async function awaitsDisputeFigure(
+  db: Pick<Tx, "dispute">,
+  paymentId: string,
+): Promise<boolean> {
+  const row = await db.dispute.findFirst({
+    where: { paymentId, ...AWAITING_FIGURE_DISPUTE_WHERE },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/**
+ * A dispute's figure was just recorded: the refund owed on its payment comes
+ * off by what the bank took, by CAS on the marker's key and amount, and is due
+ * for the next drive; cleared when nothing is left. A credit restoration
+ * carries no amount and is only made due.
+ */
+export async function netOwedOnDisputeFigure(
+  tx: Pick<Tx, "payment">,
+  paymentId: string,
+  figurePaise: number,
+): Promise<void> {
+  const row = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  if (!row?.refundOwedKey) return;
+  const owedPaise =
+    row.refundOwedPaise === null ? null : Number(row.refundOwedPaise);
+  const leftPaise =
+    owedPaise === null ? null : owedPaise - Math.max(0, figurePaise);
+  await tx.payment.updateMany({
+    where: {
+      id: paymentId,
+      refundOwedKey: row.refundOwedKey,
+      refundOwedPaise: owedPaise,
+    },
+    data:
+      leftPaise !== null && leftPaise <= 0
+        ? CLEARED_MARKER
+        : {
+            ...(leftPaise === null ? {} : { refundOwedPaise: leftPaise }),
+            refundOwedNextAt: null,
+          },
+  });
+}
+
+/**
+ * A drive that found the marker waiting for a dispute's figure: the marker is
+ * kept whole, no attempt is spent, and the sweep rests it, by CAS on the key
+ * and the attempt count read.
+ */
+async function waitForDisputeFigure(
+  marker: RefundOwedMarker,
+): Promise<RefundOwedOutcome> {
+  await readOrNull(() =>
+    prisma.payment.updateMany({
+      where: {
+        id: marker.paymentId,
+        refundOwedKey: marker.key,
+        refundOwedAttempts: marker.attempts ?? 0,
+      },
+      data: {
+        refundOwedNextAt: new Date(Date.now() + DISPUTE_FIGURE_RECHECK_MS),
+      },
+    }),
+  );
+  return { kind: "blocked", by: "dispute-figure" };
+}
+
+/**
+ * Nothing is left to refund: the marker clears, unless a dispute's missing
+ * figure is what reads the balance as spent, or the read fails.
+ */
+async function settleOrWaitForFigure(
+  marker: RefundOwedMarker,
+): Promise<RefundOwedOutcome> {
+  const waits = await awaitsDisputeFigure(prisma, marker.paymentId).catch(
+    () => true,
+  );
+  if (waits) return waitForDisputeFigure(marker);
+  await clearRefundOwed(marker);
+  return { kind: "settled" };
 }
 
 /** What a refund rail does with the payment's owed-refund marker inside its refund transaction. */
@@ -303,7 +403,7 @@ export type OwedMarkerInput = {
 
 /** The marker side of a refund's own transaction; what a hand refund settled, if anything. */
 export async function claimOwedMarker(
-  tx: Pick<Tx, "payment" | "refund">,
+  tx: Pick<Tx, "payment" | "refund" | "dispute">,
   paymentId: string,
   input: OwedMarkerInput,
   cover: HandRefundCover,
@@ -1095,8 +1195,8 @@ export type RefundOwedOutcome =
   | { kind: "replayed"; refund: DrivenRefund }
   /** Nothing is left to refund, or an operator's hand refund settled it; the marker is cleared. */
   | { kind: "settled" }
-  /** It waits for the next drive: a live dispute owns the payment, or a hand refund just reduced the marker. */
-  | { kind: "blocked"; by: "dispute" | "marker-changed" }
+  /** It waits: a live dispute owns the payment, a settled one has no figure yet, or a hand refund just reduced the marker. */
+  | { kind: "blocked"; by: "dispute" | "dispute-figure" | "marker-changed" }
   /** Kept for the sweep; `stuck` once the attempt budget is spent, `permanent` when no retry can succeed. */
   | { kind: "failed"; error: unknown; stuck: boolean; permanent: boolean };
 
@@ -1135,11 +1235,11 @@ export async function driveRefundOwed(
   try {
     const prior = await replayed();
     if (prior) return prior;
-    const refund = await refundUpToBalance(marker, opts);
-    if (refund === null) {
-      await clearRefundOwed(marker);
-      return { kind: "settled" };
+    if (await awaitsDisputeFigure(prisma, marker.paymentId)) {
+      return waitForDisputeFigure(marker);
     }
+    const refund = await refundUpToBalance(marker, opts);
+    if (refund === null) return settleOrWaitForFigure(marker);
     if (refund.status !== "PENDING") await clearRefundOwed(marker);
     return { kind: "refunded", refund };
   } catch (error) {
@@ -1149,11 +1249,12 @@ export async function driveRefundOwed(
         error.code === "ALREADY_FULLY_REFUNDED" ||
         error.code === "PRICE_FREE_PAYMENT"
       ) {
-        await clearRefundOwed(marker);
-        return { kind: "settled" };
+        return settleOrWaitForFigure(marker);
       }
       if (error.code === "REFUND_BLOCKED_BY_DISPUTE")
         return { kind: "blocked", by: "dispute" };
+      if (error.code === OWED_AWAITS_DISPUTE_FIGURE)
+        return waitForDisputeFigure(marker);
       // An operator's hand refund cleared the marker, or reduced it for the next drive.
       if (error.code === "OWED_MARKER_SETTLED") return { kind: "settled" };
       if (error.code === "OWED_MARKER_CHANGED")

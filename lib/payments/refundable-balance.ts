@@ -39,6 +39,26 @@ export const RETURNED_DISPUTE_WHERE = {
   OR: [{ deductedAmountPaise: null }, { deductedAmountPaise: { gt: 0 } }],
 } satisfies Prisma.DisputeWhereInput;
 
+/**
+ * A dispute settled against the platform whose figure is not recorded yet: a
+ * refund owed on its payment waits for that figure, which then nets it.
+ */
+export const AWAITING_FIGURE_DISPUTE_WHERE = {
+  status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+  deductedAmountPaise: null,
+} satisfies Prisma.DisputeWhereInput;
+
+/** The row form of {@link AWAITING_FIGURE_DISPUTE_WHERE}; the caller must select the figure. */
+export function disputeAwaitsFigure(dispute: {
+  status: string;
+  deductedAmountPaise: number | null;
+}): boolean {
+  return (
+    RETURNED_DISPUTE_STATUSES.has(dispute.status) &&
+    dispute.deductedAmountPaise === null
+  );
+}
+
 type AmountWithStatus = { amountPaise: number; status: string };
 type DisputeAmount = AmountWithStatus & {
   /** Absent on a caller's row that never selected it: read as not recorded. */

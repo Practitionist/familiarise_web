@@ -511,10 +511,16 @@ export async function refundWholeEventPayments(
                 error: `Payment ${marker.paymentId} has an open dispute; resolve it before refunding`,
                 waitsForDispute: true,
               }
-            : {
-                paymentId: marker.paymentId,
-                error: `Payment ${marker.paymentId}: the owed refund changed while it was being sent; the refund sweep sends what is left`,
-              },
+            : outcome.by === "dispute-figure"
+              ? {
+                  paymentId: marker.paymentId,
+                  error: `Payment ${marker.paymentId}: a closed dispute has not reported what the bank took; the refund sweep sends what is left once it does`,
+                  waitsForDispute: true,
+                }
+              : {
+                  paymentId: marker.paymentId,
+                  error: `Payment ${marker.paymentId}: the owed refund changed while it was being sent; the refund sweep sends what is left`,
+                },
         );
         break;
       case "failed":
