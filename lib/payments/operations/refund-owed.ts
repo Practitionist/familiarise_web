@@ -924,21 +924,25 @@ export async function stampRefundOwed(
 
 /**
  * A dispute decided against the platform returned `returnedPaise` through the
- * bank, so a refund this payment already owed comes off by it: reduced by CAS
- * on the marker's key and amount, cleared when nothing is left. A credit
+ * bank, so a refund this payment already owed when the dispute was decided
+ * comes off by it: reduced by CAS on the marker's key and amount, cleared when
+ * nothing is left. A marker stamped after `decidedAt` was capped at a balance
+ * that already counted this dispute, so it is not netted again. A credit
  * restoration carries no amount and is left alone.
  */
 export async function netOwedOfDisputeReturn(
   tx: Pick<Tx, "payment">,
   paymentId: string,
   returnedPaise: number,
+  decidedAt: Date | null,
 ): Promise<void> {
   if (returnedPaise <= 0) return;
   const row = await tx.payment.findUnique({
     where: { id: paymentId },
-    select: { refundOwedKey: true, refundOwedPaise: true },
+    select: { refundOwedKey: true, refundOwedPaise: true, refundOwedAt: true },
   });
   if (!row?.refundOwedKey || row.refundOwedPaise === null) return;
+  if (decidedAt && row.refundOwedAt && row.refundOwedAt > decidedAt) return;
   const owedPaise = Number(row.refundOwedPaise);
   const leftPaise = owedPaise - returnedPaise;
   await tx.payment.updateMany({

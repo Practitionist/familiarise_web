@@ -821,7 +821,7 @@ describe("whole-event refunds", () => {
       expect(mockRows.get("d1")!.refundOwedPaise).toBe(600_000);
 
       // The verdict's transaction nets the marker, then the dispute is no longer live.
-      await netOwedOfDisputeReturn(mockDb as never, "d1", 300_000);
+      await netOwedOfDisputeReturn(mockDb as never, "d1", 300_000, new Date());
       mockRows.get("d1")!.disputed = false;
       await retryAutoRefunds();
 
@@ -838,7 +838,7 @@ describe("whole-event refunds", () => {
     it("cancel then a verdict that returned as much as was owed: the marker clears and nothing is paid", async () => {
       await cancelUnderDispute();
 
-      await netOwedOfDisputeReturn(mockDb as never, "d1", 600_000);
+      await netOwedOfDisputeReturn(mockDb as never, "d1", 600_000, new Date());
       mockRows.get("d1")!.disputed = false;
       await retryAutoRefunds();
 
@@ -870,8 +870,8 @@ describe("whole-event refunds", () => {
       credit.refundOwedKey = "event-cancel:cls1:pay:c1";
       seat("n1", 800_000);
 
-      await netOwedOfDisputeReturn(mockDb as never, "c1", 300_000);
-      await netOwedOfDisputeReturn(mockDb as never, "n1", 300_000);
+      await netOwedOfDisputeReturn(mockDb as never, "c1", 300_000, new Date());
+      await netOwedOfDisputeReturn(mockDb as never, "n1", 300_000, new Date());
 
       expect(credit.refundOwedKey).toBe("event-cancel:cls1:pay:c1");
       expect(mockRows.get("n1")!.refundOwedKey).toBeNull();
@@ -1207,7 +1207,12 @@ describe("retry-auto-refunds: the owed cohort", () => {
 
 /** The fill's settlement on a released seat: the verdict nets the marker stamped before it, and the marker is due. */
 async function settleFigure(paymentId: string, figurePaise: number) {
-  await netOwedOfDisputeReturn(mockDb as never, paymentId, figurePaise);
+  await netOwedOfDisputeReturn(
+    mockDb as never,
+    paymentId,
+    figurePaise,
+    new Date(),
+  );
   await makeOwedRefundDue(mockDb as never, paymentId);
 }
 
@@ -1366,6 +1371,16 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
 
     expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
     expect(mockRefunds).toHaveLength(0);
+  });
+
+  it("a marker stamped after the verdict was capped at a balance already counting the dispute, so the figure does not net it again", async () => {
+    waiting();
+    const decidedAt = new Date(Date.now() - 60_000);
+    mockRows.get("d1")!.refundOwedAt = new Date();
+
+    await netOwedOfDisputeReturn(mockDb as never, "d1", 300_000, decidedAt);
+
+    expect(mockRows.get("d1")!.refundOwedPaise).toBe(600_000);
   });
 
   it("a figure of 0 leaves the whole 600,000 owed and due", async () => {

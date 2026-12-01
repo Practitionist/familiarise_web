@@ -434,13 +434,19 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         status: "LOST",
         amountPaise: 300_000,
         deductedAmountPaise: 300_000,
+        decidedAt: NOW,
       },
     ]);
 
     await verdict(tx, "lost");
 
     expect(releaseParticipant).not.toHaveBeenCalled();
-    expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(tx, "pay-1", 300_000);
+    expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(
+      tx,
+      "pay-1",
+      300_000,
+      NOW,
+    );
   });
 
   it("lost with no figure after the event was already cancelled: the cancel's owed refund is kept whole for the figure to net", async () => {

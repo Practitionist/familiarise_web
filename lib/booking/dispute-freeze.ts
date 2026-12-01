@@ -388,7 +388,11 @@ const VERDICT_SELECT = {
   createdAt: true,
   refunds: REFUNDABLE_BALANCE_SELECT.refunds,
   disputes: {
-    select: { ...REFUNDABLE_BALANCE_SELECT.disputes.select, id: true },
+    select: {
+      ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+      id: true,
+      decidedAt: true,
+    },
   },
   appointment: {
     select: {
@@ -458,6 +462,7 @@ export async function applyDisputeVerdictToBooking(
         tx,
         payment.id,
         disputeReturnedPaise(dispute),
+        dispute.decidedAt,
       );
     }
   }
