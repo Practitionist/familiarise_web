@@ -259,6 +259,7 @@ describe("POST /api/verification/documents/commit", () => {
     expect(res.status).toBe(403);
     expect(db.profileVerificationDocument.create).not.toHaveBeenCalled();
     expect(mockDeleteAsset.mock.calls).toEqual([
+      ["upload-staging", claimKey()],
       ["documents", publishedKey()],
       ["upload-staging", STAGED],
     ]);

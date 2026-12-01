@@ -396,8 +396,10 @@ it("attaches nothing when the committing owner is erased while the commit is in 
   mockCommitterErased = true;
   expect((await commit()).status).toBe(403);
   expect(mockCreate).not.toHaveBeenCalled();
+  const [[, claim], [, published]] = mockCopy.mock.calls;
   expect(jest.mocked(deleteAsset).mock.calls).toEqual([
-    ["documents", mockCopy.mock.calls[0]![1]],
+    ["upload-staging", claim],
+    ["documents", published],
     ["upload-staging", `documents/${storagePath()}`],
   ]);
   expect(deletePlanMaterial).not.toHaveBeenCalled();

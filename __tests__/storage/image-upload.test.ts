@@ -625,9 +625,12 @@ describe("commitImageUpload", () => {
     expect(column.image).toBeNull();
     expect(mockUserUpdateMany).not.toHaveBeenCalled();
     const [key] = copiedKeys();
+    const [claim] = claimKeys();
     expect(key).toMatch(publishedShape());
     expect(calls).toEqual([
-      `copy:upload-staging/${staged()}->profile-images/${key}`,
+      `copy:upload-staging/${staged()}->upload-staging/${claim}`,
+      `copy:upload-staging/${claim}->profile-images/${key}`,
+      `delete:upload-staging/${claim}`,
       `delete:profile-images/${key}`,
       `delete:upload-staging/${staged()}`,
     ]);

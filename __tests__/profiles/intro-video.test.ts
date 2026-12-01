@@ -511,9 +511,12 @@ describe("commitIntroVideo", () => {
     expect(row.videoIntroPath).toBeNull();
     expect(mockUpdateMany).not.toHaveBeenCalled();
     const [published] = copies();
+    const [claim] = claims();
     expect(published).toMatch(FRESH);
     expect(calls).toEqual([
-      `copy:${stagedOf(KEY_A)}->${published}`,
+      `copy:${stagedOf(KEY_A)}->${claim}`,
+      `copy:${claim}->${published}`,
+      `delete:${claim}`,
       `delete:${published}`,
       `delete:${stagedOf(KEY_A)}`,
     ]);

@@ -328,6 +328,9 @@ describe("create", () => {
         id: `m${i}`,
         consultationPlanId: "plan-1",
         storagePath: `${FOLDER}/held-${i}.pdf`,
+        sessionOrdinal: null,
+        classId: null,
+        webinarId: null,
       });
     }
     const grant = await upload();

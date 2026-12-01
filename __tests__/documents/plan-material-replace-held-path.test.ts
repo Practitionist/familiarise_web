@@ -124,7 +124,6 @@ jest.mock("@/lib/supabase-storage-core", () => ({
   supabaseAdmin: {
     storage: {
       from: () => ({
-        copy: (from: string, to: string) => mockCopy(from, to),
         info: (...args: unknown[]) => mockInfo(...args),
         createSignedUrl: async () => ({
           data: { signedUrl: "https://storage.test/signed" },
