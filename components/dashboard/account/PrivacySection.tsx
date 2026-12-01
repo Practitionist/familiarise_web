@@ -166,10 +166,10 @@ export function DeleteAccountSection() {
               trials, whether you hosted or attended them.
             </li>
             <li>
-              <strong>Class and webinar recordings are kept:</strong>{" "}
-              Recordings of classes and webinars you hosted or attended are not
-              deleted with your account. People who booked them can still watch
-              them until they are deleted on the usual schedule: 1 year after a
+              <strong>Class and webinar recordings are kept:</strong> Recordings
+              of classes and webinars you hosted or attended are not deleted
+              with your account. People who booked them can still watch them
+              until they are deleted on the usual schedule: 1 year after a
               webinar or after a class&apos;s last session, or sooner if the
               organisation running it set a shorter time.
             </li>

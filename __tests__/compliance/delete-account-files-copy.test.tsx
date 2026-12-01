@@ -48,7 +48,9 @@ it("lists the files, recordings and products that erasure deletes or keeps", () 
 it("says class and webinar recordings are kept, and the dialog names the exception", () => {
   render(<DeleteAccountSection />);
   const text = document.body.textContent ?? "";
-  expect(screen.getByText("Class and webinar recordings are kept:")).toBeTruthy();
+  expect(
+    screen.getByText("Class and webinar recordings are kept:"),
+  ).toBeTruthy();
   expect(text).toContain(
     "Recordings of classes and webinars you hosted or attended are not deleted with your account. People who booked them can still watch them until they are deleted on the usual schedule: 1 year after a webinar or after a class's last session, or sooner if the organisation running it set a shorter time.",
   );
