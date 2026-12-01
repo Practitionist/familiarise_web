@@ -95,8 +95,11 @@ export async function handleWebinarCheckout(
   }
 
   // Sales close when the session starts; a seat held before it and paid inside its hold is honoured at capture.
-  const masterSlot = webinar.appointment.occurrences[0];
-  if (webinarSaleClosed(masterSlot.startsAt)) {
+  const sessionStartsAt = await webinarSessionStartsAt(
+    tx,
+    webinar.appointment.id,
+  );
+  if (!sessionStartsAt || webinarSaleClosed(sessionStartsAt)) {
     throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
   }
 
@@ -166,5 +169,21 @@ export async function handleWebinarCheckout(
     });
   }
 
-  return { appointment, plan, amount: plan.price, priorSeat };
+  return { appointment, plan, amount: plan.price, priorSeat, sessionStartsAt };
+}
+
+/**
+ * The start of the webinar's first live session, from a direct occurrence read inside the caller's
+ * transaction: a `join`-nested read can return it shifted on a session whose time zone is not UTC.
+ */
+export async function webinarSessionStartsAt(
+  tx: Tx,
+  appointmentId: string,
+): Promise<Date | null> {
+  const first = await tx.appointmentOccurrence.findFirst({
+    where: { appointmentId, ...liveOccurrenceWhere },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true },
+  });
+  return first?.startsAt ?? null;
 }

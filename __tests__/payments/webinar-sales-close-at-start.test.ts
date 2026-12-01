@@ -47,6 +47,8 @@ function webinarStarting(startsInMs: number): Tx {
         },
       }),
     },
+    // The cutoff's own direct read of the first live session.
+    appointmentOccurrence: { findFirst: async () => ({ startsAt }) },
   } as unknown as Tx;
 }
 
