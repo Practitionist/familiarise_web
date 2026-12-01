@@ -18,6 +18,7 @@ import {
   isPersistedDocument,
   type UploadedDocument,
 } from "@/components/verification/VerificationDocumentUpload";
+import { uploadVerificationDocument } from "@/lib/verification/upload-client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import TermsAndPrivacyAgreement from "./TermsAndPrivacyAgreement";
 import {
@@ -87,28 +88,18 @@ export default function ConsultantAgreementAndVerificationStep({
   ]);
 
   const handleUpload = useCallback(
-    async (file: File): Promise<UploadedDocument> => {
+    async (
+      file: File,
+      onProgress: (percent: number) => void,
+    ): Promise<UploadedDocument> => {
       setIsUploading(true);
       setError(null);
-
       try {
-        const uploadFormData = new FormData();
-        uploadFormData.append("file", file);
-        uploadFormData.append("onboarding", "true");
-
-        const response = await fetch("/api/verification/documents", {
-          method: "POST",
-          body: uploadFormData,
+        // An onboarding upload: the profile may not exist yet.
+        return await uploadVerificationDocument(file, {
+          onboarding: true,
+          onProgress,
         });
-
-        const result = await response.json();
-
-        if (!result.success) {
-          throw new Error(result.error || "Upload failed");
-        }
-
-        // API response boundary — would need a response schema to avoid this
-        return result.data as UploadedDocument;
       } finally {
         setIsUploading(false);
       }

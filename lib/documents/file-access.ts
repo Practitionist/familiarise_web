@@ -202,6 +202,56 @@ export async function authorizePlanMaterial(
   };
 }
 
+/**
+ * One verification document for its uploader, the consultant whose request
+ * it belongs to, or platform ADMIN or STAFF; anyone else reads not found.
+ */
+export async function authorizeVerificationDocument(
+  viewer: { id: string; role?: string | null },
+  documentId: string,
+): Promise<FileAccessOutcome> {
+  const document = await prisma.profileVerificationDocument.findUnique({
+    where: { id: documentId },
+    select: {
+      storagePath: true,
+      originalName: true,
+      mimeType: true,
+      uploadedByUserId: true,
+      verification: {
+        select: { consultantProfile: { select: { userId: true } } },
+      },
+    },
+  });
+  const isOwner =
+    !!document &&
+    (document.uploadedByUserId === viewer.id ||
+      document.verification?.consultantProfile.userId === viewer.id);
+  const isReviewer = viewer.role === "ADMIN" || viewer.role === "STAFF";
+  if (!document || (!isOwner && !isReviewer)) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
+  return {
+    ok: true,
+    file: {
+      storagePath: document.storagePath,
+      originalName: document.originalName,
+      mimeType: document.mimeType,
+      previewable: isPreviewableMimeType(
+        document.mimeType,
+        document.originalName,
+      ),
+      viewerIsUploader: isOwner,
+      viewerRole: isOwner ? "consultant" : "consultee",
+      appointmentId: null,
+    },
+  };
+}
+
 /** Signs an authorised file; non-previewable files are always served as attachments. */
 export function signAuthorizedFile(
   file: AuthorizedFile,
