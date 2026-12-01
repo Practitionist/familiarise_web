@@ -167,6 +167,8 @@ model User {
   documentsDeleted               AppointmentDocument[]            @relation("DocumentDeleter")
   // #366 — publish-time redistribution-consent attestations made by consultants.
   recordingsConsentAttested      Recording[]                      @relation("RecordingConsentAttestor")
+  recordingsUploaded             Recording[]                      @relation("RecordingUploadedBy")
+  multipartUploads               MultipartUpload[]                @relation("MultipartUploadUploader")
   // #366 — replay purchases this user made.
   recordingPurchases             RecordingPurchase[]              @relation("RecordingPurchaseBuyer")
   digitalProductPurchases        DigitalProductPurchase[]         @relation("DigitalProductPurchaseBuyer")
@@ -3288,6 +3290,10 @@ model ConsultantProfile {
   twitterUrl                  String?
   githubUrl                   String?
   videoIntroUrl               String?
+  // Object paths in the public `profile-media` bucket. Reserved: nothing writes or reads them yet.
+  coverImagePath              String?
+  videoIntroPath              String?
+  videoIntroDurationSeconds   Int?
   languages                   String[]                     @default([])
   toolsAndTechnologies        String[]                     @default([])
   mentoringStyle              String?                      @db.Text
@@ -3846,6 +3852,12 @@ model Certification {
   expiryDate          DateTime?
   credentialId        String?
   credentialUrl       String?
+
+  // An uploaded certificate in the private `documents` bucket. Reserved: nothing writes or reads them yet.
+  fileStoragePath  String? @unique
+  fileOriginalName String?
+  fileMimeType     String?
+  fileSize         Int?
 
   // Consolidated to User level (was ConsultantProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -4531,12 +4543,20 @@ model Webinar {
 
   appointment Appointment?
 
+  // A past webinar of the same plan whose recordings this one shares. Reserved: nothing writes or reads it yet.
+  sharedRecordingsFrom   Webinar?  @relation("WebinarSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
+  sharedRecordingsFromId String?
+  sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
+
+  materials PlanMaterial[]
+
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
+  @@unique([id, webinarPlanId])
   @@index([webinarPlanId])
   @@index([status])
 }
@@ -4666,12 +4686,20 @@ model Class {
 
   appointment Appointment?
 
+  // A past class of the same plan whose recordings this one shares. Reserved: nothing writes or reads it yet.
+  sharedRecordingsFrom   Class?  @relation("ClassSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
+  sharedRecordingsFromId String?
+  sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")
+
+  materials PlanMaterial[]
+
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
+  @@unique([id, classPlanId])
   @@index([classPlanId])
   @@index([status])
   // #1169 PR 9 — availability/allocation scans bound by the scheduling window.
@@ -5473,6 +5501,18 @@ model PlanMaterial {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
+  // One session's material: its ordinal, optionally narrowed to one class or webinar. Reserved: nothing writes or reads them yet.
+  sessionOrdinal Int?
+  // Keyed with the plan column, so a narrowing class or webinar is always one of the row's own plan.
+  class          Class?   @relation(fields: [classId, classPlanId], references: [id, classPlanId], onUpdate: Cascade, onDelete: Cascade)
+  classId        String?
+  webinar        Webinar? @relation(fields: [webinarId, webinarPlanId], references: [id, webinarPlanId], onUpdate: Cascade, onDelete: Cascade)
+  webinarId      String?
+
+  // The storage object is gone. Reserved: nothing writes or reads them yet.
+  isStorageMissing  Boolean   @default(false)
+  missingDetectedAt DateTime?
+
   // Denormalized org tag mirrored from the owning plan's organizationId so org
   // dashboards can scope materials without polymorphic joins. Null = personal
   // (non-org) plan material. Management gated via catalog.manage; reads via
@@ -5490,6 +5530,10 @@ model PlanMaterial {
   @@index([order])
   @@index([organizationId])
   @@index([organizationId, uploadedAt(sort: Desc)])
+  @@index([classPlanId, sessionOrdinal])
+  @@index([webinarPlanId, sessionOrdinal])
+  @@index([classId])
+  @@index([webinarId])
 }
 
 // Buyer-facing Q&A on an offering. Polymorphic across the four plan types the
@@ -5581,6 +5625,8 @@ model AppointmentOccurrence {
 
   incidentRemedies IncidentRemedy[] @relation("IncidentRemedyVoided")
   incidentRebook   IncidentRemedy?  @relation("IncidentRemedyRebooked")
+
+  multipartUploads MultipartUpload[]
 
   // No @@unique/@@index on (appointmentId, ordinal): the live-row unique is the
   // partial index appointment_occurrence_live_ordinal_key in prisma/sql (#1268).
@@ -5810,6 +5856,11 @@ enum RecordingStatus {
   EXPIRED // Deleted by retention, or Stream's copy lapsed before a copy
 }
 
+enum RecordingOrigin {
+  STREAM // Copied from a Stream call recording
+  UPLOAD // Uploaded by the host
+}
+
 // #366 curated marketplace listing lifecycle. DRAFT → PUBLISHED on consultant
 // publish; UNPUBLISHED retains listing copy (price/copy/slug) for re-publish.
 enum RecordingListingStatus {
@@ -5876,6 +5927,7 @@ enum DigitalProductCategory {
   ARCHIVE
   IMAGE
   AUDIO
+  VIDEO // Not accepted by the create or update schema yet
 }
 
 enum DigitalProductAssetStatus {
@@ -5909,6 +5961,8 @@ model DigitalProduct {
   status              DigitalProductStatus   @default(DRAFT)
   coverImagePath      String?
   previewAssetId      String?
+  // Whether a buyer may download a video file as well as stream it. Reserved: nothing writes or reads it yet.
+  allowVideoDownload  Boolean                @default(false)
   takenDownAt         DateTime?              @db.Timestamptz
   takedownReason      String?
   publishedAt         DateTime?              @db.Timestamptz
@@ -5927,28 +5981,31 @@ model DigitalProduct {
 
 // One file of a product. Buyers always get the latest VERIFIED version.
 model DigitalProductAsset {
-  id           String                    @id @default(cuid())
-  product      DigitalProduct            @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId    String
+  id              String                    @id @default(cuid())
+  product         DigitalProduct            @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productId       String
   // R2 key in R2_DIGITAL_PRODUCTS_BUCKET: products/<productId>/<lineageId>/<assetId>.<ext>, written once
-  storageKey   String                    @unique
+  storageKey      String                    @unique
   // Every version of one file shares this; versions are allocated under the product row lock.
-  lineageId    String                    @default(dbgenerated("(gen_random_uuid())::text"))
-  originalName String
-  mimeType     String
-  sizeBytes    BigInt
-  order        Int                       @default(0)
-  version      Int                       @default(1)
-  status       DigitalProductAssetStatus @default(PENDING)
-  rejectReason String?
-  sha256       String?
-  verifiedAt   DateTime?                 @db.Timestamptz
-  supersededAt DateTime?                 @db.Timestamptz
+  lineageId       String                    @default(dbgenerated("(gen_random_uuid())::text"))
+  originalName    String
+  mimeType        String
+  sizeBytes       BigInt
+  // A video file's length in seconds. Reserved: nothing writes or reads it yet.
+  durationSeconds Int?
+  order           Int                       @default(0)
+  version         Int                       @default(1)
+  status          DigitalProductAssetStatus @default(PENDING)
+  rejectReason    String?
+  sha256          String?
+  verifiedAt      DateTime?                 @db.Timestamptz
+  supersededAt    DateTime?                 @db.Timestamptz
   // When the storage sweep deleted this row's object; the row stays as download evidence.
-  purgedAt     DateTime?                 @db.Timestamptz
-  createdAt    DateTime                  @default(now()) @db.Timestamptz
+  purgedAt        DateTime?                 @db.Timestamptz
+  createdAt       DateTime                  @default(now()) @db.Timestamptz
 
-  downloads DigitalProductDownload[]
+  downloads       DigitalProductDownload[]
+  multipartUpload MultipartUpload?
 
   @@unique([lineageId, version])
   @@index([productId, status, order])
@@ -5993,6 +6050,8 @@ model DigitalProductDownload {
   purchaseId String
   asset      DigitalProductAsset    @relation(fields: [assetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   assetId    String
+  // A playback grant rather than a file download. Reserved: nothing writes or reads it yet.
+  streamed   Boolean                @default(false)
   createdAt  DateTime               @default(now()) @db.Timestamptz
 
   @@index([purchaseId, createdAt])
@@ -6032,6 +6091,13 @@ model Recording {
 
   // Object key in our recordings bucket once copied.
   storagePath String?
+
+  // Where the file came from and who uploaded it. Reserved: nothing writes or reads them yet.
+  origin           RecordingOrigin @default(STREAM)
+  uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedById     String?
+  // The host's consent attestation for a group-session upload.
+  uploadAttestedAt DateTime?       @db.Timestamptz
 
   // Media metadata
   thumbnailUrl String?
@@ -6112,6 +6178,49 @@ enum RecordingRemovalReason {
   COPY_LAPSED
   SUPPORT_ACTION
   ORG_ACTION
+}
+
+// A browser upload to R2 in parts; a short-lived session, never the system of record. Reserved: nothing writes or reads it yet.
+model MultipartUpload {
+  id             String                 @id @default(cuid())
+  purpose        MultipartUploadPurpose
+  status         MultipartUploadStatus  @default(OPEN)
+  storageKey     String                 @unique
+  r2UploadId     String
+  sizeBytes      BigInt
+  partSizeBytes  Int
+  originalName   String
+  uploadedBy     User?                  @relation("MultipartUploadUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedById   String?
+  occurrence     AppointmentOccurrence? @relation(fields: [occurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  occurrenceId   String?
+  // Pre-allocated id the Recording row will take.
+  recordingId    String?
+  productAsset   DigitalProductAsset?   @relation(fields: [productAssetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productAssetId String?                @unique
+  rejectReason   String?
+  expiresAt      DateTime               @db.Timestamptz
+  createdAt      DateTime               @default(now()) @db.Timestamptz
+  updatedAt      DateTime               @updatedAt @db.Timestamptz
+
+  // SHA-256 hex digest of a sample of the file, set at open; a resumed upload must match it before sending parts.
+  contentFingerprint String?
+
+  @@index([status, expiresAt])
+  @@index([occurrenceId])
+}
+
+enum MultipartUploadPurpose {
+  SESSION_RECORDING
+  PRODUCT_ASSET
+}
+
+enum MultipartUploadStatus {
+  OPEN // Parts may still be uploaded
+  ASSEMBLED // R2 has completed the object; the server check has not finished
+  DONE
+  REJECTED // Failed the server check; its object is deleted
+  ABORTED
 }
 
 enum Platform {
