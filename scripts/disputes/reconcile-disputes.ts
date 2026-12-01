@@ -24,10 +24,10 @@ import {
   withRazorpaySdkTimeout,
 } from "../../lib/payments/core/razorpay";
 import {
-  DISPUTE_INACTIVE_FOR_GATING,
   mapDisputeStatus,
   recordedDeductionPaise,
   decidedStamp,
+  disputeKeepsBookingFrozen,
 } from "@/lib/payments/dispute-status";
 import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -405,9 +405,18 @@ async function reconcileDisputesUnlocked(opts: {
           },
         });
       }
-      // A dispute still live has the freeze applied, so a plan that was not
-      // paused when the dispute was recorded is paused by the next poll.
-      if (!DISPUTE_INACTIVE_FOR_GATING.includes(newStatus)) {
+      // A dispute that still keeps its booking frozen (live, or decided with no
+      // figure) has the freeze applied, so a plan not yet paused is paused here.
+      if (
+        disputeKeepsBookingFrozen({
+          status: newStatus,
+          deductedAmountPaise: recordedDeductionPaise(
+            newStatus,
+            dispute.amountPaise,
+            gatewayDispute.amountDeductedPaise,
+          ),
+        })
+      ) {
         await ensurePlanFrozenForDispute({
           paymentId: dispute.paymentId,
           disputeRowId: dispute.id,

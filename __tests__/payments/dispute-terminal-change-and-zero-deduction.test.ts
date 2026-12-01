@@ -640,7 +640,7 @@ describe("a dispute first seen already decided", () => {
   );
 
   test.each([[null], [undefined]])(
-    "a created event closed with amount_deducted %s is no deduction: recorded with nothing held or booked",
+    "a created event closed with amount_deducted %s has no figure yet: recorded with the shares held and nothing booked",
     async (amountDeducted) => {
       seedSubscription();
 
@@ -652,8 +652,9 @@ describe("a dispute first seen already decided", () => {
       });
 
       expect(disputeStatus("disp_sub")).toBe("CLOSED");
-      expect(holds.holds).toHaveLength(0);
+      expect(holds.holds).toHaveLength(4);
       expect(journals()).toEqual([]);
+      expect(mockBookingCalls.filter((c) => c.did === "verdict")).toEqual([]);
     },
   );
 
@@ -968,15 +969,21 @@ describe("the deduction a terminal dispute records", () => {
         updatedAt: at,
       });
     }
-    const untouched = () => {
+    /** No status move, no notice, no error: only what the figure itself settles. */
+    const quiet = () => {
       expect(disputeStatus("disp_ten")).toBe("CLOSED");
       expect(world.disputes).toHaveLength(1);
-      expect(mockPostLedgerTxn).not.toHaveBeenCalled();
-      expect(holds.holds).toHaveLength(0);
       expect(notifyDisputeResolved).not.toHaveBeenCalled();
-      expect(mockBookingCalls).toEqual([]);
       expect(errorEvents()).toHaveLength(0);
     };
+    const verdicts = () =>
+      mockBookingCalls
+        .filter((c) => c.did === "verdict")
+        .map((c) => c.args.settledAs);
+    const chargebacks = () =>
+      mockPostLedgerTxn.mock.calls.map(
+        (c) => (c[1] as { idempotencyKey: string }).idempotencyKey,
+      );
 
     test("counts in full, so nothing is refundable while the figure is not known", () => {
       seedUnrecorded();
@@ -985,7 +992,7 @@ describe("the deduction a terminal dispute records", () => {
     });
 
     test.each([["created"], ["closed"]])(
-      "a replayed %s event carrying the figure fills it, 6,000 rupees become refundable, and nothing else changes",
+      "a replayed %s event carrying the figure fills it, 6,000 rupees become refundable, and the loss is settled on 4,000 once",
       async (name) => {
         seedUnrecorded();
 
@@ -993,13 +1000,21 @@ describe("the deduction a terminal dispute records", () => {
 
         expect(recorded()).toBe(400_000);
         expect(refundable()).toBe(600_000);
-        untouched();
+        expect(chargebacks()).toEqual(["chargeback:disp_ten"]);
+        expect(mockMintRefundCreditNote).toHaveBeenCalledTimes(1);
+        expect(mockMintRefundCreditNote.mock.calls[0][1]).toMatchObject({
+          amountPaise: 400_000,
+        });
+        expect(verdicts()).toEqual(["lost"]);
+        quiet();
 
-        // A stored figure is never replaced by a later one.
+        // A stored figure is never replaced by a later one, and nothing settles twice.
         await event(name, "closed", 900_000);
 
         expect(recorded()).toBe(400_000);
-        untouched();
+        expect(chargebacks()).toEqual(["chargeback:disp_ten"]);
+        expect(verdicts()).toEqual(["lost"]);
+        quiet();
       },
     );
 
@@ -1010,10 +1025,12 @@ describe("the deduction a terminal dispute records", () => {
 
       expect(recorded()).toBe(0);
       expect(refundable()).toBe(1_000_000);
-      untouched();
+      expect(chargebacks()).toEqual([]);
+      expect(verdicts()).toEqual(["won"]);
+      quiet();
     });
 
-    test("an owed refund that waited for the figure comes off by it, once: 6,000 owed, 4,000 taken, 2,000 left and due", async () => {
+    test("an owed refund on a booking that is not a released seat is made due by the figure, and not netted", async () => {
       seedUnrecorded();
       const payment = world.payments[0];
       Object.assign(payment, {
@@ -1026,15 +1043,10 @@ describe("the deduction a terminal dispute records", () => {
 
       expect(payment).toMatchObject({
         refundOwedKey: "event-cancel:cls_1:pay:pay_ten",
-        refundOwedPaise: 200_000,
+        refundOwedPaise: 600_000,
         refundOwedNextAt: null,
       });
-      untouched();
-
-      // A replay finds the figure stored and nets nothing again.
-      await event("closed", "closed", 400_000);
-
-      expect(payment.refundOwedPaise).toBe(200_000);
+      quiet();
     });
 
     test("a replay with no figure leaves it not known", async () => {
@@ -1044,7 +1056,9 @@ describe("the deduction a terminal dispute records", () => {
 
       expect(recorded()).toBeNull();
       expect(refundable()).toBe(0);
-      untouched();
+      expect(chargebacks()).toEqual([]);
+      expect(verdicts()).toEqual([]);
+      quiet();
     });
   });
 });
@@ -1224,6 +1238,11 @@ describe("the amount a lost dispute settles on, through each caller", () => {
     payment_id: "pay_gw_pay_trial",
     amount: 11_300,
   };
+  const SUB_DISPUTE = {
+    id: "disp_sub",
+    payment_id: "pay_gw_pay_sub",
+    amount: 600_000,
+  };
 
   /** Opens the dispute by webhook, then delivers the verdict by the webhook or the poll. */
   async function verdict(
@@ -1288,50 +1307,116 @@ describe("the amount a lost dispute settles on, through each caller", () => {
     creditNotes: [11_300],
   };
 
-  test.each(["webhook", "poll"] as const)(
-    "%s: LOST with 0 deducted reverses the paid share, books a clawback and a credit note",
-    async (caller) => {
-      seedPaidTrial();
-      await verdict(caller, "lost", 0);
+  const NOTHING_FINAL = {
+    share: ["PAID", 0],
+    clawbacks: [],
+    journals: [],
+    creditNotes: [],
+  };
+  const SETTLED_ON_5000 = {
+    share: ["PAID", 4_000], // floor(9040 × 5000 / 11300)
+    clawbacks: [4_000],
+    journals: ["chargeback:disp_trial"],
+    creditNotes: [5_000],
+  };
+  const verdicts = () => mockBookingCalls.filter((c) => c.did === "verdict");
+  /** The gateway's figure delivered by a replay of the decided status. */
+  const figureArrives = (status: "lost" | "closed", paise: number) =>
+    deliver(`payment.dispute.${status}`, {
+      ...TRIAL,
+      status,
+      phase: "chargeback",
+      amount_deducted: paise,
+    });
 
-      expect(disputeStatus("disp_trial")).toBe("LOST");
-      expect(settledOn()).toEqual(FULL_LOSS);
-      expect(infoEvents()).toHaveLength(1);
-      expect(infoEvents()[0]).toMatchObject({
-        context: expect.objectContaining({
-          disputeId: "disp_trial",
-          paymentId: "pay_trial",
-          reportedDeductedPaise: 0,
-          disputedPaise: 11_300,
-          settledPaise: 11_300,
-        }),
-      });
+  test.each([
+    ["webhook", "lost", 0],
+    ["webhook", "lost", null],
+    ["poll", "lost", 0],
+    ["poll", "lost", null],
+    ["webhook", "closed", null],
+    ["poll", "closed", null],
+  ] as const)(
+    "%s: %s reporting %s books nothing final and leaves the booking frozen",
+    async (caller, status, reported) => {
+      seedPaidTrial();
+      await verdict(caller, status, reported);
+
+      expect(disputeStatus("disp_trial")).toBe(status.toUpperCase());
+      expect(settledOn()).toEqual(NOTHING_FINAL);
+      expect(mockMintRefundCreditNote).not.toHaveBeenCalled();
+      expect(verdicts()).toEqual([]);
     },
   );
+
+  test.each([
+    ["webhook", "lost"],
+    ["poll", "lost"],
+    ["webhook", "closed"],
+    ["poll", "closed"],
+  ] as const)(
+    "%s: %s with no figure, then 5,000 delivered twice: settled once on 5,000, with one booking verdict",
+    async (caller, status) => {
+      seedPaidTrial();
+      await verdict(caller, status, null);
+
+      await figureArrives(status, 5_000);
+      await figureArrives(status, 5_000);
+
+      expect(settledOn()).toEqual(SETTLED_ON_5000);
+      expect(mockMintRefundCreditNote).toHaveBeenCalledTimes(1);
+      expect(verdicts()).toEqual([
+        expect.objectContaining({
+          args: expect.objectContaining({ settledAs: "lost" }),
+          inTx: true,
+        }),
+      ]);
+    },
+  );
+
+  test("a loss with no figure whose figure arrives as 0 releases the holds and settles the booking in the platform's favour, once", async () => {
+    seedSubscription();
+    await deliver("payment.dispute.created", {
+      ...SUB_DISPUTE,
+      status: "open",
+      phase: "chargeback",
+    });
+    await deliver("payment.dispute.closed", {
+      ...SUB_DISPUTE,
+      status: "closed",
+      phase: "chargeback",
+      amount_deducted: null,
+    });
+    expect(ce("ce_sub_1")?.status).toBe("HELD");
+
+    await deliver("payment.dispute.closed", {
+      ...SUB_DISPUTE,
+      status: "closed",
+      phase: "chargeback",
+      amount_deducted: 0,
+    });
+
+    expect(ce("ce_sub_1")?.status).toBe("PENDING");
+    expect(mockPostLedgerTxn).not.toHaveBeenCalled();
+    expect(verdicts()).toEqual([
+      expect.objectContaining({
+        args: expect.objectContaining({ settledAs: "won" }),
+      }),
+    ]);
+  });
 
   test.each(["webhook", "poll"] as const)(
     "%s: a differing deduction retried at commit records once, and telemetry leaves after the commit",
     async (caller) => {
       seedPaidTrial();
-      await verdict(caller, "lost", 0, true);
+      await verdict(caller, "lost", 5_000, true);
 
-      expect(settledOn().share).toEqual(["REFUNDED", 9_040]);
+      expect(settledOn().share).toEqual(["PAID", 4_000]);
       expect(infoEvents()).toHaveLength(1);
       const lines = mockTelemetry.filter((t) =>
-        t.message.includes("reported 0 paise deducted"),
+        t.message.includes("reported 5000 paise deducted"),
       );
       expect(lines).toEqual([{ message: expect.any(String), inTx: false }]);
-    },
-  );
-
-  test.each(["webhook", "poll"] as const)(
-    "%s: LOST with no figure settles on the disputed amount and records nothing",
-    async (caller) => {
-      seedPaidTrial();
-      await verdict(caller, "lost", null);
-
-      expect(settledOn()).toEqual(FULL_LOSS);
-      expect(infoEvents()).toHaveLength(0);
     },
   );
 

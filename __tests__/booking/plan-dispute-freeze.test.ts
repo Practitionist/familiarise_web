@@ -503,7 +503,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
   });
 });
 
-it("the guard reads live disputes on the payments it is given, on the client it is given", async () => {
+it("the guard reads live disputes, and decided ones still waiting for their figure, on the payments it is given, on the client it is given", async () => {
   const findFirst = jest.fn(async (_args: unknown) => ({ id: "d-1" }));
   expect(
     await bookingIsFrozen({ dispute: { findFirst } } as never, {
@@ -513,9 +513,23 @@ it("the guard reads live disputes on the payments it is given, on the client it 
   expect(findFirst).toHaveBeenCalledWith({
     where: {
       payment: { appointmentId: "apt-1" },
-      status: {
-        notIn: ["WON", "LOST", "CHARGE_REFUNDED", "CLOSED", "WARNING_CLOSED"],
-      },
+      OR: [
+        {
+          status: {
+            notIn: [
+              "WON",
+              "LOST",
+              "CHARGE_REFUNDED",
+              "CLOSED",
+              "WARNING_CLOSED",
+            ],
+          },
+        },
+        {
+          status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+          deductedAmountPaise: null,
+        },
+      ],
     },
     select: { id: true },
   });

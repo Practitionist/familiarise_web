@@ -321,38 +321,16 @@ export async function awaitsDisputeFigure(
 }
 
 /**
- * A dispute's figure was just recorded: the refund owed on its payment comes
- * off by what the bank took, by CAS on the marker's key and amount, and is due
- * for the next drive; cleared when nothing is left. A credit restoration
- * carries no amount and is only made due.
+ * A dispute's figure was just recorded and settled: the refund owed on the
+ * payment, rested while it waited, is due for the next drive.
  */
-export async function netOwedOnDisputeFigure(
+export async function makeOwedRefundDue(
   tx: Pick<Tx, "payment">,
   paymentId: string,
-  figurePaise: number,
 ): Promise<void> {
-  const row = await tx.payment.findUnique({
-    where: { id: paymentId },
-    select: { refundOwedKey: true, refundOwedPaise: true },
-  });
-  if (!row?.refundOwedKey) return;
-  const owedPaise =
-    row.refundOwedPaise === null ? null : Number(row.refundOwedPaise);
-  const leftPaise =
-    owedPaise === null ? null : owedPaise - Math.max(0, figurePaise);
   await tx.payment.updateMany({
-    where: {
-      id: paymentId,
-      refundOwedKey: row.refundOwedKey,
-      refundOwedPaise: owedPaise,
-    },
-    data:
-      leftPaise !== null && leftPaise <= 0
-        ? CLEARED_MARKER
-        : {
-            ...(leftPaise === null ? {} : { refundOwedPaise: leftPaise }),
-            refundOwedNextAt: null,
-          },
+    where: { id: paymentId, refundOwedKey: { not: null } },
+    data: { refundOwedNextAt: null },
   });
 }
 

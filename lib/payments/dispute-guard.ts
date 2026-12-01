@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { DISPUTE_INACTIVE_FOR_GATING } from "./dispute-status";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "./dispute-status";
 
 /** What a learner reads when their seat's refund is held behind their own payment dispute. */
 export const REFUND_WAITS_FOR_DISPUTE_TEXT =
@@ -10,16 +10,17 @@ export const DISPUTE_FREEZE_REFUSAL =
   "This booking has an open payment dispute, so no session can be placed on it until the bank decides.";
 
 /**
- * Whether a live dispute sits on one of the payments `payment` names: the
- * booking they paid for is frozen, and no door places a session on it. Takes
- * the caller's transaction, so the answer is read with the write it guards.
+ * Whether a dispute that keeps its booking frozen (live, or decided against
+ * the platform with no figure yet) sits on one of the payments `payment`
+ * names: no door places a session on that booking. Takes the caller's
+ * transaction, so the answer is read with the write it guards.
  */
 export async function bookingIsFrozen(
   db: Pick<PrismaLike, "dispute">,
   payment: Prisma.PaymentWhereInput,
 ): Promise<boolean> {
   const dispute = await db.dispute.findFirst({
-    where: { payment, status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
+    where: { payment, ...BOOKING_FROZEN_DISPUTE_WHERE },
     select: { id: true },
   });
   return dispute !== null;

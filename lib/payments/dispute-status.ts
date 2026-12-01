@@ -12,7 +12,7 @@
  * states can escalate into a real dispute (NEEDS_RESPONSE), which moves to
  * UNDER_REVIEW and then a terminal verdict. Terminal states are final.
  */
-import type { DisputeStatus } from "@prisma/client";
+import type { DisputeStatus, Prisma } from "@prisma/client";
 
 /** Verdicts that must never transition again. */
 export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [
@@ -44,6 +44,33 @@ export const DISPUTE_INACTIVE_FOR_GATING: DisputeStatus[] = [
   ...TERMINAL_DISPUTE_STATUSES,
   "WARNING_CLOSED",
 ];
+
+/** Verdicts against the platform: what the bank took is in the recorded figure. */
+const SETTLED_AGAINST: DisputeStatus[] = ["LOST", "CHARGE_REFUNDED", "CLOSED"];
+
+/**
+ * A dispute keeps the booking it was raised on frozen while it is live, and
+ * after a verdict against the platform until its deducted figure is known:
+ * only the figure decides the booking.
+ */
+export const BOOKING_FROZEN_DISPUTE_WHERE = {
+  OR: [
+    { status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
+    { status: { in: SETTLED_AGAINST }, deductedAmountPaise: null },
+  ],
+} satisfies Prisma.DisputeWhereInput;
+
+/** The row form of {@link BOOKING_FROZEN_DISPUTE_WHERE}. */
+export function disputeKeepsBookingFrozen(dispute: {
+  status: DisputeStatus;
+  deductedAmountPaise: number | null;
+}): boolean {
+  return (
+    !DISPUTE_INACTIVE_FOR_GATING.includes(dispute.status) ||
+    (SETTLED_AGAINST.includes(dispute.status) &&
+      dispute.deductedAmountPaise === null)
+  );
+}
 
 /** Allowed forward transitions. Same-status is handled separately (idempotent). */
 const ALLOWED: Record<DisputeStatus, DisputeStatus[]> = {

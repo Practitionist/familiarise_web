@@ -346,7 +346,7 @@ import {
   driveRefundOwed,
   failRefund,
   netOwedOfDisputeReturn,
-  netOwedOnDisputeFigure,
+  makeOwedRefundDue,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
 } from "../../lib/payments/operations/refund-owed";
@@ -1205,6 +1205,12 @@ describe("retry-auto-refunds: the owed cohort", () => {
   });
 });
 
+/** The fill's settlement on a released seat: the verdict nets the marker stamped before it, and the marker is due. */
+async function settleFigure(paymentId: string, figurePaise: number) {
+  await netOwedOfDisputeReturn(mockDb as never, paymentId, figurePaise);
+  await makeOwedRefundDue(mockDb as never, paymentId);
+}
+
 describe("an owed refund on a payment whose dispute closed with no figure: 800,000 seat, 600,000 owed", () => {
   const HOUR = 60 * 60_000;
   const { RefundValidationError } = jest.requireMock<{
@@ -1246,7 +1252,7 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     await driveRefundOwed(owed);
 
     mockRows.get("d1")!.awaitsFigure = false;
-    await netOwedOnDisputeFigure(mockDb as never, "d1", 300_000);
+    await settleFigure("d1", 300_000);
     expect(mockRows.get("d1")).toMatchObject({
       refundOwedPaise: 300_000,
       refundOwedNextAt: null,
@@ -1355,7 +1361,7 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     waiting();
     mockRows.get("d1")!.awaitsFigure = false;
 
-    await netOwedOnDisputeFigure(mockDb as never, "d1", 800_000);
+    await settleFigure("d1", 800_000);
     await retryAutoRefunds();
 
     expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
@@ -1367,7 +1373,7 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     mockRows.get("d1")!.refundOwedNextAt = new Date(Date.now() + HOUR);
     mockRows.get("d1")!.awaitsFigure = false;
 
-    await netOwedOnDisputeFigure(mockDb as never, "d1", 0);
+    await settleFigure("d1", 0);
 
     expect(mockRows.get("d1")).toMatchObject({
       refundOwedPaise: 600_000,
