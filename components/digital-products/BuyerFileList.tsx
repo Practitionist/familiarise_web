@@ -200,7 +200,8 @@ export function BuyerFileList({
             <AlertDialogTitle>End your refund window?</AlertDialogTitle>
             <AlertDialogDescription>
               You can get a refund for this purchase until you first play or
-              download a file. Once you do, it can no longer be refunded.
+              download a file. Once you do, it can be refunded only if a file is
+              faulty.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

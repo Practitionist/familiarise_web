@@ -64,7 +64,10 @@ it("asks before the first play of a refundable purchase, then never again", asyn
 
   fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
   const ask = await screen.findByRole("alertdialog");
-  expect(ask.textContent).toContain("can no longer be refunded");
+  expect(ask.textContent).toContain(
+    "You can get a refund for this purchase until you first play or download a file. Once you do, it can be refunded only if a file is faulty.",
+  );
+  expect(ask.textContent).not.toContain("can no longer be refunded");
   expect(global.fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Play" }));
   await waitFor(() =>
