@@ -419,6 +419,48 @@ describe("commitIntroVideo", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it("a retry after a write whose answer was lost answers the video and purges the public profile", async () => {
+    stage(KEY_A, mp4({ seconds: 30 }));
+    const write = mockUpdateMany.getMockImplementation()!;
+    mockUpdateMany.mockImplementationOnce(async (args) => {
+      await write(args);
+      throw new Error("connection reset");
+    });
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).rejects.toThrow(
+      "connection reset",
+    );
+    expect(row.videoIntroPath).not.toBeNull();
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: true,
+      url: row.videoIntroPath,
+      durationSeconds: 30,
+    });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
+  });
+
+  it("a commit that loses its swap to another attempt of its own grant answers that video and purges", async () => {
+    stage(KEY_A, mp4({ seconds: 30 }));
+    const sibling = urlOf(
+      `intro/cp1/${KEY_A}.99999999-2222-4333-8444-555555555555.mp4`,
+    );
+    mockUpdateMany.mockImplementationOnce(async () => {
+      calls.push("write");
+      Object.assign(row, {
+        videoIntroPath: sibling,
+        videoIntroDurationSeconds: 30,
+      });
+      return { count: 0 };
+    });
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: true,
+      url: sibling,
+      durationSeconds: 30,
+    });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
+  });
+
   it("refuses a published key as a commit path, before any storage call", async () => {
     await committed(KEY_A);
     const published = columnObject().slice("profile-media/".length);
@@ -587,9 +629,25 @@ describe("commitIntroVideo", () => {
 
   it("never reads a whole object a server sends instead of the range", async () => {
     stage(KEY_A, concat(ftyp(), moov(video()), mdat(200_000)));
+    // Five 60,000-byte chunks, produced only when something reads the body.
+    let pulled = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(new Uint8Array(60_000));
+          if (pulled === 5) controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
     mockFetch.mockImplementationOnce(
       async () =>
-        new Response(new Uint8Array(300_000), {
+        new Response(body, {
           status: 200,
           headers: { "content-length": "300000" },
         }),
@@ -598,6 +656,8 @@ describe("commitIntroVideo", () => {
       ok: false,
       code: "STORAGE_UNAVAILABLE",
     });
+    expect(pulled).toBe(0);
+    expect(cancelled).toBe(true);
   });
 });
 
@@ -680,6 +740,20 @@ describe("removeIntroVideo", () => {
       code: "VIDEO_CHANGED",
     });
     expect(mockDeleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("a retry after a removal that cleared the columns but stopped before the purge purges the public profile", async () => {
+    await committed(KEY_A);
+    mockDeleteAsset.mockRejectedValueOnce(new Error("storage timeout"));
+    await expect(removeIntroVideo(owner)).rejects.toThrow("storage timeout");
+    expect(row.videoIntroPath).toBeNull();
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    await expect(removeIntroVideo(owner)).resolves.toEqual({
+      ok: true,
+      removed: false,
+    });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
   it("leaves the columns null and reports once when the object delete fails", async () => {
