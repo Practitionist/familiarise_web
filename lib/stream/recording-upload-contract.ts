@@ -33,7 +33,13 @@ const contentFingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const openUploadBodySchema = z.object({
   occurrenceId: z.string().min(1).max(64),
-  originalName: z.string().trim().min(1).max(255),
+  // Postgres text cannot hold NUL; any other character is a valid file name.
+  originalName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .refine((name) => !name.includes("\u0000")),
   sizeBytes: z.number().int().min(1).max(UPLOAD_MAX_BYTES),
   attested: z.boolean(),
   contentFingerprint: contentFingerprintSchema,
@@ -120,7 +126,7 @@ export function uploadRejectCopy(
     case "ENCRYPTED":
       return "This file is copy-protected. Export an unprotected H.264 MP4.";
     case "MOOV_TOO_LARGE":
-      return "This file's index is too large. Export it again as an H.264 MP4.";
+      return "We couldn't reach this file's index: it is too large or too far into the file. Export it again as an H.264 MP4 with fast start.";
     case "TRUNCATED":
       return "This file is incomplete or damaged. Export it again and retry.";
     case "SIZE_MISMATCH":
