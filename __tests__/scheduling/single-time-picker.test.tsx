@@ -251,6 +251,24 @@ it("tells the grid when the pick is a move, and only then", () => {
   expect(mockMonthLead).toBeUndefined();
 });
 
+it("tells a buyer no time of the session's length is free in the months it searched", () => {
+  mockMonth = { "2026-11-04": atoms(9, 10) };
+  render(<Harness sessionMinutes={120} />);
+  expect(screen.getByText("No free times on this day")).toBeVisible();
+  expect(
+    screen.getByText(
+      "No 2-hour time is free in November or December. A shorter session may fit, or check back later.",
+    ),
+  ).toBeVisible();
+});
+
+it("says nothing about the search when a later day is free", () => {
+  mockMonth = { "2026-11-04": atoms(9, 10), "2026-11-20": atoms(9, 11) };
+  render(<Harness sessionMinutes={60} />);
+  fireEvent.click(screen.getByRole("button", { name: /\b4 November/ }));
+  expect(screen.queryByText(/time is free in November/)).toBeNull();
+});
+
 it("says bookings open up to 90 days ahead on a day past the horizon", () => {
   mockMonth = {
     "2026-11-04": atoms(9, 11).map((atom) => ({
