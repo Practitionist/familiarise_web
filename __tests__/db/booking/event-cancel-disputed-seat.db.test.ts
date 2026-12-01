@@ -21,6 +21,7 @@ import {
   refundOnRows,
   refundOnRowsEachTest,
 } from "./harness-refunds";
+import { withFigureAwareRefundCap } from "./harness-refund-cap";
 
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
@@ -36,6 +37,7 @@ const SHAPE = { price: 800_000, sessions: 8, delivered: 3 };
 const UNDELIVERED = (SHAPE.price / SHAPE.sessions) * 5;
 
 refundOnRowsEachTest();
+withFigureAwareRefundCap();
 
 const openDispute = (paymentId: string, price = SHAPE.price) =>
   prisma.dispute.create({
@@ -66,6 +68,15 @@ const pastGrace = (paymentId: string) =>
     where: { id: paymentId },
     data: { refundOwedAt: new Date(Date.now() - 20 * 60_000) },
   });
+
+/** Refund rows on the payment, as amounts. */
+const refundsOf = async (paymentId: string) =>
+  (
+    await prisma.refund.findMany({
+      where: { paymentId },
+      select: { amountPaise: true },
+    })
+  ).map((r) => Number(r.amountPaise));
 
 /** A class under way with one clear seat and one disputed seat, cancelled by its host. */
 async function cancelWithDisputedSeat(shape = SHAPE) {
@@ -315,15 +326,6 @@ describe("a figure-less close that commits while the owed refund is being driven
     return driveRefundOwed(marker);
   };
 
-  /** Refund rows on the payment, as amounts. */
-  const refundsOf = async (paymentId: string) =>
-    (
-      await prisma.refund.findMany({
-        where: { paymentId },
-        select: { amountPaise: true },
-      })
-    ).map((r) => Number(r.amountPaise));
-
   /** A seat the class cancel released, owing 6,000, with its dispute still live. */
   async function releasedSeat() {
     const { disputed, dispute } = await cancelWithDisputedSeat(OWNER);
@@ -359,10 +361,8 @@ describe("a figure-less close that commits while the owed refund is being driven
   it("a confirmed seat already owing 6,000 that loses 3,000: one 3,000 refund, one release, the deduction applied once under a replayed verdict", async () => {
     const seat = await retainedSeat();
 
-    // A closure with 3,000 deducted is a loss of 3,000; it also passes the
-    // refund cap trigger before and after that trigger counts the figure.
-    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 300_000);
-    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 300_000);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, 300_000);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, 300_000);
     expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(300_000);
     await retryAutoRefunds({ limit: 50 });
     await retryAutoRefunds({ limit: 50 });

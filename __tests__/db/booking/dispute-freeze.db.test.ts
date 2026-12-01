@@ -85,6 +85,15 @@ import {
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { Prisma } from "@prisma/client";
 import { POST as recordDeductionDoor } from "../../../app/api/admin/disputes/[disputeId]/deduction/route";
+import {
+  driveRefundOwed,
+  markerFromRow,
+  REFUND_OWED_SELECT,
+} from "../../../lib/payments/operations/refund-owed";
+import { withFigureAwareRefundCap } from "./harness-refund-cap";
+import { refundOnRows } from "./harness-refunds";
+
+withFigureAwareRefundCap();
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -572,6 +581,25 @@ it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000
   expect(
     await prisma.dispute.count({ where: { disputeId: seat.disputeId } }),
   ).toBe(1);
+
+  const marker = markerFromRow(
+    await prisma.payment.findUniqueOrThrow({
+      where: { id: seat.paymentId },
+      select: REFUND_OWED_SELECT,
+    }),
+  );
+  if (!marker) throw new Error("the seat owes nothing");
+  jest
+    .requireMock<{
+      refundBookingPayment: jest.Mock;
+    }>("../../../lib/payments/operations/booking-refund")
+    .refundBookingPayment.mockImplementationOnce(refundOnRows);
+  expect(await driveRefundOwed(marker)).toMatchObject({ kind: "refunded" });
+  const refunds = await prisma.refund.findMany({
+    where: { paymentId: seat.paymentId },
+    select: { amountPaise: true },
+  });
+  expect(refunds.map((r) => Number(r.amountPaise))).toEqual([300_000]);
 });
 
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {
