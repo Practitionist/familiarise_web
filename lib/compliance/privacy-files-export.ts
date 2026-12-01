@@ -137,7 +137,13 @@ export async function readFilesExport(userId: string) {
         status: true,
         createdAt: true,
         firstDownloadedAt: true,
-        product: { select: { title: true } },
+        product: {
+          select: {
+            title: true,
+            consultantProfile: { select: { user: { select: { name: true } } } },
+            organization: { select: { name: true } },
+          },
+        },
       },
     }),
   ]);
@@ -211,6 +217,11 @@ export async function readFilesExport(userId: string) {
       const amountPaise = Number(p.amountPaise);
       return {
         productTitle: p.product.title,
+        // The seller: the expert, or the organisation that owns the product.
+        sellerName:
+          p.product.consultantProfile?.user.name ??
+          p.product.organization?.name ??
+          null,
         amountPaise,
         amount: formatCurrencyAmount(amountPaise, "INR"),
         status: p.status,

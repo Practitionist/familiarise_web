@@ -178,7 +178,22 @@ function withEveryFile() {
       status: "SUCCEEDED",
       createdAt: at,
       firstDownloadedAt: at,
-      product: { title: "Interview workbook" },
+      product: {
+        title: "Interview workbook",
+        consultantProfile: { user: { name: "Hannah Iyer" } },
+        organization: null,
+      },
+    },
+    {
+      amountPaise: BigInt(59_000),
+      status: "SUCCEEDED",
+      createdAt: at,
+      firstDownloadedAt: null,
+      product: {
+        title: "Onboarding kit",
+        consultantProfile: null,
+        organization: { name: "Acme Learning" },
+      },
     },
   ]);
 }
@@ -304,11 +319,21 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
     expect(activitySummary.digitalProductPurchases).toEqual([
       {
         productTitle: "Interview workbook",
+        sellerName: "Hannah Iyer",
         amountPaise: 49_900,
         amount: "₹499.00",
         status: "SUCCEEDED",
         purchasedAt: at.toISOString(),
         firstDownloadedAt: at.toISOString(),
+      },
+      {
+        productTitle: "Onboarding kit",
+        sellerName: "Acme Learning",
+        amountPaise: 59_000,
+        amount: "₹590.00",
+        status: "SUCCEEDED",
+        purchasedAt: at.toISOString(),
+        firstDownloadedAt: null,
       },
     ]);
     expect(activitySummary.digitalProductPurchasesTruncated).toBe(false);

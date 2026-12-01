@@ -8,6 +8,7 @@ import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { applyRateLimit } from "@/lib/rate-limit";
+import { managesOrgProducts } from "@/lib/digital-products/creator";
 import type { ImageOwner } from "./image-upload";
 import {
   IMAGE_UPLOAD_ERROR_STATUS,
@@ -32,7 +33,10 @@ export function imageUploadError(
   );
 }
 
-/** True when `userId` owns the plan or product; exhaustive so a new plan type needs a check. */
+/**
+ * True when `userId` owns the plan or product, or manages an organisation's
+ * product; exhaustive so a new plan type needs a check.
+ */
 export async function canManagePlanImage(
   planType: PlanImageType,
   planId: string,
@@ -63,11 +67,22 @@ export async function canManagePlanImage(
         (await prisma.subscriptionPlan.findUnique(ownerSelect))
           ?.consultantProfile?.userId === userId
       );
-    case "digital-products":
-      return (
-        (await prisma.digitalProduct.findUnique(ownerSelect))?.consultantProfile
-          ?.userId === userId
-      );
+    case "digital-products": {
+      const product = await prisma.digitalProduct.findUnique({
+        where: { id: planId },
+        select: {
+          organizationId: true,
+          consultantProfile: { select: { userId: true } },
+        },
+      });
+      if (product?.consultantProfile) {
+        return product.consultantProfile.userId === userId;
+      }
+      // An organisation's product: a catalog manager, as every other product write.
+      return product?.organizationId
+        ? managesOrgProducts(product.organizationId, "write")
+        : false;
+    }
   }
 }
 

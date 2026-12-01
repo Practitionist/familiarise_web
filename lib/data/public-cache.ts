@@ -69,7 +69,8 @@ export function purgeReviewSurfaces(consultantProfileId?: string | null): void {
 
 /**
  * An organisation entered, left, or changed on the public surfaces — isPublic
- * toggle, status move to/from ACTIVE, branding or name edits.
+ * toggle, status move to/from ACTIVE, hosting toggle, soft delete, branding or
+ * name edits.
  *
  * Pass every slug the change touches. A slug rename moves the page's URL, so the
  * OLD slug has to be purged as well or its stale document keeps being served
@@ -79,18 +80,23 @@ export function purgeOrgSurfaces(
   ...slugs: (string | null | undefined)[]
 ): void {
   revalidatePath(ORGANISATIONS_DIRECTORY);
+  // Whether the organisation may sell decides which of its products the marketplace lists.
+  revalidateTag(PUBLIC_PRODUCTS_TAG);
   for (const slug of new Set(slugs.filter(Boolean))) {
     revalidatePath(`${ORGANISATIONS_DIRECTORY}/${slug}`);
   }
 }
 
-/** A digital product went on or off sale or its live listing changed: its page and the creator's profile section. */
+/** A digital product went on or off sale or its live listing changed: its page and its seller's page. */
 export function purgeDigitalProductSurfaces(product: {
   consultantProfileId: string | null;
   slug: string;
+  organization?: { slug: string } | null;
 }): void {
   if (product.consultantProfileId) {
     revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  } else if (product.organization) {
+    revalidatePath(`${ORGANISATIONS_DIRECTORY}/${product.organization.slug}`);
   }
   revalidatePath(`/explore/products/${product.slug}`);
   revalidateTag(PUBLIC_PRODUCTS_TAG);
