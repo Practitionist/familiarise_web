@@ -615,12 +615,13 @@ describe("an operator resolves a parked organisation payout", () => {
     const payout = await parked();
     process.env.RAZORPAYX_KEY_ID = "kx";
     process.env.RAZORPAYX_KEY_SECRET = "sx";
-    // Made by hand in the dashboard: no reference; the amount the payout would send, to its fund account.
+    // Our reference, the amount the payout would send, to the fund account of the first send.
     fetchPayout.mockResolvedValue({
       id: "pout_real",
       status: "processing",
       amount: 4_000_000,
       currency: "INR",
+      reference_id: "op_1",
       fund_account_id: "fa_org",
     });
 
@@ -693,6 +694,62 @@ describe("an operator resolves a parked organisation payout", () => {
     },
   );
 
+  // An unrelated ₹40,000 transfer to the same fund account, or ours with no destination, is no evidence.
+  it.each<[string, Row, (p: Row) => void, string]>([
+    [
+      "no reference at the same amount and fund account",
+      { reference_id: undefined },
+      () => undefined,
+      "GATEWAY_PAYOUT_REFERENCE_MISSING",
+    ],
+    [
+      "our reference but no fund account",
+      { fund_account_id: undefined },
+      () => undefined,
+      "GATEWAY_PAYOUT_DESTINATION_MISSING",
+    ],
+    [
+      "our reference while the account was written after the first submission",
+      {},
+      (p) => {
+        (p.orgPayoutAccount as Row).updatedAt = new Date();
+      },
+      "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
+    ],
+  ])(
+    "paid: refuses a known gateway payout with %s, and writes nothing",
+    async (_l, differs, arrange, code) => {
+      const payout = await parked();
+      arrange(payout);
+      process.env.RAZORPAYX_KEY_ID = "kx";
+      process.env.RAZORPAYX_KEY_SECRET = "sx";
+      const before = {
+        ...payout,
+        orgPayoutAccount: { ...(payout.orgPayoutAccount as Row) },
+      };
+      fetchPayout.mockResolvedValue({
+        id: "pout_real",
+        status: "processed",
+        amount: 4_000_000,
+        currency: "INR",
+        reference_id: "op_1",
+        fund_account_id: "fa_org",
+        ...differs,
+      });
+
+      await expect(
+        resolveParkedOrgPayout("op_1", "admin_2", {
+          outcome: "PAID",
+          gatewayPayoutId: "pout_real",
+          reason: "statement shows the transfer",
+        }),
+      ).rejects.toMatchObject({ code });
+
+      expect(payout).toEqual(before);
+      expect(payout.needsReconciliationAt).toBeInstanceOf(Date);
+    },
+  );
+
   it("paid: refuses a gateway payout already bound to a consultant payout, and writes nothing", async () => {
     const payout = await parked();
     process.env.RAZORPAYX_KEY_ID = "kx";
@@ -703,6 +760,8 @@ describe("an operator resolves a parked organisation payout", () => {
       status: "processed",
       amount: 4_000_000,
       currency: "INR",
+      reference_id: "op_1",
+      fund_account_id: "fa_org",
     });
     mockConsultantPayoutFindFirst.mockResolvedValueOnce({ id: "po_9" });
 

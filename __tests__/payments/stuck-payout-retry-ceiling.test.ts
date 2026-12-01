@@ -832,12 +832,13 @@ describe("an operator resolves a parked payout", () => {
 
   it("paid: the gateway payout id is bound, nothing is released, and the row is no longer parked", async () => {
     await park();
-    // Made by hand in the dashboard: no reference; the staged amount to the staged fund account.
+    // Our reference, the staged amount, to the fund account of the first send.
     fetchPayout.mockResolvedValue({
       id: "pout_real",
       status: "processing",
       amount: 1_190_000,
       currency: "INR",
+      reference_id: "po_1",
       fund_account_id: "fa_1",
     });
 
@@ -908,6 +909,57 @@ describe("an operator resolves a parked payout", () => {
     },
   );
 
+  // An unrelated ₹11,900 transfer to the same fund account, or ours with no destination, is no evidence.
+  it.each<[string, Row, () => void, string]>([
+    [
+      "no reference at the same amount and fund account",
+      { reference_id: undefined },
+      () => undefined,
+      "GATEWAY_PAYOUT_REFERENCE_MISSING",
+    ],
+    [
+      "our reference but no fund account",
+      { fund_account_id: undefined },
+      () => undefined,
+      "GATEWAY_PAYOUT_DESTINATION_MISSING",
+    ],
+    [
+      "our reference while the account was written after the first submission",
+      {},
+      () => {
+        (mockPayout.payoutAccount as Row).updatedAt = new Date();
+      },
+      "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
+    ],
+  ])(
+    "paid: refuses a known gateway payout with %s, and writes nothing",
+    async (_l, differs, arrange, code) => {
+      await park();
+      arrange();
+      const before = mockCopy(mockPayout);
+      fetchPayout.mockResolvedValue({
+        id: "pout_real",
+        status: "processed",
+        amount: 1_190_000,
+        currency: "INR",
+        reference_id: "po_1",
+        fund_account_id: "fa_1",
+        ...differs,
+      });
+
+      await expect(
+        resolveParkedConsultantPayout("po_1", "admin_2", {
+          outcome: "PAID",
+          gatewayPayoutId: "pout_real",
+          reason: "statement shows the transfer",
+        }),
+      ).rejects.toMatchObject({ code });
+
+      expect(mockPayout).toEqual(before);
+      expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
+    },
+  );
+
   it("paid: refuses a gateway payout already bound to an organisation payout, and writes nothing", async () => {
     await park();
     const before = { ...mockPayout };
@@ -916,6 +968,8 @@ describe("an operator resolves a parked payout", () => {
       status: "processed",
       amount: 1_190_000,
       currency: "INR",
+      reference_id: "po_1",
+      fund_account_id: "fa_1",
     });
     mockOrgPayouts.push({
       id: "op_9",

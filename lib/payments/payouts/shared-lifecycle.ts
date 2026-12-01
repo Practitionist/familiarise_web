@@ -490,7 +490,10 @@ export class ParkedPayoutGatewayCheckError extends Error {
       | "GATEWAY_PAYOUT_AMOUNT_MISMATCH"
       | "GATEWAY_PAYOUT_CURRENCY_MISMATCH"
       | "GATEWAY_PAYOUT_REFERENCE_MISMATCH"
-      | "GATEWAY_PAYOUT_DESTINATION_MISMATCH",
+      | "GATEWAY_PAYOUT_REFERENCE_MISSING"
+      | "GATEWAY_PAYOUT_DESTINATION_MISMATCH"
+      | "GATEWAY_PAYOUT_DESTINATION_MISSING"
+      | "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
     message: string,
   ) {
     super(message);
@@ -510,11 +513,22 @@ export type GatewayPayoutFacts =
     };
 
 /**
- * An operator may bind a gateway payout to a parked payout only when it is
- * that payout: the reference, when the gateway payout has one, is this
- * payout's id; the amount is the staged amount; the currency is the payout's;
- * and the fund account, when the gateway names one, is the one on the payout's
- * account. One made by hand has no reference and is accepted on the rest.
+ * The fund account a payout's first send went to: its account's, while that
+ * account row is unwritten since the first submission; otherwise unknown.
+ */
+export function firstSendFundAccount(
+  tdsDeductedAt: Date | null,
+  account: { fundAccountId: string | null; updatedAt: Date } | null,
+): string | null {
+  if (!tdsDeductedAt || !account?.fundAccountId) return null;
+  return account.updatedAt > tdsDeductedAt ? null : account.fundAccountId;
+}
+
+/**
+ * An operator binds a gateway payout to a parked payout only on positive
+ * evidence that it is that payout: its reference is this payout's id, its
+ * amount the staged amount, its currency the payout's, and its fund account the
+ * one the first send went to. Anything unknown on either side refuses.
  */
 export function assertGatewayPayoutIsOurs(
   facts: GatewayPayoutFacts,
@@ -522,7 +536,8 @@ export function assertGatewayPayoutIsOurs(
     payoutId: string;
     stagedAmountPaise: number | null;
     currency: string;
-    fundAccountId: string | null;
+    /** From `firstSendFundAccount`; null when it is not on record. */
+    firstSendFundAccountId: string | null;
   },
 ): void {
   if (!facts.known) {
@@ -531,7 +546,13 @@ export function assertGatewayPayoutIsOurs(
       "RazorpayX does not know that payout id, so it was not bound.",
     );
   }
-  if (facts.referenceId && facts.referenceId !== ours.payoutId) {
+  if (!facts.referenceId) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_REFERENCE_MISSING",
+      "That RazorpayX payout carries no reference, so nothing shows it was sent for this payout; it was not bound.",
+    );
+  }
+  if (facts.referenceId !== ours.payoutId) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_PAYOUT_REFERENCE_MISMATCH",
       "The reference of that RazorpayX payout names another payout, so it was not bound.",
@@ -552,10 +573,22 @@ export function assertGatewayPayoutIsOurs(
       "The currency of that RazorpayX payout differs from this payout's, so it was not bound.",
     );
   }
-  if (facts.fundAccountId && facts.fundAccountId !== ours.fundAccountId) {
+  if (!facts.fundAccountId) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_DESTINATION_MISSING",
+      "RazorpayX does not say which fund account that payout went to, so it was not bound.",
+    );
+  }
+  if (!ours.firstSendFundAccountId) {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
+      "The fund account this payout was first sent to is not on record (its account has none, or was written after the first submission), so it was not bound.",
+    );
+  }
+  if (facts.fundAccountId !== ours.firstSendFundAccountId) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_PAYOUT_DESTINATION_MISMATCH",
-      "That RazorpayX payout went to a fund account other than the one on this payout's account, so it was not bound.",
+      "That RazorpayX payout went to a fund account other than the one this payout was first sent to, so it was not bound.",
     );
   }
 }

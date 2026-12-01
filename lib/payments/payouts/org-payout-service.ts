@@ -87,6 +87,7 @@ import {
   decidePayoutSend,
   assertGatewayPayoutIsOurs,
   assertParkedPayoutResolver,
+  firstSendFundAccount,
   GatewayPayoutAlreadyBoundError,
   NOT_PARKED,
   ParkedPayoutGatewayCheckError,
@@ -1536,7 +1537,10 @@ export async function resolveParkedOrgPayout(
       amountPaise: true,
       currency: true,
       needsReconciliationAt: true,
-      orgPayoutAccount: { select: { razorpayFundAccountId: true } },
+      tdsDeductedAt: true,
+      orgPayoutAccount: {
+        select: { razorpayFundAccountId: true, updatedAt: true },
+      },
     },
   });
   if (row?.status !== "PROCESSING" || !row.needsReconciliationAt) {
@@ -1591,7 +1595,13 @@ export async function resolveParkedOrgPayout(
       payoutId,
       stagedAmountPaise: row.amountPaise,
       currency: row.currency,
-      fundAccountId: row.orgPayoutAccount?.razorpayFundAccountId ?? null,
+      firstSendFundAccountId: firstSendFundAccount(
+        row.tdsDeductedAt,
+        row.orgPayoutAccount && {
+          fundAccountId: row.orgPayoutAccount.razorpayFundAccountId,
+          updatedAt: row.orgPayoutAccount.updatedAt,
+        },
+      ),
     },
   );
   const { gatewayPayoutId } = resolution;

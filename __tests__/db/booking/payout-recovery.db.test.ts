@@ -478,7 +478,7 @@ describe("the organisation rail", () => {
   });
 
   it("at the ceiling a confirmed none parks the payout; an operator who confirms it was paid binds the gateway id", async () => {
-    const { payout, earningId } = await seedOrgPayout({
+    const { account, payout, earningId } = await seedOrgPayout({
       status: "PROCESSING",
       retryCount: 2,
     });
@@ -499,7 +499,7 @@ describe("the organisation rail", () => {
     });
 
     const gatewayPayoutId = `pout_${randomUUID()}`;
-    // The gateway holds this payout under the id the operator gives: the amount sent, our reference.
+    // The gateway holds this payout under the id the operator gives: the amount sent, our reference, the first send's fund account.
     fetchPayout.mockImplementation(async (id: string) => {
       if (id !== gatewayPayoutId) throw new Error("not this suite's payout");
       return {
@@ -508,6 +508,7 @@ describe("the organisation rail", () => {
         amount: SHARE,
         currency: "INR",
         reference_id: payout.id,
+        fund_account_id: account.razorpayFundAccountId,
       };
     });
     await resolveParkedOrgPayout(payout.id, "admin_dbtier", {
