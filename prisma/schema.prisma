@@ -4460,7 +4460,7 @@ model WebinarPlan {
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                     Int?
   recordingEnabled                Boolean   @default(false) // Allow consultant to record sessions
-  // Attendees see recordings of every run of this plan, not only the run they joined.
+  // An ended session of a run with no playable recording catches up from the same session of another run.
   shareRecordingsWithAllAttendees Boolean   @default(false)
   durationInHours                 Float     @default(1) // Duration in hours
   maxParticipants                 Int       @default(100)
@@ -4543,7 +4543,7 @@ model Webinar {
 
   appointment Appointment?
 
-  // A past webinar of the same plan whose recordings this one shares. Reserved: nothing writes or reads it yet.
+  // A past webinar of the same plan whose recordings this one shares.
   sharedRecordingsFrom   Webinar?  @relation("WebinarSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
   sharedRecordingsFromId String?
   sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
@@ -4686,7 +4686,7 @@ model Class {
 
   appointment Appointment?
 
-  // A past class of the same plan whose recordings this one shares. Reserved: nothing writes or reads it yet.
+  // A past class of the same plan whose recordings this one shares.
   sharedRecordingsFrom   Class?  @relation("ClassSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
   sharedRecordingsFromId String?
   sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")
@@ -6092,7 +6092,7 @@ model Recording {
   // Object key in our recordings bucket once copied.
   storagePath String?
 
-  // Where the file came from and who uploaded it. Reserved: nothing writes or reads them yet.
+  // Where the file came from and who uploaded it.
   origin           RecordingOrigin @default(STREAM)
   uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
   uploadedById     String?
@@ -6180,7 +6180,7 @@ enum RecordingRemovalReason {
   ORG_ACTION
 }
 
-// A browser upload to R2 in parts; a short-lived session, never the system of record. Reserved: nothing writes or reads it yet.
+// A browser upload to R2 in parts; a short-lived session, never the system of record.
 model MultipartUpload {
   id             String                 @id @default(cuid())
   purpose        MultipartUploadPurpose
@@ -6203,7 +6203,7 @@ model MultipartUpload {
   createdAt      DateTime               @default(now()) @db.Timestamptz
   updatedAt      DateTime               @updatedAt @db.Timestamptz
 
-  // SHA-256 hex digest of a sample of the file, set at open; a resumed upload must match it before sending parts.
+  // SHA-256 hex digest over the file's size and the SHA-256 of every part, set at open; a resumed upload must match it before sending parts.
   contentFingerprint String?
 
   @@index([status, expiresAt])

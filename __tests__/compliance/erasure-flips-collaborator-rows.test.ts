@@ -9,6 +9,11 @@
 // Digital product erasure has its own suite; these scrubs own no products.
 const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
 const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+}));
 jest.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
