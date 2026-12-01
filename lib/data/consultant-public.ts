@@ -66,6 +66,20 @@ export const consultantPublicScalars = {
  */
 export type ConsultantPublicScalars = typeof consultantPublicScalars;
 
+/** A certification as anyone may see it: never the private file's path, name or type. */
+export const publicCertificationSelect = {
+  id: true,
+  name: true,
+  issuingOrganization: true,
+  issueDate: true,
+  expiryDate: true,
+  credentialId: true,
+  credentialUrl: true,
+  userId: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.CertificationSelect;
+
 /** The user fields a viewer who is not the owner sees on someone's profile. */
 export const publicProfileUserSelect = {
   id: true,
@@ -81,7 +95,10 @@ export const publicProfileUserSelect = {
     orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
   },
   education: { orderBy: { endYear: "desc" } },
-  certifications: { orderBy: { issueDate: "desc" } },
+  certifications: {
+    orderBy: { issueDate: "desc" },
+    select: publicCertificationSelect,
+  },
 } satisfies Prisma.UserSelect;
 
 /**
