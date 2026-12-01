@@ -597,3 +597,58 @@ describe("claims only uploads that are still dead", () => {
     }
   });
 });
+
+describe("dead uploads R2 cannot settle", () => {
+  const PART = 16 * 1024 * 1024;
+  const stuck = (id: string) => ({
+    id,
+    storageKey: `products/p/${id}/v.mp4`,
+    status: "PENDING",
+    multipartUpload: {
+      id: `s_${id}`,
+      purpose: "PRODUCT_ASSET",
+      storageKey: `products/p/${id}/v.mp4`,
+      r2UploadId: `up_${id}`,
+      status: "OPEN",
+      sizeBytes: 3 * PART,
+      partSizeBytes: PART,
+      expiresAt: ago(HOUR),
+      updatedAt: ago(48 * HOUR),
+    },
+  });
+
+  it("a full page of uploads R2 cannot answer for does not keep the run from the files behind it", async () => {
+    const head = [stuck("a_stuck1"), stuck("a_stuck2")];
+    const behind = stuck("a_behind");
+    const all = [...head, behind];
+    assetFindMany.mockImplementation(
+      async (args: {
+        where: { OR?: unknown; id?: { in?: string[]; notIn?: string[] } };
+      }) => {
+        if (args.where.OR) {
+          const skip = args.where.id?.notIn ?? [];
+          return all.filter((r) => !skip.includes(r.id)).slice(0, 2);
+        }
+        const ids = args.where.id?.in ?? [];
+        return all
+          .filter((r) => ids.includes(r.id))
+          .map((r) => ({ id: r.id, storageKey: r.storageKey }));
+      },
+    );
+    mockR2.listParts.mockImplementation(async (o) => {
+      if (o.uploadId !== "up_a_behind") throw new Error("R2 500");
+      return listHeldParts(o);
+    });
+
+    const result = await reconcileDigitalProductStorage({ limit: 2 });
+
+    expect(uploadClaim).toHaveBeenCalledTimes(1);
+    expect(uploadClaim.mock.calls[0][0].where.productAssetId.in).toEqual([
+      "a_behind",
+    ]);
+    expect(events).toContainEqual(
+      expect.stringMatching(/^retire:.*"in":\["a_behind"\]/),
+    );
+    expect(result).toMatchObject({ uploadsCleared: 1, failed: 2 });
+  });
+});

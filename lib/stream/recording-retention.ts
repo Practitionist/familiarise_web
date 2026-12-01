@@ -72,6 +72,8 @@ const STREAM_COPY_DELETE_LIMIT = 50;
 const RUN_BUDGET_MS = 10 * 60 * 1000;
 /** An assembled upload no browser verified in this long is verified by the sweep. */
 const UNVERIFIED_UPLOAD_GRACE_MS = 10 * 60 * 1000;
+/** Pages of expired uploads one run reads, each past the inconclusive rows of the ones before. */
+const EXPIRED_UPLOAD_PAGES = 4;
 /** A settled upload row is kept this long for a resuming browser to read. */
 const SETTLED_UPLOAD_KEEP_MS = DAY_MS;
 /** An unnamed object younger than this may belong to a write whose row is not committed yet. */
@@ -897,26 +899,45 @@ function settledUploadWhere(now: Date) {
 /**
  * Expired OPEN or ASSEMBLED sessions: CAS to ABORTED, then release R2 outside any
  * transaction. An OPEN one is first aborted at R2 and read back; completed or inconclusive is not reaped.
+ * A page with inconclusive rows is followed by the next one without them, so they never hold back the
+ * rows behind; `updatedAt` stays untouched because it times an ASSEMBLED session's window.
  */
 async function reapExpiredUploads(run: StorageRun): Promise<void> {
-  const sessions = await findRecordingUploads(
-    expiredLiveUploadWhere(run.now),
-    run.limit,
-  );
-  for (const session of sessions) {
-    if (run.outOfTime()) return;
-    if (session.status === MultipartUploadStatus.OPEN) {
-      const check = await reconcileExpiredOpenUpload(session, run.deadline);
-      if (check.kind === "inconclusive") run.failures.push(check.failure);
-      if (check.kind === "inconclusive" || check.kind === "completed") continue;
-    }
-    const { aborted, failures } = await reapExpiredUpload(
-      session,
-      run.now,
-      run.deadline,
+  const inconclusive: string[] = [];
+  let settled = 0;
+  for (let page = 0; page < EXPIRED_UPLOAD_PAGES; page++) {
+    const where = expiredLiveUploadWhere(run.now);
+    const sessions = await findRecordingUploads(
+      inconclusive.length > 0
+        ? { AND: [where, { id: { notIn: inconclusive } }] }
+        : where,
+      run.limit,
     );
-    if (aborted) run.result.uploadsAborted++;
-    run.failures.push(...failures);
+    const skipped = inconclusive.length;
+    for (const session of sessions) {
+      if (run.outOfTime() || settled >= run.limit) return;
+      if (session.status === MultipartUploadStatus.OPEN) {
+        const check = await reconcileExpiredOpenUpload(session, run.deadline);
+        if (check.kind === "inconclusive") {
+          run.failures.push(check.failure);
+          inconclusive.push(session.id);
+          continue;
+        }
+        if (check.kind === "completed") {
+          settled++;
+          continue;
+        }
+      }
+      const { aborted, failures } = await reapExpiredUpload(
+        session,
+        run.now,
+        run.deadline,
+      );
+      settled++;
+      if (aborted) run.result.uploadsAborted++;
+      run.failures.push(...failures);
+    }
+    if (sessions.length < run.limit || inconclusive.length === skipped) return;
   }
 }
 
@@ -946,7 +967,6 @@ async function verifyAbandonedUploads(run: StorageRun): Promise<void> {
       const outcome = await verifyRecordingUpload(
         session,
         session.uploadedById,
-        run.now,
       );
       if (outcome.kind === "done") run.result.uploadsVerified++;
       if (outcome.kind === "rejected") run.result.uploadsRejected++;
@@ -1000,66 +1020,85 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
 
 /**
  * Keys on the page some row names: a recording's object, a live upload's
- * object, or a TRANSFERRING recording's current attempt. A database error throws.
+ * object, or a TRANSFERRING recording's current attempt. The three reads share
+ * one read-only repeatable-read snapshot, so a verify committing between them
+ * cannot hide a key from both. A database error throws.
  */
 export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
     ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
   ];
-  const [recordings, uploads, transferring] = await Promise.all([
-    prisma.recording.findMany({
-      where: { storagePath: { in: keys } },
-      select: { storagePath: true },
-    }),
-    prisma.multipartUpload.findMany({
-      where: {
-        storageKey: { in: keys },
-        status: {
-          in: [MultipartUploadStatus.OPEN, MultipartUploadStatus.ASSEMBLED],
-        },
-      },
-      select: { storageKey: true },
-    }),
-    attemptIds.length > 0
-      ? prisma.recording.findMany({
-          where: {
-            id: { in: attemptIds },
-            status: RecordingStatus.TRANSFERRING,
+  const [recordings, uploads, transferring] = await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const recordings = await tx.recording.findMany({
+        where: { storagePath: { in: keys } },
+        select: { storagePath: true },
+      });
+      const uploads = await tx.multipartUpload.findMany({
+        where: {
+          storageKey: { in: keys },
+          status: {
+            in: [MultipartUploadStatus.OPEN, MultipartUploadStatus.ASSEMBLED],
           },
-          select: { id: true, transferAttempts: true },
-        })
-      : Promise.resolve([]),
-  ]);
-  return new Set([
-    ...recordings.flatMap((r) => r.storagePath ?? []),
-    ...uploads.map((u) => u.storageKey),
-    ...transferring.map((r) =>
-      recordingAttemptStoragePath(r.id, r.transferAttempts),
-    ),
-  ]);
+        },
+        select: { storageKey: true },
+      });
+      const transferring =
+        attemptIds.length > 0
+          ? await tx.recording.findMany({
+              where: {
+                id: { in: attemptIds },
+                status: RecordingStatus.TRANSFERRING,
+              },
+              select: { id: true, transferAttempts: true },
+            })
+          : [];
+      return [recordings, uploads, transferring] as const;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+  // A TRANSFERRING row's current attempt may sit on another page: only keys listed here count.
+  const listed = new Set(keys);
+  return new Set(
+    [
+      ...recordings.flatMap((r) => r.storagePath ?? []),
+      ...uploads.map((u) => u.storageKey),
+      ...transferring.map((r) =>
+        recordingAttemptStoragePath(r.id, r.transferAttempts),
+      ),
+    ].filter((key) => listed.has(key)),
+  );
 }
 
-async function deleteOrphanKeys(keys: string[], failures: string[]) {
+/** One R2 call's signal: the per-call cap, or sooner at the run's deadline. */
+const r2CallSignal = (run: StorageRun) =>
+  AbortSignal.timeout(
+    Math.max(0, Math.min(R2_CALL_TIMEOUT_MS, run.deadline - Date.now())),
+  );
+
+/** Deletes `keys` a chunk at a time; `finished` is false when the run's budget stopped it first. */
+async function deleteOrphanKeys(keys: string[], run: StorageRun) {
   let deleted = 0;
   for (let i = 0; i < keys.length; i += ORPHAN_DELETE_CONCURRENCY) {
+    if (run.outOfTime()) return { deleted, finished: false };
     const chunk = keys.slice(i, i + ORPHAN_DELETE_CONCURRENCY);
     const results = await Promise.all(
       chunk.map((key) =>
-        deleteR2Object({
-          key,
-          signal: AbortSignal.timeout(R2_CALL_TIMEOUT_MS),
-        }).catch((error: unknown) => ({
-          success: false,
-          error: errorText(error),
-        })),
+        deleteR2Object({ key, signal: r2CallSignal(run) }).catch(
+          (error: unknown) => ({
+            success: false,
+            error: errorText(error),
+          }),
+        ),
       ),
     );
     results.forEach((res, j) => {
       if (res.success) deleted++;
-      else failures.push(`${chunk[j]}: ${res.error ?? "delete failed"}`);
+      else run.failures.push(`${chunk[j]}: ${res.error ?? "delete failed"}`);
     });
   }
-  return deleted;
+  return { deleted, finished: true };
 }
 
 /** Records or clears one page's cursor in the refused list, newest last. */
@@ -1078,7 +1117,8 @@ function markOrphanPage(
  * One checkpointed page of `recordings/`: deletes objects older than two days
  * that no row names. Deletes nothing when no row names any key on the page or
  * when more than half the page would go, and keeps that page's cursor for staff
- * review; a listing or database error leaves the checkpoint where it was.
+ * review; a listing or database error, or a run budget spent before the last
+ * delete, leaves the checkpoint where it was, so the next run lists the page again.
  */
 async function deleteRecordingOrphanPage(
   run: StorageRun,
@@ -1089,7 +1129,7 @@ async function deleteRecordingOrphanPage(
   const page = await listR2Keys({
     prefix: RECORDINGS_PREFIX,
     maxKeys: ORPHAN_PAGE_KEYS,
-    signal: AbortSignal.timeout(R2_CALL_TIMEOUT_MS),
+    signal: r2CallSignal(run),
     ...(progress.orphans ? { startAfter: progress.orphans } : {}),
   });
   const next = page.truncated ? (page.keys.at(-1) ?? null) : null;
@@ -1116,7 +1156,9 @@ async function deleteRecordingOrphanPage(
   }
   markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
   if (orphans.length === 0 || run.result.orphanPageRefused) return;
-  run.result.orphansDeleted = await deleteOrphanKeys(orphans, run.failures);
+  const { deleted, finished } = await deleteOrphanKeys(orphans, run);
+  run.result.orphansDeleted = deleted;
+  if (!finished) progress.orphans = cursor || null;
 }
 
 /** The upload-session and bucket arms; each arm's error is one failure line, never a skipped retention run. */

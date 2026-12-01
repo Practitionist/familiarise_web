@@ -612,3 +612,295 @@ describe("local checks run before the fingerprint", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+/** A promise a test answers later, for holding one request open. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** Starts a 1:1 upload of `file` from the dialog. */
+function startUpload(file: File) {
+  fireEvent.click(screen.getByRole("button", { name: /upload a recording/i }));
+  fireEvent.change(screen.getByLabelText(/choose or drop the mp4/i), {
+    target: { files: [file] },
+  });
+}
+
+describe("upload row ownership", () => {
+  it("aborts the part upload when the control unmounts, and leaves the session to resume", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    let putSignal: AbortSignal | undefined;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === "PUT") {
+        putSignal = init.signal ?? undefined;
+        return new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          ),
+        );
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    const view = renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() => expect(putSignal).toBeDefined());
+    view.unmount();
+    expect(putSignal?.aborted).toBe(true);
+    await settle();
+    expect(calls()).not.toContain("DELETE /s-1");
+    expect(calls()).not.toContain("POST /s-1/complete");
+  });
+
+  it("a late reload answer does not turn an upload this tab is sending into Resume", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const reload = deferred<void>();
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (method === "GET") {
+        await reload.promise;
+        return json({ ...sessionJson("OPEN"), sizeBytes: file.size });
+      }
+      if (method === "PUT") return new Promise<Response>(() => undefined);
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
+    );
+    reload.resolve();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/^0% · /);
+    expect(
+      screen.queryByRole("button", { name: /resume talk\.mp4/i }),
+    ).toBeNull();
+  });
+
+  it("keeps the session and Cancel when the server does not confirm the cancel", async () => {
+    mockApi(40);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === "DELETE") {
+        sent.push({ method: "DELETE", url, body: null });
+        return json({ code: "SERVER_ERROR" }, 503);
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%\. ./);
+    expect(
+      screen.getByRole("button", { name: /cancel talk\.mp4/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("an older cancel's answer does not clear the upload started after it", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const deletes = [deferred<void>(), deferred<void>()];
+    let deleteCount = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (method === "DELETE") {
+        await deletes[deleteCount++]!.promise;
+        return json({ status: "ABORTED" });
+      }
+      if (method === "PUT") return new Promise<Response>(() => undefined);
+      if (url.endsWith("/uploads")) {
+        const body = JSON.parse(String(init.body));
+        return json(
+          {
+            ...sessionJson("OPEN", [], body.contentFingerprint),
+            id: "s-2",
+            sizeBytes: file.size,
+          },
+          201,
+        );
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+    const cancelButton = screen.getByRole("button", {
+      name: /cancel talk\.mp4/i,
+    });
+    fireEvent.click(cancelButton);
+    fireEvent.click(cancelButton);
+    await waitFor(() => expect(deleteCount).toBe(2));
+    deletes[0]!.resolve();
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
+    );
+    deletes[1]!.resolve();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/^0% · /);
+  });
+
+  it("Retry after a reload verifies an assembled upload without asking for the file", async () => {
+    let verifies = 0;
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/verify")) {
+        verifies += 1;
+        return verifies <= 3
+          ? json({ code: "STORAGE_UNAVAILABLE" }, 503)
+          : json({ status: "DONE", recordingId: "r-1" });
+      }
+      return json({ ...sessionJson("ASSEMBLED"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    const retry = await screen.findByRole(
+      "button",
+      { name: /retry talk\.mp4/i },
+      { timeout: 10_000 },
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+  }, 20_000);
+
+  it("a finished row can be dismissed, and another part uploaded", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /dismiss talk\.mp4/i }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /upload a recording/i }),
+    ).toBeInTheDocument();
+    expect(calls()).not.toContain("DELETE /s-1");
+  });
+
+  it("a cancel during the open that the server does not confirm shows the session again, paused", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const opened = deferred<void>();
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/uploads")) await opened.promise;
+      if (init.method === "DELETE") {
+        sent.push({ method: "DELETE", url, body: null });
+        return json({ code: "SERVER_ERROR" }, 503);
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+
+    opened.resolve();
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%\. ./),
+    );
+    expect(
+      screen.getByRole("button", { name: /cancel talk\.mp4/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("Resume does nothing while a cancel is waiting for the server", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const deleted = deferred<void>();
+    let firstPut = true;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (method === "DELETE") {
+        sent.push({ method, url, body: null });
+        await deleted.promise;
+        return json({ status: "ABORTED" });
+      }
+      // The open route stores the sent fingerprint and answers it back.
+      if (url.endsWith("/uploads")) {
+        const body = JSON.parse(String(init.body));
+        return json(
+          {
+            ...sessionJson("OPEN", [], body.contentFingerprint),
+            sizeBytes: file.size,
+          },
+          201,
+        );
+      }
+      if (method === "GET") {
+        sent.push({ method, url, body: null });
+        return json({ ...sessionJson("OPEN"), sizeBytes: file.size });
+      }
+      if (method === "PUT" && firstPut) {
+        firstPut = false;
+        sent.push({ method, url, body: null });
+        return new Promise<Response>((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          ),
+        );
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /pause talk\.mp4/i }));
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    const before = calls().length;
+    fireEvent.click(screen.getByRole("button", { name: /resume talk\.mp4/i }));
+    await settle();
+    expect(calls().length).toBe(before);
+
+    deleted.resolve();
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await settle();
+    expect(calls().length).toBe(before);
+  });
+
+  it("Remove on a failed row cancels its session on the server", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/parts")) {
+        sent.push({ method: "POST", url, body: null });
+        return json({ code: "INVALID_INPUT" }, 400);
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    const remove = await screen.findByRole("button", {
+      name: /remove talk\.mp4/i,
+    });
+    fireEvent.click(remove);
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+});
