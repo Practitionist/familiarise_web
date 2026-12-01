@@ -63,7 +63,7 @@ export type UploadSession = NonNullable<
 >;
 
 /** Assembled at or before this instant, an ASSEMBLED session is past its window. */
-const assembledCutoff = (now: Date) =>
+export const assembledCutoff = (now: Date) =>
   new Date(now.getTime() - ASSEMBLED_TTL_MS);
 
 /** A live recording upload that may be reaped: OPEN past its session TTL, or ASSEMBLED past its own window. */
