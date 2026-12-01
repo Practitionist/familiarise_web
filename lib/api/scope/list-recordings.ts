@@ -8,7 +8,7 @@
 
 import prisma from "@/lib/prisma";
 import type { Prisma, RecordingStatus } from "@prisma/client";
-import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
+import { playbackAccess } from "@/lib/stream/recording-slots";
 import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
@@ -69,6 +69,20 @@ const recordingMetadataSelect = {
  */
 const recordingParticipantSelect = {
   ...recordingMetadataSelect,
+  // The session's ordinal: the playback rule that decides the preview reads it.
+  meeting: {
+    select: {
+      id: true,
+      occurrence: {
+        select: {
+          ordinal: true,
+          appointment: {
+            select: { id: true, appointmentType: true, organizationId: true },
+          },
+        },
+      },
+    },
+  },
   thumbnailUrl: true,
   previewClipUrl: true,
   previewClipDuration: true,
@@ -83,9 +97,11 @@ const recordingParticipantSelect = {
 type RecordingMetadata = Prisma.RecordingGetPayload<{
   select: typeof recordingMetadataSelect;
 }>;
-type RecordingWithMedia = Prisma.RecordingGetPayload<{
-  select: typeof recordingParticipantSelect;
-}>;
+/** The client maps `fileSize` (BigInt in Postgres) to a number. */
+type RecordingWithMedia = Omit<
+  Prisma.RecordingGetPayload<{ select: typeof recordingParticipantSelect }>,
+  "fileSize"
+> & { fileSize: number | null };
 
 /**
  * Media fields are optional on purpose: a caller that wants `recordingUrl` has
@@ -200,69 +216,49 @@ export async function listRecordingsScoped(
   // are reading other people's sessions, so both stop at metadata.
   const isParticipantScope =
     params.scope.kind === "personal" || params.scope.kind === "orgMember";
+  const pageWindow = {
+    orderBy: { recordedAt: "desc" },
+    take: perPage,
+    skip: (page - 1) * perPage,
+  } satisfies Prisma.RecordingFindManyArgs;
 
-  const [total, items] = await prisma.$transaction([
+  if (!isParticipantScope) {
+    const [total, items] = await prisma.$transaction([
+      prisma.recording.count({ where }),
+      prisma.recording.findMany({
+        where,
+        select: recordingMetadataSelect,
+        ...pageWindow,
+      }),
+    ]);
+    return { items, total, page, perPage };
+  }
+  const [total, rows] = await prisma.$transaction([
     prisma.recording.count({ where }),
     prisma.recording.findMany({
       where,
-      select: isParticipantScope
-        ? recordingParticipantSelect
-        : recordingMetadataSelect,
-      orderBy: { recordedAt: "desc" },
-      take: perPage,
-      skip: (page - 1) * perPage,
+      select: recordingParticipantSelect,
+      ...pageWindow,
     }),
   ]);
-
-  if (!isParticipantScope) return { items, total, page, perPage };
-  const revoked = await refundRevokedAppointmentIds(items, params.userId);
+  // A row the caller could not play is still listed, without its thumbnail and preview clip.
+  const access = await playbackAccess(
+    params.userId,
+    rows.map((row) => ({
+      id: row.id,
+      appointmentId: row.meeting.occurrence.appointment.id,
+      ordinal: row.meeting.occurrence.ordinal,
+      expired: row.status === "EXPIRED",
+    })),
+  );
   return {
-    items:
-      revoked.size === 0
-        ? items
-        : items.map((item) =>
-            revoked.has(item.meeting.occurrence.appointment.id)
-              ? stripMedia(item)
-              : item,
-          ),
+    items: rows.map((row) =>
+      access.get(row.id)?.allowed ? row : stripMedia(row),
+    ),
     total,
     page,
     perPage,
   };
-}
-
-/**
- * Appointments, 1:1 or group, the caller bought and was refunded out of in full:
- * the predicate `loadRecordingViews` applies, so no preview shows that the player would refuse.
- */
-async function refundRevokedAppointmentIds(
-  items: ScopedRecording[],
-  userId: string,
-): Promise<Set<string>> {
-  const appointmentIds = [
-    ...new Set(items.map((item) => item.meeting.occurrence.appointment.id)),
-  ];
-  if (appointmentIds.length === 0) return new Set();
-  const payments = await prisma.payment.findMany({
-    where: {
-      appointmentId: { in: appointmentIds },
-      userId,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-    },
-    select: {
-      appointmentId: true,
-      amount: true,
-      paymentIntent: true,
-      refunds: { select: { amountPaise: true, status: true, metadata: true } },
-    },
-  });
-  const byAppointment = Map.groupBy(payments, (p) => p.appointmentId);
-  return new Set(
-    appointmentIds.filter((id) =>
-      isFullyRefundedPurchase(byAppointment.get(id) ?? []),
-    ),
-  );
 }
 
 function stripMedia(item: ScopedRecording): ScopedRecording {

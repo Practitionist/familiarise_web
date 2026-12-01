@@ -15,6 +15,7 @@ import {
 import { matchesWhere } from "../fixtures/mem-db";
 
 const mockFindMany = jest.fn();
+jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

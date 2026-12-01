@@ -48,7 +48,9 @@ jest.mock("../../lib/prisma", () => ({
     consulteeProfile: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
-    recordingPurchase: { count: jest.fn(async () => 0) },
+    recordingPurchase: { findMany: jest.fn(async () => []) },
+    recording: { findMany: jest.fn(), count: jest.fn(async () => 0) },
+    $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     user: { findMany: jest.fn(async () => []) },
     organization: { findMany: jest.fn(async () => []) },
     membership: { findFirst: jest.fn(async () => null) },
@@ -67,10 +69,12 @@ import type {
 import prisma from "../../lib/prisma";
 import { getSession } from "../../lib/auth-server";
 import { RecordingService } from "../../lib/stream/recording-service";
+import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
 import { GET } from "../../app/api/stream/recordings/[recordingId]/route";
 import { rowBadge } from "@/lib/stream/recording-copy";
 import {
   loadRecordingView,
+  viewerPlaybackAccess,
   type RecordingSlot,
 } from "@/lib/stream/recording-slots";
 import { timelineRows } from "@/lib/stream/recording-timeline";
@@ -859,6 +863,130 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
     await expect(play("host", "rec-b1")).resolves.toMatchObject({
       status: 200,
     });
+  });
+});
+
+describe("the recordings list shows a preview exactly when the viewer could play the recording", () => {
+  const refundedInFull = (userId: string): Payment => ({
+    userId,
+    amount: 50_000,
+    paymentIntent: "order_1",
+    refunds: [{ amountPaise: 50_000, status: "SUCCEEDED", metadata: null }],
+  });
+
+  /** The list's row for a recording of the world, with its preview media set. */
+  function listRow(recordingId: string) {
+    for (const run of world.runs) {
+      for (const s of run.sessions) {
+        const r = s.recordings.find((rec) => rec.id === recordingId);
+        if (!r) continue;
+        return {
+          id: r.id,
+          title: r.id,
+          status: r.status,
+          durationInMinutes: 30,
+          recordedAt: at(s.endsIn),
+          createdAt: at(s.endsIn),
+          organizationId: null,
+          thumbnailUrl: `https://cdn.example/${r.id}.jpg`,
+          previewClipUrl: `https://cdn.example/${r.id}.mp4`,
+          previewClipDuration: 30,
+          meeting: {
+            id: `${run.appointmentId}-m-${s.ordinal}`,
+            occurrence: {
+              ordinal: s.ordinal,
+              appointment: {
+                id: run.appointmentId,
+                appointmentType: world.kind,
+                organizationId: null,
+              },
+            },
+          },
+          organization: null,
+        };
+      }
+    }
+    throw new Error(`no recording ${recordingId}`);
+  }
+
+  /** Whether the viewer's list row for each recording carries its thumbnail and preview clip. */
+  async function previews(userId: string, recordingIds: string[]) {
+    (prisma.recording.findMany as jest.Mock).mockResolvedValue(
+      recordingIds.map(listRow),
+    );
+    const { items } = await listRecordingsScoped({
+      scope: { kind: "personal" },
+      userId,
+    });
+    return Object.fromEntries(
+      items.map((item) => [
+        item.id,
+        Boolean(item.thumbnailUrl) && Boolean(item.previewClipUrl),
+      ]),
+    );
+  }
+
+  it("hides A's preview from a learner refunded in full on B who reaches A only through B's seat", async () => {
+    world = plan("WEBINAR", "not_held", "available");
+    world.runs[1]!.payments = [refundedInFull("u-b")];
+    expect(await previews("u-b", ["rec-a1"])).toEqual({ "rec-a1": false });
+  });
+
+  it("shows A's preview to a learner refunded on A whose own seat on B shares A's recording", async () => {
+    world = plan("WEBINAR", "not_held", "available");
+    world.runs[0]!.seats["u-b"] = seat();
+    world.runs[0]!.payments = [refundedInFull("u-b")];
+    expect(await previews("u-b", ["rec-a1"])).toEqual({ "rec-a1": true });
+  });
+
+  it("shows the preview to a learner with an ordinary seat", async () => {
+    world = plan("CLASS", "held_playable", "available");
+    expect(await previews("u-a", ["rec-a1"])).toEqual({ "rec-a1": true });
+  });
+
+  it("hides the preview from a learner refunded in full with no other seat", async () => {
+    world = plan("CLASS", "held_playable", "available");
+    world.runs[0]!.payments = [refundedInFull("u-a")];
+    expect(await previews("u-a", ["rec-a1"])).toEqual({ "rec-a1": false });
+  });
+
+  it("shows the host every preview, whatever the learners' refunds", async () => {
+    world = plan("CLASS", "held_playable", "available");
+    world.runs[1]!.payments = [refundedInFull("u-b")];
+    expect(await previews("u-host", ["rec-a1", "rec-b1"])).toEqual({
+      "rec-a1": true,
+      "rec-b1": true,
+    });
+  });
+
+  it("agrees with playback over every viewer and recording of the sharing matrix", async () => {
+    const decided: string[] = [];
+    for (const [kind, own, source] of MATRIX) {
+      world = plan(kind, own, source);
+      world.runs[1]!.payments =
+        own === "held_none" ? [refundedInFull("u-b")] : [];
+      const recordingIds = world.runs.flatMap((run) =>
+        run.sessions.flatMap((s) => s.recordings.map((r) => r.id)),
+      );
+      for (const viewer of ["u-a", "u-b", "u-c", "u-host"]) {
+        const shown = await previews(viewer, recordingIds);
+        for (const id of recordingIds) {
+          const row = listRow(id);
+          const played = await viewerPlaybackAccess(viewer, {
+            id,
+            appointmentId: row.meeting.occurrence.appointment.id,
+            ordinal: row.meeting.occurrence.ordinal,
+            expired: row.status === "EXPIRED",
+          });
+          decided.push(`${kind} ${own} ${source} ${viewer} ${id}`);
+          expect({ case: decided.at(-1), shown: shown[id] }).toEqual({
+            case: decided.at(-1),
+            shown: played.allowed,
+          });
+        }
+      }
+    }
+    expect(decided.length).toBeGreaterThan(50);
   });
 });
 

@@ -10,7 +10,9 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recordingPurchase: { count: jest.fn(async () => 0) },
+    recordingPurchase: { findMany: jest.fn(async () => []) },
+    recording: { findMany: jest.fn(), count: jest.fn(async () => 1) },
+    $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     consultantProfile: { findUnique: jest.fn(async () => null) },
     consulteeProfile: { findUnique: jest.fn(async () => ({ id: "cp-l" })) },
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
@@ -30,6 +32,7 @@ jest.mock("../../lib/prisma", () => ({
 import type { RecordingStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
 import { renderedGroups } from "@/lib/data/recording-library";
 import type { RecordingRetentionLabel } from "@/lib/stream/recording-retention";
 import { recordingRetentionLabels } from "@/lib/stream/recording-retention";
@@ -506,5 +509,72 @@ describe("co-host playback scope", () => {
         false,
       )?.role,
     ).toBe("host");
+  });
+});
+
+describe("the recordings list's 1:1 previews", () => {
+  const refunded = (amountPaise: number) => ({
+    amount: 50_000,
+    paymentIntent: "order_1",
+    refunds: [{ amountPaise, status: "SUCCEEDED", metadata: null }],
+  });
+
+  async function previewShown(amountPaise: number) {
+    const row = {
+      ...oneToOneBooking("b1"),
+      participants: [],
+      payment: [refunded(amountPaise)],
+      occurrences: [session(1, 5, [{ id: "rec" }])],
+    };
+    // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.
+    (prisma.appointment.findMany as jest.Mock).mockReset();
+    (prisma.appointment.findFirst as jest.Mock).mockReset();
+    (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.appointment.findMany as jest.Mock).mockImplementation(
+      async (args: { distinct?: unknown; select: Record<string, unknown> }) =>
+        args.distinct
+          ? [{ appointmentType: "CONSULTATION" }]
+          : [
+              Object.fromEntries(
+                Object.keys(args.select).map((key) => [
+                  key,
+                  (row as Record<string, unknown>)[key],
+                ]),
+              ),
+            ],
+    );
+    (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
+      oneToOneBooking("b1"),
+    );
+    (prisma.recording.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "rec",
+        status: "AVAILABLE",
+        thumbnailUrl: "https://cdn.example/rec.jpg",
+        previewClipUrl: "https://cdn.example/rec.mp4",
+        previewClipDuration: 30,
+        meeting: {
+          id: "m-1",
+          occurrence: {
+            ordinal: 1,
+            appointment: {
+              id: "b1",
+              appointmentType: "CONSULTATION",
+              organizationId: null,
+            },
+          },
+        },
+      },
+    ]);
+    const { items } = await listRecordingsScoped({
+      scope: { kind: "personal" },
+      userId: "learner",
+    });
+    return Boolean(items[0]?.thumbnailUrl && items[0]?.previewClipUrl);
+  }
+
+  it("hides a fully refunded 1:1 learner's preview and keeps a partially refunded one's, as before", async () => {
+    await expect(previewShown(50_000)).resolves.toBe(false);
+    await expect(previewShown(10_000)).resolves.toBe(true);
   });
 });

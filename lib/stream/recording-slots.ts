@@ -1479,26 +1479,33 @@ export async function recordingWriteFacts(
 export type CatchUpRefusal =
   "FORBIDDEN" | "OWN_RECORDING_AVAILABLE" | "LATE_JOIN_HIDDEN";
 
+/** A recording as the playback rule reads it. */
+export interface PlaybackTarget {
+  id: string;
+  appointmentId: string;
+  ordinal: number;
+  expired: boolean;
+}
+
+export type PlaybackDecision =
+  { allowed: true } | { allowed: false; code: CatchUpRefusal };
+
 /**
- * Playback's cross-run arm: the viewer holds an entitled seat on another run of
- * the recording's plan, and that run's same session is a catch-up or shared
- * slot listing exactly this recording.
+ * The learner views of the other runs of a recording's plan on which the viewer
+ * holds an entitled seat (only runs pinned to the recording's run when the plan
+ * does not share across runs); null when the recording's booking is not a group run.
  */
-export async function crossRunPlaybackAccess(
-  recordingId: string,
+async function crossRunViews(
   recordingAppointmentId: string,
-  ordinal: number,
   userId: string,
-  now: Date = new Date(),
-): Promise<{ allowed: true } | { allowed: false; code: CatchUpRefusal }> {
+  now: Date,
+): Promise<RecordingBookingView[] | null> {
   const recordingBooking = await prisma.appointment.findFirst({
     where: { id: recordingAppointmentId },
     select: bookingSelect,
   });
   const groupPlan = recordingBooking ? groupPlanOf(recordingBooking) : null;
-  if (!recordingBooking || !groupPlan) {
-    return { allowed: false, code: "FORBIDDEN" };
-  }
+  if (!recordingBooking || !groupPlan) return null;
   // Without catch-up, only a run that pinned the recording's own run can list it.
   const pinnedTo = groupPlan.sharesAcrossRuns
     ? {}
@@ -1523,10 +1530,23 @@ export async function crossRunPlaybackAccess(
     userId,
     now,
   );
-
-  const slots = ownRuns.flatMap((run) => {
+  return ownRuns.flatMap((run) => {
     const view = views.get(run.id)?.view;
-    if (view?.viewerRole !== "learner") return [];
+    return view?.viewerRole === "learner" ? [view] : [];
+  });
+}
+
+/**
+ * Playback's cross-run arm: that run's same session is a catch-up or shared
+ * slot listing exactly this recording.
+ */
+function crossRunDecision(
+  views: RecordingBookingView[] | null,
+  recordingId: string,
+  ordinal: number,
+): PlaybackDecision {
+  if (!views) return { allowed: false, code: "FORBIDDEN" };
+  const slots = views.flatMap((view) => {
     const slot = view.slots.find((s) => s.ordinal === ordinal);
     return slot ? [slot] : [];
   });
@@ -1549,46 +1569,92 @@ export async function crossRunPlaybackAccess(
 }
 
 /**
- * Whether the viewer may play this recording as its host, a learner whose
+ * Whether the viewer may play each recording as its host, a learner whose
  * slot lists it, a replay buyer, or through another run's catch-up or shared
- * slot. Operator and organisation roles are decided by the playback route.
+ * slot. Reads the targets' bookings once, their purchases once and each
+ * distinct run's other runs once. Operator and organisation roles are decided by the caller.
  */
+export async function playbackAccess(
+  userId: string,
+  targets: PlaybackTarget[],
+  now: Date = new Date(),
+): Promise<Map<string, PlaybackDecision>> {
+  const decisions = new Map<string, PlaybackDecision>();
+  if (targets.length === 0) return decisions;
+  const own = await loadRecordingViews(
+    [...new Set(targets.map((t) => t.appointmentId))],
+    userId,
+    now,
+  );
+  const pending: { target: PlaybackTarget; hiddenFromSeat: boolean }[] = [];
+  for (const target of targets) {
+    const view = own.get(target.appointmentId)?.view;
+    if (view?.viewerRole === "host") {
+      decisions.set(target.id, { allowed: true });
+      continue;
+    }
+    let hiddenFromSeat = false;
+    if (view?.viewerRole === "learner") {
+      const listed = view.slots.some((s) =>
+        s.parts.some((p) => p.recordingId === target.id),
+      );
+      if (target.expired || listed) {
+        decisions.set(target.id, { allowed: true });
+        continue;
+      }
+      // A late seat on this run still lets another of the viewer's runs fill from it.
+      hiddenFromSeat =
+        view.slots.find((s) => s.ordinal === target.ordinal)?.state ===
+        "before_you_joined";
+    }
+    pending.push({ target, hiddenFromSeat });
+  }
+  if (pending.length === 0) return decisions;
+
+  const bought = new Set(
+    (
+      await prisma.recordingPurchase.findMany({
+        where: {
+          recordingId: { in: pending.map((p) => p.target.id) },
+          buyerId: userId,
+          status: "SUCCEEDED",
+        },
+        select: { recordingId: true },
+      })
+    ).map((p) => p.recordingId),
+  );
+  const otherRuns = new Map<string, RecordingBookingView[] | null>();
+  for (const { target, hiddenFromSeat } of pending) {
+    if (bought.has(target.id)) {
+      decisions.set(target.id, { allowed: true });
+      continue;
+    }
+    if (!otherRuns.has(target.appointmentId)) {
+      otherRuns.set(
+        target.appointmentId,
+        await crossRunViews(target.appointmentId, userId, now),
+      );
+    }
+    const crossRun = crossRunDecision(
+      otherRuns.get(target.appointmentId) ?? null,
+      target.id,
+      target.ordinal,
+    );
+    decisions.set(
+      target.id,
+      crossRun.allowed || !hiddenFromSeat
+        ? crossRun
+        : { allowed: false, code: "LATE_JOIN_HIDDEN" },
+    );
+  }
+  return decisions;
+}
+
+/** `playbackAccess` for one recording: the playback route and the replay page ask this. */
 export async function viewerPlaybackAccess(
   userId: string,
-  recording: {
-    id: string;
-    appointmentId: string;
-    ordinal: number;
-    expired: boolean;
-  },
-): Promise<{ allowed: true } | { allowed: false; code: CatchUpRefusal }> {
-  const view = await loadRecordingView(recording.appointmentId, userId);
-  if (view?.viewerRole === "host") return { allowed: true };
-  let hiddenFromSeat = false;
-  if (view?.viewerRole === "learner") {
-    if (recording.expired) return { allowed: true };
-    if (
-      view.slots.some((s) =>
-        s.parts.some((p) => p.recordingId === recording.id),
-      )
-    ) {
-      return { allowed: true };
-    }
-    // A late seat on this run still lets another of the viewer's runs fill from it.
-    hiddenFromSeat =
-      view.slots.find((s) => s.ordinal === recording.ordinal)?.state ===
-      "before_you_joined";
-  }
-  const purchase = await prisma.recordingPurchase.count({
-    where: { recordingId: recording.id, buyerId: userId, status: "SUCCEEDED" },
-  });
-  if (purchase > 0) return { allowed: true };
-  const crossRun = await crossRunPlaybackAccess(
-    recording.id,
-    recording.appointmentId,
-    recording.ordinal,
-    userId,
-  );
-  if (crossRun.allowed || !hiddenFromSeat) return crossRun;
-  return { allowed: false, code: "LATE_JOIN_HIDDEN" };
+  recording: PlaybackTarget,
+): Promise<PlaybackDecision> {
+  const decisions = await playbackAccess(userId, [recording]);
+  return decisions.get(recording.id) ?? { allowed: false, code: "FORBIDDEN" };
 }
