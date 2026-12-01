@@ -12,9 +12,11 @@ import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { quietRefundDiscovery } from "../../fixtures/quiet-discovery";
 
 const mockListRefunds = jest.fn();
+const mockGetRefund = jest.fn();
 jest.mock("../../../lib/payments", () => ({
   ...jest.requireActual("../../../lib/payments"),
   listRefunds: (...a: unknown[]) => mockListRefunds(...a),
+  getRefund: (...a: unknown[]) => mockGetRefund(...a),
 }));
 jest.mock("../../../lib/payments/discovery/refund-discovery", () => ({
   discoverGatewayRefunds: async () => quietRefundDiscovery(),
@@ -134,6 +136,7 @@ const earningStatus = async (id: string) =>
 
 beforeEach(() => {
   mockListRefunds.mockReset();
+  mockGetRefund.mockReset();
 });
 
 it("a failed hand refund that had cleared the owed marker restores it, so the earning stays held; a second run changes nothing", async () => {
@@ -262,4 +265,87 @@ it("a failed webhook row that wins the bind takes the hand refund's obligation a
   expect(Number(marker.refundOwedPaise)).toBe(PRICE);
   await releaseEarningsFromHold();
   expect(await earningStatus(earningId)).toBe("PENDING");
+});
+
+/**
+ * A ₹4,000 payment whose ₹1,500 owed refund an operator's hand refund settled
+ * and cleared; the refund's created and failed events arrived without the
+ * reservation note, and the listing now names the reservation with `listed`.
+ */
+async function failedWebhookRowThenListed(listed: "processed" | "pending") {
+  const { paymentId, orderId, gatewayPaymentId } =
+    await seedDeliveredBooking(400_000);
+  const reservation = await lostReplyReservation(paymentId, {
+    metadata: {
+      source: "app",
+      settledOwed: {
+        key: OWED_KEY(paymentId),
+        reason: "database tier",
+        owedPaise: PRICE,
+        settledPaise: PRICE,
+        stillOwedPaise: 0,
+        note: "The owed ₹1500.00 is fully settled.",
+      },
+    },
+  });
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+  for (const status of ["pending", "failed"]) {
+    await handleRefundCreated(
+      gatewayRefundId,
+      orderId,
+      PRICE,
+      "INR",
+      status,
+      gatewayPaymentId,
+      {},
+      true,
+    );
+  }
+  const winner = await prisma.refund.findUniqueOrThrow({
+    where: { refundId: gatewayRefundId },
+    select: { id: true, status: true },
+  });
+  expect(winner.status).toBe("FAILED");
+  const gateway = {
+    refundId: gatewayRefundId,
+    amount: PRICE,
+    currency: "INR",
+    status: listed === "processed" ? "SUCCEEDED" : "PENDING",
+    metadata: { reservationId: reservation.id },
+  };
+  mockListRefunds.mockResolvedValue([gateway]);
+  mockGetRefund.mockResolvedValue(gateway);
+  return { paymentId, winnerId: winner.id };
+}
+
+const refundRowsOf = (paymentId: string) =>
+  prisma.refund.findMany({
+    where: { paymentId },
+    select: { id: true, status: true, amountPaise: true, cascadedAt: true },
+  });
+
+it("a failed webhook row whose refund the gateway lists as processed settles once and owes nothing again", async () => {
+  const { paymentId, winnerId } = await failedWebhookRowThenListed("processed");
+
+  await reconcilePendingRefunds({ limit: 10 });
+  await reconcilePendingRefunds({ limit: 10 });
+
+  expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
+  const rows = await refundRowsOf(paymentId);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ id: winnerId, status: "SUCCEEDED" });
+  expect(Number(rows[0].amountPaise)).toBe(PRICE);
+  expect(rows[0].cascadedAt).not.toBeNull();
+});
+
+it("a failed webhook row whose refund the gateway lists as pending goes back to pending and owes nothing yet", async () => {
+  const { paymentId, winnerId } = await failedWebhookRowThenListed("pending");
+
+  await reconcilePendingRefunds({ limit: 10 });
+  await reconcilePendingRefunds({ limit: 10 });
+
+  expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
+  const rows = await refundRowsOf(paymentId);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ id: winnerId, status: "PENDING" });
 });
