@@ -56,6 +56,8 @@ const QUICKTIME_BRAND = "qt  ";
 
 class Truncated extends Error {}
 class TooManyBoxes extends Error {}
+/** The probe spent its reads before it found what it needs: the layout, not the file, is the problem. */
+class OutOfReads extends Error {}
 
 /** The boxes a probe may still parse; spending past zero refuses the file. */
 interface BoxBudget {
@@ -155,8 +157,18 @@ interface TrackFacts {
   handler: string;
   /** Every sample description's type, in order; samples may select any of them. */
   entries: string[];
+  /** Samples the track's own sample table holds; a fragmented file keeps them in `moof` boxes instead. */
+  samples: number;
   width: number;
   height: number;
+}
+
+/** The sample count of `stsz` or `stz2`: FullBox (4), then 4 bytes of size fields, then the count. */
+function sampleCount(moov: Uint8Array, base: number, stblKids: Box[]): number {
+  const table = child(stblKids, "stsz") ?? child(stblKids, "stz2");
+  if (!table) return 0;
+  if (table.end - table.body < 12) throw new Truncated();
+  return u32(moov, table.body - base + 8);
 }
 
 function readTrack(
@@ -165,7 +177,7 @@ function readTrack(
   trak: Box,
   budget: BoxBudget,
 ): TrackFacts {
-  const none = { entries: [], width: 0, height: 0 };
+  const none = { entries: [], samples: 0, width: 0, height: 0 };
   const trakKids = children(moov, base, trak.body, trak.end, budget);
   const mdia = child(trakKids, "mdia");
   if (!mdia) return { handler: "", ...none };
@@ -178,9 +190,10 @@ function readTrack(
   const stbl = minf
     ? child(children(moov, base, minf.body, minf.end, budget), "stbl")
     : undefined;
-  const stsd = stbl
-    ? child(children(moov, base, stbl.body, stbl.end, budget), "stsd")
-    : undefined;
+  const stblKids = stbl
+    ? children(moov, base, stbl.body, stbl.end, budget)
+    : [];
+  const stsd = child(stblKids, "stsd");
   if (!stsd) return { handler, ...none };
   // FullBox (4) then entry_count (4), then that many sample entries.
   if (stsd.end - stsd.body < 8) throw new Truncated();
@@ -200,6 +213,7 @@ function readTrack(
   return {
     handler,
     entries: entries.map((e) => e.type),
+    samples: sampleCount(moov, base, stblKids),
     width: sized ? u16(moov, visual) : 0,
     height: sized ? u16(moov, visual + 2) : 0,
   };
@@ -240,7 +254,12 @@ function readDuration(
 const firstOutside = (tracks: TrackFacts[], allowed: Set<string>) =>
   tracks.flatMap((t) => t.entries).find((e) => !allowed.has(e));
 
-function judgeMoov(moov: Uint8Array, box: Box): Mp4Probe {
+/** The verdict on `moov`, and whether a video track's own sample table holds any sample. */
+function judgeMoov(
+  moov: Uint8Array,
+  box: Box,
+): { probe: Mp4Probe; videoSamples: boolean } {
+  const refuse = (probe: Mp4Probe) => ({ probe, videoSamples: false });
   const base = box.start;
   const budget: BoxBudget = { left: MAX_MOOV_BOXES };
   const kids = children(moov, base, box.body, box.end, budget);
@@ -250,31 +269,45 @@ function judgeMoov(moov: Uint8Array, box: Box): Mp4Probe {
   const encrypted = tracks
     .flatMap((t) => t.entries)
     .find((e) => ENCRYPTED_ENTRIES.has(e));
-  if (encrypted) return { ok: false, reason: "ENCRYPTED", codec: encrypted };
+  if (encrypted) {
+    return refuse({ ok: false, reason: "ENCRYPTED", codec: encrypted });
+  }
   const video = tracks.filter(
     (t) => t.handler === "vide" && t.entries.length > 0,
   );
-  if (video.length === 0) return { ok: false, reason: "NO_VIDEO_TRACK" };
+  if (video.length === 0)
+    return refuse({ ok: false, reason: "NO_VIDEO_TRACK" });
   const badVideo = firstOutside(video, VIDEO_CODECS);
   if (badVideo) {
-    return { ok: false, reason: "UNSUPPORTED_VIDEO_CODEC", codec: badVideo };
+    return refuse({
+      ok: false,
+      reason: "UNSUPPORTED_VIDEO_CODEC",
+      codec: badVideo,
+    });
   }
   const audio = tracks.filter(
     (t) => t.handler === "soun" && t.entries.length > 0,
   );
   const badAudio = firstOutside(audio, AUDIO_CODECS);
   if (badAudio) {
-    return { ok: false, reason: "UNSUPPORTED_AUDIO_CODEC", codec: badAudio };
+    return refuse({
+      ok: false,
+      reason: "UNSUPPORTED_AUDIO_CODEC",
+      codec: badAudio,
+    });
   }
   const first = video[0]!;
   return {
-    ok: true,
-    videoCodec: first.entries[0]!,
-    audioCodec: audio[0]?.entries[0] ?? null,
-    durationSeconds: readDuration(moov, base, kids, budget),
-    width: first.width,
-    height: first.height,
-    fragmented: Boolean(child(kids, "mvex")),
+    probe: {
+      ok: true,
+      videoCodec: first.entries[0]!,
+      audioCodec: audio[0]?.entries[0] ?? null,
+      durationSeconds: readDuration(moov, base, kids, budget),
+      width: first.width,
+      height: first.height,
+      fragmented: Boolean(child(kids, "mvex")),
+    },
+    videoSamples: video.some((t) => t.samples > 0),
   };
 }
 
@@ -288,7 +321,10 @@ function isMp4Brand(bytes: Uint8Array, ftyp: Box): boolean {
   return brands.some((brand) => brand !== QUICKTIME_BRAND);
 }
 
-/** Probes an MP4 of `size` bytes in at most eight ranged reads. */
+/**
+ * Probes an MP4 of `size` bytes in at most eight ranged reads. A recording needs media: samples in a
+ * video track's table, or for a fragmented file a `moof` after `moov`; an initialisation segment has none.
+ */
 export async function probeMp4(opts: {
   size: number;
   read: ByteRangeReader;
@@ -296,7 +332,7 @@ export async function probeMp4(opts: {
   const { size } = opts;
   let reads = 0;
   const read = async (start: number, endInclusive: number) => {
-    if (reads >= MAX_READS) throw new Truncated();
+    if (reads >= MAX_READS) throw new OutOfReads();
     reads += 1;
     const bytes = await opts.read(start, endInclusive);
     if (bytes.length < endInclusive - start + 1) throw new Truncated();
@@ -312,28 +348,46 @@ export async function probeMp4(opts: {
       return { ok: false, reason: "NOT_MP4" };
     }
 
-    let at = ftyp.end;
-    while (at < size) {
+    /** The top-level box whose header starts at `at`. */
+    const boxAt = async (at: number) => {
       const inHead = at + LARGE_BOX_HEADER <= head.length;
       const header = inHead
         ? head.subarray(at, at + LARGE_BOX_HEADER)
         : await read(at, Math.min(size, at + LARGE_BOX_HEADER) - 1);
-      const box = readBox(header, 0, at, size);
-      if (box.type === "moov") {
-        if (box.end - box.start > MOOV_MAX_BYTES) {
-          return { ok: false, reason: "MOOV_TOO_LARGE" };
-        }
-        const moov =
-          box.end <= head.length
-            ? head.subarray(box.start, box.end)
-            : await read(box.start, box.end - 1);
-        return judgeMoov(moov, box);
-      }
+      return readBox(header, 0, at, size);
+    };
+
+    let at = ftyp.end;
+    let judged: Mp4Probe | null = null;
+    while (at < size) {
+      const box = await boxAt(at);
       at = box.end;
+      if (judged) {
+        // A fragmented file's media: its first fragment after `moov`.
+        if (box.type === "moof") return judged;
+        continue;
+      }
+      if (box.type !== "moov") continue;
+      if (box.end - box.start > MOOV_MAX_BYTES) {
+        return { ok: false, reason: "MOOV_TOO_LARGE" };
+      }
+      const moov =
+        box.end <= head.length
+          ? head.subarray(box.start, box.end)
+          : await read(box.start, box.end - 1);
+      const { probe, videoSamples } = judgeMoov(moov, box);
+      if (!probe.ok || videoSamples) return probe;
+      if (!probe.fragmented) return { ok: false, reason: "NO_VIDEO_TRACK" };
+      judged = probe;
     }
-    return { ok: false, reason: "TRUNCATED" };
+    return judged
+      ? { ok: false, reason: "NO_VIDEO_TRACK" }
+      : { ok: false, reason: "TRUNCATED" };
   } catch (error) {
     if (error instanceof Truncated) return { ok: false, reason: "TRUNCATED" };
+    if (error instanceof OutOfReads) {
+      return { ok: false, reason: "MOOV_TOO_LARGE" };
+    }
     if (error instanceof TooManyBoxes) {
       return { ok: false, reason: "MOOV_TOO_LARGE" };
     }

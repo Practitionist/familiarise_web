@@ -97,6 +97,8 @@ export function useMultipartUpload(opts: {
   } | null>(null);
   const [hasFile, setHasFile] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  /** Cancels waiting for the server; while any is, nothing else may start on the row. */
+  const cancelling = useRef(0);
   const onDoneRef = useRef(onDone);
   const verifyRef = useRef(verify);
   useEffect(() => {
@@ -284,7 +286,25 @@ export function useMultipartUpload(opts: {
       }
       if (signal.aborted) {
         if (!opened.joined) {
-          void cancelUpload(opened.path).catch(() => undefined);
+          const given = opened;
+          void cancelUpload(given.path).catch((error: unknown) => {
+            if (error instanceof UploadRequestError && CLOSED.has(error.code)) {
+              return;
+            }
+            // The server still holds it: show it paused, to cancel again, unless another run took the row.
+            if (controllerRef.current !== controller || openedRef.current) {
+              return;
+            }
+            openedRef.current = given;
+            const { session } = given;
+            setRow({
+              state: "resumable",
+              name: session.originalName,
+              sizeBytes: session.sizeBytes,
+              uploadedBytes: bytesOf(session, session.uploadedPartNumbers),
+              ...failureOf(error),
+            });
+          });
         }
         return;
       }
@@ -313,7 +333,8 @@ export function useMultipartUpload(opts: {
     async (picked?: File) => {
       const known = openedRef.current;
       const file = picked ?? fileRef.current;
-      if (!known) return;
+      // A cancel waiting for the server owns the row until it answers.
+      if (!known || cancelling.current > 0) return;
       // Cancel aborts the check and gives the session back itself.
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -368,6 +389,7 @@ export function useMultipartUpload(opts: {
     controllerRef.current?.abort();
     const opened = openedRef.current;
     if (opened) {
+      cancelling.current += 1;
       try {
         await cancelUpload(opened.path);
       } catch (error) {
@@ -379,6 +401,8 @@ export function useMultipartUpload(opts: {
           }
           return false;
         }
+      } finally {
+        cancelling.current -= 1;
       }
     }
     // A newer upload took the row while this cancel waited.

@@ -795,4 +795,112 @@ describe("upload row ownership", () => {
     ).toBeInTheDocument();
     expect(calls()).not.toContain("DELETE /s-1");
   });
+
+  it("a cancel during the open that the server does not confirm shows the session again, paused", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const opened = deferred<void>();
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/uploads")) await opened.promise;
+      if (init.method === "DELETE") {
+        sent.push({ method: "DELETE", url, body: null });
+        return json({ code: "SERVER_ERROR" }, 503);
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+
+    opened.resolve();
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%\. ./),
+    );
+    expect(
+      screen.getByRole("button", { name: /cancel talk\.mp4/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("Resume does nothing while a cancel is waiting for the server", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    const deleted = deferred<void>();
+    let firstPut = true;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      if (method === "DELETE") {
+        sent.push({ method, url, body: null });
+        await deleted.promise;
+        return json({ status: "ABORTED" });
+      }
+      // The open route stores the sent fingerprint and answers it back.
+      if (url.endsWith("/uploads")) {
+        const body = JSON.parse(String(init.body));
+        return json(
+          {
+            ...sessionJson("OPEN", [], body.contentFingerprint),
+            sizeBytes: file.size,
+          },
+          201,
+        );
+      }
+      if (method === "GET") {
+        sent.push({ method, url, body: null });
+        return json({ ...sessionJson("OPEN"), sizeBytes: file.size });
+      }
+      if (method === "PUT" && firstPut) {
+        firstPut = false;
+        sent.push({ method, url, body: null });
+        return new Promise<Response>((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          ),
+        );
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /pause talk\.mp4/i }));
+    fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    const before = calls().length;
+    fireEvent.click(screen.getByRole("button", { name: /resume talk\.mp4/i }));
+    await settle();
+    expect(calls().length).toBe(before);
+
+    deleted.resolve();
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await settle();
+    expect(calls().length).toBe(before);
+  });
+
+  it("Remove on a failed row cancels its session on the server", async () => {
+    const file = mp4();
+    mockApi(file.size);
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/parts")) {
+        sent.push({ method: "POST", url, body: null });
+        return json({ code: "INVALID_INPUT" }, 400);
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+    renderControl(slot({ regime: "OPT_OUT" }));
+    startUpload(file);
+    const remove = await screen.findByRole("button", {
+      name: /remove talk\.mp4/i,
+    });
+    fireEvent.click(remove);
+    await waitFor(() => expect(calls()).toContain("DELETE /s-1"));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
 });

@@ -36,6 +36,35 @@ const PART_ATTEMPTS = 5;
 const BACKOFF_BASE_MS = 1_000;
 /** Presigned part URLs live an hour; one older than this is signed again before use. */
 const PART_URL_REUSE_MS = 50 * 60 * 1000;
+/** A part PUT gives up after this plus its bytes at 64 KB/s, so a stalled one is retried. */
+const PART_PUT_FLOOR_MS = 60_000;
+const PART_PUT_FLOOR_BYTES_PER_SECOND = 64 * 1024;
+
+/** One PUT attempt's deadline: slow connections finish inside it, a stall does not. */
+const partPutDeadlineMs = (bytes: number) =>
+  PART_PUT_FLOOR_MS +
+  Math.ceil((bytes / PART_PUT_FLOOR_BYTES_PER_SECOND) * 1000);
+
+/** `call` under a signal that also fires at `ms`; only the outer signal means pause or cancel. */
+async function withAttemptDeadline<T>(
+  outer: AbortSignal,
+  ms: number,
+  call: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const attempt = new AbortController();
+  const onAbort = () => attempt.abort(outer.reason);
+  outer.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(
+    () => attempt.abort(new Error("The part upload stalled")),
+    ms,
+  );
+  try {
+    return await call(attempt.signal);
+  } finally {
+    clearTimeout(timer);
+    outer.removeEventListener("abort", onAbort);
+  }
+}
 
 /** A refused API call: the route's code and any fields it sent beside it. */
 export class UploadRequestError extends Error {
@@ -346,11 +375,12 @@ export async function sendMissingParts(
       signal.throwIfAborted();
       try {
         const url = await urlFor(partNumber, fresh);
-        const res: Response = await fetch(url, {
-          method: "PUT",
-          body,
+        const res: Response = await withAttemptDeadline(
           signal,
-        });
+          partPutDeadlineMs(body.size),
+          (attemptSignal) =>
+            fetch(url, { method: "PUT", body, signal: attemptSignal }),
+        );
         const action = partPutAction(res.status);
         if (action === "ok") return;
         fresh = action === "resign";

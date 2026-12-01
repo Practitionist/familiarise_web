@@ -176,6 +176,50 @@ describe("sendMissingParts", () => {
     ).rejects.toMatchObject({ code: "UPLOAD_CLOSED", status: 409 });
   });
 
+  it("gives up a stalled part PUT at its deadline and retries it, without a pause", async () => {
+    jest.useFakeTimers();
+    try {
+      const puts: string[] = [];
+      let stalled = false;
+      global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/parts")) {
+          const { partNumbers } = presignPartsBodySchema.parse(
+            JSON.parse(String(init.body)),
+          );
+          return Response.json({
+            parts: partNumbers.map((n) => ({
+              partNumber: n,
+              url: `https://r2/part/${n}`,
+            })),
+          });
+        }
+        puts.push(url);
+        if (url.endsWith("/1") && !stalled) {
+          stalled = true;
+          return new Promise<Response>((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            ),
+          );
+        }
+        return new Response(null, { status: 200 });
+      }) as unknown as typeof fetch;
+      const outer = new AbortController();
+      const done = sendMissingParts(PATH, session(), file, {
+        signal: outer.signal,
+        contentFingerprint: FINGERPRINT,
+        onProgress: () => undefined,
+        backoffMs: 1,
+      });
+      await jest.advanceTimersByTimeAsync(61_000);
+      expect(puts.filter((u) => u.endsWith("/1"))).toHaveLength(2);
+      await expect(done).resolves.toBeUndefined();
+      expect(outer.signal.aborted).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("pausing aborts the in-flight PUTs and sends nothing that would close the session", async () => {
     const controller = new AbortController();
     const calls: string[] = [];
