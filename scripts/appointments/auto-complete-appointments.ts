@@ -1441,7 +1441,7 @@ async function afterDrain(
   allErrors: string[],
 ): Promise<OutcomeQueueAge | null> {
   try {
-    // Owner decision — a needs-human item older than 72 h is warned about, throttled.
+    // A needs-human item older than 72 h is warned about, throttled.
     await alertStaleNeedsHuman(prisma, new Date());
   } catch (error) {
     allErrors.push(
