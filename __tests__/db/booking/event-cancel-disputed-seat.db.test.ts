@@ -543,6 +543,39 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     expect(await refundedPaise(seat.paymentId)).toBe(500_000);
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
   });
+
+  it("the incident's 2,000 already paid, 6,000 undelivered, 3,000 taken: 3,000 more is refunded once, the same 5,000 in all", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    await prisma.payment.update({
+      where: { id: seat.paymentId },
+      data: {
+        refundOwedKey: incidentRefundKey(
+          "inc-dbtier",
+          cls.occurrenceIds[0],
+          seat.userId,
+        ),
+        refundOwedPaise: 200_000,
+        refundOwedReason: "platform incident: delivered sessions voided",
+        refundOwedAt: new Date(Date.now() - 20 * 60_000),
+      },
+    });
+    await retryAutoRefunds({ limit: 50 });
+    expect(await refundsOf(seat.paymentId)).toEqual([200_000]);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+    await pastGrace(seat.paymentId);
+    await retryAutoRefunds({ limit: 50 });
+    await retryAutoRefunds({ limit: 50 });
+
+    expect((await refundsOf(seat.paymentId)).sort((a, b) => a - b)).toEqual([
+      200_000, 300_000,
+    ]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
 });
 
 describe("a class session voided while the payment's dispute waits for its figure: an 8,000-rupee seat, 2 of 8 delivered, 1,000 a session", () => {

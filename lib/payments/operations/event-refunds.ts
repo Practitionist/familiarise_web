@@ -48,6 +48,7 @@ import {
   occurrenceRefundsPaise,
   releasedSeatOwedPaise,
   releasedSeatRefundPaise,
+  undeliveredSessionRefundsPaise,
   seriesCancelRefundPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
@@ -695,7 +696,11 @@ export async function releasedSeatOwedTx(
   }
   const amountPaise = releasedSeatOwedPaise({
     undeliveredPaise: Number(refundPaise),
-    occurrenceRefundsPaise: await occurrenceRefundsPaise(tx, payment.id),
+    // A seat a dispute's figure ended keeps an incident's refund apart from its undelivered share.
+    occurrenceRefundsPaise:
+      args.lessReturnedPaise === undefined
+        ? await occurrenceRefundsPaise(tx, payment.id)
+        : await undeliveredSessionRefundsPaise(tx, payment.id),
     payment,
     lessReturnedPaise: args.lessReturnedPaise,
   });

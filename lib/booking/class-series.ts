@@ -576,3 +576,26 @@ export async function occurrenceRefundsPaise(
     (await occurrenceRefundsByPayment(db, [paymentId])).get(paymentId) ?? 0
   );
 }
+
+/** What one payment already got back for its own undelivered sessions; an incident's refund is a separate obligation. */
+export async function undeliveredSessionRefundsPaise(
+  db: Pick<Tx, "refund">,
+  paymentId: string,
+): Promise<number> {
+  const rows = await db.refund.findMany({
+    where: {
+      paymentId,
+      status: { in: ["SUCCEEDED", "PENDING"] },
+      OR: PAYMENT_KEYED_PREFIXES.map((prefix) => ({
+        dedupeKey: { startsWith: prefix },
+      })),
+    },
+    select: { dedupeKey: true, amountPaise: true },
+  });
+  return rows
+    .filter(
+      (r) =>
+        r.dedupeKey && returnsUndeliveredSessionsOf(r.dedupeKey, paymentId),
+    )
+    .reduce((sum, r) => sum + Number(r.amountPaise), 0);
+}
