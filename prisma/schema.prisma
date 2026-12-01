@@ -2333,9 +2333,8 @@ model OrganizationPayout {
   /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
   /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
   debitAccountHash      String?
-  /// The fund account the first send was addressed to, so a later lookup or an operator's bind
-  /// is checked against what was sent, not against the account row as it reads now.
-  /// Reserved: nothing writes or reads it yet.
+  /// Fund account the first send was addressed to, stamped once with debitAccountHash by its transaction;
+  /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
   mustPayByDate         DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
@@ -6807,9 +6806,8 @@ model ConsultantPayout {
   /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
   /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
   debitAccountHash      String?
-  /// The fund account the first send was addressed to, so a later lookup or an operator's bind
-  /// is checked against what was sent, not against the account row as it reads now.
-  /// Reserved: nothing writes or reads it yet.
+  /// Fund account the first send was addressed to, stamped once with debitAccountHash by its transaction;
+  /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
   // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or

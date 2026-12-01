@@ -53,12 +53,17 @@ import {
 } from "../../../lib/payments/payouts/razorpay-payouts";
 import {
   createPayoutBatch,
+  handlePayoutWebhook,
   markConsultantPayoutReversed,
+  processPayoutById,
   resolveParkedConsultantPayout,
 } from "../../../lib/payments/payouts/payout-service";
 import {
+  applyOrgGatewayStatus,
+  createOrgPayoutBatch,
   getOrgPayoutEligibility,
   markOrgPayoutReversed,
+  processOrgPayout,
   resolveParkedOrgPayout,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../../scripts/payouts/handle-stuck-payouts";
@@ -553,6 +558,321 @@ describe("the organisation rail", () => {
     expect(await getOrgPayoutEligibility(org.id)).toMatchObject({
       eligible: false,
       payoutAccountStatus: "SUSPENDED",
+    });
+  });
+});
+
+/**
+ * A first send paid at RazorpayX whose reply was lost: the account's metadata is
+ * edited afterwards and the debit account rotated, so the payout is parked; an
+ * operator holding the exact transfer binds it against the destination the
+ * send recorded, not against the account row as it reads now.
+ */
+describe("the first send's destination is recorded on the payout", () => {
+  const ROTATED_ACCOUNT = "2323230099998888";
+  const lostReply = () =>
+    createPayout.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+  /** A day passes, the account's metadata is edited and the debit account is rotated. */
+  async function laterOnARotatedAccount(
+    table: "ConsultantPayout" | "OrganizationPayout",
+    payoutId: string,
+    editAccount: () => Promise<unknown>,
+  ) {
+    await editAccount();
+    const dayAgo = new Date(Date.now() - TWO_DAYS_MS);
+    if (table === "ConsultantPayout") {
+      await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
+    } else {
+      await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
+    }
+    const configured = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = ROTATED_ACCOUNT;
+    try {
+      const run = await handleStuckPayouts({ limit: 500 });
+      expect(run.parked).toContain(payoutId);
+    } finally {
+      process.env.RAZORPAYX_ACCOUNT_NUMBER = configured;
+    }
+  }
+  const transfer = (
+    payoutId: string,
+    amount: number,
+    fundAccountId: string | null,
+  ) => {
+    const gatewayPayoutId = `pout_${randomUUID()}`;
+    fetchPayout.mockImplementation(async (id: string) => {
+      if (id !== gatewayPayoutId) throw new Error("not this suite's payout");
+      return {
+        id,
+        status: "processed",
+        amount,
+        currency: "INR",
+        reference_id: payoutId,
+        fund_account_id: fundAccountId,
+      };
+    });
+    return gatewayPayoutId;
+  };
+
+  describe("the consultant rail", () => {
+    async function sentAndParked() {
+      const { host, buyer, account } = await seedPayee();
+      const earning = await seedReadyEarning(
+        host.consultantProfileId,
+        buyer.userId,
+      );
+      const payout = await batch(host.consultantProfileId);
+      await prisma.consultantPayout.update({
+        where: { id: payout.id },
+        data: { status: "APPROVED", approvedBy: "admin_dbtier" },
+        select: { id: true },
+      });
+      mine.add(payout.id);
+      lostReply();
+      await processPayoutById(payout.id);
+      const sent = await payoutOf(payout.id);
+      expect(sent).toMatchObject({
+        status: "PROCESSING",
+        providerPayoutId: null,
+        sentFundAccountId: account.razorpayFundAccId,
+      });
+      await laterOnARotatedAccount("ConsultantPayout", payout.id, () =>
+        prisma.payoutAccount.update({
+          where: { id: account.id },
+          data: { bankName: "Renamed branch" },
+          select: { id: true },
+        }),
+      );
+      expect((await payoutOf(payout.id)).needsReconciliationAt).toBeInstanceOf(
+        Date,
+      );
+      return { account, earning, payoutId: payout.id, net: sent.netAmount! };
+    }
+
+    it("binds the transfer to the recorded destination and settles it normally", async () => {
+      const s = await sentAndParked();
+      const gatewayPayoutId = transfer(
+        s.payoutId,
+        s.net,
+        s.account.razorpayFundAccId,
+      );
+
+      await resolveParkedConsultantPayout(s.payoutId, "admin_dbtier", {
+        outcome: "PAID",
+        gatewayPayoutId,
+        reason: "RazorpayX shows the transfer under this reference",
+      });
+      await handlePayoutWebhook(
+        "RAZORPAY",
+        gatewayPayoutId,
+        "COMPLETED",
+        undefined,
+        "UTR000111222",
+      );
+
+      expect(await payoutOf(s.payoutId)).toMatchObject({
+        status: "COMPLETED",
+        providerPayoutId: gatewayPayoutId,
+        needsReconciliationAt: null,
+      });
+      expect(await earningOf(s.earning.earningId)).toMatchObject({
+        status: "PAID",
+        payoutId: s.payoutId,
+      });
+    });
+
+    it("refuses a transfer to another destination, and a payout sent before the destination was recorded", async () => {
+      const s = await sentAndParked();
+      const elsewhere = transfer(s.payoutId, s.net, `fa_other_${randomUUID()}`);
+      await expect(
+        resolveParkedConsultantPayout(s.payoutId, "admin_dbtier", {
+          outcome: "PAID",
+          gatewayPayoutId: elsewhere,
+          reason: "statement",
+        }),
+      ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_DESTINATION_MISMATCH" });
+
+      await prisma.consultantPayout.update({
+        where: { id: s.payoutId },
+        data: { sentFundAccountId: null },
+        select: { id: true },
+      });
+      const original = transfer(s.payoutId, s.net, s.account.razorpayFundAccId);
+      await expect(
+        resolveParkedConsultantPayout(s.payoutId, "admin_dbtier", {
+          outcome: "PAID",
+          gatewayPayoutId: original,
+          reason: "statement",
+        }),
+      ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_DESTINATION_UNKNOWN" });
+      expect(await payoutOf(s.payoutId)).toMatchObject({
+        status: "PROCESSING",
+        providerPayoutId: null,
+      });
+    });
+  });
+
+  describe("the organisation rail", () => {
+    async function sentAndParked() {
+      const buyer = await seedConsultee();
+      const org = await prisma.organization.create({
+        data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
+        select: { id: true },
+      });
+      const account = await prisma.organizationPayoutAccount.create({
+        data: {
+          organizationId: org.id,
+          accountHolderName: "Host org",
+          accountNumberEncrypted: "",
+          accountNumberLast4: "4321",
+          bankName: "Test Bank",
+          ifscCode: "TEST0000001",
+          razorpayFundAccountId: `fa_dbtier_${randomUUID()}`,
+          status: "VERIFIED",
+          verifiedAt: new Date(Date.now() - 3 * TWO_DAYS_MS),
+        },
+        select: { id: true, razorpayFundAccountId: true },
+      });
+      await prisma.$executeRaw`UPDATE "OrganizationPayoutAccount" SET "updatedAt" = ${new Date(Date.now() - 3 * TWO_DAYS_MS)} WHERE id = ${account.id}`;
+      const payment = await seedCardPayment(buyer.userId);
+      const earning = await prisma.organizationEarnings.create({
+        data: {
+          organizationId: org.id,
+          paymentId: payment.id,
+          grossAmountPaise: BigInt(50_000),
+          platformFeePaise: BigInt(10_000),
+          orgSharePaise: BigInt(SHARE),
+          consultantSharePaise: BigInt(0),
+          status: "READY",
+          holdUntil: null,
+        },
+        select: { id: true },
+      });
+      const minted = await createOrgPayoutBatch(
+        org.id,
+        new Date(Date.now() - TWO_DAYS_MS),
+        new Date(Date.now() + 60_000),
+      );
+      await prisma.organizationPayout.update({
+        where: { id: minted.payoutId },
+        data: {
+          status: "APPROVED",
+          approvedBy: "admin_dbtier",
+          orgApprovedBy: "owner_dbtier",
+        },
+        select: { id: true },
+      });
+      mine.add(minted.payoutId);
+      lostReply();
+      await expect(processOrgPayout(minted.payoutId)).rejects.toThrow(
+        "ETIMEDOUT",
+      );
+      const sent = await prisma.organizationPayout.findUniqueOrThrow({
+        where: { id: minted.payoutId },
+        select: {
+          status: true,
+          gatewayPayoutId: true,
+          sentFundAccountId: true,
+          amountPaise: true,
+        },
+      });
+      expect(sent).toMatchObject({
+        status: "PROCESSING",
+        gatewayPayoutId: null,
+        sentFundAccountId: account.razorpayFundAccountId,
+      });
+      await laterOnARotatedAccount("OrganizationPayout", minted.payoutId, () =>
+        prisma.organizationPayoutAccount.update({
+          where: { id: account.id },
+          data: { bankName: "Renamed branch" },
+          select: { id: true },
+        }),
+      );
+      return {
+        account,
+        earningId: earning.id,
+        payoutId: minted.payoutId,
+        amount: sent.amountPaise,
+      };
+    }
+    const orgPayout = (id: string) =>
+      prisma.organizationPayout.findUniqueOrThrow({
+        where: { id },
+        select: {
+          status: true,
+          gatewayPayoutId: true,
+          needsReconciliationAt: true,
+        },
+      });
+
+    it("binds the transfer to the recorded destination and settles it normally", async () => {
+      const s = await sentAndParked();
+      const gatewayPayoutId = transfer(
+        s.payoutId,
+        s.amount,
+        s.account.razorpayFundAccountId,
+      );
+
+      await resolveParkedOrgPayout(s.payoutId, "admin_dbtier", {
+        outcome: "PAID",
+        gatewayPayoutId,
+        reason: "RazorpayX shows the transfer under this reference",
+      });
+      await applyOrgGatewayStatus(s.payoutId, {
+        kind: "COMPLETED",
+        gatewayStatus: "processed",
+        utr: "UTR000333444",
+      });
+
+      expect(await orgPayout(s.payoutId)).toMatchObject({
+        status: "COMPLETED",
+        gatewayPayoutId,
+        needsReconciliationAt: null,
+      });
+      expect(
+        await prisma.organizationEarnings.findUniqueOrThrow({
+          where: { id: s.earningId },
+          select: { status: true, orgPayoutId: true },
+        }),
+      ).toEqual({ status: "PAID", orgPayoutId: s.payoutId });
+    });
+
+    it("refuses a transfer to another destination, and a payout sent before the destination was recorded", async () => {
+      const s = await sentAndParked();
+      const elsewhere = transfer(
+        s.payoutId,
+        s.amount,
+        `fa_other_${randomUUID()}`,
+      );
+      await expect(
+        resolveParkedOrgPayout(s.payoutId, "admin_dbtier", {
+          outcome: "PAID",
+          gatewayPayoutId: elsewhere,
+          reason: "statement",
+        }),
+      ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_DESTINATION_MISMATCH" });
+
+      await prisma.organizationPayout.update({
+        where: { id: s.payoutId },
+        data: { sentFundAccountId: null },
+        select: { id: true },
+      });
+      const original = transfer(
+        s.payoutId,
+        s.amount,
+        s.account.razorpayFundAccountId,
+      );
+      await expect(
+        resolveParkedOrgPayout(s.payoutId, "admin_dbtier", {
+          outcome: "PAID",
+          gatewayPayoutId: original,
+          reason: "statement",
+        }),
+      ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_DESTINATION_UNKNOWN" });
+      expect(await orgPayout(s.payoutId)).toMatchObject({
+        status: "PROCESSING",
+        gatewayPayoutId: null,
+      });
     });
   });
 });

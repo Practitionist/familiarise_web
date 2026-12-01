@@ -1827,7 +1827,7 @@ async function processSinglePayout(
             },
           });
           if (written.count === 0) return { kind: "moved" };
-          await stampFirstSendDebitAccount(tx.consultantPayout, payout.id);
+          await stampFirstSend(tx.consultantPayout, payout.id, account);
           return { kind: "staged", account };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -2001,16 +2001,18 @@ const NOTHING_WITHHELD = {
   tdsCreditPaise: 0,
 } satisfies Prisma.ConsultantPayoutUpdateManyMutationInput;
 
-/** Records the debit account of a payout's first send, once: a retry never overwrites it. */
-async function stampFirstSendDebitAccount(
+/** Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. */
+async function stampFirstSend(
   payouts: Pick<Tx["consultantPayout"], "updateMany">,
   payoutId: string,
+  account: PayoutDestination,
 ): Promise<void> {
-  const debitAccountHash = debitAccountFingerprint();
-  if (!debitAccountHash) return;
   await payouts.updateMany({
-    where: { id: payoutId, debitAccountHash: null },
-    data: { debitAccountHash },
+    where: { id: payoutId, debitAccountHash: null, sentFundAccountId: null },
+    data: {
+      debitAccountHash: debitAccountFingerprint() ?? undefined,
+      sentFundAccountId: account.razorpayFundAccId,
+    },
   });
 }
 
@@ -2120,6 +2122,7 @@ export async function resolveParkedConsultantPayout(
       currency: true,
       needsReconciliationAt: true,
       tdsDeductedAt: true,
+      sentFundAccountId: true,
       payoutAccount: { select: { razorpayFundAccId: true, updatedAt: true } },
     },
   });
@@ -2171,7 +2174,7 @@ export async function resolveParkedConsultantPayout(
       stagedAmountPaise: row.netAmount,
       currency: row.currency,
       firstSendFundAccountId: firstSendFundAccount(
-        row.tdsDeductedAt,
+        row,
         row.payoutAccount && {
           fundAccountId: row.payoutAccount.razorpayFundAccId,
           updatedAt: row.payoutAccount.updatedAt,
@@ -2248,11 +2251,13 @@ function consultantMoneyChecks(
 /**
  * The destination of a staged retry. The staged body took its fund account and
  * mode from the account row, so a row written since the first submission
- * (`updatedAt` after `tdsDeductedAt`), or one whose last write is unknown, may
- * no longer give the same body.
+ * (`updatedAt` after `tdsDeductedAt`), one whose last write is unknown, or one
+ * naming another fund account than the first send recorded may no longer give
+ * the same body.
  */
 function stagedRetryDestination(payout: {
   tdsDeductedAt: Date | null;
+  sentFundAccountId: string | null;
   payoutAccount: PayoutDestination | null;
   consultantProfile: { payoutAccounts?: PayoutDestination[] };
 }): PayoutDestinationCheck {
@@ -2267,7 +2272,9 @@ function stagedRetryDestination(payout: {
   if (
     !payout.tdsDeductedAt ||
     !account.updatedAt ||
-    account.updatedAt > payout.tdsDeductedAt
+    account.updatedAt > payout.tdsDeductedAt ||
+    (payout.sentFundAccountId !== null &&
+      account.razorpayFundAccId !== payout.sentFundAccountId)
   ) {
     return {
       kind: "changed",

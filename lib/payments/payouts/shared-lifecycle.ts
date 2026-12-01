@@ -551,15 +551,20 @@ export type GatewayPayoutFacts =
     };
 
 /**
- * The fund account a payout's first send went to: its account's, while that
- * account row is unwritten since the first submission; otherwise unknown.
+ * The fund account a payout's first send went to: the one that send recorded
+ * (`sentFundAccountId`). A payout sent before the record existed falls back to
+ * its account's, while that row is unwritten since the first submission;
+ * otherwise unknown.
  */
 export function firstSendFundAccount(
-  tdsDeductedAt: Date | null,
+  payout: { sentFundAccountId: string | null; tdsDeductedAt: Date | null },
   account: { fundAccountId: string | null; updatedAt: Date } | null,
 ): string | null {
-  if (!tdsDeductedAt || !account?.fundAccountId) return null;
-  return account.updatedAt > tdsDeductedAt ? null : account.fundAccountId;
+  if (payout.sentFundAccountId) return payout.sentFundAccountId;
+  if (!payout.tdsDeductedAt || !account?.fundAccountId) return null;
+  return account.updatedAt > payout.tdsDeductedAt
+    ? null
+    : account.fundAccountId;
 }
 
 /**
@@ -620,7 +625,7 @@ export function assertGatewayPayoutIsOurs(
   if (!ours.firstSendFundAccountId) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
-      "The fund account this payout was first sent to is not on record (its account has none, or was written after the first submission), so it was not bound.",
+      "The fund account this payout was first sent to is not on record (the send predates that record, and its account has none or was written after the first submission), so it was not bound.",
     );
   }
   if (facts.fundAccountId !== ours.firstSendFundAccountId) {

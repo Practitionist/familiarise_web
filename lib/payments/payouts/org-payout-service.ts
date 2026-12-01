@@ -860,8 +860,9 @@ async function processOrgPayoutClaim(
             },
             data: { status: "PROCESSING", tdsDeductedAt: new Date() },
           });
-          if (claim.count > 0) {
-            await stampFirstSendDebitAccount(tx, payoutId);
+          const claimedDestination = destination as OrgPayoutDestination | null;
+          if (claim.count > 0 && claimedDestination) {
+            await stampFirstSend(tx, payoutId, claimedDestination);
           }
           if (claim.count === 0) {
             const status = await readOrgPayoutCurrentStatus(tx, payoutId);
@@ -986,6 +987,14 @@ async function processOrgPayoutClaim(
     destination: async () => {
       const check = await orgPayoutAccountRefusal(prisma, freshRow);
       if (check.kind !== "ok") return { kind: "refused", reason: check.reason };
+      // The send goes only where the claim recorded it would.
+      if (check.destination.fundAccountId !== freshRow.sentFundAccountId) {
+        return {
+          kind: "refused",
+          reason:
+            "PAYOUT_ACCOUNT_CHANGED: the fund account read at the send is not the one the claim recorded",
+        };
+      }
       freshDestination = check.destination;
       return { kind: "ok" };
     },
@@ -1099,6 +1108,7 @@ type OrgPayoutDestinationRow = {
   retryCount: number;
   tdsDeductedAt: Date | null;
   debitAccountHash: string | null;
+  sentFundAccountId: string | null;
   failureReason: string | null;
   needsReconciliationAt: Date | null;
   organization: { name: string };
@@ -1130,6 +1140,7 @@ async function readOrgPayoutDestinationRow(
       retryCount: true,
       tdsDeductedAt: true,
       debitAccountHash: true,
+      sentFundAccountId: true,
       failureReason: true,
       needsReconciliationAt: true,
       organization: { select: { name: true } },
@@ -1291,16 +1302,18 @@ function orgMoneyChecks(
   };
 }
 
-/** Records the debit account the claim's send goes out under, once: a retry never overwrites it. */
-async function stampFirstSendDebitAccount(
+/** Records the debit account and the fund account the claim's send goes out under, once: a retry never overwrites them. */
+async function stampFirstSend(
   tx: Tx,
   payoutId: string,
+  destination: OrgPayoutDestination,
 ): Promise<void> {
-  const debitAccountHash = debitAccountFingerprint();
-  if (!debitAccountHash) return;
   await tx.organizationPayout.updateMany({
-    where: { id: payoutId, debitAccountHash: null },
-    data: { debitAccountHash },
+    where: { id: payoutId, debitAccountHash: null, sentFundAccountId: null },
+    data: {
+      debitAccountHash: debitAccountFingerprint() ?? undefined,
+      sentFundAccountId: destination.fundAccountId,
+    },
   });
 }
 
@@ -1464,7 +1477,9 @@ export async function retryStagedOrgPayout(
               if (check.kind !== "ok") return check;
               if (
                 !row.tdsDeductedAt ||
-                check.accountUpdatedAt > row.tdsDeductedAt
+                check.accountUpdatedAt > row.tdsDeductedAt ||
+                (row.sentFundAccountId !== null &&
+                  check.destination.fundAccountId !== row.sentFundAccountId)
               ) {
                 return {
                   kind: "changed",
@@ -1566,6 +1581,7 @@ export async function resolveParkedOrgPayout(
       currency: true,
       needsReconciliationAt: true,
       tdsDeductedAt: true,
+      sentFundAccountId: true,
       orgPayoutAccount: {
         select: { razorpayFundAccountId: true, updatedAt: true },
       },
@@ -1624,7 +1640,7 @@ export async function resolveParkedOrgPayout(
       stagedAmountPaise: row.amountPaise,
       currency: row.currency,
       firstSendFundAccountId: firstSendFundAccount(
-        row.tdsDeductedAt,
+        row,
         row.orgPayoutAccount && {
           fundAccountId: row.orgPayoutAccount.razorpayFundAccountId,
           updatedAt: row.orgPayoutAccount.updatedAt,

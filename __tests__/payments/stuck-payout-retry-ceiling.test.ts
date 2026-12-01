@@ -343,6 +343,7 @@ beforeEach(() => {
     failureReason: null,
     needsReconciliationAt: null,
     debitAccountHash: debitAccountFingerprint(),
+    sentFundAccountId: "fa_1",
     updatedAt: new Date(0),
     payoutAccount: {
       razorpayFundAccId: "fa_1",
@@ -517,6 +518,12 @@ describe("the retry passes the send gate", () => {
       "an account whose last write is unknown",
       () => {
         delete (mockPayout.payoutAccount as Row).updatedAt;
+      },
+    ],
+    [
+      "an account that now names another fund account than the first send went to",
+      () => {
+        (mockPayout.payoutAccount as Row).razorpayFundAccId = "fa_2";
       },
     ],
   ])(
@@ -981,9 +988,10 @@ describe("an operator resolves a parked payout", () => {
       "GATEWAY_PAYOUT_DESTINATION_MISSING",
     ],
     [
-      "our reference while the account was written after the first submission",
+      "our reference, sent before the destination was recorded, while the account was written after the first submission",
       {},
       () => {
+        mockPayout.sentFundAccountId = null;
         (mockPayout.payoutAccount as Row).updatedAt = new Date();
       },
       "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
@@ -1646,6 +1654,7 @@ describe("two deploys configured with different debit accounts", () => {
       netAmount: null,
       tdsDeductedAt: null,
       debitAccountHash: null,
+      sentFundAccountId: null,
     });
     mockTrail = ["APPROVED"];
 

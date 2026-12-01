@@ -316,6 +316,7 @@ function addPayout(id: string, over: Row = {}): Row {
     // A claimed payout recorded the debit account its first send went out under.
     debitAccountHash:
       over.status === "PROCESSING" ? debitAccountFingerprint() : null,
+    sentFundAccountId: over.status === "PROCESSING" ? "fa_org" : null,
     orgPayoutAccount: {
       status: "VERIFIED",
       razorpayFundAccountId: "fa_org",
@@ -476,6 +477,12 @@ describe("a stale payout the gateway never received", () => {
         (p.orgPayoutAccount as Row).updatedAt = new Date();
       },
     ],
+    [
+      "an account that now names another fund account than the first send went to",
+      (p) => {
+        (p.orgPayoutAccount as Row).razorpayFundAccountId = "fa_new";
+      },
+    ],
   ])(
     "%s parks it for a person: a none never releases a payout that may have been sent",
     async (_label, arrange) => {
@@ -616,6 +623,7 @@ describe("the first send records its debit account", () => {
 
     expect(createPayout).toHaveBeenCalledTimes(1);
     expect(payout.debitAccountHash).toBe(debitAccountFingerprint());
+    expect(payout.sentFundAccountId).toBe("fa_org");
   });
 });
 
@@ -798,9 +806,10 @@ describe("an operator resolves a parked organisation payout", () => {
       "GATEWAY_PAYOUT_DESTINATION_MISSING",
     ],
     [
-      "our reference while the account was written after the first submission",
+      "our reference, sent before the destination was recorded, while the account was written after the first submission",
       {},
       (p) => {
+        p.sentFundAccountId = null;
         (p.orgPayoutAccount as Row).updatedAt = new Date();
       },
       "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
