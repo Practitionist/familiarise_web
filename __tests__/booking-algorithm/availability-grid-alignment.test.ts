@@ -209,14 +209,16 @@ describe("custom windows", () => {
 describe("what the seed relies on", () => {
   it("writes whole-hour rows, so the guard refuses nothing it produces", () => {
     // prisma/seedFiles/5a-create-availability-windows.ts picks from a business
-    // hours list whose every entry is `minute: 0` and adds a whole hour, so
-    // every seeded start and end is a multiple of 30. If the seed ever grows a
-    // :15 entry, this is the assertion that says so.
+    // hours list whose every entry is `minute: 0` and adds 1, 2 or 4 hours
+    // (cut at the next whole-hour start), so every seeded start and end is a
+    // multiple of 30. If the seed ever grows a :15 entry, this says so.
     const businessHours = [9, 10, 11, 14, 15, 16, 17];
     for (const hour of businessHours) {
       const start = hour * 60;
       expect(start % AVAILABILITY_GRID_MINUTES).toBe(0);
-      expect((start + 60) % AVAILABILITY_GRID_MINUTES).toBe(0);
+      for (const length of [60, 120, 240]) {
+        expect((start + length) % AVAILABILITY_GRID_MINUTES).toBe(0);
+      }
     }
   });
 });
