@@ -1048,27 +1048,34 @@ async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   );
 }
 
-async function deleteOrphanKeys(keys: string[], failures: string[]) {
+/** One R2 call's signal: the per-call cap, or sooner at the run's deadline. */
+const r2CallSignal = (run: StorageRun) =>
+  AbortSignal.timeout(
+    Math.max(0, Math.min(R2_CALL_TIMEOUT_MS, run.deadline - Date.now())),
+  );
+
+/** Deletes `keys` a chunk at a time; `finished` is false when the run's budget stopped it first. */
+async function deleteOrphanKeys(keys: string[], run: StorageRun) {
   let deleted = 0;
   for (let i = 0; i < keys.length; i += ORPHAN_DELETE_CONCURRENCY) {
+    if (run.outOfTime()) return { deleted, finished: false };
     const chunk = keys.slice(i, i + ORPHAN_DELETE_CONCURRENCY);
     const results = await Promise.all(
       chunk.map((key) =>
-        deleteR2Object({
-          key,
-          signal: AbortSignal.timeout(R2_CALL_TIMEOUT_MS),
-        }).catch((error: unknown) => ({
-          success: false,
-          error: errorText(error),
-        })),
+        deleteR2Object({ key, signal: r2CallSignal(run) }).catch(
+          (error: unknown) => ({
+            success: false,
+            error: errorText(error),
+          }),
+        ),
       ),
     );
     results.forEach((res, j) => {
       if (res.success) deleted++;
-      else failures.push(`${chunk[j]}: ${res.error ?? "delete failed"}`);
+      else run.failures.push(`${chunk[j]}: ${res.error ?? "delete failed"}`);
     });
   }
-  return deleted;
+  return { deleted, finished: true };
 }
 
 /** Records or clears one page's cursor in the refused list, newest last. */
@@ -1087,7 +1094,8 @@ function markOrphanPage(
  * One checkpointed page of `recordings/`: deletes objects older than two days
  * that no row names. Deletes nothing when no row names any key on the page or
  * when more than half the page would go, and keeps that page's cursor for staff
- * review; a listing or database error leaves the checkpoint where it was.
+ * review; a listing or database error, or a run budget spent before the last
+ * delete, leaves the checkpoint where it was, so the next run lists the page again.
  */
 async function deleteRecordingOrphanPage(
   run: StorageRun,
@@ -1098,7 +1106,7 @@ async function deleteRecordingOrphanPage(
   const page = await listR2Keys({
     prefix: RECORDINGS_PREFIX,
     maxKeys: ORPHAN_PAGE_KEYS,
-    signal: AbortSignal.timeout(R2_CALL_TIMEOUT_MS),
+    signal: r2CallSignal(run),
     ...(progress.orphans ? { startAfter: progress.orphans } : {}),
   });
   const next = page.truncated ? (page.keys.at(-1) ?? null) : null;
@@ -1125,7 +1133,9 @@ async function deleteRecordingOrphanPage(
   }
   markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
   if (orphans.length === 0 || run.result.orphanPageRefused) return;
-  run.result.orphansDeleted = await deleteOrphanKeys(orphans, run.failures);
+  const { deleted, finished } = await deleteOrphanKeys(orphans, run);
+  run.result.orphansDeleted = deleted;
+  if (!finished) progress.orphans = cursor || null;
 }
 
 /** The upload-session and bucket arms; each arm's error is one failure line, never a skipped retention run. */

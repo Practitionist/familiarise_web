@@ -802,6 +802,52 @@ describe("recordings bucket orphan page", () => {
     expect(failureReports()).toHaveLength(1);
   });
 
+  it("stops deleting when the run's budget runs out mid-page, and revisits the page next run", async () => {
+    const cursor = "recordings/m/attempt-1.mp4";
+    checkpoint.saved = JSON.stringify({
+      due: null,
+      lapsed: null,
+      copies: null,
+      orphans: cursor,
+    });
+    const named = Array.from({ length: 20 }, (_, i) =>
+      obj(`recordings/n${i}/attempt-1.mp4`, OLD),
+    );
+    const orphans = Array.from({ length: 20 }, (_, i) =>
+      obj(`recordings/o${i}/attempt-1.mp4`, OLD),
+    );
+    listPage([...named, ...orphans]);
+    r2.page.truncated = true;
+    store.recordingPaths = named.map((o) => o.key);
+    jest.useFakeTimers({
+      doNotFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "setImmediate",
+        "clearImmediate",
+        "nextTick",
+        "queueMicrotask",
+      ],
+    });
+    try {
+      // The first chunk's deletes end past the run's ten-minute budget.
+      r2.delete.mockImplementation(async () => {
+        jest.setSystemTime(Date.now() + 11 * MIN);
+        return { success: true };
+      });
+
+      const result = await expireRecordings();
+
+      expect(r2.delete).toHaveBeenCalledTimes(10);
+      expect(result.orphansDeleted).toBe(10);
+      expect(JSON.parse(result.checkpoint ?? "{}").orphans).toBe(cursor);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("deletes nothing and keeps its checkpoint when the database lookup fails", async () => {
     checkpoint.saved = JSON.stringify({
       due: null,
