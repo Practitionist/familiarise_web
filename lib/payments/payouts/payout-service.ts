@@ -1014,7 +1014,7 @@ export async function processApprovedPayouts(
     budgetMs?: number;
     lockTtlMs?: number;
     triggeredByUserId?: string;
-    /** Caps the disbursements one run attempts; skipped rows do not count. */
+    /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
     limit?: number;
   } = {},
 ): Promise<PayoutResult[]> {
@@ -1082,6 +1082,8 @@ export async function processApprovedPayouts(
       return [];
     }
 
+    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
+    let startedPaise = 0;
     for (const payout of disbursable) {
       if (
         opts.budgetMs !== undefined &&
@@ -1098,8 +1100,10 @@ export async function processApprovedPayouts(
       ) {
         break;
       }
+      if (startedPaise + payout.amount > batchTotalPaise) continue;
       const result = await processSinglePayout(payout, failures);
       results.push(result);
+      if (!result.skipped) startedPaise += payout.amount;
     }
 
     return results;

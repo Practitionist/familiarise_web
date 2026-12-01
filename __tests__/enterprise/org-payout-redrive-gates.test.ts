@@ -1282,6 +1282,22 @@ describe("one run, bounded gateway reads and a fair queue", () => {
     expect(createPayout).toHaveBeenCalledTimes(2);
   });
 
+  it("a held payout is passed, and no payout starts that would take the run past the total the balance check summed", async () => {
+    const at = (h: number) => ({ updatedAt: new Date(Date.now() - h * HOUR) });
+    addPayout("op_held", { amountPaise: 1_000_000, ...at(40) });
+    addPayout("op_b", { amountPaise: 1_000_000, ...at(30) });
+    addPayout("op_big", { amountPaise: 4_000_000, ...at(20) });
+    addPayout("op_d", { amountPaise: 1_000_000, ...at(10) });
+    mockDisputedPayments.add("op_held_pay_1");
+
+    await processPendingOrgPayouts({ limit: 2 });
+
+    // The balance check summed the oldest two: ₹20,000. ₹40,000 does not fit beside ₹10,000; the next ₹10,000 does.
+    expect(
+      createPayout.mock.calls.map(([body]) => (body as Row).referenceId),
+    ).toEqual(["op_b", "op_d"]);
+  });
+
   it("gives a payout never attempted its turn ahead of ones written more recently", async () => {
     const older = new Date(Date.now() - 48 * HOUR);
     for (const n of [1, 2, 3, 4, 5]) {

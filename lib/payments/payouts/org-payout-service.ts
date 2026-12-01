@@ -1706,7 +1706,7 @@ function staleProcessingOrgPayoutWhere(
   };
 }
 
-/** `limit` caps the claims plus failures per pass; an unclaimable row does not count. */
+/** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
 export async function processPendingOrgPayouts(
   opts: { limit?: number; triggeredByUserId?: string } = {},
 ): Promise<OrgProcessingResult> {
@@ -1734,10 +1734,8 @@ export async function processPendingOrgPayouts(
 
   // One balance read per run, for what this run can disburse, as on the consultant rail; reported once.
   const slice = disbursable.slice(0, opts.limit);
-  const balance = await assertPayoutBalance(
-    slice.reduce((s, p) => s + p.amountPaise, 0),
-    { report: false },
-  );
+  const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
+  const balance = await assertPayoutBalance(checkedPaise, { report: false });
   reportPayoutBalance(balance, { payoutIds: slice.map((p) => p.id) });
   if (!balance.ok) {
     console.warn(
@@ -1747,6 +1745,8 @@ export async function processPendingOrgPayouts(
 
   // Account refusals and shortfalls are reported once per run; each payout keeps its own reason.
   const refusals = createRunFailureReporter("payments");
+  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
+  let claimedPaise = 0;
   for (const p of balance.ok ? disbursable : []) {
     if (
       opts.limit !== undefined &&
@@ -1754,9 +1754,11 @@ export async function processPendingOrgPayouts(
     ) {
       break;
     }
+    if (claimedPaise + p.amountPaise > checkedPaise) continue;
     try {
       const out = await processOrgPayoutClaim(p.id);
       if (out.claimed || out.accountRefusal) result.advanced++;
+      if (out.claimed) claimedPaise += p.amountPaise;
       if (out.heldAtSend) {
         refusals.add(
           "org-payout.held-at-send",
@@ -1788,6 +1790,8 @@ export async function processPendingOrgPayouts(
         );
       }
     } catch (err) {
+      // The send may have left before the error, so its amount counts.
+      claimedPaise += p.amountPaise;
       reportSentryError(err, { subsystem: "payments" });
       const message = err instanceof Error ? err.message : String(err);
       result.errors.push(`OrgPayout ${p.id}: ${message}`);
