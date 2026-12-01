@@ -441,12 +441,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     await verdict(tx, "lost");
 
     expect(releaseParticipant).not.toHaveBeenCalled();
-    expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(
-      tx,
-      "pay-1",
-      300_000,
-      NOW,
-    );
+    expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(tx, "pay-1", 300_000);
   });
 
   it("lost with no figure after the event was already cancelled: the cancel's owed refund is kept whole for the figure to net", async () => {
@@ -486,10 +481,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
     expect(releasedSeatOwedTx).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({
-        lessDisputeReturn: true,
-        payment: expect.objectContaining({ disputes: [known] }),
-      }),
+      expect.objectContaining({ lessDisputeReturn: true }),
     );
     expect(stampRefundOwed).toHaveBeenCalledWith(
       tx,
@@ -518,9 +510,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
     await verdict(tx, "lost");
 
-    expect(netOwedOfDisputeReturn.mock.calls).toEqual([
-      [tx, "pay-1", 300_000, NOW],
-    ]);
+    expect(netOwedOfDisputeReturn.mock.calls).toEqual([[tx, "pay-1", 300_000]]);
     expect(order).toEqual(["net", "release"]);
   });
 

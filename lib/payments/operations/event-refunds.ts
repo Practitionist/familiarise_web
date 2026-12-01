@@ -6,6 +6,7 @@ import {
 } from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { getAppUrl } from "@/lib/url";
@@ -220,7 +221,7 @@ async function planEventSeats(
       }
       continue;
     }
-    const balance = refundableBalancePaise(Number(p.amount), p);
+    const balance = owedBalancePaise(Number(p.amount), p);
     const owed = Math.min(
       seatOwedPaise(ledger, p, balance, classEndPaid, unplacedBasis),
       balance,
@@ -640,7 +641,7 @@ export async function releasedSeatOwedTx(
       disputes: {
         amountPaise: number;
         status: string;
-        deductedAmountPaise?: number | null;
+        deductedAmountPaise: number | null;
       }[];
     };
     releasedAt: Date;

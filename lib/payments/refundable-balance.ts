@@ -94,3 +94,20 @@ export function refundableBalancePaise(
     rows.disputes.reduce((a, d) => a + disputeReturnedPaise(d), 0);
   return Math.max(0, grossPaise - alreadyReturned);
 }
+
+/**
+ * The balance an owed refund is stamped on: a dispute still waiting for its
+ * figure is left out, so the marker waits whole and the figure nets it once.
+ */
+export function owedBalancePaise(
+  grossPaise: number,
+  rows: {
+    refunds: AmountWithStatus[];
+    disputes: (AmountWithStatus & { deductedAmountPaise: number | null })[];
+  },
+): number {
+  return refundableBalancePaise(grossPaise, {
+    refunds: rows.refunds,
+    disputes: rows.disputes.filter((d) => !disputeAwaitsFigure(d)),
+  });
+}

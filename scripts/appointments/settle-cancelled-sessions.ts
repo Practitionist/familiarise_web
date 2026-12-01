@@ -49,7 +49,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
-  disputeAwaitsFigure,
+  owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -1379,10 +1379,7 @@ export function planEndMarker(
   total: number,
 ): RefundOwedMarker | null {
   if (unused <= 0 || total <= 0) return null;
-  const balance = refundableBalancePaise(payment.amount, {
-    refunds: payment.refunds,
-    disputes: payment.disputes.filter((d) => !disputeAwaitsFigure(d)),
-  });
+  const balance = owedBalancePaise(payment.amount, payment);
   const returned = payment.amount - balance;
   const share = Math.floor((payment.amount * Math.min(unused, total)) / total);
   const amountPaise = Math.min(share - returned, balance);

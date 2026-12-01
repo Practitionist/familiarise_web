@@ -11,7 +11,7 @@ import type { Tx } from "@/lib/prisma";
 import { recordSystemError } from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
+  owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 
 /** Rupees with two decimals, for operator copy. */
@@ -153,7 +153,7 @@ async function planOwedRestore(
     },
   });
   if (!payment) return { kind: "nothing" };
-  const refundable = refundableBalancePaise(Number(payment.amount), payment);
+  const refundable = owedBalancePaise(Number(payment.amount), payment);
   const owedNow =
     payment.refundOwedPaise === null ? null : Number(payment.refundOwedPaise);
   if (payment.refundOwedKey === settled.key) {

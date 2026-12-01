@@ -391,7 +391,6 @@ const VERDICT_SELECT = {
     select: {
       ...REFUNDABLE_BALANCE_SELECT.disputes.select,
       id: true,
-      decidedAt: true,
     },
   },
   appointment: {
@@ -462,7 +461,6 @@ export async function applyDisputeVerdictToBooking(
         tx,
         payment.id,
         disputeReturnedPaise(dispute),
-        dispute.decidedAt,
       );
     }
     await endDisputedSeat(tx, booking.id, payment, args);
@@ -588,11 +586,7 @@ async function endDisputedSeat(
   const owed = await releasedSeatOwedTx(tx, {
     appointmentId,
     userId: payment.userId,
-    // A dispute with no figure yet is left out: its figure nets the marker when it arrives.
-    payment: {
-      ...payment,
-      disputes: payment.disputes.filter((d) => !disputeAwaitsFigure(d)),
-    },
+    payment,
     releasedAt: args.now,
     cause: "payment dispute lost",
     lessDisputeReturn: true,

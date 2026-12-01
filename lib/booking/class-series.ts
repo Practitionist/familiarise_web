@@ -28,8 +28,9 @@ import type {
 
 import type { Tx } from "@/lib/prisma";
 import {
+  disputeAwaitsFigure,
   disputeReturnedPaise,
-  refundableBalancePaise,
+  owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { classEnrolmentFrom } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
@@ -225,20 +226,22 @@ export function releasedSeatOwedPaise(args: {
     disputes: {
       amountPaise: number;
       status: string;
-      deductedAmountPaise?: number | null;
+      deductedAmountPaise: number | null;
     }[];
   };
   lessDisputeReturn?: boolean;
 }): number {
   const { payment } = args;
   const returnedByBank = args.lessDisputeReturn
-    ? payment.disputes.reduce((sum, d) => sum + disputeReturnedPaise(d), 0)
+    ? payment.disputes
+        .filter((d) => !disputeAwaitsFigure(d))
+        .reduce((sum, d) => sum + disputeReturnedPaise(d), 0)
     : 0;
   return Math.max(
     0,
     Math.min(
       args.undeliveredPaise - args.occurrenceRefundsPaise - returnedByBank,
-      refundableBalancePaise(Number(payment.amount), payment),
+      owedBalancePaise(Number(payment.amount), payment),
     ),
   );
 }

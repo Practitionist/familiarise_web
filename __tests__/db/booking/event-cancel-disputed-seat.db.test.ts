@@ -27,6 +27,10 @@ import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 import { readDisputesAwaitingFigure } from "../../../lib/backoffice/needs-human";
 import {
+  leaveEventSeat,
+  quoteSeatLeave,
+} from "../../../lib/booking/seat-leave";
+import {
   driveRefundOwed,
   markerFromRow,
   REFUND_OWED_SELECT,
@@ -416,6 +420,79 @@ describe("a figure-less close that commits while the owed refund is being driven
       await retryAutoRefunds({ limit: 50 });
 
       expect(await refundsOf(seat.paymentId)).toEqual([refunded]);
+      expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    },
+  );
+});
+
+describe("a verdict with no figure, then the seat ends: an 8,000-rupee seat, 2 of 8 delivered, 3,000 taken", () => {
+  const OWNER = { price: 800_000, sessions: 8, delivered: 2 };
+  const TAKEN = 300_000;
+  const STATUSES = [["lost"], ["closed"]] as const;
+
+  /** A class with one paid seat under a dispute. */
+  async function disputedSeat() {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+    return { host, cls, seat, disputeId: dispute.disputeId };
+  }
+
+  /** The figure delivered twice, then two sweeps past the grace. */
+  async function figureArrives(
+    status: string,
+    disputeId: string,
+    paymentId: string,
+  ) {
+    await handleDisputeUpdated(disputeId, status, null, null, TAKEN);
+    await handleDisputeUpdated(disputeId, status, null, null, TAKEN);
+    await pastGrace(paymentId);
+    await retryAutoRefunds({ limit: 50 });
+    await retryAutoRefunds({ limit: 50 });
+  }
+
+  it.each(STATUSES)(
+    "%s, then the host cancels the class: the 6,000 waits whole and 3,000 is refunded once",
+    async (status) => {
+      const { host, cls, seat, disputeId } = await disputedSeat();
+      await handleDisputeUpdated(disputeId, status, null, null, null);
+
+      expect((await hostCancels(host, cls.appointmentId)).status).toBe(200);
+      expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(600_000);
+
+      await figureArrives(status, disputeId, seat.paymentId);
+
+      expect(await refundsOf(seat.paymentId)).toEqual([600_000 - TAKEN]);
+      expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    },
+  );
+
+  it.each(STATUSES)(
+    "%s, then the learner leaves: the leave's refund waits whole and comes off by 3,000 once",
+    async (status) => {
+      const { cls, seat, disputeId } = await disputedSeat();
+      const quote = await quoteSeatLeave("class", cls.classId, seat.userId);
+      if (!quote.seated) throw new Error("the learner holds no seat");
+      expect(quote.estimatedRefundPaise).toBeGreaterThan(TAKEN);
+      await handleDisputeUpdated(disputeId, status, null, null, null);
+
+      await leaveEventSeat({
+        kind: "class",
+        eventId: cls.classId,
+        userId: seat.userId,
+        actorUserId: seat.userId,
+        isSelfLeave: true,
+      });
+      expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(
+        quote.estimatedRefundPaise,
+      );
+
+      await figureArrives(status, disputeId, seat.paymentId);
+
+      expect(await refundsOf(seat.paymentId)).toEqual([
+        quote.estimatedRefundPaise - TAKEN,
+      ]);
       expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
     },
   );

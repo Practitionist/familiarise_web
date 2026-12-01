@@ -19,7 +19,7 @@ import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
+  owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
 import {
@@ -325,10 +325,7 @@ async function stampSettledParentRefunds(
     const unit = Math.floor(
       payment.amount / settledParentSessions(occ, seat.sessionsPurchased),
     );
-    const owed = Math.min(
-      unit,
-      refundableBalancePaise(payment.amount, payment),
-    );
+    const owed = Math.min(unit, owedBalancePaise(payment.amount, payment));
     if (owed > 0) {
       const stamped = await stampRefundOwed(tx, {
         paymentId: payment.id,

@@ -21,6 +21,7 @@ import { GATEWAY_NOT_FOUND } from "@/lib/payments/core/types";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
   REFUNDABLE_BALANCE_SELECT,
+  owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import {
@@ -694,23 +695,20 @@ export async function stampRefundOwed(
  * A dispute decided against the platform returned `returnedPaise` through the
  * bank, so a refund this payment already owed when the dispute was decided
  * comes off by it: reduced by CAS on the marker's key and amount, cleared when
- * nothing is left. A marker stamped after `decidedAt` was capped at a balance
- * that already counted this dispute, so it is not netted again. A credit
- * restoration carries no amount and is left alone.
+ * nothing is left. A marker stamped while the figure was unknown was stamped
+ * whole, so it is netted too. A credit restoration carries no amount and is left alone.
  */
 export async function netOwedOfDisputeReturn(
   tx: Pick<Tx, "payment">,
   paymentId: string,
   returnedPaise: number,
-  decidedAt: Date | null,
 ): Promise<void> {
   if (returnedPaise <= 0) return;
   const row = await tx.payment.findUnique({
     where: { id: paymentId },
-    select: { refundOwedKey: true, refundOwedPaise: true, refundOwedAt: true },
+    select: { refundOwedKey: true, refundOwedPaise: true },
   });
   if (!row?.refundOwedKey || row.refundOwedPaise === null) return;
-  if (decidedAt && row.refundOwedAt && row.refundOwedAt > decidedAt) return;
   const owedPaise = Number(row.refundOwedPaise);
   const leftPaise = owedPaise - returnedPaise;
   await tx.payment.updateMany({
@@ -859,8 +857,7 @@ async function topUpOwedPaise(
     select: { id: true },
   });
   const left =
-    refundableBalancePaise(Number(payment.amount), payment) -
-    (sent ? 0 : held.paise);
+    owedBalancePaise(Number(payment.amount), payment) - (sent ? 0 : held.paise);
   return Math.max(0, Math.min(marker.amountPaise ?? left, left));
 }
 
