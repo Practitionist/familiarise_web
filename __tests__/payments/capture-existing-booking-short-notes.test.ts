@@ -22,6 +22,7 @@ jest.mock("@sentry/nextjs", () => ({
 
 const tx = {
   $executeRaw: jest.fn(async () => 0),
+  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
   payment: {
     findUnique: jest.fn(),
     update: jest.fn(async () => ({})),

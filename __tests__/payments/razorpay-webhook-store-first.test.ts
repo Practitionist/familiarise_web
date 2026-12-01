@@ -107,6 +107,7 @@ import type { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/webhooks/razorpay/route";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 
 const CLAIM = { claimedAt: null };
 
@@ -380,10 +381,7 @@ describe("a capture another door is confirming", () => {
 
   it("defers the event for the sweeper instead of recording or reporting a failure", async () => {
     handlePaymentSuccess.mockRejectedValueOnce(
-      Object.assign(new Error("canceling statement due to lock timeout"), {
-        name: "DriverAdapterError",
-        cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
-      }),
+      new CaptureLockBusyError("order_locked_1"),
     );
 
     await processRazorpayWebhookEvent(
@@ -403,5 +401,34 @@ describe("a capture another door is confirming", () => {
     );
     expect(jest.mocked(Sentry.captureException)).not.toHaveBeenCalled();
     expect(reportSentryError).not.toHaveBeenCalled();
+  });
+
+  it("records and reports a lock timeout from a later statement instead of deferring it", async () => {
+    const rowLockTimeout = Object.assign(
+      new Error("canceling statement due to lock timeout"),
+      {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+      },
+    );
+    handlePaymentSuccess.mockRejectedValueOnce(rowLockTimeout);
+
+    await processRazorpayWebhookEvent(
+      capturedEvent,
+      "payment.captured",
+      "evt-row-lock",
+      CLAIM,
+    );
+
+    expect(markWebhookEventProcessed).toHaveBeenCalledWith(
+      "evt-row-lock",
+      "canceling statement due to lock timeout",
+      CLAIM,
+    );
+    expect(jest.mocked(prisma.webhookEvent.updateMany)).not.toHaveBeenCalled();
+    expect(jest.mocked(Sentry.captureException)).toHaveBeenCalledWith(
+      rowLockTimeout,
+      expect.anything(),
+    );
   });
 });

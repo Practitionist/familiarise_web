@@ -3,7 +3,10 @@
  */
 
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
-import { expectCaptureLockFirst } from "../fixtures/capture-order-lock";
+import {
+  expectCaptureLockFirst,
+  priorLockTimeout,
+} from "../fixtures/capture-order-lock";
 import { PaymentGateway, Prisma } from "@prisma/client";
 import {
   disputeUpdateEntitySchema,
@@ -381,6 +384,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       };
       const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
       db.__tx.$executeRaw = txExecuteRaw;
+      db.__tx.$queryRaw = priorLockTimeout;
       db.__tx.payment = {
         findUnique: jest.fn(async () => succeededRow),
       };

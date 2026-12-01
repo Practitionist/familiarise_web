@@ -10,7 +10,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { isLockTimeout } from "@/lib/db/pg-errors";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { PaymentGateway, PaymentStatus, UserRole } from "@prisma/client";
 import { validateWebhookMetadata } from "@/schemas/webhooks/metadata";
 import { z, ZodError } from "zod";
@@ -268,7 +268,9 @@ export const POST = withOpsAction(
             recoveryError.httpStatus,
           );
         }
-        if (isLockTimeout(recoveryError)) throw captureInProgress();
+        if (recoveryError instanceof CaptureLockBusyError) {
+          throw captureInProgress();
+        }
         throw recoveryError;
       }
       if (outcome === null) throw alreadyRecovered();

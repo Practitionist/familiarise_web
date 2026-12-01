@@ -58,6 +58,7 @@ const mockParityState = {
 
 const mockParityTx = {
   $executeRaw: mockParityState.txExecuteRaw,
+  $queryRaw: async () => [{ prior: "0" }],
   payment: {
     findUnique: mockParityState.paymentFindUnique,
     updateMany: mockParityState.paymentUpdateMany,

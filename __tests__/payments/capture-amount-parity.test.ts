@@ -67,6 +67,7 @@ const occurrenceFindFirst = jest.fn(async () => null);
 const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
 const txStub = {
   $executeRaw: txExecuteRaw,
+  $queryRaw: async () => [{ prior: "0" }],
   payment: {
     findUnique: paymentFindUnique,
     updateMany: paymentUpdateMany,

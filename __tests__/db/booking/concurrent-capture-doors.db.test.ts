@@ -1,12 +1,13 @@
 /**
  * Two doors confirming one capture take turns on the order's advisory lock:
  * the second waits for the first to commit, then finds the payment confirmed
- * and does nothing; a wait past the capture's lock timeout fails cleanly with
- * 55P03 and leaves nothing written.
+ * and does nothing; a wait on that lock past 4 s fails cleanly with
+ * CaptureLockBusyError and leaves nothing written. Later lock waits are not
+ * bounded by it.
  */
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import { isLockTimeout } from "../../../lib/db/pg-errors";
+import { CaptureLockBusyError } from "../../../lib/payments/webhooks/capture-lock";
 import {
   futureAt,
   gate,
@@ -14,6 +15,7 @@ import {
   seedConsultee,
   seedHost,
   seedOneToOne,
+  untilLockWaiter,
 } from "./harness";
 
 /** Parks the first capture inside its transaction, after its confirm write, lock held. */
@@ -120,7 +122,7 @@ it("the second door waits on the order's advisory lock, then finds it confirmed"
   ).toBe(1);
 }, 30_000);
 
-it("a door kept waiting past the lock timeout fails with 55P03 and writes nothing", async () => {
+it("a door kept waiting on the order's lock past the timeout fails with CaptureLockBusyError and writes nothing", async () => {
   const { booking, payment } = await seedLiveCheckout();
   const held = gate();
   const holder = prisma.$transaction(
@@ -138,7 +140,7 @@ it("a door kept waiting past the lock timeout fails with 55P03 and writes nothin
   held.open();
   await holder;
 
-  expect(isLockTimeout(failure)).toBe(true);
+  expect(failure).toBeInstanceOf(CaptureLockBusyError);
   // The whole call, pre-transaction reads included, still ends below pg's 6 s client query_timeout.
   expect(waitedMs).toBeGreaterThanOrEqual(4_000);
   expect(waitedMs).toBeLessThan(6_000);
@@ -149,4 +151,33 @@ it("a door kept waiting past the lock timeout fails with 55P03 and writes nothin
   expect(row.paymentStatus).toBe("PENDING");
   // Once the holder commits, the next door confirms the capture.
   expect(await capture(booking)).toBe("confirmed");
+}, 30_000);
+
+it("a row lock held 4.5 s by a transaction that is not a door is waited out, and the capture confirms", async () => {
+  const { booking, payment } = await seedLiveCheckout();
+  const held = gate();
+  const holder = prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
+      await held.park();
+    },
+    { timeout: 20_000 },
+  );
+  await held.arrived;
+
+  const door = capture(booking);
+  const outcome = door.catch((err: unknown) => err);
+  await untilLockWaiter();
+  // Past the order lock's 4 s timeout, under the 5 s statement_timeout lib/prisma.ts sets.
+  await new Promise((resolve) => setTimeout(resolve, 4_500));
+  held.open();
+  await holder;
+
+  // The confirm write conflicts with the holder's committed update; the retry confirms.
+  expect(await outcome).toBe("confirmed");
+  const row = await prisma.payment.findUniqueOrThrow({
+    where: { id: payment.id },
+    select: { paymentStatus: true },
+  });
+  expect(row.paymentStatus).toBe("SUCCEEDED");
 }, 30_000);

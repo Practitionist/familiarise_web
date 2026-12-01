@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { isLockTimeout } from "@/lib/db/pg-errors";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -281,7 +281,7 @@ export async function GET(req: NextRequest) {
         // path. Report so a systematically failing sync is visible rather than
         // silently leaving buyers on a spinner. Another door holding the
         // order's capture lock is not a failure: the poll answers PENDING.
-        if (!isLockTimeout(syncError)) {
+        if (!(syncError instanceof CaptureLockBusyError)) {
           Sentry.captureException(
             syncError instanceof Error
               ? syncError

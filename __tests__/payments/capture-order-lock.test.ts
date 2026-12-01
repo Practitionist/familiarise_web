@@ -4,8 +4,9 @@
 
 /**
  * Doors confirming one capture take turns on the order: the capture
- * transaction's first statements bound its lock waits and take the order's
- * advisory lock, and a lock timeout is handed back to the door, not retried.
+ * transaction takes the order's advisory lock under a 4 s lock timeout, then
+ * puts the prior timeout back. Only a timeout on that lock is the door's
+ * "another door is confirming" error, and it is handed back, not retried.
  */
 
 jest.mock("@sentry/nextjs", () => ({
@@ -16,10 +17,12 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 
 const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
+const txQueryRaw = jest.fn();
 const txPaymentFindUnique = jest.fn();
 const transaction = jest.fn(async (fn: (tx: unknown) => unknown) =>
   fn({
     $executeRaw: txExecuteRaw,
+    $queryRaw: txQueryRaw,
     payment: { findUnique: txPaymentFindUnique },
   }),
 );
@@ -75,9 +78,11 @@ jest.mock("../../schemas/webhooks/metadata", () => ({
 }));
 
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 import { isLockTimeout } from "../../lib/db/pg-errors";
 import {
   expectCaptureLockFirst,
+  priorLockTimeout,
   rawCall,
 } from "../fixtures/capture-order-lock";
 
@@ -90,20 +95,27 @@ const pgError = (code: string, message: string) =>
 beforeEach(() => {
   jest.clearAllMocks();
   txExecuteRaw.mockResolvedValue(1);
+  txQueryRaw.mockImplementation(priorLockTimeout);
   txPaymentFindUnique.mockResolvedValue(pendingRow);
 });
 
-it("bounds its lock waits and takes the order's advisory lock before reading the payment", async () => {
+it("takes the order's lock under the timeout and puts the prior timeout back before reading the payment", async () => {
   // No gateway amount: Phase 1 reads the payment and stays PENDING.
   await expect(handlePaymentSuccess("order_lock", {})).resolves.toBeNull();
 
+  expect(rawCall(txQueryRaw.mock.calls[0]).sql).toContain(
+    "current_setting('lock_timeout')",
+  );
+  expect(txQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    txExecuteRaw.mock.invocationCallOrder[0],
+  );
   expectCaptureLockFirst(txExecuteRaw, "order_lock");
-  expect(txExecuteRaw.mock.invocationCallOrder[1]).toBeLessThan(
+  expect(txExecuteRaw.mock.invocationCallOrder[2]).toBeLessThan(
     txPaymentFindUnique.mock.invocationCallOrder[0],
   );
 });
 
-it("hands a lock timeout back to the door without a serializable retry", async () => {
+it("hands a timeout on the order's lock back to the door as CaptureLockBusyError, without a serializable retry", async () => {
   const timeout = pgError("55P03", "canceling statement due to lock timeout");
   txExecuteRaw.mockResolvedValueOnce(1).mockRejectedValueOnce(timeout);
 
@@ -111,23 +123,40 @@ it("hands a lock timeout back to the door without a serializable retry", async (
     (err: unknown) => err,
   );
 
-  expect(failure).toBe(timeout);
-  expect(isLockTimeout(failure)).toBe(true);
+  expect(failure).toBeInstanceOf(CaptureLockBusyError);
+  expect((failure as CaptureLockBusyError).cause).toBe(timeout);
   expect(transaction).toHaveBeenCalledTimes(1);
   expect(txPaymentFindUnique).not.toHaveBeenCalled();
+});
 
-  // A write conflict on the same statement is still retried.
+it("leaves a lock timeout from a later statement as the database error, not CaptureLockBusyError", async () => {
+  const timeout = pgError("55P03", "canceling statement due to lock timeout");
+  txPaymentFindUnique.mockRejectedValueOnce(timeout);
+
+  const failure = await handlePaymentSuccess("order_lock", {}, 10_000).catch(
+    (err: unknown) => err,
+  );
+
+  expect(failure).toBe(timeout);
+  expect(failure).not.toBeInstanceOf(CaptureLockBusyError);
+  expect(isLockTimeout(failure)).toBe(true);
+});
+
+it("re-takes the order's lock under the same rule when a write conflict replays the transaction", async () => {
   txExecuteRaw
     .mockResolvedValueOnce(1)
     .mockRejectedValueOnce(pgError("40001", "could not serialize access"));
-  transaction.mockClear();
-  txExecuteRaw.mockClear();
+
   await handlePaymentSuccess("order_lock", {});
+
   expect(transaction).toHaveBeenCalledTimes(2);
-  // The replay opens with the same lock timeout and order lock as the first attempt.
+  expect(txQueryRaw).toHaveBeenCalledTimes(2);
+  // The failed attempt stopped at its lock; the replay sets the timeout, locks and restores.
   const statements = txExecuteRaw.mock.calls.map(rawCall);
-  expect(statements).toHaveLength(4);
-  expect(statements.slice(2)).toEqual(statements.slice(0, 2));
-  expect(statements[2].values).toEqual(["4000"]);
-  expect(statements[3].values).toEqual(["payment-capture:order_lock"]);
+  expect(statements).toHaveLength(5);
+  expectCaptureLockFirst(
+    { mock: { calls: txExecuteRaw.mock.calls.slice(2) } } as jest.Mock,
+    "order_lock",
+  );
+  expect(statements.slice(0, 2)).toEqual(statements.slice(2, 4));
 });

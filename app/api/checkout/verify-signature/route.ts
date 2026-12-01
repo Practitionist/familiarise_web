@@ -32,7 +32,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
-import { isLockTimeout } from "@/lib/db/pg-errors";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
   getRazorpayClient,
@@ -281,9 +281,9 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // Mirrors the webhook's posture: report and let the durable paths
         // recover. The `payment.captured` redelivery and the stuck-event
-        // sweeper both still own this payment. A lock timeout means another
-        // door is confirming the order, which is not a failure.
-        if (!isLockTimeout(err)) {
+        // sweeper both still own this payment. Another door holding the
+        // order's capture lock is not a failure.
+        if (!(err instanceof CaptureLockBusyError)) {
           Sentry.captureException(
             err instanceof Error ? err : new Error(String(err)),
             {
