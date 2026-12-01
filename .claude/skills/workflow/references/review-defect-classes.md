@@ -67,3 +67,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `tryAutoConfirmProposal` in `lib/booking/reschedule-auto-confirm.ts` reads the proposal and checks that it is `PENDING_REVIEW` before `withAppointmentLock`. That status is re-decided inside the allocation transaction's `inTx` callback by `closeConfirmedProposal` (`lib/booking/reschedule-confirm.ts`), which only moves a proposal from `PENDING_REVIEW`. Any rule added before the lock needs the same re-decision inside `inTx`.
 
 **How to look for it.** For each guard the diff adds, ask whether its inputs can change between the check and the write's commit (the clock, the other party's answer, a row another request can move). If they can, look for the same decision inside the transaction's callback, and for a test that changes the input during the lock wait.
+
+## i. A safe-side stand-in for an unknown figure drives a step that cannot be undone
+
+**Pattern.** While a figure is not known yet, a reader substitutes a stand-in that is safe for a cap (count the whole amount), and a one-way step (clearing a marker, netting it, settling a plan) acts on that stand-in, so when the real figure arrives there is nothing left for it to correct.
+
+**Where it bites now.** `disputeReturnedPaise` and `RETURNED_DISPUTE_WHERE` in `lib/payments/refundable-balance.ts` count a decided dispute with no `deductedAmountPaise` at its whole disputed amount, which keeps a refund from being too large. The owed-refund drive (`driveRefundOwed` in `lib/payments/operations/refund-owed.ts`) reads the condition itself (`awaitsDisputeFigure`) before refunding, inside the refund's transaction and before a zero balance clears the marker, and the doors that net a dispute into a marker leave a figure-less one out (`disputeAwaitsFigure`); the fill that records the figure nets the marker once (`netOwedOnDisputeFigure`).
+
+**How to look for it.** For each fallback in the diff that stands in for a missing value (`?? amountPaise`, a null read as "all" or "none"), list every consumer and mark the ones that clear, net, end or settle something once. For each of those, ask what happens when the real value arrives later: is the step re-run or corrected, or was the stand-in final? `git diff origin/<base>...<head> | grep -nE '^\+.*\?\? |=== null \?'` finds the fallbacks to follow.
