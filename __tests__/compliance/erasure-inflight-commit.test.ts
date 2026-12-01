@@ -69,8 +69,12 @@ import prisma from "@/lib/prisma";
 import { purgeProfileFiles } from "@/lib/compliance/erasure/profile-files";
 import { commitIntroVideo } from "@/lib/profiles/intro-video";
 import { commitImageUpload } from "@/lib/storage/image-upload";
-import { publishStaged } from "@/lib/storage/upload-staging";
-import { PNG_BYTES, fakeStorage } from "../fixtures/fake-object-storage";
+import { withStagedClaim } from "@/lib/storage/upload-staging";
+import {
+  PDF_BYTES,
+  PNG_BYTES,
+  fakeStorage,
+} from "../fixtures/fake-object-storage";
 
 const USER = "u1";
 const PROFILE = "cp1";
@@ -101,11 +105,18 @@ describe("purgeProfileFiles against a commit in flight", () => {
     "deletes a %s copy that lands as the staged purge deletes its source",
     async (bucket, grant, bytes) => {
       fakeStorage.put("upload-staging", `${bucket}/${grant}`, bytes);
-      // The commit's copy read the source before the staged delete and lands just as it runs.
+      // The commit's claim and copy read the source before the staged delete and land just as it runs.
+      let started = false;
       let landed: string | null = null;
       fakeStorage.hooks.beforeRemove = async (removing) => {
-        if (removing !== "upload-staging" || landed) return;
-        landed = await publishStaged(bucket, grant, "in-flight-commit");
+        if (removing !== "upload-staging" || started) return;
+        started = true;
+        landed = await withStagedClaim(
+          bucket,
+          grant,
+          "in-flight-commit",
+          async (claim) => (await claim.publish())?.key ?? null,
+        );
       };
 
       const failures = await purgeProfileFiles(prisma, USER);
@@ -118,8 +129,8 @@ describe("purgeProfileFiles against a commit in flight", () => {
   );
 });
 
-describe("a commit whose copy runs after the staged purge", () => {
-  /** Erasure scrubs and purges between the commit's staged read and its copy. */
+describe("a commit whose claim copy runs after the staged purge", () => {
+  /** Erasure scrubs and purges just before the commit claims its staged object. */
   function eraseBeforeCopy() {
     fakeStorage.hooks.beforeCopy = async () => {
       fakeStorage.hooks.beforeCopy = null;
@@ -137,7 +148,8 @@ describe("a commit whose copy runs after the staged purge", () => {
       AVATAR,
     );
 
-    expect(result).toEqual({ ok: false, code: "STORAGE_UNAVAILABLE" });
+    // The claim copy finds no staged object, so there is nothing to check or publish.
+    expect(result).toEqual({ ok: false, code: "IMAGE_NOT_UPLOADED" });
     expect(fakeStorage.keys("profile-images")).toEqual([]);
     expect(fakeStorage.keys("upload-staging")).toEqual([]);
     expect(mockState.writes).toEqual([]);
@@ -152,9 +164,40 @@ describe("a commit whose copy runs after the staged purge", () => {
       INTRO,
     );
 
-    expect(result).toEqual({ ok: false, code: "STORAGE_UNAVAILABLE" });
+    expect(result).toEqual({ ok: false, code: "VIDEO_NOT_UPLOADED" });
     expect(fakeStorage.keys("profile-media")).toEqual([]);
     expect(fakeStorage.keys("upload-staging")).toEqual([]);
     expect(mockState.writes).toEqual([]);
+  });
+});
+
+describe("purgeProfileFiles and the claims a crashed commit left", () => {
+  const CLAIM = "99999999-8888-4777-8666-555555555555";
+
+  it("deletes every claim in the owner's staged folders, staging before the public buckets", async () => {
+    const claims = [
+      `profile-images/avatars/${USER}/${G}.claim-${CLAIM}.png`,
+      `profile-media/intro/${PROFILE}/${G}.claim-${CLAIM}.mp4`,
+      `documents/certifications/${USER}/cert1/${G}.claim-${CLAIM}.pdf`,
+      `documents/verification/${USER}/${G}.claim-${CLAIM}.pdf`,
+    ];
+    for (const claim of claims) {
+      fakeStorage.put("upload-staging", claim, PDF_BYTES);
+    }
+    fakeStorage.put("profile-images", `avatars/${USER}/${G}.k.png`, PNG_BYTES);
+
+    const failures = await purgeProfileFiles(prisma, USER);
+
+    expect(failures).toEqual([]);
+    expect(fakeStorage.keys("upload-staging")).toEqual([]);
+    expect(fakeStorage.keys("profile-images")).toEqual([]);
+    const removes = fakeStorage.calls.filter((c) => c.startsWith("remove:"));
+    const lastStaged = removes.findLastIndex((c) =>
+      c.startsWith("remove:upload-staging/"),
+    );
+    const firstPublic = removes.findIndex(
+      (c) => !c.startsWith("remove:upload-staging/"),
+    );
+    expect(lastStaged).toBeLessThan(firstPublic);
   });
 });

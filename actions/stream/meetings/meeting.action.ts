@@ -36,6 +36,7 @@ import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import {
   fenceSeatGrants,
   releaseUnsavedRoom,
+  removeNewRoomMembers,
 } from "@/lib/stream/access-revocation";
 
 interface MeetingSlot {
@@ -475,6 +476,12 @@ async function provisionRoom(
     // No Meeting row means no revocation can find this call, so its new members leave it.
     await releaseUnsavedRoom(streamCallId, granted.userIds);
     throw error;
+  }
+
+  // An upload's verify may have saved the occurrence's Meeting first, already ended: no one joins it.
+  if (endBlocksRejoin(saved)) {
+    await removeNewRoomMembers(streamCallId, granted.userIds);
+    return { ok: false, refusal: "This session has already ended." };
   }
 
   // A racing first visit may have saved the room first; its call is the room.

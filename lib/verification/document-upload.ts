@@ -10,16 +10,14 @@ import {
   lockUnerasedUserTx,
 } from "@/lib/compliance/erasure/live-owner";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import type { VerifiedObjectProblem } from "@/lib/documents/storage-verify";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
 import {
-  discardPublished,
   discardStaged,
   grantKeyPrefix,
   isGrantKey,
-  publishStaged,
-  stagingKey,
+  settlePublishedWrite,
+  withStagedClaim,
 } from "@/lib/storage/upload-staging";
 import {
   canUploadVerificationDoc,
@@ -34,8 +32,8 @@ import {
 
 /**
  * Presign-then-commit for verification documents. The browser PUTs the file
- * to staging under `documents/verification/<userId>/`; the commit checks the
- * staged bytes, copies them to a fresh key in `documents` and writes the row
+ * to staging under `documents/verification/<userId>/`; the commit checks a
+ * private claim copy's bytes, copies the claim to a fresh key in `documents` and writes the row
  * under a Serializable admission recheck, so the quotas hold against parallel uploads.
  */
 
@@ -128,10 +126,7 @@ class UploaderErasedError extends Error {}
 const NOT_AN_EXPERT = "Verification uploads are for expert profiles.";
 
 const VERIFY_REFUSAL: Record<
-  Exclude<
-    Awaited<ReturnType<typeof verifyDirectUploadedObject>>,
-    { ok: true }
-  >["code"],
+  VerifiedObjectProblem,
   { status: number; error: string }
 > = {
   INVALID_INPUT: { status: 400, error: "That upload doesn't belong to you." },
@@ -156,10 +151,10 @@ export type VerificationCommitOutcome =
   | { ok: false; response: NextResponse };
 
 /**
- * Checks the staged object, publishes it under a fresh key and writes its
- * row. A replay of a committed grant returns that row before any storage
- * call; a refused staged object is deleted, and a failed write deletes only
- * the fresh copy so the staged object stays for a retry.
+ * Checks a claim copy of the staged object, publishes the claim under a fresh
+ * key and writes its row. A replay of a committed grant returns that row
+ * before any storage call; a refused staged object is deleted, and a write of
+ * unknown outcome keeps the fresh copy and the staged object.
  */
 export async function commitVerificationUpload(
   userId: string,
@@ -186,83 +181,85 @@ export async function commitVerificationUpload(
   });
   if (committed) return { ok: true, document: committed };
 
-  const verified = await verifyDirectUploadedObject({
-    bucket: UPLOAD_STAGING_BUCKET,
-    storagePath: stagingKey("documents", input.storagePath),
-    requiredPrefix: stagingKey("documents", `${folder}/`),
-    claimedMimeType: normalizeDeclaredMime(input.mimeType),
-  });
-  if (!verified.ok) {
-    const refusal = VERIFY_REFUSAL[verified.code];
-    return {
-      ok: false,
-      response: verificationRefusal(refusal.status, refusal.error),
-    };
-  }
-  const key = await publishStaged(
+  const published = await withStagedClaim(
     "documents",
     input.storagePath,
     "commitVerificationUpload",
+    async (claim) => {
+      const verified = await claim.verify(
+        normalizeDeclaredMime(input.mimeType),
+      );
+      if (!verified.ok) return verified;
+      const copy = await claim.publish();
+      return copy
+        ? { ...verified, copy }
+        : { ok: false as const, code: "STORAGE_UNAVAILABLE" as const };
+    },
   );
-  if (!key) {
-    const refusal = VERIFY_REFUSAL.STORAGE_UNAVAILABLE;
+  if (!published.ok) {
+    const refusal = VERIFY_REFUSAL[published.code];
     return {
       ok: false,
       response: verificationRefusal(refusal.status, refusal.error),
     };
   }
+  const { copy, ...verified } = published;
+  const { key } = copy;
 
   let document: ProfileVerificationDocument;
   try {
-    document = await withSerializableRetry(() =>
-      prisma.$transaction(
-        async (tx) => {
-          // Erasure deletes the uploader's documents; a row never lands after its scrub.
-          if (!(await lockUnerasedUserTx(tx, userId))) {
-            throw new UploaderErasedError();
-          }
-          const admission = decideUploadAdmission({
-            incomingBytes: verified.fileSize,
-            ...(await loadUploadCounters(tx, userId, null)),
-            linkingToRequest: false,
-          });
-          if (admission) throw new UploadRefusedError(admission);
-          // A retried overlapping commit of this grant returns the row the other wrote.
-          const replayed = await tx.profileVerificationDocument.findFirst({
-            where: ofGrant,
-          });
-          if (replayed) return replayed;
-          const created = await tx.profileVerificationDocument.create({
-            data: {
-              uploadedByUserId: userId,
-              verificationId: null,
-              fileName: key.slice(key.lastIndexOf("/") + 1),
-              originalName: input.originalName,
-              fileSize: verified.fileSize,
-              mimeType: verified.mimeType,
-              fileUrl: "",
-              storagePath: key,
-              description: input.description || undefined,
+    // Only the erasure and quota refusals are thrown on purpose inside the transaction.
+    document = await settlePublishedWrite(
+      copy,
+      [UploaderErasedError, UploadRefusedError],
+      () =>
+        withSerializableRetry(() =>
+          prisma.$transaction(
+            async (tx) => {
+              // Erasure deletes the uploader's documents; a row never lands after its scrub.
+              if (!(await lockUnerasedUserTx(tx, userId))) {
+                throw new UploaderErasedError();
+              }
+              // An overlapping commit of this grant returns the row the other wrote, before quota counts it.
+              const replayed = await tx.profileVerificationDocument.findFirst({
+                where: ofGrant,
+              });
+              if (replayed) return replayed;
+              const admission = decideUploadAdmission({
+                incomingBytes: verified.fileSize,
+                ...(await loadUploadCounters(tx, userId, null)),
+                linkingToRequest: false,
+              });
+              if (admission) throw new UploadRefusedError(admission);
+              const created = await tx.profileVerificationDocument.create({
+                data: {
+                  uploadedByUserId: userId,
+                  verificationId: null,
+                  fileName: key.slice(key.lastIndexOf("/") + 1),
+                  originalName: input.originalName,
+                  fileSize: verified.fileSize,
+                  mimeType: verified.mimeType,
+                  fileUrl: "",
+                  storagePath: key,
+                  description: input.description || undefined,
+                },
+              });
+              // The stored link is the ACL'd download route, never a signed URL.
+              return tx.profileVerificationDocument.update({
+                where: { id: created.id },
+                data: { fileUrl: documentDownloadPath(created.id) },
+              });
             },
-          });
-          // The stored link is the ACL'd download route, never a signed URL.
-          return tx.profileVerificationDocument.update({
-            where: { id: created.id },
-            data: { fileUrl: documentDownloadPath(created.id) },
-          });
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          ),
+        ),
+      (row) => (row.storagePath === key ? "written" : "replayed"),
     );
   } catch (error) {
-    // Only this commit knows its fresh key; a refusal also ends the staged object.
-    await discardPublished("documents", key);
     if (error instanceof UploaderErasedError) {
-      await discardStaged("documents", input.storagePath);
       return { ok: false, response: verificationRefusal(403, NOT_AN_EXPERT) };
     }
     if (error instanceof UploadRefusedError) {
-      await discardStaged("documents", input.storagePath);
       return {
         ok: false,
         response: verificationRefusal(
@@ -274,8 +271,6 @@ export async function commitVerificationUpload(
     }
     throw error;
   }
-  if (document.storagePath !== key) await discardPublished("documents", key);
-  await discardStaged("documents", input.storagePath);
   return { ok: true, document };
 }
 

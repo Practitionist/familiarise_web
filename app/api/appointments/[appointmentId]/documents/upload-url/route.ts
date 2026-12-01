@@ -20,7 +20,7 @@ import {
 
 type RouteContext = { params: Promise<{ appointmentId: string }> };
 
-/** Mints a single-use staging upload URL after the same checks the commit repeats under the booking lock. */
+/** Mints a staging upload URL, which cannot replace an existing object, after the checks the commit repeats under the booking lock. */
 export async function POST(request: Request, { params }: RouteContext) {
   return answerFileRoute(async () => {
     const auth = await requireApiAuth();
