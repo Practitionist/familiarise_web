@@ -210,7 +210,7 @@ function loadUploadGates(
 
 type UploadGateRow = Awaited<ReturnType<typeof loadUploadGates>>[number];
 
-type UploadRefusal = Extract<
+export type UploadRefusal = Extract<
   FileErrorCode,
   | "FORBIDDEN"
   | "RECORDING_NOT_ENABLED"
@@ -496,7 +496,7 @@ async function rejected(
 export async function verifyRecordingUpload(
   session: UploadSession,
   userId: string,
-  /** Set by the sweep, which verifies after the uploader has left: a rejection tells them. */
+  /** Set by the sweep, which verifies after the uploader has left: a rejection or refusal tells them. */
   opts: { notifyUploader?: boolean } = {},
 ): Promise<VerifyOutcome> {
   const notifyUploader = opts.notifyUploader ?? false;
@@ -568,6 +568,24 @@ export async function verifyRecordingUpload(
   let outcome: VerifyOutcome;
   try {
     outcome = await prisma.$transaction(async (tx) => {
+      // Settles ABORTED once; the sweep's verify tells the uploader in the same transaction.
+      const refuse = async (
+        code: UploadRefusal | "NOT_FOUND",
+      ): Promise<VerifyOutcome> => {
+        const aborted = await settleAssembledUploadTx(
+          tx,
+          session.id,
+          "ABORTED",
+        );
+        if (aborted !== 1) throw new UploadSettledElsewhere();
+        if (notifyUploader) {
+          await stageRecordingUploadClosedNotice(tx, session, {
+            outcome: "refused",
+            code,
+          });
+        }
+        return { kind: "refused", code };
+      };
       await lockAppointment(tx, anchor.appointmentId);
       // A concurrent verify of this upload may have committed while this one waited.
       const current = await tx.multipartUpload.findUnique({
@@ -589,15 +607,7 @@ export async function verifyRecordingUpload(
             selfUploadId: session.id,
           })
         : "NOT_FOUND";
-      if (!row || refusal) {
-        const aborted = await settleAssembledUploadTx(
-          tx,
-          session.id,
-          "ABORTED",
-        );
-        if (aborted !== 1) throw new UploadSettledElsewhere();
-        return { kind: "refused", code: refusal ?? "NOT_FOUND" };
-      }
+      if (!row || refusal) return refuse(refusal ?? "NOT_FOUND");
       const meeting =
         row.meeting ??
         (
@@ -611,15 +621,7 @@ export async function verifyRecordingUpload(
           })
         ).meeting;
       // A room saved by a visit that won the insert race may be recording by now.
-      if (meeting.isRecording) {
-        const aborted = await settleAssembledUploadTx(
-          tx,
-          session.id,
-          "ABORTED",
-        );
-        if (aborted !== 1) throw new UploadSettledElsewhere();
-        return { kind: "refused", code: "RECORDING_IN_PROGRESS" };
-      }
+      if (meeting.isRecording) return refuse("RECORDING_IN_PROGRESS");
       const meetingId = meeting.id;
       const group = consentRegimeFor(row.appointment) === "ACKNOWLEDGE";
       await tx.recording.create({
