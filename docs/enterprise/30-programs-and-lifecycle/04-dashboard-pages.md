@@ -65,6 +65,8 @@ Insights and Help & support; Settings opens from the header avatar menu.
 /billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
                          Payment disputes | Member spend.
 /catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one.
+                         Tab Products (while ENABLE_HOST_ORGS is on): the org's digital
+                         products; /catalog/products/new and /catalog/products/[id].
 /payouts                 Tabs Runs & earnings | Payout account | Rate cards & routing.
 /analytics               Rollups, session-quality aggregate, Utilization CSV.
 /audit                   Per-org OrgAuditLog with category filters.
@@ -233,6 +235,7 @@ while the page itself renders an empty state when the capability is absent.
 | `/contracts`                           | `canSponsor`            | `contracts.read`; manage `contracts.manage`                              |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
 | `/billing`                             | `canSponsor`            | `billing.read`; manage `billing.manage`                                  |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
 | `/catalog`, `/catalog/[type]/new`      | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/products/*`                  | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/collaborations`                      | `canHost`               | `catalog.manage` sees every hosted plan; `deliversForOrg` sees their own |  all  |  all   |    —    |   all   |    —    |  own   | own (p) |
 | `/payouts`                             | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve`  |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |
 | `/analytics`                           | —                       | `operations.read`; money tiles `billing.read`                            |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |

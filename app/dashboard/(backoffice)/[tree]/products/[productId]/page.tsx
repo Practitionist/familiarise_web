@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { OrganizationOwner } from "@/components/dashboard/backoffice/OrganizationOwner";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import {
   FILE_STATUS,
@@ -75,7 +76,14 @@ export default async function BackofficeProductDetailPage({
         <Section variant="card">
           <KeyValueList
             items={[
-              { label: "Owner", value: <PersonCell person={product.owner} /> },
+              {
+                label: "Owner",
+                value: product.owner ? (
+                  <PersonCell person={product.owner} />
+                ) : (
+                  <OrganizationOwner name={product.organizationName} />
+                ),
+              },
               {
                 label: "Organisation",
                 value: product.organizationName ?? "—",

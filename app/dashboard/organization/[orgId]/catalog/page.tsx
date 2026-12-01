@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import {
   materialScopeLabelOf,
   materialScopeSelect,
@@ -92,6 +93,7 @@ export default async function OrgCatalogPage({
       })}
       materialsTotal={materialsTotal}
       orgPlans={orgPlans}
+      productsEnabled={isHostOrgsEnabled()}
     />
   );
 }

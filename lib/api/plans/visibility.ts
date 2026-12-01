@@ -22,10 +22,12 @@
  * public surface through one constant keeps the gate auditable.
  */
 
+import { sellingOwnerWhere } from "@/lib/digital-products/seller";
 import type {
   ConsultantVerificationStatus,
   OfferingPlanStatus,
   OrgPlanVisibility,
+  Prisma,
 } from "@prisma/client";
 import {
   isPublicExpertProfile,
@@ -211,13 +213,15 @@ export async function isPlanViewable(
 }
 
 /**
- * The discovery filter for DigitalProduct: publicly visible, on sale and not
- * taken down. Archived and draft products stay off every public surface.
+ * The discovery filter for DigitalProduct: publicly visible, on sale, not
+ * taken down, and owned by someone who may sell it now (`sellingOwnerWhere`).
+ * Archived and draft products stay off every public surface.
  */
-export function digitalProductDiscoverableWhere() {
+export function digitalProductDiscoverableWhere(): Prisma.DigitalProductWhereInput {
   return {
     visibility: { in: MARKETPLACE_VISIBILITY },
     status: "PUBLISHED",
     takenDownAt: null,
-  } as const;
+    AND: [sellingOwnerWhere()],
+  };
 }
