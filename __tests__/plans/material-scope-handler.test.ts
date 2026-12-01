@@ -285,11 +285,11 @@ describe("a class commit with a scope", () => {
       },
     ]);
     expect(calls()).not.toContain("tx.create");
-    // A refused commit deletes its own fresh copy and its staged object, nothing else.
-    const [[, published]] = mockCopy.mock.calls;
+    // Only this commit's fresh copy goes: a corrected retry may commit the same staged upload.
+    const [[, claim], [, published]] = mockCopy.mock.calls;
     expect(mockDeleteAsset.mock.calls).toEqual([
+      ["upload-staging", claim],
       ["documents", published],
-      ["upload-staging", `documents/${file(CLASS).storagePath}`],
     ]);
     expect(deletePlanMaterial).not.toHaveBeenCalled();
   });
@@ -362,6 +362,7 @@ describe("a class commit with a scope", () => {
     const res = await commit({ sessionOrdinal: 2, classId: "batch-a" });
     expect(res.status).toBe(400);
     expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
+    expect(deletePlanMaterial).not.toHaveBeenCalled();
   });
 
   it("keeps the whole-offering cap at 25", async () => {
@@ -452,6 +453,45 @@ describe("moving a file between scopes", () => {
     const res = await patch({ scope: { sessionOrdinal: 2 } });
     expect(res.status).toBe(200);
     expect(calls()).not.toContain("tx.count");
+  });
+});
+
+describe("listing with a batch of the wrong plan kind", () => {
+  it.each([
+    { config: CLASS, search: "?sessionOrdinal=1&webinarId=run-1" },
+    { config: WEBINAR, search: "?sessionOrdinal=1&classId=batch-a" },
+  ])(
+    "answers 400 on a $config.planType plan for $search",
+    async ({ config, search }) => {
+      const res = await handleGetMaterials(
+        new Request(`http://localhost/x${search}`),
+        "plan-1",
+        config,
+      );
+      expect(res.status).toBe(400);
+      expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
+      expect(prisma.planMaterial.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still lists a batch this plan no longer schedules", async () => {
+    mockBatchCount = 0;
+    const res = await handleGetMaterials(
+      new Request("http://localhost/x?sessionOrdinal=1&webinarId=old-run"),
+      "plan-1",
+      WEBINAR,
+    );
+    expect(res.status).toBe(200);
+    expect(prisma.planMaterial.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          webinarPlanId: "plan-1",
+          sessionOrdinal: 1,
+          classId: null,
+          webinarId: "old-run",
+        },
+      }),
+    );
   });
 });
 

@@ -403,13 +403,20 @@ describe("the per-session cap under the plan lock", () => {
   });
 
   it("refuses a move into a full scope and leaves the file where it was", async () => {
-    const { files, viewers, a } = seeded;
+    const { host, plan, org, files, viewers, a } = seeded;
+    const full = await seedBatch(host, plan.id, 80);
+    for (let i = 0; i < 10; i += 1) {
+      await material(plan.id, org.id, {
+        sessionOrdinal: 3,
+        classId: full.classId,
+      });
+    }
     sessionUser.current = { id: viewers.owner };
     const res = await handleUpdateMaterial(
       new Request(`http://localhost/api/plans/materials/${files.s2A.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          scope: { sessionOrdinal: 3, classId: a.classId },
+          scope: { sessionOrdinal: 3, classId: full.classId },
         }),
       }),
       files.s2A.id,
