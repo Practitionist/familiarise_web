@@ -57,7 +57,10 @@ import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
-import { retireSupersededPlaceholderTx } from "../../lib/payments/operations/refund-placeholder";
+import {
+  retireSupersededPlaceholderTx,
+  settleAdoptedLateSuccess,
+} from "../../lib/payments/operations/refund-placeholder";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import {
   discoverGatewayRefunds,
@@ -843,12 +846,22 @@ async function bindGatewayRefundToPlaceholder(
       `Refund id collision across payments while reconciling ${placeholderRowId} -> ${gatewayRefund.refundId}`,
     );
   }
-  await withSerializableRetry(() =>
+  const gatewaySays =
+    gatewayRefund.status === "SUCCEEDED"
+      ? "processed"
+      : gatewayRefund.status === "FAILED"
+        ? "failed"
+        : "pending";
+  const retired = await withSerializableRetry(() =>
     prisma.$transaction(
-      (tx) => retireSupersededPlaceholderTx(tx, placeholder, winner.id),
+      (tx) =>
+        retireSupersededPlaceholderTx(tx, placeholder, winner.id, gatewaySays),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
+  if (retired?.settlesLate) {
+    await settleAdoptedLateSuccess(winner.id, gatewayRefund.refundId);
+  }
   return "superseded";
 }
 
