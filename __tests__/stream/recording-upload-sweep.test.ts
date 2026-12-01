@@ -290,7 +290,7 @@ describe("expired upload sessions", () => {
     expect(result.uploadsAborted).toBe(0);
   });
 
-  it("a failed R2 abort leaves the row ABORTED; a later run's settled arm retries it and deletes the row only once R2 confirms", async () => {
+  it("a failed R2 abort leaves the row ABORTED and undeleted for the settled arm", async () => {
     store.expired = [session("s1")];
     // The read-back's abort closes the upload; the release's abort is refused.
     r2.abort
@@ -299,29 +299,10 @@ describe("expired upload sessions", () => {
 
     const first = await expireRecordings();
 
-    // One CAS, no write back to OPEN and no row delete.
+    // One CAS, no write back to OPEN and no row delete; the upload-window suite covers the retry a day later.
     expect(mockUploads.updateMany).toHaveBeenCalledTimes(1);
     expect(mockUploads.deleteMany).not.toHaveBeenCalled();
     expect(first).toMatchObject({ uploadsAborted: 1, failed: 1 });
-
-    jest.clearAllMocks();
-    store.expired = [];
-    store.settled = [session("s1", { status: "ABORTED" })];
-
-    const second = await expireRecordings();
-
-    expect(r2.abort).toHaveBeenCalledWith({
-      key: "recordings/r-s1/upload-s1.mp4",
-      uploadId: "u-s1",
-      signal: expect.any(AbortSignal),
-    });
-    expect(mockUploads.deleteMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ["s1"] },
-        status: { in: ["DONE", "REJECTED", "ABORTED"] },
-      },
-    });
-    expect(second).toMatchObject({ uploadRowsDeleted: 1, failed: 0 });
   });
 });
 

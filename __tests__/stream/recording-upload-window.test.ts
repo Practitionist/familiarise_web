@@ -301,4 +301,32 @@ describe("an assembled upload's own window", () => {
     expect(statusOf("s1")).toBe("OPEN");
     expect(r2.delete).not.toHaveBeenCalled();
   });
+
+  it("a release R2 refused is retried only once the row is a day old, and the row goes after R2 confirms", async () => {
+    at("2026-12-01T23:00:00Z");
+    open("s1");
+    r2.delete.mockResolvedValueOnce({ success: false });
+
+    at("2026-12-02T23:01:00Z");
+    const first = await expireRecordings();
+    expect(statusOf("s1")).toBe("ABORTED");
+    expect(first).toMatchObject({ uploadsAborted: 1, failed: 1 });
+    expect(r2.delete).toHaveBeenCalledTimes(1);
+
+    // Inside the day a resuming browser may still read the row: no release, no delete.
+    at("2026-12-03T22:59:00Z");
+    const early = await expireRecordings();
+    expect(r2.delete).toHaveBeenCalledTimes(1);
+    expect(statusOf("s1")).toBe("ABORTED");
+    expect(early.uploadRowsDeleted).toBe(0);
+
+    at("2026-12-03T23:02:00Z");
+    const retried = await expireRecordings();
+    expect(r2.delete).toHaveBeenCalledTimes(2);
+    expect(r2.delete.mock.invocationCallOrder[1]).toBeLessThan(
+      mockUploads.deleteMany.mock.invocationCallOrder.at(-1) ?? 0,
+    );
+    expect(statusOf("s1")).toBeUndefined();
+    expect(retried).toMatchObject({ uploadRowsDeleted: 1, failed: 0 });
+  });
 });
