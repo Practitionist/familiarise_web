@@ -56,6 +56,7 @@ const ROUTE_PATTERNS = {
     "/api/admin/",
     "/api/staff/",
     "/api/organizations/",
+    "/api/uploads/",
   ],
   PUBLIC_API_PREFIXES: [
     "/api/auth/",
