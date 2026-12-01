@@ -5517,7 +5517,7 @@ model PlanMaterial {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  // One session's material: its ordinal, optionally narrowed to one class or webinar. Reserved: nothing writes or reads them yet.
+  // One session's material: its ordinal, optionally narrowed to one class or webinar.
   sessionOrdinal Int?
   // Keyed with the plan column, so a narrowing class or webinar is always one of the row's own plan.
   class          Class?   @relation(fields: [classId, classPlanId], references: [id, classPlanId], onUpdate: Cascade, onDelete: Cascade)
@@ -5525,7 +5525,7 @@ model PlanMaterial {
   webinar        Webinar? @relation(fields: [webinarId, webinarPlanId], references: [id, webinarPlanId], onUpdate: Cascade, onDelete: Cascade)
   webinarId      String?
 
-  // The storage object is gone. Reserved: nothing writes or reads them yet.
+  // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
   missingDetectedAt DateTime?
 
@@ -5943,7 +5943,7 @@ enum DigitalProductCategory {
   ARCHIVE
   IMAGE
   AUDIO
-  VIDEO // Not accepted by the create or update schema yet
+  VIDEO // MP4 only; a product is files or videos, never both
 }
 
 enum DigitalProductAssetStatus {
@@ -5977,7 +5977,7 @@ model DigitalProduct {
   status              DigitalProductStatus   @default(DRAFT)
   coverImagePath      String?
   previewAssetId      String?
-  // Whether a buyer may download a video file as well as stream it. Reserved: nothing writes or reads it yet.
+  // Whether a buyer may download a video file as well as stream it.
   allowVideoDownload  Boolean                @default(false)
   takenDownAt         DateTime?              @db.Timestamptz
   takedownReason      String?
@@ -6007,7 +6007,7 @@ model DigitalProductAsset {
   originalName    String
   mimeType        String
   sizeBytes       BigInt
-  // A video file's length in seconds. Reserved: nothing writes or reads it yet.
+  // A video file's length in seconds.
   durationSeconds Int?
   order           Int                       @default(0)
   version         Int                       @default(1)
@@ -6066,7 +6066,7 @@ model DigitalProductDownload {
   purchaseId String
   asset      DigitalProductAsset    @relation(fields: [assetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   assetId    String
-  // A playback grant rather than a file download. Reserved: nothing writes or reads it yet.
+  // A playback grant rather than a file download.
   streamed   Boolean                @default(false)
   createdAt  DateTime               @default(now()) @db.Timestamptz
 

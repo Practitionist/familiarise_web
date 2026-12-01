@@ -33,6 +33,7 @@ const OWNER_ASSET_SELECT = {
   originalName: true,
   mimeType: true,
   sizeBytes: true,
+  durationSeconds: true,
   order: true,
   version: true,
   status: true,
@@ -40,6 +41,8 @@ const OWNER_ASSET_SELECT = {
   verifiedAt: true,
   supersededAt: true,
   createdAt: true,
+  // A PENDING file's multipart session, so the editor can offer to resume it.
+  multipartUpload: { select: { status: true } },
 } as const satisfies Prisma.DigitalProductAssetSelect;
 
 /** Each lineage's live versions, its previous version and the latest rejected uploads. */
@@ -89,6 +92,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
       visibility: true,
       coverImagePath: true,
       previewAssetId: true,
+      allowVideoDownload: true,
       takenDownAt: true,
       takedownReason: true,
       publishedAt: true,

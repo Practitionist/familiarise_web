@@ -71,6 +71,8 @@ function matchesMime(h: Uint8Array, mime: DigitalProductMimeType): boolean {
       );
     case "audio/mp4":
       return asciiAt(h, 4, "ftyp") && M4A_BRANDS.some((b) => asciiAt(h, 8, b));
+    case "video/mp4":
+      return asciiAt(h, 4, "ftyp");
     case "audio/wav":
       return asciiAt(h, 0, "RIFF") && asciiAt(h, 8, "WAVE");
     default:

@@ -3,7 +3,7 @@
  */
 
 import { fileFingerprint } from "@/lib/storage/file-fingerprint";
-import { UPLOAD_PART_SIZE_BYTES } from "@/lib/stream/recording-upload-contract";
+import { UPLOAD_PART_SIZE_BYTES } from "@/lib/storage/multipart-contract";
 
 /** A small synthetic part size: three parts of 256 bytes and a 100-byte final part. */
 const PART = 256;

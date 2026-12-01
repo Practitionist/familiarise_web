@@ -22,6 +22,8 @@ const presignPut = jest.fn(
 jest.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedPutUrl: (opts: Record<string, unknown>) => presignPut(opts),
   R2_CREATE_ONLY_HEADER: { "If-None-Match": "*" },
+  createR2MultipartUpload: jest.fn(async () => "up_1"),
+  abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
 }));
 
 const product = {
@@ -82,6 +84,9 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
+    get digitalProductAsset() {
+      return assetModel;
+    },
     digitalProduct: {
       findFirst: async ({
         where,

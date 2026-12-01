@@ -134,6 +134,8 @@ interface SessionScheduleProps {
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
   cancelledNote?: (session: OccurrenceVM) => string | null;
+  /** The files attached to this session, under its time on every live row. */
+  renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
 }
 
 /**
@@ -191,6 +193,7 @@ function ScheduleBody({
   sessionsPerWeek,
   footnote,
   cancelledNote,
+  renderSessionFiles,
   zone,
 }: Readonly<SessionScheduleProps & { zone: string }>) {
   const format = useZonedFormat();
@@ -248,6 +251,7 @@ function ScheduleBody({
       isJoining={isJoining}
       onJoinSession={onJoinSession}
       renderSessionExtra={renderSessionExtra}
+      renderSessionFiles={renderSessionFiles}
       actions={rowActions?.(s.session.vm) ?? []}
       cancelledNote={noteOf(s.session.vm)}
       format={format}
@@ -386,6 +390,7 @@ function SessionRow({
   isJoining,
   onJoinSession,
   renderSessionExtra,
+  renderSessionFiles,
   actions,
   cancelledNote,
   format,
@@ -399,6 +404,7 @@ function SessionRow({
   isJoining: boolean;
   onJoinSession?: (session: OccurrenceVM) => void;
   renderSessionExtra?: (session: OccurrenceVM) => ReactNode;
+  renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
   actions: SessionRowAction[];
   format: (d: Date, p: string) => string;
   now: Date;
@@ -432,6 +438,7 @@ function SessionRow({
           {timeRangeLabel(format, row.startsAt, row.endsAt)}
         </p>
         <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>
+        {!cancelled && renderSessionFiles?.(row.vm)}
       </div>
 
       {isPast && renderSessionExtra?.(row.vm)}
