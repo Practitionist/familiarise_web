@@ -9,6 +9,8 @@ type TxOptions = { maxWait: number; timeout: number };
 
 const T0 = Date.UTC(2026, 11, 1, 9);
 const clock = { now: T0 };
+/** Controlled-clock cost of each awaited step after the early stages. */
+const delays = { renew: 0, policy: 0, notice: 0, admission: 0 };
 /** The ~26 s edge 504 measured on this host. */
 const EDGE_504_MS = 26_000;
 /** Each stage's own limit before the request deadline existed. */
@@ -54,7 +56,10 @@ jest.mock("../../utils/appointmentlock", () => ({
   ...jest.requireActual("../../utils/appointmentlock"),
   lockConsulteeBooking: jest.fn(async () => null),
   unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(async () => true),
+  extendLock: jest.fn(async () => {
+    clock.now += delays.renew;
+    return true;
+  }),
 }));
 const findReusablePendingOrderPayment = jest.fn();
 const releaseSupersededHolds = jest.fn();
@@ -65,8 +70,29 @@ jest.mock("../../lib/payments/checkout/order-reuse", () => ({
   releaseSupersededHolds: (...a: unknown[]) => releaseSupersededHolds(...a),
 }));
 jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
-  ensurePlatformCancellationPolicy: jest.fn(),
+  ensurePlatformCancellationPolicy: jest.fn(async () => {
+    clock.now += delays.policy;
+  }),
   resolveCheckoutCancellationPolicyId: jest.fn(),
+}));
+jest.mock("../../lib/payments/checkout/free-seat-notice", () => ({
+  prepareFreeSeatNotice: jest.fn(async () => {
+    clock.now += delays.notice;
+    return null;
+  }),
+}));
+jest.mock("../../lib/payments/checkout/subscription-demand", () => ({
+  resolveSubscriptionPurchase: jest.fn(async () => {
+    clock.now += delays.admission;
+    return {};
+  }),
+  assertSubscriptionDemandRoom: jest.fn(async () => {
+    clock.now += delays.admission;
+  }),
+}));
+jest.mock("../../lib/payments/tax/gst-regime", () => ({
+  ...jest.requireActual("../../lib/payments/tax/gst-regime"),
+  assertOrgBillingAvailable: jest.fn(),
 }));
 const createPaymentIntent = jest.fn(async () => ({
   id: "order_new",
@@ -79,13 +105,26 @@ jest.mock("../../lib/payments/index", () => ({
 jest.mock("../../lib/payments/checkout/gateway-intent", () => ({
   tombstoneAbortedGatewayOrder: jest.fn(),
 }));
-const commitCheckout = jest.fn(async () => ({
-  paymentId: "pay-new",
-  appointmentId: "appt-new",
-  holdExpiresAt: null,
-}));
+/** Booking transactions started: the commit renews its locks, then writes. */
+const writes = { count: 0 };
+const commitCheckout = jest.fn(
+  async (input: {
+    renewOrAbort: (ttl: number) => Promise<void>;
+    perAttemptTtl: number;
+  }) => {
+    await input.renewOrAbort(input.perAttemptTtl);
+    writes.count += 1;
+    return {
+      paymentId: "pay-new",
+      appointmentId: "appt-new",
+      holdExpiresAt: null,
+      creditNotices: { bells: [], emails: [] },
+    };
+  },
+);
 jest.mock("../../lib/payments/checkout/commit", () => ({
-  commitCheckout: (...a: unknown[]) => commitCheckout(...(a as [])),
+  commitCheckout: (input: Parameters<typeof commitCheckout>[0]) =>
+    commitCheckout(input),
 }));
 jest.mock("../../hooks/use-toast", () => ({
   __esModule: true,
@@ -95,6 +134,7 @@ import { captureException } from "../fixtures/checkout-route-boundary";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { POST } from "../../app/api/checkout/route";
+import { resolveOrgFunding } from "../../lib/payments/checkout/org-funding";
 import {
   CHECKOUT_PRE_COMMIT_DEADLINE_MS,
   CHECKOUT_PRE_COMMIT_TX_OPTIONS,
@@ -123,13 +163,16 @@ function stageTaking<T>(
   return Promise.resolve(result);
 }
 
-function stages(ms: {
-  pricing?: number;
-  revalidate?: number;
-  release?: number;
-}) {
+function stages(
+  ms: {
+    pricing?: number;
+    revalidate?: number;
+    release?: number;
+  },
+  priced: typeof PRICED = PRICED,
+) {
   calculateAmountAndValidate.mockImplementation((...a: unknown[]) =>
-    stageTaking(ms.pricing ?? 50, PRICED, a[5] as TxOptions | undefined),
+    stageTaking(ms.pricing ?? 50, priced, a[5] as TxOptions | undefined),
   );
   revalidateInsideLock.mockImplementation((...a: unknown[]) =>
     stageTaking(ms.revalidate ?? 50, null, a[4] as TxOptions | undefined),
@@ -140,20 +183,29 @@ function stages(ms: {
   );
 }
 
-function consultationCheckout() {
+function checkoutRequest(body: Record<string, unknown>) {
   return new NextRequest("https://x.test/api/checkout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      appointmentType: "CONSULTATION",
       planId: "plan-1",
-      startsAt: "2026-12-10T10:00:00.000Z",
-      endsAt: "2026-12-10T11:00:00.000Z",
       paymentGateway: "RAZORPAY",
       clientIdempotencyKey: "key-1",
+      ...body,
     }),
   });
 }
+const consultationCheckout = () =>
+  checkoutRequest({
+    appointmentType: "CONSULTATION",
+    startsAt: "2026-12-10T10:00:00.000Z",
+    endsAt: "2026-12-10T11:00:00.000Z",
+  });
+const webinarCheckout = () =>
+  checkoutRequest({ appointmentType: "WEBINAR", eventId: "web-1" });
+const subscriptionCheckout = () =>
+  checkoutRequest({ appointmentType: "SUBSCRIPTION" });
+const FREE = { ...PRICED, amount: 0, originalAmount: 0 };
 
 const DATABASE_BUSY_BODY = {
   errorType: "DATABASE_BUSY",
@@ -164,6 +216,8 @@ const DATABASE_BUSY_BODY = {
 beforeEach(() => {
   jest.clearAllMocks();
   clock.now = T0;
+  writes.count = 0;
+  Object.assign(delays, { renew: 0, policy: 0, notice: 0, admission: 0 });
   jest.spyOn(Date, "now").mockImplementation(() => clock.now);
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -249,4 +303,82 @@ it("a deadline spent by the release stops before the gateway order; the retry mi
   expect(releaseSupersededHolds).toHaveBeenCalledTimes(1);
   expect(createPaymentIntent).toHaveBeenCalledTimes(1);
   expect(commitCheckout).toHaveBeenCalledTimes(1);
+});
+
+describe("nothing irreversible starts once the deadline has passed", () => {
+  // 15.8 s of early stages passes the first check; what follows crosses 16 s.
+  const EARLY = { pricing: 7_000, revalidate: 6_000, release: 2_800 };
+
+  /** What one request did: its answer, orders minted, bookings written, reports filed. */
+  async function outcome(req: NextRequest) {
+    const res = await POST(req);
+    return {
+      status: res.status,
+      body: await res.json(),
+      mints: createPaymentIntent.mock.calls.length,
+      writes: writes.count,
+      reports: captureException.mock.calls.length,
+    };
+  }
+  const STOPPED_CLEAN = {
+    status: 503,
+    body: expect.objectContaining(DATABASE_BUSY_BODY),
+    mints: 0,
+    writes: 0,
+    reports: 1,
+  };
+
+  it("a card checkout whose lock renewal crosses the deadline mints no order", async () => {
+    stages(EARLY);
+    delays.renew = 1_200;
+    expect(await outcome(consultationCheckout())).toEqual(STOPPED_CLEAN);
+  });
+
+  it("a subscription whose admission reads cross the deadline mints no order", async () => {
+    stages(EARLY);
+    delays.admission = 600;
+    expect(await outcome(subscriptionCheckout())).toEqual(STOPPED_CLEAN);
+  });
+
+  it("a free seat that crosses the deadline while preparing its notice writes nothing", async () => {
+    stages(EARLY, FREE);
+    delays.notice = 1_000;
+    expect(await outcome(webinarCheckout())).toEqual(STOPPED_CLEAN);
+  });
+
+  it("a paid seat, minted after its commit, writes nothing once its renewal crosses the deadline", async () => {
+    stages(EARLY);
+    delays.renew = 1_200;
+    expect(await outcome(webinarCheckout())).toEqual(STOPPED_CLEAN);
+  });
+
+  it("an organisation-funded booking that crosses the deadline while preparing its policy writes nothing", async () => {
+    jest
+      .mocked(resolveOrgFunding)
+      .mockImplementationOnce(async (validatedData) => ({
+        validatedData,
+        organizationId: "org-1",
+        programAssignmentId: "pa-1",
+        fundingProgramId: "prog-1",
+        callerMembershipId: "mem-1",
+        referralCreditsDropped: false,
+        billingAccountId: "ba-1",
+        fundingSource: "WALLET" as const,
+        creditEffectiveLimit: null,
+      }));
+    stages(EARLY);
+    delays.policy = 1_000;
+    expect(await outcome(consultationCheckout())).toEqual(STOPPED_CLEAN);
+  });
+
+  it("the same slow path that still fits mints once and commits once", async () => {
+    stages({ pricing: 7_000, revalidate: 6_000, release: 1_500 });
+    delays.renew = 400;
+
+    const res = await POST(consultationCheckout());
+
+    expect(res.status).toBe(200);
+    expect(createPaymentIntent).toHaveBeenCalledTimes(1);
+    expect(writes.count).toBe(1);
+  });
 });

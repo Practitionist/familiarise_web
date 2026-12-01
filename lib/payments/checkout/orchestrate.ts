@@ -544,7 +544,7 @@ export async function handleCheckout(
         );
       }
     };
-    // No gateway order and no booking write starts without its reserve before the edge cut.
+    // Checked again at the last reversible point of each rail below.
     assertTimeForCommit(deadline);
     await renewOrAbort(perAttemptTtl);
 
@@ -585,21 +585,32 @@ export async function handleCheckout(
       !isOrgSponsoredPayment &&
       !isZeroAmountPayment &&
       !isMockPayment;
+    const gatewayOrder = {
+      amount,
+      currency,
+      metadata: buildPaymentMetadata(validatedData, userId, {
+        organizationId,
+        fundingSource,
+      }),
+      paymentGateway: validatedData.paymentGateway,
+      isMockPayment,
+      customerId: savedCardCustomer,
+      holdExpiresAt: gatewayExpiresAt,
+    };
     const mintGatewayOrder = async () => {
       const { createPaymentIntent } = await import("../index");
-      return createPaymentIntent({
-        amount,
-        currency,
-        metadata: buildPaymentMetadata(validatedData, userId, {
-          organizationId,
-          fundingSource,
-        }),
-        paymentGateway: validatedData.paymentGateway,
-        isMockPayment,
-        customerId: savedCardCustomer,
-        holdExpiresAt: gatewayExpiresAt,
-      });
+      return createPaymentIntent(gatewayOrder);
     };
+    // Every other rail's first irreversible act is the booking write, so the
+    // deadline is checked after the commit's own lock renewal, just before it.
+    const mintsBeforeCommit =
+      !isOrgSponsoredPayment && !isZeroAmountPayment && !preMintSeat;
+    const commitRenewal = mintsBeforeCommit
+      ? renewOrAbort
+      : async (ttl: number) => {
+          await renewOrAbort(ttl);
+          assertTimeForCommit(deadline);
+        };
 
     // Enterprise org funding skips the gateway entirely.
     if (isOrgSponsoredPayment) {
@@ -625,8 +636,11 @@ export async function handleCheckout(
     } else if (preMintSeat) {
       paymentResponse = newSeatPreMintIntent();
     } else {
+      const { createPaymentIntent } = await import("../index");
+      // The last reversible point on the gateway path: nothing is awaited between this check and the order.
+      assertTimeForCommit(deadline);
       try {
-        paymentResponse = await mintGatewayOrder();
+        paymentResponse = await createPaymentIntent(gatewayOrder);
       } catch (paymentError) {
         console.error("Payment intent creation failed:", paymentError);
         reportSentryError(paymentError, { subsystem: "payments" });
@@ -696,7 +710,7 @@ export async function handleCheckout(
         isMockPayment,
         mintedOrder,
         holdExpiresAt,
-        renewOrAbort,
+        renewOrAbort: commitRenewal,
         hostTimeEntries: [
           ...(Array.isArray(lock) ? slotGrantEntries(lock) : []),
           ...(buyerSeatGrant ? slotGrantEntries(buyerSeatGrant) : []),
@@ -880,6 +894,8 @@ export async function handleCheckout(
           : null,
       };
     } catch (caught) {
+      // Raised before a gateway-free rail's first write: nothing exists to cancel or retire.
+      if (caught instanceof CheckoutDeadlineError) throw caught;
       // The seat was committed and is already released: a mint failure is a
       // gateway answer, never a failed booking write.
       if (caught instanceof SeatOrderMintFailure) {
