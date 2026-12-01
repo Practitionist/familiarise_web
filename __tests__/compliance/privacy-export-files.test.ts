@@ -47,6 +47,7 @@ const db = {
   collaborator: { findMany: jest.fn(async () => []) },
   consultantProfile: { findUnique: jest.fn() },
   certification: { findMany: jest.fn() },
+  profileVerificationDocument: { findMany: jest.fn() },
   appointmentDocument: { findMany: jest.fn() },
   planMaterial: { findMany: jest.fn() },
   recording: { findMany: jest.fn() },
@@ -117,6 +118,19 @@ function withEveryFile() {
       fileStoragePath: `certifications/${USER}/c.pdf`,
     },
   ]);
+  db.profileVerificationDocument.findMany.mockResolvedValue([
+    {
+      originalName: "pan.pdf",
+      mimeType: "application/pdf",
+      fileSize: 3072,
+      description: "ID",
+      uploadedAt: at,
+      linkedAt: null,
+      fileName: "k1.pdf",
+      storagePath: `verification/${USER}/k1.pdf`,
+      fileUrl: `${STORAGE}/documents/verification/${USER}/k1.pdf`,
+    },
+  ]);
   db.appointmentDocument.findMany.mockResolvedValue([
     {
       originalName: "resume.pdf",
@@ -176,6 +190,7 @@ function withNoFiles() {
   }));
   db.consultantProfile.findUnique.mockResolvedValue(null);
   db.certification.findMany.mockResolvedValue([]);
+  db.profileVerificationDocument.findMany.mockResolvedValue([]);
   db.appointmentDocument.findMany.mockResolvedValue([]);
   db.planMaterial.findMany.mockResolvedValue([]);
   db.recording.findMany.mockResolvedValue([]);
@@ -200,6 +215,8 @@ function expectNoStorageReference(body: string) {
     "plans/",
     "recordings/",
     "certifications/",
+    "verification/",
+    "k1.pdf",
     "appointments/",
     "storagePath",
     "fileUrl",
@@ -235,6 +252,19 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
         updatedAt: at.toISOString(),
       },
     ]);
+    expect(files.verificationDocuments).toEqual([
+      {
+        fileName: "pan.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 3072,
+        documentType: "ID",
+        uploadedAt: at.toISOString(),
+        linkedToRequestAt: null,
+      },
+    ]);
+    expect(db.profileVerificationDocument.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { uploadedByUserId: USER } }),
+    );
     expect(files.sessionDocuments).toEqual([
       {
         fileName: "resume.pdf",
@@ -299,6 +329,9 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
         introVideoDurationSeconds: null,
       },
       certificateFiles: [],
+      certificateFilesTruncated: false,
+      verificationDocuments: [],
+      verificationDocumentsTruncated: false,
       sessionDocuments: [],
       sessionDocumentsTruncated: false,
       planMaterials: [],
@@ -332,6 +365,27 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
     expect(files.sessionDocuments).toHaveLength(200);
     expect(files.sessionDocumentsTruncated).toBe(true);
     expect(db.appointmentDocument.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 201 }),
+    );
+  });
+
+  it("caps the certificate files at 200 rows too", async () => {
+    withNoFiles();
+    db.certification.findMany.mockResolvedValue(
+      Array.from({ length: 201 }, (_, i) => ({
+        name: `cert-${i}`,
+        fileOriginalName: `cert-${i}.pdf`,
+        fileMimeType: "application/pdf",
+        fileSize: 1,
+        updatedAt: at,
+      })),
+    );
+
+    const { files } = (await exported()).payload.personalDataSummary;
+
+    expect(files.certificateFiles).toHaveLength(200);
+    expect(files.certificateFilesTruncated).toBe(true);
+    expect(db.certification.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 201 }),
     );
   });

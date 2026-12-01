@@ -18,6 +18,7 @@ import type { Prisma } from "@prisma/client";
 
 import prisma from "../../lib/prisma";
 import { daysBefore } from "@/lib/cron/retention-cutoff";
+import { startDeadlineShare } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   createRunFailureReporter,
@@ -55,6 +56,8 @@ const BATCH = 200;
 /** Documents deleted per page, and pages per run; the rest wait for the next run. */
 const DOCUMENT_PAGE = 100;
 const DOCUMENT_PAGES = 5;
+/** The document arms start rows only in this share of the run's start budget; reminders and closures get the rest. */
+const DOCUMENT_START_SHARE = 0.5;
 const DOCUMENT_BUCKET = "documents";
 
 /** Uploads no submission linked within UNLINKED_UPLOAD_TTL_DAYS. */
@@ -98,11 +101,13 @@ async function deleteDocumentsWhere(
   where: Prisma.ProfileVerificationDocumentWhereInput,
   errors: string[],
   failures: RunFailureReporter,
+  outOfTime: () => boolean,
 ): Promise<{ deleted: number; objectsNotDeleted: number }> {
   let deleted = 0;
   let objectsNotDeleted = 0;
   let after: string | undefined;
   for (let page = 0; page < DOCUMENT_PAGES; page += 1) {
+    if (outOfTime()) break;
     const rows = await prisma.profileVerificationDocument.findMany({
       where: after ? { AND: [where, { id: { gt: after } }] } : where,
       orderBy: { id: "asc" },
@@ -110,6 +115,8 @@ async function deleteDocumentsWhere(
       take: DOCUMENT_PAGE,
     });
     for (const row of rows) {
+      // An unstarted row keeps its row and object for the next run.
+      if (outOfTime()) return { deleted, objectsNotDeleted };
       try {
         const gone = await prisma.profileVerificationDocument.deleteMany({
           where: { AND: [where, { id: row.id }] },
@@ -279,21 +286,29 @@ export async function sweepVerification(
 ): Promise<SweepVerificationResult> {
   return withCronLock("sweep-verification", { failMode: "open" }, async () => {
     const errors: string[] = [];
-    // One reporter for both document arms: at most one Sentry event a run.
+    const documentsOutOfTime = startDeadlineShare(DOCUMENT_START_SHARE);
+    // One reporter for both document arms: at most one Sentry event a run, sent even when an arm throws.
     const failures = createRunFailureReporter("verification");
-    const unlinked = await deleteDocumentsWhere(
-      "unlinked",
-      unlinkedUploadWhere(now),
-      errors,
-      failures,
-    );
-    const decided = await deleteDocumentsWhere(
-      "decided",
-      decidedDocumentWhere(now),
-      errors,
-      failures,
-    );
-    failures.flush();
+    let unlinked: Awaited<ReturnType<typeof deleteDocumentsWhere>>;
+    let decided: Awaited<ReturnType<typeof deleteDocumentsWhere>>;
+    try {
+      unlinked = await deleteDocumentsWhere(
+        "unlinked",
+        unlinkedUploadWhere(now),
+        errors,
+        failures,
+        documentsOutOfTime,
+      );
+      decided = await deleteDocumentsWhere(
+        "decided",
+        decidedDocumentWhere(now),
+        errors,
+        failures,
+        documentsOutOfTime,
+      );
+    } finally {
+      failures.flush();
+    }
     const remindersSent = await remindUnanswered(now, errors);
     const staleClosed = await closeStale(now, errors);
     return {

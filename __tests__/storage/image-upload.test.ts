@@ -130,7 +130,9 @@ const mockUserUpdateMany = jest.fn(
 // `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
 const mockOwner = { erased: false, erasedAtStart: false };
 const mockTx = {
-  $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+  $queryRaw: jest.fn(async (_query: { sql: string }) =>
+    mockOwner.erased ? [] : [{ id: "u1" }],
+  ),
   user: { updateMany: (args: never) => mockUserUpdateMany(args) },
   orgBrandingProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
   orgAuditLog: { create: jest.fn(async () => ({})) },
@@ -636,10 +638,14 @@ describe("commitImageUpload", () => {
     ]);
   });
 
-  it("swaps a live owner's column under the owner's share lock, with the not-erased predicate in the swap", async () => {
+  it("swaps a live owner's column under the owner's write lock, with the not-erased predicate in the swap", async () => {
     stored(PNG);
     expect(await commitImageUpload(avatar, path())).toMatchObject({ ok: true });
     expect(mockTx.$queryRaw).toHaveBeenCalledTimes(1);
+    // Two swaps of one user's row each holding a share lock would deadlock on their updates.
+    expect(mockTx.$queryRaw.mock.calls[0][0].sql).toMatch(
+      /"erasedAt" IS NULL FOR NO KEY UPDATE$/,
+    );
     const [key] = copiedKeys();
     expect(mockUserUpdateMany).toHaveBeenCalledWith({
       where: { id: "u1", image: null, erasedAt: null },
