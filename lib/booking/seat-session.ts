@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 /**
  * Whether a missed session is owed to a seat: the rule the void settlement
  * applies, shared with the notice that promises its refund.
@@ -14,6 +16,13 @@ export function seatJoinedAt(
   return new Date(
     Math.max(seat.createdAt.getTime(), payment?.createdAt.getTime() ?? 0),
   );
+}
+
+/** `seatHeldSession` as a filter on a seat row, for a write that must re-decide it. */
+export function seatHeldSessionWhere(session: {
+  startsAt: Date;
+}): Prisma.AppointmentParticipantWhereInput {
+  return { createdAt: { lt: session.startsAt } };
 }
 
 /** A seat held a session when it existed before the session started: the seats a session's notices, reports and verdict count. */

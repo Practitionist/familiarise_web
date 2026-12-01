@@ -48,7 +48,7 @@ import {
   type PresenceInterval,
   type SessionOutcomeVerdict,
 } from "./session-outcome";
-import { seatHeldSession } from "./seat-session";
+import { seatHeldSession, seatHeldSessionWhere } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
@@ -1105,19 +1105,40 @@ function disputeSinceReadWhere(
     ownershipScope: { not: "ORG_OPERATIONS" },
     OR: [
       { requesterUserId: { in: [...row.hostUserIds] } },
-      {
-        requester: {
-          appointmentParticipations: {
-            some: {
-              ...liveLearnerSeat(),
-              appointmentId: row.appointmentId,
-              createdAt: { lt: row.startsAt },
-            },
-          },
-        },
-      },
+      heldSeatRequesterWhere(row),
     ],
     flowReason: { in: [...REPORT_EFFECT[outcome].dispute] },
+    flowReasonAt: { gte: row.endsAt, lte: reportWindowClosesAt(row.outcomeAt) },
+  };
+}
+
+/** A report whose requester holds, at the write, a live learner seat that held the session. */
+function heldSeatRequesterWhere(
+  row: JudgedVerdict,
+): Prisma.SupportCaseWhereInput {
+  return {
+    requester: {
+      appointmentParticipations: {
+        some: {
+          ...liveLearnerSeat(),
+          appointmentId: row.appointmentId,
+          ...seatHeldSessionWhere(row),
+        },
+      },
+    },
+  };
+}
+
+/** The agreement an early stamp rests on, re-decided at the write: a counted learner's, answered in the verdict's window. */
+function agreementStandsWhere(
+  outcome: NegativeMoneyOutcome,
+  row: JudgedVerdict,
+): Prisma.SupportCaseWhereInput {
+  return {
+    ...heldSeatRequesterWhere(row),
+    deletedAt: null,
+    ownershipScope: { not: "ORG_OPERATIONS" },
+    flowReason: { in: [...REPORT_EFFECT[outcome].agree] },
     flowReasonAt: { gte: row.endsAt, lte: reportWindowClosesAt(row.outcomeAt) },
   };
 }
@@ -1132,9 +1153,14 @@ interface JudgedVerdict {
   outcomeAt: Date;
   /** The host side the session had. */
   hostUserIds: readonly string[];
+  /** Judged before its report window closed, on an agreeing report. */
+  early: boolean;
 }
 
-/** The CAS that confirms one judged row: still a candidate, the verdict it judged (outcome and time), and no dispute in that verdict's window. */
+/**
+ * The CAS that confirms one judged row: still a candidate, the verdict it judged (outcome and time), no dispute in that
+ * verdict's window and, for an early stamp, an agreement that still counts; without one the row waits for its window.
+ */
 function confirmGuard(
   where: Prisma.AppointmentOccurrenceWhereInput,
   row: JudgedVerdict,
@@ -1144,6 +1170,9 @@ function confirmGuard(
       where,
       { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt },
       { supportCases: { none: disputeSinceReadWhere(row.outcome, row) } },
+      ...(row.early
+        ? [{ supportCases: { some: agreementStandsWhere(row.outcome, row) } }]
+        : []),
     ],
   };
 }
@@ -1216,9 +1245,8 @@ async function confirmPage(
       continue;
     }
     // An open window applies early only on an agreeing report.
-    if (row.outcomeAt.getTime() >= closedBefore && reports !== "agreed") {
-      continue;
-    }
+    const early = row.outcomeAt.getTime() >= closedBefore;
+    if (early && reports !== "agreed") continue;
     if (isStrongVerdict(row, row.outcome, outages)) {
       strong.push({
         id: row.id,
@@ -1228,6 +1256,7 @@ async function confirmPage(
         endsAt: row.endsAt,
         outcomeAt: row.outcomeAt,
         hostUserIds: parties.hostUserIds,
+        early,
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
       });

@@ -144,6 +144,10 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
       class: null,
     },
     ...overrides,
+    // A case's requester holds a live seat on the booking from before its sessions unless the case says otherwise.
+    supportCases: ((overrides.supportCases as Row[] | undefined) ?? []).map(
+      (c) => ({ requester: seatOn(`apt-${id}`), ...c }),
+    ),
   };
 }
 
@@ -397,6 +401,44 @@ describe("the window-close pass", () => {
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run.confirmed).toBe(0);
     expect(row("strong").outcomeConfirmedAt).toBeNull();
+  });
+
+  it("stamps early only while an agreement from a seat live at the write still stands", async () => {
+    // Both windows are open; each rests on Priya's agreement alone.
+    const agreed = (id: string) =>
+      hostAbsent(id, {
+        outcomeAt: hoursAgo(10),
+        supportCases: [
+          {
+            ...filed("provider_no_show", "priya"),
+            flowReasonAt: hoursAgo(9),
+            requester: seatOn(`apt-${id}`),
+          },
+        ],
+      });
+    occurrences.rows.push(agreed("kept"), agreed("removed"));
+    const read = occurrences.findMany.getMockImplementation()!;
+    occurrences.findMany.mockImplementationOnce(async (args) => {
+      const rows = (await read(args)) as Row[];
+      const pageRows = rows.map((r) => ({ ...r }));
+      // The host removes Priya from "removed" after the page was judged.
+      const [agreement] = row("removed").supportCases as Row[];
+      agreement.requester = {
+        appointmentParticipations: [
+          {
+            appointmentId: "apt-removed",
+            role: "CONSULTEE",
+            status: "CANCELLED",
+            createdAt: at(-600),
+          },
+        ],
+      };
+      return pageRows;
+    });
+    const run = await confirmClosedOutcomes(NOW, () => false);
+    expect(run.confirmed).toBe(1);
+    expect(row("kept").outcomeConfirmedAt).toEqual(NOW);
+    expect(row("removed").outcomeConfirmedAt).toBeNull();
   });
 
   it("rechecks a dispute filed since the read against the seats live at the write, not the read's", async () => {
@@ -716,7 +758,12 @@ describe("participant reports", () => {
       // A closed, strong learner absence that only Lena disputes.
       verdict("held-by-lena", {
         appointment: withLena,
-        supportCases: [filed("attendee_attended", "lena")],
+        supportCases: [
+          {
+            ...filed("attendee_attended", "lena"),
+            requester: seatOn("apt-held-by-lena", at(30)),
+          },
+        ],
       }),
     );
 
