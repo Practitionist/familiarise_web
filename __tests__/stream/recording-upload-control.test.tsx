@@ -23,6 +23,7 @@ import {
   openUploadBodySchema,
   type UploadSlot,
 } from "@/lib/stream/recording-upload-contract";
+import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 // jsdom has no SubtleCrypto; the fingerprint digests through Node's.
 Object.defineProperty(globalThis, "crypto", {
@@ -101,11 +102,14 @@ function mockApi(fileSize: number) {
   }) as unknown as typeof fetch;
 }
 
+// Dates print in the pinned display zone, whatever the runner's own zone is.
 const renderControl = (s: UploadSlot) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RecordingUploadControl appointmentId="apt-1" slot={s} />
-    </QueryClientProvider>,
+    <DisplayZoneProvider zone="Asia/Kolkata">
+      <QueryClientProvider client={new QueryClient()}>
+        <RecordingUploadControl appointmentId="apt-1" slot={s} />
+      </QueryClientProvider>
+    </DisplayZoneProvider>,
   );
 
 const mp4 = () =>
