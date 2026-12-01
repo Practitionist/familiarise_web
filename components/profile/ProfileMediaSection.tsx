@@ -164,7 +164,14 @@ function ImageTargetUploader({
         disabled={busy || removing}
         onFiles={([file]) => void start(file)}
       />
-      {row && <UploadRow row={row} onRetry={retry} onRemove={clear} />}
+      {row && (
+        <UploadRow
+          row={row}
+          // No retry while a removal is pending: the two would race to set the shown media.
+          onRetry={removing ? undefined : retry}
+          onRemove={clear}
+        />
+      )}
       {current && (
         <Button
           type="button"
@@ -267,7 +274,14 @@ function IntroVideoUploader({
         disabled={busy || removing}
         onFiles={([file]) => void start(file)}
       />
-      {row && <UploadRow row={row} onRetry={retry} onRemove={clear} />}
+      {row && (
+        <UploadRow
+          row={row}
+          // No retry while a removal is pending: the two would race to set the shown media.
+          onRetry={removing ? undefined : retry}
+          onRemove={clear}
+        />
+      )}
       {current && (
         <Button
           type="button"
