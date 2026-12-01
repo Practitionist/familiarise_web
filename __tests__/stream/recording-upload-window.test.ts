@@ -15,6 +15,8 @@ const compare = (value: unknown, op: string, operand: unknown): boolean => {
   switch (op) {
     case "in":
       return (operand as unknown[]).includes(value);
+    case "notIn":
+      return !(operand as unknown[]).includes(value);
     case "lt":
       return (a as number) < (b as number);
     case "lte":
@@ -31,6 +33,7 @@ const compare = (value: unknown, op: string, operand: unknown): boolean => {
 function matches(row: Row, where: Where): boolean {
   return Object.entries(where).every(([field, cond]) => {
     if (field === "OR") return (cond as Where[]).some((w) => matches(row, w));
+    if (field === "AND") return (cond as Where[]).every((w) => matches(row, w));
     if (cond === null || typeof cond !== "object" || cond instanceof Date) {
       return row[field] === cond;
     }
@@ -116,6 +119,8 @@ jest.mock("@/lib/stream/recording-upload", () => ({
 /** Keys of OPEN uploads R2 completed before the session's CAS ran; every other upload R2 lists until it is aborted. */
 const completedInR2 = new Set<string>();
 const abortedInR2 = new Set<string>();
+/** Keys whose ListParts R2 answers with an error, so their read-back stays inconclusive. */
+const failingInR2 = new Set<string>();
 const r2 = {
   abort: jest.fn(async (o: { key: string }) => {
     abortedInR2.add(o.key);
@@ -126,6 +131,7 @@ const r2 = {
 jest.mock("@/lib/storage/r2-client", () => ({
   ...jest.requireActual("@/lib/storage/r2-client"),
   listR2MultipartParts: async (o: { key: string }) => {
+    if (failingInR2.has(o.key)) throw new Error("R2 ListParts failed (503)");
     if (!completedInR2.has(o.key) && !abortedInR2.has(o.key)) return [];
     const { R2NoSuchUploadError } = jest.requireActual<
       typeof import("@/lib/storage/r2-client")
@@ -191,6 +197,7 @@ beforeEach(() => {
   table.rows = [];
   completedInR2.clear();
   abortedInR2.clear();
+  failingInR2.clear();
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -300,5 +307,90 @@ describe("an assembled upload's own window", () => {
 
     expect(statusOf("s1")).toBe("OPEN");
     expect(r2.delete).not.toHaveBeenCalled();
+  });
+
+  it("a release R2 refused is retried only once the row is a day old, and the row goes after R2 confirms", async () => {
+    at("2026-12-01T23:00:00Z");
+    open("s1");
+    r2.delete.mockResolvedValueOnce({ success: false });
+
+    at("2026-12-02T23:01:00Z");
+    const first = await expireRecordings();
+    expect(statusOf("s1")).toBe("ABORTED");
+    expect(first).toMatchObject({ uploadsAborted: 1, failed: 1 });
+    expect(r2.delete).toHaveBeenCalledTimes(1);
+
+    // Inside the day a resuming browser may still read the row: no release, no delete.
+    at("2026-12-03T22:59:00Z");
+    const early = await expireRecordings();
+    expect(r2.delete).toHaveBeenCalledTimes(1);
+    expect(statusOf("s1")).toBe("ABORTED");
+    expect(early.uploadRowsDeleted).toBe(0);
+
+    at("2026-12-03T23:02:00Z");
+    const retried = await expireRecordings();
+    expect(r2.delete).toHaveBeenCalledTimes(2);
+    expect(r2.delete.mock.invocationCallOrder[1]).toBeLessThan(
+      mockUploads.deleteMany.mock.invocationCallOrder.at(-1) ?? 0,
+    );
+    expect(statusOf("s1")).toBeUndefined();
+    expect(retried).toMatchObject({ uploadRowsDeleted: 1, failed: 0 });
+  });
+
+  it("a full page of expired uploads R2 cannot settle does not keep the run from the uploads behind it", async () => {
+    at("2026-12-01T23:00:00Z");
+    const stuck = Array.from({ length: 10 }, (_, i) => open(`f${i}`));
+    for (const row of stuck) failingInR2.add(String(row.storageKey));
+    at("2026-12-01T23:30:00Z");
+    open("late");
+
+    at("2026-12-02T23:31:00Z");
+    const result = await expireRecordings();
+
+    expect(statusOf("late")).toBe("ABORTED");
+    expect(stuck.map((r) => statusOf(r.id))).toEqual(
+      Array.from({ length: 10 }, () => "OPEN"),
+    );
+    expect(result).toMatchObject({ uploadsAborted: 1, failed: 10 });
+  });
+
+  it("leaves an ASSEMBLED row past its window that the reap's limit left out for a later reap, never verifying it", async () => {
+    at("2026-12-01T23:00:00Z");
+    const rows = Array.from({ length: 11 }, (_, i) =>
+      open(`s${String(i).padStart(2, "0")}`),
+    );
+    rows.forEach(assemble);
+
+    at("2026-12-04T23:01:00Z");
+    const result = await expireRecordings();
+
+    expect(result.uploadsAborted).toBe(10);
+    expect(statusOf("s10")).toBe("ASSEMBLED");
+    expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  it("assembled uploads the verify cannot read do not hold back the ones behind them", async () => {
+    at("2026-12-01T23:00:00Z");
+    const unreadable = Array.from({ length: 10 }, (_, i) => open(`bad${i}`));
+    unreadable.forEach(assemble);
+    at("2026-12-01T23:30:00Z");
+    assemble(open("good"));
+    const verify = mockVerify.getMockImplementation()!;
+    mockVerify.mockImplementation(async (session: { id: string }) =>
+      session.id.startsWith("bad") ? { kind: "unavailable" } : verify(session),
+    );
+
+    try {
+      at("2026-12-02T00:05:00Z");
+      const result = await expireRecordings();
+
+      expect(statusOf("good")).toBe("DONE");
+      expect(result).toMatchObject({ uploadsVerified: 1, failed: 10 });
+      expect(unreadable.map((r) => statusOf(r.id))).toEqual(
+        Array.from({ length: 10 }, () => "ASSEMBLED"),
+      );
+    } finally {
+      mockVerify.mockImplementation(verify);
+    }
   });
 });

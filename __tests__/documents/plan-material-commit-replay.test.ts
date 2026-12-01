@@ -350,9 +350,16 @@ it.each([
 
 it("keeps verifying first attachments before entering a transaction", async () => {
   expect((await commit()).status).toBe(503);
+  expect(mockCopy).toHaveBeenCalledWith(
+    `documents/${storagePath()}`,
+    expect.stringMatching(
+      new RegExp(`^documents/${grantPrefix()}claim-[0-9a-f-]{36}\\.pdf$`),
+    ),
+    { destinationBucket: "upload-staging" },
+  );
   expect(verifyDirectUploadedObject).toHaveBeenCalledWith({
     bucket: "upload-staging",
-    storagePath: `documents/${storagePath()}`,
+    storagePath: mockCopy.mock.calls[0]![1],
     requiredPrefix: "documents/plans/consultation-plans/plan-1/",
     claimedMimeType: "application/pdf",
   });
@@ -370,7 +377,7 @@ it("creates a first attachment with verified storage metadata", async () => {
   expect(mockCreate).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
-        storagePath: mockCopy.mock.calls[0]![1],
+        storagePath: mockCopy.mock.calls[1]![1],
         consultationPlanId: "plan-1",
         fileSize: 99,
       }),
@@ -389,8 +396,10 @@ it("attaches nothing when the committing owner is erased while the commit is in 
   mockCommitterErased = true;
   expect((await commit()).status).toBe(403);
   expect(mockCreate).not.toHaveBeenCalled();
+  const [[, claim], [, published]] = mockCopy.mock.calls;
   expect(jest.mocked(deleteAsset).mock.calls).toEqual([
-    ["documents", mockCopy.mock.calls[0]![1]],
+    ["upload-staging", claim],
+    ["documents", published],
     ["upload-staging", `documents/${storagePath()}`],
   ]);
   expect(deletePlanMaterial).not.toHaveBeenCalled();

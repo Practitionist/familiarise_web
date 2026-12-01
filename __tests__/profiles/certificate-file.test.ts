@@ -5,7 +5,7 @@
 /**
  * Certificate files: only the owner attaches one. The browser uploads to
  * private `upload-staging` under `documents/certifications/<userId>/<certificationId>/`;
- * the commit checks the staged bytes, copies them to a fresh key in the same
+ * the commit checks a private claim copy of the staged bytes, copies the claim to a fresh key in the same
  * folder of `documents` and swaps the row's pointer by compare-and-swap; a
  * replay of the grant the row holds is answered before any storage read;
  * replacing or removing deletes the previous object after the write; the
@@ -237,6 +237,13 @@ const stage = (path: string, bytes: Uint8Array) =>
 /** The `documents` object the row's pointer names; null when it has none. */
 const pointed = (row: CertRow) =>
   row.fileStoragePath ? `documents/${row.fileStoragePath}` : null;
+/** The private claim the first commit checked: `upload-staging/<claim key>`. */
+const claimOf = () => {
+  const call = copy.mock.calls.find(
+    ([, , , opts]) => opts.destinationBucket === "upload-staging",
+  );
+  return `upload-staging/${call![2]}`;
+};
 /** A key published from the grant `path`: `<folder>/<grantUuid>.<commitUuid>.<ext>`. */
 const publishedFrom = (path: string) =>
   new RegExp(`^${path.slice(0, -".pdf".length)}\\.[0-9a-f-]{36}\\.pdf$`);
@@ -390,7 +397,9 @@ describe("commit", () => {
     expect(certs[0].fileStoragePath).toMatch(publishedFrom(grant));
     expect(certs[0].fileMimeType).toBe("application/pdf");
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->${pointed(certs[0])}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->${pointed(certs[0])}`,
+      `delete:${claimOf()}`,
       "write",
       `delete:${stagedOf(grant)}`,
     ]);
@@ -398,14 +407,19 @@ describe("commit", () => {
     expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
-  it("deletes a refused staged file from staging, copies nothing and writes nothing", async () => {
+  it("deletes a refused staged file and its claim from staging, publishes nothing and writes nothing", async () => {
     signIn("u1");
     const grant = await upload("c1", EXE);
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(415);
     expect((await res.json()).code).toBe("UNSUPPORTED_FILE_TYPE");
-    expect(calls).toEqual([`delete:${stagedOf(grant)}`]);
-    expect(copy).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `delete:${claimOf()}`,
+      `delete:${stagedOf(grant)}`,
+      `delete:${claimOf()}`,
+    ]);
+    expect(calls.some((c) => c.includes("->documents/"))).toBe(false);
     expect(objects.size).toBe(0);
     expect(certs[0].fileStoragePath).toBeNull();
   });
@@ -417,9 +431,11 @@ describe("commit", () => {
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(404);
     expect(certs[0].fileStoragePath).toBeNull();
-    const [[, , published]] = copy.mock.calls;
+    const [, [, , published]] = copy.mock.calls;
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->documents/${published}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->documents/${published}`,
+      `delete:${claimOf()}`,
       `delete:documents/${published}`,
       `delete:${stagedOf(grant)}`,
     ]);
@@ -427,7 +443,7 @@ describe("commit", () => {
     expect(mockPurge).not.toHaveBeenCalled();
   });
 
-  it("deletes the fresh copy and keeps the staged object when the write fails after the copy", async () => {
+  it("keeps the fresh copy and the staged object when the write fails with an unknown outcome", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
     jest
@@ -439,12 +455,15 @@ describe("commit", () => {
       );
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(500);
-    const [[, , published]] = copy.mock.calls;
+    const [, [, , published]] = copy.mock.calls;
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->documents/${published}`,
-      `delete:documents/${published}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->documents/${published}`,
+      `delete:${claimOf()}`,
     ]);
-    expect([...objects.keys()]).toEqual([stagedOf(grant)]);
+    expect([...objects.keys()].sort()).toEqual(
+      [stagedOf(grant), `documents/${published}`].sort(),
+    );
     expect(certs[0].fileStoragePath).toBeNull();
   });
 
@@ -500,7 +519,9 @@ describe("commit", () => {
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(200);
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->${pointed(certs[0])}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->${pointed(certs[0])}`,
+      `delete:${claimOf()}`,
       "write",
       `delete:${stagedOf(grant)}`,
       `delete:documents/${older}`,
@@ -616,7 +637,10 @@ describe("commit", () => {
     objects.set(`documents/${held}`, EXE);
     const res = await commit(post(commitBody(held)), params("c1"));
     expect(res.status).toBe(404);
-    expect(info.mock.calls).toEqual([["upload-staging", `documents/${held}`]]);
+    expect(copy.mock.calls.map(([bucket, from]) => [bucket, from])).toEqual([
+      ["upload-staging", `documents/${held}`],
+    ]);
+    expect(info).not.toHaveBeenCalled();
     expect(objects.has(`documents/${held}`)).toBe(true);
     expect(certs[0].fileStoragePath).toBeNull();
     expect(certs[2].fileStoragePath).toBe(held);

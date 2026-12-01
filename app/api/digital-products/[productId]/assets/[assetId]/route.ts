@@ -63,26 +63,29 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   if (!asset) return jsonError(404, "NOT_FOUND", "File not found");
 
   if (asset.status === "PENDING" || asset.status === "REJECTED") {
-    // Retire a PENDING row before touching R2, so a racing commit cannot verify it afterwards.
-    if (asset.status === "PENDING") {
-      const retired = await prisma.digitalProductAsset.updateMany({
-        where: { id: asset.id, status: "PENDING" },
-        data: { status: "REJECTED", rejectReason: "REMOVED" },
-      });
-      if (retired.count === 0) {
-        const now = await prisma.digitalProductAsset.findUnique({
-          where: { id: asset.id },
-          select: { status: true },
+    // Retire a PENDING row and close its upload session together, before touching R2,
+    // so neither a racing commit nor another part can reach it afterwards.
+    const settled = await prisma.$transaction(async (tx) => {
+      if (asset.status === "PENDING") {
+        const retired = await tx.digitalProductAsset.updateMany({
+          where: { id: asset.id, status: "PENDING" },
+          data: { status: "REJECTED", rejectReason: "REMOVED" },
         });
-        if (now?.status !== "REJECTED") {
-          return NextResponse.json({
-            data: { id: asset.id, status: now?.status ?? "REJECTED" },
+        if (retired.count === 0) {
+          const now = await tx.digitalProductAsset.findUnique({
+            where: { id: asset.id },
+            select: { status: true },
           });
+          if (now?.status !== "REJECTED") return now?.status ?? "REJECTED";
         }
       }
-    }
-    if (asset.multipartUpload) {
-      await abortProductAssetUploads(prisma, [asset.id]);
+      if (asset.multipartUpload) {
+        await abortProductAssetUploads(tx, [asset.id]);
+      }
+      return null;
+    });
+    if (settled) {
+      return NextResponse.json({ data: { id: asset.id, status: settled } });
     }
     const removed = await releaseRetired(digitalProductsBucket(), asset);
     // The row names the key until the object is gone; the storage sweep retries a failure.

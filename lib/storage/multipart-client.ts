@@ -36,6 +36,40 @@ const PART_ATTEMPTS = 5;
 const BACKOFF_BASE_MS = 1_000;
 /** Presigned part URLs live an hour; one older than this is signed again before use. */
 const PART_URL_REUSE_MS = 50 * 60 * 1000;
+/** A part PUT gives up after this plus its bytes at 64 KB/s, so a stalled one is retried. */
+const PART_PUT_FLOOR_MS = 60_000;
+const PART_PUT_FLOOR_BYTES_PER_SECOND = 64 * 1024;
+
+/** One PUT attempt's deadline: slow connections finish inside it, a stall does not. */
+const partPutDeadlineMs = (bytes: number) =>
+  PART_PUT_FLOOR_MS +
+  Math.ceil((bytes / PART_PUT_FLOOR_BYTES_PER_SECOND) * 1000);
+
+/** A part-signing request gives up after this, so a stalled one is retried. */
+const PRESIGN_DEADLINE_MS = 30_000;
+
+/** `call` under a signal that also fires at `ms`; only the outer signal means pause or cancel. */
+async function withAttemptDeadline<T>(
+  outer: AbortSignal,
+  ms: number,
+  call: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  // A pause that landed before this attempt stops it before it starts.
+  outer.throwIfAborted();
+  const attempt = new AbortController();
+  const onAbort = () => attempt.abort(outer.reason);
+  outer.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(
+    () => attempt.abort(new Error("The part upload stalled")),
+    ms,
+  );
+  try {
+    return await call(attempt.signal);
+  } finally {
+    clearTimeout(timer);
+    outer.removeEventListener("abort", onAbort);
+  }
+}
 
 /** A refused API call: the route's code and any fields it sent beside it. */
 export class UploadRequestError extends Error {
@@ -237,7 +271,34 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** A part PUT R2 refused for good: retrying the same bytes cannot help. */
-class PermanentPartError extends Error {}
+export class PermanentPartError extends Error {}
+
+/** Timeouts and throttling pass with time; every other 4xx answers the same on retry. */
+const TRANSIENT_STATUSES = new Set([408, 429]);
+
+/** What a part PUT's status asks for: done, a fresh URL, another try, or giving up. */
+function partPutAction(
+  status: number,
+): "ok" | "resign" | "retry" | "permanent" {
+  if (status >= 200 && status < 300) return "ok";
+  // An expired or mis-signed URL is signed again.
+  if (status === 403) return "resign";
+  if (status >= 400 && status < 500 && !TRANSIENT_STATUSES.has(status)) {
+    return "permanent";
+  }
+  return "retry";
+}
+
+/** Whether a caught error ends the part: a refusal from R2 or the upload API that a retry cannot change. */
+function isPermanentPartFailure(error: unknown): boolean {
+  if (error instanceof PermanentPartError) return true;
+  return (
+    error instanceof UploadRequestError &&
+    error.code !== "NETWORK" &&
+    error.status < 500 &&
+    !TRANSIENT_STATUSES.has(error.status)
+  );
+}
 
 interface SendPartsOptions {
   signal: AbortSignal;
@@ -274,17 +335,22 @@ export async function sendMissingParts(
 
   const presign = async (partNumber: number) => {
     const batch = [partNumber, ...queue].slice(0, MAX_PARTS_PER_PRESIGN);
-    const { parts } = await callUploadRoute(
-      `${path}/parts`,
-      {
-        method: "POST",
-        body: json({
-          partNumbers: batch,
-          contentFingerprint: opts.contentFingerprint,
-        }),
-        signal,
-      },
-      presignedPartsSchema,
+    const { parts } = await withAttemptDeadline(
+      signal,
+      PRESIGN_DEADLINE_MS,
+      (attemptSignal) =>
+        callUploadRoute(
+          `${path}/parts`,
+          {
+            method: "POST",
+            body: json({
+              partNumbers: batch,
+              contentFingerprint: opts.contentFingerprint,
+            }),
+            signal: attemptSignal,
+          },
+          presignedPartsSchema,
+        ),
     );
     const at = Date.now();
     for (const p of parts) urls.set(p.partNumber, { url: p.url, at });
@@ -319,32 +385,22 @@ export async function sendMissingParts(
       signal.throwIfAborted();
       try {
         const url = await urlFor(partNumber, fresh);
-        const res: Response = await fetch(url, {
-          method: "PUT",
-          body,
+        const res: Response = await withAttemptDeadline(
           signal,
-        });
-        if (res.ok) return;
-        // An expired or mis-signed URL is signed again; another 4xx will not change on retry.
-        fresh = res.status === 403;
-        if (
-          res.status >= 400 &&
-          res.status < 500 &&
-          ![403, 408, 429].includes(res.status)
-        ) {
+          partPutDeadlineMs(body.size),
+          (attemptSignal) =>
+            fetch(url, { method: "PUT", body, signal: attemptSignal }),
+        );
+        const action = partPutAction(res.status);
+        if (action === "ok") return;
+        fresh = action === "resign";
+        if (action === "permanent") {
           throw new PermanentPartError(
             `Part ${partNumber} refused (${res.status})`,
           );
         }
       } catch (error) {
-        if (signal.aborted || error instanceof PermanentPartError) throw error;
-        if (
-          error instanceof UploadRequestError &&
-          error.code !== "NETWORK" &&
-          error.status < 500
-        ) {
-          throw error;
-        }
+        if (signal.aborted || isPermanentPartFailure(error)) throw error;
       }
       if (attempt >= PART_ATTEMPTS) {
         throw new UploadRequestError("NETWORK", 0);

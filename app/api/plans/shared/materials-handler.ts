@@ -15,16 +15,14 @@ import {
 } from "@/lib/rate-limit";
 import { deletePlanMaterial, type PlanType } from "@/lib/supabase";
 import { generateStorageFileName } from "@/lib/supabase-storage-core";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import {
-  discardPublished,
   discardStaged,
   grantKeyPrefix,
   isGrantKey,
   isKeyOfGrant,
-  publishStaged,
+  settlePublishedWrite,
   signStagedUpload,
-  stagingKey,
+  withStagedClaim,
 } from "@/lib/storage/upload-staging";
 import {
   FileRouteError,
@@ -33,7 +31,6 @@ import {
   parseJsonBody,
 } from "@/lib/documents/api-error";
 import { validateUploadFile } from "@/lib/documents/file-policy";
-import { verifyDirectUploadedObject } from "@/lib/documents/storage-verify";
 import { getMaterialViewerUrl } from "@/lib/documents/urls";
 import {
   MaterialCommitSchema,
@@ -432,6 +429,20 @@ function refuseScopeOnSessionlessPlan(
   }
 }
 
+/** A class plan's scope names a batch, never a webinar run, and the reverse. */
+function refuseBatchOfOtherPlanKind(
+  planModel: PlanMaterialsConfig["planModel"],
+  scope: MaterialScope,
+): void {
+  const kind = sessionPlanKind(planModel);
+  if (
+    (kind === "class" && scope.webinarId) ||
+    (kind === "webinar" && scope.classId)
+  ) {
+    throw new FileRouteError("MATERIAL_SCOPE_INVALID");
+  }
+}
+
 /** The rows of one scope of one plan. */
 function scopeWhere(
   planIdField: string,
@@ -456,9 +467,9 @@ async function assertScopeOnPlan(
   if (!scope) return;
   const kind = sessionPlanKind(planModel);
   if (!kind) throw new FileRouteError("MATERIAL_SCOPE_UNSUPPORTED");
+  refuseBatchOfOtherPlanKind(planModel, scope);
   let sessionCount = WEBINAR_SESSION_COUNT;
   if (kind === "class") {
-    if (scope.webinarId) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
     const plan = await db.classPlan.findUnique({
       where: { id: planId },
       select: { totalSessions: true },
@@ -471,14 +482,11 @@ async function assertScopeOnPlan(
       });
       if (batches !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
     }
-  } else {
-    if (scope.classId) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
-    if (scope.webinarId) {
-      const runs = await db.webinar.count({
-        where: { id: scope.webinarId, webinarPlanId: planId, deletedAt: null },
-      });
-      if (runs !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
-    }
+  } else if (scope.webinarId) {
+    const runs = await db.webinar.count({
+      where: { id: scope.webinarId, webinarPlanId: planId, deletedAt: null },
+    });
+    if (runs !== 1) throw new FileRouteError("MATERIAL_SCOPE_INVALID");
   }
   if (scope.sessionOrdinal > sessionCount) {
     throw new FileRouteError("MATERIAL_SCOPE_INVALID");
@@ -611,31 +619,34 @@ function requireGrantKey(planType: PlanType, planId: string, path: string) {
 }
 
 /**
- * Checks the staged object (a refused one is deleted from staging) and copies
- * it to a fresh key; the caller writes that key or discards it.
+ * Checks a claim copy of the plan's staged grant (a refused one is deleted
+ * from staging) and copies the claim to a fresh key; the caller writes that
+ * key or discards it.
  */
 async function publishMaterialObject(
   planType: PlanType,
   planId: string,
   file: z.infer<typeof MaterialFileSchema>,
 ) {
-  const verified = await verifyDirectUploadedObject({
-    bucket: UPLOAD_STAGING_BUCKET,
-    storagePath: stagingKey("documents", file.storagePath),
-    requiredPrefix: stagingKey(
-      "documents",
-      `${planMaterialFolder(planType, planId)}/`,
-    ),
-    claimedMimeType: policyMimeType(file),
-  });
-  if (!verified.ok) throw new FileRouteError(verified.code);
-  const key = await publishStaged(
+  const claimedMimeType = policyMimeType(file);
+  requireGrantKey(planType, planId, file.storagePath);
+  return withStagedClaim(
     "documents",
     file.storagePath,
     "plan-material-commit",
+    async (claim) => {
+      const verified = await claim.verify(claimedMimeType);
+      if (!verified.ok) throw new FileRouteError(verified.code);
+      const copy = await claim.publish();
+      if (!copy) throw new FileRouteError("STORAGE_UNAVAILABLE");
+      return {
+        fileSize: verified.fileSize,
+        mimeType: verified.mimeType,
+        fileName: copy.key.slice(copy.key.lastIndexOf("/") + 1),
+        copy,
+      };
+    },
   );
-  if (!key) throw new FileRouteError("STORAGE_UNAVAILABLE");
-  return { ...verified, fileName: key.slice(key.lastIndexOf("/") + 1), key };
 }
 
 async function requireSessionUser(): Promise<string> {
@@ -690,6 +701,7 @@ export function handleGetMaterials(
       });
       if (!scope.success) throw new FileRouteError("INVALID_INPUT");
       refuseScopeOnSessionlessPlan(config.planModel, scope.data);
+      refuseBatchOfOtherPlanKind(config.planModel, scope.data);
       filter = scopeWhere(config.planIdField, planId, scope.data);
     }
     const [data, scopeOptions] = await Promise.all([
@@ -712,7 +724,7 @@ export function handleGetMaterials(
   }, "plans");
 }
 
-/** POST upload-url: a single-use staging upload slot under the plan's folder. */
+/** POST upload-url: a staging upload slot under the plan's folder; its link cannot replace an existing object. */
 export function handleMaterialUploadUrl(
   request: Request,
   planId: string,
@@ -766,6 +778,28 @@ async function lockUnerasedCommitterTx(tx: Tx, userId: string): Promise<void> {
   }
 }
 
+/** A scope refusal proves nothing about the uploaded bytes: a corrected retry may commit the same grant. */
+function isScopeRefusal(error: unknown): error is FileRouteError {
+  return (
+    error instanceof FileRouteError &&
+    (error.code === "MATERIAL_SCOPE_INVALID" ||
+      error.code === "MATERIAL_SCOPE_UNSUPPORTED")
+  );
+}
+
+/** Runs a commit's transaction; a scope refusal it threw rolled it back and is answered, not thrown. */
+async function scopeRefusalAsResult<T>(
+  run: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; refusal: FileRouteError }> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (caught) {
+    const error = scopeKeyRefusal(caught);
+    if (isScopeRefusal(error)) return { ok: false, refusal: error };
+    throw error;
+  }
+}
+
 /** POST: commits an uploaded object as the plan's next material. */
 export function handleUploadMaterial(
   request: Request,
@@ -801,67 +835,68 @@ export function handleUploadMaterial(
     if (committed) return NextResponse.json({ data: committed });
 
     const stored = await publishMaterialObject(config.planType, planId, body);
-    let outcome;
-    try {
-      outcome = await prisma.$transaction(async (tx) => {
-        await lockUnerasedCommitterTx(tx, userId);
-        await lockPlanRowForUpdate(tx, config.planModel, planId);
-        // A replay of a commit whose response was lost returns the row the
-        // first attempt wrote, instead of a duplicate.
-        const replayed = await tx.planMaterial.findFirst({
-          where: ofGrant,
-          select: MATERIAL_PUBLIC_SELECT,
-        });
-        if (replayed) return { row: replayed, created: false };
-        await assertScopeOnPlan(tx, config.planModel, planId, scope);
-        const inScope = scopeWhere(config.planIdField, planId, scope);
-        const existing = await tx.planMaterial.count({ where: inScope });
-        if (existing >= scopeLimit(scope)) throw limitReached(scope);
-        const maxOrder = await tx.planMaterial.aggregate({
-          where: inScope,
-          _max: { order: true },
-        });
-        const id = randomUUID();
-        const row = await tx.planMaterial.create({
-          data: {
-            id,
-            fileName: stored.fileName,
-            originalName: body.originalName,
-            fileSize: stored.fileSize,
-            mimeType: stored.mimeType,
-            fileUrl: getMaterialViewerUrl(id),
-            storagePath: stored.key,
-            description: body.description || null,
-            order: (maxOrder._max.order ?? -1) + 1,
-            organizationId: access.organizationId,
-            ...scopeColumns(scope),
-            [config.planIdField]: planId,
-          } as Prisma.PlanMaterialUncheckedCreateInput,
-          select: MATERIAL_PUBLIC_SELECT,
-        });
-        if (access.orgActor) {
-          await auditOrgMaterialChange(tx, access.orgActor, {
-            action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_ADDED,
-            materialId: row.id,
-            fileName: row.originalName,
-          });
-        }
-        return { row, created: true };
-      });
-    } catch (caught) {
-      const error = scopeKeyRefusal(caught);
-      // Only this commit knows its fresh key; a refusal also ends the staged object.
-      await discardPublished("documents", stored.key);
-      if (error instanceof FileRouteError) {
-        await discardStaged("documents", body.storagePath);
-      }
-      throw error;
-    }
-    if (!outcome.created) await discardPublished("documents", stored.key);
-    await discardStaged("documents", body.storagePath);
+    // Erasure and limit refusals are thrown inside the transaction and delete the copy and the staged
+    // object; a scope refusal deletes only the copy, so a corrected retry can commit the same grant.
+    const outcome = await settlePublishedWrite(
+      stored.copy,
+      [FileRouteError],
+      () =>
+        scopeRefusalAsResult(() =>
+          prisma.$transaction(async (tx) => {
+            await lockUnerasedCommitterTx(tx, userId);
+            await lockPlanRowForUpdate(tx, config.planModel, planId);
+            // A replay of a commit whose response was lost returns the row the
+            // first attempt wrote, instead of a duplicate.
+            const replayed = await tx.planMaterial.findFirst({
+              where: ofGrant,
+              select: MATERIAL_PUBLIC_SELECT,
+            });
+            if (replayed) return { row: replayed, created: false };
+            await assertScopeOnPlan(tx, config.planModel, planId, scope);
+            const inScope = scopeWhere(config.planIdField, planId, scope);
+            const existing = await tx.planMaterial.count({ where: inScope });
+            if (existing >= scopeLimit(scope)) throw limitReached(scope);
+            const maxOrder = await tx.planMaterial.aggregate({
+              where: inScope,
+              _max: { order: true },
+            });
+            const id = randomUUID();
+            const row = await tx.planMaterial.create({
+              data: {
+                id,
+                fileName: stored.fileName,
+                originalName: body.originalName,
+                fileSize: stored.fileSize,
+                mimeType: stored.mimeType,
+                fileUrl: getMaterialViewerUrl(id),
+                storagePath: stored.copy.key,
+                description: body.description || null,
+                order: (maxOrder._max.order ?? -1) + 1,
+                organizationId: access.organizationId,
+                ...scopeColumns(scope),
+                [config.planIdField]: planId,
+              } as Prisma.PlanMaterialUncheckedCreateInput,
+              select: MATERIAL_PUBLIC_SELECT,
+            });
+            if (access.orgActor) {
+              await auditOrgMaterialChange(tx, access.orgActor, {
+                action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_ADDED,
+                materialId: row.id,
+                fileName: row.originalName,
+              });
+            }
+            return { row, created: true };
+          }),
+        ),
+      (result) => {
+        if (!result.ok) return "lost";
+        return result.value.created ? "written" : "replayed";
+      },
+    );
+    if (!outcome.ok) throw outcome.refusal;
     return NextResponse.json(
-      { data: outcome.row },
-      { status: outcome.created ? 201 : 200 },
+      { data: outcome.value.row },
+      { status: outcome.value.created ? 201 : 200 },
     );
   }, "plans");
 }
@@ -1073,47 +1108,43 @@ export function handleReplaceMaterial(
       access.planId,
       body,
     );
-    let swapped: boolean;
-    try {
-      swapped = await prisma.$transaction(async (tx) => {
-        await lockUnerasedCommitterTx(tx, userId);
-        const moved =
-          body.scope === undefined
-            ? {}
-            : await scopeMove(tx, access, materialId, body.scope);
-        // A verified new object also clears a missing-file flag.
-        const result = await tx.planMaterial.updateMany({
-          where: { id: materialId, storagePath: access.storagePath },
-          data: {
-            storagePath: stored.key,
-            fileName: stored.fileName,
-            fileSize: stored.fileSize,
-            mimeType: stored.mimeType,
-            isStorageMissing: false,
-            missingDetectedAt: null,
-            ...moved,
-          },
-        });
-        if (result.count === 1 && access.orgActor) {
-          await auditOrgMaterialChange(tx, access.orgActor, {
-            action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
-            materialId,
-            fileName: access.fileName,
+    // A refusal thrown inside the transaction deletes the copy and the staged object;
+    // a lost swap deletes only the copy and keeps the staged object for a retry.
+    const swapped = await settlePublishedWrite(
+      stored.copy,
+      [FileRouteError],
+      () =>
+        prisma.$transaction(async (tx) => {
+          await lockUnerasedCommitterTx(tx, userId);
+          const moved =
+            body.scope === undefined
+              ? {}
+              : await scopeMove(tx, access, materialId, body.scope);
+          // A verified new object also clears a missing-file flag.
+          const result = await tx.planMaterial.updateMany({
+            where: { id: materialId, storagePath: access.storagePath },
+            data: {
+              storagePath: stored.copy.key,
+              fileName: stored.fileName,
+              fileSize: stored.fileSize,
+              mimeType: stored.mimeType,
+              isStorageMissing: false,
+              missingDetectedAt: null,
+              ...moved,
+            },
           });
-        }
-        return result.count === 1;
-      });
-    } catch (error) {
-      // Only this commit knows its fresh key; a refusal also ends the staged object.
-      await discardPublished("documents", stored.key);
-      if (error instanceof FileRouteError) {
-        await discardStaged("documents", body.storagePath);
-      }
-      throw error;
-    }
+          if (result.count === 1 && access.orgActor) {
+            await auditOrgMaterialChange(tx, access.orgActor, {
+              action: AUDIT_ACTIONS.CATALOG.PLAN_MATERIAL_UPDATED,
+              materialId,
+              fileName: access.fileName,
+            });
+          }
+          return result.count === 1;
+        }),
+      (won) => (won ? "written" : "lost"),
+    );
     if (!swapped) {
-      // Only this commit knows its copy; the staged object stays for a retry.
-      await discardPublished("documents", stored.key);
       const now = await prisma.planMaterial.findUnique({
         where: { id: materialId },
         select: { storagePath: true },
@@ -1123,7 +1154,6 @@ export function handleReplaceMaterial(
       }
       return fileApiError("SUPERSEDED");
     }
-    await discardStaged("documents", body.storagePath);
     const oldDeleted = await deletePlanMaterial(access.storagePath).catch(
       () => false,
     );

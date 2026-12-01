@@ -246,11 +246,7 @@ describe("the sweep's verify of an assembled upload", () => {
     await r2State.park.arrived;
     const session = await findOwnUpload(prisma, upload.id, room.hostId);
     if (!session) throw new Error("seeded upload not found");
-    const routed = await verifyRecordingUpload(
-      session,
-      room.hostId,
-      new Date(),
-    );
+    const routed = await verifyRecordingUpload(session, room.hostId);
     r2State.park.open();
     const result = await sweep;
 
@@ -264,7 +260,8 @@ describe("the sweep's verify of an assembled upload", () => {
         select: { status: true },
       }),
     ).toEqual({ status: "DONE" });
-    expect(result.uploadsVerified).toBe(0);
+    // Under the lock the sweep's verify finds the route's DONE and answers that success.
+    expect(result.uploadsVerified).toBe(1);
     expect(result.errors.filter((e) => e.includes(upload.id))).toEqual([]);
   });
 });
