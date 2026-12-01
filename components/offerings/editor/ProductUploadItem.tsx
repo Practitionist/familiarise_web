@@ -375,7 +375,9 @@ export function ProductUploadItem({
             : resumeInput.current?.click()
         }
         onCancel={() =>
-          void multipart.cancel().then(() => {
+          void multipart.cancel().then((cleared) => {
+            // A cancel the server did not confirm keeps the row, to cancel again.
+            if (!cleared) return;
             onFinishedRef.current({ kind: "stopped" });
             onDismiss();
           })
@@ -384,7 +386,9 @@ export function ProductUploadItem({
         onRemove={() => {
           // A multipart file that reserved its asset is cancelled, so its PENDING row and parts go too.
           if (multipart.row && assetIdRef.current) {
-            void multipart.cancel().then(onDismiss);
+            void multipart.cancel().then((cleared) => {
+              if (cleared) onDismiss();
+            });
             return;
           }
           if (resumeAssetId) {

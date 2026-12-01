@@ -60,6 +60,8 @@ const RETRYABLE = new Set([
   "UPLOAD_INCOMPLETE",
 ]);
 const VERIFY_ATTEMPTS = 3;
+/** Cancel answers that mean the session can take nothing more, so the row may go. */
+const CLOSED = new Set(["UPLOAD_CLOSED", "NOT_FOUND"]);
 
 function failureOf(error: unknown): { message: string; retryable: boolean } {
   const code =
@@ -346,15 +348,35 @@ export function useMultipartUpload(opts: {
     patch({ state: "resumable" });
   }, [patch]);
 
-  const cancel = useCallback(async () => {
+  /**
+   * The row goes once the server confirms; a failed cancel keeps the session paused, to cancel again.
+   * Answers whether the row went.
+   */
+  const cancel = useCallback(async (): Promise<boolean> => {
     controllerRef.current?.abort();
     const opened = openedRef.current;
-    if (opened) await cancelUpload(opened.path).catch(() => undefined);
+    if (opened) {
+      try {
+        await cancelUpload(opened.path);
+      } catch (error) {
+        const closed =
+          error instanceof UploadRequestError && CLOSED.has(error.code);
+        if (!closed) {
+          if (openedRef.current?.path === opened.path) {
+            patch({ state: "resumable", ...failureOf(error) });
+          }
+          return false;
+        }
+      }
+    }
+    // A newer upload took the row while this cancel waited.
+    if (openedRef.current?.path !== opened?.path) return false;
     openedRef.current = null;
     fileRef.current = null;
     setHasFile(false);
     setRow(null);
-  }, []);
+    return true;
+  }, [patch]);
 
   const remove = useCallback(() => {
     openedRef.current = null;
