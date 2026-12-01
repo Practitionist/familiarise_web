@@ -1559,4 +1559,28 @@ describe("a gateway read runs only under the debit account the payout's first se
     expect(listPayouts).not.toHaveBeenCalled();
     expect(payout.status).toBe("PROCESSING");
   });
+
+  it("not paid is refused while RazorpayX holds a payout under this payout's reference", async () => {
+    const payout = sentUnderAnotherAccount({
+      gatewayPayoutId: null,
+      debitAccountHash: debitAccountFingerprint(),
+      needsReconciliationAt: new Date(),
+    });
+    listPayouts.mockResolvedValue({
+      entity: "collection",
+      items: [{ id: "pout_org_G1", reference_id: "op_1" }],
+    });
+
+    await expect(
+      resolveParkedOrgPayout("op_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "no debit on the statement",
+      }),
+    ).rejects.toMatchObject({ code: "GATEWAY_KNOWS_PAYOUT" });
+    expect(payout.status).toBe("PROCESSING");
+    expect(linked()).toEqual([
+      ["BATCHED", "op_1"],
+      ["BATCHED", "op_1"],
+    ]);
+  });
 });

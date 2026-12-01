@@ -248,3 +248,26 @@ export async function readGatewayPayoutFacts(
     fundAccountId: lookup.fundAccountId ?? null,
   };
 }
+
+/**
+ * Before an operator's "not paid" releases a parked payout's earnings, RazorpayX
+ * is asked by the payout's own reference under its recorded debit account; a
+ * payout held there, or a read that proves nothing, refuses.
+ */
+export async function assertNoGatewayPayoutUnderReference(
+  payout: PayoutReadScope & { id: string },
+): Promise<void> {
+  assertPayoutReadable(payout);
+  const ref = await findRazorpayPayoutByReference(payout);
+  if (ref.kind === "none") return;
+  if (ref.kind === "found" || ref.kind === "ambiguous") {
+    throw new ParkedPayoutGatewayCheckError(
+      "GATEWAY_KNOWS_PAYOUT",
+      "RazorpayX holds a payout under this payout's reference, so it was not failed. Bind it as paid so its status settles it.",
+    );
+  }
+  throw new ParkedPayoutGatewayCheckError(
+    "GATEWAY_UNREADABLE",
+    "RazorpayX could not be read just now, so nothing was changed. Try again.",
+  );
+}

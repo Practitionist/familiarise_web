@@ -128,6 +128,7 @@ import {
   type StagedPayoutRetry,
 } from "./shared-lifecycle";
 import {
+  assertNoGatewayPayoutUnderReference,
   assertPayoutReadable,
   findRazorpayPayoutByReference,
   readGatewayPayoutFacts,
@@ -2161,6 +2162,7 @@ export async function resolveParkedConsultantPayout(
   const amountPaise = Number(row.amount);
 
   if (resolution.outcome === "NOT_PAID") {
+    await assertNoGatewayPayoutUnderReference({ ...row, id: payoutId });
     const reason =
       `Operator confirmed not paid: ${resolution.reason} | ${row.failureReason}`.slice(
         0,

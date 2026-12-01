@@ -1591,8 +1591,11 @@ export async function resolveParkedOrgPayout(
   if (row?.status !== "PROCESSING" || !row.needsReconciliationAt) {
     throw new PayoutNotParkedError();
   }
-  const { assertPayoutReadable, readGatewayPayoutFacts } =
-    await import("./payout-gateway-lookup");
+  const {
+    assertNoGatewayPayoutUnderReference,
+    assertPayoutReadable,
+    readGatewayPayoutFacts,
+  } = await import("./payout-gateway-lookup");
   // RazorpayX is asked about this payout only under the debit account its first send recorded.
   assertPayoutReadable(row);
   // A parked payout that carries a gateway id is parked because the gateway did not know that id.
@@ -1619,6 +1622,7 @@ export async function resolveParkedOrgPayout(
   const amountPaise = row.amountPaise;
 
   if (resolution.outcome === "NOT_PAID") {
+    await assertNoGatewayPayoutUnderReference({ ...row, id: payoutId });
     const reason =
       `Operator confirmed not paid: ${resolution.reason} | ${row.failureReason}`.slice(
         0,

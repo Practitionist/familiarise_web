@@ -1777,6 +1777,32 @@ describe("a gateway read runs only under the debit account the payout's first se
   });
 });
 
+describe("not paid asks the gateway by reference first", () => {
+  it("is refused while RazorpayX holds a payout under this payout's reference; the earnings stay linked", async () => {
+    Object.assign(mockPayout, {
+      needsReconciliationAt: new Date(),
+      failureReason: "NEEDS_RECONCILIATION RETRY_CEILING: three nones",
+    });
+    // The list caught up after the third "none".
+    listPayouts.mockResolvedValue({
+      entity: "collection",
+      items: [{ id: "pout_G1", reference_id: "po_1" }],
+    });
+
+    await expect(
+      resolveParkedConsultantPayout("po_1", "admin_2", {
+        outcome: "NOT_PAID",
+        reason: "no debit on the statement",
+      }),
+    ).rejects.toMatchObject({ code: "GATEWAY_KNOWS_PAYOUT" });
+    expect(listPayouts).toHaveBeenCalledWith(
+      expect.objectContaining({ referenceId: "po_1" }),
+    );
+    expect(mockPayout.status).toBe("PROCESSING");
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+});
+
 it("the stuck job never reads an organisation payout's gateway id under another debit account: it parks it", async () => {
   mockPayout.status = "COMPLETED";
   mockOrgPayouts.push({
