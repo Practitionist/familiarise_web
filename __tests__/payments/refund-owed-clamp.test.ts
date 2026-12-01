@@ -12,17 +12,18 @@ const mockFindDeduped = jest.fn(
   async (..._a: unknown[]): Promise<unknown> => null,
 );
 
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const db = {
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     payment: {
       findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-  },
-}));
+    $transaction: (fn: (tx: unknown) => unknown) => fn(db),
+  };
+  return { __esModule: true, default: db };
+});
 jest.mock("@/lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: jest.fn(),
 }));
@@ -91,6 +92,8 @@ describe("a fixed-amount owed marker against a shrunken balance", () => {
 
   it("settles when nothing is left to give back", async () => {
     mockPaymentFindUnique.mockResolvedValue({
+      refundOwedKey: marker.key,
+      refundOwedPaise: marker.amountPaise,
       amount: 118_000,
       refunds: [{ amountPaise: 118_000, status: "SUCCEEDED" }],
       disputes: [],
@@ -195,6 +198,13 @@ describe("a full credit restoration under a plan-end key", () => {
   });
 
   it("settles when the credit was already restored by another door", async () => {
+    mockPaymentFindUnique.mockResolvedValue({
+      refundOwedKey: restore.key,
+      refundOwedPaise: null,
+      amount: 0,
+      refunds: [],
+      disputes: [],
+    });
     mockRefundBookingPayment.mockRejectedValue(
       new (
         RefundValidationError as unknown as new (

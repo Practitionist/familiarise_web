@@ -20,6 +20,8 @@ type Row = {
   disputed: boolean;
   /** A dispute settled against the platform with no figure recorded yet. */
   awaitsFigure: boolean;
+  /** What the bank took on a lost dispute with its figure recorded. */
+  bankReturnedPaise: number;
 };
 type RefundRow = {
   id: string;
@@ -57,6 +59,7 @@ function seat(id: string, amount: number, paymentIntent = `order_${id}`): Row {
     refundOwedNextAt: null,
     disputed: false,
     awaitsFigure: false,
+    bankReturnedPaise: 0,
   };
   mockRows.set(id, row);
   return row;
@@ -68,6 +71,7 @@ type Where = Record<string, unknown> & {
   refundOwedAttempts?: number | { lt: number };
   OR?: { refundOwedNextAt: null | { lte: Date } }[];
   refundOwedAt?: { lt: Date };
+  refundOwedPaise?: number | null;
   disputes?: unknown;
   refunds?: unknown;
   description?: unknown;
@@ -111,6 +115,11 @@ function matches(row: Row, where: Where): boolean {
     !(row.refundOwedAt && row.refundOwedAt < where.refundOwedAt.lt)
   )
     return false;
+  if (
+    "refundOwedPaise" in where &&
+    row.refundOwedPaise !== where.refundOwedPaise
+  )
+    return false;
   if (where.disputes && row.disputed) return false;
   // The owed cohort leaves a payment with a PENDING refund to reconcile.
   if (
@@ -126,7 +135,16 @@ const view = (row: Row) => ({
   refunds: mockRefunds
     .filter((r) => r.paymentId === row.id)
     .map((r) => ({ amountPaise: r.amountPaise, status: r.status })),
-  disputes: [],
+  disputes:
+    row.bankReturnedPaise > 0
+      ? [
+          {
+            status: "LOST",
+            amountPaise: row.bankReturnedPaise,
+            deductedAmountPaise: row.bankReturnedPaise,
+          },
+        ]
+      : [],
 });
 
 const mockDb = {
@@ -134,7 +152,7 @@ const mockDb = {
     // A snapshot, as Prisma returns: a later write does not change what was read.
     findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
       const row = mockRows.get(where.id);
-      return row ? { ...row } : null;
+      return row ? view(row) : null;
     }),
     findMany: jest.fn(
       async ({ where, take }: { where: Where; take?: number }) =>
@@ -866,7 +884,10 @@ describe("whole-event refunds", () => {
     expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
 
     // The bank already returned the money, so the front door has nothing left to refund.
-    mockRows.get("d1")!.disputed = false;
+    Object.assign(mockRows.get("d1")!, {
+      disputed: false,
+      bankReturnedPaise: 8_000,
+    });
     const { RefundValidationError } = jest.requireMock<{
       RefundValidationError: new (message: string, code: string) => Error;
     }>("../../lib/payments/operations/refund");
@@ -1256,6 +1277,60 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     expect(mockRows.get("d1")!.refundOwedAttempts).toBe(1);
   });
 
+  it("a figure that lands between the drive's read and its rest leaves the netted remainder due", async () => {
+    const owed = waiting();
+    mockDb.dispute.findFirst.mockImplementationOnce(async () => {
+      // The fill commits right after this read.
+      Object.assign(mockRows.get("d1")!, {
+        awaitsFigure: false,
+        refundOwedPaise: 300_000,
+        refundOwedNextAt: null,
+      });
+      return { id: "dsp_row_1" };
+    });
+
+    await driveRefundOwed(owed);
+
+    expect(mockRows.get("d1")).toMatchObject({
+      refundOwedKey: "cancel:appt:d1",
+      refundOwedPaise: 300_000,
+      refundOwedNextAt: null,
+    });
+  });
+
+  it.each([
+    ["nets it to 300,000", 300_000],
+    ["records 0, so all 600,000 is still owed", 600_000],
+  ])(
+    "a refusal for no balance while the figure lands: a fill that %s keeps the marker due, not cleared",
+    async (_label, owedAfterFill) => {
+      seat("d1", 800_000);
+      const owed = marker("d1", 600_000);
+      mockRefundBookingPayment.mockImplementationOnce(async () => {
+        // The stand-in read the balance as spent; the fill then commits.
+        mockRows.get("d1")!.refundOwedPaise = owedAfterFill;
+        throw new RefundValidationError(
+          "charged back",
+          "ALREADY_FULLY_REFUNDED",
+        );
+      });
+
+      expect((await driveRefundOwed(owed)).kind).toBe("blocked");
+
+      expect(mockRows.get("d1")).toMatchObject({
+        refundOwedKey: "cancel:appt:d1",
+        refundOwedPaise: owedAfterFill,
+      });
+      await retryAutoRefunds();
+      expect(mockRefunds).toEqual([
+        expect.objectContaining({
+          paymentId: "d1",
+          amountPaise: owedAfterFill,
+        }),
+      ]);
+    },
+  );
+
   it("a figure at or above what is owed clears the marker, and nothing is paid", async () => {
     waiting();
     mockRows.get("d1")!.awaitsFigure = false;
@@ -1296,6 +1371,8 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     seat("d1", 800_000);
     const owed = marker("d1", 600_000);
     mockRefundBookingPayment.mockImplementationOnce(async () => {
+      // A figure-less verdict committed before the refund's transaction read it.
+      mockRows.get("d1")!.awaitsFigure = true;
       throw new RefundValidationError("awaits", "OWED_AWAITS_DISPUTE_FIGURE");
     });
 

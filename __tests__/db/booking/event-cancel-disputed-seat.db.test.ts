@@ -16,11 +16,20 @@ import {
   seatClassBuyer,
   seedClassUnderWay,
 } from "./harness-class-series";
-import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import {
+  refundedPaise,
+  refundOnRows,
+  refundOnRowsEachTest,
+} from "./harness-refunds";
 
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 import { readStuckOwedRefunds } from "../../../lib/backoffice/needs-human";
+import {
+  driveRefundOwed,
+  markerFromRow,
+  REFUND_OWED_SELECT,
+} from "../../../lib/payments/operations/refund-owed";
 
 /** 8 sessions for ₹8,000 a seat (₹1,000 a session), 3 already delivered. */
 const SHAPE = { price: 800_000, sessions: 8, delivered: 3 };
@@ -242,4 +251,123 @@ describe("a dispute that closes with no figure: an 8,000-rupee seat, 2 of 8 deli
     });
     expect(await refundedPaise(seat.paymentId)).toBe(0);
   });
+});
+
+describe("a figure-less close that commits while the owed refund is being driven: 8,000-rupee seat, 6,000 owed", () => {
+  const OWNER = { price: 800_000, sessions: 8, delivered: 2 };
+  const OWED = 600_000;
+  const door = jest.requireMock(
+    "../../../lib/payments/operations/booking-refund",
+  ) as { refundBookingPayment: jest.Mock };
+
+  /**
+   * The drive's refund door: the gateway's figure-less close commits first, so
+   * the door reads no headroom and refuses; `figurePaise` then arrives on its
+   * own connection before the refusal reaches the driver.
+   */
+  function closeDuringDrive(disputeId: string, figurePaise: number | null) {
+    door.refundBookingPayment.mockImplementationOnce(
+      async (args: Parameters<typeof refundOnRows>[0]) => {
+        await handleDisputeUpdated(disputeId, "closed", null, null, null);
+        try {
+          return await refundOnRows(args);
+        } finally {
+          if (figurePaise !== null) {
+            await handleDisputeUpdated(
+              disputeId,
+              "closed",
+              null,
+              null,
+              figurePaise,
+            );
+          }
+        }
+      },
+    );
+  }
+
+  const drive = async (paymentId: string) => {
+    const row = await prisma.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: REFUND_OWED_SELECT,
+    });
+    const marker = markerFromRow(row);
+    if (!marker) throw new Error("the seat owes nothing");
+    return driveRefundOwed(marker);
+  };
+
+  /** Refund rows on the payment, as amounts. */
+  const refundsOf = async (paymentId: string) =>
+    (
+      await prisma.refund.findMany({
+        where: { paymentId },
+        select: { amountPaise: true },
+      })
+    ).map((r) => Number(r.amountPaise));
+
+  /** A seat the class cancel released, owing 6,000, with its dispute still live. */
+  async function releasedSeat() {
+    const { disputed, dispute } = await cancelWithDisputedSeat(OWNER);
+    await pastGrace(disputed.paymentId);
+    return { paymentId: disputed.paymentId, disputeId: dispute.disputeId };
+  }
+
+  /** A seat still held, owing 6,000 for one session's refund, with its dispute still live. */
+  async function retainedSeat() {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+    await prisma.payment.update({
+      where: { id: seat.paymentId },
+      data: {
+        refundOwedKey: `occ:retained:pay:${seat.paymentId}`,
+        refundOwedPaise: OWED,
+        refundOwedReason: "session refund",
+        refundOwedAt: new Date(Date.now() - 20 * 60_000),
+      },
+    });
+    return { paymentId: seat.paymentId, disputeId: dispute.disputeId };
+  }
+
+  it.each([
+    ["a released seat", releasedSeat],
+    ["a retained seat", retainedSeat],
+  ])(
+    "%s: the 3,000 figure lands before the drive's clear, and exactly one 3,000 refund follows",
+    async (_label, seed) => {
+      const seat = await seed();
+      closeDuringDrive(seat.disputeId, 300_000);
+
+      await drive(seat.paymentId);
+      await retryAutoRefunds({ limit: 50 });
+      await retryAutoRefunds({ limit: 50 });
+
+      expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
+      expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    },
+  );
+
+  it.each([
+    ["a released seat", releasedSeat],
+    ["a retained seat", retainedSeat],
+  ])(
+    "%s: the figure is still unknown when the door refuses, so the 6,000 waits whole until 3,000 arrives",
+    async (_label, seed) => {
+      const seat = await seed();
+      closeDuringDrive(seat.disputeId, null);
+
+      await drive(seat.paymentId);
+      await retryAutoRefunds({ limit: 50 });
+      expect(await refundsOf(seat.paymentId)).toEqual([]);
+      expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(OWED);
+
+      await handleDisputeUpdated(seat.disputeId, "closed", null, null, 300_000);
+      await retryAutoRefunds({ limit: 50 });
+      await retryAutoRefunds({ limit: 50 });
+
+      expect(await refundsOf(seat.paymentId)).toEqual([300_000]);
+      expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    },
+  );
 });
