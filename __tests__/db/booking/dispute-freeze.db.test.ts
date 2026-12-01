@@ -84,6 +84,7 @@ import {
 } from "../../../lib/backoffice/needs-human";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { Prisma } from "@prisma/client";
+import { POST as recordDeductionDoor } from "../../../app/api/admin/disputes/[disputeId]/deduction/route";
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -815,6 +816,62 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     expect(settled.journals).toEqual([TAKEN]);
     expect(settled.frozen).toBe(false);
     expect(settled.planEnd).toBeGreaterThanOrEqual(before);
+  });
+
+  it("a second admin's approved proposal replayed after the gateway's figure won is declined, and the dispute is settled once", async () => {
+    const plan = await seedRunningPlan();
+    await postBookingJournal(plan.appointmentId);
+    await openDispute(plan);
+    await handleDisputeUpdated(plan.disputeId, "lost", null, null, null);
+    const row = await prisma.dispute.findUniqueOrThrow({
+      where: { disputeId: plan.disputeId },
+      select: { id: true },
+    });
+    const requestBody = {
+      deductedAmountPaise: TAKEN,
+      evidence: "Razorpay dashboard, dispute page: deducted ₹3,000",
+      reason: "Figure missing from the gateway's events",
+    };
+    const proposal = await prisma.opsActionProposal.create({
+      data: {
+        action: "dispute.record-deduction",
+        surface: "/api/admin/disputes/[disputeId]/deduction",
+        targetKind: "Dispute",
+        targetId: row.id,
+        amountPaise: BigInt(PRICE),
+        requestBody,
+        routeParams: { disputeId: row.id },
+        reason: requestBody.reason,
+        status: "APPROVED",
+        expiresAt: new Date(Date.now() + DAY_MS),
+      },
+    });
+
+    // The gateway's update wins first.
+    await handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN);
+    const replay = recordDeductionDoor.executeApproved({
+      proposal: {
+        id: proposal.id,
+        action: proposal.action,
+        requestBody: proposal.requestBody,
+        routeParams: proposal.routeParams,
+        proposedById: null,
+      },
+      actor: { userId: plan.hostUserId, role: "ADMIN" },
+    });
+
+    await expect(replay).rejects.toMatchObject({
+      code: "FIGURE_ALREADY_RECORDED",
+    });
+    const after = await prisma.opsActionProposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+      select: { status: true, executedOpsActionLogId: true },
+    });
+    expect(after.status).toBe("APPROVED");
+    expect(after.executedOpsActionLogId).toBeNull();
+    const settled = await booked(plan);
+    expect(settled.journals).toEqual([TAKEN]);
+    expect(settled.refundable).toBe(PRICE - TAKEN);
   });
 
   it("the operator's door racing a webhook replay of the figure settles once", async () => {
