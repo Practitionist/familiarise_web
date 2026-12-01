@@ -13,6 +13,8 @@ import {
   DigitalProductStatus,
 } from "@prisma/client";
 
+import { ApiResponseError } from "@/lib/fetch-helpers";
+
 import { OFFERING_MANIFESTS } from "./manifests";
 import type { OfferingType } from "./manifest";
 
@@ -194,6 +196,20 @@ export const digitalProductQueryKey = (productId: string) =>
   ["digital-product-edit", productId] as const;
 
 /** The owner's full view of one product, files included; null when it is not theirs. */
+/**
+ * Whether a product query's error leaves the editor: the first load failed, or the
+ * owner lost access (403; a 404 loads as null). A retryable refetch failure keeps the product.
+ */
+export function productEditorMustThrow(query: {
+  isError: boolean;
+  data: OwnedDigitalProduct | null | undefined;
+  error: Error | null;
+}): boolean {
+  if (!query.isError) return false;
+  if (!query.data) return true;
+  return query.error instanceof ApiResponseError && query.error.status === 403;
+}
+
 export function useDigitalProduct(productId: string | null) {
   return useQuery({
     queryKey: digitalProductQueryKey(productId ?? ""),
@@ -204,7 +220,10 @@ export function useDigitalProduct(productId: string | null) {
       );
       if (response.status === 404) return null;
       if (!response.ok) {
-        throw new Error(`Failed to load product (${response.status})`);
+        throw new ApiResponseError(
+          `Failed to load product (${response.status})`,
+          { status: response.status },
+        );
       }
       const body = z
         .object({ data: ownedProductSchema })

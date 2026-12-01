@@ -67,6 +67,8 @@ const mockTx = { open: false };
 const mockProduct = {
   id: "dp_1",
   consultantProfileId: "cp_1",
+  organizationId: null,
+  organization: null,
   slug: "guide-1",
   status: "DRAFT",
   category: "TEMPLATE",
@@ -229,6 +231,8 @@ import { DELETE as removeFile } from "../../app/api/digital-products/[productId]
 const product = {
   id: "dp_1",
   consultantProfileId: "cp_1",
+  organizationId: null,
+  organization: null,
   slug: "guide-1",
   status: "DRAFT" as const,
   category: "TEMPLATE" as const,
