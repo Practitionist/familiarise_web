@@ -47,10 +47,10 @@ import {
 import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-validate";
 import {
-  CHECKOUT_PRE_COMMIT_TX_OPTIONS,
   openOrderTargetOf,
   ownOpenOrderHolds,
 } from "@/lib/payments/checkout/order-reuse";
+import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 
 /**
  * Calculate final amount with discount and validate plan availability
@@ -69,6 +69,11 @@ export async function calculateAmountAndValidate(
   organizationId: string | null = null,
   /** The signed own-link cookie and whether an org funds this booking; null for neither. */
   referral: { viaToken: string | null; orgFunded: boolean } | null = null,
+  /** This transaction's limits, shrunk by checkout to the request's time left. */
+  txOptions: {
+    maxWait: number;
+    timeout: number;
+  } = CHECKOUT_PRE_COMMIT_TX_OPTIONS,
 ) {
   // Refuses before any read when PLATFORM_GSTIN is set but unusable.
   const gstRegime = currentGstRegime();
@@ -555,5 +560,5 @@ export async function calculateAmountAndValidate(
       welcomeDiscountPaise: derived.welcomeDiscountPaise,
       gstRegime,
     };
-  }, CHECKOUT_PRE_COMMIT_TX_OPTIONS);
+  }, txOptions);
 }

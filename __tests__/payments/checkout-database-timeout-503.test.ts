@@ -46,9 +46,6 @@ jest.mock("../../utils/appointmentlock", () => ({
   extendLock: jest.fn(async () => true),
 }));
 jest.mock("../../lib/payments/checkout/order-reuse", () => ({
-  CHECKOUT_PRE_COMMIT_TX_OPTIONS: jest.requireActual(
-    "../../lib/payments/checkout/order-reuse",
-  ).CHECKOUT_PRE_COMMIT_TX_OPTIONS,
   openOrderTargetOf: () => null,
   findReusablePendingOrderPayment: jest.fn(),
   releaseSupersededHolds: jest.fn(),

@@ -93,6 +93,14 @@ import {
   currentGstRegime,
 } from "@/lib/payments/tax/gst-regime";
 import { dispatchProgramBell } from "@/lib/payments/checkout/program-bell";
+import {
+  assertTimeForCommit,
+  checkoutDeadline,
+  CheckoutDeadlineError,
+  stageLockBudget,
+  stageTxOptions,
+  type CheckoutDeadline,
+} from "@/lib/payments/checkout/request-deadline";
 
 export const REFERRAL_CREDITS_DROPPED_NOTICE =
   "Referral credits can't be used on organisation-funded bookings, so none were spent.";
@@ -144,6 +152,8 @@ export async function handleCheckout(
   buyerCountry: string = "IN",
   /** The `fam_via` own-link cookie, read by the route. */
   attribution: { viaToken?: string | null } = {},
+  /** Started when the request arrived; bounds every stage before the booking commit. */
+  deadline: CheckoutDeadline = checkoutDeadline(),
 ) {
   const requestedType = validatedData.appointmentType;
   // Trials are booked through the trial flow; checkout never prices one.
@@ -199,6 +209,7 @@ export async function handleCheckout(
         viaToken: attribution.viaToken ?? null,
         orgFunded: fundingSource !== null && fundingSource !== "PERSONAL",
       },
+      stageTxOptions(deadline, "pricing"),
     );
     const {
       amount,
@@ -275,7 +286,7 @@ export async function handleCheckout(
         ? planData.consultantProfile?.id
         : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
-    const lockBudget = requestLockBudget();
+    const lockBudget = stageLockBudget(deadline, requestLockBudget());
     if (isSlotBasedCheckout) {
       if (planSalesProfileId) {
         planSalesLock = await lockExpertPlanSales(
@@ -342,6 +353,7 @@ export async function handleCheckout(
             billingAccountId,
           }
         : null,
+      stageTxOptions(deadline, "the in-lock checks"),
     );
     // Re-bind the rail from the locked read. This is the only place
     // fundingSource becomes authoritative, and it sits above every derivation
@@ -431,6 +443,7 @@ export async function handleCheckout(
       await releaseSupersededHolds({
         paymentIds: supersededOrders.map((s) => s.id),
         userId,
+        txOptions: stageTxOptions(deadline, "the superseded-hold release"),
       });
       console.log(
         JSON.stringify({
@@ -531,6 +544,8 @@ export async function handleCheckout(
         );
       }
     };
+    // No gateway order and no booking write starts without its reserve before the edge cut.
+    assertTimeForCommit(deadline);
     await renewOrAbort(perAttemptTtl);
 
     // A full expert is refused before any gateway order exists; the commit
@@ -1097,8 +1112,12 @@ export async function handleCheckout(
     );
     // #1583 C-P1-04 — the same-key collision the inner catch let through.
     const isKeyCollision = isUniqueViolationOn(error, "clientIdempotencyKey");
-    // A bare rollback or database timeout is answered and reported once, by the route.
-    if (!isRolledBackTransaction(error) && !isQueryReadTimeout(error)) {
+    // A bare rollback, database timeout or spent deadline is answered and reported once, by the route.
+    if (
+      !isRolledBackTransaction(error) &&
+      !isQueryReadTimeout(error) &&
+      !(error instanceof CheckoutDeadlineError)
+    ) {
       reportSentryError(error, {
         subsystem: "payments",
         expected:
