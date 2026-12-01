@@ -21,6 +21,7 @@ import {
 } from "@/app/form/onboarding/components/experience/EducationSection";
 import {
   CertificationsSection,
+  type CertificateFiles,
   type Certification,
 } from "@/app/form/onboarding/components/experience/CertificationsSection";
 import {
@@ -122,6 +123,10 @@ export function ExperienceForm() {
     refetchOnWindowFocus: false,
     enabled: isOwnDashboard,
   });
+  // File changes confirmed on this page outlive the keyed editor: a save response may predate them.
+  const [confirmedFiles, setConfirmedFiles] = useState<
+    Record<string, CertificateFileView | null>
+  >({});
 
   if (isSessionPending || (isOwnDashboard && query.isLoading)) {
     return <SettingsSkeleton />;
@@ -142,22 +147,28 @@ export function ExperienceForm() {
       />
     );
   }
-  // Keyed by the load, so a save or refetch resets the editor to the server.
-  return <ExperienceEditor key={query.dataUpdatedAt} loaded={query.data} />;
+  // Keyed by the load, so a save or refetch resets the lists to the server.
+  return (
+    <ExperienceEditor
+      key={query.dataUpdatedAt}
+      loaded={query.data}
+      certificateFiles={{
+        byId: { ...query.data.files, ...confirmedFiles },
+        onChange: (id, file) =>
+          setConfirmedFiles((prev) => ({ ...prev, [id]: file })),
+      }}
+    />
+  );
 }
 
-function ExperienceEditor({ loaded }: Readonly<{ loaded: Loaded }>) {
+function ExperienceEditor({
+  loaded,
+  certificateFiles,
+}: Readonly<{ loaded: Loaded; certificateFiles: CertificateFiles }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const initial = loaded.background;
   const [draft, setDraft] = useState<Background>(initial);
-  const [files, setFiles] = useState(loaded.files);
-  const certificateFiles = {
-    byId: files,
-    // Saved by its own route; the next load of this page reads it back.
-    onChange: (id: string, file: CertificateFileView | null) =>
-      setFiles((prev) => ({ ...prev, [id]: file })),
-  };
   const isDirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const set =
     <K extends keyof Background>(key: K) =>

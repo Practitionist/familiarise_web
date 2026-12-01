@@ -200,7 +200,18 @@ describe("complete", () => {
     expect(store.row.status).toBe("ABORTED");
   });
 
+  it("after expiry, keeps an upload R2 already completed instead of answering expired", async () => {
+    r2.listR2MultipartParts.mockRejectedValue(new R2NoSuchUploadError("k"));
+    r2.headR2Object.mockResolvedValue({ contentLength: 40 * MiB });
+    await expect(
+      completeUpload(session({ expiresAt: now }), now),
+    ).resolves.toEqual({ kind: "assembled" });
+    expect(store.row.status).toBe("ASSEMBLED");
+    expect(r2.completeR2MultipartUpload).not.toHaveBeenCalled();
+  });
+
   it("refuses after expiry and on a closed session", async () => {
+    r2.listR2MultipartParts.mockResolvedValue(fullParts());
     await expect(
       completeUpload(session({ expiresAt: now }), now),
     ).resolves.toEqual({ kind: "expired" });

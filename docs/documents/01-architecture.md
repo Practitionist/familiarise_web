@@ -55,8 +55,9 @@ sequenceDiagram
 
     Browser->>API: 3. POST /documents { storagePath, originalName, mimeType, fileSize, description, parentDocumentId }
     API->>DB: Replay lookup: a live row whose key starts with the grant uuid answers 200
-    API->>SB: verifyDirectUploadedObject on the staged object (4 KB range magic-byte header check)
-    API->>SB: Copy to documents under {uuid}.{commitUuid}.{ext}
+    API->>SB: Copy the staged object to a private claim {uuid}.claim-{attemptUuid}.{ext} in staging
+    API->>SB: verifyDirectUploadedObject on the claim (4 KB range magic-byte header check)
+    API->>SB: Copy the claim to documents under {uuid}.{commitUuid}.{ext}, then delete the claim
     API->>DB: BEGIN + SELECT 1 FROM "Appointment" WHERE id = $1 FOR UPDATE
     API->>DB: Replay lookup again; re-resolve party on tx, repeat the checks, allocate the slot + INSERT with the fresh key
     API->>DB: COMMIT
@@ -70,7 +71,7 @@ An expert's reply file takes the same first two steps, but its row is written by
 
 1. **`PG_POOL_MAX=1` Transaction Discipline**:
    - Every database query inside `commitDocumentUpload` (`lib/documents/upload-pipeline.ts`) and `resolveDocumentThreadSlot` (`lib/documents/document-review.ts`) uses the transaction client `tx` exclusively.
-   - A commit replayed after a lost response finds the first attempt's row by its grant uuid inside the locked transaction and returns it with 200; it never inserts a duplicate. Each commit publishes the staged object to its own fresh key, so a refused commit or review reply deletes only its staged object and its own copy (`settleUpload`); on `STORAGE_UNAVAILABLE`, a failed write or a rate-limited commit the staged object is kept for the retry. A retried approve or reject with no reply file replays 200 instead of conflicting, unless a newer learner version supersedes it. When two purged rows share a path, the last one removed deletes the object.
+   - A commit replayed after a lost response finds the first attempt's row by its grant uuid inside the locked transaction and returns it with 200; it never inserts a duplicate. Each commit publishes a checked claim of the staged object to its own fresh key, so a refused commit or review reply deletes only its staged object and its own copy (`settlePublishedWrite` with `DOCUMENT_WRITE_REFUSALS`); on `STORAGE_UNAVAILABLE`, a write of unknown outcome or a rate-limited commit the staged object is kept for the retry, and after a write of unknown outcome the fresh copy is kept too. A retried approve or reject with no reply file replays 200 instead of conflicting, unless a newer learner version supersedes it. When two purged rows share a path, the last one removed deletes the object.
    - A unique-violation on `(thread, versionNo)` is retried up to twice by `withVersionConflictRetry`. Storage-path conflicts are never retried: they mean another writer already committed that object.
    - Reads enforce `keptUntil` (`file-access.ts`, `workspace.ts`); a tombstoned-but-not-yet-purged file answers `NOT_FOUND` instead of surfacing, and the Documents library hides threads past `keptUntil` through the shared `isPastRetention` (`document-dates.ts`).
 2. **Compare-and-Swap (`CAS-in-WHERE`) State Transitions**:

@@ -1647,8 +1647,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
+        // Private-bucket findings plus the objects the image and staging arms deleted.
         items: (r) => ({
-          processed: r.orphanedFilesFound + r.missingFilesFound,
+          processed:
+            r.orphanedFilesFound +
+            r.missingFilesFound +
+            r.imageBuckets.reduce((n, b) => n + b.deleted, 0) +
+            r.uploadStaging.deleted,
         }),
         failureMessage: "Failed to reconcile document storage",
       }),

@@ -57,9 +57,12 @@ jest.mock("@/lib/stream/recording-handlers", () => ({
   stageAndSendRecordingReadyNotifications: (...a: unknown[]) =>
     announce(...(a as [])),
 }));
+/** Runs while the appointment lock is taken, as a concurrent request committing meanwhile would. */
+const whileLocking = { run: null as null | (() => void) };
 jest.mock("@/lib/documents/upload-pipeline", () => ({
   lockAppointment: async () => {
     events.push("lock");
+    whileLocking.run?.();
   },
 }));
 
@@ -68,19 +71,54 @@ const state = {
   rows: [] as unknown[],
   /** The status the session holds when the final CAS runs. */
   statusAtCommit: "ASSEMBLED",
+  /** The status a read on `tx` after the lock sees. */
+  statusOnTx: "ASSEMBLED",
+  /** Postgres refuses every statement of an aborted transaction until it rolls back to a savepoint. */
+  txAborted: false,
+};
+const sql: string[] = [];
+const unlessAborted = () => {
+  if (state.txAborted) {
+    throw Object.assign(new Error("current transaction is aborted"), {
+      code: "25P02",
+    });
+  }
 };
 const tx = {
   meeting: {
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-      id: "m-new",
-      ...data,
-    })),
-    findUnique: jest.fn(),
+    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      unlessAborted();
+      return { id: "m-new", ...data };
+    }),
+    findUnique: jest.fn(async (): Promise<unknown> => {
+      unlessAborted();
+      return null;
+    }),
   },
-  recording: { create: jest.fn(async () => ({})) },
+  $executeRaw: jest.fn(async (strings: TemplateStringsArray) => {
+    const text = strings.join("?");
+    sql.push(text);
+    if (text.startsWith("ROLLBACK TO SAVEPOINT")) state.txAborted = false;
+    else unlessAborted();
+    return 0;
+  }),
+  recording: {
+    create: jest.fn(async () => {
+      unlessAborted();
+      // The first verify already committed this pre-allocated id.
+      if (state.statusOnTx === "DONE") {
+        throw Object.assign(new Error("dup"), { code: "P2002" });
+      }
+      return {};
+    }),
+  },
   appointmentOccurrence: { findMany: async () => state.rows },
   subscription: { findUnique: async () => null },
   multipartUpload: {
+    findUnique: jest.fn(async () => {
+      unlessAborted();
+      return { status: state.statusOnTx };
+    }),
     updateMany: jest.fn(
       async ({
         where,
@@ -201,6 +239,10 @@ beforeEach(() => {
   state.upload = upload();
   state.rows = [gateRow()];
   state.statusAtCommit = "ASSEMBLED";
+  state.statusOnTx = "ASSEMBLED";
+  state.txAborted = false;
+  sql.length = 0;
+  whileLocking.run = null;
   probe.signals.length = 0;
   probe.head = null;
 });
@@ -393,6 +435,95 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
       "r2:abort",
       "r2:delete",
     ]);
+    expect(insideTx()).toContain("cas:ASSEMBLED->ABORTED");
+  });
+});
+
+describe("verify under the appointment lock", () => {
+  it("answers a second verify of the same upload with the first's success, creating nothing", async () => {
+    state.statusOnTx = "DONE";
+    const res = await verify();
+    expect(res).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+    expect(tx.recording.create).not.toHaveBeenCalled();
+    expect(tx.meeting.create).not.toHaveBeenCalled();
+    expect(announce).toHaveBeenCalled();
+  });
+
+  it("judges retention by the clock read after the lock, not before the probe", async () => {
+    jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const t0 = Date.now();
+      jest.setSystemTime(t0);
+      // An org cap of 7 days from the start puts the deadline one minute after t0.
+      const start = new Date(t0 - 7 * 24 * 60 * 60 * 1000 + 60_000);
+      const row = gateRow({
+        startsAt: start,
+        endsAt: new Date(start.getTime() + 30 * 60 * 1000),
+      });
+      state.rows = [
+        {
+          ...row,
+          appointment: {
+            ...row.appointment,
+            organization: { streamRecordingRetentionDays: 7 },
+          },
+        },
+      ];
+      whileLocking.run = () => jest.setSystemTime(t0 + 2 * 60_000);
+      const res = await verify();
+      expect(res).toEqual({
+        status: 409,
+        json: expect.objectContaining({ code: "RECORDING_RETENTION_PASSED" }),
+      });
+      expect(tx.recording.create).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("adopts the Meeting a room insert committed first, inside the same transaction", async () => {
+    tx.meeting.create.mockImplementationOnce(async () => {
+      unlessAborted();
+      state.txAborted = true;
+      throw Object.assign(new Error("dup"), { code: "P2002" });
+    });
+    tx.meeting.findUnique.mockImplementationOnce(async () => {
+      unlessAborted();
+      return { id: "m-room" };
+    });
+    const res = await verify();
+    expect(res).toEqual({
+      status: 200,
+      json: { status: "DONE", recordingId: "r-1" },
+    });
+    expect(tx.recording.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ meetingId: "m-room" }),
+    });
+    expect(sql).toEqual([
+      expect.stringMatching(/^SAVEPOINT /),
+      expect.stringMatching(/^ROLLBACK TO SAVEPOINT /),
+    ]);
+  });
+
+  it("refuses when the Meeting a room saved first is recording", async () => {
+    tx.meeting.create.mockImplementationOnce(async () => {
+      unlessAborted();
+      state.txAborted = true;
+      throw Object.assign(new Error("dup"), { code: "P2002" });
+    });
+    tx.meeting.findUnique.mockImplementationOnce(async () => {
+      unlessAborted();
+      return { id: "m-room", isRecording: true };
+    });
+    const res = await verify();
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "RECORDING_IN_PROGRESS" }),
+    });
+    expect(tx.recording.create).not.toHaveBeenCalled();
     expect(insideTx()).toContain("cas:ASSEMBLED->ABORTED");
   });
 });

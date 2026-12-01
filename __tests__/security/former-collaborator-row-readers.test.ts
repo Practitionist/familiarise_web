@@ -9,6 +9,7 @@
  * a row out. A current collaborator is reached through the team instead.
  */
 
+jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

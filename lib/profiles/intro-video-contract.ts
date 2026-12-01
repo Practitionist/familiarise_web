@@ -46,6 +46,7 @@ const IntroVideoErrorCode = z.enum([
   "VIDEO_TYPE_UNSUPPORTED",
   "VIDEO_TOO_LARGE",
   "VIDEO_TOO_LONG",
+  "VIDEO_LENGTH_UNKNOWN",
   "VIDEO_UNPLAYABLE",
   "VIDEO_NOT_UPLOADED",
   "VIDEO_PATH_INVALID",
@@ -64,6 +65,7 @@ export const INTRO_VIDEO_ERROR_STATUS: Record<
   VIDEO_TYPE_UNSUPPORTED: 415,
   VIDEO_TOO_LARGE: 413,
   VIDEO_TOO_LONG: 422,
+  VIDEO_LENGTH_UNKNOWN: 422,
   VIDEO_UNPLAYABLE: 422,
   VIDEO_NOT_UPLOADED: 404,
   VIDEO_PATH_INVALID: 400,
@@ -98,6 +100,8 @@ export function introVideoErrorMessage(
       return `The video is larger than ${INTRO_VIDEO_MAX_BYTES / MB} MB. Export a shorter or smaller H.264 MP4.`;
     case "VIDEO_TOO_LONG":
       return `The video is longer than ${INTRO_VIDEO_MAX_SECONDS / 60} minutes. Trim it and upload it again.`;
+    case "VIDEO_LENGTH_UNKNOWN":
+      return "We couldn't read how long this video is. Export it again as H.264 MP4 and upload that.";
     case "VIDEO_UNPLAYABLE":
       return error.reason
         ? uploadRejectCopy(error.reason, error.codec)
@@ -128,6 +132,8 @@ export function judgeIntroVideo(
       ...(probe.codec ? { codec: probe.codec } : {}),
     };
   }
+  // The probe reads an unknown length as zero; it is refused, never passed under the limit.
+  if (!(probe.durationSeconds > 0)) return { code: "VIDEO_LENGTH_UNKNOWN" };
   if (probe.durationSeconds > INTRO_VIDEO_MAX_SECONDS) {
     return { code: "VIDEO_TOO_LONG" };
   }

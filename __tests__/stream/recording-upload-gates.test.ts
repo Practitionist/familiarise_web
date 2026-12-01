@@ -71,6 +71,8 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 const db = {
   rows: [] as unknown[],
+  /** Replaces the plain row answer, to evaluate the select a test is about. */
+  findMany: null as null | ((args: unknown) => unknown[]),
   create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
     ...data,
     rejectReason: null,
@@ -81,7 +83,10 @@ const db = {
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointmentOccurrence: { findMany: async () => db.rows },
+    appointmentOccurrence: {
+      findMany: async (args: unknown) =>
+        db.findMany ? db.findMany(args) : db.rows,
+    },
     consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
     subscription: { findUnique: async () => null },
     multipartUpload: {
@@ -178,6 +183,14 @@ function webinar(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
+/** A co-host's OPEN upload inside its session TTL, so the open route does not reap it. */
+const cohostUpload = () => ({
+  id: "s-9",
+  uploadedById: "cohost",
+  status: "OPEN",
+  expiresAt: new Date(Date.now() + DAY),
+  updatedAt: new Date(),
+});
 const withMeeting = (row: Row, meeting: Record<string, unknown>) => ({
   ...row,
   meeting: { ...row.meeting, ...meeting },
@@ -219,6 +232,7 @@ beforeEach(() => {
   r2.abortR2MultipartUpload.mockImplementation(abortHeldUpload);
   r2.listR2MultipartParts.mockImplementation(listHeldParts);
   r2.headR2Object.mockResolvedValue(null);
+  db.findMany = null;
   session.current = { user: { id: "host-1", consultantProfileId: "cp-1" } };
 });
 
@@ -302,8 +316,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     ],
     [
       "another host's upload is live",
-      () =>
-        oneToOne({ multipartUploads: [{ id: "s-9", uploadedById: "cohost" }] }),
+      () => oneToOne({ multipartUploads: [cohostUpload()] }),
       409,
       "UPLOAD_IN_PROGRESS",
     ],
@@ -345,6 +358,14 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     expect(res).toEqual({ status, json: expect.objectContaining({ code }) });
     expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
     expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it("never answers another host's live upload id", async () => {
+    const res = await open(oneToOne({ multipartUploads: [cohostUpload()] }));
+    expect(res.status).toBe(409);
+    expect(res.json.code).toBe("UPLOAD_IN_PROGRESS");
+    expect(res.json).not.toHaveProperty("uploadId");
+    expect(JSON.stringify(res.json)).not.toContain("s-9");
   });
 
   it("answers the caller's own live upload with its id, to resume", async () => {
@@ -401,11 +422,19 @@ describe("POST /api/stream/recordings/uploads gates", () => {
       body({ contentFingerprint: FINGERPRINT.toUpperCase() }),
     ],
     ["a non-hex fingerprint", body({ contentFingerprint: "g".repeat(64) })],
+    ["a NUL in the file name", body({ originalName: "talk\u0000.mp4" })],
   ])("refuses %s as invalid input", async (_label, payload) => {
     expect(await open(oneToOne(), payload as ReturnType<typeof body>)).toEqual({
       status: 400,
       json: expect.objectContaining({ code: "INVALID_INPUT" }),
     });
+  });
+
+  it("keeps any other Unicode file name valid", () => {
+    expect(
+      openUploadBodySchema.safeParse(body({ originalName: "कक्षा १ – 😀.mp4" }))
+        .success,
+    ).toBe(true);
   });
 
   it("opens: one R2 upload under the recording's key, then an OPEN session expiring in 24 h", async () => {
@@ -450,6 +479,78 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith(
       expect.objectContaining({ uploadId: "u-1" }),
     );
+  });
+});
+
+describe("the five-upload limit", () => {
+  type Where = Record<string, unknown>;
+  /** One field of a Prisma `where`: equality, `not`, `in` or `notIn`. */
+  const matches = (value: unknown, cond: unknown) => {
+    if (cond && typeof cond === "object") {
+      const c = cond as { not?: unknown; in?: unknown[]; notIn?: unknown[] };
+      if ("not" in c) return value !== c.not;
+      if (c.in) return c.in.includes(value);
+      if (c.notIn) return !c.notIn.includes(value);
+    }
+    return value === cond;
+  };
+  /** Counts the session's recordings with the `_count` filter the gate select carries. */
+  const counted = (recordings: Array<Record<string, string>>) => {
+    db.findMany = (args) => {
+      const where = (
+        args as {
+          select: {
+            meeting: {
+              select: {
+                _count: { select: { recordings: { where: Where } } };
+              };
+            };
+          };
+        }
+      ).select.meeting.select._count.select.recordings.where;
+      const n = recordings.filter((r) =>
+        Object.entries(where).every(([k, cond]) => matches(r[k], cond)),
+      ).length;
+      return [withMeeting(oneToOne(), { _count: { recordings: n } })];
+    };
+  };
+  const uploaded = (status: string) => ({ origin: "UPLOAD", status });
+
+  it("refuses a sixth upload while five are present", async () => {
+    counted(Array.from({ length: 5 }, () => uploaded("AVAILABLE")));
+    const res = await open(oneToOne());
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({ code: "RECORDING_UPLOAD_LIMIT" }),
+    });
+  });
+
+  it("opens once the host removed one of five", async () => {
+    counted([
+      ...Array.from({ length: 4 }, () => uploaded("AVAILABLE")),
+      uploaded("EXPIRED"),
+    ]);
+    expect((await open(oneToOne())).status).toBe(201);
+  });
+
+  it("does not count recordings Stream made", async () => {
+    counted([
+      ...Array.from({ length: 4 }, () => uploaded("AVAILABLE")),
+      { origin: "STREAM", status: "AVAILABLE" },
+    ]);
+    expect((await open(oneToOne())).status).toBe(201);
+  });
+});
+
+describe("a failed session insert", () => {
+  it("aborts the R2 upload it created and answers a server error", async () => {
+    db.create.mockRejectedValueOnce(new Error("connection reset"));
+    const res = await open(oneToOne());
+    expect(res.status).toBe(500);
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledWith({
+      key: expect.stringMatching(/^recordings\/.+\.mp4$/),
+      uploadId: "u-1",
+    });
   });
 });
 
@@ -625,6 +726,12 @@ describe("an expired live upload at open", () => {
     const res = await open(oneToOne({ multipartUploads: [live(ago(1000))] }));
     expect(res.status).toBe(201);
     expect(db.updateMany).toHaveBeenCalledTimes(1);
+    // The release after the CAS ran and met the refusal.
+    expect(r2.abortR2MultipartUpload).toHaveBeenCalledTimes(2);
+    await expect(
+      r2.abortR2MultipartUpload.mock.results[1]!.value,
+    ).resolves.toEqual({ success: false, error: "HTTP 503" });
+    expect(r2.deleteR2Object).toHaveBeenCalledTimes(1);
   });
 
   it("an unexpired session still answers UPLOAD_IN_PROGRESS and is left alone", async () => {
@@ -715,6 +822,22 @@ describe("an expired live upload at open", () => {
     expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
   });
 
+  /** An expired OPEN upload R2 could not settle: the caller is told it is in progress and nothing is deleted. */
+  const expectLeftInProgress = async () => {
+    const res = await open(
+      oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
+    );
+    expect(res).toEqual({
+      status: 409,
+      json: expect.objectContaining({
+        code: "UPLOAD_IN_PROGRESS",
+        uploadId: "s-old",
+      }),
+    });
+    expect(db.updateMany).not.toHaveBeenCalled();
+    expect(r2.deleteR2Object).not.toHaveBeenCalled();
+  };
+
   it.each([
     [
       "the abort is refused",
@@ -740,18 +863,7 @@ describe("an expired live upload at open", () => {
     "when %s for an expired OPEN upload R2 still lists, deletes nothing and answers UPLOAD_IN_PROGRESS",
     async (_label, arrange) => {
       arrange();
-      const res = await open(
-        oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
-      );
-      expect(res).toEqual({
-        status: 409,
-        json: expect.objectContaining({
-          code: "UPLOAD_IN_PROGRESS",
-          uploadId: "s-old",
-        }),
-      });
-      expect(db.updateMany).not.toHaveBeenCalled();
-      expect(r2.deleteR2Object).not.toHaveBeenCalled();
+      await expectLeftInProgress();
       expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
     },
   );
@@ -780,19 +892,8 @@ describe("an expired live upload at open", () => {
     "when %s for an expired OPEN upload, deletes nothing and answers UPLOAD_IN_PROGRESS",
     async (_label, arrange) => {
       arrange();
-      const res = await open(
-        oneToOne({ multipartUploads: [live(ago(1000), "host-1")] }),
-      );
-      expect(res).toEqual({
-        status: 409,
-        json: expect.objectContaining({
-          code: "UPLOAD_IN_PROGRESS",
-          uploadId: "s-old",
-        }),
-      });
-      expect(db.updateMany).not.toHaveBeenCalled();
+      await expectLeftInProgress();
       expect(r2.abortR2MultipartUpload).not.toHaveBeenCalled();
-      expect(r2.deleteR2Object).not.toHaveBeenCalled();
       expect(r2.createR2MultipartUpload).not.toHaveBeenCalled();
     },
   );

@@ -6,6 +6,7 @@ import {
 } from "@/lib/documents/file-errors";
 import {
   asFileActionError,
+  postCommit,
   putFileWithProgress,
 } from "@/lib/documents/direct-upload";
 import {
@@ -92,13 +93,18 @@ export async function uploadCertificateFile(
   }
 
   onStage({ kind: "checking" });
-  const committed = CertificateCommitResponseSchema.safeParse(
-    await postJson(`${base}/commit`, {
+  let commitBody: unknown;
+  try {
+    const res = await postCommit(`${base}/commit`, {
       originalName: file.name,
       mimeType: file.type,
       storagePath: presign.data.storagePath,
-    }),
-  );
+    });
+    commitBody = await res.json().catch(() => null);
+  } catch (error) {
+    throw certificateFileError(asFileActionError(error).code);
+  }
+  const committed = CertificateCommitResponseSchema.safeParse(commitBody);
   if (!committed.success) throw certificateFileError("SERVER_ERROR");
   return committed.data.file;
 }

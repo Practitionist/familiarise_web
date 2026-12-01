@@ -5,7 +5,7 @@
 /**
  * Certificate files: only the owner attaches one. The browser uploads to
  * private `upload-staging` under `documents/certifications/<userId>/<certificationId>/`;
- * the commit checks the staged bytes, copies them to a fresh key in the same
+ * the commit checks a private claim copy of the staged bytes, copies the claim to a fresh key in the same
  * folder of `documents` and swaps the row's pointer by compare-and-swap; a
  * replay of the grant the row holds is answered before any storage read;
  * replacing or removing deletes the previous object after the write; the
@@ -237,6 +237,13 @@ const stage = (path: string, bytes: Uint8Array) =>
 /** The `documents` object the row's pointer names; null when it has none. */
 const pointed = (row: CertRow) =>
   row.fileStoragePath ? `documents/${row.fileStoragePath}` : null;
+/** The private claim the first commit checked: `upload-staging/<claim key>`. */
+const claimOf = () => {
+  const call = copy.mock.calls.find(
+    ([, , , opts]) => opts.destinationBucket === "upload-staging",
+  );
+  return `upload-staging/${call![2]}`;
+};
 /** A key published from the grant `path`: `<folder>/<grantUuid>.<commitUuid>.<ext>`. */
 const publishedFrom = (path: string) =>
   new RegExp(`^${path.slice(0, -".pdf".length)}\\.[0-9a-f-]{36}\\.pdf$`);
@@ -390,7 +397,9 @@ describe("commit", () => {
     expect(certs[0].fileStoragePath).toMatch(publishedFrom(grant));
     expect(certs[0].fileMimeType).toBe("application/pdf");
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->${pointed(certs[0])}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->${pointed(certs[0])}`,
+      `delete:${claimOf()}`,
       "write",
       `delete:${stagedOf(grant)}`,
     ]);
@@ -398,14 +407,19 @@ describe("commit", () => {
     expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
-  it("deletes a refused staged file from staging, copies nothing and writes nothing", async () => {
+  it("deletes a refused staged file and its claim from staging, publishes nothing and writes nothing", async () => {
     signIn("u1");
     const grant = await upload("c1", EXE);
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(415);
     expect((await res.json()).code).toBe("UNSUPPORTED_FILE_TYPE");
-    expect(calls).toEqual([`delete:${stagedOf(grant)}`]);
-    expect(copy).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `delete:${claimOf()}`,
+      `delete:${stagedOf(grant)}`,
+      `delete:${claimOf()}`,
+    ]);
+    expect(calls.some((c) => c.includes("->documents/"))).toBe(false);
     expect(objects.size).toBe(0);
     expect(certs[0].fileStoragePath).toBeNull();
   });
@@ -417,9 +431,11 @@ describe("commit", () => {
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(404);
     expect(certs[0].fileStoragePath).toBeNull();
-    const [[, , published]] = copy.mock.calls;
+    const [, [, , published]] = copy.mock.calls;
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->documents/${published}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->documents/${published}`,
+      `delete:${claimOf()}`,
       `delete:documents/${published}`,
       `delete:${stagedOf(grant)}`,
     ]);
@@ -427,7 +443,7 @@ describe("commit", () => {
     expect(mockPurge).not.toHaveBeenCalled();
   });
 
-  it("deletes the fresh copy and keeps the staged object when the write fails after the copy", async () => {
+  it("keeps the fresh copy and the staged object when the write fails with an unknown outcome", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
     jest
@@ -439,12 +455,15 @@ describe("commit", () => {
       );
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(500);
-    const [[, , published]] = copy.mock.calls;
+    const [, [, , published]] = copy.mock.calls;
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->documents/${published}`,
-      `delete:documents/${published}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->documents/${published}`,
+      `delete:${claimOf()}`,
     ]);
-    expect([...objects.keys()]).toEqual([stagedOf(grant)]);
+    expect([...objects.keys()].sort()).toEqual(
+      [stagedOf(grant), `documents/${published}`].sort(),
+    );
     expect(certs[0].fileStoragePath).toBeNull();
   });
 
@@ -500,7 +519,9 @@ describe("commit", () => {
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(200);
     expect(calls).toEqual([
-      `copy:${stagedOf(grant)}->${pointed(certs[0])}`,
+      `copy:${stagedOf(grant)}->${claimOf()}`,
+      `copy:${claimOf()}->${pointed(certs[0])}`,
+      `delete:${claimOf()}`,
       "write",
       `delete:${stagedOf(grant)}`,
       `delete:documents/${older}`,
@@ -539,6 +560,27 @@ describe("commit", () => {
     expect(info).not.toHaveBeenCalled();
     expect(copy).not.toHaveBeenCalled();
     expect(pointed(certs[0])).toBe(committed);
+  });
+
+  it("a retry after a write whose answer was lost answers the file and purges the public profile", async () => {
+    signIn("u1");
+    const grant = await upload("c1", PDF);
+    const updateMany = jest.requireMock<{
+      default: { certification: { updateMany: jest.Mock } };
+    }>("@/lib/prisma").default.certification.updateMany;
+    const write = updateMany.getMockImplementation()!;
+    updateMany.mockImplementationOnce(async (args: unknown) => {
+      await write(args);
+      throw new Error("connection reset");
+    });
+    const lost = await commit(post(commitBody(grant)), params("c1"));
+    expect(lost.status).toBe(500);
+    expect(certs[0].fileStoragePath).toMatch(publishedFrom(grant));
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    const retry = await commit(post(commitBody(grant)), params("c1"));
+    expect(retry.status).toBe(200);
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
   it("replays a file committed under the earlier folder layout without reading storage", async () => {
@@ -616,7 +658,10 @@ describe("commit", () => {
     objects.set(`documents/${held}`, EXE);
     const res = await commit(post(commitBody(held)), params("c1"));
     expect(res.status).toBe(404);
-    expect(info.mock.calls).toEqual([["upload-staging", `documents/${held}`]]);
+    expect(copy.mock.calls.map(([bucket, from]) => [bucket, from])).toEqual([
+      ["upload-staging", `documents/${held}`],
+    ]);
+    expect(info).not.toHaveBeenCalled();
     expect(objects.has(`documents/${held}`)).toBe(true);
     expect(certs[0].fileStoragePath).toBeNull();
     expect(certs[2].fileStoragePath).toBe(held);
@@ -776,6 +821,24 @@ describe("DELETE", () => {
     expect(await res.json()).toEqual({ removed: true });
     expect(certs[0].fileStoragePath).toBeNull();
     expect(reported()).toHaveBeenCalledTimes(1);
+  });
+
+  it("a retry after a removal that cleared the columns but stopped before the purge purges the public profile", async () => {
+    signIn("u1");
+    withFile();
+    mockDeleteAsset.mockRejectedValueOnce(new Error("storage timeout"));
+    const stopped = await DELETE(
+      new Request("http://localhost/x"),
+      params("c1"),
+    );
+    expect(stopped.status).toBe(500);
+    expect(certs[0].fileStoragePath).toBeNull();
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    const retry = await DELETE(new Request("http://localhost/x"), params("c1"));
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ removed: false });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
   it("answers 404 for another user's certification", async () => {

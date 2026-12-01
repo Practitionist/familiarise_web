@@ -83,6 +83,8 @@ const mockCopy = jest.fn(
       return { data: null, error: { status: 404, statusCode: "404" } };
     }
     objects.set(destination, source);
+    const size = sizes.get(`${bucket}/${from}`);
+    if (size !== undefined) sizes.set(destination, size);
     return { data: { path: destination }, error: null };
   },
 );
@@ -225,11 +227,22 @@ const stagedOf = (key: string) => `upload-staging/profile-media/${pathOf(key)}`;
 const FRESH = new RegExp(
   `^profile-media/intro/cp1/${"[0-9a-f-]{36}"}\\.${"[0-9a-f-]{36}"}\\.mp4$`,
 );
-/** Every copy's destination, in order: `profile-media/<fresh key>`. */
+/** Every publish's destination, in order: `profile-media/<fresh key>`. */
 const copies = () =>
-  mockCopy.mock.calls.map(
-    ([, , to, opts]) => `${opts.destinationBucket}/${to}`,
-  );
+  mockCopy.mock.calls
+    .filter(([, , , opts]) => opts.destinationBucket !== "upload-staging")
+    .map(([, , to, opts]) => `${opts.destinationBucket}/${to}`);
+/** Every claim a commit made, in order: `upload-staging/<claim key>`. */
+const claims = () =>
+  mockCopy.mock.calls
+    .filter(([, , , opts]) => opts.destinationBucket === "upload-staging")
+    .map(([, , to]) => `upload-staging/${to}`);
+const CLAIM = new RegExp(
+  `^upload-staging/profile-media/intro/cp1/[0-9a-f-]{36}\\.claim-[0-9a-f-]{36}\\.mp4$`,
+);
+/** Deletes other than of a commit's own claim. */
+const deletes = () =>
+  calls.filter((c) => c.startsWith("delete:") && !c.includes(".claim-"));
 /** The `profile-media` object the column's URL names. */
 const columnObject = () =>
   `profile-media/${(row.videoIntroPath ?? "").slice(urlOf("").length)}`;
@@ -320,7 +333,7 @@ describe("createIntroVideoUpload", () => {
 });
 
 describe("commitIntroVideo", () => {
-  it("probes the staged object, copies it, writes both columns, then deletes the staged copy", async () => {
+  it("probes a claim of the staged object, publishes the claim, writes both columns, then deletes the staged copy", async () => {
     stage(KEY_A, mp4({ seconds: 120 }));
     const result = await commitIntroVideo(owner, pathOf(KEY_A));
     const [published] = copies();
@@ -341,21 +354,25 @@ describe("commitIntroVideo", () => {
       videoIntroPath: null,
       user: { erasedAt: null },
     });
+    const [claim] = claims();
+    expect(claim).toMatch(CLAIM);
     expect(calls).toEqual([
-      `copy:${stagedOf(KEY_A)}->${published}`,
+      `copy:${stagedOf(KEY_A)}->${claim}`,
+      `copy:${claim}->${published}`,
+      `delete:${claim}`,
       "write",
       `delete:${stagedOf(KEY_A)}`,
     ]);
     expect([...objects.keys()]).toEqual([published]);
     expect(mockHead).toHaveBeenCalledWith(
       "upload-staging",
-      `profile-media/${pathOf(KEY_A)}`,
+      claim.slice("upload-staging/".length),
     );
     expect(mockPurge).toHaveBeenCalledWith("cp1");
-    // Every probe read was a bounded range of the staged object, never the whole object.
+    // Every probe read was a bounded range of the claim, never the whole object.
     expect(mockFetch).toHaveBeenCalled();
     for (const [url, init] of mockFetch.mock.calls) {
-      expect(url).toBe(`https://signed.test/${stagedOf(KEY_A)}`);
+      expect(url).toBe(`https://signed.test/${claim}`);
       expect(new Headers(init?.headers).get("range")).toMatch(
         /^bytes=\d+-\d+$/,
       );
@@ -366,14 +383,29 @@ describe("commitIntroVideo", () => {
     ["HEVC", mp4({ codec: "hvc1" }), undefined, "VIDEO_UNPLAYABLE"],
     ["121 s", mp4({ seconds: 121 }), undefined, "VIDEO_TOO_LONG"],
     ["51 MB", mp4(), 51 * 1024 * 1024, "VIDEO_TOO_LARGE"],
+    [
+      "a fragmented file with no readable length",
+      concat(
+        ftyp(),
+        box("moov", mvhd(0, 1000), video(), audio(), box("mvex")),
+        mdat(2048),
+      ),
+      undefined,
+      "VIDEO_LENGTH_UNKNOWN",
+    ],
   ])(
-    "rejects %s, deletes it from staging, never copies it and leaves the columns alone",
+    "rejects %s, deletes it from staging, never publishes it and leaves the columns alone",
     async (_label, bytes, size, code) => {
       stage(KEY_A, bytes, size);
       const result = await commitIntroVideo(owner, pathOf(KEY_A));
       expect(result).toMatchObject({ ok: false, code });
-      expect(calls).toEqual([`delete:${stagedOf(KEY_A)}`]);
-      expect(mockCopy).not.toHaveBeenCalled();
+      const [claim] = claims();
+      expect(calls).toEqual([
+        `copy:${stagedOf(KEY_A)}->${claim}`,
+        `delete:${stagedOf(KEY_A)}`,
+        `delete:${claim}`,
+      ]);
+      expect(copies()).toEqual([]);
       expect(objects.size).toBe(0);
       expect(row.videoIntroPath).toBeNull();
       expect(row.videoIntroUrl).toBe("https://youtube.com/watch?v=old");
@@ -419,6 +451,48 @@ describe("commitIntroVideo", () => {
     expect(row.videoIntroPath).toBe(url);
   });
 
+  it("a retry after a write whose answer was lost answers the video and purges the public profile", async () => {
+    stage(KEY_A, mp4({ seconds: 30 }));
+    const write = mockUpdateMany.getMockImplementation()!;
+    mockUpdateMany.mockImplementationOnce(async (args) => {
+      await write(args);
+      throw new Error("connection reset");
+    });
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).rejects.toThrow(
+      "connection reset",
+    );
+    expect(row.videoIntroPath).not.toBeNull();
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: true,
+      url: row.videoIntroPath,
+      durationSeconds: 30,
+    });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
+  });
+
+  it("a commit that loses its swap to another attempt of its own grant answers that video and purges", async () => {
+    stage(KEY_A, mp4({ seconds: 30 }));
+    const sibling = urlOf(
+      `intro/cp1/${KEY_A}.99999999-2222-4333-8444-555555555555.mp4`,
+    );
+    mockUpdateMany.mockImplementationOnce(async () => {
+      calls.push("write");
+      Object.assign(row, {
+        videoIntroPath: sibling,
+        videoIntroDurationSeconds: 30,
+      });
+      return { count: 0 };
+    });
+    await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
+      ok: true,
+      url: sibling,
+      durationSeconds: 30,
+    });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
+  });
+
   it("refuses a published key as a commit path, before any storage call", async () => {
     await committed(KEY_A);
     const published = columnObject().slice("profile-media/".length);
@@ -437,8 +511,11 @@ describe("commitIntroVideo", () => {
       { ok: true, durationSeconds: 60 },
     );
     const [published] = copies();
+    const [claim] = claims();
     expect(calls).toEqual([
-      `copy:${stagedOf(KEY_B)}->${published}`,
+      `copy:${stagedOf(KEY_B)}->${claim}`,
+      `copy:${claim}->${published}`,
+      `delete:${claim}`,
       "write",
       `delete:${stagedOf(KEY_B)}`,
       `delete:${previous}`,
@@ -463,8 +540,11 @@ describe("commitIntroVideo", () => {
       code: "VIDEO_CHANGED",
     });
     const [published] = copies();
+    const [claim] = claims();
     expect(calls).toEqual([
-      `copy:${stagedOf(KEY_B)}->${published}`,
+      `copy:${stagedOf(KEY_B)}->${claim}`,
+      `copy:${claim}->${published}`,
+      `delete:${claim}`,
       "write",
       `delete:${published}`,
     ]);
@@ -483,9 +563,12 @@ describe("commitIntroVideo", () => {
     expect(row.videoIntroPath).toBeNull();
     expect(mockUpdateMany).not.toHaveBeenCalled();
     const [published] = copies();
+    const [claim] = claims();
     expect(published).toMatch(FRESH);
     expect(calls).toEqual([
-      `copy:${stagedOf(KEY_A)}->${published}`,
+      `copy:${stagedOf(KEY_A)}->${claim}`,
+      `copy:${claim}->${published}`,
+      `delete:${claim}`,
       `delete:${published}`,
       `delete:${stagedOf(KEY_A)}`,
     ]);
@@ -506,22 +589,24 @@ describe("commitIntroVideo", () => {
     const loserCopy = copies().find((c) => c !== winner);
     expect(objects.has(winner)).toBe(true);
     // The loser deletes its own copy and keeps its staged object; the winner deletes its staged object.
-    expect(calls.filter((c) => c.startsWith("delete:")).sort()).toEqual(
+    expect(deletes().sort()).toEqual(
       [`delete:${loserCopy}`, `delete:${stagedOf(winnerKey)}`].sort(),
     );
   });
 
   it("keeps the staged object when the copy fails, and a retry publishes it", async () => {
     stage(KEY_A, mp4());
-    mockCopy.mockResolvedValueOnce({
-      data: null,
-      error: { status: 500, statusCode: "500" },
-    });
+    mockCopy
+      .mockImplementationOnce(mockCopy.getMockImplementation()!)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { status: 500, statusCode: "500" },
+      });
     await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
       ok: false,
       code: "STORAGE_UNAVAILABLE",
     });
-    expect(mockDeleteAsset).not.toHaveBeenCalled();
+    expect(deletes()).toEqual([]);
     expect(objects.has(stagedOf(KEY_A))).toBe(true);
     expect(row.videoIntroPath).toBeNull();
 
@@ -533,10 +618,16 @@ describe("commitIntroVideo", () => {
 
   it("answers storage unavailable on a copy that finds its key taken, and keeps the staged object", async () => {
     stage(KEY_A, mp4());
-    mockCopy.mockResolvedValueOnce({
-      data: null,
-      error: { status: 409, statusCode: "409", code: "ResourceAlreadyExists" },
-    });
+    mockCopy
+      .mockImplementationOnce(mockCopy.getMockImplementation()!)
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          status: 409,
+          statusCode: "409",
+          code: "ResourceAlreadyExists",
+        },
+      });
     await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toEqual({
       ok: false,
       code: "STORAGE_UNAVAILABLE",
@@ -573,7 +664,8 @@ describe("commitIntroVideo", () => {
       ok: false,
       code: "VIDEO_NOT_UPLOADED",
     });
-    expect(calls).toEqual([]);
+    expect(copies()).toEqual([]);
+    expect(calls.filter((c) => !c.startsWith("copy:"))).toEqual([]);
   });
 
   it("keeps the staged object when the range read fails, so the commit can be retried", async () => {
@@ -586,14 +678,30 @@ describe("commitIntroVideo", () => {
       code: "STORAGE_UNAVAILABLE",
     });
     expect(objects.has(stagedOf(KEY_A))).toBe(true);
-    expect(mockCopy).not.toHaveBeenCalled();
+    expect(copies()).toEqual([]);
   });
 
   it("never reads a whole object a server sends instead of the range", async () => {
     stage(KEY_A, concat(ftyp(), moov(video()), mdat(200_000)));
+    // Five 60,000-byte chunks, produced only when something reads the body.
+    let pulled = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(new Uint8Array(60_000));
+          if (pulled === 5) controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
     mockFetch.mockImplementationOnce(
       async () =>
-        new Response(new Uint8Array(300_000), {
+        new Response(body, {
           status: 200,
           headers: { "content-length": "300000" },
         }),
@@ -602,14 +710,18 @@ describe("commitIntroVideo", () => {
       ok: false,
       code: "STORAGE_UNAVAILABLE",
     });
+    expect(pulled).toBe(0);
+    expect(cancelled).toBe(true);
   });
 });
 
 describe("commitIntroVideo publishes each commit to a fresh key", () => {
   it("a retried grant while a replacement's cleanup is pending leaves the column on an object that exists", async () => {
     stage(KEY_A, mp4());
-    // X's staged object survives its won commit.
-    mockDeleteAsset.mockResolvedValueOnce(false);
+    // X's staged object survives its won commit; its claim goes first.
+    mockDeleteAsset
+      .mockImplementationOnce(mockDeleteAsset.getMockImplementation()!)
+      .mockResolvedValueOnce(false);
     await expect(commitIntroVideo(owner, pathOf(KEY_A))).resolves.toMatchObject(
       { ok: true },
     );
@@ -636,14 +748,17 @@ describe("commitIntroVideo publishes each commit to a fresh key", () => {
     expect(objects.has(columnObject())).toBe(true);
   });
 
-  it("a write that fails after the copy deletes the fresh copy and keeps the staged object", async () => {
+  it("a write of unknown outcome keeps the fresh copy and the staged object", async () => {
     stage(KEY_A, mp4());
     mockUpdateMany.mockRejectedValueOnce(new Error("connection reset"));
     await expect(commitIntroVideo(owner, pathOf(KEY_A))).rejects.toThrow(
       "connection reset",
     );
     expect(row.videoIntroPath).toBeNull();
-    expect([...objects.keys()]).toEqual([stagedOf(KEY_A)]);
+    const [published] = copies();
+    expect([...objects.keys()].sort()).toEqual(
+      [stagedOf(KEY_A), published].sort(),
+    );
   });
 });
 
@@ -679,6 +794,20 @@ describe("removeIntroVideo", () => {
       code: "VIDEO_CHANGED",
     });
     expect(mockDeleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("a retry after a removal that cleared the columns but stopped before the purge purges the public profile", async () => {
+    await committed(KEY_A);
+    mockDeleteAsset.mockRejectedValueOnce(new Error("storage timeout"));
+    await expect(removeIntroVideo(owner)).rejects.toThrow("storage timeout");
+    expect(row.videoIntroPath).toBeNull();
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    await expect(removeIntroVideo(owner)).resolves.toEqual({
+      ok: true,
+      removed: false,
+    });
+    expect(mockPurge).toHaveBeenCalledWith("cp1");
   });
 
   it("leaves the columns null and reports once when the object delete fails", async () => {

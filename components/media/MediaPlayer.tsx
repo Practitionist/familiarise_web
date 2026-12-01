@@ -206,7 +206,8 @@ export function MediaPlayer({
     initialUrlRef.current = initialUrl;
   }, [fetchPlaybackUrl, initialUrl]);
 
-  const refreshUrl = useCallback(async () => {
+  /** Fetches a fresh link; answers false when a newer request replaced this one. */
+  const refreshUrl = useCallback(async (): Promise<boolean> => {
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -215,11 +216,13 @@ export function MediaPlayer({
     setCanRetry(true);
     try {
       const next = await fetchRef.current(controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return false;
       setFetchedUrl(next);
     } catch (err) {
-      if (controller.signal.aborted) return;
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (controller.signal.aborted) return false;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return false;
+      }
       setCanRetry(!(err instanceof PlaybackRefusal) || err.retryable);
       setFetchError(
         err instanceof Error && !(err instanceof TypeError)
@@ -231,6 +234,7 @@ export function MediaPlayer({
         setIsLoadingUrl(false);
       }
     }
+    return !controller.signal.aborted;
   }, []);
 
   useEffect(() => {
@@ -244,13 +248,17 @@ export function MediaPlayer({
 
   /** One fresh URL and reload per failure; a second failure shows the error state. */
   const failPlayback = useCallback(() => {
-    savedTimeRef.current = videoRef.current?.currentTime ?? 0;
+    // A source that failed before its metadata reads 0: keep the position the viewer last reached.
+    const at = videoRef.current?.currentTime ?? 0;
+    if (at > 0) savedTimeRef.current = at;
     if (retriedOnError) {
       setFetchError(friendlyFileError("MEDIA_UNPLAYABLE").description);
       return;
     }
     setRetriedOnError(true);
-    void refreshUrl().then(() => setAttempt((a) => a + 1));
+    void refreshUrl().then((current) => {
+      if (current) setAttempt((a) => a + 1);
+    });
   }, [retriedOnError, refreshUrl]);
 
   // Reload per attempt: a retried URL may be identical, so the src alone would not reload.
@@ -287,7 +295,9 @@ export function MediaPlayer({
         playbackSpeed={playbackSpeed}
         onRetry={() => {
           setRetriedOnError(false);
-          void refreshUrl().then(() => setAttempt((a) => a + 1));
+          void refreshUrl().then((current) => {
+            if (current) setAttempt((a) => a + 1);
+          });
         }}
         onVideoCanPlay={() => {
           setRetriedOnError(false);

@@ -7,8 +7,8 @@
 
 const mockPut = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock("@/lib/documents/direct-upload", () => ({
+  ...jest.requireActual<object>("@/lib/documents/direct-upload"),
   putFileWithProgress: (...a: unknown[]) => mockPut(...a),
-  asFileActionError: jest.fn(),
 }));
 const mockProbe = jest.fn();
 jest.mock("@/lib/storage/multipart-client", () => ({
@@ -156,6 +156,11 @@ describe("intro video uploader", () => {
       "a 121 s video",
       { ...okProbe, durationSeconds: 121 },
       "The video is longer than 2 minutes. Trim it and upload it again.",
+    ],
+    [
+      "a video whose length can't be read",
+      { ...okProbe, durationSeconds: 0, fragmented: true },
+      "We couldn't read how long this video is. Export it again as H.264 MP4 and upload that.",
     ],
   ])(
     "rejects %s in the browser with the fix, before any request",
