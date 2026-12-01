@@ -1035,13 +1035,17 @@ async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
-  return new Set([
-    ...recordings.flatMap((r) => r.storagePath ?? []),
-    ...uploads.map((u) => u.storageKey),
-    ...transferring.map((r) =>
-      recordingAttemptStoragePath(r.id, r.transferAttempts),
-    ),
-  ]);
+  // A TRANSFERRING row's current attempt may sit on another page: only keys listed here count.
+  const listed = new Set(keys);
+  return new Set(
+    [
+      ...recordings.flatMap((r) => r.storagePath ?? []),
+      ...uploads.map((u) => u.storageKey),
+      ...transferring.map((r) =>
+        recordingAttemptStoragePath(r.id, r.transferAttempts),
+      ),
+    ].filter((key) => listed.has(key)),
+  );
 }
 
 async function deleteOrphanKeys(keys: string[], failures: string[]) {

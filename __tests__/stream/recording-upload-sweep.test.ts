@@ -755,6 +755,19 @@ describe("recordings bucket orphan page", () => {
     });
   });
 
+  it("counts only named keys on the page, so a TRANSFERRING row's off-page attempt names nothing", async () => {
+    listPage([
+      obj("recordings/c/attempt-2.mp4", OLD),
+      obj("recordings/y/attempt-1.mp4", YOUNG),
+    ]);
+    store.transferring = [{ id: "c", transferAttempts: 3 }];
+
+    const result = await expireRecordings();
+
+    expect(r2.delete).not.toHaveBeenCalled();
+    expect(result.orphanPageRefused).toMatch(/no row names any/);
+  });
+
   it("refuses the page when no row names any of its keys, and reports it once", async () => {
     listPage([
       obj("recordings/x/attempt-1.mp4", OLD),
