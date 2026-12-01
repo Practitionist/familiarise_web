@@ -6092,7 +6092,7 @@ model Recording {
   // Object key in our recordings bucket once copied.
   storagePath String?
 
-  // Where the file came from and who uploaded it. Reserved: nothing writes or reads them yet.
+  // Where the file came from and who uploaded it.
   origin           RecordingOrigin @default(STREAM)
   uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
   uploadedById     String?
@@ -6180,7 +6180,7 @@ enum RecordingRemovalReason {
   ORG_ACTION
 }
 
-// A browser upload to R2 in parts; a short-lived session, never the system of record. Reserved: nothing writes or reads it yet.
+// A browser upload to R2 in parts; a short-lived session, never the system of record.
 model MultipartUpload {
   id             String                 @id @default(cuid())
   purpose        MultipartUploadPurpose

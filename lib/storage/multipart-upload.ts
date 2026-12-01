@@ -28,7 +28,12 @@ import {
   type UploadSessionView,
 } from "@/lib/stream/recording-upload-contract";
 
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = DAY_MS;
+/** An ASSEMBLED session lives this long from assembly: several runs of expire-recordings, which is due only in a nightly window. */
+const ASSEMBLED_TTL_MS = 3 * DAY_MS;
+/** Each R2 call of a storage release or an expired session's read-back is cut at this, or sooner at the caller's deadline. */
+const RELEASE_CALL_TIMEOUT_MS = 15_000;
 const PART_URL_TTL_SECONDS = 60 * 60;
 const LIVE: MultipartUploadStatus[] = [
   MultipartUploadStatus.OPEN,
@@ -56,6 +61,51 @@ const uploadSessionSelect = {
 export type UploadSession = NonNullable<
   Awaited<ReturnType<typeof findOwnUpload>>
 >;
+
+/** Assembled at or before this instant, an ASSEMBLED session is past its window. */
+export const assembledCutoff = (now: Date) =>
+  new Date(now.getTime() - ASSEMBLED_TTL_MS);
+
+/** A live recording upload that may be reaped: OPEN past its session TTL, or ASSEMBLED past its own window. */
+export function expiredLiveUploadWhere(now: Date) {
+  return {
+    purpose: MultipartUploadPurpose.SESSION_RECORDING,
+    OR: [
+      { status: MultipartUploadStatus.OPEN, expiresAt: { lte: now } },
+      {
+        status: MultipartUploadStatus.ASSEMBLED,
+        updatedAt: { lte: assembledCutoff(now) },
+      },
+    ],
+  } satisfies Prisma.MultipartUploadWhereInput;
+}
+
+/** `expiredLiveUploadWhere` for a row already read; the CAS re-checks it in SQL. */
+export function isExpiredLiveUpload(
+  session: Pick<UploadSession, "status" | "expiresAt"> & { updatedAt: Date },
+  now: Date,
+): boolean {
+  if (session.status === MultipartUploadStatus.OPEN) {
+    return session.expiresAt <= now;
+  }
+  return (
+    session.status === MultipartUploadStatus.ASSEMBLED &&
+    session.updatedAt <= assembledCutoff(now)
+  );
+}
+
+/** Recording upload sessions matching `where`, least recently changed first. */
+export function findRecordingUploads(
+  where: Prisma.MultipartUploadWhereInput,
+  take: number,
+) {
+  return prisma.multipartUpload.findMany({
+    where: { ...where, purpose: MultipartUploadPurpose.SESSION_RECORDING },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take,
+    select: uploadSessionSelect,
+  });
+}
 
 /** The object key an uploaded recording keeps for life; `deleteRecordingAssets` lists `recordings/<id>/`. */
 export const recordingUploadKey = (recordingId: string, sessionId: string) =>
@@ -148,12 +198,19 @@ export function presignUploadParts(
   }));
 }
 
-/** Part numbers R2 holds at the declared size; an upload R2 no longer holds has none. */
-async function heldParts(session: UploadSession) {
+/** The fields an R2 read-back of a session needs. */
+type UploadStorageRef = Pick<
+  UploadSession,
+  "id" | "storageKey" | "r2UploadId" | "sizeBytes" | "partSizeBytes"
+>;
+
+/** Part numbers R2 holds at the declared size; throws `R2NoSuchUploadError` once R2 no longer holds the upload. */
+async function heldParts(session: UploadStorageRef, signal?: AbortSignal) {
   const count = partCountOf(session);
   const parts = await listR2MultipartParts({
     key: session.storageKey,
     uploadId: session.r2UploadId,
+    signal,
   });
   return parts.filter(
     (p) =>
@@ -235,7 +292,9 @@ type CompleteOutcome =
   | { kind: "closed" };
 
 /** CAS OPEN → ASSEMBLED; a lost race is fine when the winner also assembled. */
-async function markAssembled(session: UploadSession): Promise<CompleteOutcome> {
+async function markAssembled(
+  session: Pick<UploadSession, "id">,
+): Promise<CompleteOutcome> {
   const { count } = await prisma.multipartUpload.updateMany({
     where: { id: session.id, status: MultipartUploadStatus.OPEN },
     data: { status: MultipartUploadStatus.ASSEMBLED },
@@ -250,12 +309,20 @@ async function markAssembled(session: UploadSession): Promise<CompleteOutcome> {
     : { kind: "closed" };
 }
 
+/** R2 no longer holds the upload: it was completed when the object is there at the declared size. */
+async function vanishedUploadCompleted(
+  session: Pick<UploadSession, "storageKey" | "sizeBytes">,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const head = await headR2Object({ key: session.storageKey, signal });
+  return head?.contentLength === session.sizeBytes;
+}
+
 /** R2 no longer holds the upload: a replayed complete when the object is there at the declared size. */
 async function settleVanishedUpload(
   session: UploadSession,
 ): Promise<CompleteOutcome> {
-  const head = await headR2Object({ key: session.storageKey });
-  if (head?.contentLength === session.sizeBytes) return markAssembled(session);
+  if (await vanishedUploadCompleted(session)) return markAssembled(session);
   await prisma.multipartUpload.updateMany({
     where: { id: session.id, status: MultipartUploadStatus.OPEN },
     data: { status: MultipartUploadStatus.ABORTED },
@@ -371,22 +438,139 @@ export async function cancelUpload(
   return now?.status === MultipartUploadStatus.ABORTED ? "aborted" : "closed";
 }
 
-/** Aborts each R2 upload and deletes its object; one failure line per upload that did not confirm both. */
+/** CAS a session matching `guard` to ABORTED, then release its R2 storage; a failed release leaves the row ABORTED. */
+export async function abortUploadWhere(
+  session: Pick<UploadSession, "id" | "storageKey" | "r2UploadId">,
+  guard: Prisma.MultipartUploadWhereInput,
+  deadline?: number,
+): Promise<{ aborted: boolean; failures: string[] }> {
+  const { count } = await prisma.multipartUpload.updateMany({
+    where: { ...guard, id: session.id },
+    data: { status: MultipartUploadStatus.ABORTED },
+  });
+  if (count !== 1) return { aborted: false, failures: [] };
+  return {
+    aborted: true,
+    failures: await releaseUploadStorage([session], deadline),
+  };
+}
+
+/** Reaps one expired live session; the open route and the sweep share it. */
+export function reapExpiredUpload(
+  session: Pick<UploadSession, "id" | "storageKey" | "r2UploadId">,
+  now: Date,
+  deadline?: number,
+) {
+  return abortUploadWhere(session, expiredLiveUploadWhere(now), deadline);
+}
+
+/** Runs `call` under a signal that fires at the per-call cap or at `deadline` (epoch ms), whichever comes first. */
+async function withReleaseSignal<T>(
+  deadline: number | undefined,
+  call: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const cap =
+    deadline === undefined
+      ? RELEASE_CALL_TIMEOUT_MS
+      : Math.max(0, Math.min(RELEASE_CALL_TIMEOUT_MS, deadline - Date.now()));
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error("R2 storage call timed out")),
+    cap,
+  );
+  try {
+    return await call(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** What R2 says of an expired OPEN session once its upload is closed there; only "gone" may be reaped. */
+export type ExpiredOpenCheck =
+  | { kind: "completed" }
+  | { kind: "gone" }
+  | { kind: "inconclusive"; failure: string };
+
+/** Whether R2 still holds the upload, bounded like a release; any answer but parts or NoSuchUpload throws. */
+async function uploadStillHeld(
+  session: UploadStorageRef,
+  deadline?: number,
+): Promise<boolean> {
+  try {
+    await withReleaseSignal(deadline, (signal) => heldParts(session, signal));
+    return true;
+  } catch (error) {
+    if (error instanceof R2NoSuchUploadError) return false;
+    throw error;
+  }
+}
+
+/**
+ * Settles an expired OPEN session at R2 before a reap: an upload R2 still holds is aborted and read again, so a
+ * completion in flight is decided first; an object of the declared size then promotes it, any doubt is inconclusive.
+ */
+export async function reconcileExpiredOpenUpload(
+  session: UploadStorageRef,
+  deadline?: number,
+): Promise<ExpiredOpenCheck> {
+  const inconclusive = (error: unknown): ExpiredOpenCheck => ({
+    kind: "inconclusive",
+    failure: `upload ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
+  });
+  let completed: boolean;
+  try {
+    if (await uploadStillHeld(session, deadline)) {
+      const aborted = await withReleaseSignal(deadline, (signal) =>
+        abortR2MultipartUpload({
+          key: session.storageKey,
+          uploadId: session.r2UploadId,
+          signal,
+        }),
+      );
+      if (!aborted.success) {
+        return inconclusive(aborted.error ?? "R2 AbortMultipartUpload failed");
+      }
+      if (await uploadStillHeld(session, deadline)) {
+        return inconclusive("R2 still lists the upload after its abort");
+      }
+    }
+    completed = await withReleaseSignal(deadline, (signal) =>
+      vanishedUploadCompleted(session, signal),
+    );
+  } catch (error) {
+    return inconclusive(error);
+  }
+  if (!completed) return { kind: "gone" };
+  // A lost race leaves the row closed; the reap's own CAS then finds nothing to take.
+  const outcome = await markAssembled(session);
+  return outcome.kind === "assembled"
+    ? { kind: "completed" }
+    : { kind: "gone" };
+}
+
+/**
+ * Aborts each R2 upload and deletes its object, each call bounded by the per-call
+ * cap and `deadline`; one failure line per upload that did not confirm both.
+ */
 export async function releaseUploadStorage(
   sessions: Array<Pick<UploadSession, "id" | "storageKey" | "r2UploadId">>,
+  deadline?: number,
 ): Promise<string[]> {
   const failures: string[] = [];
   for (const session of sessions) {
-    const aborted = await abortR2MultipartUpload({
-      key: session.storageKey,
-      uploadId: session.r2UploadId,
-    });
-    const deleted = await deleteR2Object({ key: session.storageKey }).catch(
-      (error: unknown) => ({
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
+    const aborted = await withReleaseSignal(deadline, (signal) =>
+      abortR2MultipartUpload({
+        key: session.storageKey,
+        uploadId: session.r2UploadId,
+        signal,
       }),
     );
+    const deleted = await withReleaseSignal(deadline, (signal) =>
+      deleteR2Object({ key: session.storageKey, signal }),
+    ).catch((error: unknown) => ({
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+    }));
     if (!aborted.success || !deleted.success) {
       failures.push(
         `upload ${session.id}: ${aborted.error ?? deleted.error ?? "R2 cleanup failed"}`,
