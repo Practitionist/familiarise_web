@@ -26,13 +26,14 @@ jest.mock("../../../lib/cron/with-cron-lock", () => ({
 }));
 
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 const PRICE = 150_000;
 const OWED_KEY = (paymentId: string) => `dbtier-owed:${paymentId}`;
 
-/** A delivered ₹1,500 consultation paid by card, with its expert's earning past its hold. */
-async function seedDeliveredBooking() {
+/** A delivered consultation paid by card (₹1,500 unless stated), with its expert's earning past its hold. */
+async function seedDeliveredBooking(amount = PRICE) {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const startsAt = new Date(Date.now() - 3 * 24 * HOUR_MS);
@@ -45,7 +46,7 @@ async function seedDeliveredBooking() {
       status: "COMPLETED",
       isTentative: false,
       completionStatus: "COMPLETED",
-      payment: { status: "SUCCEEDED", expiresAt: null, amount: PRICE },
+      payment: { status: "SUCCEEDED", expiresAt: null, amount },
     },
   );
   const payment = await prisma.payment.update({
@@ -63,7 +64,12 @@ async function seedDeliveredBooking() {
       holdUntil: new Date(Date.now() - HOUR_MS),
     },
   });
-  return { paymentId: payment.id, earningId: earning.id };
+  return {
+    paymentId: payment.id,
+    earningId: earning.id,
+    orderId: payment.paymentIntent,
+    gatewayPaymentId: payment.gatewayPaymentId!,
+  };
 }
 
 /** The ₹1,500 reservation the refund door left PENDING two hours ago when the gateway's reply was lost. */
@@ -86,8 +92,10 @@ const lostReplyReservation = (
   });
 
 /** The gateway's listing: the refund carrying this reservation id, failed. */
-const gatewaySaysFailed = (reservationId: string) => {
-  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+const gatewaySaysFailed = (
+  reservationId: string,
+  gatewayRefundId = `rfnd_dbtier_${randomUUID()}`,
+) => {
   mockListRefunds.mockResolvedValue([
     {
       refundId: gatewayRefundId,
@@ -196,4 +204,62 @@ it("a marker's own refund found failed counts one failed drive, once", async () 
 
   await reconcilePendingRefunds({ limit: 10 });
   expect((await markerOf(paymentId)).refundOwedAttempts).toBe(1);
+});
+
+it("a failed webhook row that wins the bind takes the hand refund's obligation and restores it once", async () => {
+  // A ₹4,000 payment whose ₹1,500 owed refund an operator's hand refund settled and cleared.
+  const { paymentId, earningId, orderId, gatewayPaymentId } =
+    await seedDeliveredBooking(400_000);
+  const reservation = await lostReplyReservation(paymentId, {
+    metadata: {
+      source: "app",
+      settledOwed: {
+        key: OWED_KEY(paymentId),
+        reason: "database tier",
+        owedPaise: PRICE,
+        settledPaise: PRICE,
+        stillOwedPaise: 0,
+        note: "The owed ₹1500.00 is fully settled.",
+      },
+    },
+  });
+  // The gateway's created and failed events arrive without the reservation note.
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+  const webhook = (status: string) =>
+    handleRefundCreated(
+      gatewayRefundId,
+      orderId,
+      PRICE,
+      "INR",
+      status,
+      gatewayPaymentId,
+      {},
+      true,
+    );
+  await webhook("pending");
+  await webhook("failed");
+  const winner = await prisma.refund.findUniqueOrThrow({
+    where: { refundId: gatewayRefundId },
+    select: { id: true, status: true },
+  });
+  expect(winner.status).toBe("FAILED");
+  // The listing names the reservation, so the bind collides with the webhook's row.
+  gatewaySaysFailed(reservation.id, gatewayRefundId);
+
+  await reconcilePendingRefunds({ limit: 10 });
+  await reconcilePendingRefunds({ limit: 10 });
+
+  const rows = await prisma.refund.findMany({
+    where: { paymentId },
+    select: { id: true, status: true },
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ id: winner.id, status: "FAILED" });
+  const marker = await markerOf(paymentId);
+  expect(marker.refundOwedKey).toBe(
+    `${OWED_KEY(paymentId)}:restored:${winner.id}`,
+  );
+  expect(Number(marker.refundOwedPaise)).toBe(PRICE);
+  await releaseEarningsFromHold();
+  expect(await earningStatus(earningId)).toBe("PENDING");
 });

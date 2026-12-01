@@ -16,7 +16,9 @@ import {
 } from "@/lib/payments/payouts/reconcile-cursor";
 import prisma, { type Tx } from "../../lib/prisma";
 import {
+  countOwedDriveFailure,
   failRefund,
+  restoreOwedOnFailedRefund,
   resettleOwedOnLateSuccess,
 } from "@/lib/payments/operations/refund-owed";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
@@ -853,7 +855,18 @@ async function bindGatewayRefundToPlaceholder(
   }
   await withSerializableRetry(() =>
     prisma.$transaction(
-      (tx) => retireSupersededPlaceholderTx(tx, placeholder, winner.id),
+      async (tx) => {
+        const merged = await retireSupersededPlaceholderTx(
+          tx,
+          placeholder,
+          winner.id,
+        );
+        // A winner already FAILED inherited its obligation after its failure ran: run those effects now, once.
+        if (merged?.status === RefundStatus.FAILED) {
+          await restoreOwedOnFailedRefund(tx, winner.id);
+          await countOwedDriveFailure(tx, winner.id);
+        }
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
