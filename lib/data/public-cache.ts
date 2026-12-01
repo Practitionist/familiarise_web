@@ -86,10 +86,12 @@ export function purgeOrgSurfaces(
 
 /** A digital product went on or off sale or its live listing changed: its page and the creator's profile section. */
 export function purgeDigitalProductSurfaces(product: {
-  consultantProfileId: string;
+  consultantProfileId: string | null;
   slug: string;
 }): void {
-  revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  if (product.consultantProfileId) {
+    revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  }
   revalidatePath(`/explore/products/${product.slug}`);
   revalidateTag(PUBLIC_PRODUCTS_TAG);
   revalidatePath("/explore/products");

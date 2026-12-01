@@ -143,7 +143,7 @@ function purchase(status: string, gatewayPaymentId: string | null = null) {
     gatewayPaymentId,
     product: {
       id: "dp-1",
-      consultantProfileId: "cp-1",
+      consultantProfileId: "cp-1" as string | null,
       organizationId: null,
       visibility: "PUBLIC",
       status: "PUBLISHED",
@@ -283,6 +283,24 @@ it("settles under the product row lock and refunds when the last file was remove
   await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
   expect(mockTx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
     mockTx.digitalProductPurchase.updateMany.mock.invocationCallOrder[0],
+  );
+});
+
+it("refunds a capture on a product with no owner and never grants it", async () => {
+  const ownerless = purchase("PENDING");
+  ownerless.product = { ...ownerless.product, consultantProfileId: null };
+  mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(ownerless);
+  await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+  expect(mockTx.digitalProductPurchase.updateMany).not.toHaveBeenCalled();
+  expect(mockTx.payment.create.mock.calls[0][0].data.description).toMatch(
+    /^Auto-refund pending: NO_OWNER .*Digital product NOT granted\.$/,
+  );
+  expect(mockCreateEarnings).not.toHaveBeenCalled();
+  expect(mockStageReceipt).not.toHaveBeenCalled();
+  expect(mockRefund).toHaveBeenCalledWith(
+    expect.objectContaining({
+      dedupeKey: "digital-product-capture:pay-order_1",
+    }),
   );
 });
 

@@ -1051,7 +1051,8 @@ export async function scrubUser(
   // The collaborator intents written when no request owns an outbox.
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
-  let archivedProducts: { consultantProfileId: string; slug: string }[] = [];
+  let archivedProducts: { consultantProfileId: string | null; slug: string }[] =
+    [];
   let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
