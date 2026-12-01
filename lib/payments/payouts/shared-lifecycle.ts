@@ -557,23 +557,6 @@ export type GatewayPayoutFacts =
     };
 
 /**
- * The fund account a payout's first send went to: the one that send recorded
- * (`sentFundAccountId`). A payout sent before the record existed falls back to
- * its account's, while that row is unwritten since the first submission;
- * otherwise unknown.
- */
-export function firstSendFundAccount(
-  payout: { sentFundAccountId: string | null; tdsDeductedAt: Date | null },
-  account: { fundAccountId: string | null; updatedAt: Date } | null,
-): string | null {
-  if (payout.sentFundAccountId) return payout.sentFundAccountId;
-  if (!payout.tdsDeductedAt || !account?.fundAccountId) return null;
-  return account.updatedAt > payout.tdsDeductedAt
-    ? null
-    : account.fundAccountId;
-}
-
-/**
  * An operator binds a gateway payout to a parked payout only on positive
  * evidence that it is that payout: its reference is this payout's id, its
  * amount the staged amount, its currency the payout's, and its fund account the
@@ -585,7 +568,7 @@ export function assertGatewayPayoutIsOurs(
     payoutId: string;
     stagedAmountPaise: number | null;
     currency: string;
-    /** From `firstSendFundAccount`; null when it is not on record. */
+    /** `sentFundAccountId`: null when the first send recorded none. */
     firstSendFundAccountId: string | null;
   },
 ): void {
@@ -631,7 +614,7 @@ export function assertGatewayPayoutIsOurs(
   if (!ours.firstSendFundAccountId) {
     throw new ParkedPayoutGatewayCheckError(
       "GATEWAY_PAYOUT_DESTINATION_UNKNOWN",
-      "The fund account this payout was first sent to is not on record (the send predates that record, and its account has none or was written after the first submission), so it was not bound.",
+      "This payout's first send recorded no fund account, so the destination of that RazorpayX payout cannot be checked and it was not bound.",
     );
   }
   if (facts.fundAccountId !== ours.firstSendFundAccountId) {

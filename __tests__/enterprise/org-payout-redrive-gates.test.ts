@@ -1543,19 +1543,26 @@ describe("a gateway read runs only under the debit account the payout's first se
     },
   );
 
-  it("the door refuses a payout that recorded no debit account: it predates recorded send evidence", async () => {
+  it("the door refuses both outcomes for a payout that recorded no debit account: it predates recorded send evidence", async () => {
     const payout = sentUnderAnotherAccount({
       gatewayPayoutId: null,
       debitAccountHash: null,
       needsReconciliationAt: new Date(),
     });
 
-    await expect(
-      resolveParkedOrgPayout("op_1", "admin_2", {
-        outcome: "NOT_PAID",
-        reason: "looked",
-      }),
-    ).rejects.toMatchObject({ code: "PAYOUT_PREDATES_SEND_EVIDENCE" });
+    for (const resolution of [
+      { outcome: "NOT_PAID" as const, reason: "looked" },
+      {
+        outcome: "PAID" as const,
+        gatewayPayoutId: "pout_org_G1",
+        reason: "statement",
+      },
+    ]) {
+      await expect(
+        resolveParkedOrgPayout("op_1", "admin_2", resolution),
+      ).rejects.toMatchObject({ code: "PAYOUT_PREDATES_SEND_EVIDENCE" });
+    }
+    expect(fetchPayout).not.toHaveBeenCalled();
     expect(listPayouts).not.toHaveBeenCalled();
     expect(payout.status).toBe("PROCESSING");
   });
