@@ -45,12 +45,17 @@ const partPutDeadlineMs = (bytes: number) =>
   PART_PUT_FLOOR_MS +
   Math.ceil((bytes / PART_PUT_FLOOR_BYTES_PER_SECOND) * 1000);
 
+/** A part-signing request gives up after this, so a stalled one is retried. */
+const PRESIGN_DEADLINE_MS = 30_000;
+
 /** `call` under a signal that also fires at `ms`; only the outer signal means pause or cancel. */
 async function withAttemptDeadline<T>(
   outer: AbortSignal,
   ms: number,
   call: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  // A pause that landed before this attempt stops it before it starts.
+  outer.throwIfAborted();
   const attempt = new AbortController();
   const onAbort = () => attempt.abort(outer.reason);
   outer.addEventListener("abort", onAbort, { once: true });
@@ -266,7 +271,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** A part PUT R2 refused for good: retrying the same bytes cannot help. */
-class PermanentPartError extends Error {}
+export class PermanentPartError extends Error {}
 
 /** Timeouts and throttling pass with time; every other 4xx answers the same on retry. */
 const TRANSIENT_STATUSES = new Set([408, 429]);
@@ -330,17 +335,22 @@ export async function sendMissingParts(
 
   const presign = async (partNumber: number) => {
     const batch = [partNumber, ...queue].slice(0, MAX_PARTS_PER_PRESIGN);
-    const { parts } = await callUploadRoute(
-      `${path}/parts`,
-      {
-        method: "POST",
-        body: json({
-          partNumbers: batch,
-          contentFingerprint: opts.contentFingerprint,
-        }),
-        signal,
-      },
-      presignedPartsSchema,
+    const { parts } = await withAttemptDeadline(
+      signal,
+      PRESIGN_DEADLINE_MS,
+      (attemptSignal) =>
+        callUploadRoute(
+          `${path}/parts`,
+          {
+            method: "POST",
+            body: json({
+              partNumbers: batch,
+              contentFingerprint: opts.contentFingerprint,
+            }),
+            signal: attemptSignal,
+          },
+          presignedPartsSchema,
+        ),
     );
     const at = Date.now();
     for (const p of parts) urls.set(p.partNumber, { url: p.url, at });

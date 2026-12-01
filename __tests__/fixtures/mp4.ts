@@ -63,3 +63,48 @@ export const audio = (type = "mp4a") => trak("soun", audioEntry(type));
 export const moov = (...children: Uint8Array[]) =>
   box("moov", mvhd(), ...children);
 export const mdat = (n: number) => box("mdat", zeros(n));
+
+/** A track header naming `trackId`: FullBox, two times, the id, then the rest of a version-0 `tkhd`. */
+export const tkhd = (trackId: number) =>
+  box("tkhd", fullBox(0), u32(0), u32(0), u32(trackId), zeros(68));
+/** A chunk-offset table: where each chunk of the track starts in the file. */
+export const stco = (...offsets: number[]) =>
+  box("stco", fullBox(0), u32(offsets.length), ...offsets.map(u32));
+/** A track with its id, a sample table of `samples` samples and, when given, its chunk offsets. */
+export const idTrak = (
+  trackId: number,
+  handler: string,
+  entry: Uint8Array,
+  samples: number,
+  offsets: number[] = [],
+) =>
+  box(
+    "trak",
+    tkhd(trackId),
+    box(
+      "mdia",
+      box("hdlr", fullBox(0), u32(0), ascii(handler), zeros(12), ascii("x\0")),
+      box(
+        "minf",
+        box(
+          "stbl",
+          box("stsd", fullBox(0), u32(1), entry),
+          stsz(samples),
+          ...(offsets.length > 0 ? [stco(...offsets)] : []),
+        ),
+      ),
+    ),
+  );
+/** A movie fragment whose track runs each name a track id and how many samples it adds. */
+export const moof = (...runs: Array<[trackId: number, samples: number]>) =>
+  box(
+    "moof",
+    box("mfhd", fullBox(0), u32(1)),
+    ...runs.map(([trackId, samples]) =>
+      box(
+        "traf",
+        box("tfhd", fullBox(0), u32(trackId)),
+        box("trun", fullBox(0), u32(samples)),
+      ),
+    ),
+  );

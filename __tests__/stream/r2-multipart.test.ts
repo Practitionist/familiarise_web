@@ -191,11 +191,20 @@ describe("multipart calls", () => {
   it("abort reports a missing upload as done and a refusal as a failure", async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValueOnce(xml(404, ""))
-      .mockResolvedValueOnce(xml(500, "boom")) as unknown as typeof fetch;
+      .mockResolvedValueOnce(
+        xml(404, "<Error><Code>NoSuchUpload</Code></Error>"),
+      )
+      .mockResolvedValueOnce(xml(500, "boom"))
+      .mockResolvedValueOnce(
+        xml(404, "<Error><Code>NoSuchBucket</Code></Error>"),
+      ) as unknown as typeof fetch;
     await expect(
       abortR2MultipartUpload({ key: "k.mp4", uploadId: "u" }),
     ).resolves.toEqual({ success: true, notFound: true });
+    await expect(
+      abortR2MultipartUpload({ key: "k.mp4", uploadId: "u" }),
+    ).resolves.toMatchObject({ success: false });
+    // A missing bucket confirms nothing about the upload.
     await expect(
       abortR2MultipartUpload({ key: "k.mp4", uploadId: "u" }),
     ).resolves.toMatchObject({ success: false });

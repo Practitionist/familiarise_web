@@ -364,13 +364,17 @@ describe("category and caps", () => {
   });
 
   it("takes a 2 GiB video, refuses one byte more, and keeps 250 MB for other categories", async () => {
-    expect(
-      assetUploadRequestSchema.safeParse({
-        fileName: "a.mp4",
-        mimeType: "video/mp4",
-        sizeBytes: 2 * GiB + 1,
-      }).success,
-    ).toBe(false);
+    // A valid multipart request but for its size, so only the 2 GiB cap can refuse it.
+    const over = assetUploadRequestSchema.safeParse({
+      fileName: "a.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 2 * GiB + 1,
+      contentFingerprint: FP,
+    });
+    expect(over.success).toBe(false);
+    expect(over.error?.issues.map((i) => i.path.join("."))).toEqual([
+      "sizeBytes",
+    ]);
     const ok = await reservePendingAsset(video(2 * GiB));
     expect(ok.ok && ok.upload.kind).toBe("multipart");
 

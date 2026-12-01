@@ -292,8 +292,9 @@ async function clearDeadUploads(
       failures,
     );
     cleared += result.cleared;
-    settled += result.dead.size;
-    const left = rows.filter((r) => !result.dead.has(r.id)).map((r) => r.id);
+    settled += result.removed.size;
+    // A file whose cleanup R2 has not confirmed stays for the next run, and out of this run's later pages.
+    const left = rows.filter((r) => !result.removed.has(r.id)).map((r) => r.id);
     unsettled.push(...left);
     if (
       rows.length < limit ||
@@ -313,7 +314,7 @@ async function clearDeadUploadPage(
   now: Date,
   deadline: number,
   failures: string[],
-): Promise<{ dead: Set<string>; cleared: number }> {
+): Promise<{ removed: Set<string>; cleared: number }> {
   const { dead, release } = await claimDeadFiles(rows, now, deadline, failures);
   const unaborted = await abortDeadMultipart(bucket, release, failures);
   const deadRows = rows.filter((r) => dead.has(r.id));
@@ -357,7 +358,10 @@ async function clearDeadUploadPage(
           },
         }),
   ]);
-  return { dead, cleared: assets.count + sessions.count };
+  return {
+    removed: new Set([...ids, ...erased]),
+    cleared: assets.count + sessions.count,
+  };
 }
 
 async function deleteOrphanPage(
