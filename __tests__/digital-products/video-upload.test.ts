@@ -787,3 +787,20 @@ describe("cancelling a product upload", () => {
     expect(mockAssets.find((a) => a.id === assetId)).toBeUndefined();
   });
 });
+
+describe("a product file's name", () => {
+  const request = (fileName: string) =>
+    assetUploadRequestSchema.safeParse({
+      fileName,
+      mimeType: "application/pdf",
+      sizeBytes: 1024,
+    }).success;
+
+  it("may not contain NUL, which Postgres cannot store", () => {
+    expect(request("guide\u0000.pdf")).toBe(false);
+  });
+
+  it("keeps any other Unicode name valid", () => {
+    expect(request("मार्गदर्शिका – 😀.pdf")).toBe(true);
+  });
+});
