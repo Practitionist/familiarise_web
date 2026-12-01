@@ -5029,10 +5029,12 @@ model AppointmentParticipant {
   role   ParticipantRole
   status ParticipantStatus @default(HELD)
 
-  /// When the hold this seat is paid under began. Set when the seat is created and
-  /// again when a lapsed seat is bought again, so a session that started before the
-  /// paid hold is never counted for the seat. Null on rows older than the column;
-  /// readers then use the row's creation time. Reserved: nothing writes or reads it yet.
+  /// When the hold this seat is paid under began; createdAt keeps the first attempt for audit.
+  /// Written by recordParticipants (lib/booking/participants.ts) on create, takeover and revive,
+  /// and by the seat checkout's re-mint of a lapsed order (lib/payments/checkout/commit/payment-row.ts).
+  /// Read through seatJoinedAt / seatHeldSession(Where) (lib/booking/seat-session.ts) by report intake
+  /// and judgement, void settlement, the class seat ledger, leave quotes, incident remedies and notices.
+  /// Null on rows older than the column; readers then use createdAt.
   holdStartedAt DateTime? @db.Timestamptz
 
   /// Which money row funded this seat. SetNull, not Cascade: a soft-deleted
