@@ -187,10 +187,10 @@ function txStub() {
     ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
     organization: { findUnique: jest.fn().mockResolvedValue(null) },
-    recordingPurchase: {
+    digitalProductPurchase: {
+      findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    digitalProductPurchase: { findUnique: jest.fn().mockResolvedValue(null) },
   };
 }
 
@@ -430,35 +430,41 @@ const cascaded = {
   deletedAt: null,
 };
 
-describe("a replay sale's playback", () => {
+describe("a digital product sale's access", () => {
   it("survives a partial refund and is revoked once the charge is fully refunded", async () => {
-    const replay = { appointmentId: null, paymentIntent: "order_replay" };
+    const sale = { appointmentId: null, paymentIntent: "order_product" };
     payment = paymentRow({
-      ...replay,
+      ...sale,
       refunds: [{ id: "rf-0", amountPaise: GROSS / 2, status: "PENDING" }],
     });
     const partialTx = txStub();
+    partialTx.digitalProductPurchase.findUnique.mockResolvedValue({
+      id: "dpp-1",
+    });
     await applyRefundCascade(partialTx as never, {
       paymentId: PAYMENT_ID,
       refundId: "rf-0",
       amountPaise: GROSS / 2,
       reason: "goodwill",
     });
-    expect(partialTx.recordingPurchase.updateMany).not.toHaveBeenCalled();
+    expect(partialTx.digitalProductPurchase.updateMany).not.toHaveBeenCalled();
 
     payment = paymentRow({
-      ...replay,
+      ...sale,
       refunds: [{ id: "rf-0", amountPaise: GROSS / 2, ...cascaded }],
     });
     const fullTx = txStub();
+    fullTx.digitalProductPurchase.findUnique.mockResolvedValue({
+      id: "dpp-1",
+    });
     await applyRefundCascade(fullTx as never, {
       paymentId: PAYMENT_ID,
       refundId: REFUND_ID,
       amountPaise: GROSS / 2,
       reason: "rest of the charge",
     });
-    expect(fullTx.recordingPurchase.updateMany).toHaveBeenCalledWith({
-      where: { gatewayOrderId: "order_replay", status: "SUCCEEDED" },
+    expect(fullTx.digitalProductPurchase.updateMany).toHaveBeenCalledWith({
+      where: { paymentId: PAYMENT_ID, status: "SUCCEEDED" },
       data: { status: "REFUNDED" },
     });
   });

@@ -10,7 +10,6 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recordingPurchase: { findMany: jest.fn(async () => []) },
     recording: { findMany: jest.fn(), count: jest.fn(async () => 1) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     consultantProfile: { findUnique: jest.fn(async () => null) },
@@ -123,8 +122,6 @@ function session(
         recordedAt: new Date(startsAt.getTime() + (r.minute ?? 0) * 60_000),
         removedAt: r.status === "EXPIRED" ? ago(1) : null,
         removalReason: r.status === "EXPIRED" ? "EXPERT_DELETED" : null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };
@@ -551,8 +548,6 @@ describe("the recordings list's 1:1 previews", () => {
         id: "rec",
         status: "AVAILABLE",
         thumbnailUrl: "https://cdn.example/rec.jpg",
-        previewClipUrl: "https://cdn.example/rec.mp4",
-        previewClipDuration: 30,
         meeting: {
           id: "m-1",
           occurrence: {
@@ -570,7 +565,7 @@ describe("the recordings list's 1:1 previews", () => {
       scope: { kind: "personal" },
       userId: "learner",
     });
-    return Boolean(items[0]?.thumbnailUrl && items[0]?.previewClipUrl);
+    return Boolean(items[0]?.thumbnailUrl);
   }
 
   it("hides a fully refunded 1:1 learner's preview and keeps a partially refunded one's, as before", async () => {

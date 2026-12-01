@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 
 export interface ProductForSale {
   id: string;
-  consultantProfileId: string;
+  consultantProfileId: string | null;
   organizationId: string | null;
   visibility: OrgPlanVisibility;
   status: DigitalProductStatus;
@@ -41,7 +41,12 @@ export async function checkProductForSale(
     },
   });
   if (!product) return { ok: false, code: "NOT_FOUND" };
-  if (product.status !== "PUBLISHED" || product.takenDownAt) {
+  // A product with no consultant owner is not for sale.
+  if (
+    product.status !== "PUBLISHED" ||
+    product.takenDownAt ||
+    !product.consultantProfileId
+  ) {
     return { ok: false, code: "NOT_FOR_SALE" };
   }
   if (

@@ -52,7 +52,7 @@ The supplier on every tax invoice, credit note and IRP payload is the legal enti
 
 ## Personal tax invoices
 
-`ConsumerInvoice` is the Rule 46 tax invoice for one successful personal payment, unique per payment. `mintConsumerInvoice` runs from `handlePaymentSuccess` once the booking is confirmed (whichever confirmation door reached it), from the recording-purchase and member-overage success handlers, and from the instant-confirm branch of `handleCheckout` (`lib/payments/checkout/orchestrate.ts`) for mock, zero-amount and sponsored checkouts, which never see a webhook. All of them wrap it in `mintConsumerInvoiceBestEffort`, which reports a failure at warning level and never rethrows. A confirmed booking must not roll back because a document could not be made, so a missed mint is healed by `heal-consumer-invoices` (below) and, for the previous month, by the register export.
+`ConsumerInvoice` is the Rule 46 tax invoice for one successful personal payment, unique per payment. `mintConsumerInvoice` runs from `handlePaymentSuccess` once the booking is confirmed (whichever confirmation door reached it), from the digital-product and member-overage success handlers, and from the instant-confirm branch of `handleCheckout` (`lib/payments/checkout/orchestrate.ts`) for mock, zero-amount and sponsored checkouts, which never see a webhook. All of them wrap it in `mintConsumerInvoiceBestEffort`, which reports a failure at warning level and never rethrows. A confirmed booking must not roll back because a document could not be made, so a missed mint is healed by `heal-consumer-invoices` (below) and, for the previous month, by the register export.
 
 The mint returns without a document in these cases:
 

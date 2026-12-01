@@ -84,8 +84,6 @@ const recordingParticipantSelect = {
     },
   },
   thumbnailUrl: true,
-  previewClipUrl: true,
-  previewClipDuration: true,
   streamUrlExpiresAt: true,
   storageType: true,
   fileSize: true,
@@ -248,7 +246,7 @@ export async function listRecordingsScoped(
         : [];
     }),
   );
-  // A row the caller could not play is still listed, without its thumbnail and preview clip.
+  // A row the caller could not play is still listed, without its thumbnail.
   return {
     items: items.map((row) =>
       access.get(row.id)?.allowed ? row : stripMedia(row),
@@ -263,7 +261,5 @@ function stripMedia(item: ScopedRecording): ScopedRecording {
   return {
     ...item,
     thumbnailUrl: null,
-    previewClipUrl: null,
-    previewClipDuration: null,
   };
 }

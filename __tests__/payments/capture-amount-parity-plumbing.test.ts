@@ -158,10 +158,6 @@ jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: jest.fn(),
   handleOverageMemberFailure: jest.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: jest.fn(),
-  handleRecordingPurchaseFailure: jest.fn(),
-}));
 
 jest.mock("../../app/api/webhooks/utils", () => {
   const realHandlers = jest.requireActual(
