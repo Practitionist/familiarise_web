@@ -265,8 +265,8 @@ export function accumulateByDeductee(
         accumulatePositiveRecord(acc, r, cum);
       }
     }
-    acc.prevCumulativePaise = cum;
-    prevCumulativeByDeductee.set(deducteeKey, cum);
+    // A reversal carries its original's cumulative, so only a credit moves the cursor.
+    if (!r.isReversal) prevCumulativeByDeductee.set(deducteeKey, cum);
   }
   return byDeductee;
 }

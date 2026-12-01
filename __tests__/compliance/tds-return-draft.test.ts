@@ -9,6 +9,7 @@
  */
 
 import {
+  buildTdsReturnCsv,
   buildTdsReturnDraft,
   closedIndianFyQuarterOf,
   indianFyQuarterOf,
@@ -392,6 +393,59 @@ describe("buildTdsReturnDraft", () => {
       deductionsPaise: 100,
       reversalsPaise: -50,
     });
+  });
+
+  it("a reversal, which copies its original's cumulative, does not rewind the cumulative a later legacy record's credit is measured from", () => {
+    const legacy = (
+      tdsSection: string,
+      cum: number,
+      tdsDeducted: number,
+      over: { isReversal?: boolean; reportedInForm26Q?: boolean } = {},
+    ) => ({
+      consultantProfileId: "c1",
+      organizationId: null,
+      tdsSection,
+      tdsRateBps: tdsSection === "194J" ? 1_000 : 10,
+      cumulativeAmountCredited: cum,
+      tdsDeducted,
+      isReversal: over.isReversal ?? false,
+      reportedInForm26Q: over.reportedInForm26Q ?? false,
+      payout: null,
+      orgPayout: null,
+    });
+    // An earlier, already reported ₹1,200 credit; then ₹300 under 194-O, ₹10
+    // under 194J, a ₹100 194-O reversal stamped with the 194-O record's ₹1,500
+    // cumulative, and ₹5 more under 194J at ₹1,515.
+    const byDeductee = accumulateByDeductee([
+      legacy("194O", 120_000, 120, { reportedInForm26Q: true }),
+      legacy("194O", 150_000, 30),
+      legacy("194J", 151_000, 100),
+      legacy("194O", 150_000, -10, { isReversal: true }),
+      legacy("194J", 151_500, 50),
+    ]);
+    const rows = buildSourceRows(
+      byDeductee,
+      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), 50_000]]),
+      new Map(),
+      new Map([
+        ["194O", "1035"],
+        ["194J", "1027"],
+      ]),
+    );
+    const csv = buildTdsReturnCsv(
+      buildTdsReturnDraft(rows, "2026-27", 2),
+      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), "ABCDE1234F"]]),
+    );
+
+    const credited = (section: string) =>
+      csv
+        .split("\n")
+        .find(
+          (line) => line.split(",")[3] === section && line.endsWith(",false"),
+        )
+        ?.split(",")[5];
+    expect(credited("194O")).toBe("20000");
+    expect(credited("194J")).toBe("1500");
   });
 
   it("clamps negative rawCreditedPaise to 0 when reversal base exceeds quarter payouts", () => {
