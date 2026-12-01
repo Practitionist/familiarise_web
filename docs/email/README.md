@@ -293,6 +293,7 @@ Enforced in `lib/email/delivery-guard.ts` across `stage()`, `attempt()`, `retry-
 - **Mode**: Only `EMAIL_DELIVERY_MODE=live` disables the guard; any other value or unset defaults to `allowlist`.
 - **Allowlist Matching**: Permits recipients on `familiarisenow.com` (and its subdomains) or explicit entries in comma-separated `EMAIL_ALLOWLIST` (exact addresses or `@domain`/`domain`). If any recipient in `to`, `cc`, or `bcc` is disallowed, the entire message is held in `FailedEmail` as `DEAD_LETTER` (`lastError = "held:pre-launch"`).
 - **Production Launch Requirement**: Set `EMAIL_DELIVERY_MODE=live` in the Netlify production environment variables. Every scheduled job that sends mail runs on the Netlify ticker.
+- **Tests never send**: `jest.setup.ts` sets `EMAIL_DELIVERY_MODE=live` so suites can address example domains, and for the same reason it deletes `RESEND_API_KEY` before every suite. A test that needs a Resend client sets a fake key itself, and `__tests__/email/tests-never-hold-a-resend-key.test.ts` fails if a real key survives the setup. Without this, any test run that inherits a real key (a cloud agent environment, a shell export, a loaded `.env`) sends real mail to the test addresses and spends the Resend plan's daily quota of 100.
 
 The full zone is in [Domains and DNS records](../deployment/README.md#domains-and-dns-records). In short:
 
