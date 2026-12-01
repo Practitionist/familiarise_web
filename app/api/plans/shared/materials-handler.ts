@@ -16,6 +16,7 @@ import {
 import { deletePlanMaterial, type PlanType } from "@/lib/supabase";
 import { generateStorageFileName } from "@/lib/supabase-storage-core";
 import {
+  discardStaged,
   grantKeyPrefix,
   isGrantKey,
   isKeyOfGrant,
@@ -51,6 +52,11 @@ import {
   type MaterialScope,
   type SessionPlanKind,
 } from "@/lib/plans/material-scope";
+import { planMaterialFolder } from "@/lib/plans/material-folder";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -591,10 +597,6 @@ async function readScopeOptions(
   return null;
 }
 
-function materialFolder(planType: PlanType, planId: string): string {
-  return `plans/${planType}-plans/${planId}`;
-}
-
 function policyMimeType(file: {
   originalName: string;
   mimeType: string;
@@ -611,7 +613,7 @@ function policyMimeType(file: {
 
 /** Commits take only a grant key minted for this plan's folder, never a published key. */
 function requireGrantKey(planType: PlanType, planId: string, path: string) {
-  if (!isGrantKey(materialFolder(planType, planId), path)) {
+  if (!isGrantKey(planMaterialFolder(planType, planId), path)) {
     throw new FileRouteError("INVALID_INPUT");
   }
 }
@@ -742,7 +744,7 @@ export function handleMaterialUploadUrl(
       planId,
       body.scope ?? null,
     );
-    const storagePath = `${materialFolder(config.planType, planId)}/${generateStorageFileName(mimeType)}`;
+    const storagePath = `${planMaterialFolder(config.planType, planId)}/${generateStorageFileName(mimeType)}`;
     const signed = await signStagedUpload(
       "documents",
       storagePath,
@@ -754,6 +756,26 @@ export function handleMaterialUploadUrl(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }, "plans");
+}
+
+/**
+ * A personal plan's only manager is its owner, and erasure deletes that plan's
+ * materials, so an erased committer writes nothing and its staged object goes.
+ */
+async function refuseErasedCommitter(
+  userId: string,
+  stagedPath: string,
+): Promise<void> {
+  if (await isUnerasedUser(userId)) return;
+  await discardStaged("documents", stagedPath);
+  throw new FileRouteError("FORBIDDEN");
+}
+
+/** First in a commit's transaction: the write lands only while the committer is not erased. */
+async function lockUnerasedCommitterTx(tx: Tx, userId: string): Promise<void> {
+  if (!(await lockUnerasedUserTx(tx, userId))) {
+    throw new FileRouteError("FORBIDDEN");
+  }
 }
 
 /** A scope refusal proves nothing about the uploaded bytes: a corrected retry may commit the same grant. */
@@ -800,6 +822,7 @@ export function handleUploadMaterial(
     const scope = body.scope ?? null;
     refuseScopeOnSessionlessPlan(config.planModel, scope);
     requireGrantKey(config.planType, planId, body.storagePath);
+    await refuseErasedCommitter(userId, body.storagePath);
     const ofGrant: Prisma.PlanMaterialWhereInput = {
       ...whereClause,
       storagePath: { startsWith: grantKeyPrefix(body.storagePath) },
@@ -820,6 +843,7 @@ export function handleUploadMaterial(
       () =>
         scopeRefusalAsResult(() =>
           prisma.$transaction(async (tx) => {
+            await lockUnerasedCommitterTx(tx, userId);
             await lockPlanRowForUpdate(tx, config.planModel, planId);
             // A replay of a commit whose response was lost returns the row the
             // first attempt wrote, instead of a duplicate.
@@ -1068,6 +1092,7 @@ export function handleReplaceMaterial(
       body.scope,
     );
     requireGrantKey(access.planType, access.planId, body.storagePath);
+    await refuseErasedCommitter(userId, body.storagePath);
     const publicRow = () =>
       prisma.planMaterial.findUniqueOrThrow({
         where: { id: materialId },
@@ -1090,6 +1115,7 @@ export function handleReplaceMaterial(
       [FileRouteError],
       () =>
         prisma.$transaction(async (tx) => {
+          await lockUnerasedCommitterTx(tx, userId);
           const moved =
             body.scope === undefined
               ? {}

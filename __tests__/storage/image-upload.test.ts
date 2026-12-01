@@ -112,6 +112,7 @@ const column: { image: string | null } = { image: null };
 const readUser = async () => ({
   image: column.image,
   profileDisplayImage: null,
+  erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
 });
 const mockUserFindUnique = jest.fn(async (..._a: unknown[]) => readUser());
 const mockUserUpdateMany = jest.fn(
@@ -125,7 +126,14 @@ const mockUserUpdateMany = jest.fn(
     return { count: 1 };
   },
 );
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
 const mockTx = {
+  $queryRaw: jest.fn(async (_query: { sql: string }) =>
+    mockOwner.erased ? [] : [{ id: "u1" }],
+  ),
+  user: { updateMany: (args: never) => mockUserUpdateMany(args) },
   orgBrandingProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
   orgAuditLog: { create: jest.fn(async () => ({})) },
 };
@@ -227,6 +235,8 @@ beforeEach(() => {
   goneStaged.clear();
   held.key = null;
   column.image = null;
+  mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
 });
 
 describe("the upload-staging bucket", () => {
@@ -562,6 +572,8 @@ describe("commitImageUpload", () => {
     });
     let retry: unknown;
     mockUserFindUnique
+      // A's erased-owner check, then A's read of the column.
+      .mockImplementationOnce(readUser)
       .mockImplementationOnce(readUser)
       // A re-reads Y; retry B of the same grant then swaps Y to X before A finishes.
       .mockImplementationOnce(async () => {
@@ -585,6 +597,60 @@ describe("commitImageUpload", () => {
     expect(
       calls.filter((c) => c === `delete:upload-staging/${staged()}`),
     ).toHaveLength(1);
+  });
+
+  it("refuses an owner already erased before the replay lookup and any copy, and deletes only the staged object", async () => {
+    stored(PNG);
+    await commitImageUpload(avatar, path());
+    calls.length = 0;
+    jest.clearAllMocks();
+    // A replay of the committed grant after erasure gets no success answer.
+    mockOwner.erasedAtStart = true;
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(mockHead).not.toHaveBeenCalled();
+    expect(mockCopy).not.toHaveBeenCalled();
+    expect(calls).toEqual([`delete:upload-staging/${staged()}`]);
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stored(PNG);
+    // The scrub committed after this commit read the column: still null, owner now erased.
+    mockOwner.erased = true;
+
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(column.image).toBeNull();
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
+    const [key] = copiedKeys();
+    const [claim] = claimKeys();
+    expect(key).toMatch(publishedShape());
+    expect(calls).toEqual([
+      `copy:upload-staging/${staged()}->upload-staging/${claim}`,
+      `copy:upload-staging/${claim}->profile-images/${key}`,
+      `delete:upload-staging/${claim}`,
+      `delete:profile-images/${key}`,
+      `delete:upload-staging/${staged()}`,
+    ]);
+  });
+
+  it("swaps a live owner's column under the owner's write lock, with the not-erased predicate in the swap", async () => {
+    stored(PNG);
+    expect(await commitImageUpload(avatar, path())).toMatchObject({ ok: true });
+    expect(mockTx.$queryRaw).toHaveBeenCalledTimes(1);
+    // Two swaps of one user's row each holding a share lock would deadlock on their updates.
+    expect(mockTx.$queryRaw.mock.calls[0][0].sql).toMatch(
+      /"erasedAt" IS NULL FOR NO KEY UPDATE$/,
+    );
+    const [key] = copiedKeys();
+    expect(mockUserUpdateMany).toHaveBeenCalledWith({
+      where: { id: "u1", image: null, erasedAt: null },
+      data: { image: publicImageUrl("profile-images", key) },
+    });
   });
 
   it("copies to a fresh public key, swaps the column, then deletes the staged object and the previous image", async () => {

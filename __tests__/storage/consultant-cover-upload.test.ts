@@ -102,9 +102,17 @@ const mockProfileUpdateMany = jest.fn(
     return { count: 1 };
   },
 );
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+const mockOwner = { erased: false };
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
+    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: Object.assign(db, mockModels()) };
+});
+function mockModels() {
+  return {
     consultantProfile: {
       findFirst: (args: never) => mockProfileFindFirst(args),
       findUnique: jest.fn(async () => ({
@@ -134,8 +142,8 @@ jest.mock("@/lib/prisma", () => ({
         },
       ),
     },
-  },
-}));
+  };
+}
 
 import { authorizeImageSubject } from "@/lib/storage/image-upload-access";
 import {
@@ -182,6 +190,7 @@ beforeEach(() => {
   claimed.length = 0;
   profile.coverImagePath = null;
   user.profileDisplayImage = null;
+  mockOwner.erased = false;
 });
 
 describe("authorizeImageSubject", () => {
@@ -288,6 +297,7 @@ describe("CONSULTANT_COVER upload and commit", () => {
       id: "cp1",
       userId: "u1",
       coverImagePath: null,
+      user: { erasedAt: null },
     });
     expect(profile.coverImagePath).toBe(url);
     // The bytes checked are the claim's, never the staged key's.
@@ -331,6 +341,24 @@ describe("CONSULTANT_COVER upload and commit", () => {
     ]);
   });
 
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stored(JPEG);
+    mockOwner.erased = true;
+    await expect(commitImageUpload(cover, coverKey)).resolves.toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(profile.coverImagePath).toBeNull();
+    expect(calls).toEqual([
+      `copy:${stagedCover}->${lastClaim()}`,
+      `copy:${lastClaim()}->profile-media/${lastCopy()}`,
+      `delete:${lastClaim()}`,
+      `delete:profile-media/${lastCopy()}`,
+      `delete:${stagedCover}`,
+    ]);
+    expect(mockPurgeExpert).not.toHaveBeenCalled();
+  });
+
   it("remove clears the column, then deletes the object", async () => {
     profile.coverImagePath = publicImageUrl(
       "profile-media",
@@ -369,6 +397,23 @@ describe("DISPLAY_IMAGE replace", () => {
       "write",
       `delete:${stagedDisplay}`,
       `delete:profile-images/display/u1/${OTHER}.jpg`,
+    ]);
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stored(JPEG);
+    mockOwner.erased = true;
+    await expect(
+      commitImageUpload({ target: "DISPLAY_IMAGE", userId: "u1" }, displayKey),
+    ).resolves.toEqual({ ok: false, code: "FORBIDDEN" });
+    expect(user.profileDisplayImage).toBeNull();
+    expect(lastCopy().startsWith(`display/u1/${KEY}.`)).toBe(true);
+    expect(calls).toEqual([
+      `copy:${stagedDisplay}->${lastClaim()}`,
+      `copy:${lastClaim()}->profile-images/${lastCopy()}`,
+      `delete:${lastClaim()}`,
+      `delete:profile-images/${lastCopy()}`,
+      `delete:${stagedDisplay}`,
     ]);
   });
 

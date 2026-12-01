@@ -30,6 +30,7 @@ import {
   grantKeyPrefix,
   isGrantKey,
   isKeyOfGrant,
+  stagedFolder,
   withStagedClaim,
 } from "@/lib/storage/upload-staging";
 
@@ -83,4 +84,28 @@ it("leaves a claim a crash left behind to the staging sweep after 24 hours", asy
   expect(
     planStagingSweep([{ path: claim, name: "c", createdAt: old }], now, 500),
   ).toEqual([claim]);
+});
+
+describe("stagedFolder", () => {
+  it("names the staged folder that holds the folder's grants and their claims", async () => {
+    const claim = await claimedPath();
+    const folder = stagedFolder("documents", FOLDER);
+    expect(folder).toBe(`documents/${FOLDER}`);
+    expect(`documents/${GRANT}`.startsWith(`${folder}/`)).toBe(true);
+    expect(`documents/${claim}`.startsWith(`${folder}/`)).toBe(true);
+  });
+
+  it.each([
+    ["a grant key", GRANT],
+    [
+      "a claim key",
+      `${FOLDER}/11111111-2222-4333-8444-555555555555.claim-x.pdf`,
+    ],
+    ["a published key", `${FOLDER}/11111111-2222-4333-8444-555555555555.k.pdf`],
+    ["a parent reference", `${FOLDER}/..`],
+    ["a trailing slash", `${FOLDER}/`],
+    ["an empty folder", ""],
+  ])("refuses %s, so it never names a staged object", (_label, folder) => {
+    expect(() => stagedFolder("documents", folder)).toThrow(RangeError);
+  });
 });

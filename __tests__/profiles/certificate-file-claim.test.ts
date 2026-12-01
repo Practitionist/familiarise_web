@@ -47,9 +47,8 @@ jest.mock("@/lib/observability/report", () => ({
 jest.mock("@/lib/data/public-cache", () => ({
   purgeExpertSurfaces: jest.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
     certification: {
       findFirst: jest.fn(async ({ where }: { where: Partial<CertRow> }) =>
         where.id === mockCert.id && where.userId === mockCert.userId
@@ -81,8 +80,13 @@ jest.mock("@/lib/prisma", () => ({
       ),
     },
     consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
-  },
-}));
+    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+    // The owner is not erased: the share lock finds the user's row.
+    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: db };
+});
 
 import { FileRouteError } from "@/lib/documents/api-error";
 import {
