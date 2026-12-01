@@ -3,6 +3,7 @@ import type { AppointmentStatus, Prisma, TrialStatus } from "@prisma/client";
 /**
  * Who may open a plan material: the plan's owner, its accepted co-hosts, org
  * operators who manage the plan's materials, and learners on a paid booking.
+ * A file scoped to one batch opens only for a live seat on that batch.
  * Every material list and the open routes use these arms, so a listed file can
  * always be opened and an unpaid booking never reaches one.
  */
@@ -54,8 +55,12 @@ export function learnerMaterialWhere(
       { consultationPlan: { consultations: { some: paidRequest } } },
       { subscriptionPlan: { subscriptions: { some: paidRequest } } },
       { subscriptionPlan: { trials: { some: heldTrial } } },
-      { webinarPlan: { webinars: { some: paidSeat } } },
-      { classPlan: { classes: { some: paidSeat } } },
+      // Whole offering or one session of every run: a live seat on any run.
+      { webinarId: null, webinarPlan: { webinars: { some: paidSeat } } },
+      { webinar: { is: paidSeat } },
+      // Whole offering or one session of every batch: a live seat on any batch.
+      { classId: null, classPlan: { classes: { some: paidSeat } } },
+      { class: { is: paidSeat } },
     ],
   };
 }

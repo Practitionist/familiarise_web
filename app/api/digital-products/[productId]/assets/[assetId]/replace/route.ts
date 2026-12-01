@@ -33,9 +33,11 @@ export async function POST(request: Request, { params }: RouteParams) {
 
   const reserved = await reservePendingAsset({
     product: owned.product,
+    uploadedById: owned.userId,
     fileName: body.data.fileName,
     mimeType: body.data.mimeType,
     sizeBytes: body.data.sizeBytes,
+    contentFingerprint: body.data.contentFingerprint,
     replacesAssetId: assetId,
   });
   if (!reserved.ok) return uploadRefusalResponse(reserved);
