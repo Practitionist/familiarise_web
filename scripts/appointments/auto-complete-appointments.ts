@@ -1432,6 +1432,50 @@ export async function autoCompleteAppointments(opts?: {
   );
 }
 
+/**
+ * The run's tail after the drain: the needs-human warning and escalation, then the queue's age,
+ * which is optional: a run whose start budget is spent returns its result and checkpoint without it.
+ */
+async function afterDrain(
+  pastDeadline: () => boolean,
+  allErrors: string[],
+): Promise<OutcomeQueueAge | null> {
+  try {
+    // Owner decision — a needs-human item older than 72 h is warned about, throttled.
+    await alertStaleNeedsHuman(prisma, new Date());
+  } catch (error) {
+    allErrors.push(
+      `Failed to alert stale needs-human sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
+    );
+  }
+  try {
+    // Parked over 7 days: escalated so an ended plan's settlement never waits silently.
+    await escalateAgedNeedsHuman(prisma, new Date());
+  } catch (error) {
+    allErrors.push(
+      `Failed to escalate aged needs-human sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
+    );
+  }
+  // After the drain, so the summary states what this run left behind.
+  if (!pastDeadline()) {
+    try {
+      const now = new Date();
+      return await readOutcomeQueueAge(
+        prisma,
+        now,
+        undecidedSlotWhere(
+          new Date(now.getTime() - COMPLETION_BUFFER_HOURS * 60 * 60 * 1000),
+        ),
+      );
+    } catch (error) {
+      allErrors.push(
+        `Failed to read the outcome queue's age: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    }
+  }
+  return null;
+}
+
 async function autoCompleteAppointmentsUnlocked(
   maxParents: number,
   maxSlotOutcomes: number,
@@ -1492,40 +1536,7 @@ async function autoCompleteAppointmentsUnlocked(
       allErrors,
       classEnd,
     );
-    try {
-      // Owner decision — a needs-human item older than 72 h is warned about, throttled.
-      await alertStaleNeedsHuman(prisma, new Date());
-    } catch (error) {
-      allErrors.push(
-        `Failed to alert stale needs-human sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-    try {
-      // Parked over 7 days: escalated so an ended plan's settlement never waits silently.
-      await escalateAgedNeedsHuman(prisma, new Date());
-    } catch (error) {
-      allErrors.push(
-        `Failed to escalate aged needs-human sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-    // After the drain, so the summary states what this run left behind. The age is
-    // optional: a run whose start budget is spent returns its result and checkpoint without it.
-    if (!pastDeadline()) {
-      try {
-        const now = new Date();
-        queueAge = await readOutcomeQueueAge(
-          prisma,
-          now,
-          undecidedSlotWhere(
-            new Date(now.getTime() - COMPLETION_BUFFER_HOURS * 60 * 60 * 1000),
-          ),
-        );
-      } catch (error) {
-        allErrors.push(
-          `Failed to read the outcome queue's age: ${error instanceof Error ? error.message : "Unknown error"}`,
-        );
-      }
-    }
+    queueAge = await afterDrain(pastDeadline, allErrors);
   } finally {
     // Run-level reports survive a bite that throws.
     if (slotRun.unreadable.length > 0) {
