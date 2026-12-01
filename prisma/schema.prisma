@@ -6464,9 +6464,10 @@ enum RefundStatus {
 model Dispute {
   id                  String         @id @default(uuid())
   amountPaise         BigInt // Disputed amount in paise
-  /// What the bank took when the dispute closed against the platform, in paise.
-  /// Null while the dispute is open, when it closed with nothing taken, and when
-  /// the gateway reported no figure; readers then fall back to `amountPaise`.
+  /// What the bank took on this dispute, in paise, stored with every terminal
+  /// status: 0 when it ended with nothing taken. Null while the dispute is open,
+  /// and on a terminal row whose figure is not known; readers then count the
+  /// whole `amountPaise` for LOST, CHARGE_REFUNDED and CLOSED.
   deductedAmountPaise BigInt?
   currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway
