@@ -25,21 +25,25 @@ jest.mock("../../lib/documents/storage-verify", () => ({
   }),
 }));
 
-// Each commit publishes its own fresh copy; storage itself is never reached.
+// Each commit claims and publishes its own fresh copies; storage itself is never reached.
 const mockDiscarded: string[] = [];
-jest.mock("../../lib/storage/upload-staging", () => {
-  const actual = jest.requireActual("../../lib/storage/upload-staging");
-  return {
-    ...actual,
-    publishStaged: jest.fn(async (_bucket: string, path: string) =>
-      path.replace(/\.pdf$/, `.${globalThis.crypto.randomUUID()}.pdf`),
-    ),
-    discardPublished: jest.fn(async (_bucket: string, key: string) => {
-      mockDiscarded.push(key);
-    }),
-    discardStaged: jest.fn(async () => undefined),
-  };
-});
+jest.mock("../../lib/supabase-storage-core", () => ({
+  supabaseAdmin: {
+    storage: {
+      from: () => ({
+        copy: async (_from: string, to: string) => ({
+          data: { path: to },
+          error: null,
+        }),
+      }),
+    },
+  },
+  ensureBucketExists: async () => true,
+  deleteAsset: async (bucket: string, key: string) => {
+    if (bucket === "documents") mockDiscarded.push(key);
+    return true;
+  },
+}));
 
 it("answers the second commit with the first commit's row and deletes the other copy", async () => {
   const { userId } = await seedUser("CONSULTANT");

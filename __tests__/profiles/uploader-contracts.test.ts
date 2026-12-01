@@ -7,8 +7,8 @@
 
 const mockPut = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock("@/lib/documents/direct-upload", () => ({
+  ...jest.requireActual<object>("@/lib/documents/direct-upload"),
   putFileWithProgress: (...a: unknown[]) => mockPut(...a),
-  asFileActionError: jest.fn(),
 }));
 const mockProbe = jest.fn();
 jest.mock("@/lib/storage/multipart-client", () => ({

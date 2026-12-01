@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
- * Replacing a material byte-checks only a staged object: another material's
- * key is never a commit path, so the check can never delete it.
+ * Replacing a material byte-checks only a claim of a staged object: another
+ * material's key is never a commit path, so the check can never delete it.
  */
 import { handleReplaceMaterial } from "@/app/api/plans/shared/materials-handler";
 import prisma from "@/lib/prisma";
@@ -30,11 +30,15 @@ const mockRemove = jest.fn(async (..._args: unknown[]) => ({
   error: null,
 }));
 const mockUpdateMany = jest.fn(async (..._args: unknown[]) => ({ count: 1 }));
+const mockCopy = jest.fn(
+  async (
+    ..._args: unknown[]
+  ): Promise<{
+    data: { path: string } | null;
+    error: { status: number; statusCode: string } | null;
+  }> => ({ data: { path: "claimed" }, error: null }),
+);
 const mockDeleteAsset = jest.fn(async (..._args: unknown[]) => true);
-const mockCopy = jest.fn(async (_from: string, to: string) => ({
-  data: { path: to },
-  error: null,
-}));
 const mockInfo = jest.fn(
   async (
     ..._args: unknown[]
@@ -127,6 +131,7 @@ jest.mock("@/lib/supabase-storage-core", () => ({
           error: null,
         }),
         remove: (...args: unknown[]) => mockRemove(...args),
+        copy: (...args: unknown[]) => mockCopy(...args),
       }),
     },
   },
@@ -165,15 +170,21 @@ afterEach(() => {
 });
 
 it("finds no staged object for another material's key and never touches its object", async () => {
-  mockInfo.mockImplementationOnce(async () => ({
+  mockCopy.mockImplementationOnce(async () => ({
     data: null,
     error: { status: 404, statusCode: "404" },
   }));
   const response = await replaceB(PATH_A);
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: "STORAGE_MISSING" });
-  expect(mockInfo).toHaveBeenCalledWith(`documents/${PATH_A}`);
+  expect(mockCopy).toHaveBeenCalledWith(
+    `documents/${PATH_A}`,
+    expect.stringContaining(".claim-"),
+    { destinationBucket: "upload-staging" },
+  );
+  expect(mockInfo).not.toHaveBeenCalled();
   expect(mockRemove).not.toHaveBeenCalled();
+  expect(mockDeleteAsset).not.toHaveBeenCalled();
   expect(deletePlanMaterial).not.toHaveBeenCalled();
   expect(globalThis.fetch).not.toHaveBeenCalled();
   expect(mockUpdateMany).not.toHaveBeenCalled();
@@ -197,7 +208,12 @@ it("still refuses a fresh upload whose bytes disagree with its type and deletes 
   expect(await response.json()).toMatchObject({
     code: "UNSUPPORTED_FILE_TYPE",
   });
-  expect(mockRemove).toHaveBeenCalledWith([`documents/${PATH_FRESH}`]);
+  const claim = String(mockCopy.mock.calls[0]![1]);
+  expect(mockRemove).toHaveBeenCalledWith([claim]);
+  expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", `documents/${PATH_FRESH}`],
+    ["upload-staging", claim],
+  ]);
   expect(mockUpdateMany).not.toHaveBeenCalled();
 });
 
@@ -223,13 +239,14 @@ it("swaps in a fresh upload for a live owner", async () => {
   const response = await replaceBWithPdf(PATH_GRANT);
   expect(response.status).toBe(200);
   expect(mockUpdateMany).toHaveBeenCalledTimes(1);
-  const [[, published]] = mockCopy.mock.calls;
+  const [[, claim], [, published]] = mockCopy.mock.calls;
   expect(byId("material-b")).toBeTruthy();
   expect(mockUpdateMany.mock.calls[0][0]).toMatchObject({
     data: { storagePath: published },
   });
   expect(deletePlanMaterial).toHaveBeenCalledWith(PATH_B);
   expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", claim],
     ["upload-staging", `documents/${PATH_GRANT}`],
   ]);
 });
@@ -239,8 +256,9 @@ it("attaches nothing when the committing owner is erased while the replace is in
   const response = await replaceBWithPdf(PATH_GRANT);
   expect(response.status).toBe(403);
   expect(mockUpdateMany).not.toHaveBeenCalled();
-  const [[, published]] = mockCopy.mock.calls;
+  const [[, claim], [, published]] = mockCopy.mock.calls;
   expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", claim],
     ["documents", published],
     ["upload-staging", `documents/${PATH_GRANT}`],
   ]);

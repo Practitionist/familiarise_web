@@ -108,15 +108,15 @@ graph TD
     E --> I[consultee-user789/]
     E --> J[consultee-user321/]
 
-    G --> K["1704067200000_resume.pdf<br/>(Original: resume.pdf)"]
-    G --> L["1704067201000_tax_return.pdf<br/>(Original: 2023_tax_return.pdf)"]
-    G --> M["1704067202000_cover_letter.docx<br/>(Original: cover letter.docx)"]
+    G --> K["{uuid}.{commitUuid}.pdf<br/>(Original: resume.pdf)"]
+    G --> L["{uuid}.{commitUuid}.pdf<br/>(Original: 2023_tax_return.pdf)"]
+    G --> M["{uuid}.{commitUuid}.docx<br/>(Original: cover letter.docx)"]
 
-    H --> N["1704067300000_portfolio.pdf"]
-    H --> O["1704067301000_references.pdf"]
+    H --> N["{uuid}.{commitUuid}.pdf"]
+    H --> O["{uuid}.{commitUuid}.pdf"]
 
-    I --> P["1704067400000_transcript.pdf"]
-    J --> Q["1704067500000_diploma.jpg"]
+    I --> P["{uuid}.{commitUuid}.pdf"]
+    J --> Q["{uuid}.{commitUuid}.jpg"]
 
     %% Cleanup Process
     R[Daily Cleanup Process] --> S{Scan Each Folder}
@@ -134,12 +134,12 @@ graph TD
     CC --> DD[Generate Folder Path]
     AA -->|No| DD
     DD --> EE["appointments/{appointmentId}/<br/>consultee-{consulteeId}/"]
-    EE --> FF[Upload File with Timestamp]
+    EE --> FF[Stage, check, publish under a fresh key]
 
     %% File Naming Convention
-    GG[Original Filename] --> HH[Sanitize Special Characters]
-    HH --> II[Add Timestamp Prefix]
-    II --> JJ["timestamp_sanitized_filename.ext"]
+    GG[Original Filename kept on the row] --> HH["Grant key {uuid}.{ext} in upload-staging"]
+    HH --> II[Commit mints a commit uuid]
+    II --> JJ["{uuid}.{commitUuid}.{ext}"]
 
     style B fill:#e1f5fe
     style C fill:#f3e5f5
@@ -164,16 +164,16 @@ documents/                                              # Private bucket (signed
 ├── appointments/
 │   └── {appointmentId}/
 │       ├── consultee-{consulteeId}/
-│       │   └── {timestamp}_{sanitized_filename}        # Learner deliverables & revisions (v1..v10)
+│       │   └── {uuid}.{commitUuid}.{ext}               # Learner deliverables & revisions (v1..v10)
 │       └── consultant-{consultantProfileId}/
-│           └── {timestamp}_{sanitized_filename}        # Consultant feedback files & standalone handouts
+│           └── {uuid}.{commitUuid}.{ext}               # Consultant feedback files & standalone handouts
 ├── plans/
 │   └── {consultation|subscription|webinar|class}-plans/
 │       └── {planId}/
-│           └── {timestamp}_{sanitized_filename}        # Plan materials (max 25 per plan)
+│           └── {uuid}.{commitUuid}.{ext}               # Plan materials (max 25 per plan)
 └── verification/
-    └── {consultantProfileId}/
-        └── {timestamp}_{sanitized_filename}            # Consultant profile verification documents
+    └── {userId}/
+        └── {uuid}.{commitUuid}.{ext}                   # Consultant profile verification documents
 ```
 
 ### Naming Conventions
@@ -194,7 +194,7 @@ Every bucket the app provisions has one explicit policy in `lib/storage/bucket-p
 | `documents`           | private    | 10 MB | `lib/documents/file-policy.ts` (PDF, Office, images, text, CSV) |
 | `plan-images`         | public     | 5 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
 | `profile-images`      | public     | 2 MB  | JPEG (`image/jpeg`, `image/jpg`), PNG, WebP                     |
-| `organization-images` | public     | 5 MB  | JPEG, PNG, WebP, SVG                                            |
+| `organization-images` | public     | 5 MB  | JPEG, PNG, WebP                                                 |
 | `recordings-previews` | public     | 50 MB | MP4, WebM, JPEG, PNG, WebP                                      |
 | `support-attachments` | private    | 20 MB | `lib/support/attachment-policy.ts`                              |
 | `upload-staging`      | private    | 10 MB | Union of every staged target's types (documents and images)     |
@@ -240,11 +240,12 @@ const ensureFolderExists = async (
 
 ### 3. Upload Process
 
-**Stage, then publish to a fresh key.** Every browser upload of a verification document, plan material, booking document or image follows three rules, implemented once in `lib/storage/upload-staging.ts`:
+**Stage, then publish to a fresh key.** Every browser upload of a verification document, plan material, booking document, image, certificate file or intro video follows four rules, implemented once in `lib/storage/upload-staging.ts`:
 
-1. **Upload keys are staging.** The signed upload URL points into the private `upload-staging` bucket at `<destination bucket>/<grant path>`. No row ever names a staged object, so anyone may delete one: a refused commit deletes its own, and the daily reconcile deletes any older than 24 hours.
-2. **A commit publishes to a fresh key.** After the staged bytes pass the size and magic-byte checks, the commit copies them into the destination bucket under a key minted at commit time, `<folder>/<grantUuid>.<commitUuid>.<ext>`, and the row names only that key. A failed write deletes that copy (nobody else knows its name) and keeps the staged object for a retry; a failed copy keeps the staged object too.
-3. **A retired key is never named again.** When a row is deleted or its pointer replaced, its key is deleted; commits only accept grant keys, so no commit can name it. A commit whose grant uuid is the stem of a key the target already holds is a replay and answers the earlier result before any storage call; old single-uuid keys match exactly.
+1. **Upload keys are staging.** The signed upload URL points into the private `upload-staging` bucket at `<destination bucket>/<grant path>`. The link cannot replace an existing object, but it lives about two hours, so once its object is deleted it can upload different bytes to the same key. No row ever names a staged object, so anyone may delete one: a refused commit deletes its own, and the daily reconcile deletes any older than 24 hours.
+2. **A commit checks a private claim and publishes from it.** `withStagedClaim` first copies the staged object to a claim, `<destination bucket>/<folder>/<grantUuid>.claim-<attemptUuid>.<ext>` in the staging bucket: a key minted per attempt that no upload link was ever signed for and that `isGrantKey` refuses as a commit path. The size and magic-byte checks and the intro video's probe (`signRead`) read only the claim, and `publish()` copies the claim into the destination bucket under a key minted at commit time, `<folder>/<grantUuid>.<commitUuid>.<ext>`; the row names only that key. The published bytes are therefore the checked bytes even if the staged key is deleted and uploaded again meanwhile. The claim is deleted when the attempt ends, whatever the outcome; one left by a crash is removed by the 24-hour staging sweep, and it sits in the grant's staged folder under the grant's prefix, so whatever removes that folder or that grant's keys removes it too. A claim copy that fails answers as a missing or unreadable staged object would.
+3. **A copy is deleted only when its write is known not to have happened.** `settlePublishedWrite` runs the write and decides: a refusal the commit's own code threw inside its transaction, a compare-and-swap that matched no row, or a replay that found another row holding the grant deletes the fresh copy (nobody else knows its name). Any other error (a driver or connection error, a timeout, a lost commit acknowledgement) leaves the outcome unknown, so the copy and the staged object both stay: a retry of the grant finds the row if it was written, and otherwise publishes a new copy and leaves the earlier one to the bucket's orphan sweep. A failed copy keeps the staged object too.
+4. **A retired key is never named again.** When a row is deleted or its pointer replaced, its key is deleted; commits only accept grant keys, so no commit can name it. A commit whose grant uuid is the stem of a key the target already holds is a replay and answers the earlier result before any storage call; old single-uuid keys match exactly.
 
 The staging bucket's limits are the largest staged target's cap and the union of their types; each target's own cap and types are still enforced at grant and at commit.
 
@@ -270,11 +271,16 @@ sequenceDiagram
         UI->>SB: PUT file straight to the signed URL
         UI->>API: POST /api/appointments/{id}/documents (commit)
         API->>DB: Replay lookup by grant uuid
-        API->>SB: Verify the staged object (magic bytes, declared type)
-        API->>SB: Copy it to documents under a fresh key
+        API->>SB: Copy the staged object to a private claim
+        API->>SB: Verify the claim (magic bytes, declared type)
+        API->>SB: Copy the claim to documents under a fresh key, then delete the claim
         API->>DB: Lock appointment, repeat the checks, insert the row with the fresh key
-        alt Commit fails
-            API->>SB: Delete the fresh copy (and the staged object on a refusal)
+        alt Commit refused
+            API->>SB: Delete the fresh copy and the staged object
+            API-->>UI: Typed error
+            UI->>U: Show the fixed copy for the code
+        else Write outcome unknown
+            Note over API,SB: The fresh copy and the staged object stay for the retry or the orphan sweep
             API-->>UI: Typed error
             UI->>U: Show the fixed copy for the code
         else Commit succeeds
@@ -292,7 +298,7 @@ const uploadBookingDocument = async (params) => {
   1. validateUploadFile (shared file policy)
   2. POST upload-url        -> { uploadUrl, storagePath }
   3. PUT the file to uploadUrl, reporting progress
-  4. POST commit            -> staged object checked, copied to a fresh key, row written under the booking lock
+  4. POST commit            -> a private claim of the staged object checked and copied to a fresh key, row written under the booking lock
 }
 ```
 
@@ -403,7 +409,7 @@ First, erased owners' objects. An object in an owner's folder (`avatars/<userId>
 
 Second, ordinary orphans, over the objects that are not erased-owner deletions (`planImageBucketSweep`): an object no row names is deleted once it is older than the same 7-day grace period. When no row names any of those objects, or when the orphans are more than half of them, none of them is deleted. These refusals neither block nor count the erased-owner deletions, so one run can report both `erasedOwnerDeleted` and a refusal for the same bucket. A bucket that has never been created (its first upload creates it) is treated as empty; any other listing failure deletes nothing in that bucket and is reported.
 
-The private `upload-staging` bucket is walked through every folder, `documents/...` included, and any staged object older than 24 hours is deleted (at most 500 a run) with no reference lookup, because no row names a staged object.
+The private `upload-staging` bucket is walked through every folder, `documents/...` included, and any staged object or claim older than 24 hours is deleted (at most 500 a run) with no reference lookup, because no row names a staged object or a claim.
 
 The run counts only the objects that Storage confirms it removed. Any shortfall becomes one error per bucket, which marks the run failed so it is reported once.
 
