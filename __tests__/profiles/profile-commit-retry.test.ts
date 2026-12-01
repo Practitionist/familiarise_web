@@ -42,6 +42,12 @@ type Answer = Response | "network";
 const commitAnswers: Answer[] = [];
 const commitBodies: unknown[] = [];
 let committed: unknown;
+const CERT_GRANT = "certifications/u1/c1/k.pdf";
+const VIDEO_GRANT = "intro/cp1/k.mp4";
+const COMMIT_ROUTES = new Set([
+  "/api/user/certifications/c1/file/commit",
+  "/api/consultant/intro-video/commit",
+]);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -61,18 +67,22 @@ beforeEach(() => {
     if (href === "/api/user/certifications/c1/file/upload-url") {
       return reply(200, {
         uploadUrl: SIGNED,
-        storagePath: "certifications/u1/c1/k.pdf",
+        storagePath: CERT_GRANT,
         mimeType: "application/pdf",
       });
     }
     if (href === "/api/consultant/intro-video/upload-url") {
       return reply(200, {
-        path: "intro/cp1/k.mp4",
+        path: VIDEO_GRANT,
         signedUrl: SIGNED,
         token: "t",
       });
     }
-    commitBodies.push(JSON.parse(String(init?.body)));
+    // Anything but a POST to a commit route is a request no client should send.
+    if (!COMMIT_ROUTES.has(href) || init?.method !== "POST") {
+      return reply(404, { code: "NOT_FOUND", error: "x" });
+    }
+    commitBodies.push(JSON.parse(String(init.body)));
     const next = commitAnswers.shift() ?? reply(200, committed);
     if (next === "network") throw new TypeError("Failed to fetch");
     return next;
@@ -96,21 +106,25 @@ const introVideo = () => {
 };
 
 describe.each([
-  ["certificate file", certificate, CERT_FILE],
-  ["intro video", introVideo, VIDEO],
-])("%s commit", (_name, run, result) => {
+  ["certificate file", certificate, CERT_FILE, { storagePath: CERT_GRANT }],
+  ["intro video", introVideo, VIDEO, { path: VIDEO_GRANT }],
+])("%s commit", (_name, run, result, grant) => {
   it("resends the same grant after no answer and answers the committed file", async () => {
     commitAnswers.push("network");
     await expect(run()).resolves.toEqual(result);
-    expect(commitBodies).toHaveLength(2);
-    expect(commitBodies[1]).toEqual(commitBodies[0]);
+    expect(commitBodies).toEqual([
+      expect.objectContaining(grant),
+      expect.objectContaining(grant),
+    ]);
   });
 
   it("resends the same grant after a 5xx and answers the committed file", async () => {
     commitAnswers.push(reply(503, { code: "STORAGE_UNAVAILABLE" }));
     await expect(run()).resolves.toEqual(result);
-    expect(commitBodies).toHaveLength(2);
-    expect(commitBodies[1]).toEqual(commitBodies[0]);
+    expect(commitBodies).toEqual([
+      expect.objectContaining(grant),
+      expect.objectContaining(grant),
+    ]);
   });
 
   it("does not resend a 4xx refusal", async () => {

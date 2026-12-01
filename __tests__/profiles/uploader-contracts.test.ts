@@ -157,6 +157,11 @@ describe("intro video uploader", () => {
       { ...okProbe, durationSeconds: 121 },
       "The video is longer than 2 minutes. Trim it and upload it again.",
     ],
+    [
+      "a video whose length can't be read",
+      { ...okProbe, durationSeconds: 0, fragmented: true },
+      "We couldn't read how long this video is. Export it again as H.264 MP4 and upload that.",
+    ],
   ])(
     "rejects %s in the browser with the fix, before any request",
     async (_label, probe, message) => {

@@ -5,6 +5,10 @@ import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import {
+  SessionLookupFailedError,
+  sessionLookupFailedResponse,
+} from "@/lib/auth/session-lookup-error";
 import { applyRateLimit } from "@/lib/rate-limit";
 import {
   INTRO_VIDEO_ERROR_STATUS,
@@ -26,13 +30,19 @@ export function introVideoError(
   );
 }
 
-/** The signed-in caller's own consultant profile, rate limited when a limiter is given. */
+/** The signed-in caller's own consultant profile, rate limited when a limiter is given; a failed session lookup is a 503. */
 export async function introVideoCaller(
   limiter?: Ratelimit,
 ): Promise<
   { ok: true; owner: IntroVideoOwner } | { ok: false; response: Response }
 > {
-  const session = await getSession();
+  let session: Awaited<ReturnType<typeof getSession>>;
+  try {
+    session = await getSession();
+  } catch (error) {
+    if (!(error instanceof SessionLookupFailedError)) throw error;
+    return { ok: false, response: sessionLookupFailedResponse() };
+  }
   if (!session?.user?.id) {
     return { ok: false, response: introVideoError({ code: "UNAUTHORIZED" }) };
   }

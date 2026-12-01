@@ -8,6 +8,8 @@ import path from "node:path";
 const SCRIPT = path.join(__dirname, "../../scripts/dev/db-tier-local.sh");
 const DOTENV = path.join(__dirname, "../../node_modules/dotenv");
 const MARKER = "fw-dbtier-jest-start";
+const SET_CLIENT = "CLIENT=node_modules/.prisma/client";
+const SCHEMA = "model A {\n  id Int\n}\n";
 
 let tmp: string;
 let repo: string;
@@ -18,6 +20,19 @@ function stub(file: string, body: string) {
   fs.writeFileSync(file, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
 }
 
+// A generated client for one schema, in the shape Prisma writes it.
+function clientFixture(name: string, schema: string) {
+  const dir = path.join(tmp, name);
+  fs.mkdirSync(dir);
+  const config = JSON.stringify(
+    { inlineSchema: schema, sourceMap: "" },
+    null,
+    2,
+  );
+  fs.writeFileSync(path.join(dir, "index.js"), `const config = ${config}\n`);
+  fs.writeFileSync(path.join(dir, "schema.prisma"), schema);
+}
+
 beforeAll(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "db-tier-local-"));
   repo = path.join(tmp, "repo");
@@ -25,7 +40,13 @@ beforeAll(() => {
   fs.mkdirSync(path.join(repo, "scripts/dev"), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(repo, "scripts/dev/db-tier-local.sh"));
   fs.mkdirSync(path.join(repo, "prisma/sql"), { recursive: true });
-  fs.writeFileSync(path.join(repo, "prisma/schema.prisma"), "");
+  // A Windows checkout: the same schema with CRLF and unformatted spacing.
+  fs.writeFileSync(
+    path.join(repo, "prisma/schema.prisma"),
+    "model A {\r\n    id   Int\r\n}\r\n",
+  );
+  clientFixture("client-a", SCHEMA);
+  clientFixture("client-b", SCHEMA.replace("Int", "String"));
   for (const f of [
     "check-constraints",
     "ledger-triggers",
@@ -36,10 +57,27 @@ beforeAll(() => {
   }
   fs.mkdirSync(path.join(repo, "node_modules"), { recursive: true });
   fs.symlinkSync(DOTENV, path.join(repo, "node_modules/dotenv"));
-  stub(path.join(repo, "node_modules/.bin/prisma"), 'echo "SELECT 1;"');
+  stub(
+    path.join(repo, "node_modules/.bin/prisma"),
+    [
+      'if [[ "$1" != generate ]]; then echo "SELECT 1;"; exit 0; fi',
+      'env | grep "^PROBE" > "$STUB_ENV_OUT.generate"',
+      SET_CLIENT,
+      'mkdir -p "$CLIENT"',
+      'for f in ${STUB_GENERATED:-client-a/*}; do cp "$STUB_CLIENTS"/$f "$CLIENT"; done',
+      'touch -t 202001010000 "$CLIENT"/*',
+      '[[ -z "${STUB_GENERATE_FAIL:-}" ]]',
+    ].join("\n"),
+  );
   stub(
     path.join(repo, "node_modules/.bin/jest"),
-    'env | grep "^PROBE" > "$STUB_ENV_OUT"\necho "Tests:       1 passed, 1 total"',
+    [
+      'env | grep "^PROBE" > "$STUB_ENV_OUT"',
+      SET_CLIENT,
+      'for f in ${STUB_SWAPS:-}; do cp "$STUB_CLIENTS"/$f "$CLIENT"; done',
+      '[[ -z "${STUB_DELETE:-}" ]] || rm -rf "$CLIENT"',
+      'echo "Tests:       1 passed, 1 total"',
+    ].join("\n"),
   );
   stub(
     path.join(bin, "docker"),
@@ -76,6 +114,8 @@ beforeAll(() => {
 
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+const lock = () => path.join(tmp, "heavy.lock");
+
 function runScript(args: string[], env: Record<string, string> = {}) {
   const log = path.join(tmp, `run-${Date.now()}.log`);
   const envOut = path.join(tmp, "jest-env.txt");
@@ -85,8 +125,9 @@ function runScript(args: string[], env: Record<string, string> = {}) {
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      FW_HEAVY_LOCK: path.join(tmp, "heavy.lock"),
+      FW_HEAVY_LOCK: lock(),
       STUB_ENV_OUT: envOut,
+      STUB_CLIENTS: tmp,
       ...env,
     },
   });
@@ -101,10 +142,12 @@ describe("db-tier-local.sh", () => {
     );
     const r = runScript([]);
     expect(r.status).toBe(0);
-    const blanked = fs.readFileSync(r.envOut, "utf8").trim().split("\n");
-    expect(blanked.sort()).toEqual(
-      ["PROBE=", "PROBE2=", "PROBE_MULTI=", "PROBE_PLAIN="].sort(),
-    );
+    for (const seen of [r.envOut, `${r.envOut}.generate`]) {
+      const blanked = fs.readFileSync(seen, "utf8").trim().split("\n");
+      expect(blanked.sort()).toEqual(
+        ["PROBE=", "PROBE2=", "PROBE_MULTI=", "PROBE_PLAIN="].sort(),
+      );
+    }
   });
 
   it("counts the statements after the start marker", () => {
@@ -122,5 +165,48 @@ describe("db-tier-local.sh", () => {
     expect(r.stdout).toContain(`statements: UNAVAILABLE (${reason})`);
     expect(r.stdout).toContain("jest rc: 0");
     expect(fs.existsSync(`${r.log}.statements`)).toBe(false);
+  });
+
+  it.each([
+    ["is swapped", { STUB_SWAPS: "client-b/*" }],
+    ["is swapped and restored", { STUB_SWAPS: "client-b/* client-a/*" }],
+    [
+      "has only index.js swapped and restored",
+      { STUB_SWAPS: "client-b/index.js client-a/index.js" },
+    ],
+    ["is deleted", { STUB_DELETE: "1" }],
+  ])("voids the run when the client %s during jest", (_how, env) => {
+    const r = runScript([], env);
+    expect(r.status).toBe(4);
+    expect(r.stdout).toContain("jest rc: 0");
+    expect(r.stdout).toContain("CLIENT SWAPPED");
+  });
+
+  it("reports a swap over an unavailable measurement", () => {
+    const r = runScript(["--log-statements"], {
+      STUB_SWAPS: "client-b/*",
+      STUB_LOGS_FAIL: "1",
+    });
+    expect(r.status).toBe(4);
+    expect(r.stdout).toContain("statements: UNAVAILABLE");
+  });
+
+  it.each([
+    [
+      "index.js is not from this schema",
+      { STUB_GENERATED: "client-a/* client-b/index.js" },
+      "ABORT: the generated client does not match",
+    ],
+    [
+      "prisma generate fails",
+      { STUB_GENERATE_FAIL: "1" },
+      "ABORT: prisma generate failed",
+    ],
+  ])("aborts before jest when %s", (_why, env, message) => {
+    const r = runScript([], env);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain(message);
+    expect(r.stdout).not.toContain("jest rc");
+    expect(fs.existsSync(lock())).toBe(false);
   });
 });

@@ -189,14 +189,20 @@ export function AddCertificationModal({
               {certification &&
               certificateFiles &&
               certification.id in certificateFiles.byId ? (
-                <CertificateFileRow
-                  certificationId={certification.id}
-                  certificationName={certification.name}
-                  file={certificateFiles.byId[certification.id] ?? null}
-                  onChange={(file) =>
-                    certificateFiles.onChange(certification.id, file)
-                  }
-                />
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    File changes save straight away. Cancel only undoes changes
+                    to the details above.
+                  </p>
+                  <CertificateFileRow
+                    certificationId={certification.id}
+                    certificationName={certification.name}
+                    file={certificateFiles.byId[certification.id] ?? null}
+                    onChange={(file) =>
+                      certificateFiles.onChange(certification.id, file)
+                    }
+                  />
+                </>
               ) : (
                 <p className="text-xs text-muted-foreground">
                   {certificateFiles
