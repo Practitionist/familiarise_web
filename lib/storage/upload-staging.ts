@@ -28,6 +28,18 @@ function stagingKey(bucket: string, path: string): string {
   return `${bucket}/${path}`;
 }
 
+/**
+ * The staging-bucket folder holding every staged object and claim under `bucket/folder`, for a
+ * purge to list. Every staged key ends in a name with a dot, so a folder whose last name has one is refused.
+ */
+export function stagedFolder(bucket: string, folder: string): string {
+  const name = folder.slice(folder.lastIndexOf("/") + 1);
+  if (name === "" || name.includes(".")) {
+    throw new RangeError("A staged folder never names a staged object");
+  }
+  return stagingKey(bucket, folder);
+}
+
 /** A signed upload URL for the staged copy of `bucket/path`; it cannot replace an existing object. Null when storage is unavailable. */
 export async function signStagedUpload(
   bucket: string,
@@ -122,6 +134,8 @@ export interface StagedClaim {
   verify(
     claimedMimeType: string,
   ): ReturnType<typeof verifyDirectUploadedObject>;
+  /** A link that reads the claim by range for `seconds`; null when storage is unavailable. */
+  signRead(seconds: number): Promise<string | null>;
   /** Copies the claim to a fresh key in the destination bucket; null on any copy error. */
   publish(): Promise<PublishedCopy | null>;
 }
@@ -171,6 +185,13 @@ export async function withStagedClaim<T>(
         await discardStaged(bucket, path);
       }
       return verified;
+    },
+    signRead: async (seconds) => {
+      if (failure || !supabaseAdmin) return null;
+      const { data, error } = await supabaseAdmin.storage
+        .from(UPLOAD_STAGING_BUCKET)
+        .createSignedUrl(claimKey, seconds);
+      return error || !data?.signedUrl ? null : data.signedUrl;
     },
     publish: async () =>
       failure ? null : copyFromClaim(claimKey, bucket, path, op),
@@ -228,15 +249,15 @@ export async function discardStaged(
   );
 }
 
-/** What a commit's write proved: its row holds the copy, another row holds the grant, or a compare-and-swap matched no row. */
-export type PublishedWrite = "written" | "replayed" | "lost";
+/** What a commit's write proved: its row holds the copy, another row holds the grant, the write declined the owner, or a compare-and-swap matched no row. */
+export type PublishedWrite = "written" | "replayed" | "refused" | "lost";
 
 type ErrorClass = abstract new (...args: never[]) => Error;
 
 /**
  * Runs the write that records a published copy and settles the attempt's
  * objects by what is known. Written: the staged object goes.
- * Replayed: the copy and the staged object go. Lost: the copy goes and the
+ * Replayed or refused: the copy and the staged object go. Lost: the copy goes and the
  * staged object stays for a retry. A thrown `refusals` class was thrown by the
  * write's own code before it returned, so the write rolled back: the copy and
  * the staged object go. Any other error leaves the write's outcome unknown:

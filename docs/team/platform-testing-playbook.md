@@ -1022,6 +1022,24 @@ graph TD
 - **Stats:** the four cards; "Resolved Today" counts from 00:00 IST.
 - Reports and reviews page 20 at a time with "1–20 of N".
 
+### Products
+
+**Where:** `/dashboard/<tree>/products` (`moderation.manage`)
+
+- Filter by status, category, open reports and taken down; the filters stay in the URL
+- Each row shows the owner, price, current files and size (video length for a video product), purchases and open reports
+- Open a product to read its file versions and reports; **Take down** asks for a reason in a confirm, and an unknown id shows "Page not found"
+
+### Recordings
+
+**Where:** `/dashboard/<tree>/recordings` (`recordings.read`)
+
+- Filter by status, storage, origin and "Needs attention" (failed, Stream copy expiring within 3 days, or copy attempts near the cap)
+- Check that no row shows a link or an object key, and that nothing plays from this page
+- Upload sessions show as two lists: live uploads, oldest first, and uploads settled in the last 7 days, newest first; each pages on its own, and the "For" filter narrows both
+- Open the page while a row belongs to an organisation, then check that organisation's audit log shows one "Platform operator read recording metadata" entry for the view
+- Do the same with only a product file of an organisation's product in view (the "For" filter set to product file): that organisation's log shows the entry; a consultant's own product file adds none
+
 ### Support Tickets
 
 **Where:** `/dashboard/staff/[id]/tickets`

@@ -34,6 +34,8 @@ const db = {
   },
   planMaterial: { findMany: jest.fn(async () => []) },
   profileVerificationDocument: { findMany: jest.fn(async () => []) },
+  certification: { findMany: jest.fn(async () => []) },
+  consultantProfile: { findMany: jest.fn(async () => []) },
   $transaction: jest.fn(),
 };
 jest.mock("../../lib/prisma", () => ({

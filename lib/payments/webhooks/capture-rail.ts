@@ -9,7 +9,6 @@ import { parseMintedOrderId } from "@/lib/api/organizations/wallet";
 export type CaptureRail =
   | { rail: "booking" }
   | { rail: "overage" }
-  | { rail: "recording_purchase" }
   | { rail: "digital_product_purchase" }
   /** `notes` are the organisation handlers' inputs, built from the row. */
   | { rail: "wallet_top_up"; notes: Record<string, string> }
@@ -24,7 +23,6 @@ const RAIL_OF_NOTE_TYPE: Readonly<Record<string, CaptureRailName>> = {
   credit_purchase: "wallet_top_up",
   invoice_payment: "org_invoice",
   overage_member: "overage",
-  recording_purchase: "recording_purchase",
   digital_product_purchase: "digital_product_purchase",
 };
 
@@ -46,12 +44,6 @@ export async function resolveCaptureRail(
   orderId: string,
 ): Promise<CaptureRail> {
   if (!orderId) return { rail: "unknown" };
-
-  const recording = await db.recordingPurchase.findUnique({
-    where: { gatewayOrderId: orderId },
-    select: { id: true },
-  });
-  if (recording) return { rail: "recording_purchase" };
 
   const digital = await db.digitalProductPurchase.findUnique({
     where: { gatewayOrderId: orderId },

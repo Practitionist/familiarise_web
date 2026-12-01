@@ -1,8 +1,15 @@
 import "server-only";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
+import {
+  purgeDigitalProductSurfaces,
+  purgeExpertSurfaces,
+} from "@/lib/data/public-cache";
 import { reportSentryMessage } from "@/lib/observability/report";
 import {
   deleteAsset,
@@ -17,6 +24,7 @@ import {
   withStagedClaim,
   type PublishedCopy,
 } from "./upload-staging";
+import { profileFolder } from "./profile-folders";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
 import {
   IMAGE_TARGET_POLICY,
@@ -38,6 +46,7 @@ import {
 /** An authorised image subject; every storage path is derived from it. */
 export type ImageOwner =
   | { target: "AVATAR" | "DISPLAY_IMAGE"; userId: string }
+  | { target: "CONSULTANT_COVER"; consultantProfileId: string; userId: string }
   | { target: "PLAN_COVER"; planType: PlanImageType; planId: string }
   | { target: "ORG_LOGO" | "ORG_BANNER"; orgId: string; memberId: string };
 
@@ -56,9 +65,11 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 function imageFolder(owner: ImageOwner): string {
   switch (owner.target) {
     case "AVATAR":
-      return `avatars/${owner.userId}`;
+      return profileFolder("avatars", owner.userId);
     case "DISPLAY_IMAGE":
-      return `display/${owner.userId}`;
+      return profileFolder("display", owner.userId);
+    case "CONSULTANT_COVER":
+      return profileFolder("covers", owner.consultantProfileId);
     case "PLAN_COVER":
       return `${owner.planType}/${owner.planId}`;
     case "ORG_LOGO":
@@ -112,6 +123,13 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
         null
       );
     }
+    case "CONSULTANT_COVER": {
+      const profile = await prisma.consultantProfile.findUnique({
+        where: { id: owner.consultantProfileId },
+        select: { coverImagePath: true },
+      });
+      return profile?.coverImagePath ?? null;
+    }
     case "PLAN_COVER":
       return readPlanCover(owner.planType, owner.planId);
     case "ORG_LOGO":
@@ -154,33 +172,74 @@ async function readPlanCover(
   }
 }
 
-/** Writes `next` only while the column still holds `previous`; false when another write won. */
+/** "won" wrote `next`; "lost" found another value; "erased" found the owning user erased. */
+type SwapOutcome = "won" | "lost" | "erased";
+
+/**
+ * A user-owned swap under the owner's row lock, so a commit never lands on an erased user.
+ * A swap of the user's own row takes the write lock, so two swaps queue instead of deadlocking.
+ */
+async function swapForLiveUser(
+  userId: string,
+  lock: "share" | "write",
+  swap: (tx: Tx) => Promise<{ count: number }>,
+): Promise<SwapOutcome> {
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockUnerasedUserTx(tx, userId, lock))) return "erased";
+    return (await swap(tx)).count === 1 ? "won" : "lost";
+  });
+}
+
+/** Writes `next` only while the column still holds `previous`. */
 async function swapColumn(
   owner: ImageOwner,
   previous: string | null,
   next: string | null,
   storagePath: string | null,
-): Promise<boolean> {
+): Promise<SwapOutcome> {
+  const outcome = (won: boolean): SwapOutcome => (won ? "won" : "lost");
   switch (owner.target) {
-    case "AVATAR": {
-      const { count } = await prisma.user.updateMany({
-        where: { id: owner.userId, image: previous },
-        data: { image: next },
-      });
-      return count === 1;
-    }
-    case "DISPLAY_IMAGE": {
-      const { count } = await prisma.user.updateMany({
-        where: { id: owner.userId, profileDisplayImage: previous },
-        data: { profileDisplayImage: next },
-      });
-      return count === 1;
+    case "AVATAR":
+      return swapForLiveUser(owner.userId, "write", (tx) =>
+        tx.user.updateMany({
+          where: { id: owner.userId, image: previous, erasedAt: null },
+          data: { image: next },
+        }),
+      );
+    case "DISPLAY_IMAGE":
+      return swapForLiveUser(owner.userId, "write", (tx) =>
+        tx.user.updateMany({
+          where: {
+            id: owner.userId,
+            profileDisplayImage: previous,
+            erasedAt: null,
+          },
+          data: { profileDisplayImage: next },
+        }),
+      );
+    case "CONSULTANT_COVER": {
+      // The owner predicate rides in the same statement as the swap.
+      const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
+        tx.consultantProfile.updateMany({
+          where: {
+            id: owner.consultantProfileId,
+            userId: owner.userId,
+            coverImagePath: previous,
+            user: { erasedAt: null },
+          },
+          data: { coverImagePath: next },
+        }),
+      );
+      if (swapped === "won") purgeExpertSurfaces(owner.consultantProfileId);
+      return swapped;
     }
     case "PLAN_COVER":
-      return swapPlanCover(owner.planType, owner.planId, previous, next);
+      return outcome(
+        await swapPlanCover(owner.planType, owner.planId, previous, next),
+      );
     case "ORG_LOGO":
     case "ORG_BANNER":
-      return swapOrgBranding(owner, previous, next, storagePath);
+      return outcome(await swapOrgBranding(owner, previous, next, storagePath));
   }
 }
 
@@ -329,6 +388,11 @@ export async function commitImageUpload(
   const declared = declaredMimeOf(owner, path);
   if (!declared) return { ok: false, code: "IMAGE_PATH_INVALID" };
 
+  // Erasure purges a user's image folders; an erased owner gets no replay answer and keeps no staged object.
+  if ("userId" in owner && !(await isUnerasedUser(owner.userId))) {
+    await discardStaged(bucket, path);
+    return { ok: false, code: "FORBIDDEN" };
+  }
   const holdsGrant = (stored: string | null) =>
     isKeyOfGrant(ownedPathOf(owner, stored), path);
   const previous = await readColumn(owner);
@@ -369,14 +433,17 @@ export async function commitImageUpload(
   const { copy } = published;
 
   const url = publicImageUrl(bucket, copy.key);
-  // A lost swap deletes only this commit's public copy; the staged object stays for a retry.
+  // A lost swap deletes only this commit's public copy and keeps the staged object for a retry;
+  // an erased owner wrote nothing and is refused, so its copy and staged object both go.
   const swapped = await settlePublishedWrite(
     copy,
     [],
     () => swapColumn(owner, previous, url, copy.key),
-    (won) => (won ? "written" : "lost"),
+    (outcome) =>
+      outcome === "won" ? "written" : outcome === "erased" ? "refused" : "lost",
   );
-  if (!swapped) {
+  if (swapped === "erased") return { ok: false, code: "FORBIDDEN" };
+  if (swapped === "lost") {
     return {
       ok: false,
       code: holdsGrant(await readColumn(owner))
@@ -405,7 +472,7 @@ export async function removeImage(
 > {
   const current = await readColumn(owner);
   if (!current) return { ok: true, removed: false };
-  if (!(await swapColumn(owner, current, null, null))) {
+  if ((await swapColumn(owner, current, null, null)) !== "won") {
     return { ok: false, code: "IMAGE_CHANGED" };
   }
   const path = ownedPathOf(owner, current);

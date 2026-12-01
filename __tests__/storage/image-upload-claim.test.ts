@@ -27,9 +27,8 @@ jest.mock("@/lib/observability/report", () => ({
 jest.mock("@/lib/data/public-cache", () => ({
   purgeDigitalProductSurfaces: jest.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
     user: {
       findUnique: jest.fn(async () => ({
         image: column.image,
@@ -46,8 +45,12 @@ jest.mock("@/lib/prisma", () => ({
         },
       ),
     },
-  },
-}));
+    // The owner is not erased: the share lock finds the user's row.
+    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+  };
+  return { __esModule: true, default: db };
+});
 
 import {
   commitImageUpload,

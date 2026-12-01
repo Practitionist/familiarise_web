@@ -450,7 +450,6 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       {
         id: "rec-placeholder",
         storagePath: null,
-        previewClipStoragePath: null,
         thumbnailUrl: null,
         streamCallId: null,
         streamRecordingId: null,
@@ -541,7 +540,6 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       {
         id: "rec-copied",
         storagePath: "recordings/rec-copied/a.mp4",
-        previewClipStoragePath: "rec-copied/clip.mp4",
         thumbnailUrl: "https://cdn.example/thumb.jpg",
         streamCallId: "slot-5",
         streamRecordingId: "rec-5.mp4",
@@ -584,10 +582,6 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       where: { id: "rec-copied", status: "EXPIRED" },
       data: {
         storagePath: null,
-        previewClipUrl: null,
-        previewClipStoragePath: null,
-        previewClipDuration: null,
-        previewTranscript: null,
         thumbnailUrl: null,
         streamRecordingId: null,
       },

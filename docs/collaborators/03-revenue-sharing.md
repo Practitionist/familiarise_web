@@ -20,15 +20,13 @@ When a seat on a webinar or class is sold, the money is divided between the plan
 | A retry of earnings that failed in the first attempt  | The payment's stored `capturedAt`, else its creation time. Never the current time.         | The retry in `lib/payments/webhooks/handlers.ts`.                                |
 | A capture parked for staff recovery, recovered later  | The capture time the parking update wrote to `Payment.capturedAt`.                         | The recovery path of the capture handler in `lib/payments/webhooks/handlers.ts`. |
 | The earnings sweep (`sync-payment-earnings`)          | The same stored time.                                                                      | `syncPaymentEarnings` in `scripts/earnings/sync-payment-earnings.ts`.            |
-| A replay (recording) purchase                         | The start of the recorded session.                                                         | `lib/payments/webhooks/recording-purchase.ts`.                                   |
 
 What enforces it: `calculateRevenueSplit(ref, totalAmount, db, { at, excludeBuyerUserId })` in `lib/collaborators/revenue-split.ts` has no default for `at`, and `teamAt` is a required field of `CreateEarningsParams` in `lib/payments/payouts/earnings-service.ts`. A new money path cannot compile without choosing a time.
 
-Three consequences:
+Two consequences:
 
 - **Removal changes no earning.** Ending a collaboration writes nothing to any earnings row. Seats captured while the collaborator was on the team keep their split, and seats captured after they left exclude them.
 - **A retry settles what the first attempt would have.** A capture whose earnings step failed is settled later by the retry or the sweep, at the stored capture time, even if the team has changed in between.
-- **A replay pays the team that delivered the session.** Someone who joined the team after the session was recorded takes nothing from its replay; someone who presented it and has since left still takes their share.
 
 ## How one sale is divided
 
@@ -103,12 +101,6 @@ A capture planned its earnings while the co-instructor was on the team (slices �
 
 Tests, same file: "does not pay a collaborator removed between the pre-plan and the capture", "pays a collaborator who accepted between the pre-plan and the capture", "reuses a pre-plan that saw the same team, adding only the team read".
 
-### A replay sold after the presenter left
-
-A ₹500 replay (50,000 paise) of a recorded session is bought after the presenter who delivered it has left, and after a newcomer has joined. The split is as of the session's start: the host nets ₹300 (30,000), the presenter who delivered it nets ₹100 (10,000), the platform keeps ₹100 (10,000), and the newcomer takes nothing.
-
-Test, same file: "pays the co-host who presented, not the one who joined afterwards".
-
 ### A sponsored seat
 
 An organisation pays for a ₹10,000 class seat from its wallet. There is no special rate for a sponsored seat: checkout stamps the fee rate on every order, and each party pays it on their own slice. With a 20% collaborator and a 20% stamped fee the result is the first table again: host ₹6,400, collaborator ₹1,600, platform ₹2,000.
@@ -151,7 +143,7 @@ Test: `__tests__/payments/multi-party-split.test.ts`, case 3. The sweep settles 
 - `lib/collaborators/revenue-split.ts`: `calculateRevenueSplit`.
 - `lib/collaborators/team.ts`: `teamAsOf`.
 - `lib/payments/payouts/earnings-service.ts`: `createEarningsFromPayment`, `planEarningsForPayment`, `refundEarnings`.
-- `lib/payments/webhooks/handlers.ts`, `lib/payments/checkout/commit/ledger.ts`, `lib/payments/webhooks/recording-purchase.ts`, `scripts/earnings/sync-payment-earnings.ts`: the callers and the time each passes.
+- `lib/payments/webhooks/handlers.ts`, `lib/payments/checkout/commit/ledger.ts`, `scripts/earnings/sync-payment-earnings.ts`: the callers and the time each passes.
 - Known limits of the as-of rule (two clocks, an erased collaborator on a retry, a recovered capture): [the decision record](../decisions/2026-11-16-collaborators.md#limits-that-remain).
 
 ## Deprecated & Superseded Approaches
@@ -161,3 +153,4 @@ Test: `__tests__/payments/multi-party-split.test.ts`, case 3. The sweep settles 
 - **`calculateRevenueSplit` in `lib/collaborators/service.ts`.** It lives in `revenue-split.ts`, so money code does not load the service.
 - **The two `revenue-split` preview routes.** Removed; the screens compute their rupee example in the browser from the listed price.
 - **A zero platform fee on sponsored seats.** The doc and the test once said so; the code always charged the stamped rate.
+- **A replay split as of the recorded session.** A sold replay paid the team that delivered the session. Removed with the replay sale; recordings are included with the booking.

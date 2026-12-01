@@ -82,7 +82,6 @@ const BLOCKED = [
   "/api/collaborations/collab_1/respond",
   "/api/participants/webinar/web_1",
   "/api/payments/pay_1/recover",
-  "/api/recordings/rec_1/purchase",
   "/api/overage/ov_1/order",
   "/api/meetings/mtg_1/join",
   "/api/meetings/mtg_1/end",

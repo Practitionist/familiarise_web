@@ -1635,6 +1635,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             (n, b) => n + b.deleted,
             0,
           ),
+          imageErasedOwnerDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.erasedOwnerDeleted,
+            0,
+          ),
           imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
           imageUnparseableReferences: r.imageBuckets.reduce(
             (n, b) => n + b.unparseableReferences,
@@ -1643,8 +1647,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
+        // Private-bucket findings plus the objects the image and staging arms deleted.
         items: (r) => ({
-          processed: r.orphanedFilesFound + r.missingFilesFound,
+          processed:
+            r.orphanedFilesFound +
+            r.missingFilesFound +
+            r.imageBuckets.reduce((n, b) => n + b.deleted, 0) +
+            r.uploadStaging.deleted,
         }),
         failureMessage: "Failed to reconcile document storage",
       }),
@@ -2213,7 +2222,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover standalone purchases",
       description:
-        "Settle digital product and replay purchases whose capture never arrived; fail empty orders after 24 hours",
+        "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2260,7 +2269,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       alwaysRun:
-        "Compares objects in the R2 product bucket (R2_DIGITAL_PRODUCTS_BUCKET) with product file rows; vendor state.",
+        "Compares R2 product-bucket objects with product file rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -2827,7 +2836,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2844,13 +2853,19 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
+          decidedDeleted: r.decidedDeleted,
+          objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,
         }),
         status: (r) => statusFor(r, r.errors.length > 0),
         items: (r) => ({
-          processed: r.unlinkedDeleted + r.remindersSent + r.staleClosed,
+          processed:
+            r.unlinkedDeleted +
+            r.decidedDeleted +
+            r.remindersSent +
+            r.staleClosed,
         }),
         failureMessage: "Failed to sweep verification",
       }),
