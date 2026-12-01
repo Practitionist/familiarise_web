@@ -190,14 +190,17 @@ function AvatarEditor({
     const next = e.target.files?.[0];
     if (!next) return;
     const refused = checkImageFile("AVATAR", next);
+    // A refused pick also drops the earlier one, so Upload cannot send it.
+    if (preview) URL.revokeObjectURL(preview);
     if (refused) {
+      setFile(null);
+      setPreview(null);
       setProgress({
         kind: "rejected",
         message: imageUploadErrorMessage(refused, "AVATAR"),
       });
       return;
     }
-    if (preview) URL.revokeObjectURL(preview);
     setProgress(null);
     setFile(next);
     setPreview(URL.createObjectURL(next));
