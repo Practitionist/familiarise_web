@@ -2,7 +2,10 @@ import "server-only";
 
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
+import {
+  purgeDigitalProductSurfaces,
+  purgeExpertSurfaces,
+} from "@/lib/data/public-cache";
 import { reportSentryMessage } from "@/lib/observability/report";
 import {
   deleteAsset,
@@ -38,6 +41,7 @@ import {
 /** An authorised image subject; every storage path is derived from it. */
 export type ImageOwner =
   | { target: "AVATAR" | "DISPLAY_IMAGE"; userId: string }
+  | { target: "CONSULTANT_COVER"; consultantProfileId: string; userId: string }
   | { target: "PLAN_COVER"; planType: PlanImageType; planId: string }
   | { target: "ORG_LOGO" | "ORG_BANNER"; orgId: string; memberId: string };
 
@@ -59,6 +63,8 @@ function imageFolder(owner: ImageOwner): string {
       return `avatars/${owner.userId}`;
     case "DISPLAY_IMAGE":
       return `display/${owner.userId}`;
+    case "CONSULTANT_COVER":
+      return `covers/${owner.consultantProfileId}`;
     case "PLAN_COVER":
       return `${owner.planType}/${owner.planId}`;
     case "ORG_LOGO":
@@ -111,6 +117,13 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
         (owner.target === "AVATAR" ? user?.image : user?.profileDisplayImage) ??
         null
       );
+    }
+    case "CONSULTANT_COVER": {
+      const profile = await prisma.consultantProfile.findUnique({
+        where: { id: owner.consultantProfileId },
+        select: { coverImagePath: true },
+      });
+      return profile?.coverImagePath ?? null;
     }
     case "PLAN_COVER":
       return readPlanCover(owner.planType, owner.planId);
@@ -175,6 +188,20 @@ async function swapColumn(
         data: { profileDisplayImage: next },
       });
       return count === 1;
+    }
+    case "CONSULTANT_COVER": {
+      // The owner predicate rides in the same statement as the swap.
+      const { count } = await prisma.consultantProfile.updateMany({
+        where: {
+          id: owner.consultantProfileId,
+          userId: owner.userId,
+          coverImagePath: previous,
+        },
+        data: { coverImagePath: next },
+      });
+      if (count !== 1) return false;
+      purgeExpertSurfaces(owner.consultantProfileId);
+      return true;
     }
     case "PLAN_COVER":
       return swapPlanCover(owner.planType, owner.planId, previous, next);

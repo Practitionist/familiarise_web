@@ -3,7 +3,6 @@
 import { useToast } from "@/components/ui/use-toast";
 import type { ConsultantDetailData } from "./types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
-import { TUserWithProfessionalBackground } from "@/types/user";
 import type {
   TPublicConsultantReview,
   TReviewTrackPresence,
@@ -38,7 +37,7 @@ import { cn } from "@/utils/tailwind";
 
 interface ExpertProfileClientProps {
   consultantDetails: ConsultantDetailData;
-  userDetails: TUserWithProfessionalBackground;
+  userDetails: ConsultantDetailData["user"];
   reviews: TPublicConsultantReview[];
   reviewTracks: TReviewTrackPresence;
   digitalProducts: PublicProductCard[];
@@ -264,7 +263,7 @@ export function ExpertProfileClient({
               <ExperienceSection
                 workExperiences={userDetails.workExperiences || []}
                 education={userDetails.education || []}
-                certifications={userDetails.certifications || []}
+                certifications={userDetails.certifications}
               />
             </div>
           </motion.div>
