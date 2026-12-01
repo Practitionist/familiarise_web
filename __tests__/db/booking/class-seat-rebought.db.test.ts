@@ -10,14 +10,9 @@ import { seedBuyer } from "./harness-host";
 import { seedClassUnderWay } from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
 
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
-}));
+jest.mock("../../../lib/payments/index", () =>
+  jest.requireActual("./harness-edges").orderGatewayMock(),
+);
 // The capture's chat step runs after its commit, past the end of the case; chat is not under test.
 jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
   ...jest.requireActual("../../../lib/payments/webhooks/ensure-channels"),
@@ -28,10 +23,9 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
   ...jest.requireActual("../../../lib/payments/core/razorpay"),
   cancelRazorpayOrder: jest.fn(async () => "no_live_payment"),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn(async () => true),
-}));
+jest.mock("../../../lib/compliance/dpdp", () =>
+  jest.requireActual("./harness-edges").consentGrantedMock(),
+);
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
   withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>

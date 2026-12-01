@@ -67,6 +67,32 @@ const eraseUserRow = (db: PrismaLike, userId: string) =>
     },
   });
 
+/** The scrub's first two steps in one transaction, pausing at `between`: the error it ended with, or null. */
+const eraseThenCheck = (userId: string, between?: () => Promise<void>) =>
+  prisma
+    .$transaction(
+      async (tx) => {
+        await eraseUserRow(tx, userId);
+        await between?.();
+        const block = await erasureBookingBlock(tx, userId);
+        if (block) throw new ErasureBlockedByBookingsError(block);
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    )
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+/** The live bookings an erasure was refused on; anything else fails the case. */
+async function refusedBlock(erasing: Promise<unknown>) {
+  const refusal = await erasing;
+  if (!(refusal instanceof ErasureBlockedByBookingsError)) {
+    throw new Error("The erasure was not refused by its booking check");
+  }
+  return refusal.block;
+}
+
 const capture = (
   appointmentId: string,
   payerUserId: string,
@@ -314,28 +340,12 @@ describe("a capture on a HELD seat and the buyer's erasure", () => {
     await confirmed.arrived;
 
     // The scrub's first two steps: write the user's row, then ask what is live.
-    const erasing = prisma
-      .$transaction(
-        async (tx) => {
-          await eraseUserRow(tx, buyer.userId);
-          const block = await erasureBookingBlock(tx, buyer.userId);
-          if (block) throw new ErasureBlockedByBookingsError(block);
-        },
-        { maxWait: 10_000, timeout: 30_000 },
-      )
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const erasing = eraseThenCheck(buyer.userId);
     await untilLockWaiter();
     confirmed.open();
 
     expect(await capturing).toEqual({ capturedAfterTerminal: false });
-    const refusal = await erasing;
-    if (!(refusal instanceof ErasureBlockedByBookingsError)) {
-      throw new Error("The erasure was not refused by its booking check");
-    }
-    expect(refusal.block).toMatchObject({
+    expect(await refusedBlock(erasing)).toMatchObject({
       kind: "held",
       held: { activeEventSeats: 1, openSeatOrders: 0 },
     });
@@ -352,30 +362,13 @@ describe("a capture on a HELD seat and the buyer's erasure", () => {
     const written = gate();
 
     // The scrub has written the user's row and is about to ask what is live.
-    const erasing = prisma
-      .$transaction(
-        async (tx) => {
-          await eraseUserRow(tx, buyer.userId);
-          await written.park();
-          const block = await erasureBookingBlock(tx, buyer.userId);
-          if (block) throw new ErasureBlockedByBookingsError(block);
-        },
-        { maxWait: 10_000, timeout: 30_000 },
-      )
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const erasing = eraseThenCheck(buyer.userId, () => written.park());
     await written.arrived;
     const capturing = capture(webinar.appointmentId, buyer.userId);
     await untilLockWaiter();
     written.open();
 
-    const refusal = await erasing;
-    if (!(refusal instanceof ErasureBlockedByBookingsError)) {
-      throw new Error("The erasure was not refused by its booking check");
-    }
-    expect(refusal.block).toMatchObject({
+    expect(await refusedBlock(erasing)).toMatchObject({
       kind: "held",
       held: { openSeatOrders: 1 },
     });

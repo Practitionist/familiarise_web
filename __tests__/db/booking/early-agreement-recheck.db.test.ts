@@ -2,11 +2,13 @@
  * The window-close pass re-decides, in its write, what it judged on the page, on real Postgres: an early stamp needs an
  * agreement that still counts (a live seat that held the session), and a dispute committed after the read holds the row.
  */
-import { randomUUID } from "node:crypto";
-import prisma from "../../../lib/prisma";
-import { createOrReuseSupportCase } from "../../../lib/support/case-service";
-import { intakeFor } from "../seed";
 import { HOUR_MS, seedHost } from "./harness";
+import {
+  closedLearnerAbsence,
+  confirmedAt,
+  fileReport,
+  openHostVoid,
+} from "./harness-verdicts";
 import {
   CLASS_UNDER_WAY as SHAPE,
   seatClassBuyer,
@@ -79,64 +81,10 @@ async function seedOpenHostVoid() {
   const priya = await seatClassBuyer(cls, SHAPE);
   const omar = await seatClassBuyer(cls, SHAPE);
   const [first] = cls.occurrenceIds;
-  const session = await prisma.appointmentOccurrence.update({
-    where: { id: first },
-    data: {
-      completionStatus: "VOIDED",
-      outcome: "HOST_ABSENT",
-      outcomeAt: new Date(Date.now() - 3 * HOUR_MS),
-      voidedAt: new Date(Date.now() - 3 * HOUR_MS),
-    },
-  });
-  const meeting = await prisma.meeting.create({
-    data: {
-      streamCallId: `occurrence-${first}`,
-      appointmentOccurrenceId: first,
-      endedAt: session.endsAt,
-      endedReason: "session_timeout",
-      attendanceSettledAt: new Date(Date.now() - 4 * HOUR_MS),
-    },
-  });
-  await prisma.meetingPresence.create({
-    data: {
-      meetingId: meeting.id,
-      appointmentOccurrenceId: first,
-      userId: priya.userId,
-      userSessionId: `${priya.userId}-${randomUUID()}`,
-      joinedAt: session.startsAt,
-      leftAt: session.endsAt,
-    },
-  });
-  return { host, cls, priya, omar, sessionId: first };
+  await openHostVoid(first, priya.userId);
+  const session = { appointmentId: cls.appointmentId, occurrenceId: first };
+  return { host, cls, priya, omar, session, sessionId: first };
 }
-
-/** A report on the session, its reason answered an hour ago. */
-async function reports(
-  userId: string,
-  appointmentId: string,
-  occurrenceId: string,
-  flowReason: string,
-) {
-  const { supportCase } = await createOrReuseSupportCase(
-    intakeFor(userId, {
-      category: "NO_SHOW",
-      appointmentId,
-      appointmentOccurrenceId: occurrenceId,
-    }),
-  );
-  await prisma.supportCase.update({
-    where: { id: supportCase.id },
-    data: { flowReason, flowReasonAt: new Date(Date.now() - HOUR_MS) },
-  });
-}
-
-const confirmedAt = async (id: string) =>
-  (
-    await prisma.appointmentOccurrence.findUniqueOrThrow({
-      where: { id },
-      select: { outcomeConfirmedAt: true },
-    })
-  ).outcomeConfirmedAt;
 
 /** One window-close pass over the shared database; only this suite's rows are asserted on. */
 const pass = async (sessionId: string) => {
@@ -158,8 +106,10 @@ beforeEach(() => {
 });
 
 it("does not stamp early when the only agreeing seat is removed between the page read and the write, and stamps on another valid agreement", async () => {
-  const { host, cls, priya, omar, sessionId } = await seedOpenHostVoid();
-  await reports(priya.userId, cls.appointmentId, sessionId, "provider_no_show");
+  const { host, cls, priya, omar, session, sessionId } =
+    await seedOpenHostVoid();
+  const anHourAgo = new Date(Date.now() - HOUR_MS);
+  await fileReport(priya.userId, session, "provider_no_show", anHourAgo);
   // The page reads Priya's agreement; the host removes her before the write.
   mockAfterRead.forId = sessionId;
   mockAfterRead.run = async (read) => {
@@ -189,7 +139,7 @@ it("does not stamp early when the only agreeing seat is removed between the page
   await pass(sessionId);
   expect(await confirmedAt(sessionId)).toBeNull();
 
-  await reports(omar.userId, cls.appointmentId, sessionId, "provider_no_show");
+  await fileReport(omar.userId, session, "provider_no_show", anHourAgo);
   await pass(sessionId);
   expect(await confirmedAt(sessionId)).not.toBeNull();
   expect(voidConfirmedFor(sessionId)).toBe(1);
@@ -201,50 +151,17 @@ it("does not stamp when a counted dispute commits between the page read and the 
   const priya = await seatClassBuyer(cls, SHAPE);
   const [first] = cls.occurrenceIds;
   // A strong learner absence whose window closed an hour ago: the host waited, Priya never came.
-  const session = await prisma.appointmentOccurrence.update({
-    where: { id: first },
-    data: {
-      outcome: "LEARNER_ABSENT",
-      outcomeAt: new Date(Date.now() - 49 * HOUR_MS),
-    },
-  });
-  const meeting = await prisma.meeting.create({
-    data: {
-      streamCallId: `occurrence-${first}`,
-      appointmentOccurrenceId: first,
-      endedAt: session.endsAt,
-      endedReason: "session_timeout",
-      attendanceSettledAt: new Date(Date.now() - 50 * HOUR_MS),
-    },
-  });
-  await prisma.meetingPresence.create({
-    data: {
-      meetingId: meeting.id,
-      appointmentOccurrenceId: first,
-      userId: host.userId,
-      userSessionId: `${host.userId}-${randomUUID()}`,
-      joinedAt: session.startsAt,
-      leftAt: session.endsAt,
-    },
-  });
+  await closedLearnerAbsence(first, host.userId);
   // Priya's "I attended", answered inside the window, commits after a page read that saw no report.
   mockAfterRead.forId = first;
   mockAfterRead.run = async (read) => {
     expect(read.supportCases).toEqual([]);
-    const { supportCase } = await createOrReuseSupportCase(
-      intakeFor(priya.userId, {
-        category: "NO_SHOW",
-        appointmentId: cls.appointmentId,
-        appointmentOccurrenceId: first,
-      }),
+    await fileReport(
+      priya.userId,
+      { appointmentId: cls.appointmentId, occurrenceId: first },
+      "attendee_attended",
+      new Date(Date.now() - 2 * HOUR_MS),
     );
-    await prisma.supportCase.update({
-      where: { id: supportCase.id },
-      data: {
-        flowReason: "attendee_attended",
-        flowReasonAt: new Date(Date.now() - 2 * HOUR_MS),
-      },
-    });
   };
 
   await pass(first);
