@@ -63,8 +63,7 @@ retries, so a path that breaks the order times out; it never hangs.
 7. **One atomic slot batch**: every `slot-booking:` atom of every profile the
    write makes busy — the host, each ACCEPTED co-host, and the buyer's own
    profile when the buyer is an expert too.
-8. Leaves that never nest a booking key: `recording-purchase:`, payout and
-   support families.
+8. Leaves that never nest a booking key: payout and support families.
 
 The whole-event cancel takes `event-checkout:` before `appointment-lock:`, and
 the re-time door documents the same order at its head (`lib/booking/event-retime.ts`).

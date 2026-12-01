@@ -48,7 +48,6 @@ jest.mock("../../lib/prisma", () => ({
     consulteeProfile: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
-    recordingPurchase: { findMany: jest.fn(async () => []) },
     recording: { findMany: jest.fn(), count: jest.fn(async () => 0) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     user: { findMany: jest.fn(async () => []) },
@@ -152,8 +151,6 @@ function occurrence(run: Run, session: Session) {
         recordedAt: new Date(startsAt.getTime() + 60_000),
         removedAt: r.removalReason ? at(-1) : null,
         removalReason: r.removalReason ?? null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };
@@ -889,8 +886,6 @@ describe("the recordings list shows a preview exactly when the viewer could play
           createdAt: at(s.endsIn),
           organizationId: null,
           thumbnailUrl: `https://cdn.example/${r.id}.jpg`,
-          previewClipUrl: `https://cdn.example/${r.id}.mp4`,
-          previewClipDuration: 30,
           meeting: {
             id: `${run.appointmentId}-m-${s.ordinal}`,
             occurrence: {
@@ -909,7 +904,7 @@ describe("the recordings list shows a preview exactly when the viewer could play
     throw new Error(`no recording ${recordingId}`);
   }
 
-  /** Whether the viewer's list row for each recording carries its thumbnail and preview clip. */
+  /** Whether the viewer's list row for each recording carries its thumbnail. */
   async function previews(userId: string, recordingIds: string[]) {
     (prisma.recording.findMany as jest.Mock).mockResolvedValue(
       recordingIds.map(listRow),
@@ -919,10 +914,7 @@ describe("the recordings list shows a preview exactly when the viewer could play
       userId,
     });
     return Object.fromEntries(
-      items.map((item) => [
-        item.id,
-        Boolean(item.thumbnailUrl) && Boolean(item.previewClipUrl),
-      ]),
+      items.map((item) => [item.id, Boolean(item.thumbnailUrl)]),
     );
   }
 

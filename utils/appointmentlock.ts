@@ -542,7 +542,7 @@ export async function extendLock(
 }
 
 // ============================================================================
-// Public API - Approval & Recording Purchase Locks
+// Public API - Approval & Digital Product Purchase Locks
 // ============================================================================
 
 export async function lockConsultationApproval(
@@ -593,40 +593,7 @@ export async function lockApprovalPaymentMint(
   }
 }
 
-export class RecordingPurchaseInProgressError extends Error {
-  readonly code = "RECORDING_PURCHASE_IN_PROGRESS" as const;
-  readonly httpStatus = 409 as const;
-  constructor() {
-    super("This purchase is already being started. Please try again.");
-    this.name = "RecordingPurchaseInProgressError";
-  }
-}
-
-export const RECORDING_PURCHASE_LOCK_TTL_MS = 30_000;
-
-export async function lockRecordingPurchase<T>(
-  recordingId: string,
-  buyerId: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const key = `recording-purchase:${recordingId}:${buyerId}`;
-  let lock: ApprovalLock;
-  try {
-    lock = await acquireGuarded(
-      key,
-      RECORDING_PURCHASE_LOCK_TTL_MS,
-      "recording-purchase",
-    );
-  } catch (error) {
-    if (error instanceof BookingLockUnavailableError) throw error;
-    throw new RecordingPurchaseInProgressError();
-  }
-  try {
-    return await fn();
-  } finally {
-    await releaseLock(lock);
-  }
-}
+const DIGITAL_PRODUCT_PURCHASE_LOCK_TTL_MS = 30_000;
 
 export class DigitalProductPurchaseInProgressError extends Error {
   readonly code = "DIGITAL_PRODUCT_PURCHASE_IN_PROGRESS" as const;
@@ -648,7 +615,7 @@ export async function lockDigitalProductPurchase<T>(
   try {
     lock = await acquireGuarded(
       key,
-      RECORDING_PURCHASE_LOCK_TTL_MS,
+      DIGITAL_PRODUCT_PURCHASE_LOCK_TTL_MS,
       "digital-product-purchase",
     );
   } catch (error) {
