@@ -67,3 +67,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `tryAutoConfirmProposal` in `lib/booking/reschedule-auto-confirm.ts` reads the proposal and checks that it is `PENDING_REVIEW` before `withAppointmentLock`. That status is re-decided inside the allocation transaction's `inTx` callback by `closeConfirmedProposal` (`lib/booking/reschedule-confirm.ts`), which only moves a proposal from `PENDING_REVIEW`. Any rule added before the lock needs the same re-decision inside `inTx`.
 
 **How to look for it.** For each guard the diff adds, ask whether its inputs can change between the check and the write's commit (the clock, the other party's answer, a row another request can move). If they can, look for the same decision inside the transaction's callback, and for a test that changes the input during the lock wait.
+
+## i. A seeded row whose `createdAt` is left to the database default contradicts the timeline it models
+
+**Pattern.** A test fixture seeds a session in the past but leaves a row's `createdAt` to `now()`, so the row appears to have been created after the session it belongs to. Nothing reads that column until a rule starts comparing it with the session's time, and then every suite on that fixture fails, or passes for the wrong reason.
+
+**Where it bites now.** `seatHeldSession` in `lib/booking/seat-session.ts` counts a learner seat for a session only when the seat's `createdAt` is before the session's start. It decides report intake (`buildSupportContext` in `lib/support/context.ts`), the verdict judgement (`reportParties` in `lib/booking/session-outcome-sweep.ts`) and the notices. `seedOneToOne` in `__tests__/db/booking/harness.ts` therefore sets both seats' `createdAt` a day before the session's start, as checkout would.
+
+**How to look for it.** When the diff makes a rule read `createdAt` (or any column that defaults to `now()`), list the database-tier harnesses that create that model (`git grep -nE '<model>\.(create|createMany)\(' -- __tests__/db`) and check that each one sets the column to a time consistent with the sessions it seeds.
