@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import {
+  SessionLookupFailedError,
+  sessionLookupFailedResponse,
+} from "@/lib/auth/session-lookup-error";
 import { reportSentryError } from "@/lib/observability/report";
 import { removeImage } from "@/lib/storage/image-upload";
 import { imageUploadError } from "@/lib/storage/image-upload-access";
@@ -33,6 +37,9 @@ export async function DELETE() {
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
+    if (error instanceof SessionLookupFailedError) {
+      return sessionLookupFailedResponse();
+    }
     reportSentryError(error, {
       subsystem: "storage",
       op: "cover-image.delete",

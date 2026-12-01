@@ -182,4 +182,28 @@ describe("writeConsultantExperience", () => {
       "remove:documents/certifications/u1/dropped.pdf",
     ]);
   });
+
+  it("a kept certification another save deleted fails the save: nothing commits and no file is deleted", async () => {
+    mockTx.certification.updateMany.mockImplementationOnce(async () => {
+      mockCalls.push("updateMany");
+      return { count: 0 };
+    });
+    await expect(
+      writeConsultantExperience("u1", "cp1", {
+        workExperiences: [],
+        educationHistory: [],
+        certificationsList: [
+          {
+            id: "c-kept",
+            name: "A",
+            issuingOrganization: "AWS",
+            issueDate: new Date("2024-01-01"),
+          },
+        ],
+        achievements: [],
+      }),
+    ).rejects.toThrow();
+    expect(mockCalls).not.toContain("commit");
+    expect(mockRemoveObjects).not.toHaveBeenCalled();
+  });
 });
