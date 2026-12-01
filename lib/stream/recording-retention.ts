@@ -72,6 +72,8 @@ const STREAM_COPY_DELETE_LIMIT = 50;
 const RUN_BUDGET_MS = 10 * 60 * 1000;
 /** An assembled upload no browser verified in this long is verified by the sweep. */
 const UNVERIFIED_UPLOAD_GRACE_MS = 10 * 60 * 1000;
+/** Pages of expired uploads one run reads, each past the inconclusive rows of the ones before. */
+const EXPIRED_UPLOAD_PAGES = 4;
 /** A settled upload row is kept this long for a resuming browser to read. */
 const SETTLED_UPLOAD_KEEP_MS = DAY_MS;
 /** An unnamed object younger than this may belong to a write whose row is not committed yet. */
@@ -897,26 +899,45 @@ function settledUploadWhere(now: Date) {
 /**
  * Expired OPEN or ASSEMBLED sessions: CAS to ABORTED, then release R2 outside any
  * transaction. An OPEN one is first aborted at R2 and read back; completed or inconclusive is not reaped.
+ * A page with inconclusive rows is followed by the next one without them, so they never hold back the
+ * rows behind; `updatedAt` stays untouched because it times an ASSEMBLED session's window.
  */
 async function reapExpiredUploads(run: StorageRun): Promise<void> {
-  const sessions = await findRecordingUploads(
-    expiredLiveUploadWhere(run.now),
-    run.limit,
-  );
-  for (const session of sessions) {
-    if (run.outOfTime()) return;
-    if (session.status === MultipartUploadStatus.OPEN) {
-      const check = await reconcileExpiredOpenUpload(session, run.deadline);
-      if (check.kind === "inconclusive") run.failures.push(check.failure);
-      if (check.kind === "inconclusive" || check.kind === "completed") continue;
-    }
-    const { aborted, failures } = await reapExpiredUpload(
-      session,
-      run.now,
-      run.deadline,
+  const inconclusive: string[] = [];
+  let settled = 0;
+  for (let page = 0; page < EXPIRED_UPLOAD_PAGES; page++) {
+    const where = expiredLiveUploadWhere(run.now);
+    const sessions = await findRecordingUploads(
+      inconclusive.length > 0
+        ? { AND: [where, { id: { notIn: inconclusive } }] }
+        : where,
+      run.limit,
     );
-    if (aborted) run.result.uploadsAborted++;
-    run.failures.push(...failures);
+    const skipped = inconclusive.length;
+    for (const session of sessions) {
+      if (run.outOfTime() || settled >= run.limit) return;
+      if (session.status === MultipartUploadStatus.OPEN) {
+        const check = await reconcileExpiredOpenUpload(session, run.deadline);
+        if (check.kind === "inconclusive") {
+          run.failures.push(check.failure);
+          inconclusive.push(session.id);
+          continue;
+        }
+        if (check.kind === "completed") {
+          settled++;
+          continue;
+        }
+      }
+      const { aborted, failures } = await reapExpiredUpload(
+        session,
+        run.now,
+        run.deadline,
+      );
+      settled++;
+      if (aborted) run.result.uploadsAborted++;
+      run.failures.push(...failures);
+    }
+    if (sessions.length < run.limit || inconclusive.length === skipped) return;
   }
 }
 
