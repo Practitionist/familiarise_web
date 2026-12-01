@@ -43,6 +43,7 @@ const recordingsPage = {
           state: "recorded",
           durationInMinutes: 30,
           catchUp: null,
+          shared: null,
           removed: null,
           declinedBy: null,
           keptUntil: null,

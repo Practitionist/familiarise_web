@@ -65,6 +65,9 @@ export const FileErrorCode = z.enum([
   "UPLOAD_EXPIRED",
   "UPLOAD_INCOMPLETE",
   "UPLOAD_FILE_MISMATCH",
+  "SHARE_SOURCE_SELF",
+  "SHARE_SOURCE_OTHER_PLAN",
+  "SHARE_SOURCE_NOT_STARTED",
   "RATE_LIMITED",
   "NETWORK",
   "MEDIA_UNPLAYABLE",
@@ -137,6 +140,9 @@ export const FILE_ERROR_STATUS: Record<
   UPLOAD_EXPIRED: 410,
   UPLOAD_INCOMPLETE: 409,
   UPLOAD_FILE_MISMATCH: 409,
+  SHARE_SOURCE_SELF: 409,
+  SHARE_SOURCE_OTHER_PLAN: 409,
+  SHARE_SOURCE_NOT_STARTED: 409,
   RATE_LIMITED: 429,
   SERVER_ERROR: 500,
 };
@@ -447,6 +453,21 @@ export function friendlyFileError(
         "Different file",
         "This file is different from the one this upload was started with. Choose the original file, or cancel and start again.",
       );
+    case "SHARE_SOURCE_SELF":
+      return copy(
+        "Pick another batch",
+        "A batch can't share recordings from itself.",
+      );
+    case "SHARE_SOURCE_OTHER_PLAN":
+      return copy(
+        "Not part of this plan",
+        "You can share recordings only from another batch of the same plan.",
+      );
+    case "SHARE_SOURCE_NOT_STARTED":
+      return copy(
+        "Nothing to share yet",
+        "That batch hasn't held a session yet, so it has no recordings to share.",
+      );
     case "RATE_LIMITED":
       return copy(
         "Too many requests",
@@ -549,6 +570,9 @@ export const FILE_ERROR_MESSAGE: Record<
   UPLOAD_EXPIRED: "The upload session expired.",
   UPLOAD_INCOMPLETE: "The upload's parts are incomplete.",
   UPLOAD_FILE_MISMATCH: "The file does not match the upload session.",
+  SHARE_SOURCE_SELF: "A run cannot share its own recordings.",
+  SHARE_SOURCE_OTHER_PLAN: "The source is not another run of the same plan.",
+  SHARE_SOURCE_NOT_STARTED: "The source has not held a session.",
   RATE_LIMITED: "Too many requests.",
   SERVER_ERROR: "Something went wrong.",
 };
