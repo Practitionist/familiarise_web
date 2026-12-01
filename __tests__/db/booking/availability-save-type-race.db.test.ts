@@ -3,41 +3,11 @@
  * its transaction. A switch that commits in between must make that save refuse,
  * so the switched hours survive.
  */
+import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, HOUR_MS, seedHost } from "./harness";
-
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
-  getSession: async () => ({ user: sessionUser.current }),
-}));
-jest.mock("../../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: () => undefined,
-}));
-
-// The route's seam between its profile read and its transaction: a one-shot
-// hook runs there, standing in for a second request that commits first.
-const beforeNextTransaction: { current: (() => Promise<void>) | null } = {
-  current: null,
-};
-jest.mock("../../../lib/db/serializable-retry", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../lib/db/serializable-retry")
-  >("../../../lib/db/serializable-retry");
-  return {
-    ...actual,
-    withSerializableRetry: async <T>(
-      fn: () => Promise<T>,
-      maxRetries?: number,
-    ) => {
-      const hook = beforeNextTransaction.current;
-      beforeNextTransaction.current = null;
-      if (hook) await hook();
-      return actual.withSerializableRetry(fn, maxRetries);
-    },
-  };
-});
-
+import { nextTransactionHook, sessionUser } from "./harness-edges";
 import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
 
 /** The digest the settings page loads with the hours it shows. */
@@ -104,7 +74,7 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
     ],
   };
   const digest = await loadedDigest(host.consultantProfileId);
-  beforeNextTransaction.current = async () => {
+  nextTransactionHook.current = async () => {
     const switched = await save(
       host.consultantProfileId,
       domainId,

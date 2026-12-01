@@ -4,6 +4,7 @@
  * committed after the early read refuses the request and writes nothing, and
  * two concurrent requests cannot both take the last place under the cap.
  */
+import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -25,45 +26,6 @@ jest.mock("../../../lib/payments/index", () => ({
   }),
   cancelPaymentIntent: jest.fn(async () => undefined),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
-}));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
-);
-jest.mock("../../../lib/auth-server", () => ({
-  getSession: async () => ({
-    user: jest.requireActual("./harness-edges").sessionUser.current,
-  }),
-}));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("./harness-edges").rateLimitMock(),
-  trialRequestRefusal: async () => null,
-  spendTrialRequest: async () => undefined,
-}));
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule({
-    success: true,
-  }),
-);
-jest.mock("../../../lib/email/render", () => ({
-  __esModule: true,
-  renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
-}));
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
-);
 
 /** Runs once, right after a door takes the expert's request-cap lock: after its early read. */
 const afterCapLock: { current: (() => Promise<void>) | null } = {

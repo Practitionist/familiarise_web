@@ -140,3 +140,27 @@ export function renderedEmailMock(): object {
     renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
   };
 }
+
+/** A one-shot hook run between a route's first reads and its transaction, standing in for a request that commits first. */
+export const nextTransactionHook = {
+  current: null as null | (() => Promise<void>),
+};
+
+/** `withSerializableRetry` that first runs and clears `nextTransactionHook`. */
+export function serializableRetryWithHookMock(): object {
+  const actual = jest.requireActual<
+    typeof import("../../../lib/db/serializable-retry")
+  >("../../../lib/db/serializable-retry");
+  return {
+    ...actual,
+    withSerializableRetry: async <T>(
+      fn: () => Promise<T>,
+      maxRetries?: number,
+    ) => {
+      const hook = nextTransactionHook.current;
+      nextTransactionHook.current = null;
+      if (hook) await hook();
+      return actual.withSerializableRetry(fn, maxRetries);
+    },
+  };
+}
