@@ -126,7 +126,7 @@ export function uploadRejectCopy(
     case "ENCRYPTED":
       return "This file is copy-protected. Export an unprotected H.264 MP4.";
     case "MOOV_TOO_LARGE":
-      return "This file's index is too large. Export it again as an H.264 MP4.";
+      return "We couldn't reach this file's index: it is too large or too far into the file. Export it again as an H.264 MP4 with fast start.";
     case "TRUNCATED":
       return "This file is incomplete or damaged. Export it again and retry.";
     case "SIZE_MISMATCH":

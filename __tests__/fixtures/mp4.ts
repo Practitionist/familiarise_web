@@ -42,13 +42,20 @@ export const visual = (type: string) =>
   box(type, zeros(6), u16(1), zeros(16), u16(1280), u16(720), zeros(50));
 export const audioEntry = (type: string) =>
   box(type, zeros(6), u16(1), zeros(20));
-export const trak = (handler: string, entry: Uint8Array) =>
+/** A sample-size table declaring `count` samples of `size` bytes each. */
+export const stsz = (count: number, size = 1024) =>
+  box("stsz", fullBox(0), u32(size), u32(count));
+/** A track whose sample table holds `samples` samples; 0 is an initialisation segment's empty table. */
+export const trak = (handler: string, entry: Uint8Array, samples = 1) =>
   box(
     "trak",
     box(
       "mdia",
       box("hdlr", fullBox(0), u32(0), ascii(handler), zeros(12), ascii("x\0")),
-      box("minf", box("stbl", box("stsd", fullBox(0), u32(1), entry))),
+      box(
+        "minf",
+        box("stbl", box("stsd", fullBox(0), u32(1), entry), stsz(samples)),
+      ),
     ),
   );
 export const video = (type = "avc1") => trak("vide", visual(type));
