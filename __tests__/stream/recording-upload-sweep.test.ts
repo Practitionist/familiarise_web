@@ -564,7 +564,7 @@ describe("assembled uploads no browser verified", () => {
     expect(
       Date.now() - (where.updatedAt.lt?.getTime() ?? 0),
     ).toBeGreaterThanOrEqual(10 * MIN);
-    expect(mockVerify).toHaveBeenCalledWith(s, "host-1", expect.any(Date));
+    expect(mockVerify).toHaveBeenCalledWith(s, "host-1");
     expect(result).toMatchObject({ uploadsVerified: 1, failed: 0 });
   });
 

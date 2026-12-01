@@ -946,7 +946,6 @@ async function verifyAbandonedUploads(run: StorageRun): Promise<void> {
       const outcome = await verifyRecordingUpload(
         session,
         session.uploadedById,
-        run.now,
       );
       if (outcome.kind === "done") run.result.uploadsVerified++;
       if (outcome.kind === "rejected") run.result.uploadsRejected++;
