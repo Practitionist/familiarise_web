@@ -1628,3 +1628,29 @@ describe("the TDS date is the first submission, not the claim", () => {
     expect(payout.gatewayPayoutId).toBe("pout_1");
   });
 });
+
+it("a serialization conflict that outlasts the claim's retries leaves the payout APPROVED with its earnings batched", async () => {
+  const payout = addPayout("op_1");
+  const { Prisma } = jest.requireActual("@prisma/client");
+  // Postgres rolls every attempt back, so nothing the claim wrote commits.
+  (mockDb.$transaction as jest.Mock).mockImplementation(async () => {
+    throw new Prisma.PrismaClientKnownRequestError("write conflict", {
+      code: "P2034",
+      clientVersion: "test",
+    });
+  });
+
+  const run = await processPendingOrgPayouts();
+  (mockDb.$transaction as jest.Mock).mockImplementation(
+    async (fn: (tx: unknown) => unknown) => fn(mockDb),
+  );
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(payout).toMatchObject({ status: "APPROVED", tdsDeductedAt: null });
+  expect(mockStatusTrail.op_1).toEqual(["APPROVED"]);
+  expect(earningsOf("op_1").map((e) => e.status)).toEqual([
+    "BATCHED",
+    "BATCHED",
+  ]);
+  expect(run.errors).toEqual([expect.stringContaining("op_1")]);
+});
