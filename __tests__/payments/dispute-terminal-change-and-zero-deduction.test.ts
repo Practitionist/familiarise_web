@@ -133,6 +133,32 @@ jest.mock("@/lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: jest.fn(),
   handlePaymentFailure: jest.fn(),
 }));
+/** Every call into the booking's half of a dispute, and whether a transaction was open. */
+const mockBookingCalls: Array<{
+  did: "freeze" | "verdict";
+  args: Row;
+  inTx: boolean;
+}> = [];
+jest.mock("@/lib/booking/dispute-freeze", () => {
+  const actual = jest.requireActual<
+    typeof import("@/lib/booking/dispute-freeze")
+  >("@/lib/booking/dispute-freeze");
+  return {
+    ...actual,
+    freezePlanForDispute: (
+      ...a: Parameters<typeof actual.freezePlanForDispute>
+    ) => {
+      mockBookingCalls.push({ did: "freeze", args: a[1], inTx: mockTxOpen() });
+      return actual.freezePlanForDispute(...a);
+    },
+    applyDisputeVerdictToBooking: (
+      ...a: Parameters<typeof actual.applyDisputeVerdictToBooking>
+    ) => {
+      mockBookingCalls.push({ did: "verdict", args: a[1], inTx: mockTxOpen() });
+      return actual.applyDisputeVerdictToBooking(...a);
+    },
+  };
+});
 
 import { razorpayWebhookEnvelopeSchema } from "@/schemas/webhooks/razorpay";
 import { processRazorpayWebhookEvent } from "@/app/api/webhooks/razorpay-dispatch";
@@ -346,6 +372,7 @@ beforeEach(() => {
   world.events.length = 0;
   world.marks.length = 0;
   mockTelemetry.length = 0;
+  mockBookingCalls.length = 0;
   abortNextCommit = false;
   bookingJournalMissing = false;
   holds.consultant.length = 0;
@@ -641,6 +668,119 @@ describe("a dispute first seen already decided", () => {
     expect(shares()).toEqual(Array(4).fill(["REFUNDED", 120_000]));
     expect(holds.holds).toHaveLength(4);
     expect(holds.holds.every((h) => h.releasedAt !== null)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The booking's half: one verdict per outcome, a freeze only for a live dispute.
+// ---------------------------------------------------------------------------
+
+describe("what a dispute event does to the booking its payment bought", () => {
+  const SUB = { id: "disp_sub", payment_id: "pay_gw_pay_sub", amount: 600_000 };
+  const created = (status: string, amountDeducted: number | null) =>
+    deliver("payment.dispute.created", {
+      ...SUB,
+      status,
+      phase: "chargeback",
+      amount_deducted: amountDeducted,
+    });
+  const bookingCalls = () =>
+    mockBookingCalls.map((call) => [
+      call.did,
+      call.did === "verdict" ? call.args.settledAs : null,
+      call.inTx,
+    ]);
+
+  test.each([
+    ["lost", 600_000],
+    ["charge_refunded", 600_000],
+    ["closed", 250_000],
+  ])(
+    "first seen %s with %i deducted: the booking's verdict runs once, in the transaction that records the dispute, nothing is frozen, and a replay runs nothing",
+    async (status, amountDeducted) => {
+      seedSubscription();
+
+      await created(status, amountDeducted);
+
+      expect(bookingCalls()).toEqual([["verdict", "lost", true]]);
+      expect(mockBookingCalls[0].args).toMatchObject({
+        paymentId: "pay_sub",
+        disputeRowId: world.disputes[0].id,
+      });
+
+      await created(status, amountDeducted);
+
+      expect(bookingCalls()).toEqual([["verdict", "lost", true]]);
+    },
+  );
+
+  test.each([
+    ["won", 0],
+    ["warning_closed", 0],
+    ["closed", 0],
+  ])(
+    "first seen %s: the booking is not touched, by a verdict or by a freeze",
+    async (status, amountDeducted) => {
+      seedSubscription();
+
+      await created(status, amountDeducted);
+      await created(status, amountDeducted);
+
+      expect(world.disputes).toHaveLength(1);
+      expect(bookingCalls()).toEqual([]);
+    },
+  );
+
+  test("a first-seen loss deferred for its journal touches no booking; the delivery that records it runs the verdict once", async () => {
+    seedSubscription();
+    bookingJournalMissing = true;
+
+    const deferred = await handleDisputeCreated(
+      SUB.id,
+      SUB.payment_id,
+      SUB.amount,
+      "INR",
+      "Goods not received",
+      "lost",
+      null,
+      false,
+      { isRedrive: true, phase: "chargeback", amountDeductedPaise: 600_000 },
+    );
+
+    expect(deferred).toBeInstanceOf(DeferSignal);
+    expect(bookingCalls()).toEqual([]);
+
+    bookingJournalMissing = false;
+    await created("lost", 600_000);
+
+    expect(bookingCalls()).toEqual([["verdict", "lost", true]]);
+  });
+
+  test("created live: the freeze is applied in the recording transaction, and the verdict that follows runs once", async () => {
+    seedSubscription();
+
+    await created("open", 0);
+
+    expect(bookingCalls()).toEqual([["freeze", null, true]]);
+    expect(mockBookingCalls[0].args).toMatchObject({
+      paymentId: "pay_sub",
+      disputeRowId: world.disputes[0].id,
+    });
+
+    const lost = { ...SUB, status: "lost", phase: "chargeback" };
+    await deliver("payment.dispute.lost", {
+      ...lost,
+      amount_deducted: 600_000,
+    });
+    await deliver("payment.dispute.lost", {
+      ...lost,
+      amount_deducted: 600_000,
+    });
+
+    expect(bookingCalls()).toEqual([
+      ["freeze", null, true],
+      ["verdict", "lost", true],
+    ]);
   });
 });
 

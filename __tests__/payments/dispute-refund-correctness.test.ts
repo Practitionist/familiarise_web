@@ -385,27 +385,6 @@ describe("a dispute freezes the booking its payment bought", () => {
     expect(freezePlanForDispute).not.toHaveBeenCalled();
     expect(applyDisputeVerdictToBooking).not.toHaveBeenCalled();
   });
-
-  it.each(["lost", "charge_refunded"])(
-    "a dispute first seen already %s ends the booking in the transaction that records it",
-    async (status) => {
-      await open("disp_decided", status);
-
-      expect(freezePlanForDispute).not.toHaveBeenCalled();
-      expect(applyDisputeVerdictToBooking).toHaveBeenCalledTimes(1);
-      expect(applyDisputeVerdictToBooking.mock.calls[0][1]).toMatchObject({
-        paymentId: "pay_db_f",
-        settledAs: "lost",
-      });
-      expect(
-        applyDisputeVerdictToBooking.mock.invocationCallOrder[0],
-      ).toBeLessThan(mockCommitted.mock.invocationCallOrder[0]);
-
-      // The replay finds the row and applies nothing again.
-      await open("disp_decided", status);
-      expect(applyDisputeVerdictToBooking).toHaveBeenCalledTimes(1);
-    },
-  );
 });
 
 describe("PM-13 — handleRefundCreated drops orphan refund.failed", () => {

@@ -1554,25 +1554,12 @@ export async function handleDisputeCreated(
           );
         }
 
-        // A dispute first seen already decided against the platform never
-        // froze anything and gets no later verdict event: the booking ends here.
-        const createdAt = new Date();
-        if (created.status === "LOST" || created.status === "CHARGE_REFUNDED") {
-          await applyDisputeVerdictToBooking(tx, {
-            paymentId: payment.id,
-            disputeRowId: created.id,
-            settledAs: "lost",
-            now: createdAt,
-          });
-        }
-        // One that arrives decided any other way freezes nothing.
-        stagedFreeze = DISPUTE_INACTIVE_FOR_GATING.includes(created.status)
-          ? null
-          : await freezePlanForDispute(tx, {
-              paymentId: payment.id,
-              disputeRowId: created.id,
-              now: createdAt,
-            });
+        // Recorded live: the plan the payment bought is frozen in this transaction.
+        stagedFreeze = await freezePlanForDispute(tx, {
+          paymentId: payment.id,
+          disputeRowId: created.id,
+          now: new Date(),
+        });
 
         const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
         const notifications = await notifyDisputeCreated(
