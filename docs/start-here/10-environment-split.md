@@ -2,7 +2,7 @@
 type: explanation
 audience: intern
 status: live
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-02
 ---
 
 # The environment split: what differs between local, previews, the branch deploy and production
@@ -93,9 +93,9 @@ The live rows drifted once: three accounts had been enrolled by hand through the
 
 ## 7. What the database split unblocks
 
-The plan to give previews, the branch deploy and local checkouts their own Supabase project is written up in [the database split plan](../deployment/db-split-plan.md). It is **planned**, gated on the Supabase Pro upgrade, and it must be done before the first live Razorpay key goes in (owner decision of 2026-12-01; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)). The reason is money, not traffic: the shared database holds test-mode earnings and owed-refund markers that would be paid with real money once live payouts are on. Once it lands:
+The plan is written up in [the database split plan](../deployment/db-split-plan.md). By the owner decision of 2026-12-02 it uses two Supabase projects, not branching. Production moves to a **new** project that starts empty and is built with `prisma migrate deploy` from the versioned migration history, so it waits for the cutover to versioned migrations **(planned)**. Today's shared project stays where it is and becomes the dev and preview database: deploy previews, the branch deploy and local checkouts keep pointing at it, and its test rows stay there. The split is gated on the Supabase Pro upgrade and that cutover, and it must be done before the first live Razorpay key goes in (owner decision of 2026-12-01; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)). The reason is money, not traffic: the shared database holds test-mode earnings and owed-refund markers that would be paid with real money once live payouts are on, so Gate 1's inventories run on the new production project and must return nothing. Once it lands:
 
-- A preview's back office would read only synthetic data, so a leaked preview credential would no longer reach customers. Relaxing operator 2FA on previews could then be reconsidered as a product choice, not ruled out as a security hole.
+- A preview's back office would read only the dev project's test and seed data, never a customer's, so a leaked preview credential would no longer reach customers. Relaxing operator 2FA on previews could then be reconsidered as a product choice, not ruled out as a security hole.
 - Previews could run background jobs against their own data, instead of refusing every job.
 - The seed and the repair script would run against a dev database, so nobody would have to write to production to reset a QA account.
 - The load test, which would otherwise load production's connection pool, could run.
