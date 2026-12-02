@@ -14,7 +14,7 @@ All amounts are integer paise. In every example the debits equal the credits, be
 
 ## 1. The journal vocabulary
 
-`LedgerTransactionKind` has sixteen values. Each posting carries one, plus a structured `idempotencyKey` so a repeat call is a no-op.
+`LedgerTransactionKind` has sixteen values. Each posting carries one, plus a structured `idempotencyKey` so an identical repeat call is a no-op.
 
 | Kind                 | Idempotency keys                                                                                                                                                                      | Posted by                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,7 +43,7 @@ There is no `OVERAGE` kind. A charge-the-organisation overage rides the invoice 
 
 1. Rejects an empty set, and any posting whose amount is not a positive integer.
 2. Sums debits and credits and throws `LedgerImbalanceError` unless they match, writing nothing.
-3. Returns `{ created: false }` if the key is already posted. The unique index is the hard guard under the fast-path read: two racing callers both pass the read, one insert wins, and the loser's transaction aborts and its retry finds the winner.
+3. Returns `{ created: false }` if the key is already posted with the same kind, links and per-account totals, and throws `LedgerReplayConflictError` if it was posted with anything else (see [replay equality](06-integrity-and-reconciliation.md#journal-balance-and-replay-equality)). The unique index is the hard guard under the fast-path read: two racing callers both pass the read, one insert wins, and the loser's transaction aborts; on the base client the loser re-reads the winner and compares it the same way.
 4. Resolves each account by upserting its deterministic id, sequentially, because concurrent writes on the single pooled connection (`PG_POOL_MAX=1`) would deadlock.
 5. Composes with the caller's transaction when given a `tx`, so the money lines and the business write commit together or not at all.
 
@@ -214,7 +214,7 @@ Completion of a payout posts `Dr <CONSULTANT_PAYABLE or ORG_PAYABLE> gross`, `Cr
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Every transaction balances                                 | `postLedgerTxn` and `ledger_txn_balanced` at `COMMIT`                                    | `__tests__/payments/multi-party-booking-journal.test.ts` | None; uncommittable                                                                            |
 | Entries are positive and immutable                         | `ledger_entry_amount_positive`, `ledger_entry_immutable`, `ledger_transaction_immutable` | none (database)                                          | A counter-transaction                                                                          |
-| One event posts once                                       | Unique `idempotencyKey` plus the fast-path read                                          | none (unique index)                                      | None                                                                                           |
+| One event posts once, with one set of lines                | Unique `idempotencyKey`; `LedgerReplayConflictError` for a different replay              | `__tests__/payments/ledger-post-replay.test.ts`          | A compensating journal under its own key                                                       |
 | A refund reverses its booking exactly when it completes it | `completesFullRefund` and `refundReversalBasis` in `applyRefundCascade`                  | `__tests__/payments/refund-discount-reversal.test.ts`    | `reconcile-refunds` re-drives an uncascaded refund                                             |
 | A failed reversal posting never half-applies a refund      | The cascade rethrows; the Serializable transaction rolls back                            | `__tests__/payments/refund-operation.test.ts`            | Gateway redelivery or `reconcile-refunds`                                                      |
 | Earnings agree with the booking journal                    | Detected by `reconcile-ledgers` as `EARNINGS_LEDGER_DRIFT`                               | none                                                     | A correcting transaction ([ledger drift runbook](../70-operations/06-ledger-drift-runbook.md)) |

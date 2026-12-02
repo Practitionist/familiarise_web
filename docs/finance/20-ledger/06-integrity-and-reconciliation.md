@@ -3,14 +3,14 @@ title: Ledger integrity and reconciliation
 type: reference
 audience: engineers and on-call operators who own the books
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-02
 ---
 
 # Ledger integrity and reconciliation
 
 The journal is the source of truth for money. A few numbers are cached beside it for speed, such as the wallet balance and the amount columns on earnings, and a few counters are denormalised, such as engagements used and active seat counts. A cache is only safe if something independently re-derives it and raises an alarm when it drifts. That something is the ledger auditor, `runReconcileLedgers` in `scripts/reconcile/reconcile-ledgers.ts`. It is read-only: it writes one `LedgerReconciliationReport` row per logical audit and never touches an audited table. Its single protective side effect is that a wallet whose cache disagrees with the journal has its discretionary spend frozen until a person repairs it.
 
-This page has three jobs. It lists which invariants Postgres already enforces, so nobody writes a JavaScript sweep that re-checks them. It lists what the auditor checks instead. And it says what to do when a finding fires.
+This page has four jobs. It lists which invariants Postgres already enforces, so nobody writes a JavaScript sweep that re-checks them. It says what the poster guarantees when a key is replayed. It lists what the auditor checks instead. And it says what to do when a finding or a replay conflict fires.
 
 ## What Postgres already guarantees
 
@@ -31,6 +31,26 @@ The rule in `AGENTS.md` is that an invariant the database enforces at commit is 
 | A TDS record has exactly one deductee, on the right rail                                | `tds_record_deductee_xor`, `tds_record_payout_rail_matches` (`check-constraints.sql`)                                         | No TDS-shape sweep                                                                        |
 
 Everything below is what Postgres cannot see: a cache against the journal, a counter against its rows, an external vendor against the books.
+
+## Journal balance and replay equality
+
+These are two separate guarantees, enforced in two places.
+
+- **Balance.** The `ledger_txn_balanced` constraint trigger proves at `COMMIT` that every journal's debits equal its credits. It knows nothing about a journal that was posted earlier under the same key.
+- **Replay equality.** `postLedgerTxn` (`lib/payments/ledger/post.ts`) decides what a second request under an already-posted `idempotencyKey` means. A replay is a no-op only when it asks for the same economic content as the stored journal: the same `kind`, the same linked `paymentId`, `invoiceId` and `payoutId`, and the same totals per account and direction in integer paise. Posting order, splitting one account's amount across several lines, and the free-text `description` do not count. Any other replay throws `LedgerReplayConflictError` (code `LEDGER_REPLAY_CONFLICT`), which carries the key and both sides' per-account totals. The caller's transaction rolls back, so the status move it was paired with (a refund marked done, a payout marked completed) does not commit either. The conflict is reported to Sentry once per key per process (`op: ledger.replay-conflict`).
+
+A balanced replay can still be wrong, which is why the second check exists. Key `refund:abc` first posts `Dr CONSULTANT_PAYABLE 80,000`, `Dr PLATFORM_FEE 20,000`, `Cr GATEWAY_CLEARING 1,00,000` (₹800 + ₹200 against ₹1,000). A retry that recomputes ₹700 + ₹300 is balanced, touches the same accounts and has the same ₹1,000 total, but it would leave the expert's payable ₹100 different from what the retrying caller believes it booked. The poster refuses it, and the refund stays unmarked until someone decides which figure is right.
+
+The same comparison runs when two posters race. The fast-path read finds nothing, both insert, and the unique index on the key fails the loser with `P2002`. On the base client the loser re-reads the winner and is either a no-op or a conflict, exactly as above. Inside an interactive transaction Postgres has already aborted the loser's transaction, so no read is attempted and the original `P2002` propagates for the caller to roll back.
+
+### What a conflict means and what an operator does
+
+A conflict says the code computed different money for the same event. The posted journal stands, is immutable (`ledger_entry_immutable`, `ledger_transaction_immutable`), and nothing under the key will ever change.
+
+1. **Find where it surfaced.** A webhook handler stores the error on its `WebhookEvent` row, and `sweep-stuck-webhook-events` re-drives it until it is stamped `gave up:` after 168 hours. A writer that records ledger failures (the refund cascade, booking earnings, payout clawbacks) also writes a `LEDGER` system error. An ops door answers an error, except the wallet adjustment door, which answers 409 `IDEMPOTENCY_KEY_REUSED`. The Sentry event names the key and both sides.
+2. **Decide which side is right.** Compare the stored totals with the requested ones and with the source rows (the refund, the earnings, the gateway report).
+3. **If the posted journal is wrong, correct it with a separately authorised compensating journal.** It is a new balanced `LedgerTransaction` under its own key, linked to the same payment, invoice or payout, whose description names the original key, and it moves only the difference (in the example, `Dr PLATFORM_FEE 10,000` and `Cr CONSULTANT_PAYABLE 10,000` if ₹700 + ₹300 was right). Never reuse the original key and never edit an entry.
+4. **Then let the stuck caller finish.** A caller that only recomputes will conflict again; it finishes once its inputs reproduce the posted journal, or once an operator completes the step it was paired with by hand.
 
 ## What the auditor checks
 
@@ -119,15 +139,17 @@ The auditor compares caches with the journal. It does not check the `GATEWAY_CLE
 
 ## Rules and their enforcers
 
-| Rule                                                              | Enforcer                                                                                                                          | Test                                                       | Repair                                                                   |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| A known finding cannot keep the run red forever or hide a new one | Fingerprint, expiry and fail-on-malformed rules in `ledger-findings-baseline.ts`                                                  | `__tests__/payments/ledger-findings-baseline.test.ts`      | Fix the finding or renew the entry with a reason                         |
-| A drifted wallet cannot be spent                                  | `isWalletFrozen` in `lib/payments/wallet-freeze.ts`, read in the checkout transaction                                             | `__tests__/maintenance/ledger-drift-response.test.ts`      | Correcting journal; the next audit or the unfreeze door lifts the freeze |
-| An unfreeze cannot hide a live drift                              | The `WALLET_STILL_DRIFTED` re-check in the unfreeze route                                                                         | `__tests__/enterprise/wallet-doors.test.ts`                | Post the correcting journal first                                        |
-| Two audits do not overlap while the lease can be taken            | `withCronLock("reconcile-ledgers")`, a fail-closed Postgres lease shared by admin and scheduled callers; a held lease returns 409 | `__tests__/payments/admin-reconcile-ledgers-async.test.ts` | Wait for the running audit                                               |
+| Rule                                                              | Enforcer                                                                                                                          | Test                                                                                              | Repair                                                                   |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A known finding cannot keep the run red forever or hide a new one | Fingerprint, expiry and fail-on-malformed rules in `ledger-findings-baseline.ts`                                                  | `__tests__/payments/ledger-findings-baseline.test.ts`                                             | Fix the finding or renew the entry with a reason                         |
+| A drifted wallet cannot be spent                                  | `isWalletFrozen` in `lib/payments/wallet-freeze.ts`, read in the checkout transaction                                             | `__tests__/maintenance/ledger-drift-response.test.ts`                                             | Correcting journal; the next audit or the unfreeze door lifts the freeze |
+| An unfreeze cannot hide a live drift                              | The `WALLET_STILL_DRIFTED` re-check in the unfreeze route                                                                         | `__tests__/enterprise/wallet-doors.test.ts`                                                       | Post the correcting journal first                                        |
+| Two audits do not overlap while the lease can be taken            | `withCronLock("reconcile-ledgers")`, a fail-closed Postgres lease shared by admin and scheduled callers; a held lease returns 409 | `__tests__/payments/admin-reconcile-ledgers-async.test.ts`                                        | Wait for the running audit                                               |
+| A posted key is never replayed with different money               | `LedgerReplayConflictError` in `postLedgerTxn`; the caller's transaction rolls back                                               | `__tests__/payments/ledger-post-replay.test.ts`, `__tests__/db/ledger-replay-conflict.db.test.ts` | A compensating journal under its own key                                 |
 
 ## Where in code
 
+- `lib/payments/ledger/post.ts` — `postLedgerTxn`, `LedgerReplayConflictError`.
 - `scripts/reconcile/reconcile-ledgers.ts` — `runReconcileLedgers`, `RECONCILE_FINDING_KINDS`, `walletDriftFindings`.
 - `scripts/reconcile/ledger-findings-baseline.ts` — the baseline entries and `evaluateLedgerBaseline`.
 - `scripts/reconcile/ledger-drift-response.ts` — `respondToLedgerDrift`, `reportWalletDriftFreeze`.
@@ -148,4 +170,5 @@ The auditor compares caches with the journal. It does not check the `GATEWAY_CLE
 - **A separate background driver** looped the cleanup route. Scheduled progress now belongs to bounded canonical slices; there is no background loop or parallel scheduler for this auditor.
 - **A baseline keyed to one entity id** excused a finding by kind and one id, so the same row with a changed amount stayed hidden. The current baseline pins kind, delta and every identifier.
 - **Application sweeps over database-enforced invariants** (`LEDGER_TXN_IMBALANCE`, `PAYMENT_LEG_SUM_MISMATCH`, `INVOICE_TOTAL_MISMATCH`, `LEDGER_ACCOUNT_NON_INR`) were removed. The triggers and CHECKs in `prisma/sql/` are the enforcers, and a second copy in JavaScript is only weaker.
+- **A replay compared only the debit total and the set of account ids**, and returned `created: false` even when it differed, reporting the mismatch without refusing it. Swapped directions or paise moved between the same accounts passed as a duplicate. The current poster compares per-account totals, kind and links, and throws.
 - **The trigger name `ledger_balance_check`** appears in older documents and comments. The trigger is `ledger_txn_balanced`.
