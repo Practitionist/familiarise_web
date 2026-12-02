@@ -853,11 +853,11 @@ stateDiagram-v2
     state "Consultation / Subscription" as CS {
         [*] --> PENDING: Created
         PENDING --> APPROVED: Approved
-        PENDING --> APPROVED_PENDING_PAYMENT: Approved, awaiting payment
-        APPROVED_PENDING_PAYMENT --> APPROVED: Payment captured
+        PENDING --> APPROVED_PENDING_PAYMENT: Approved, awaiting payment (consultation only)
+        APPROVED_PENDING_PAYMENT --> APPROVED: Payment captured (consultation only)
         APPROVED --> CANCELLED: Cancelled
         PENDING --> CANCELLED: Cancelled
-        APPROVED_PENDING_PAYMENT --> CANCELLED: Cancelled
+        APPROVED_PENDING_PAYMENT --> CANCELLED: Cancelled (consultation only)
         PENDING --> REJECTED: Rejected
 
         state CANCELLED {
