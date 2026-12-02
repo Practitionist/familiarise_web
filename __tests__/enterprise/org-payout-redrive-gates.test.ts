@@ -1425,6 +1425,27 @@ describe("an approved payout already bound to a gateway payout", () => {
   );
 });
 
+describe("the re-drive binds a payout found by its reference", () => {
+  it("only while the row still has no gateway id: one bound while the lookup was out is kept", async () => {
+    const payout = addPayout("op_1", {
+      status: "PROCESSING",
+      updatedAt: new Date(Date.now() - 2 * HOUR),
+    });
+    listPayouts.mockImplementation(async () => {
+      payout.gatewayPayoutId = "pout_bound_meanwhile";
+      return {
+        entity: "collection",
+        items: [{ id: "pout_found", reference_id: "op_1" }],
+      };
+    });
+
+    await processPendingOrgPayouts();
+
+    expect(payout.gatewayPayoutId).toBe("pout_bound_meanwhile");
+    expect(createPayout).not.toHaveBeenCalled();
+  });
+});
+
 describe("one run, bounded gateway reads and a fair queue", () => {
   it("reads the RazorpayX balance once per run, however many payouts", async () => {
     addPayout("op_1");

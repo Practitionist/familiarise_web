@@ -1959,10 +1959,12 @@ async function redriveSingleOrgPayoutRow(
     }
     if (lookup.kind === "found") {
       gatewayPayoutId = lookup.providerPayoutId;
-      await prisma.organizationPayout.update({
-        where: { id: p.id },
+      // Bound only to a row still without one; another writer's bind stands and the next pass reads it.
+      const bound = await prisma.organizationPayout.updateMany({
+        where: { id: p.id, gatewayPayoutId: null },
         data: { gatewayPayoutId },
       });
+      if (bound.count === 0) return;
     } else if (lookup.kind === "none") {
       // The re-drive only reconciles: the stuck-payout job retries this row in place, through the send gate.
       return;
