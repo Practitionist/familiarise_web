@@ -23,6 +23,9 @@ import {
 import { buildSupportContext } from "../../../lib/support/context";
 import { runSupportTurn } from "../../../lib/support/service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 /** A paid consultation whose call is live now: the learner holds a seat, the host's 80,000-paise earning waits. */
 async function seedLiveConsultation() {

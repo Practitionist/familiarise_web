@@ -136,6 +136,7 @@ export async function resolveCaseChat(
 ): Promise<CaseChat> {
   const appointment = supportCase.appointmentId
     ? await db.appointment.findFirst({
+        relationLoadStrategy: "join",
         where: { id: supportCase.appointmentId, deletedAt: null },
         select: APPOINTMENT_CHAT_SELECT,
       })
