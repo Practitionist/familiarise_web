@@ -182,7 +182,7 @@ CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
   >"$WORK/schema.sql" || die "prisma migrate diff failed"
 psql_file "$WORK/schema.sql" || die "schema load failed"
 echo "schema loaded"
-for sidecar in check-constraints ledger-triggers payment-legs-triggers analytics-views; do
+for sidecar in check-constraints ledger-triggers payment-legs-triggers analytics-views database-settings; do
   psql_file "prisma/sql/$sidecar.sql" || die "sidecar $sidecar.sql failed to load"
   echo "sidecar loaded: $sidecar"
 done

@@ -74,6 +74,9 @@ const adapter = new PrismaPg({
     PG_QUERY_TIMEOUT_MS > 1000
       ? PG_QUERY_TIMEOUT_MS - 1000
       : Math.max(1, Math.floor(PG_QUERY_TIMEOUT_MS * 0.8)),
+  // Sessions must be UTC: the adapter drops every timestamp's offset. The transaction
+  // pooler drops this start-up option; prisma/sql/database-settings.sql covers it there.
+  options: "-c timezone=UTC",
   // pg.Pool defaults to 10 clients PER function instance; at Netlify's 125
   // concurrent invocations that can dwarf Supavisor's client cap. Set
   // PG_POOL_MAX=1 (or 2) in serverless deploy env; unset = pg default for

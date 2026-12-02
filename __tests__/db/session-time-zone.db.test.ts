@@ -1,0 +1,218 @@
+/**
+ * Sessions are UTC, and the check says so loudly when one is not. The second
+ * client is a private pool whose own connection runs SET TIME ZONE, so the
+ * shared pool never sees another zone.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import { Pool } from "pg";
+
+import prisma from "../../lib/prisma";
+import { applySidecarStatements } from "../../scripts/db/apply-sidecar-statements";
+import {
+  readSessionTimeZone,
+  sessionTimeZoneProblems,
+} from "../../scripts/db/session-time-zone";
+import { splitSqlStatements } from "../../scripts/db/sql-chunks";
+import { seedUser } from "./seed";
+
+const INSTANT = new Date("2026-12-02T10:00:00.000Z");
+const KOLKATA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+let kolkataPool: Pool;
+let kolkata: PrismaClient;
+
+beforeAll(() => {
+  kolkataPool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: 1,
+  });
+  kolkataPool.on("connect", (client) => {
+    void client.query("SET TIME ZONE 'Asia/Kolkata'");
+  });
+  kolkata = new PrismaClient({ adapter: new PrismaPg(kolkataPool) });
+});
+
+afterAll(async () => {
+  await kolkata.$disconnect();
+  await kolkataPool.end();
+});
+
+/** The stored instants as epoch milliseconds, which no session zone changes. */
+async function storedEpochs(userId: string) {
+  const [row] = await prisma.$queryRaw<
+    { banExpires: number; termsAcceptedAt: number }[]
+  >`
+    SELECT (extract(epoch FROM "banExpires") * 1000)::float8 AS "banExpires",
+           (extract(epoch FROM "termsAcceptedAt") * 1000)::float8 AS "termsAcceptedAt"
+    FROM "users" WHERE id = ${userId}`;
+  return row;
+}
+
+describe("the application's Prisma client", () => {
+  it("runs in UTC on a database whose own setting is UTC", async () => {
+    const tz = await readSessionTimeZone((sql) => prisma.$queryRawUnsafe(sql));
+    expect(tz.sessionZone).toMatch(/^(Etc\/)?UTC$/i);
+    expect(tz.databaseZone).toMatch(/^(Etc\/)?UTC$/i);
+    expect(sessionTimeZoneProblems(tz)).toEqual([]);
+  });
+
+  it("stores and reads back the same instant in a timestamptz and a timestamp column", async () => {
+    const { userId } = await seedUser();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
+    });
+
+    const read = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { banExpires: true, termsAcceptedAt: true },
+    });
+    expect(read.banExpires?.toISOString()).toBe(INSTANT.toISOString());
+    expect(read.termsAcceptedAt?.toISOString()).toBe(INSTANT.toISOString());
+    expect(await storedEpochs(userId)).toEqual({
+      banExpires: INSTANT.getTime(),
+      termsAcceptedAt: INSTANT.getTime(),
+    });
+  });
+});
+
+it("the sidecar applies inside the applier's transaction and is idempotent", async () => {
+  const statements = splitSqlStatements(
+    readFileSync(
+      path.join(process.cwd(), "prisma/sql/database-settings.sql"),
+      "utf8",
+    ),
+  );
+  await applySidecarStatements(prisma, statements);
+  await applySidecarStatements(prisma, statements);
+  const tz = await readSessionTimeZone((sql) => prisma.$queryRawUnsafe(sql));
+  expect(tz.databaseZone).toBe("UTC");
+});
+
+it("PrismaPg hands its start-up options to the server", async () => {
+  const client = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.DATABASE_URL,
+      max: 1,
+      options: "-c timezone=Asia/Kolkata",
+    }),
+  });
+  try {
+    const tz = await readSessionTimeZone((sql) => client.$queryRawUnsafe(sql));
+    expect(tz.sessionZone).toBe("Asia/Kolkata");
+  } finally {
+    await client.$disconnect();
+  }
+});
+
+/** A user nested under its feedback row, loaded with join (JSON) and query loading. */
+async function nestedReads(
+  db: Pick<PrismaClient, "platformFeedback">,
+  userId: string,
+) {
+  const feedback = await prisma.platformFeedback.create({
+    data: { userId, title: "Time zone", description: "Nested read" },
+    select: { id: true },
+  });
+  const read = (relationLoadStrategy: "join" | "query") =>
+    db.platformFeedback.findUniqueOrThrow({
+      where: { id: feedback.id },
+      select: {
+        user: { select: { banExpires: true, termsAcceptedAt: true } },
+      },
+      relationLoadStrategy,
+    });
+  const [join, query] = [await read("join"), await read("query")];
+  return {
+    join: [
+      join.user.banExpires?.toISOString(),
+      join.user.termsAcceptedAt?.toISOString(),
+    ],
+    query: [
+      query.user.banExpires?.toISOString(),
+      query.user.termsAcceptedAt?.toISOString(),
+    ],
+  };
+}
+
+it("join and query loading agree on nested instants only on a UTC session", async () => {
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
+  });
+  const iso = INSTANT.toISOString();
+  const late = new Date(INSTANT.getTime() + KOLKATA_OFFSET_MS).toISOString();
+
+  expect(await nestedReads(prisma, userId)).toEqual({
+    join: [iso, iso],
+    query: [iso, iso],
+  });
+  // Join loading parses the JSON offset; query loading drops it.
+  expect(await nestedReads(kolkata, userId)).toEqual({
+    join: [iso, iso],
+    query: [late, iso],
+  });
+});
+
+describe("a session in Asia/Kolkata", () => {
+  it("is reported by the check, naming the fix", async () => {
+    const tz = await readSessionTimeZone((sql) => kolkata.$queryRawUnsafe(sql));
+    expect(tz.sessionZone).toBe("Asia/Kolkata");
+    const problems = sessionTimeZoneProblems(tz);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('"Asia/Kolkata", not UTC');
+    expect(problems[0]).toContain("npm run db:sidecars");
+  });
+
+  it("reads a correctly stored timestamptz 5.5 hours late", async () => {
+    const { userId } = await seedUser();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
+    });
+
+    const read = await kolkata.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { banExpires: true, termsAcceptedAt: true },
+    });
+    expect(read.banExpires?.getTime()).toBe(
+      INSTANT.getTime() + KOLKATA_OFFSET_MS,
+    );
+    expect(read.termsAcceptedAt?.getTime()).toBe(INSTANT.getTime());
+  });
+
+  it("stores a timestamptz 5.5 hours early while reading its own write back unchanged", async () => {
+    const { userId } = await seedUser();
+    await kolkata.user.update({
+      where: { id: userId },
+      data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
+    });
+
+    const read = await kolkata.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { banExpires: true, termsAcceptedAt: true },
+    });
+    expect(read.banExpires?.toISOString()).toBe(INSTANT.toISOString());
+    expect(read.termsAcceptedAt?.toISOString()).toBe(INSTANT.toISOString());
+    expect(await storedEpochs(userId)).toEqual({
+      banExpires: INSTANT.getTime() - KOLKATA_OFFSET_MS,
+      termsAcceptedAt: INSTANT.getTime(),
+    });
+  });
+
+  it("reads the database's now() 5.5 hours late", async () => {
+    const select = (db: { $queryRawUnsafe: typeof prisma.$queryRawUnsafe }) =>
+      db.$queryRawUnsafe<{ now: Date }[]>(`SELECT now() AS "now"`);
+    const [utcRow] = await select(prisma);
+    const [kolkataRow] = await select(kolkata);
+    expect(Math.abs(utcRow.now.getTime() - Date.now())).toBeLessThan(60_000);
+    expect(
+      Math.abs(kolkataRow.now.getTime() - KOLKATA_OFFSET_MS - Date.now()),
+    ).toBeLessThan(60_000);
+  });
+});
