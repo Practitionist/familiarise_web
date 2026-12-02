@@ -111,7 +111,7 @@ const voidedSessions = between("3.5 Voided Sessions", "4. Refund Eligibility");
 describe("refund policy 8.1, a session lost to a platform outage", () => {
   it("gives a consultation the incident rebook, then the full refund", () => {
     expect(platformIssues).toContain(
-      "when we declare a platform incident, you can rebook the session free within 48 hours, into a slot up to 30 days away; if you don't rebook, we refund you in full automatically.",
+      "when we declare a platform incident, you can rebook the session free within 48 hours of that declaration, into a slot up to 30 days away; if you don't rebook, we refund you in full automatically.",
     );
     expect(platformIssues).toContain(
       "For an outage we have not declared, the booking is refunded in full automatically 14 days after we confirm what we recorded",

@@ -504,11 +504,11 @@ export default function RefundPolicyPage() {
               <ul>
                 <li>
                   One-on-one consultation: when we declare a platform incident,
-                  you can rebook the session free within 48 hours, into a slot
-                  up to 30 days away; if you don&apos;t rebook, we refund you in
-                  full automatically. For an outage we have not declared, the
-                  booking is refunded in full automatically 14 days after we
-                  confirm what we recorded
+                  you can rebook the session free within 48 hours of that
+                  declaration, into a slot up to 30 days away; if you don&apos;t
+                  rebook, we refund you in full automatically. For an outage we
+                  have not declared, the booking is refunded in full
+                  automatically 14 days after we confirm what we recorded
                 </li>
                 <li>
                   Class: the host can schedule a free make-up session within 14
