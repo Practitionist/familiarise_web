@@ -62,6 +62,7 @@ export function AvailabilityForm({
         consultantId={consultant.id}
         preview={form.pendingSave?.preview ?? null}
         saved={form.pendingSave?.saved ?? false}
+        reloadFailed={form.hoursReloadFailed}
         onConfirm={form.confirmPendingSave}
         onClose={form.cancelPendingSave}
       />

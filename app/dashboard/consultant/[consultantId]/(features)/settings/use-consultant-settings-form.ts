@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ScheduleType } from "@prisma/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "components/ui/use-toast";
+import { ToastAction } from "components/ui/toast";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { TConsultantProfile } from "types/consultant";
 import { useTimezone } from "@/hooks/useTimezone";
@@ -50,6 +51,10 @@ import { AVAILABILITY_CHANGED } from "@/schemas/consultant-settings";
 export const HOURS_CHANGED_TITLE = "Your hours changed in another tab";
 export const HOURS_CHANGED_MESSAGE =
   "We've loaded the latest hours. Check them, then make your changes again.";
+/** Saving stays blocked until the latest hours load: the form's digest is stale. */
+export const HOURS_RELOAD_FAILED_MESSAGE =
+  "We couldn't load the latest hours, so nothing can be saved yet. Load them again to continue.";
+export const HOURS_RELOAD_ACTION = "Load latest hours";
 
 const isHoursChanged = (error: unknown) =>
   error instanceof ApiResponseError && error.code === AVAILABILITY_CHANGED.code;
@@ -130,6 +135,7 @@ export function useConsultantSettingsForm(
   const [availabilityDigest, setAvailabilityDigest] = useState(
     consultant.availabilityDigest,
   );
+  const [hoursReloadFailed, setHoursReloadFailed] = useState(false);
 
   useEffect(() => {
     if (!timezoneLoading && timezone) {
@@ -425,6 +431,7 @@ export function useConsultantSettingsForm(
 
   /** Why the form cannot be sent as it stands, or null. */
   const submitRefusal = (): string | null => {
+    if (hours && hoursReloadFailed) return HOURS_RELOAD_FAILED_MESSAGE;
     if (hours) {
       const refusal = slotsRefusal(
         scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
@@ -503,7 +510,8 @@ export function useConsultantSettingsForm(
         await save(settingsSavePayload(formData));
       }
     } catch (error) {
-      reportSaveFailure(error);
+      if (isHoursChanged(error)) await reloadLatestHours();
+      else reportSaveFailure(error);
     } finally {
       setIsSaving(false);
     }
@@ -512,10 +520,12 @@ export function useConsultantSettingsForm(
   /**
    * The save the confirm dialog was holding. On success the preview stays, so
    * the dialog can offer the bookings outside the saved hours; a failure keeps
-   * the dialog asking, with the reason.
+   * the dialog asking, with the reason. While the latest hours failed to load,
+   * the held payload is never sent and the confirm retries the load instead.
    */
   const confirmPendingSave = async () => {
     if (!pendingSave) return;
+    if (hoursReloadFailed) return retryLatestHours();
     const { payload, preview } = pendingSave;
     setIsSaving(true);
     try {
@@ -524,21 +534,29 @@ export function useConsultantSettingsForm(
         preview.sessions.length > 0 ? { payload, preview, saved: true } : null,
       );
     } catch (error) {
+      if (isHoursChanged(error)) return await retryLatestHours();
       throw new Error(reportSaveFailure(error));
     } finally {
       setIsSaving(false);
     }
   };
 
-  /** Puts the saved profile and hours back in the form, digest included. */
-  const loadLatest = async () => {
-    const updatedResponse = await fetch(
-      `/api/user/consultants/${consultant.id}`,
-    );
-    if (updatedResponse.ok) {
-      const { data: updatedConsultant } = (await updatedResponse.json()) as {
-        data: TConsultantProfile;
-      };
+  /** The owner read of the saved profile and hours, or null when it could not be read. */
+  const readLatest = async (): Promise<TConsultantProfile | null> => {
+    try {
+      const response = await fetch(`/api/user/consultants/${consultant.id}`);
+      if (!response.ok) return null;
+      const { data } = (await response.json()) as { data: TConsultantProfile };
+      return data;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Puts the saved profile and hours back in the form, digest included; false when they could not be read. */
+  const loadLatest = async (): Promise<boolean> => {
+    const updatedConsultant = await readLatest();
+    if (updatedConsultant) {
       setWeeklySlots(getInitialWeeklySlots(updatedConsultant));
       setCustomSlots(
         getInitialCustomSlots(updatedConsultant, timezone || "UTC"),
@@ -551,6 +569,49 @@ export function useConsultantSettingsForm(
     await queryClient.invalidateQueries({
       queryKey: consultantSettingsQueryKey(consultant.id),
     });
+    return updatedConsultant !== null;
+  };
+
+  /**
+   * Newer hours won a save: load them and say which way it went, never merge.
+   * Until they load, saving stays blocked and the held save is dropped only once they have.
+   */
+  const reloadLatestHours = async (): Promise<boolean> => {
+    const loaded = await loadLatest();
+    setHoursReloadFailed(!loaded);
+    if (loaded) setPendingSave(null);
+    if (loaded) {
+      toast({
+        title: HOURS_CHANGED_TITLE,
+        description: HOURS_CHANGED_MESSAGE,
+        variant: "destructive",
+      });
+      return true;
+    }
+    const retry: React.ReactElement = React.createElement(
+      ToastAction,
+      {
+        altText: HOURS_RELOAD_ACTION,
+        onClick: () => void reloadLatestHours(),
+      },
+      HOURS_RELOAD_ACTION,
+    );
+    toast({
+      title: HOURS_CHANGED_TITLE,
+      description: HOURS_RELOAD_FAILED_MESSAGE,
+      variant: "destructive",
+      // Stays until used or dismissed: it is the way back to saving.
+      duration: Infinity,
+      action: retry,
+    });
+    return false;
+  };
+
+  /** The reload as the confirm dialog runs it: a failure keeps the dialog asking. */
+  const retryLatestHours = async () => {
+    if (!(await reloadLatestHours())) {
+      throw new Error(HOURS_RELOAD_FAILED_MESSAGE);
+    }
   };
 
   const save = async (updatedData: SettingsSaveBody) => {
@@ -594,16 +655,6 @@ export function useConsultantSettingsForm(
   };
 
   const reportSaveFailure = (error: unknown) => {
-    // Newer hours win: show them and ask for the edits again, never merge.
-    if (isHoursChanged(error)) {
-      void loadLatest();
-      toast({
-        title: HOURS_CHANGED_TITLE,
-        description: HOURS_CHANGED_MESSAGE,
-        variant: "destructive",
-      });
-      return `${HOURS_CHANGED_TITLE}. ${HOURS_CHANGED_MESSAGE}`;
-    }
     // formatSlotsForApi throws rather than degrading, so a slot-formatting
     // regression lands here instead of shipping a short payload.
     if (!isExpectedRefusal(error)) {
@@ -625,12 +676,15 @@ export function useConsultantSettingsForm(
     return description;
   };
 
-  const saveBlockedReason = availabilitySaveBlocker(
-    scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
-  );
+  const saveBlockedReason = hoursReloadFailed
+    ? HOURS_RELOAD_FAILED_MESSAGE
+    : availabilitySaveBlocker(
+        scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
+      );
 
   return {
     saveBlockedReason,
+    hoursReloadFailed,
     pendingSave,
     confirmPendingSave,
     cancelPendingSave: () => setPendingSave(null),

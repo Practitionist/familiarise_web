@@ -2,7 +2,8 @@
  * What each settings page's save sends, parsed by the route's own schema: the
  * Profile page sends no hours, the Availability page sends them with the digest
  * it loaded; an hours save answered AVAILABILITY_CHANGED reloads the latest
- * hours into the form and says so.
+ * hours into the form and says so, or says the reload failed, keeps saving
+ * blocked and offers it again.
  */
 import * as React from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -22,6 +23,7 @@ jest.mock("@/components/ui/use-toast", () => ({
 import {
   HOURS_CHANGED_MESSAGE,
   HOURS_CHANGED_TITLE,
+  HOURS_RELOAD_FAILED_MESSAGE,
   useConsultantSettingsForm,
 } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
 
@@ -69,12 +71,32 @@ function ownerRead(
 
 const loaded = ownerRead(LOADED, { start: 600, end: 720 });
 const latest = ownerRead(LATEST, { start: 1080, end: 1200 });
+/** `latest`'s Tuesday 18:00–20:00 IST as a save sends it. */
+const LATEST_WEEKLY_ON_THE_WIRE = [
+  {
+    dayOfWeekforStartTimeInUTC: "TUESDAY",
+    dayOfWeekforEndTimeInUTC: "TUESDAY",
+    startsAt: "1970-01-01T12:30:00.000Z",
+    endsAt: "1970-01-01T14:30:00.000Z",
+  },
+];
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let saveAnswer: { status: number; body: unknown } = {
   status: 200,
   body: { data: { id: "cp-1" } },
+};
+/** How each reload of the owner read answers, in order; then it succeeds. */
+let reloadAnswers: ("unavailable" | "rejected")[] = [];
+/** Bookings the preview lists outside the new hours: any makes the save wait for a confirm. */
+let previewSessions: unknown[] = [];
+const HOURS_CHANGED_409 = {
+  status: 409,
+  body: {
+    error: AVAILABILITY_CHANGED.message,
+    code: AVAILABILITY_CHANGED.code,
+  },
 };
 
 /** The parts of a fetch Response the hook reads; jsdom has no Response. */
@@ -90,6 +112,8 @@ beforeEach(() => {
   calls = [];
   mockToast.mockClear();
   saveAnswer = { status: 200, body: { data: { id: "cp-1" } } };
+  reloadAnswers = [];
+  previewSessions = [];
   globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -102,9 +126,18 @@ beforeEach(() => {
     if (url.endsWith("/can-switch-schedule")) {
       return json(200, { canSwitch: true });
     }
-    if (method === "GET") return json(200, { data: latest });
+    if (method === "GET") {
+      const answer = reloadAnswers.shift();
+      if (answer === "rejected") throw new TypeError("Failed to fetch");
+      if (answer === "unavailable") {
+        return json(503, { error: "Service unavailable" });
+      }
+      return json(200, { data: latest });
+    }
     if (url.endsWith("?preview=availability")) {
-      return json(200, { preview: { sessions: [], customDatesRemoved: 0 } });
+      return json(200, {
+        preview: { sessions: previewSessions, customDatesRemoved: 0 },
+      });
     }
     return json(saveAnswer.status, saveAnswer.body);
   }) as typeof fetch;
@@ -163,13 +196,7 @@ it("the Availability page sends its hours with the digest it loaded, to the prev
 });
 
 it("an hours save refused as changed loads the latest hours and says so", async () => {
-  saveAnswer = {
-    status: 409,
-    body: {
-      error: AVAILABILITY_CHANGED.message,
-      code: AVAILABILITY_CHANGED.code,
-    },
-  };
+  saveAnswer = HOURS_CHANGED_409;
   const form = renderForm({ scheduleSwitch: true, hours: true });
   await waitFor(() =>
     expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
@@ -188,5 +215,99 @@ it("an hours save refused as changed loads the latest hours and says so", async 
       title: HOURS_CHANGED_TITLE,
       description: HOURS_CHANGED_MESSAGE,
     }),
+  );
+});
+
+/** What each toast said, in order. */
+const toastsSaid = () =>
+  mockToast.mock.calls.map(
+    ([t]) => (t as { description?: string }).description,
+  );
+
+/** The hours the next accepted save sends, parsed by the route's schema. */
+async function nextSaveSends(form: ReturnType<typeof renderForm>) {
+  saveAnswer = { status: 200, body: { data: { id: "cp-1" } } };
+  previewSessions = [];
+  await submit(form);
+  return consultantSettingsSaveSchema.parse(puts().at(-1)?.body).availability;
+}
+
+it("a refused save whose reload fails says so, sends nothing, and the retry installs the latest hours and digest", async () => {
+  saveAnswer = HOURS_CHANGED_409;
+  reloadAnswers = ["unavailable"];
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+
+  await submit(form);
+
+  expect(toastsSaid()).toEqual([HOURS_RELOAD_FAILED_MESSAGE]);
+  expect(form.result.current.saveBlockedReason).toBe(
+    HOURS_RELOAD_FAILED_MESSAGE,
+  );
+  const sent = puts().length;
+  await submit(form);
+  expect(puts()).toHaveLength(sent);
+
+  const retry = mockToast.mock.calls[0][0].action as React.ReactElement<{
+    onClick: () => void;
+  }>;
+  await act(async () => {
+    retry.props.onClick();
+  });
+  await waitFor(() => expect(form.result.current.saveBlockedReason).toBeNull());
+  expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
+  expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
+    startTime: "18:00",
+    endTime: "20:00",
+  });
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual(
+    LATEST_WEEKLY_ON_THE_WIRE,
+  );
+});
+
+it("a held save refused as changed, whose reload is rejected, keeps the dialog asking; its retry clears the stale save", async () => {
+  previewSessions = [
+    {
+      appointmentId: "a-1",
+      startsAt: "2099-12-10T06:00:00.000Z",
+      held: false,
+    },
+  ];
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+  await submit(form);
+  expect(form.result.current.pendingSave?.saved).toBe(false);
+  saveAnswer = HOURS_CHANGED_409;
+  reloadAnswers = ["rejected"];
+
+  let refused: unknown;
+  await act(async () => {
+    await form.result.current.confirmPendingSave().catch((error: unknown) => {
+      refused = error;
+    });
+  });
+
+  expect((refused as Error).message).toBe(HOURS_RELOAD_FAILED_MESSAGE);
+  expect(toastsSaid()).not.toContain(HOURS_CHANGED_MESSAGE);
+  expect(form.result.current.hoursReloadFailed).toBe(true);
+  const sent = puts().length;
+
+  await act(async () => {
+    await form.result.current.confirmPendingSave();
+  });
+
+  expect(puts()).toHaveLength(sent);
+  expect(form.result.current.pendingSave).toBeNull();
+  expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual(
+    LATEST_WEEKLY_ON_THE_WIRE,
   );
 });
