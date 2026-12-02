@@ -26,6 +26,10 @@ import {
 } from "../../lib/scheduling/availability-contract";
 import type { DayOfWeek } from "@prisma/client";
 import { weeklyRowLocalColumns } from "../../utils/schedule/weekly-projection";
+import {
+  SEED_BUSINESS_HOURS,
+  seedWeekdayWindows,
+} from "../../prisma/seedFiles/availability-window-shapes";
 
 const weekly = (
   startTimeUtc: number,
@@ -206,7 +210,81 @@ describe("custom windows", () => {
   });
 });
 
+/** Every 15-minute UTC offset a zone can have, -12:00 to +14:00. */
+const ALL_OFFSETS = Array.from({ length: 105 }, (_, i) => -720 + i * 15);
+const WEEK_INDEX: Record<string, number> = {
+  MONDAY: 0,
+  TUESDAY: 1,
+  WEDNESDAY: 2,
+  THURSDAY: 3,
+  FRIDAY: 4,
+  SATURDAY: 5,
+  SUNDAY: 6,
+};
+
+/** Seeded weekday rows as [start, end) minutes of the consultant's local week, sorted. */
+function seededLocalWeek(
+  days: [DayOfWeek, readonly number[]][],
+  offset: number,
+): [number, number][] {
+  return days
+    .flatMap(([day, starts]) =>
+      seedWeekdayWindows(starts, offset, () => 240).map((row) => {
+        const local = weeklyRowLocalColumns(
+          { startDay: day, endDay: day, ...row },
+          "UTC",
+          offset,
+        );
+        const start =
+          WEEK_INDEX[local.localStartDay] * 24 * 60 + local.localStartMinutes;
+        return [start, start + row.endTimeUtc - row.startTimeUtc] as [
+          number,
+          number,
+        ];
+      }),
+    )
+    .sort((a, b) => a[0] - b[0]);
+}
+
+const overlapping = (spans: [number, number][]) =>
+  spans.filter((span, i) => i > 0 && span[0] < spans[i - 1][1]).length;
+
+/** Every subset of the seed's business-hour starts, in minutes. */
+const startSubsets = Array.from(
+  { length: 1 << SEED_BUSINESS_HOURS.length },
+  (_, mask) =>
+    SEED_BUSINESS_HOURS.filter((_, bit) => mask & (1 << bit)).map(
+      (h) => h * 60,
+    ),
+);
+
 describe("what the seed relies on", () => {
+  it("seeded weekday rows never overlap on the consultant's local week, in any zone", () => {
+    const found: string[] = [];
+    for (const offset of ALL_OFFSETS) {
+      for (const starts of startSubsets) {
+        if (overlapping(seededLocalWeek([["MONDAY", starts]], offset)) > 0) {
+          found.push(`${offset}: Monday ${starts.join(",")}`);
+        }
+      }
+      for (const monday of SEED_BUSINESS_HOURS) {
+        for (const tuesday of SEED_BUSINESS_HOURS) {
+          const week = seededLocalWeek(
+            [
+              ["MONDAY", [monday * 60]],
+              ["TUESDAY", [tuesday * 60]],
+            ],
+            offset,
+          );
+          if (overlapping(week) > 0) {
+            found.push(`${offset}: Monday ${monday}:00, Tuesday ${tuesday}:00`);
+          }
+        }
+      }
+    }
+    expect(found.slice(0, 3)).toEqual([]);
+  });
+
   it("writes whole-hour rows, so the guard refuses nothing it produces", () => {
     // prisma/seedFiles/5a-create-availability-windows.ts picks from a business
     // hours list whose every entry is `minute: 0` and adds 1, 2 or 4 hours

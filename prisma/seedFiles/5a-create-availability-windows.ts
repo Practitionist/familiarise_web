@@ -4,9 +4,11 @@ import prisma from "../../lib/prisma";
 import { getTimezoneOffsetMinutes } from "../../utils/scheduling-engine/slotTimeUtils";
 import { weeklyRowLocalColumns } from "../../utils/schedule/weekly-projection";
 import { UserWithProfiles } from "./1a-create-users";
-
-// Some weekday and custom windows run 2 or 4 hours, so longer plans are bookable.
-const WINDOW_MINUTES = [60, 60, 120, 240];
+import {
+  SEED_BUSINESS_HOURS,
+  SEED_WINDOW_MINUTES,
+  seedWeekdayWindows,
+} from "./availability-window-shapes";
 
 /**
  * Convert hours and minutes to minutes since midnight UTC (0-1439)
@@ -41,15 +43,10 @@ export async function createSlotsOfAvailability(
         const weeklySlots = [];
 
         // Define business hours (9 AM - 6 PM)
-        const businessHours = [
-          { hour: 9, minute: 0 }, // 9:00 AM
-          { hour: 10, minute: 0 }, // 10:00 AM
-          { hour: 11, minute: 0 }, // 11:00 AM
-          { hour: 14, minute: 0 }, // 2:00 PM
-          { hour: 15, minute: 0 }, // 3:00 PM
-          { hour: 16, minute: 0 }, // 4:00 PM
-          { hour: 17, minute: 0 }, // 5:00 PM
-        ];
+        const businessHours = SEED_BUSINESS_HOURS.map((hour) => ({
+          hour,
+          minute: 0,
+        }));
 
         // Create slots for weekdays (Monday to Friday)
         const weekdays = [
@@ -68,23 +65,17 @@ export async function createSlotsOfAvailability(
             slotsPerDay,
           );
 
-          const starts = selectedHours
-            .map((timeSlot) =>
-              toMinutesSinceMidnight(timeSlot.hour, timeSlot.minute),
-            )
-            .sort((a, b) => a - b);
-          for (const [index, startMinutes] of starts.entries()) {
-            // Never past the next window's start, so no two rows overlap.
-            const length = Math.min(
-              faker.helpers.arrayElement(WINDOW_MINUTES),
-              (starts[index + 1] ?? 24 * 60) - startMinutes,
-            );
+          const starts = selectedHours.map((timeSlot) =>
+            toMinutesSinceMidnight(timeSlot.hour, timeSlot.minute),
+          );
+          for (const row of seedWeekdayWindows(starts, utcOffsetMinutes, () =>
+            faker.helpers.arrayElement(SEED_WINDOW_MINUTES),
+          )) {
             weeklySlots.push({
               consultantProfileId: consultant.consultantProfile.id,
               startDay: dayOfWeek,
               endDay: dayOfWeek,
-              startTimeUtc: startMinutes,
-              endTimeUtc: startMinutes + length,
+              ...row,
               utcOffsetMinutes,
             });
           }
@@ -168,7 +159,7 @@ export async function createSlotsOfAvailability(
 
             const endsAt = new Date(
               slotDate.getTime() +
-                faker.helpers.arrayElement(WINDOW_MINUTES) * 60 * 1000,
+                faker.helpers.arrayElement(SEED_WINDOW_MINUTES) * 60 * 1000,
             );
             const overlaps = customSlots.some(
               (other) => other.startsAt < endsAt && slotDate < other.endsAt,
