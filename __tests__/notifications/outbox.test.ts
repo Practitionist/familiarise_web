@@ -31,6 +31,7 @@ const mockFindUnique = jest.fn();
 const mockUserFindMany = jest.fn();
 const mockCaptureException = jest.fn();
 const mockPostOpsChat = jest.fn();
+const mockFindMany = jest.fn();
 
 jest.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
@@ -52,6 +53,7 @@ jest.mock("../../lib/prisma", () => {
     updateMany: (...args: unknown[]) => mockUpdateMany(...args),
     createMany: (...args: unknown[]) => mockCreateMany(...args),
     findUnique: (...args: unknown[]) => mockFindUnique(...args),
+    findMany: (...args: unknown[]) => mockFindMany(...args),
   };
   return {
     __esModule: true,
@@ -65,6 +67,12 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
+
+jest.mock("../../lib/cron/with-cron-lock", () => ({
+  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
+    fn(),
+}));
 
 jest.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => mockPostOpsChat(...args),
@@ -88,6 +96,7 @@ import {
 } from "@/lib/novu/outbox";
 import { PROVIDER_REPLAY_WINDOW_MS } from "@/lib/retry/provider-window";
 import {
+  drainNotificationOutbox,
   runNotificationDrainTick,
   URGENT_WORKFLOWS,
   type NotificationOutboxStore,
@@ -1167,6 +1176,66 @@ describe("runNotificationDrainTick", () => {
     // The probe row, then one wave of five; r2's 429 stops the rest.
     expect(attempt).toHaveBeenCalledTimes(6);
     expect(result).toMatchObject({ scanned: 6, sent: 5, retried: 1 });
+  });
+});
+
+describe("registered drain with a rejected Novu key", () => {
+  const keyRejected = () =>
+    Object.assign(new Error("Unauthorized"), {
+      statusCode: 401,
+      body: '{"message":"API Key not found"}',
+    });
+
+  /** The urgent query finds nothing; the routine query finds `rows`. */
+  const dueRows = (rows: StagedTrigger[]) =>
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
+
+  it("reports one drain-outbox warning on a retry tick and never the per-row fingerprint", async () => {
+    mockTrigger.mockRejectedValue(keyRejected());
+    dueRows([row()]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, retried: 1, deadLettered: 0 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    const [error, context] = mockCaptureException.mock.calls[0];
+    expect(error.message).toContain(
+      "1 failure(s) (0 dead-lettered, 1 retried)",
+    );
+    expect(context).toMatchObject({
+      level: "warning",
+      tags: { subsystem: "novu", op: "drain-outbox" },
+    });
+    expect(context.tags).not.toHaveProperty("outbox_dead_letter");
+    expect(context).not.toHaveProperty("fingerprint");
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
+  });
+
+  it("reports one drain-outbox error tagged outbox_dead_letter on the tick that exhausts the row", async () => {
+    mockTrigger.mockRejectedValue(keyRejected());
+    dueRows([
+      row({ status: "RETRY", attempts: 4, firstAttemptAt: new Date() }),
+    ]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, retried: 0, deadLettered: 1 });
+    expect(settleData()).toMatchObject({ status: "DEAD_LETTER", attempts: 5 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    const [error, context] = mockCaptureException.mock.calls[0];
+    expect(error.message).toContain(
+      "1 failure(s) (1 dead-lettered, 0 retried)",
+    );
+    expect(context).toMatchObject({
+      level: "error",
+      tags: {
+        subsystem: "novu",
+        op: "drain-outbox",
+        outbox_dead_letter: "true",
+      },
+    });
+    expect(context).not.toHaveProperty("fingerprint");
+    expect(mockPostOpsChat).toHaveBeenCalledTimes(1);
   });
 });
 
