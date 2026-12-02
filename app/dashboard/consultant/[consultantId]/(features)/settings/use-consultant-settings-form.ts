@@ -137,6 +137,11 @@ export function useConsultantSettingsForm(
     consultant.availabilityDigest,
   );
   const [hoursReloadFailed, setHoursReloadFailed] = useState(false);
+  // Closes the lasting reload-failed toast; replaced, cleared or unmounted, the effect below dismisses it.
+  const [dismissReloadFailed, setDismissReloadFailed] = useState<
+    (() => void) | null
+  >(null);
+  useEffect(() => () => dismissReloadFailed?.(), [dismissReloadFailed]);
 
   useEffect(() => {
     if (!timezoneLoading && timezone) {
@@ -573,8 +578,9 @@ export function useConsultantSettingsForm(
   const reloadLatestHours = async (): Promise<boolean> => {
     const loaded = await loadLatest();
     setHoursReloadFailed(!loaded);
-    if (loaded) setPendingSave(null);
     if (loaded) {
+      setPendingSave(null);
+      setDismissReloadFailed(null);
       toast({
         title: HOURS_CHANGED_TITLE,
         description: HOURS_CHANGED_MESSAGE,
@@ -590,7 +596,7 @@ export function useConsultantSettingsForm(
       },
       HOURS_RELOAD_ACTION,
     );
-    toast({
+    const failed = toast({
       title: HOURS_CHANGED_TITLE,
       description: HOURS_RELOAD_FAILED_MESSAGE,
       variant: "destructive",
@@ -598,6 +604,7 @@ export function useConsultantSettingsForm(
       duration: Infinity,
       action: retry,
     });
+    setDismissReloadFailed(() => failed.dismiss);
     return false;
   };
 

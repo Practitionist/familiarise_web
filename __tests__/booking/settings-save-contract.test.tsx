@@ -15,7 +15,12 @@ import {
   consultantSettingsSaveSchema,
 } from "@/schemas/consultant-settings";
 
-const mockToast = jest.fn();
+/** Each toast hands back its own handle, as the real `toast()` does. */
+const mockToast = jest.fn((_toast: Record<string, unknown>) => ({
+  id: "t",
+  dismiss: jest.fn(),
+  update: jest.fn(),
+}));
 jest.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
@@ -384,4 +389,49 @@ it("a refused save reads the latest hours once, and the page shows what that rea
   expect(availability?.availabilityWindowsWeekly).toEqual(
     LATEST_WEEKLY_ON_THE_WIRE,
   );
+});
+
+/** The handle `toast()` returned for the toast that said `description`. */
+const handleOf = (description: string) => {
+  const i = mockToast.mock.calls.findIndex(
+    ([t]) => t.description === description,
+  );
+  return mockToast.mock.results[i]?.value as { dismiss: jest.Mock };
+};
+
+it("the lasting reload-failed toast is dismissed once a retry loads the hours", async () => {
+  saveAnswer = HOURS_CHANGED_409;
+  reloadAnswers = ["unavailable"];
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+  await submit(form);
+  const failed = handleOf(HOURS_RELOAD_FAILED_MESSAGE);
+  expect(failed.dismiss).not.toHaveBeenCalled();
+
+  await act(async () => {
+    (
+      mockToast.mock.calls[0][0].action as React.ReactElement<{
+        onClick: () => void;
+      }>
+    ).props.onClick();
+  });
+
+  await waitFor(() => expect(failed.dismiss).toHaveBeenCalled());
+});
+
+it("the lasting reload-failed toast is dismissed when the form unmounts", async () => {
+  saveAnswer = HOURS_CHANGED_409;
+  reloadAnswers = ["unavailable"];
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+  await submit(form);
+  const failed = handleOf(HOURS_RELOAD_FAILED_MESSAGE);
+
+  form.unmount();
+
+  expect(failed.dismiss).toHaveBeenCalled();
 });
