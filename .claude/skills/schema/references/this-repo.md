@@ -106,12 +106,13 @@ run 5.5 hours late; a `Date` the application writes, including a
 `SELECT now()` reads 5.5 hours late. The application reads its own writes back
 unchanged, so nothing looks wrong until a value meets the database's own clock
 or a row another session wrote. Plain `timestamp(3)` columns survive the round
-trip but compare wrongly with `now()` and `timestamptz` values, because Postgres
-converts between the two in the session zone. Join loading
+trip but compare wrongly with `now()`, a `timestamptz`, because Postgres
+converts between the two in the session zone: a plain timestamp an hour ahead
+reads as already past. Join loading
 (`relationLoadStrategy: "join"`) reads nested rows from JSON that keeps the
 offset, so on a non-UTC session it disagrees with query loading for the same
-column. `__tests__/db/session-time-zone.db.test.ts` pins each of these on a
-private connection.
+column. `__tests__/db/session-time-zone.db.test.ts` asserts each of these on a
+private connection to the disposable database.
 
 Three pieces set and check it.
 
@@ -128,8 +129,10 @@ Three pieces set and check it.
    to the pool, and `PrismaPg` hands its config to `pg.Pool` unchanged.
    Postgres honours it on a direct connection: local Postgres and CI.
    Supabase's transaction pooler (Supavisor, port 6543) drops start-up options
-   other than `search_path`, as it drops `statement_timeout`, so in production
-   the database default is what applies. A session-level `SET TIME ZONE` is
+   other than `search_path`: that is read from Supavisor's source and matches
+   this repository's note that it ignores `statement_timeout`, and it is not yet
+   observed for `options` on a deploy. Either way the database default is what
+   production relies on. A session-level `SET TIME ZONE` is
    never the answer: through the transaction pooler it stays on the shared
    server connection and changes the zone of the next client to get it. No
    code issues one; tests do so only on a private connection to the disposable

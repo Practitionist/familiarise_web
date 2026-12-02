@@ -220,6 +220,37 @@ describe("a session in Asia/Kolkata", () => {
     });
   });
 
+  it("stores a Prisma-filled @default(now()) 5.5 hours early", async () => {
+    const id = randomUUID();
+    const before = Date.now();
+    await kolkata.user.create({
+      data: { id, name: "Kolkata", email: `${id}@db-tier.example.invalid` },
+    });
+    const after = Date.now();
+    const [{ createdAtMs }] = await prisma.$queryRaw<{ createdAtMs: number }[]>`
+      SELECT (extract(epoch FROM "createdAt") * 1000)::float8 AS "createdAtMs"
+      FROM "users" WHERE id = ${id}`;
+    expect(createdAtMs).toBeGreaterThanOrEqual(before - KOLKATA_OFFSET_MS);
+    expect(createdAtMs).toBeLessThanOrEqual(after - KOLKATA_OFFSET_MS);
+  });
+
+  it("compares a future plain timestamp with now() as already past", async () => {
+    const { userId } = await seedUser();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { termsAcceptedAt: new Date(Date.now() + 60 * 60 * 1000) },
+    });
+    const past = (db: { $queryRawUnsafe: typeof prisma.$queryRawUnsafe }) =>
+      db
+        .$queryRawUnsafe<{ past: boolean }[]>(
+          `SELECT "termsAcceptedAt" < now() AS "past" FROM "users" WHERE id = $1`,
+          userId,
+        )
+        .then(([row]) => row.past);
+    expect(await past(prisma)).toBe(false);
+    expect(await past(kolkata)).toBe(true);
+  });
+
   it("reads the database's now() 5.5 hours late", async () => {
     const select = (db: { $queryRawUnsafe: typeof prisma.$queryRawUnsafe }) =>
       db.$queryRawUnsafe<{ now: Date }[]>(`SELECT now() AS "now"`);
