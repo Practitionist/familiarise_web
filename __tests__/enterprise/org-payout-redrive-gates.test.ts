@@ -1426,24 +1426,52 @@ describe("an approved payout already bound to a gateway payout", () => {
 });
 
 describe("the re-drive binds a payout found by its reference", () => {
-  it("only while the row still has no gateway id: one bound while the lookup was out is kept", async () => {
-    const payout = addPayout("op_1", {
-      status: "PROCESSING",
-      updatedAt: new Date(Date.now() - 2 * HOUR),
-    });
-    listPayouts.mockImplementation(async () => {
-      payout.gatewayPayoutId = "pout_bound_meanwhile";
-      return {
-        entity: "collection",
-        items: [{ id: "pout_found", reference_id: "op_1" }],
-      };
-    });
+  const mismatchReports = () =>
+    reportSentryError.mock.calls.filter(
+      ([, opts]) =>
+        (opts as { op?: string }).op === "org-payout.reference-bind-mismatch",
+    );
 
-    await processPendingOrgPayouts();
+  const mismatch = {
+    payoutId: "op_1",
+    boundGatewayPayoutId: "pout_bound_meanwhile",
+    foundGatewayPayoutId: "pout_found",
+  };
+  it.each([
+    [
+      "another id, reported once and kept",
+      "pout_bound_meanwhile",
+      [[mismatch]],
+    ],
+    ["the same id, not reported", "pout_found", []],
+  ])(
+    "only while the row still has no gateway id: one bound while the lookup was out (%s)",
+    async (_label, boundMeanwhile, samples) => {
+      reportSentryError.mockClear();
+      const payout = addPayout("op_1", {
+        status: "PROCESSING",
+        updatedAt: new Date(Date.now() - 2 * HOUR),
+      });
+      listPayouts.mockImplementation(async () => {
+        payout.gatewayPayoutId = boundMeanwhile;
+        return {
+          entity: "collection",
+          items: [{ id: "pout_found", reference_id: "op_1" }],
+        };
+      });
 
-    expect(payout.gatewayPayoutId).toBe("pout_bound_meanwhile");
-    expect(createPayout).not.toHaveBeenCalled();
-  });
+      await processPendingOrgPayouts();
+
+      expect(payout.gatewayPayoutId).toBe(boundMeanwhile);
+      expect(createPayout).not.toHaveBeenCalled();
+      // One report per run, carrying every mismatch as a sample.
+      expect(
+        mismatchReports().map(
+          ([, opts]) => (opts as { extra: { sample: unknown } }).extra.sample,
+        ),
+      ).toEqual(samples);
+    },
+  );
 });
 
 describe("one run, bounded gateway reads and a fair queue", () => {

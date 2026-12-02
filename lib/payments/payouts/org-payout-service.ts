@@ -1964,7 +1964,31 @@ async function redriveSingleOrgPayoutRow(
         where: { id: p.id, gatewayPayoutId: null },
         data: { gatewayPayoutId },
       });
-      if (bound.count === 0) return;
+      if (bound.count === 0) {
+        // A different id now bound means two gateway payouts under one reference: reported, the row left as it is.
+        const stored = await prisma.organizationPayout.findUnique({
+          where: { id: p.id },
+          select: { gatewayPayoutId: true },
+        });
+        if (
+          stored?.gatewayPayoutId &&
+          stored.gatewayPayoutId !== gatewayPayoutId
+        ) {
+          held.add(
+            "org-payout.reference-bind-mismatch",
+            new Error(
+              "An organisation payout's reference finds a gateway payout other than the one bound",
+            ),
+            {
+              payoutId: p.id,
+              boundGatewayPayoutId: stored.gatewayPayoutId,
+              foundGatewayPayoutId: gatewayPayoutId,
+            },
+            { level: "error" },
+          );
+        }
+        return;
+      }
     } else if (lookup.kind === "none") {
       // The re-drive only reconciles: the stuck-payout job retries this row in place, through the send gate.
       return;
