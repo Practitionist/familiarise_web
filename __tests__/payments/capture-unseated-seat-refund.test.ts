@@ -75,6 +75,7 @@ const notifyPaymentFailed = jest.fn();
 
 const txStub = {
   $executeRaw: jest.fn(async () => 0),
+  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
   payment: {
     findUnique: paymentFindUnique,
     update: paymentUpdate,
