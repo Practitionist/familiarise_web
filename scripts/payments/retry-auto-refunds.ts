@@ -73,6 +73,10 @@ import {
   type RefundOwedOutcome,
 } from "@/lib/payments/operations/refund-owed";
 import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
+import {
+  hasDisputeShareToStamp,
+  stampDisputeSharesAfterIncidents,
+} from "@/lib/payments/operations/dispute-share-follow-up";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
 import { isMockPaymentId } from "@/lib/payments/operations/mock";
@@ -104,6 +108,8 @@ export interface RetryAutoRefundsResult {
     stuck: string[];
     /** Markers older than six hours, stuck ones included. */
     aged: number;
+    /** Dispute shares stamped once the incident refund ahead of them was made. */
+    followed: number;
   };
   /** The run hit its start deadline with rows left for the next one. */
   hasMore: boolean;
@@ -178,7 +184,7 @@ export async function hasAutoRefundRetryWork(
     },
     select: { id: true },
   });
-  return row !== null;
+  return row !== null || hasDisputeShareToStamp(db, now);
 }
 
 // #476 — one lock for every entry; fail-closed because this sweep refunds.
@@ -207,6 +213,7 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
       failed: 0,
       stuck: [],
       aged: 0,
+      followed: 0,
     },
     hasMore: false,
     timestamp: now.toISOString(),
@@ -268,6 +275,7 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
     });
   }
   await retryRefundsOwed(limit, now, result, outOfTime);
+  await followDisputeShares(now, result);
   await reportAgedRefundsOwed(now, result);
   result.success = result.errors === 0;
   return result;
@@ -327,6 +335,23 @@ async function retryRefundsOwed(
       op: "retry-auto-refunds.owed",
       fingerprint: ["retry-auto-refunds", "owed"],
       extra: { failed: failedIds.length, sample: failedIds.slice(0, 10) },
+    });
+  }
+}
+
+/** Stamps the dispute shares that waited behind an incident's refund; the next run drives them. */
+async function followDisputeShares(
+  now: Date,
+  result: RetryAutoRefundsResult,
+): Promise<void> {
+  try {
+    result.owed.followed = await stampDisputeSharesAfterIncidents(now);
+  } catch (error) {
+    result.errors += 1;
+    reportSentryError(error, {
+      subsystem: "payments",
+      op: "retry-auto-refunds.dispute-share",
+      fingerprint: ["retry-auto-refunds", "dispute-share"],
     });
   }
 }

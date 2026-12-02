@@ -27,9 +27,12 @@ type Where = {
   refundOwedKey?: string | { not: null };
   refundOwedAttempts?: number;
   description?: unknown;
+  disputes?: { some?: unknown };
 };
+// No payment here was ever disputed.
 const matches = (r: Row, w: Where) =>
   !w.description &&
+  !w.disputes?.some &&
   (w.id === undefined || r.id === w.id) &&
   (w.refundOwedKey === undefined ||
     (typeof w.refundOwedKey === "string"

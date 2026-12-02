@@ -35,6 +35,7 @@ import {
   cancelOpenPayoutsForPayments,
 } from "@/lib/payments/payouts/cancel-open-payouts";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   bumpOwedAttempt,
@@ -696,8 +697,9 @@ export async function stampRefundOwed(
  * bank, so a refund this payment already owes comes off by it: reduced by CAS
  * on the marker's key and amount, cleared when nothing is left. A marker
  * stamped while the figure was unknown was stamped whole, so it is netted too;
- * a credit restoration carries no amount and is left alone. Answers the part
- * of `returnedPaise` no marker absorbed.
+ * a credit restoration carries no amount and an incident's refund is its own
+ * obligation, so both are left alone. Answers the part of `returnedPaise` no
+ * marker absorbed.
  */
 export async function netOwedOfDisputeReturn(
   tx: Pick<Tx, "payment">,
@@ -709,7 +711,13 @@ export async function netOwedOfDisputeReturn(
     where: { id: paymentId },
     select: { refundOwedKey: true, refundOwedPaise: true },
   });
-  if (!row?.refundOwedKey || row.refundOwedPaise === null) return returnedPaise;
+  if (
+    !row?.refundOwedKey ||
+    row.refundOwedPaise === null ||
+    row.refundOwedKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)
+  ) {
+    return returnedPaise;
+  }
   const owedPaise = Number(row.refundOwedPaise);
   const leftPaise = owedPaise - returnedPaise;
   const netted = await tx.payment.updateMany({

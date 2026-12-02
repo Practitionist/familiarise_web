@@ -234,7 +234,11 @@ const mockDb = {
       [...mockRows.values()].map((r) => ({ userId: "u", paymentId: r.id })),
     ),
   },
-  systemEvent: { findFirst: jest.fn(async () => null) },
+  // No top-up was recorded behind another door's refund.
+  systemEvent: {
+    findFirst: jest.fn(async () => null),
+    findMany: jest.fn(async () => []),
+  },
   // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
   $executeRaw: jest.fn(async (sql: { values: unknown[] }) => {
     const [ids, keys, owed, reasons] = sql.values as [
@@ -833,6 +837,20 @@ describe("whole-event refunds", () => {
         }),
       ]);
       expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
+    });
+
+    it("an incident's 200,000 owed is its own obligation: the bank's 300,000 passes through whole and the marker keeps its key and amount", async () => {
+      const row = seat("d1", 800_000);
+      row.refundOwedKey = "incident:inc1:occ1:u1";
+      row.refundOwedPaise = 200_000;
+
+      await expect(
+        netOwedOfDisputeReturn(mockDb as never, "d1", 300_000),
+      ).resolves.toBe(300_000);
+      expect(mockRows.get("d1")).toMatchObject({
+        refundOwedKey: "incident:inc1:occ1:u1",
+        refundOwedPaise: 200_000,
+      });
     });
 
     it("cancel then a verdict that returned as much as was owed: the marker clears and nothing is paid", async () => {

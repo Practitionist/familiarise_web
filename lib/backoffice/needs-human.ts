@@ -24,7 +24,11 @@ import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-plan-return";
 import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
-import { INCIDENT_NO_SHOW_CLAIM_PREFIX } from "@/lib/booking/incident-keys";
+import {
+  INCIDENT_NO_SHOW_CLAIM_PREFIX,
+  INCIDENT_REFUND_KEY_PREFIX,
+} from "@/lib/booking/incident-keys";
+import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
@@ -580,12 +584,30 @@ export async function topUpStatuses(
   return statuses;
 }
 
+/**
+ * The dispute's key of a lost seat's share recorded behind an incident's owed
+ * refund, which the refund sweep stamps once that refund is made; null for any
+ * other top-up, which is refunded by hand.
+ */
+export function incidentHeldDisputeShareKey(
+  s: Pick<TopUpStatus, "ref" | "paymentId" | "heldKey">,
+): string | null {
+  const key = s.ref.slice(`${OWED_ALREADY_HELD_PREFIX}${s.paymentId}:`.length);
+  return key.startsWith(DISPUTE_LOST_KEY_PREFIX) &&
+    s.heldKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)
+    ? key
+    : null;
+}
+
 /** The row's instruction: the top-up (behind any still-owed older refund), or its hold release. */
 function topUpRowCopy(s: TopUpStatus): string {
   if (s.owed <= 0) {
     return s.otherUnpaid
       ? "the top-up is settled; its hold is released once the other top-up on this payment is paid."
       : "the top-up is settled; release its hold.";
+  }
+  if (incidentHeldDisputeShareKey(s)) {
+    return `the dispute's ${inr(s.owed)} is refunded automatically under its own key once the incident's refund ahead of it is made; refund nothing by hand.`;
   }
   const topUp = handTopUpCopy(s.owed, s.holding);
   if (s.older <= 0) return topUp;
@@ -601,7 +623,8 @@ function topUpItem(s: TopUpStatus) {
     occurrenceId: null,
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
-    amountPaise: s.owed > 0 ? s.owed + s.older : null,
+    amountPaise:
+      s.owed > 0 && !incidentHeldDisputeShareKey(s) ? s.owed + s.older : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
     holdRef: s.ref,
     releasable: s.owed <= 0 && s.holding && !s.otherUnpaid,

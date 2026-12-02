@@ -507,12 +507,15 @@ export async function seriesLedgerAfterMiss(
   };
 }
 
+/** The key prefix of the refund a seat a lost payment dispute ended is still owed. */
+export const DISPUTE_LOST_KEY_PREFIX = "dispute-lost:";
+
 /** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement and a seat a lost payment dispute ended. */
 const SEAT_REFUND_KEY_PREFIXES = [
   "seat-leave:",
   "seat-exit:",
   CLASS_END_REFUND_KEY_PREFIX,
-  "dispute-lost:",
+  DISPUTE_LOST_KEY_PREFIX,
 ] as const;
 
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */

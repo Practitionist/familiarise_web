@@ -29,7 +29,10 @@ import { releaseParticipant } from "@/lib/booking/participants";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
-import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
+import {
+  DISPUTE_LOST_KEY_PREFIX,
+  returnsUndeliveredSessionsOf,
+} from "@/lib/booking/class-series";
 import {
   netOwedOfDisputeReturn,
   stampOwedOrHeld,
@@ -452,9 +455,9 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
-    // A refund the payment already owed comes off by the bank's return first,
-    // once; the seat's share then comes off by only what that refund did not absorb,
-    // and by a refund still owed for its own undelivered sessions, which the share includes.
+    // A refund the payment already owed comes off by the bank's return first, once,
+    // unless it is an incident's, which stays whole; the seat's share then comes off by
+    // what no refund absorbed, and by a refund still owed for its own undelivered sessions.
     const owedBefore = await tx.payment.findUnique({
       where: { id: payment.id },
       select: { refundOwedKey: true, refundOwedPaise: true },
@@ -567,13 +570,15 @@ async function applyVerdictToPlan(
 
 /** The refund a seat ended by a lost dispute is still owed, one per dispute and payment. */
 export const disputeLostRefundKey = (disputeRowId: string, paymentId: string) =>
-  `dispute-lost:${disputeRowId}:pay:${paymentId}`;
+  `${DISPUTE_LOST_KEY_PREFIX}${disputeRowId}:pay:${paymentId}`;
 
 /**
  * A class or webinar seat whose dispute was lost ends: the seat is released,
  * its room access is revoked, the place it held opens to the waitlist, and
  * what is undelivered and still held, net of what the bank returned, is
- * stamped owed for the refund sweep. A payment lost in full is owed nothing.
+ * stamped owed for the refund sweep; behind an incident's owed refund it is
+ * recorded as a held top-up the sweep stamps once that refund is made. A
+ * payment lost in full is owed nothing.
  * The event runs on for every other seat. False when no live seat was ended.
  */
 async function endDisputedSeat(

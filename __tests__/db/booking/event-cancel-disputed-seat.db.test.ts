@@ -25,7 +25,10 @@ import { withFigureAwareRefundCap } from "./harness-refund-cap";
 
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
-import { readDisputesAwaitingFigure } from "../../../lib/backoffice/needs-human";
+import {
+  readDisputesAwaitingFigure,
+  readOwedAlreadyHeld,
+} from "../../../lib/backoffice/needs-human";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import {
   leaveEventSeat,
@@ -37,7 +40,13 @@ import {
   driveRefundOwed,
   markerFromRow,
   REFUND_OWED_SELECT,
+  stampRefundOwed,
 } from "../../../lib/payments/operations/refund-owed";
+import { disputeLostRefundKey } from "../../../lib/booking/dispute-freeze";
+import {
+  owedBalancePaise,
+  REFUNDABLE_BALANCE_SELECT,
+} from "../../../lib/payments/refundable-balance";
 
 /** 8 sessions for ₹8,000 a seat (₹1,000 a session), 3 already delivered. */
 const SHAPE = { price: 800_000, sessions: 8, delivered: 3 };
@@ -84,6 +93,16 @@ const refundsOf = async (paymentId: string) =>
       select: { amountPaise: true },
     })
   ).map((r) => Number(r.amountPaise));
+
+/** Refund rows on the payment as [key, amount], ordered by key. */
+const keyedRefundsOf = async (paymentId: string) =>
+  (
+    await prisma.refund.findMany({
+      where: { paymentId },
+      orderBy: { dedupeKey: "asc" },
+      select: { dedupeKey: true, amountPaise: true },
+    })
+  ).map((r) => [r.dedupeKey, Number(r.amountPaise)]);
 
 /** A class under way with one clear seat and one disputed seat, cancelled by its host. */
 async function cancelWithDisputedSeat(shape = SHAPE) {
@@ -514,34 +533,154 @@ describe("a verdict with no figure, then the seat ends: an 8,000-rupee seat, 2 o
 describe("a lost verdict on a live seat that already owes another refund: an 8,000-rupee seat, 2 of 8 delivered", () => {
   const OWNER = { price: 800_000, sessions: 8, delivered: 2 };
   const TAKEN = 300_000;
+  const INCIDENT_OWED = 200_000;
 
-  it("2,000 owed for the two delivered sessions voided, 6,000 undelivered, 3,000 taken: 5,000 is refunded, however often the verdict is replayed", async () => {
+  /** A live seat under a dispute, owing 2,000 under an incident's key for its two voided delivered sessions. */
+  async function seatOwingIncident() {
     const host = await seedHost();
     const cls = await seedClassUnderWay(host, OWNER);
     const seat = await seatClassBuyer(cls, OWNER);
     const dispute = await openDispute(seat.paymentId, OWNER.price);
+    const incidentKey = incidentRefundKey(
+      "inc-dbtier",
+      cls.occurrenceIds[0],
+      seat.userId,
+    );
     await prisma.payment.update({
       where: { id: seat.paymentId },
       data: {
-        refundOwedKey: incidentRefundKey(
-          "inc-dbtier",
-          cls.occurrenceIds[0],
-          seat.userId,
-        ),
-        refundOwedPaise: 200_000,
+        refundOwedKey: incidentKey,
+        refundOwedPaise: INCIDENT_OWED,
         refundOwedReason: "platform incident: delivered sessions voided",
         refundOwedAt: new Date(Date.now() - 20 * 60_000),
       },
     });
+    return {
+      paymentId: seat.paymentId,
+      disputeId: dispute.disputeId,
+      incidentKey,
+      disputeKey: disputeLostRefundKey(dispute.id, seat.paymentId),
+    };
+  }
 
-    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
-    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
-    await pastGrace(seat.paymentId);
-    await retryAutoRefunds({ limit: 50 });
-    await retryAutoRefunds({ limit: 50 });
+  /** Every sweep a settled payment needs: the first owed refund, then the one recorded behind it. */
+  const sweepUntilSettled = async (paymentId: string) => {
+    for (let i = 0; i < 3; i += 1) {
+      await pastGrace(paymentId);
+      await retryAutoRefunds({ limit: 50 });
+    }
+  };
 
-    expect(await refundedPaise(seat.paymentId)).toBe(500_000);
+  it("2,000 owed for the incident, 6,000 undelivered, 3,000 taken: 2,000 under the incident's key and 3,000 under the dispute's, however often the verdict is replayed", async () => {
+    const seat = await seatOwingIncident();
+
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);
+    expect(await markerOf(seat.paymentId)).toMatchObject({
+      refundOwedKey: seat.incidentKey,
+      refundOwedPaise: INCIDENT_OWED,
+    });
+    // The person's row names the automatic refund and offers no hand refund that would merge the two.
+    const rows = (await readOwedAlreadyHeld()).filter(
+      (row) => row.paymentId === seat.paymentId,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].amountPaise).toBeNull();
+    expect(rows[0].message).toContain("refunded automatically");
+    await sweepUntilSettled(seat.paymentId);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);
+    await sweepUntilSettled(seat.paymentId);
+
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [seat.disputeKey, 600_000 - TAKEN],
+      [seat.incidentKey, INCIDENT_OWED],
+    ]);
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("the dispute's 3,000 is driven first, then the incident's 2,000 is stamped and driven: each under its own key, and the verdict's replay adds nothing", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+    const disputeKey = disputeLostRefundKey(dispute.id, seat.paymentId);
+    const incidentKey = incidentRefundKey(
+      "inc-dbtier",
+      cls.occurrenceIds[0],
+      seat.userId,
+    );
+
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+    await sweepUntilSettled(seat.paymentId);
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [disputeKey, 600_000 - TAKEN],
+    ]);
+    // The incident's unit is sized as its door sizes it, on what the dispute's refund left.
+    const left = await prisma.payment.findUniqueOrThrow({
+      where: { id: seat.paymentId },
+      select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    });
+    const room = owedBalancePaise(Number(left.amount), left);
+    expect(room).toBe(INCIDENT_OWED);
+    await prisma.$transaction((tx) =>
+      stampRefundOwed(tx, {
+        paymentId: seat.paymentId,
+        amountPaise: Math.min(INCIDENT_OWED, room),
+        key: incidentKey,
+        reason: "platform incident: delivered sessions voided",
+      }),
+    );
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+    await sweepUntilSettled(seat.paymentId);
+
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [disputeKey, 600_000 - TAKEN],
+      [incidentKey, INCIDENT_OWED],
+    ]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("7,000 taken, more than the 6,000 undelivered: no dispute refund, and the incident's refund is the 1,000 the bank left", async () => {
+    const seat = await seatOwingIncident();
+
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, 700_000);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, 700_000);
+    expect(await markerOf(seat.paymentId)).toMatchObject({
+      refundOwedKey: seat.incidentKey,
+      refundOwedPaise: INCIDENT_OWED,
+    });
+    await sweepUntilSettled(seat.paymentId);
+
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [seat.incidentKey, 100_000],
+    ]);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          correlationId: {
+            startsWith: `${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:`,
+          },
+        },
+      }),
+    ).toBe(0);
+  });
+
+  it("closed with 0 taken: the seat is kept, the incident's 2,000 is refunded under its key and nothing under the dispute's", async () => {
+    const seat = await seatOwingIncident();
+
+    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 0);
+    await handleDisputeUpdated(seat.disputeId, "closed", null, null, 0);
+    await sweepUntilSettled(seat.paymentId);
+
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [seat.incidentKey, INCIDENT_OWED],
+    ]);
+    const participant = await prisma.appointmentParticipant.findFirstOrThrow({
+      where: { paymentId: seat.paymentId },
+      select: { status: true },
+    });
+    expect(participant.status).not.toBe("CANCELLED");
   });
 
   it("the incident's 2,000 already paid, 6,000 undelivered, 3,000 taken: 3,000 more is refunded once, the same 5,000 in all", async () => {
