@@ -146,7 +146,10 @@ import {
 import {
   readOwedAlreadyHeld,
   readRefundNeedsHuman,
+  TOP_UP_SETTLED_PREFIX,
 } from "@/lib/backoffice/needs-human";
+import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
+import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import type { Tx } from "@/lib/prisma";
 
 const HELD_KEY = "occ:occ-1:pay:pay-1";
@@ -535,6 +538,30 @@ describe("the needs-human list of held top-ups", () => {
     ]);
   });
 
+  it("a top-up settled inside a seat's share offers no refund, and a later refund pays the other top-up instead", async () => {
+    const second = "owed-already-held:pay-1:overage-credit:pay-1";
+    store.events = [
+      event(at, 20_000),
+      { ...event(later(60_000), 20_000), id: "evt-2", correlationId: second },
+      {
+        ...event(later(90_000)),
+        id: "evt-settled",
+        context: { paymentId: "pay-1", ref: CORRELATION, settledPaise: 20_000 },
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${CORRELATION}`,
+      },
+    ];
+    store.holds = [{ sourceRef: CORRELATION, releasedAt: null }];
+    store.refunds = [refund("ops:hand", 20_000, 120_000)];
+    expect(await read()).toEqual([
+      expect.objectContaining({
+        id: `owed-held:${CORRELATION}`,
+        amountPaise: null,
+        releasable: true,
+        message: `Payment pay-1 (${HELD_KEY}): the top-up is settled; release its hold.`,
+      }),
+    ]);
+  });
+
   it("closes when the payment has nothing left to refund", async () => {
     store.events = [event(at)];
     store.amount = 0;
@@ -544,5 +571,79 @@ describe("the needs-human list of held top-ups", () => {
   it("skips an old event that recorded no amount", async () => {
     store.events = [event(at, null)];
     expect(await read()).toEqual([]);
+  });
+});
+
+describe("settling held top-ups inside a released seat's share", () => {
+  const at = new Date("2026-11-04T10:00:00Z");
+  const SESSION_REF = "owed-already-held:pay-1:occ:occ-9:pay:pay-1";
+  const ABSENT_REF = "owed-already-held:pay-1:expert-absent:occ-8:pay:pay-1";
+  const topUp = (ref: string, key: string, owedPaise: number): Event => ({
+    id: `evt-${ref}`,
+    message: "note",
+    context: { paymentId: "pay-1", key, heldKey: HELD_KEY, owedPaise },
+    createdAt: at,
+    correlationId: ref,
+  });
+  const prismaMock = jest.requireMock("../../lib/prisma").default;
+  const tx = {
+    ...prismaMock,
+    payment: {
+      ...prismaMock.payment,
+      findUnique: async () => ({ refunds: [], disputes: [] }),
+    },
+    consultantEarnings: { findMany: async () => [] },
+    organizationEarnings: { findMany: async () => [] },
+  } as unknown as Tx;
+  const settle = () =>
+    settleTopUpsIntoSeatShareTx(tx, "pay-1", {
+      counts: (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
+      cause: "payment dispute lost",
+    });
+
+  beforeEach(() => {
+    store.events = [
+      topUp(SESSION_REF, "occ:occ-9:pay:pay-1", 10_000),
+      topUp(ABSENT_REF, "expert-absent:occ-8:pay:pay-1", 20_000),
+    ];
+    mockRecordSystemEvent.mockImplementation(async (...a: unknown[]) => {
+      const e = a[0] as { correlationId: string; context: unknown };
+      store.events.push({
+        id: `evt-${e.correlationId}`,
+        message: "settled",
+        context: e.context,
+        createdAt: new Date(at.getTime() + 60_000),
+        correlationId: e.correlationId,
+      });
+      return undefined;
+    });
+  });
+  afterEach(() => mockRecordSystemEvent.mockReset());
+
+  it("settles only the top-up for one of the seat's own sessions, at what it still owes, in one strict event", async () => {
+    await settle();
+    expect(mockRecordSystemEvent).toHaveBeenCalledTimes(1);
+    expect(mockRecordSystemEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: tx,
+        strict: true,
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${SESSION_REF}`,
+        context: expect.objectContaining({
+          ref: SESSION_REF,
+          settledPaise: 10_000,
+        }),
+      }),
+    );
+    const owed = (await readOwedAlreadyHeld(at)).map((r) => [
+      r.holdRef,
+      r.amountPaise,
+    ]);
+    expect(owed).toEqual([[ABSENT_REF, 20_000]]);
+  });
+
+  it("a replay settles nothing twice", async () => {
+    await settle();
+    await settle();
+    expect(mockRecordSystemEvent).toHaveBeenCalledTimes(1);
   });
 });

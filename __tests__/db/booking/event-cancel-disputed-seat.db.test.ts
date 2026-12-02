@@ -35,6 +35,7 @@ import {
   quoteSeatLeave,
 } from "../../../lib/booking/seat-leave";
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
+import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/payouts/earnings-holds";
 import {
   driveRefundOwed,
@@ -52,6 +53,7 @@ import {
 import {
   owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
 } from "../../../lib/payments/refundable-balance";
 
 /** 8 sessions for ₹8,000 a seat (₹1,000 a session), 3 already delivered. */
@@ -579,6 +581,93 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     }
   };
 
+  /** Moves a seat's session `daysAgo` into the past, voids it as an outage a day later, and settles it twice. */
+  const voidAndSettle = async (occurrenceId: string, daysAgo: number) => {
+    const startsAt = new Date(Date.now() - daysAgo * 86_400_000);
+    const voidedAt = new Date(startsAt.getTime() + 86_400_000);
+    await prisma.appointmentOccurrence.update({
+      where: { id: occurrenceId },
+      data: {
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 60 * 60_000),
+        completionStatus: "VOIDED",
+        outcome: "PLATFORM_OUTAGE",
+        outcomeAt: voidedAt,
+        voidedAt,
+      },
+    });
+    await settleCancelledSessionForOne(occurrenceId);
+    await settleCancelledSessionForOne(occurrenceId);
+  };
+
+  /** The hand-refund presets the needs-human list offers on the payment. */
+  const offeredOn = async (paymentId: string) =>
+    (await readOwedAlreadyHeld())
+      .filter((row) => row.paymentId === paymentId && row.amountPaise !== null)
+      .map((row) => row.amountPaise);
+
+  /** The operator's refund door: a hand refund within the balance that settles any owed marker first, in one transaction. */
+  const operatorRefunds = (paymentId: string, handPaise: number) =>
+    prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUniqueOrThrow({
+        where: { id: paymentId },
+        select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      });
+      const balance = refundableBalancePaise(Number(payment.amount), payment);
+      if (handPaise > balance) throw new Error("more than the balance");
+      const settled = await settleOwedByHand(tx, paymentId, {
+        kind: "amount",
+        handPaise,
+        refundableBeforePaise: balance,
+      });
+      await tx.refund.create({
+        data: {
+          paymentId,
+          amountPaise: BigInt(handPaise),
+          status: "SUCCEEDED",
+          cascadedAt: new Date(),
+          refundId: `rfnd_hand_${randomUUID()}`,
+          dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+          metadata: settled ? { settledOwed: settled } : {},
+        },
+      });
+    });
+
+  /** The gateway retries every keyed refund, the verdict is redelivered, the sweep runs again, and an operator issues every preset offered. */
+  const retryEverything = async (paymentId: string, disputeId: string) => {
+    for (const [key, amount] of await keyedRefundsOf(paymentId)) {
+      if (key === null) continue;
+      await refundOnRows({ paymentId, amountPaise: amount, dedupeKey: key });
+    }
+    await handleDisputeUpdated(disputeId, "lost", null, null, TAKEN);
+    await sweepUntilSettled(paymentId);
+    for (const preset of await offeredOn(paymentId)) {
+      if (preset) await operatorRefunds(paymentId, preset);
+    }
+  };
+
+  /** The host's unpaid earning on the payment, so a held top-up places its hold. */
+  const hostEarning = (
+    host: { consultantProfileId: string },
+    paymentId: string,
+  ) =>
+    prisma.consultantEarnings.create({
+      data: {
+        consultantProfileId: host.consultantProfileId,
+        paymentId,
+        grossAmount: BigInt(OWNER.price),
+        platformFeePaise: BigInt(160_000),
+        consultantSharePaise: BigInt(640_000),
+        cycleOrdinal: 0,
+        status: "PENDING",
+        holdUntil: null,
+      },
+    });
+
+  const activeHoldCount = (sourceRef: string) =>
+    prisma.earningsHold.count({ where: { sourceRef, releasedAt: null } });
+
   it("2,000 owed for the incident, 6,000 undelivered, 3,000 taken: 2,000 under the incident's key and 3,000 under the dispute's, however often the verdict is replayed", async () => {
     const seat = await seatOwingIncident();
 
@@ -740,30 +829,21 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
   });
 
-  it("a voided session's unit held behind the incident while the figure was awaited: the dispute's own refund pays the dispute's share, which is not left owed", async () => {
+  it("a voided session's unit held behind the incident while the figure was awaited: the dispute's share includes it, so it is settled there with its hold released, and the learner ends with 7,000", async () => {
     // One delivered session voided by the incident, so 1,000 stays refundable at the end.
     const seat = await seatOwingIncident(100_000);
+    await hostEarning(seat.host, seat.paymentId);
     await handleDisputeUpdated(seat.disputeId, "lost", null, null, null);
-    const startsAt = new Date(Date.now() - 16 * 86_400_000);
-    const voidedAt = new Date(Date.now() - 15 * 86_400_000);
-    const occurrenceId = seat.cls.occurrenceIds[OWNER.delivered];
-    await prisma.appointmentOccurrence.update({
-      where: { id: occurrenceId },
-      data: {
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + 60 * 60_000),
-        completionStatus: "VOIDED",
-        outcome: "PLATFORM_OUTAGE",
-        outcomeAt: voidedAt,
-        voidedAt,
-      },
-    });
-    await settleCancelledSessionForOne(occurrenceId);
+    const voided = seat.cls.occurrenceIds[OWNER.delivered];
+    await voidAndSettle(voided, 16);
     expect((await markerOf(seat.paymentId)).refundOwedKey).toBe(
       seat.incidentKey,
     );
+    const heldRef = `${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:${occurrenceRefundKey(voided, seat.paymentId)}`;
+    expect(await activeHoldCount(heldRef)).toBe(1);
 
     await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);
+    expect(await activeHoldCount(heldRef)).toBe(0);
     await sweepUntilSettled(seat.paymentId);
 
     expect(await keyedRefundsOf(seat.paymentId)).toEqual([
@@ -776,6 +856,63 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         row.message.includes("refunded automatically"),
     );
     expect(shareRows).toEqual([]);
+    // The voided session is one of the 6,000 undelivered inside the dispute's 3,000: no second refund is offered for it.
+    expect(await offeredOn(seat.paymentId)).toEqual([]);
+    await retryEverything(seat.paymentId, seat.disputeId);
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [seat.disputeKey, 600_000 - TAKEN],
+      [seat.incidentKey, 100_000],
+    ]);
+    // 4,000 from us and 3,000 from the bank: 7,000 back, 1,000 kept for the one delivered session the incident left.
+    expect((await refundedPaise(seat.paymentId)) + TAKEN).toBe(700_000);
+  });
+
+  it("the session voided after the figure ended the seat: no refund or top-up for it, and the learner still ends with 7,000", async () => {
+    const seat = await seatOwingIncident(100_000);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);
+    await voidAndSettle(seat.cls.occurrenceIds[OWNER.delivered], 16);
+    await sweepUntilSettled(seat.paymentId);
+
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [seat.disputeKey, 600_000 - TAKEN],
+      [seat.incidentKey, 100_000],
+    ]);
+    expect(await offeredOn(seat.paymentId)).toEqual([]);
+    await retryEverything(seat.paymentId, seat.disputeId);
+    expect((await refundedPaise(seat.paymentId)) + TAKEN).toBe(700_000);
+  });
+
+  it("a voided session's unit held behind another session's owed unit, which the figure nets away: the share is stamped, the held unit is settled inside it and its hold released in the verdict's transaction", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    await hostEarning(host, seat.paymentId);
+    const dispute = await openDispute(seat.paymentId, OWNER.price);
+    const disputeKey = disputeLostRefundKey(dispute.id, seat.paymentId);
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, null);
+    await voidAndSettle(cls.occurrenceIds[OWNER.delivered], 16);
+    const heldUnit = cls.occurrenceIds[OWNER.delivered + 1];
+    await voidAndSettle(heldUnit, 18);
+    const heldRef = `${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:${occurrenceRefundKey(heldUnit, seat.paymentId)}`;
+    expect(await activeHoldCount(heldRef)).toBe(1);
+
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
+
+    // The 6,000 undelivered counts both voided sessions; the bank's 3,000 comes off it once.
+    expect(await markerOf(seat.paymentId)).toMatchObject({
+      refundOwedKey: disputeKey,
+      refundOwedPaise: 600_000 - TAKEN,
+    });
+    expect(await offeredOn(seat.paymentId)).toEqual([]);
+    expect(await activeHoldCount(heldRef)).toBe(0);
+    await sweepUntilSettled(seat.paymentId);
+    await retryEverything(seat.paymentId, dispute.disputeId);
+
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [disputeKey, 600_000 - TAKEN],
+    ]);
+    // 3,000 from us and 3,000 from the bank: 6,000 back, 2,000 kept for the two delivered sessions.
+    expect((await refundedPaise(seat.paymentId)) + TAKEN).toBe(600_000);
   });
 
   /** Drives the payment's owed marker once, outside the sweep. */

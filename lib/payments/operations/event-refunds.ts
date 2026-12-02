@@ -48,12 +48,14 @@ import {
   occurrenceRefundsPaise,
   releasedSeatOwedPaise,
   releasedSeatRefundPaise,
+  returnsUndeliveredSessionsOf,
   undeliveredSessionRefundsPaise,
   seriesCancelRefundPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   type SeriesSeat,
 } from "@/lib/booking/class-series";
+import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
 
 /**
  * Whole-event refund: every attendee of a cancelled class or
@@ -623,7 +625,8 @@ export async function classSeriesLedgers(
 /**
  * What a seat released at `releasedAt` with nothing refunded is owed for what
  * it was not delivered: every session it holds that had not ended by then,
- * less any refunded on its own, capped at the balance. A null amount is a
+ * less any refunded on its own, capped at the balance; a held top-up still
+ * owed for one of those sessions is settled inside it. A null amount is a
  * whole credit restoration. A credit seat delivered part of its sessions is
  * queued for a person in the caller's commit, because the credits rail cannot
  * split, and owes no marker; so does a seat with nothing left to return.
@@ -703,6 +706,11 @@ export async function releasedSeatOwedTx(
         : await undeliveredSessionRefundsPaise(tx, payment.id),
     payment,
     lessReturnedPaise: args.lessReturnedPaise,
+  });
+  // One unit, one obligation: an unpaid held top-up for this seat's own undelivered sessions is inside the share.
+  await settleTopUpsIntoSeatShareTx(tx, payment.id, {
+    counts: (doorKey) => returnsUndeliveredSessionsOf(doorKey, payment.id),
+    cause: args.cause,
   });
   return amountPaise > 0 ? { amountPaise } : null;
 }

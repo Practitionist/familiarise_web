@@ -90,7 +90,11 @@ const mockTx = {
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
   consultantEarnings: { findMany: jest.fn(async () => []) },
   organizationEarnings: { findMany: jest.fn(async () => []) },
-  systemEvent: { create: jest.fn(async (_args: { data: unknown }) => ({})) },
+  systemEvent: {
+    create: jest.fn(async (_args: { data: unknown }) => ({})),
+    // No held top-up on the payment for the seat's share to settle.
+    findMany: jest.fn(async () => []),
+  },
 };
 
 jest.mock("@/lib/prisma", () => ({

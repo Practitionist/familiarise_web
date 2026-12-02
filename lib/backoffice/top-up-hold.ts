@@ -2,7 +2,8 @@
  * Releases one held top-up's OPERATOR hold, and only that hold: another
  * top-up's hold on the same earnings stays. Refused until the top-up is paid,
  * while another top-up on the payment is still unpaid, and while a refund or a
- * dispute on the payment is still open.
+ * dispute on the payment is still open. A top-up a released seat's share
+ * already counts is settled inside that share, in the share's transaction.
  */
 
 import {
@@ -12,18 +13,62 @@ import {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   OWED_ALREADY_HELD_PREFIX,
   releaseEarningsHolds,
 } from "@/lib/payments/payouts/earnings-holds";
+import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import { OpsRefusal } from "./ops-refusal-error";
-import { topUpStatuses } from "./needs-human";
+import { TOP_UP_SETTLED_PREFIX, topUpStatuses } from "./needs-human";
+
+/**
+ * In the transaction that records a released seat's share: every held top-up
+ * on the payment whose door key `counts` (a unit the share already includes)
+ * is settled inside the share, once, so it offers no refund of its own; its
+ * hold is then released wherever its release door would release it.
+ */
+export async function settleTopUpsIntoSeatShareTx(
+  tx: Tx,
+  paymentId: string,
+  args: { counts: (doorKey: string) => boolean; cause: string },
+): Promise<void> {
+  const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+  const settled: string[] = [];
+  for (const s of (await topUpStatuses(tx, [paymentId])).values()) {
+    const doorKey = s.ref.slice(prefix.length);
+    if (s.owed <= 0 || !args.counts(doorKey)) continue;
+    await recordSystemEvent({
+      db: tx,
+      strict: true,
+      category: "PAYMENT",
+      severity: "INFO",
+      message: `The ${rupees(s.owed)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${args.cause}), so it is not refunded again`,
+      context: {
+        paymentId,
+        ref: s.ref,
+        settledPaise: s.owed,
+        cause: args.cause,
+      },
+      correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
+    });
+    settled.push(s.ref);
+  }
+  for (const ref of settled) {
+    try {
+      await releaseTopUpHold(tx, ref, null);
+    } catch (err) {
+      // Refused as its door would refuse it: the row stays listed until an operator releases it.
+      if (!(err instanceof OpsRefusal)) throw err;
+    }
+  }
+}
 
 export async function releaseTopUpHold(
   tx: Tx,
   correlationId: string,
-  actorUserId: string,
+  actorUserId: string | null,
 ): Promise<{ paymentId: string; released: number }> {
   const paymentId = correlationId.startsWith(OWED_ALREADY_HELD_PREFIX)
     ? correlationId.slice(OWED_ALREADY_HELD_PREFIX.length).split(":")[0]

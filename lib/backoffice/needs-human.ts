@@ -452,11 +452,15 @@ type OpenTopUp = {
   owedPaise: number;
 };
 
+/** The event that settles a held top-up inside a released seat's share, keyed `top-up-settled:<the top-up's event key>`. */
+export const TOP_UP_SETTLED_PREFIX = "top-up-settled:";
+
 /**
  * What each top-up still owes after the refunds that landed on its payment
  * since it was recorded: a refund under a top-up's own door key pays that
  * top-up first, and the rest goes to the payment's oldest open top-up first
- * (two losing doors on one payment each close on their own share).
+ * (two losing doors on one payment each close on their own share). A top-up
+ * settled inside a seat's share (`settledAt`) owes nothing from then on.
  */
 function stillOwedFifo(
   topUps: ReadonlyMap<string, OpenTopUp>,
@@ -467,6 +471,7 @@ function stillOwedFifo(
     amountPaise: number | bigint;
     metadata: unknown;
   }[],
+  settledAt: ReadonlyMap<string, Date>,
 ): Map<string, number> {
   const oldestFirst = [...topUps.entries()].sort(
     ([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime(),
@@ -478,7 +483,13 @@ function stillOwedFifo(
   );
   const doorKeyOf = (ref: string, t: OpenTopUp) =>
     ref.slice(`${OWED_ALREADY_HELD_PREFIX}${t.paymentId}:`.length);
+  const settleUpTo = (at: Date | null) => {
+    for (const [ref, settled] of settledAt) {
+      if (still.has(ref) && (at === null || settled <= at)) still.set(ref, 0);
+    }
+  };
   for (const refund of byTime) {
+    settleUpTo(refund.createdAt);
     let left = topUpPaidBy(refund, heldKeys);
     const ownFirst = [...oldestFirst].sort(
       ([refA, a], [refB, b]) =>
@@ -494,6 +505,7 @@ function stillOwedFifo(
       left -= pays;
     }
   }
+  settleUpTo(null);
   return still;
 }
 
@@ -570,7 +582,22 @@ export async function topUpStatuses(
     select: { sourceRef: true },
   });
   const held = new Set(activeHolds.map((h) => h.sourceRef));
-  const still = stillOwedFifo(first, refunds);
+  const settlements = await db.systemEvent.findMany({
+    where: {
+      category: "PAYMENT",
+      correlationId: {
+        in: [...first.keys()].map((ref) => `${TOP_UP_SETTLED_PREFIX}${ref}`),
+      },
+    },
+    orderBy: { createdAt: "asc" },
+    select: EVENT_SELECT,
+  });
+  const settledAt = new Map<string, Date>();
+  for (const e of settlements) {
+    const ref = e.correlationId?.slice(TOP_UP_SETTLED_PREFIX.length);
+    if (ref && !settledAt.has(ref)) settledAt.set(ref, e.createdAt);
+  }
+  const still = stillOwedFifo(first, refunds, settledAt);
   const statuses = new Map<string, TopUpStatus>();
   for (const [ref, t] of first) {
     const payment = byPayment.get(t.paymentId);

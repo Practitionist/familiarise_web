@@ -97,6 +97,8 @@ const mockTx = {
   referralCreditUsage: {
     aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
   },
+  // No held top-up on the payment for the seat's share to settle.
+  systemEvent: { findMany: jest.fn(async () => []) },
 };
 
 const ENGAGEMENT = {
