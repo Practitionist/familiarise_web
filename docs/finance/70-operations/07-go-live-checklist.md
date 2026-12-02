@@ -87,8 +87,16 @@ Four preconditions decide whether real money may move. Each is a gate, not a ste
   - `ENABLE_TDS_194O_GROSS`: unset, or any value except `"false"`, withholds on the gross. `"false"` is shadow mode: it withholds on the net share and records a `TDS_194O_GROSS_SHADOW_DIFF` event when that differs from the gross. It is read only while `TDS_ENGINE` is not `LEGACY`.
   - Neither switch selects Section 194J. The consultant rail asks for the `194O` rate in `processSinglePayout` and `previewInstantPayout` (`lib/payments/payouts/payout-service.ts`), so neither switch can produce Section 194J. If the accountant answers 194J, a code change is needed first **(planned)**; no environment variable provides it.
   - The organisation rail reads neither switch. `createOrgPayoutBatch` (`lib/payments/payouts/org-payout-service.ts`) withholds a flat 0.1 percent (5 percent without a PAN) on the organisation's net share from the first rupee, and it does so when the batch is created, so a batch made before the answer carries the old base into approval.
+- **Batches made before a change of base.** Owner decision of 2026-12-02: if the answer changes the organisation base, the pull request that changes `createOrgPayoutBatch` also cancels every unpaid organisation batch created under the old base, so its earnings are batched again under the new one **(planned; no cancel-and-rebuild path exists today)**. The weekly `create-payout-batch` job keeps creating batches while payouts are frozen, so such batches will exist. Paid batches are left alone; none can exist before the first live payout.
 - **What to set.** If the answer is 194-O on the gross for experts, set neither switch: both defaults are that answer, and an unset variable cannot be mistyped into `LEGACY` or `false`. Confirm `TDS_ENGINE` is not `LEGACY` and `ENABLE_TDS_194O_GROSS` is not `"false"` in the Netlify production context. If the answer differs, the code changes first and this gate stays shut until that pull request is on `prod`.
-- **Verify.** The written answers are linked in the cutover issue; the two variables read as above; and for an organisation, `createOrgPayoutBatch` withholds on the base the answer names, which a test with a gross of ₹10,000 and an organisation share of ₹7,000 pins. See [TDS withholding](../40-payouts/06-tds-withholding.md).
+- **Verify.** The written answers are linked in the cutover issue; the two variables read as above; and for an organisation, `createOrgPayoutBatch` withholds on the base the answer names, which a test with a gross of ₹10,000 and an organisation share of ₹7,000 pins. If the base changed, the query below also returns `0`: no unpaid organisation batch is older than the release that changed it (replace the timestamp with that release's time). See [TDS withholding](../40-payouts/06-tds-withholding.md).
+
+  ```sql
+  SELECT count(*) AS unpaid_org_batches_on_the_old_base
+  FROM "OrganizationPayout"
+  WHERE status IN ('PENDING', 'APPROVED')
+    AND "createdAt" < TIMESTAMPTZ '2026-01-01 00:00:00+00';
+  ```
 
 ### Gate 3: the RazorpayX debit account never changes while a payout is in flight
 
