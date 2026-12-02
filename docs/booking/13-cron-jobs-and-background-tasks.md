@@ -323,7 +323,7 @@ sequenceDiagram
             S->>DB: One transaction: Payment PENDING to EXPIRED, credits and discount use returned
             S->>DB: Request EXPIRED, slot CANCELLED with deletedAt, seat HELD to CANCELLED, appointment tombstoned
         end
-        S->>DB: tentative-occurrences, 24 hours after the last write, releases any slot the first sweep missed
+        S->>DB: tentative-occurrences, 24 hours after the last write, releases a slot the first sweep missed unless a section b exclusion applies
         opt Priya pays from a stale page at 09:50 IST
             B->>G: Pay by card
             G->>W: payment.captured
