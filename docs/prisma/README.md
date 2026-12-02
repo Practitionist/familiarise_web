@@ -53,6 +53,32 @@ the _live_ database, so a branch whose schema declares a column the database
 does not have deploys a preview that 500s on every read of that model. Nothing
 in the build sees it, because the build only generates the Prisma client.
 
+## The database time zone is UTC
+
+Every database session must run in UTC. The Prisma driver adapter
+(`@prisma/adapter-pg`) drops the offset of every timestamp it reads and writes,
+so on a session in another zone each instant moves by that zone's offset. On an
+`Asia/Kolkata` session a webinar starting at 10:00 UTC is read as 15:30 UTC and
+its sales cutoff and refund clock run 5.5 hours late, while a time the
+application writes is stored 5.5 hours early.
+
+The sidecar `prisma/sql/database-settings.sql` sets it once per database:
+`ALTER DATABASE <current database> SET timezone TO 'UTC'`, written as a `DO`
+block that names the current database, so the same file serves CI's `ci`, a
+local database and Supabase's `postgres`. `npm run db:sidecars` applies it with
+the other sidecars (`scripts/db/apply-sidecars.ts --database-settings` applies
+it alone). It reaches new sessions only, so reconnect after applying it. The
+check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's
+zone and the database's own setting are both UTC, and names the fix.
+
+`lib/prisma.ts` also asks for UTC in the connection's start-up options, which a
+direct connection (local Postgres, CI) honours and Supabase's transaction pooler
+drops; the database setting is what covers production. Code never runs
+`SET TIME ZONE`: through the transaction pooler a session-level setting stays on
+the shared server connection and leaks to other clients. The mechanism in full
+is in `.claude/skills/schema/references/this-repo.md`, section "Session time
+zone".
+
 ## Pushing schema to the shared database: lessons from the catch-up push
 
 The live database once fell several changes behind `prisma/schema.prisma` and stayed there for days: a whole earlier schema change (new columns, foreign-key `Restrict` swaps, partial uniques, a CHECK) was merged but never pushed, and production readers that selected a missing column returned 500. The catch-up push of 2026-10-09 closed it, and its lessons now bind every push.

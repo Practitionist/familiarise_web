@@ -76,6 +76,10 @@ Do these in order. Several only make sense after an earlier one.
 
 For the environment variables involved, see [the README's environment section](../../../README.md#environment-variables) and `.env.sample`.
 
+## A new database or Supabase project
+
+Set the database time zone to UTC and see the check pass before any traffic: `npm run db:push` applies `prisma/sql/database-settings.sql` with the sidecars (new sessions only), and `scripts/ci/check-db-sidecars.ts` through the pooled `DATABASE_URL` must pass. The Prisma adapter drops timestamp offsets, so a non-UTC session moves every money clock. [Checklist Part 7](../../../docs/finance/70-operations/07-go-live-checklist.md#part-7-a-new-database-or-supabase-project).
+
 ## Deprecated & Superseded Approaches
 
 - The `clear-native-mutes` script and the `scrub-subscriber-pii` script were one-time Novu cleanups (reset stray native mutes before the first read-only sync; null the profile data the old mirror copied onto subscribers). Both ran on Production on 2026-11-08 and are deleted; do not recreate them.

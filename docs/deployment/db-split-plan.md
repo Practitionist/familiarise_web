@@ -43,6 +43,8 @@ The owner or a human operator runs every step that writes to a database. No agen
 7. **Change the environment variables** as the next table says.
 8. **Verify** with the checks in the section after the table.
 
+**The new database's time zone is UTC before any traffic.** Step 4's `db:sidecars` also applies `prisma/sql/database-settings.sql`, which sets the database time zone to UTC for new sessions, and its closing `scripts/ci/check-db-sidecars.ts` fails until both the session and the database setting are UTC ([the database time zone](../prisma/README.md#the-database-time-zone-is-utc)). Point no preview at the project before that check passes.
+
 ## Environment changes by place
 
 | Place                          | Variables                                                                                             | Change                                                                                                                                                                                                                                                                 |
