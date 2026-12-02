@@ -248,8 +248,8 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
 
 ### 2.3 Flip, canary, rollback
 
-1. Set `ENABLE_LIVE_PAYOUTS=true` in the production environment and redeploy.
-2. Make exactly one small payout to a verified account eligible for the first run; hold or leave unapproved everything else (an organisation batch nobody has approved stays out of the run by itself).
+1. Before the flag goes on, make exactly one small payout to a verified account eligible for the first run, and hold or leave unapproved everything else (an organisation batch nobody has approved stays out of the run by itself). The hourly `process-payouts` run claims every `APPROVED` row on both rails once the flag is on, so anything still approved at the flip can be sent before the canary has settled.
+2. Set `ENABLE_LIVE_PAYOUTS=true` in the production environment and redeploy.
 3. Watch the payout go `PROCESSING` then `COMPLETED`, and confirm the live `payout.processed` webhook arrived, the bank reference is stored, and the ledger imbalance is `0`. A ₹1.00 payout is a sufficient canary.
 4. Run `reconcile-ledgers` and expect no unbaselined findings, then release the held payouts.
 
