@@ -217,9 +217,9 @@ it("the class exit shows its refund and sends it on the exit door", async () => 
       },
     },
   ]);
-  const previewUrls = (
-    globalThis.fetch as unknown as jest.Mock
-  ).mock.calls.map(([url]) => url);
+  const previewUrls = (globalThis.fetch as unknown as jest.Mock).mock.calls.map(
+    ([url]) => url,
+  );
   expect(previewUrls).toContain(
     "/api/appointments/appt-c/cancel/preview?scope=seat&mode=exit",
   );
