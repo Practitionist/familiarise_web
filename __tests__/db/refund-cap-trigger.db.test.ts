@@ -142,7 +142,9 @@ describe("payment_refunds_within_amount counts what the bank took on a dispute",
       "a won dispute pulls nothing",
       {
         paidPaise: rupees(8_000),
-        disputes: [{ ...closedNoFigure, deductedAmountPaise: 0, status: "WON" }],
+        disputes: [
+          { ...closedNoFigure, deductedAmountPaise: 0, status: "WON" },
+        ],
         refundsPaise: [rupees(8_000)],
       },
     ],
