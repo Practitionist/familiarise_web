@@ -1057,6 +1057,7 @@ stateDiagram-v2
     [*] --> tentative_false: Created during checkout (mock/free) or by consultant
 
     tentative_true --> tentative_false: Webhook confirms payment inside the hold
+    tentative_true --> tentative_false: Capture after the deadline but before release, if no one took the slot
     tentative_true --> released: Hold lapses and the abandoned-payments sweep releases it
     tentative_true --> released: Payment failure handler, or the buyer releases it
     tentative_true --> released: Backstop sweep, 24 hours since the last write with no payment

@@ -290,6 +290,7 @@ Tentative appointments handle two scenarios: pending payment and rescheduling.
 stateDiagram-v2
     [*] --> Tentative: Checkout creates appointment
     Tentative --> Confirmed: Payment succeeds inside the hold
+    Tentative --> Confirmed: Capture after the deadline but before release, if no one took the slot
     Tentative --> Released: Hold lapses, or the buyer releases it
 
     [*] --> Tentative2: Reschedule marks slots tentative
