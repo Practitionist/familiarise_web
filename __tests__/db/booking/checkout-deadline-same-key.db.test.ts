@@ -5,30 +5,24 @@
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
-import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, seedHost } from "./harness";
 import {
-  consultationCheckout,
+  postCheckout,
+  signedInConsultationBody,
+} from "./harness-checkout-route";
+import {
   publishEveryHour,
   seedBuyer,
   seedConsultationPlan,
 } from "./harness-host";
-import { sessionUser } from "./harness-session";
 
-const createPaymentIntent = jest.fn(async () => ({
-  id: `order_${randomUUID()}`,
-  client_secret: null,
-}));
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  createPaymentIntent: () => createPaymentIntent(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
-}));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn(async () => true),
-}));
+jest.mock("../../../lib/payments/index", () =>
+  jest.requireActual("./harness-edges").orderGatewayMock(),
+);
+jest.mock("../../../lib/compliance/dpdp", () =>
+  jest.requireActual("./harness-edges").consentGrantedMock(),
+);
 /** The next request starts with its deadline already spent. */
 const mockSpentDeadline = { next: false };
 jest.mock("../../../lib/payments/checkout/request-deadline", () => {
@@ -49,34 +43,23 @@ jest.mock("../../../lib/payments/checkout/request-deadline", () => {
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 
+const { createPaymentIntent } = jest.requireMock<{
+  createPaymentIntent: jest.Mock;
+}>("../../../lib/payments/index");
+
 it("the retry of a same-key request the deadline stopped resumes the sibling's committed order", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "Same-key consultation");
   const buyer = await seedBuyer();
-  sessionUser.current = {
-    id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
-    name: "Buyer",
-  };
-  const published = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
-    select: { id: true },
-  });
-  const body = {
-    ...consultationCheckout(plan.id, futureAt(5, 9), `same-${randomUUID()}`),
-    availabilityWindowCustomId: published.id,
-  };
-  const post = () =>
-    checkout(
-      new NextRequest("http://localhost/api/checkout", {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+  const body = await signedInConsultationBody(
+    host,
+    buyer,
+    plan.id,
+    futureAt(5, 9),
+    `same-${randomUUID()}`,
+  );
+  const post = () => postCheckout(checkout, body);
   const keyed = () =>
     prisma.payment.findMany({
       where: { clientIdempotencyKey: body.clientIdempotencyKey },

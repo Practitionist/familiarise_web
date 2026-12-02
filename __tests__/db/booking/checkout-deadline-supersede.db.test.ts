@@ -14,29 +14,22 @@ import {
   seedConsultationPlan,
 } from "./harness-host";
 
-const createPaymentIntent = jest.fn(async () => ({
-  id: `order_${randomUUID()}`,
-  client_secret: null,
-}));
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  createPaymentIntent: () => createPaymentIntent(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
-}));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
-  return new Proxy(
-    {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
-  );
-});
+jest.mock("../../../lib/payments/index", () =>
+  jest.requireActual("./harness-edges").orderGatewayMock(),
+);
+jest.mock("../../../lib/compliance/dpdp", () =>
+  jest.requireActual("./harness-edges").consentGrantedMock(),
+);
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { CheckoutDeadlineError } from "../../../lib/payments/checkout/request-deadline";
+
+const { createPaymentIntent } = jest.requireMock<{
+  createPaymentIntent: jest.Mock;
+}>("../../../lib/payments/index");
 
 /** A deadline already past when the commit would start; every stage before it keeps its full limits. */
 const spentBeforeCommit = () =>

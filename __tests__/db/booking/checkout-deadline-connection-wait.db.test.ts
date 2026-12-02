@@ -5,16 +5,20 @@
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
-import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, seedHost } from "./harness";
+import {
+  postCheckout,
+  signedInConsultationBody,
+} from "./harness-checkout-route";
+import { commitWrites } from "./harness-edges";
 import {
   consultationCheckout,
   publishEveryHour,
   seedBuyer,
   seedConsultationPlan,
 } from "./harness-host";
-import { sessionUser } from "./harness-session";
+import { seedWalletMember } from "./harness-overage";
 import {
   liveSeatCount,
   seatCheckoutInput,
@@ -44,28 +48,9 @@ jest.mock("../../../lib/prisma", () => {
   });
   return { ...actual, __esModule: true, default: wrapped };
 });
-/** The commit's first attempt loses a write conflict after writing its payment row. */
-const mockConflict = { first: false, written: [] as string[] };
-jest.mock("../../../lib/payments/checkout/commit/payment-row", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/commit/payment-row",
-  );
-  return {
-    ...actual,
-    writeCheckoutPayment: async (...args: unknown[]) => {
-      const row = await actual.writeCheckoutPayment(...args);
-      mockConflict.written.push(row.id);
-      if (mockConflict.first && mockConflict.written.length === 1) {
-        const { Prisma: P } = jest.requireActual("@prisma/client");
-        throw new P.PrismaClientKnownRequestError("serialization failure", {
-          code: "P2034",
-          clientVersion: "test",
-        });
-      }
-      return row;
-    },
-  };
-});
+jest.mock("../../../lib/payments/checkout/commit/payment-row", () =>
+  jest.requireActual("./harness-edges").conflictingPaymentRowMock(),
+);
 /** The route's next request runs on the controlled clock. */
 jest.mock("../../../lib/payments/checkout/request-deadline", () => {
   const actual = jest.requireActual(
@@ -98,10 +83,9 @@ jest.mock("../../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
   mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
+jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
+  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+);
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -110,7 +94,6 @@ import {
   CheckoutDeadlineError,
 } from "../../../lib/payments/checkout/request-deadline";
 
-const DAY_MS = 86_400_000;
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;
 // Organisation rails need a GST-registered platform.
 beforeAll(() => {
@@ -122,62 +105,8 @@ afterAll(() => {
 });
 beforeEach(() => {
   Object.assign(mockClock, { passAt: 0, attempts: 0, passed: false });
-  Object.assign(mockConflict, { first: false, written: [] });
+  Object.assign(commitWrites, { conflictFirst: false, written: [] });
 });
-
-/** An ACTIVE wallet-funded organisation holding `balancePaise`, whose member's credit pool covers consultations. */
-async function seedWalletMember(userId: string, balancePaise: number) {
-  const org = await prisma.organization.create({
-    data: {
-      name: "Wallet org",
-      slug: `wallet-${randomUUID()}`,
-      status: "ACTIVE",
-    },
-  });
-  const account = await prisma.billingAccount.create({
-    data: {
-      ownerOrgId: org.id,
-      billingEmail: `${randomUUID()}@db-tier.example.invalid`,
-      fundingSource: "WALLET",
-      walletBalance: BigInt(balancePaise),
-    },
-  });
-  await prisma.organization.update({
-    where: { id: org.id },
-    data: { billingAccountId: account.id },
-  });
-  const contract = await prisma.contract.create({
-    data: {
-      organizationId: org.id,
-      billingAccountId: account.id,
-      status: "ACTIVE",
-      effectiveFrom: new Date(Date.now() - DAY_MS),
-    },
-  });
-  const program = await prisma.program.create({
-    data: {
-      contractId: contract.id,
-      type: "CREDIT_POOL",
-      name: "Pool",
-      coveredPlanTypes: ["CONSULTATION"],
-      creditPoolConfig: {
-        create: { cycle: "MONTHLY", creditBudgetPerCycle: 100_000 },
-      },
-    },
-  });
-  const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
-  });
-  await prisma.programAssignment.create({
-    data: {
-      programId: program.id,
-      membershipId: membership.id,
-      periodStart: new Date(Date.now() - DAY_MS),
-      periodEnd: new Date(Date.now() + 30 * DAY_MS),
-    },
-  });
-  return { orgId: org.id, billingAccountId: account.id };
-}
 
 const walletBalance = async (billingAccountId: string) =>
   Number(
@@ -202,30 +131,17 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
     buyer.userId,
     1_000_000,
   );
-  sessionUser.current = {
-    id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
-    name: "Buyer",
-  };
-  const published = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
-    select: { id: true },
-  });
   const body = {
-    ...consultationCheckout(plan.id, futureAt(5, 9), `wallet-${randomUUID()}`),
-    availabilityWindowCustomId: published.id,
+    ...(await signedInConsultationBody(
+      host,
+      buyer,
+      plan.id,
+      futureAt(5, 9),
+      `wallet-${randomUUID()}`,
+    )),
     organizationId: orgId,
   };
-  const post = () =>
-    checkout(
-      new NextRequest("http://localhost/api/checkout", {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+  const post = () => postCheckout(checkout, body);
   const rostered = () =>
     prisma.consultation.count({
       where: { requestedById: buyer.consulteeProfileId },
@@ -283,7 +199,7 @@ it("a free seat whose connection arrives past the deadline takes no seat; its re
     ),
   ).rejects.toBeInstanceOf(CheckoutDeadlineError);
 
-  expect(mockConflict.written).toEqual([]);
+  expect(commitWrites.written).toEqual([]);
   expect(await prisma.payment.count({ where: { userId: buyer.userId } })).toBe(
     0,
   );
@@ -304,7 +220,7 @@ it("a retried free-seat attempt whose connection arrives past the deadline keeps
   const webinar = await seedWebinar({ capacity: 20, price: 0 });
   const buyer = await seedSeatBuyer();
 
-  mockConflict.first = true;
+  commitWrites.conflictFirst = true;
   mockClock.passAt = 2;
   await expect(
     handleCheckout(
@@ -318,7 +234,7 @@ it("a retried free-seat attempt whose connection arrives past the deadline keeps
   ).rejects.toBeInstanceOf(CheckoutDeadlineError);
 
   expect(mockClock.attempts).toBe(2);
-  expect(mockConflict.written).toHaveLength(1);
+  expect(commitWrites.written).toHaveLength(1);
   expect(await prisma.payment.count({ where: { userId: buyer.userId } })).toBe(
     0,
   );
