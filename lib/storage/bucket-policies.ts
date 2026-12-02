@@ -12,12 +12,16 @@ import {
   MAX_FILE_BYTES,
 } from "@/lib/documents/file-policy";
 import {
+  INTRO_VIDEO_CONTENT_TYPE,
+  INTRO_VIDEO_MAX_BYTES,
+} from "@/lib/profiles/intro-video-contract";
+import {
   SUPPORT_ATTACHMENT_MAX_BYTES,
   SUPPORT_ATTACHMENT_MIME_TYPES,
 } from "@/lib/support/attachment-policy";
 
 const MB = 1024 * 1024;
-const IMAGE_TYPES = [
+export const IMAGE_TYPES = [
   "image/jpeg",
   "image/jpg",
   "image/png",
@@ -49,7 +53,14 @@ export const BUCKET_POLICIES = {
   "organization-images": {
     public: true,
     fileSizeLimit: 5 * MB,
-    allowedMimeTypes: [...IMAGE_TYPES, "image/svg+xml"],
+    // No SVG: an SVG can carry script, and nothing here can sanitise one.
+    allowedMimeTypes: [...IMAGE_TYPES],
+  },
+  // Consultant cover images and intro videos; both sit on cached public pages.
+  "profile-media": {
+    public: true,
+    fileSizeLimit: 50 * MB,
+    allowedMimeTypes: ["video/mp4", ...IMAGE_TYPES],
   },
   "recordings-previews": {
     public: true,
@@ -61,7 +72,24 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: SUPPORT_ATTACHMENT_MAX_BYTES,
     allowedMimeTypes: [...SUPPORT_ATTACHMENT_MIME_TYPES],
   },
+  // Every unchecked upload waits here: the largest staged target's cap and the union of their types.
+  // Each target's own cap and types are enforced at its grant and its commit.
+  "upload-staging": {
+    public: false,
+    fileSizeLimit: Math.max(MAX_FILE_BYTES, 5 * MB, INTRO_VIDEO_MAX_BYTES),
+    allowedMimeTypes: [
+      ...new Set([
+        ...ALLOWED_FILE_MIME_TYPES,
+        ...IMAGE_TYPES,
+        INTRO_VIDEO_CONTENT_TYPE,
+      ]),
+    ],
+  },
 } as const satisfies Record<string, BucketPolicy>;
+
+/** The private bucket every browser upload lands in until its commit checks the bytes. */
+export const UPLOAD_STAGING_BUCKET =
+  "upload-staging" satisfies keyof typeof BUCKET_POLICIES;
 
 /** The policy for a listed bucket, with caller limits merged over it; visibility is never overridable. */
 export function bucketPolicyFor(

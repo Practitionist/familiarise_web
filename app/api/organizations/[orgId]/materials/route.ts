@@ -12,7 +12,11 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { fileApiError } from "@/lib/documents/api-error";
-import { resolveMaterialPlanRef } from "@/lib/plans/material-plan-ref";
+import {
+  materialScopeLabelOf,
+  materialScopeSelect,
+  resolveMaterialPlanRef,
+} from "@/lib/plans/material-plan-ref";
 
 const QuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -56,6 +60,7 @@ export async function GET(
         subscriptionPlan: { select: { id: true, title: true } },
         webinarPlan: { select: { id: true, title: true } },
         classPlan: { select: { id: true, title: true } },
+        ...materialScopeSelect,
       },
       orderBy: { uploadedAt: "desc" },
       take: perPage,
@@ -63,17 +68,27 @@ export async function GET(
     }),
   ]);
 
-  const shaped = items.map((m) => ({
-    id: m.id,
-    fileName: m.fileName,
-    originalName: m.originalName,
-    fileSize: m.fileSize,
-    mimeType: m.mimeType,
-    description: m.description,
-    order: m.order,
-    uploadedAt: m.uploadedAt,
-    planRef: resolveMaterialPlanRef(m),
-  }));
+  const now = new Date();
+  const shaped = items.map((m) => {
+    const planRef = resolveMaterialPlanRef(m);
+    return {
+      id: m.id,
+      fileName: m.fileName,
+      originalName: m.originalName,
+      fileSize: m.fileSize,
+      mimeType: m.mimeType,
+      description: m.description,
+      order: m.order,
+      uploadedAt: m.uploadedAt,
+      planRef,
+      scope: {
+        sessionOrdinal: m.sessionOrdinal,
+        classId: m.classId,
+        webinarId: m.webinarId,
+        label: materialScopeLabelOf(planRef?.planType ?? null, m, now),
+      },
+    };
+  });
 
   return NextResponse.json({ items: shaped, total, page, perPage });
 }

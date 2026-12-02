@@ -1,0 +1,564 @@
+/**
+ * @jest-environment node
+ */
+
+// Erasure deletes every file a user's profile names: the columns and rows go
+// on the scrub transaction, the objects after commit through removeObjects,
+// and a retry deletes by the owner's folders once the columns are gone.
+const SUPABASE_URL = "https://test.supabase.co";
+process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
+
+const events: string[] = [];
+let inTx = false;
+
+// The in-memory store standing in for Supabase Storage: bucket → object paths.
+const store = new Map<string, Set<string>>();
+const storage = {
+  failRemove: false,
+  list: jest.fn(async (bucket: string, folder: string) => {
+    events.push(`storage:list:${bucket}`);
+    // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id.
+    const entries = new Map<string, { id: string | null; name: string }>();
+    for (const p of store.get(bucket) ?? []) {
+      if (!p.startsWith(`${folder}/`)) continue;
+      const [name, ...rest] = p.slice(folder.length + 1).split("/");
+      entries.set(name, { id: rest.length > 0 ? null : name, name });
+    }
+    return { data: [...entries.values()], error: null };
+  }),
+  remove: jest.fn(async (bucket: string, paths: string[]) => {
+    events.push(`storage:remove:${bucket}`);
+    if (storage.failRemove) return false;
+    for (const p of paths) store.get(bucket)?.delete(p);
+    return true;
+  }),
+};
+jest.mock("@supabase/supabase-js", () => ({
+  createClient: jest.fn(() => ({
+    storage: {
+      from: () => {
+        throw new Error("Supabase reached in a test");
+      },
+    },
+  })),
+}));
+jest.mock("../../lib/supabase-storage-core", () => ({
+  __esModule: true,
+  supabaseAdmin: null,
+  adminStorage: () => ({
+    from: (bucket: string) => ({
+      list: (folder: string) => storage.list(bucket, folder),
+    }),
+  }),
+  removeObjects: (bucket: string, paths: string[]) =>
+    storage.remove(bucket, paths),
+  deleteAsset: jest.fn(async () => {
+    throw new Error("deleteAsset reached in a test");
+  }),
+  ensureBucketExists: jest.fn(async () => true),
+}));
+// Every R2 call rejects: nothing in these scenarios may reach R2.
+jest.mock("../../lib/storage/r2-client", () => {
+  const actual = jest.requireActual("../../lib/storage/r2-client");
+  return Object.fromEntries(
+    Object.entries(actual).map(([name, value]) => [
+      name,
+      typeof value === "function" && !name.endsWith("Error")
+        ? jest.fn(async () => {
+            throw new Error(`R2 ${name} reached in a test`);
+          })
+        : value,
+    ]),
+  );
+});
+const reportSentryError = jest.fn();
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryError: (...a: unknown[]) => reportSentryError(...a),
+}));
+jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
+  scrubMailFootprintTx: jest.fn(),
+}));
+jest.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: jest.fn(async () => []),
+  purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
+jest.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: jest.fn(async () => []),
+}));
+jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: jest.fn(),
+}));
+jest.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/payments/core/razorpay", () => ({
+  deleteRazorpayCustomerTokens: jest.fn(async () => 0),
+  eraseRazorpayCustomerPii: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+  getRazorpayPayoutsService: () => ({}),
+}));
+jest.mock("../../lib/novu/subscriber", () => ({
+  deleteSubscriber: jest.fn(async () => true),
+}));
+jest.mock("../../lib/novu/client", () => ({
+  isNovuConfigured: () => true,
+  getNovuClient: () => ({}),
+  validateNovuConfig: () => {},
+}));
+
+import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
+import { publicObjectUrl } from "@/lib/storage/public-object-url";
+
+type Call = {
+  client: string;
+  inTx: boolean;
+  model: string;
+  method: string;
+  args: unknown[];
+};
+const calls: Call[] = [];
+type Impl = Record<string, Record<string, (...args: never[]) => unknown>>;
+
+/** A client whose every model method is recorded; unmocked reads answer empty. */
+function client(name: string, impl: Impl, extra: Record<string, unknown> = {}) {
+  return new Proxy(extra, {
+    get: (target, model: string) =>
+      target[model] ??
+      new Proxy(
+        {},
+        {
+          get:
+            (_, method: string) =>
+            async (...args: never[]) => {
+              calls.push({ client: name, inTx, model, method, args });
+              const fn = impl[model]?.[method];
+              if (fn) return fn(...args);
+              if (method === "findMany" || method.endsWith("AndReturn")) {
+                return [];
+              }
+              if (method === "findFirst" || method === "findUnique") {
+                return null;
+              }
+              return { count: 0 };
+            },
+        },
+      ),
+  });
+}
+
+const USER = "u1";
+const PROFILE = "cp1";
+const avatar = `avatars/${USER}/a1.webp`;
+const display = `display/${USER}/d1.webp`;
+const cover = `covers/${PROFILE}/c1.jpg`;
+const intro = `intro/${PROFILE}/i1.mp4`;
+const certificate = `certifications/${USER}/cert.pdf`;
+const verification = `verification/${USER}/id.pdf`;
+const material = `plans/consultation-plans/plan-1/handout.pdf`;
+const url = (bucket: string, path: string) =>
+  publicObjectUrl(SUPABASE_URL, bucket, path);
+
+// Rows the scrub reads; deletes and nulling empty them, as Postgres would.
+let rows: {
+  image: string | null;
+  profileDisplayImage: string | null;
+  erasedAt: Date | null;
+  profile: { coverImagePath: string | null; videoIntroPath: string | null };
+  certificates: { fileStoragePath: string }[];
+  verificationDocuments: { id: string; storagePath: string }[];
+  materials: { id: string; storagePath: string }[];
+};
+
+function reset() {
+  rows = {
+    image: url("profile-images", avatar),
+    profileDisplayImage: url("profile-images", display),
+    erasedAt: null,
+    profile: {
+      coverImagePath: url("profile-media", cover),
+      videoIntroPath: url("profile-media", intro),
+    },
+    certificates: [{ fileStoragePath: certificate }],
+    verificationDocuments: [{ id: "vd1", storagePath: verification }],
+    materials: [{ id: "m1", storagePath: material }],
+  };
+  store.clear();
+  store.set(
+    "profile-images",
+    new Set([avatar, display, `avatars/${USER}/orphan.webp`]),
+  );
+  store.set("profile-media", new Set([cover, intro]));
+  store.set("documents", new Set([certificate, verification, material]));
+  storage.failRemove = false;
+}
+
+const fileModels: Impl = {
+  consultantProfile: {
+    findUnique: () => ({ id: PROFILE, ...rows.profile }),
+    updateMany: () => {
+      rows.profile = { coverImagePath: null, videoIntroPath: null };
+      return { count: 1 };
+    },
+  },
+  certification: {
+    findMany: () => rows.certificates,
+    updateMany: () => {
+      rows.certificates = [];
+      return { count: 1 };
+    },
+  },
+  profileVerificationDocument: {
+    findMany: () => rows.verificationDocuments,
+    deleteMany: () => {
+      rows.verificationDocuments = [];
+      return { count: 1 };
+    },
+  },
+  consultationPlan: { findMany: () => [{ id: "plan-1" }] },
+  planMaterial: {
+    findMany: () => rows.materials,
+    deleteMany: () => {
+      rows.materials = [];
+      return { count: 1 };
+    },
+  },
+};
+
+const tx = client("tx", fileModels);
+const db = client(
+  "db",
+  {
+    ...fileModels,
+    user: {
+      findUnique: () => ({
+        id: USER,
+        email: "user@example.com",
+        erasedAt: rows.erasedAt,
+        pseudonymousId: rows.erasedAt ? "pseudo" : null,
+        razorpayCustomerId: null,
+        image: rows.image,
+        profileDisplayImage: rows.profileDisplayImage,
+      }),
+    },
+  },
+  {
+    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => {
+      events.push("tx:begin");
+      inTx = true;
+      try {
+        return await fn(tx);
+      } finally {
+        inTx = false;
+        events.push("tx:commit");
+      }
+    }),
+  },
+);
+
+const removed = (bucket: string) =>
+  storage.remove.mock.calls
+    .filter(([b]) => b === bucket)
+    .flatMap(([, paths]) => paths);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  events.length = 0;
+  calls.length = 0;
+  reset();
+});
+
+describe("scrubUser and the files a profile names", () => {
+  it("nulls the display image with the avatar, and the cover, intro video and certificate file columns, on the scrub transaction", async () => {
+    await scrubUser(db as never, USER);
+
+    const userUpdate = calls.find(
+      (c) => c.model === "user" && c.method === "update",
+    );
+    expect(userUpdate?.client).toBe("tx");
+    expect(userUpdate?.args[0]).toMatchObject({
+      data: { image: null, profileDisplayImage: null },
+    });
+    expect(calls).toContainEqual({
+      inTx: true,
+      client: "tx",
+      model: "consultantProfile",
+      method: "updateMany",
+      args: [
+        {
+          where: { id: PROFILE },
+          data: {
+            coverImagePath: null,
+            videoIntroPath: null,
+            videoIntroDurationSeconds: null,
+          },
+        },
+      ],
+    });
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        client: "tx",
+        model: "certification",
+        method: "updateMany",
+        args: [
+          expect.objectContaining({
+            data: {
+              fileStoragePath: null,
+              fileOriginalName: null,
+              fileMimeType: null,
+              fileSize: null,
+            },
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("deletes the verification document rows and the departing plan's material rows on the transaction", async () => {
+    await scrubUser(db as never, USER);
+
+    expect(calls).toContainEqual({
+      inTx: true,
+      client: "tx",
+      model: "profileVerificationDocument",
+      method: "deleteMany",
+      args: [{ where: { id: { in: ["vd1"] } } }],
+    });
+    expect(calls).toContainEqual({
+      inTx: true,
+      client: "tx",
+      model: "planMaterial",
+      method: "deleteMany",
+      args: [{ where: { id: { in: ["m1"] } } }],
+    });
+    // Only a personal plan with no co-host and no entitled learner departs.
+    const planRead = calls.find(
+      (c) => c.client === "tx" && c.model === "webinarPlan",
+    );
+    expect(planRead?.args[0]).toMatchObject({
+      where: {
+        consultantProfile: { userId: USER },
+        organizationId: null,
+        collaborators: { none: { status: { in: ["PENDING", "ACCEPTED"] } } },
+        webinars: { none: expect.anything() },
+      },
+    });
+    const materialRead = calls.find(
+      (c) => c.client === "tx" && c.model === "planMaterial",
+    );
+    expect(materialRead?.args[0]).toMatchObject({
+      where: {
+        organizationId: null,
+        OR: expect.arrayContaining([
+          { consultationPlanId: { in: ["plan-1"] } },
+          { webinarPlanId: { in: [] } },
+        ]),
+      },
+    });
+  });
+
+  it("marks the expert profile deleted before the booking gate reads, so an unpaid sale cannot slip past both the gate and the departing-plan read", async () => {
+    await scrubUser(db as never, USER);
+
+    const inTx = calls.filter((c) => c.client === "tx");
+    const marked = inTx.findIndex(
+      (c) =>
+        c.model === "consultantProfile" &&
+        c.method === "updateMany" &&
+        JSON.stringify(c.args).includes('"deletedAt"'),
+    );
+    const gate = inTx.findIndex(
+      (c) => c.model === "consultantProfile" && c.method === "findFirst",
+    );
+    const planRead = inTx.findIndex((c) => c.model === "consultationPlan");
+    expect(marked).toBeGreaterThan(-1);
+    expect(marked).toBeLessThan(gate);
+    expect(gate).toBeLessThan(planRead);
+  });
+
+  it("deletes every object after commit through removeObjects, folder contents included", async () => {
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("profile-images").sort()).toEqual(
+      [avatar, display, `avatars/${USER}/orphan.webp`].sort(),
+    );
+    expect(removed("profile-media").sort()).toEqual([cover, intro].sort());
+    expect(removed("documents").sort()).toEqual(
+      [certificate, verification, material].sort(),
+    );
+    expect([...store.values()].every((s) => s.size === 0)).toBe(true);
+  });
+
+  it("runs the new steps on the transaction client only, and every storage call after commit", async () => {
+    await scrubUser(db as never, USER);
+
+    const fileModelNames = Object.keys(fileModels);
+    // Nothing reaches the global client while the transaction is open.
+    expect(calls.filter((c) => c.client === "db" && c.inTx)).toEqual([]);
+    // Every file-model write goes through the transaction client.
+    expect(
+      calls.filter(
+        (c) =>
+          fileModelNames.includes(c.model) &&
+          !c.method.startsWith("find") &&
+          c.client !== "tx",
+      ),
+    ).toEqual([]);
+    const commit = events.indexOf("tx:commit");
+    const firstStorage = events.findIndex((e) => e.startsWith("storage:"));
+    expect(firstStorage).toBeGreaterThan(commit);
+  });
+
+  it("skips an external avatar URL, which names no object", async () => {
+    rows.image = "https://lh3.googleusercontent.com/a/photo=s96-c";
+    store.get("profile-images")?.delete(avatar);
+    store.get("profile-images")?.delete(`avatars/${USER}/orphan.webp`);
+
+    await scrubUser(db as never, USER);
+
+    const paths = storage.remove.mock.calls.flatMap(([, p]) => p);
+    expect(paths).toEqual(expect.arrayContaining([display]));
+    expect(paths.some((p) => p.includes("http") || p.includes("google"))).toBe(
+      false,
+    );
+  });
+
+  it("reports a storage delete it cannot confirm as an erasure failure, once, so the erasure stays retryable", async () => {
+    storage.failRemove = true;
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.scrubbed).toBe(true);
+    expect(result.vendorFailures).toEqual([
+      "profile_files:profile-images: objects not confirmed deleted — re-run required",
+      "profile_files:profile-media: objects not confirmed deleted — re-run required",
+      "profile_files:documents: objects not confirmed deleted — re-run required",
+    ]);
+    expect(
+      reportSentryError.mock.calls.filter(
+        ([, opts]) =>
+          (opts as { op?: string }).op === "scrubUser.purgeProfileFiles",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("deletes an uncommitted upload inside a certification's own folder, and a file in the earlier flat layout", async () => {
+    const uncommitted = `certifications/${USER}/cert-9/upload.pdf`;
+    store.get("documents")?.add(uncommitted);
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("documents").sort()).toEqual(
+      [certificate, uncommitted, verification, material].sort(),
+    );
+    expect(store.get("documents")?.size).toBe(0);
+  });
+
+  it("deletes the owner's staged uploads under each public folder it purges, and no one else's", async () => {
+    const staged = [
+      `profile-images/avatars/${USER}/s1.webp`,
+      `profile-images/display/${USER}/s2.webp`,
+      `profile-media/covers/${PROFILE}/s3.jpg`,
+      `profile-media/intro/${PROFILE}/s4.mp4`,
+    ];
+    const others = [
+      `profile-images/avatars/u2/s5.webp`,
+      `plan-images/x/s6.jpg`,
+    ];
+    store.set("upload-staging", new Set([...staged, ...others]));
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("upload-staging").sort()).toEqual([...staged].sort());
+    expect([...(store.get("upload-staging") ?? [])].sort()).toEqual(
+      [...others].sort(),
+    );
+  });
+
+  it("deletes the owner's staged documents, certificate sub-folders included, and no one else's", async () => {
+    const G = "11111111-2222-4333-8444-555555555555";
+    const staged = [
+      `documents/certifications/${USER}/cert-9/${G}.pdf`,
+      `documents/certifications/${USER}/${G}.png`,
+      `documents/verification/${USER}/${G}.pdf`,
+      `documents/plans/consultation-plans/plan-1/${G}.pdf`,
+    ];
+    const others = [
+      `documents/certifications/u2/cert-1/${G}.pdf`,
+      `documents/verification/u2/${G}.pdf`,
+      `documents/plans/consultation-plans/plan-2/${G}.pdf`,
+      `documents/appointments/apt-1/${G}.pdf`,
+    ];
+    store.set("upload-staging", new Set([...staged, ...others]));
+    // A committed key carries the grant and the commit uuids.
+    const committed = `certifications/${USER}/cert-9/${G}.${G}.pdf`;
+    store.get("documents")?.add(committed);
+
+    const result = await scrubUser(db as never, USER);
+
+    expect(result.vendorFailures).toEqual([]);
+    expect(removed("upload-staging").sort()).toEqual([...staged].sort());
+    expect([...(store.get("upload-staging") ?? [])].sort()).toEqual(
+      [...others].sort(),
+    );
+    expect(removed("documents")).toContain(committed);
+  });
+});
+
+describe("the erasure retry", () => {
+  it("deletes by the owner's folders after a first pass whose deletes all failed, and a second retry deletes nothing", async () => {
+    storage.failRemove = true;
+    const first = await scrubUser(db as never, USER);
+    expect(first.vendorFailures).toHaveLength(3);
+    // The scrub committed: the columns and rows are gone, the objects remain.
+    expect(rows.verificationDocuments).toEqual([]);
+    expect(store.get("documents")?.size).toBe(3);
+
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    storage.failRemove = false;
+    storage.remove.mockClear();
+
+    const retry = await scrubUser(db as never, USER);
+
+    expect(retry.scrubbed).toBe(false);
+    expect(retry.vendorFailures).toEqual([]);
+    expect(removed("documents").sort()).toEqual(
+      [certificate, verification, material].sort(),
+    );
+    expect(removed("profile-media").sort()).toEqual([cover, intro].sort());
+    expect([...store.values()].every((s) => s.size === 0)).toBe(true);
+
+    storage.remove.mockClear();
+    const again = await scrubUser(db as never, USER);
+
+    expect(again.vendorFailures).toEqual([]);
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+  it("deletes the owner's staged uploads on a retry after a first pass that could not", async () => {
+    const staged = `profile-media/intro/${PROFILE}/s4.mp4`;
+    store.set("upload-staging", new Set([staged]));
+    storage.failRemove = true;
+    const first = await scrubUser(db as never, USER);
+    expect(first.vendorFailures).toContain(
+      "profile_files:upload-staging: objects not confirmed deleted — re-run required",
+    );
+
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    storage.failRemove = false;
+    storage.remove.mockClear();
+
+    const retry = await scrubUser(db as never, USER);
+
+    expect(retry.vendorFailures).toEqual([]);
+    expect(removed("upload-staging")).toEqual([staged]);
+    expect(store.get("upload-staging")?.size).toBe(0);
+  });
+});

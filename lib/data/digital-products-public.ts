@@ -33,49 +33,128 @@ export interface PublicProductFile {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
+  /** A video's length; null for any other file. */
+  durationSeconds: number | null;
+}
+
+/** Who sells a product: its expert, or the organisation that owns it. */
+export interface ProductSeller {
+  kind: "expert" | "organization";
+  consultantProfileId: string | null;
+  organizationId: string | null;
+  name: string | null;
+  image: string | null;
+  headline: string | null;
+  /** The seller's public page; null for an organisation without one. */
+  href: string | null;
 }
 
 export interface PublicProduct extends PublicProductCard {
   description: string;
   publishedAt: Date | null;
-  creator: {
-    consultantProfileId: string;
-    name: string | null;
-    image: string | null;
-    headline: string | null;
-  };
+  creator: ProductSeller;
   files: PublicProductFile[];
+}
+
+const SELLER_SELECT = {
+  consultantProfile: {
+    select: {
+      id: true,
+      headline: true,
+      user: { select: { name: true, image: true } },
+    },
+  },
+  organization: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      isPublic: true,
+      status: true,
+      deletedAt: true,
+      brandingProfile: { select: { logo: true } },
+    },
+  },
+} as const satisfies Prisma.DigitalProductSelect;
+
+type SellerRow = Prisma.DigitalProductGetPayload<{
+  select: typeof SELLER_SELECT;
+}>;
+
+/** The seller a buyer sees; null for a row with no owner. */
+function sellerOf({ consultantProfile, organization }: SellerRow) {
+  if (consultantProfile) {
+    return {
+      kind: "expert",
+      consultantProfileId: consultantProfile.id,
+      organizationId: null,
+      name: consultantProfile.user.name,
+      image: consultantProfile.user.image,
+      headline: consultantProfile.headline,
+      href: `/explore/experts/${consultantProfile.id}`,
+    } satisfies ProductSeller;
+  }
+  if (!organization) return null;
+  // The organisation page lists only public, ACTIVE, undeleted organisations.
+  const listed =
+    organization.isPublic &&
+    organization.status === "ACTIVE" &&
+    organization.deletedAt === null;
+  return {
+    kind: "organization",
+    consultantProfileId: null,
+    organizationId: organization.id,
+    name: organization.name,
+    image: organization.brandingProfile?.logo ?? null,
+    headline: null,
+    href: listed
+      ? `/explore/enterprise/organisations/${organization.slug}`
+      : null,
+  } satisfies ProductSeller;
 }
 
 const VERIFIED = { status: "VERIFIED" } as const;
 
-/** The expert's products on sale, newest first. */
+const CARD_SELECT = {
+  id: true,
+  slug: true,
+  title: true,
+  subtitle: true,
+  category: true,
+  pricePaise: true,
+  coverImagePath: true,
+  _count: { select: { assets: { where: VERIFIED } } },
+} as const satisfies Prisma.DigitalProductSelect;
+
+async function readProductCards(
+  where: Prisma.DigitalProductWhereInput,
+): Promise<PublicProductCard[]> {
+  const rows = await prisma.digitalProduct.findMany({
+    where: { ...where, ...digitalProductDiscoverableWhere() },
+    orderBy: { publishedAt: "desc" },
+    take: 24,
+    select: CARD_SELECT,
+  });
+  return rows.map(({ _count, ...row }) => ({
+    ...row,
+    fileCount: _count.assets,
+  }));
+}
+
+/** The expert's products on sale, newest first; never an organisation's. */
 export const getConsultantDigitalProducts = cache(
-  async (consultantProfileId: string): Promise<PublicProductCard[]> => {
-    const rows = await prisma.digitalProduct.findMany({
-      where: { consultantProfileId, ...digitalProductDiscoverableWhere() },
-      orderBy: { publishedAt: "desc" },
-      take: 24,
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        subtitle: true,
-        category: true,
-        pricePaise: true,
-        coverImagePath: true,
-        _count: { select: { assets: { where: VERIFIED } } },
-      },
-    });
-    return rows.map(({ _count, ...row }) => ({
-      ...row,
-      fileCount: _count.assets,
-    }));
-  },
+  (consultantProfileId: string): Promise<PublicProductCard[]> =>
+    readProductCards({ consultantProfileId }),
+);
+
+/** The organisation's own products on sale, newest first. */
+export const getOrganizationDigitalProducts = cache(
+  (organizationId: string): Promise<PublicProductCard[]> =>
+    readProductCards({ organizationId, consultantProfileId: null }),
 );
 
 export interface PublicProductListItem extends PublicProductCard {
-  creator: { consultantProfileId: string; name: string | null };
+  creator: Pick<ProductSeller, "kind" | "name" | "href">;
 }
 
 /** The marketplace listing: products on sale, newest first. Purged by `purgeDigitalProductSurfaces`. */
@@ -132,17 +211,18 @@ async function fetchPublicProductsPage(
   query: ProductsQuery,
   domainId?: string,
 ): Promise<PublicProductsPage> {
-  const where: Prisma.DigitalProductWhereInput = {
-    ...digitalProductDiscoverableWhere(),
-    consultantProfile: {
-      deletedAt: null,
-      ...(domainId ? { domainId } : {}),
-    },
-    ...(query.category ? { category: query.category } : {}),
-    ...(query.price === "free" ? { pricePaise: 0 } : {}),
-    ...(query.price === "paid" ? { pricePaise: { gt: 0 } } : {}),
-    ...(query.q
-      ? {
+  // A topic is its expert's field, so an organisation's product lists only without one.
+  const seller: Prisma.DigitalProductWhereInput = domainId
+    ? { consultantProfile: { deletedAt: null, domainId } }
+    : {
+        OR: [
+          { consultantProfile: { deletedAt: null } },
+          { consultantProfileId: null },
+        ],
+      };
+  const search: Prisma.DigitalProductWhereInput[] = query.q
+    ? [
+        {
           OR: [
             { title: { contains: query.q, mode: "insensitive" } },
             { subtitle: { contains: query.q, mode: "insensitive" } },
@@ -151,9 +231,22 @@ async function fetchPublicProductsPage(
                 user: { name: { contains: query.q, mode: "insensitive" } },
               },
             },
+            {
+              organization: {
+                name: { contains: query.q, mode: "insensitive" },
+              },
+            },
           ],
-        }
-      : {}),
+        },
+      ]
+    : [];
+  const discoverable = digitalProductDiscoverableWhere();
+  const where: Prisma.DigitalProductWhereInput = {
+    ...discoverable,
+    AND: [...[discoverable.AND ?? []].flat(), seller, ...search],
+    ...(query.category ? { category: query.category } : {}),
+    ...(query.price === "free" ? { pricePaise: 0 } : {}),
+    ...(query.price === "paid" ? { pricePaise: { gt: 0 } } : {}),
   };
   const popularIds =
     query.sort === "popular" ? await popularPageIds(where, query) : null;
@@ -168,19 +261,7 @@ async function fetchPublicProductsPage(
             take: PRODUCTS_PER_PAGE,
             skip: (query.page - 1) * PRODUCTS_PER_PAGE,
           }),
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        subtitle: true,
-        category: true,
-        pricePaise: true,
-        coverImagePath: true,
-        _count: { select: { assets: { where: VERIFIED } } },
-        consultantProfile: {
-          select: { id: true, user: { select: { name: true } } },
-        },
-      },
+      select: { ...CARD_SELECT, ...SELLER_SELECT },
     }),
     prisma.digitalProduct.count({ where }),
   ]);
@@ -188,14 +269,22 @@ async function fetchPublicProductsPage(
     ? popularIds.flatMap((id) => fetched.filter((row) => row.id === id))
     : fetched;
   return {
-    items: rows.map(({ _count, consultantProfile, ...row }) => ({
-      ...row,
-      fileCount: _count.assets,
-      creator: {
-        consultantProfileId: consultantProfile.id,
-        name: consultantProfile.user.name,
+    items: rows.flatMap(
+      ({ _count, consultantProfile, organization, ...row }) => {
+        const seller = sellerOf({ consultantProfile, organization });
+        return seller
+          ? {
+              ...row,
+              fileCount: _count.assets,
+              creator: {
+                kind: seller.kind,
+                name: seller.name,
+                href: seller.href,
+              },
+            }
+          : [];
       },
-    })),
+    ),
     total: popularIds ? Math.min(matching, POPULAR_RANK_CAP) : matching,
     page: query.page,
     perPage: PRODUCTS_PER_PAGE,
@@ -270,13 +359,7 @@ const PRODUCT_PAGE_SELECT = {
   pricePaise: true,
   coverImagePath: true,
   publishedAt: true,
-  consultantProfile: {
-    select: {
-      id: true,
-      headline: true,
-      user: { select: { name: true, image: true } },
-    },
-  },
+  ...SELLER_SELECT,
   assets: {
     where: VERIFIED,
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
@@ -287,6 +370,7 @@ const PRODUCT_PAGE_SELECT = {
       originalName: true,
       mimeType: true,
       sizeBytes: true,
+      durationSeconds: true,
     },
   },
 } as const satisfies Prisma.DigitalProductSelect;
@@ -298,11 +382,16 @@ function findProductPage(where: Prisma.DigitalProductWhereInput) {
   });
 }
 
-/** File names keep each lineage's first stem, so a replacement changes at most the extension. */
+/**
+ * File names keep each lineage's first stem, so a replacement changes at most the extension.
+ * A row with no owner has no seller to show, so it does not load.
+ */
 async function toPublicProduct(
   row: NonNullable<Awaited<ReturnType<typeof findProductPage>>>,
-): Promise<PublicProduct> {
-  const { consultantProfile, assets, ...product } = row;
+): Promise<PublicProduct | null> {
+  const { consultantProfile, organization, assets, ...product } = row;
+  const creator = sellerOf({ consultantProfile, organization });
+  if (!creator) return null;
   const nameOf = await lineageDisplayNames(prisma, assets);
   return {
     ...product,
@@ -312,13 +401,9 @@ async function toPublicProduct(
       originalName: nameOf(a),
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
+      durationSeconds: a.durationSeconds,
     })),
-    creator: {
-      consultantProfileId: consultantProfile.id,
-      name: consultantProfile.user.name,
-      image: consultantProfile.user.image,
-      headline: consultantProfile.headline,
-    },
+    creator,
   };
 }
 

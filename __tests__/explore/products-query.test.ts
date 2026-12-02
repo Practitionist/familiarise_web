@@ -1,3 +1,6 @@
+import { DigitalProductCategory } from "@prisma/client";
+
+import { SELECTABLE_DIGITAL_PRODUCT_CATEGORIES } from "@/lib/digital-products/constants";
 import {
   parseProductsQuery,
   productsQueryString,
@@ -24,6 +27,15 @@ describe("products query", () => {
       sort: "price-asc",
       page: 3,
     });
+  });
+
+  it("accepts exactly the categories the filter offers", () => {
+    const offered: readonly string[] = SELECTABLE_DIGITAL_PRODUCT_CATEGORIES;
+    for (const category of Object.values(DigitalProductCategory)) {
+      expect(parseProductsQuery({ category }).category).toBe(
+        offered.includes(category) ? category : undefined,
+      );
+    }
   });
 
   it("drops bad, repeated and out-of-range values instead of failing", () => {

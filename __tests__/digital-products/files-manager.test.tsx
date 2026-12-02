@@ -23,12 +23,14 @@ const asset = (
   displayName: "guide.pdf",
   mimeType: "application/pdf",
   sizeBytes: 1024,
+  durationSeconds: null,
   order: 0,
   version,
   status: status as "VERIFIED" | "REJECTED",
   rejectReason,
   verifiedAt: status === "VERIFIED" ? "2026-11-02T06:00:00Z" : null,
   createdAt: "2026-11-02T06:00:00Z",
+  multipartUpload: null,
 });
 
 it("lists rejected uploads separately, shows history and names who loses a removed file", () => {
@@ -37,6 +39,7 @@ it("lists rejected uploads separately, shows history and names who loses a remov
       <ProductFilesManager
         productId="dp_1"
         category="DOCUMENT"
+        allowVideoDownload={false}
         isPublished={false}
         buyerCount={2}
         assets={[

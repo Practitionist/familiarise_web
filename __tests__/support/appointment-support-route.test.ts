@@ -269,6 +269,7 @@ describe("GET /api/appointments/[appointmentId]/support", () => {
       organizationId: null,
       stage: "UPCOMING",
       isProvider: false,
+      reportsAsHost: false,
       reportSessions: [endedA],
       reportOccurrenceId: "occ-a",
     });

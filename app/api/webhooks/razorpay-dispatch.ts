@@ -26,10 +26,6 @@ import {
   handleOverageMemberFailure,
 } from "@/lib/payments/webhooks/overage-handlers";
 import {
-  handleRecordingPurchaseSuccess,
-  handleRecordingPurchaseFailure,
-} from "@/lib/payments/webhooks/recording-purchase";
-import {
   handleDigitalProductPurchaseSuccess,
   handleDigitalProductPurchaseFailure,
 } from "@/lib/payments/webhooks/digital-product-purchase";
@@ -52,6 +48,7 @@ import {
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import prisma from "@/lib/prisma";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
   recordPayerInstruments,
@@ -102,6 +99,8 @@ const disputeEntitySchema = z.object({
   respond_by: z.number().nullable().optional(),
   phase: z.string().nullable().optional(),
   deduct_at_onset: z.boolean().optional(),
+  /** Whole paise Razorpay pulled from the balance; read when the created event already carries a verdict. */
+  amount_deducted: z.number().int().nonnegative().safe().nullable().optional(),
 });
 
 const payoutEntitySchema = z.object({
@@ -236,15 +235,6 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
       );
       return;
-    case "recording_purchase":
-      await handleRecordingPurchaseSuccess(
-        orderId,
-        gatewayPaymentId,
-        notes,
-        capturedPaise,
-        method,
-      );
-      return;
     case "digital_product_purchase":
       await handleDigitalProductPurchaseSuccess(
         orderId,
@@ -360,9 +350,6 @@ export async function processRazorpayWebhookEvent(
             break;
           case "overage":
             await handleOverageMemberFailure(failedOrderId);
-            break;
-          case "recording_purchase":
-            await handleRecordingPurchaseFailure(failedOrderId);
             break;
           case "digital_product_purchase":
             await handleDigitalProductPurchaseFailure(failedOrderId);
@@ -555,6 +542,7 @@ export async function processRazorpayWebhookEvent(
             isRedrive: !claim,
             phase: disputeCreatedEvent.phase ?? null,
             webhookEventId: eventId,
+            amountDeductedPaise: disputeCreatedEvent.amount_deducted ?? null,
           },
         );
         if (createdResult instanceof DeferSignal) {
@@ -704,6 +692,12 @@ export async function processRazorpayWebhookEvent(
           },
         );
       }
+    } else if (handlerError instanceof CaptureLockBusyError) {
+      // Another door holds this order's capture lock; the sweeper re-drives the event.
+      deferred = true;
+      console.log(
+        `⏳ Deferring ${eventType} ${eventId}: another door is confirming its order`,
+      );
     } else {
       processingError = errorMessageOf(handlerError);
       console.error(

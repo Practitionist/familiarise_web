@@ -277,57 +277,6 @@ async function everyoneSummaries(
   return summaries;
 }
 
-async function purchasedReplays(userId: string): Promise<LibraryRecording[]> {
-  const rows = await prisma.recordingPurchase.findMany({
-    where: {
-      buyerId: userId,
-      status: "SUCCEEDED",
-      recording: { status: { notIn: ["FAILED", "EXPIRED"] } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-    select: {
-      recording: {
-        select: {
-          id: true,
-          title: true,
-          listingTitle: true,
-          recordedAt: true,
-          durationInMinutes: true,
-          status: true,
-        },
-      },
-    },
-  });
-  return rows.map(({ recording: r }) => {
-    const title = r.listingTitle ?? r.title;
-    const recordedAt = r.recordedAt.toISOString();
-    return {
-      id: r.id,
-      title,
-      slotOrdinal: null,
-      sessionAt: recordedAt,
-      state: "recorded",
-      durationInMinutes: r.durationInMinutes,
-      catchUp: null,
-      removed: null,
-      declinedBy: null,
-      keptUntil: { kind: "NEVER" },
-      parts: [
-        {
-          id: r.id,
-          title,
-          partLabel: null,
-          recordedAt,
-          durationInMinutes: r.durationInMinutes,
-          keptUntil: { kind: "NEVER" },
-        },
-      ],
-      removedParts: [],
-    };
-  });
-}
-
 /**
  * Bookings with something recorded, removed or declined, as full timelines;
  * under `q`, a booking whose title misses keeps only the sessions that match.
@@ -458,8 +407,5 @@ export async function readRecordingLibrary(args: {
     total: rendered.length,
     page: query.page,
     pageSize: LIBRARY_PAGE_SIZE,
-    ...(learnerSide && query.page === 1 && !query.kind && !query.person
-      ? { purchased: await purchasedReplays(userId) }
-      : {}),
   };
 }

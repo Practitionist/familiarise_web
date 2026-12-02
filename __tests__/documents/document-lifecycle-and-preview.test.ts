@@ -133,7 +133,8 @@ describe("upload commit", () => {
       new Request("http://localhost/x", {
         method: "POST",
         body: JSON.stringify({
-          storagePath: "appointments/apt-1/consultee-p-l/a.pdf",
+          storagePath:
+            "appointments/apt-1/consultee-p-l/11111111-2222-4333-8444-555555555555.pdf",
           originalName: "a.pdf",
           mimeType: "application/pdf",
           fileSize: 1000,
@@ -379,7 +380,8 @@ describe("review", () => {
 
     const res = await post({
       reply: {
-        storagePath: "appointments/apt-1/consultant-p-e/reply.pdf",
+        storagePath:
+          "appointments/apt-1/consultant-p-e/22222222-2222-4333-8444-555555555555.pdf",
         originalName: "reply.pdf",
         mimeType: "application/pdf",
         fileSize: 1000,

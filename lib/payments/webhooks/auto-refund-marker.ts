@@ -23,9 +23,6 @@ export const AUTO_REFUNDED_PREFIX = "Auto-refunded:";
  */
 export const AUTO_REFUND_STUCK_PREFIX = "Auto-refund stuck:";
 
-/** A settled replay sale: appointment-less by design, so never an orphan. */
-export const REPLAY_SALE_PREFIX = "Replay sale:";
-
 /** A settled digital product sale: appointment-less by design, so never an orphan. */
 export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 
@@ -33,7 +30,7 @@ export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 export const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 
 /**
- * SUCCEEDED rows another owner settles (replay and digital product sales and every
+ * SUCCEEDED rows another owner settles (digital product sales and every
  * auto-refund marker): the orphan sweeps neither page, link nor refund them, and a HELD
  * seat on one opens no room.
  */
@@ -42,7 +39,6 @@ export const notSettledElsewhereWhere: Prisma.PaymentWhereInput =
     AUTO_REFUND_PENDING_PREFIX,
     AUTO_REFUNDED_PREFIX,
     AUTO_REFUND_STUCK_PREFIX,
-    REPLAY_SALE_PREFIX,
     DIGITAL_PRODUCT_SALE_PREFIX,
     MANUAL_RECOVERY_PREFIX,
   ]);

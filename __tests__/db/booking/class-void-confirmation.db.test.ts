@@ -6,6 +6,12 @@
  */
 import "./harness-cancel-route";
 
+// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
+jest.mock("../../../lib/booking/outcome-notices", () => ({
+  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+  prepareReviewedOutcomeNotices: async () => null,
+}));
+
 const mockFlush = jest.fn();
 jest.mock("../../../lib/booking/session-outcome-sweep", () => {
   const actual = jest.requireActual(

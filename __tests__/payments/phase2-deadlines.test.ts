@@ -37,6 +37,7 @@ const consultationCreate = jest.fn();
 const webhookAppointmentCreate = jest.fn();
 const webhookTx = {
   $executeRaw: jest.fn(async () => 0),
+  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
   payment: {
     findUnique: jest.fn(),
     update: jest.fn(),

@@ -27,7 +27,9 @@ export default function NewOfferingPage() {
     return (
       <DashboardContent className="content-flush-bottom flex flex-1 flex-col">
         <DashboardErrorBoundary>
-          <DigitalProductEditorContainer consultantId={consultantId} />
+          <DigitalProductEditorContainer
+            home={{ kind: "consultant", consultantId }}
+          />
         </DashboardErrorBoundary>
       </DashboardContent>
     );

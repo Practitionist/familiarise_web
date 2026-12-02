@@ -9,7 +9,7 @@ import { assetUploadRequestSchema } from "@/schemas/digital-products";
 import {
   jsonError,
   parseBody,
-  requireOwnedProduct,
+  requireProductManager,
   reservePendingAsset,
   uploadRefusalResponse,
 } from "@/lib/digital-products/creator";
@@ -18,7 +18,7 @@ type RouteParams = { params: Promise<{ productId: string; assetId: string }> };
 
 export async function POST(request: Request, { params }: RouteParams) {
   const { productId, assetId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const limited = await applyRateLimit(
     digitalProductUploadLimiter,
@@ -33,9 +33,11 @@ export async function POST(request: Request, { params }: RouteParams) {
 
   const reserved = await reservePendingAsset({
     product: owned.product,
+    uploadedById: owned.userId,
     fileName: body.data.fileName,
     mimeType: body.data.mimeType,
     sizeBytes: body.data.sizeBytes,
+    contentFingerprint: body.data.contentFingerprint,
     replacesAssetId: assetId,
   });
   if (!reserved.ok) return uploadRefusalResponse(reserved);
