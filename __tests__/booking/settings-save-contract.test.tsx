@@ -508,3 +508,28 @@ it("a refetch of the profile under an open form keeps the digest of the hours th
 
   expect(availability?.digest).toBe(LOADED);
 });
+
+it("a save whose follow-up read fails keeps saving blocked until the saved hours load", async () => {
+  reloadAnswers = ["unavailable"];
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+
+  await submit(form);
+
+  expect(form.result.current.saveBlockedReason).toBe(
+    HOURS_RELOAD_FAILED_MESSAGE,
+  );
+  expect(form.result.current.resetLabel).toBe(HOURS_RELOAD_ACTION);
+  expect(
+    mockToast.mock.calls.map(([t]) => t.title as string | undefined),
+  ).not.toContain(HOURS_CHANGED_TITLE);
+
+  await act(async () => {
+    form.result.current.reset();
+  });
+  await waitFor(() => expect(form.result.current.saveBlockedReason).toBeNull());
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+});

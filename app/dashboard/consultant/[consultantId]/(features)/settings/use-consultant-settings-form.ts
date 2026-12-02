@@ -640,7 +640,8 @@ export function useConsultantSettingsForm(
       };
     };
 
-    await loadLatest();
+    // Saved, but unread: the form's digest is now stale, so saving waits for the hours to load.
+    if (!(await loadLatest()) && hours) setHoursReloadFailed(true);
 
     // A booking keeps its time when the hours shrink; say how many sit
     // outside the new hours instead of refusing (docs/onboarding/03-availability-contract.md).
