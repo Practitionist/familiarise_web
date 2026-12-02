@@ -213,6 +213,9 @@ const mockDb = strict("prisma", {
   orgAuditLog: strict("prisma.orgAuditLog", {
     create: (a: { data: Row }) => mockAuditCreate(a),
   }),
+  overageEvent: strict("prisma.overageEvent", {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+  }),
   $transaction: jest.fn(
     async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
   ),

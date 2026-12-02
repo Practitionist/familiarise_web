@@ -117,6 +117,7 @@ import {
   debitAccountDoubt,
   assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
+  lockMemberOveragesForSend,
   NOT_PARKED,
   ParkedPayoutGatewayCheckError,
   parkedPayoutReason,
@@ -1821,6 +1822,9 @@ async function processSinglePayout(
           });
           const account = current ? payableDestination(current) : null;
           if (!account) return { kind: "refused" };
+          await lockMemberOveragesForSend(tx, {
+            earnings: { some: { payoutId: payout.id } },
+          });
           const written = await tx.consultantPayout.updateMany({
             where: { id: payout.id, status: PayoutStatus.PROCESSING },
             data: {
@@ -2499,6 +2503,9 @@ export async function retryStagedConsultantPayout(
         if (verdict.kind === "fail") {
           return park(verdict.cause, verdict.reason);
         }
+        await lockMemberOveragesForSend(tx, {
+          earnings: { some: { payoutId } },
+        });
         const attempt = await tx.consultantPayout.updateMany({
           where: {
             id: payoutId,

@@ -24,6 +24,7 @@ jest.mock("../../lib/prisma", () => ({
       groupBy: async () => [],
     },
     $transaction: jest.fn(),
+    overageEvent: { updateMany: jest.fn() },
     consultantEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn(),

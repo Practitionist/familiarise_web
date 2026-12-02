@@ -3,8 +3,9 @@
  * Postgres. A wallet-funded parent's ₹2,000 overage had FAILED, so ₹9,000 of
  * its earnings were batched; the member's retry (the real order route, FAILED
  * to PENDING with the base carved back out of the wallet leg) then keeps the
- * payout from being sent, at the claim and when it commits between the claim
- * and the send, on both rails. Collecting the overage lets the same payout go.
+ * payout from being sent, at the claim, between the claim and the send, and
+ * between the send's last gate read and its write, on both rails. Collecting
+ * the overage lets the same payout go, once.
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -38,6 +39,27 @@ jest.mock("../../../lib/db/serializable-retry", () => {
       mockAfterClaim = null;
       if (hook) await hook();
       return out;
+    },
+  };
+});
+/** Runs once, right after the `left`-th send-gate read from now returns: the pause before the write that read authorises. */
+let mockAfterGate: { left: number; run: () => Promise<void> } | null = null;
+let gateReads = 0;
+jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
+  const actual = jest.requireActual(
+    "../../../lib/payments/payouts/shared-lifecycle",
+  );
+  return {
+    ...actual,
+    decidePayoutSend: async (...a: unknown[]) => {
+      const verdict = await actual.decidePayoutSend(...a);
+      gateReads += 1;
+      const hook = mockAfterGate;
+      if (hook && --hook.left === 0) {
+        mockAfterGate = null;
+        await hook.run();
+      }
+      return verdict;
     },
   };
 });
@@ -114,6 +136,8 @@ afterAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockAfterClaim = null;
+  mockAfterGate = null;
+  gateReads = 0;
   mine = new Set();
   listPayouts.mockImplementation(async (q: { referenceId: string }) => {
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
@@ -215,6 +239,17 @@ async function memberRetries(o: Overage, buyerUserId: string) {
   expect(leg.amountPaise).toBe(PRICE - BASE);
 }
 
+/** What a send asked the gateway for: the same four on a re-send of the same payout. */
+function sentBody(call: number) {
+  const b = createPayout.mock.calls[call][0] as Record<string, unknown>;
+  return {
+    referenceId: b.referenceId,
+    amount: b.amount,
+    fundAccountId: b.fundAccountId,
+    idempotencyKey: b.idempotencyKey,
+  };
+}
+
 /** The member pays: the side payment captures and the overage is charged. */
 async function memberPays(o: Overage) {
   await prisma.payment.update({
@@ -227,6 +262,39 @@ async function memberPays(o: Overage) {
       settledAt: new Date(),
     }),
   ).toBe(1);
+}
+
+/**
+ * The first send is lost on the wire; the stuck-payout job then finds nothing
+ * under the reference and sends in place, and `run` commits in the pause after
+ * that re-send's gate read.
+ */
+async function loseFirstSendThenRetryInPlace(
+  payoutId: string,
+  table: "ConsultantPayout" | "OrganizationPayout",
+  firstSend: () => Promise<unknown>,
+  run: () => Promise<void>,
+) {
+  createPayout.mockRejectedValueOnce(new Error("socket hang up"));
+  await firstSend().catch(() => undefined);
+  expect(createPayout).toHaveBeenCalledTimes(1);
+  await prisma.$executeRawUnsafe(
+    `UPDATE "${table}" SET "updatedAt" = $1 WHERE id = $2`,
+    new Date(Date.now() - 2 * DAY_MS),
+    payoutId,
+  );
+  let armed = true;
+  listPayouts.mockImplementation(async (q: { referenceId: string }) => {
+    if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
+    if (q.referenceId === payoutId && armed) {
+      armed = false;
+      mockAfterGate = { left: 1, run };
+    }
+    return { entity: "collection", items: [] };
+  });
+  await handleStuckPayouts({ limit: 500 });
+  expect(armed).toBe(false);
+  expect(mockAfterGate).toBeNull();
 }
 
 describe("the consultant rail", () => {
@@ -333,6 +401,80 @@ describe("the consultant rail", () => {
     expect(createPayout.mock.calls[0][0]).toMatchObject({
       referenceId: s.payoutId,
     });
+  });
+
+  it("a retry that commits between the staging's gate read and its write stops the send; once paid, the same payout goes once", async () => {
+    const s = await seedBatched();
+    // The second gate read is the staging transaction's, after the claim's.
+    mockAfterGate = {
+      left: 2,
+      run: () => memberRetries(s.overage, s.buyer.userId),
+    };
+
+    await processPayoutById(s.payoutId);
+
+    expect(mockAfterGate).toBeNull();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(
+      await prisma.consultantPayout.findUniqueOrThrow({
+        where: { id: s.payoutId },
+        select: {
+          status: true,
+          tdsDeductedAt: true,
+          netAmount: true,
+          sentFundAccountId: true,
+          providerPayoutId: true,
+        },
+      }),
+    ).toMatchObject({
+      status: "PROCESSING",
+      tdsDeductedAt: null,
+      netAmount: null,
+      sentFundAccountId: null,
+      providerPayoutId: null,
+    });
+    await linked(s.earningId, s.payoutId);
+
+    await memberPays(s.overage);
+    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await handleStuckPayouts({ limit: 500 });
+    await processPayoutById(s.payoutId);
+    await processPayoutById(s.payoutId);
+
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(createPayout.mock.calls[0][0]).toMatchObject({
+      referenceId: s.payoutId,
+    });
+  });
+
+  it("a retry that commits during a re-send's transaction stops the re-send; once paid, the same body goes again", async () => {
+    const s = await seedBatched();
+    await loseFirstSendThenRetryInPlace(
+      s.payoutId,
+      "ConsultantPayout",
+      () => processPayoutById(s.payoutId),
+      () => memberRetries(s.overage, s.buyer.userId),
+    );
+
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(
+      await prisma.consultantPayout.findUniqueOrThrow({
+        where: { id: s.payoutId },
+        select: { status: true, providerPayoutId: true, retryCount: true },
+      }),
+    ).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: null,
+      retryCount: 0,
+    });
+    await linked(s.earningId, s.payoutId);
+
+    await memberPays(s.overage);
+    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await handleStuckPayouts({ limit: 500 });
+
+    expect(createPayout).toHaveBeenCalledTimes(2);
+    expect(sentBody(1)).toEqual(sentBody(0));
   });
 });
 
@@ -445,5 +587,108 @@ describe("the organisation rail", () => {
       referenceId: s.payoutId,
     });
     await linked(s.earningId, s.payoutId);
+  });
+
+  it("a retry that commits between the send's gate read and its first-send date stops the send; once paid, the same payout goes once", async () => {
+    const s = await seedBatched();
+    // The second gate read is the send's, after the claim's.
+    mockAfterGate = {
+      left: 2,
+      run: () => memberRetries(s.overage, s.buyer.userId),
+    };
+
+    const out = await processOrgPayout(s.payoutId);
+
+    expect(mockAfterGate).toBeNull();
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(out).toMatchObject({
+      status: "PROCESSING",
+      submittedToGateway: false,
+      claimed: true,
+      heldAtSend: expect.stringContaining("member overage"),
+    });
+    expect(
+      await prisma.organizationPayout.findUniqueOrThrow({
+        where: { id: s.payoutId },
+        select: {
+          status: true,
+          gatewayPayoutId: true,
+          tdsDeductedAt: true,
+          needsReconciliationAt: true,
+        },
+      }),
+    ).toEqual({
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      tdsDeductedAt: null,
+      needsReconciliationAt: null,
+    });
+    await linked(s.earningId, s.payoutId);
+
+    await memberPays(s.overage);
+    await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await handleStuckPayouts({ limit: 500 });
+    await processOrgPayout(s.payoutId);
+
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(createPayout.mock.calls[0][0]).toMatchObject({
+      referenceId: s.payoutId,
+    });
+    await linked(s.earningId, s.payoutId);
+  });
+
+  it("a retry that commits during a re-send's transaction stops the re-send; once paid, the same body goes again", async () => {
+    const s = await seedBatched();
+    await loseFirstSendThenRetryInPlace(
+      s.payoutId,
+      "OrganizationPayout",
+      () => processOrgPayout(s.payoutId),
+      () => memberRetries(s.overage, s.buyer.userId),
+    );
+
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(
+      await prisma.organizationPayout.findUniqueOrThrow({
+        where: { id: s.payoutId },
+        select: { status: true, gatewayPayoutId: true, retryCount: true },
+      }),
+    ).toEqual({ status: "PROCESSING", gatewayPayoutId: null, retryCount: 0 });
+    await linked(s.earningId, s.payoutId);
+
+    await memberPays(s.overage);
+    await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await handleStuckPayouts({ limit: 500 });
+
+    expect(createPayout).toHaveBeenCalledTimes(2);
+    expect(sentBody(1)).toEqual(sentBody(0));
+  });
+
+  it("a send whose transaction loses a conflict is read again from the start and goes out once", async () => {
+    const s = await seedBatched();
+    // A write on the overage the send reads, committed while the send's transaction is open.
+    mockAfterGate = {
+      left: 2,
+      run: async () => {
+        await prisma.overageEvent.update({
+          where: { id: s.overage.overageId },
+          data: { chargeAttemptCount: { increment: 0 } },
+          select: { id: true },
+        });
+      },
+    };
+
+    const out = await processOrgPayout(s.payoutId);
+
+    expect(out).toMatchObject({ submittedToGateway: true, claimed: true });
+    expect(gateReads).toBe(3);
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await prisma.organizationPayout.findUniqueOrThrow({
+          where: { id: s.payoutId },
+          select: { tdsDeductedAt: true },
+        })
+      ).tdsDeductedAt,
+    ).not.toBeNull();
   });
 });

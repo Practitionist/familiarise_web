@@ -50,6 +50,7 @@ jest.mock("../../lib/prisma", () => ({
       create: jest.fn().mockResolvedValue({}),
     },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -131,8 +132,9 @@ function setupHappyClaim() {
     currency: "INR",
     paymentGateway: "RAZORPAY",
     createdAt: new Date(),
-    // As the send boundary reads it: the claim recorded the fund account it sends to.
+    // As the send boundary reads it: the claim recorded the fund account it sends to, under no configured debit account.
     sentFundAccountId: FUND_ACCT,
+    debitAccountHash: null,
     orgPayoutAccount: SNAPSHOT_ACCOUNT,
   });
   // The batched earnings still owe what the payout was minted for.
@@ -330,6 +332,37 @@ describe("processOrgPayout — live submission gating", () => {
         where: { orgPayoutId: PAYOUT_ID, status: "BATCHED" },
         data: { status: "READY", orgPayoutId: null },
       }),
+    );
+  });
+
+  it("a debit account at the send other than the one the claim recorded holds the payout: nothing dated, sent or released", async () => {
+    process.env.ENABLE_LIVE_PAYOUTS = "true";
+    setupHappyClaim();
+    setupVerifiedAccount();
+    mockedPrisma.organizationPayout.findUnique.mockResolvedValue({
+      ...(await mockedPrisma.organizationPayout.findUnique()),
+      debitAccountHash: "fingerprint-of-another-account",
+    });
+    const createPayout = jest.fn();
+    setupGatewayService({ createPayout });
+
+    const result = await processOrgPayout(PAYOUT_ID);
+
+    expect(result).toEqual({
+      status: "PROCESSING",
+      submittedToGateway: false,
+      claimed: true,
+      heldAtSend: expect.stringContaining("PAYOUT_DEBIT_ACCOUNT_CHANGED"),
+    });
+    expect(createPayout).not.toHaveBeenCalled();
+    const writes = mockedPrisma.organizationPayout.updateMany.mock.calls.map(
+      ([arg]) => arg.data,
+    );
+    expect(writes).not.toContainEqual(
+      expect.objectContaining({ tdsDeductedAt: expect.any(Date) }),
+    );
+    expect(writes).not.toContainEqual(
+      expect.objectContaining({ status: "FAILED" }),
     );
   });
 

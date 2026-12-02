@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { computeMsmePaymentDeadline } from "@/lib/compliance/msme";
 import { computeTdsForPayout } from "@/lib/compliance/tds";
 import type { Posting } from "@/lib/payments/ledger/post";
+import type { Tx } from "@/lib/prisma";
 import {
   getFYDateRange,
   getIndianFinancialYear,
@@ -28,6 +29,18 @@ export const REFUND_GATED_PAYMENT_WHERE = {
 /** Claim gate, both payout rails: a member overage still unpaid on an earning's parent payment blocks the payout. */
 export const MEMBER_OVERAGE_GATED_PAYMENT_WHERE =
   MONEY_OWED_PAYMENT.memberOverageUnpaid;
+
+/** A no-op write on the member overages behind a payout's earnings, in its send's transaction: a READ COMMITTED
+ *  retry Serializable cannot see then either aborts that transaction for a fresh read or waits for its commit. */
+export async function lockMemberOveragesForSend(
+  db: { overageEvent: Pick<Tx["overageEvent"], "updateMany"> },
+  earningsPayment: Prisma.PaymentWhereInput,
+): Promise<void> {
+  await db.overageEvent.updateMany({
+    where: { payment: { parentPayment: earningsPayment } },
+    data: { chargeAttemptCount: { increment: 0 } },
+  });
+}
 
 export type PayableLedgerAccount =
   | { kind: "CONSULTANT_PAYABLE"; consultantProfileId: string }

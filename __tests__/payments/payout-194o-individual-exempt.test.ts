@@ -53,6 +53,7 @@ const sums = (gross: number) => ({
 jest.mock("../../lib/prisma", () => {
   const db = {
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
+    overageEvent: { updateMany: async () => ({ count: 0 }) },
     consultantPayout: {
       findMany: (...a: unknown[]) => mockPayoutFindMany(...a),
       // The send boundary reads again the payout the run loaded.

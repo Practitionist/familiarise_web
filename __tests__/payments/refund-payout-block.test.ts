@@ -44,6 +44,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
