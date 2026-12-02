@@ -285,18 +285,26 @@ describe("what the seed relies on", () => {
     expect(found.slice(0, 3)).toEqual([]);
   });
 
-  it("writes whole-hour rows, so the guard refuses nothing it produces", () => {
-    // prisma/seedFiles/5a-create-availability-windows.ts picks from a business
-    // hours list whose every entry is `minute: 0` and adds 1, 2 or 4 hours
-    // (cut at the next whole-hour start), so every seeded start and end is a
-    // multiple of 30. If the seed ever grows a :15 entry, this says so.
-    const businessHours = [9, 10, 11, 14, 15, 16, 17];
-    for (const hour of businessHours) {
-      const start = hour * 60;
-      expect(start % AVAILABILITY_GRID_MINUTES).toBe(0);
-      for (const length of [60, 120, 240]) {
-        expect((start + length) % AVAILABILITY_GRID_MINUTES).toBe(0);
+  it("generates rows on the grid, each cut before the next start, so the guard refuses nothing", () => {
+    const refused: string[] = [];
+    for (const offset of ALL_OFFSETS) {
+      for (const starts of startSubsets) {
+        for (const pick of [60, 120, 240]) {
+          const rows = seedWeekdayWindows(starts, offset, () => pick);
+          rows.forEach((row, i) => {
+            const nextStart = rows[i + 1]?.startTimeUtc ?? 24 * 60;
+            if (
+              row.startTimeUtc % AVAILABILITY_GRID_MINUTES !== 0 ||
+              row.endTimeUtc % AVAILABILITY_GRID_MINUTES !== 0 ||
+              row.endTimeUtc <= row.startTimeUtc ||
+              row.endTimeUtc > nextStart
+            ) {
+              refused.push(`${offset}: ${row.startTimeUtc}-${row.endTimeUtc}`);
+            }
+          });
+        }
       }
     }
+    expect(refused.slice(0, 3)).toEqual([]);
   });
 });
