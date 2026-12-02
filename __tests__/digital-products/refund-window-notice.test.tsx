@@ -3,7 +3,13 @@
  * first play or download ends the refund window, and asks once before that
  * first access; a free claim, or a purchase already opened, does neither.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
 
@@ -65,8 +71,11 @@ it("asks before the first play of a refundable purchase, then never again", asyn
   fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
   const ask = await screen.findByRole("alertdialog");
   expect(ask.textContent).toContain(
-    "You can get a refund for this purchase until you first play or download a file. Once you do, it can be refunded only if a file is faulty.",
+    "You can get a refund for this purchase until you first play or download a file. Once you do, it can be refunded only if a file is faulty. If a file won't play or download, contact support and you can still get a refund.",
   );
+  expect(
+    within(ask).getByRole("link", { name: "contact support" }),
+  ).toHaveProperty("pathname", "/support");
   expect(ask.textContent).not.toContain("can no longer be refunded");
   expect(global.fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Play" }));

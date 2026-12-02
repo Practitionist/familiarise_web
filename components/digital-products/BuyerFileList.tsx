@@ -215,7 +215,14 @@ export function BuyerFileList({
             <AlertDialogDescription>
               You can get a refund for this purchase until you first play or
               download a file. Once you do, it can be refunded only if a file is
-              faulty.
+              faulty. If a file won&apos;t play or download,{" "}
+              <Link
+                href={SUPPORT_HREF}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                contact support
+              </Link>{" "}
+              and you can still get a refund.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
