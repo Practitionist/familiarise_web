@@ -12,7 +12,7 @@ The [load-test plan](../enterprise/50-operations/11-load-test-plan.md) can only 
 
 A preview runs the branch's code against production's database. The code now stands down where it can: previews refuse every background job, skip the production-only Redis writes, and refuse maintenance changes (see the decision record). The database itself is still shared, so a preview that reads or writes a table still touches production rows, and a load test would load production's connection pooler. The split removes the shared database as a risk instead of managing it in code.
 
-The shared database also holds the sandbox's money rows: test-mode earnings batched into `APPROVED` payouts and spent owed-refund markers (`Payment.refundOwedKey`). Once live keys and live payouts are on, nothing marks those rows as test data, so they would be paid with real money. That is why the split is tied to the live keys. Option 1 below moves previews and `dev` away but leaves production on the existing project, where those rows are, so before the live keys go in the existing project must also be cleared of them (an administrator cancels the payouts and the reset removes the rows) or production must move to the fresh project. The owner has not recorded which; the checklist's Gate 1 queries prove the result either way.
+The shared database also holds the sandbox's money rows: test-mode earnings batched into `APPROVED` payouts and spent owed-refund markers (`Payment.refundOwedKey`). Once live keys and live payouts are on, nothing reliably marks those rows as test data (`Payment.isMockPayment` names the checkout rail, not the money; see the checklist), so they would be paid with real money. That is why the split is tied to the live keys. Option 1 below moves previews and `dev` away but leaves production on the existing project, where those rows are, so before the live keys go in the existing project must also be cleared of them (an administrator cancels the payouts and the reset removes the rows) or production must move to the fresh project. The owner has not recorded which; the checklist's Gate 1 queries (markers, open payouts, unbatched earnings on both rails, and terminal disputes without a decision time) prove the result either way.
 
 ## The two options
 
@@ -67,7 +67,7 @@ Two ordering rules apply. The build prerenders static pages against the database
 4. Open a preview, sign in as a seeded user, and book one session. Then check that production's `Appointment` count did not change (read-only query on production).
 5. Open `/api/health` on the preview and confirm the database is connected.
 6. Confirm that a preview still refuses jobs: `POST /api/cleanup/<job>` with the preview's own `CRON_SECRET` answers 409 `JOB_RUN_PRODUCTION_ONLY`.
-7. Before the live keys, run the two read-only queries in Gate 1 of the go-live checklist against production. Zero owed-refund markers and no unreviewed `PENDING`, `APPROVED` or `PROCESSING` payout.
+7. Before the live keys, run every read-only query in Gate 1 of the go-live checklist against production, and stop the cutover on any result that the checklist names as blocking. That includes an earning on either payout rail that no payout has claimed yet (`READY`, `PENDING`, `HELD` or `PENDING_TRUST`), even when there are no owed-refund markers and no payout rows: the first weekly batch claims a `READY` one. This runbook states no pass criterion of its own, so it cannot drift from the checklist.
 
 ## Rollback
 
