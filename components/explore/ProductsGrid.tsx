@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listPublicDigitalProducts } from "@/lib/data/digital-products-public";
+import { sellerLabel } from "@/lib/digital-products/seller";
 import {
   productsQueryString,
   type ProductsQuery,
@@ -109,12 +110,16 @@ export async function ProductsGrid({
                   </Link>
                 </h3>
                 <p className="truncate text-xs text-muted-foreground">
-                  <Link
-                    href={`/explore/experts/${product.creator.consultantProfileId}`}
-                    className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
-                  >
-                    {product.creator.name ?? "Expert"}
-                  </Link>{" "}
+                  {product.creator.href ? (
+                    <Link
+                      href={product.creator.href}
+                      className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                      {sellerLabel(product.creator)}
+                    </Link>
+                  ) : (
+                    sellerLabel(product.creator)
+                  )}{" "}
                   · {product.fileCount}{" "}
                   {product.fileCount === 1 ? "file" : "files"}
                 </p>
