@@ -691,4 +691,56 @@ describe("the organisation rail", () => {
       ).tdsDeductedAt,
     ).not.toBeNull();
   });
+
+  it("the send writes only the member overages a retry could make owed, never an organisation accrual behind the same earning", async () => {
+    const s = await seedBatched();
+    const member = await prisma.overageEvent.findUniqueOrThrow({
+      where: { id: s.overage.overageId },
+      select: { programAssignmentId: true, bookingUtilizationId: true },
+    });
+    const accrualPayment = await prisma.payment.create({
+      data: {
+        amount: BigInt(50_000),
+        originalAmount: BigInt(50_000),
+        paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+        paymentIntent: `overage_accrual_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        userId: s.buyer.userId,
+        parentPaymentId: s.overage.parentId,
+        legs: {
+          create: {
+            source: "OVERAGE_INVOICE_ACCRUAL",
+            amountPaise: BigInt(50_000),
+          },
+        },
+      },
+      select: { id: true },
+    });
+    const accrual = await prisma.overageEvent.create({
+      data: {
+        ...member,
+        batchKey: `accrual-${randomUUID()}`,
+        overageBehavior: "CHARGE_ORG",
+        marginalPaise: BigInt(50_000),
+        chargeStatus: "ACCRUED",
+        settledAt: new Date(),
+        paymentId: accrualPayment.id,
+      },
+      select: { id: true },
+    });
+    const version = async (id: string) =>
+      (
+        await prisma.$queryRaw<{ v: string }[]>`
+          SELECT xmin::text AS v FROM "OverageEvent" WHERE id = ${id}`
+      )[0].v;
+    const memberBefore = await version(s.overage.overageId);
+    const accrualBefore = await version(accrual.id);
+
+    await processOrgPayout(s.payoutId);
+
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(await version(s.overage.overageId)).not.toBe(memberBefore);
+    expect(await version(accrual.id)).toBe(accrualBefore);
+  });
 });

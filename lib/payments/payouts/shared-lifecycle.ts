@@ -30,14 +30,18 @@ export const REFUND_GATED_PAYMENT_WHERE = {
 export const MEMBER_OVERAGE_GATED_PAYMENT_WHERE =
   MONEY_OWED_PAYMENT.memberOverageUnpaid;
 
-/** A no-op write on the member overages behind a payout's earnings, in its send's transaction: a READ COMMITTED
- *  retry Serializable cannot see then either aborts that transaction for a fresh read or waits for its commit. */
+/** A no-op write on the FAILED member overages behind a payout's earnings, the only ones a READ COMMITTED retry
+ *  can make owed, in its send's transaction: such a retry aborts it for a fresh read or waits for its commit. */
 export async function lockMemberOveragesForSend(
   db: { overageEvent: Pick<Tx["overageEvent"], "updateMany"> },
   earningsPayment: Prisma.PaymentWhereInput,
 ): Promise<void> {
   await db.overageEvent.updateMany({
-    where: { payment: { parentPayment: earningsPayment } },
+    where: {
+      overageBehavior: "CHARGE_MEMBER",
+      chargeStatus: "FAILED",
+      payment: { parentPayment: earningsPayment },
+    },
     data: { chargeAttemptCount: { increment: 0 } },
   });
 }
