@@ -308,11 +308,14 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
     return seat;
   }
   afterEach(() => jest.useRealTimers());
+  // A later clock makes every order other suites left behind stale too; each run must still reach this one.
+  const reconcileEveryStaleOrder = () =>
+    reconcilePaymentStatus({ limit: 1_000 });
 
   it("holds the seat with no refund at 10:02, then the delayed signed event confirms it once and replays and reruns change nothing", async () => {
     const seat = await heldAndCaptured();
 
-    await reconcilePaymentStatus();
+    await reconcileEveryStaleOrder();
     expect(await seatOutcome(seat)).toEqual(UNDECIDED);
     expect(await charged(seat)).toEqual({
       paymentStatus: "PENDING",
@@ -336,7 +339,7 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
     await deliverSigned(event, { headerEventId: "evt_dbtier_in_time" });
     await deliverSigned(event);
     clockAt(20);
-    await reconcilePaymentStatus();
+    await reconcileEveryStaleOrder();
     expect(await seatOutcome(seat)).toEqual(CONFIRMED);
     expect(await charged(seat)).toEqual(confirmedOnce);
   });
@@ -345,11 +348,11 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
     const seat = await heldAndCaptured();
 
     jest.setSystemTime(new Date(at(15).getTime() - 1_000));
-    await reconcilePaymentStatus();
+    await reconcileEveryStaleOrder();
     expect(await seatOutcome(seat)).toEqual(UNDECIDED);
 
     clockAt(15);
-    await reconcilePaymentStatus();
+    await reconcileEveryStaleOrder();
     const releasedOnce = {
       paymentStatus: "SUCCEEDED",
       bookingJournals: 0,
@@ -360,7 +363,7 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
     expect(await charged(seat)).toEqual(releasedOnce);
 
     clockAt(16);
-    await reconcilePaymentStatus();
+    await reconcileEveryStaleOrder();
     await deliverSigned(seat.event(at(-11)));
     expect(await seatOutcome(seat)).toEqual(RELEASED);
     expect(await charged(seat)).toEqual(releasedOnce);
@@ -370,7 +373,7 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
     const seat = await heldAndCaptured();
     await deliverSigned(seat.event(at(1)), { run: false });
 
-    await reconcilePaymentStatus();
+    await reconcileEveryStaleOrder();
 
     expect(await seatOutcome(seat)).toEqual(RELEASED);
   });
