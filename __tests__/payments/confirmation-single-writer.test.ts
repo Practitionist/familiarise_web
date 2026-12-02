@@ -108,11 +108,18 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+jest.mock("@sentry/nextjs", () => ({
+  ...jest.requireActual("@sentry/nextjs"),
+  captureException: jest.fn(),
+}));
+
+import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { POST } from "../../app/api/checkout/verify-signature/route";
 import { GET as verifyGet } from "../../app/api/checkout/verify/route";
 import { applyRateLimit } from "../../lib/rate-limit";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 
 const SECRET = "test_secret";
 const ORDER_ID = "order_ABC123";
@@ -243,6 +250,41 @@ describe("the race, both directions", () => {
     await POST(signedRequest());
     await flushAfter();
     expect(routeCapturedPayment).not.toHaveBeenCalled();
+  });
+});
+
+describe("a capture that fails inside the pipeline", () => {
+  it("does not report another door holding the order's capture lock", async () => {
+    findUnique.mockResolvedValue(pendingPayment());
+    routeCapturedPayment.mockRejectedValueOnce(
+      new CaptureLockBusyError(ORDER_ID),
+    );
+
+    await POST(signedRequest());
+    await flushAfter();
+
+    expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("reports a lock timeout from a later statement", async () => {
+    findUnique.mockResolvedValue(pendingPayment());
+    const rowLockTimeout = Object.assign(
+      new Error("canceling statement due to lock timeout"),
+      {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+      },
+    );
+    routeCapturedPayment.mockRejectedValueOnce(rowLockTimeout);
+
+    await POST(signedRequest());
+    await flushAfter();
+
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      rowLockTimeout,
+      expect.anything(),
+    );
   });
 });
 

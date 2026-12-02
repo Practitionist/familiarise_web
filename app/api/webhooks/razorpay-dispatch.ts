@@ -43,7 +43,7 @@ import {
   razorpayWebhookEnvelopeSchema,
 } from "@/schemas/webhooks/razorpay";
 import {
-  CaptureTimeUnknownError,
+  isCaptureDeferred,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import { handleFundAccountValidationWebhook } from "@/lib/payments/payouts/reverse-penny-drop";
@@ -715,11 +715,11 @@ export async function processRazorpayWebhookEvent(
           },
         );
       }
-    } else if (handlerError instanceof CaptureTimeUnknownError) {
-      // No signed capture time yet: the sweeper re-drives it, or the reconcile pass decides it.
+    } else if (isCaptureDeferred(handlerError)) {
+      // Another door holds the order, or its capture time is unproven: the sweeper re-drives the event.
       deferred = true;
       console.log(
-        `⏳ Deferring ${eventType} ${eventId}: its capture time is not proven yet`,
+        `⏳ Deferring ${eventType} ${eventId}: ${handlerError.message}`,
       );
     } else {
       processingError = errorMessageOf(handlerError);

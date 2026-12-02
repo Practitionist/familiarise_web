@@ -56,6 +56,7 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
 }));
 
 import { POST } from "@/app/api/payments/[paymentId]/recover/route";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 
 const PLAN = "cjld2cyuq0000t3rmniod1foy";
@@ -166,11 +167,29 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
   );
 });
 
-it("answers retry-later, not a fault, while the capture time that decides the seat is unproven", async () => {
-  handlePaymentSuccess.mockRejectedValueOnce(
+it.each([
+  [
+    "another door holds the order's capture lock",
+    new CaptureLockBusyError("order_abc"),
+  ],
+  [
+    "the capture time that decides the seat is unproven",
     new CaptureTimeUnknownError("order_abc"),
-  );
+  ],
+])("answers 409 CAPTURE_IN_PROGRESS while %s", async (_label, error) => {
+  handlePaymentSuccess.mockRejectedValueOnce(error);
   const res = await recover(CHECKOUT_NOTES);
   expect(res.status).toBe(409);
-  expect((await res.json()).code).toBe("CAPTURE_TIME_UNKNOWN");
+  expect((await res.json()).code).toBe("CAPTURE_IN_PROGRESS");
+});
+
+it("does not answer CAPTURE_IN_PROGRESS for a lock timeout from a later statement", async () => {
+  handlePaymentSuccess.mockRejectedValueOnce(
+    Object.assign(new Error("canceling statement due to lock timeout"), {
+      name: "DriverAdapterError",
+      cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+    }),
+  );
+  const res = await recover(CHECKOUT_NOTES);
+  expect(res.status).toBe(500);
 });

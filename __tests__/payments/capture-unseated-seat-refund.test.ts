@@ -78,6 +78,7 @@ const buyerRowRead = jest.fn();
 
 const txStub = {
   $executeRaw: jest.fn(async () => 0),
+  // The capture lock's setting read and the seat confirmation's locked read of the buyer's row.
   $queryRaw: (...a: unknown[]) => buyerRowRead(...a),
   payment: {
     findUnique: paymentFindUnique,

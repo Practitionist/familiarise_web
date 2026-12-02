@@ -1,6 +1,7 @@
 import type { Tx } from "@/lib/prisma";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import { signedCaptureEventTime } from "@/schemas/webhooks/razorpay";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 
 /** With no signed capture event stored this long after the payment started, the reconcile pass treats the capture as after the sale close. */
 export const UNPROVEN_CAPTURE_LATE_AFTER_MS = 15 * 60_000;
@@ -25,6 +26,16 @@ export class CaptureTimeUnknownError extends Error {
     super(`The capture time of order ${orderId} is not proven yet`);
     this.name = "CaptureTimeUnknownError";
   }
+}
+
+/** The capture is not decided yet and nothing was written: every door answers pending and a later pass decides it. */
+export function isCaptureDeferred(
+  error: unknown,
+): error is CaptureLockBusyError | CaptureTimeUnknownError {
+  return (
+    error instanceof CaptureLockBusyError ||
+    error instanceof CaptureTimeUnknownError
+  );
 }
 
 /** Whether the capture fell inside a hold ending at `expiresAt`; a start time counts, as one reading of the capture. */

@@ -33,7 +33,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import {
-  CaptureTimeUnknownError,
+  isCaptureDeferred,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -288,9 +288,9 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // Mirrors the webhook's posture: report and let the durable paths
         // recover. The `payment.captured` redelivery and the stuck-event
-        // sweeper both still own this payment. An unproven capture time is
-        // not a failure: the webhook or the reconcile pass decides it.
-        if (!(err instanceof CaptureTimeUnknownError)) {
+        // sweeper both still own this payment. A capture another door holds,
+        // or whose capture time is unproven, is not a failure.
+        if (!isCaptureDeferred(err)) {
           Sentry.captureException(
             err instanceof Error ? err : new Error(String(err)),
             {

@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -283,10 +283,10 @@ export async function GET(req: NextRequest) {
       } catch (syncError) {
         // Non-fatal: the webhook and the stuck-event sweeper remain the durable
         // path. Report so a systematically failing sync is visible rather than
-        // silently leaving buyers on a spinner. An unproven capture time is
-        // not a failure: the poll answers PENDING until the webhook or the
-        // reconcile pass decides it.
-        if (!(syncError instanceof CaptureTimeUnknownError)) {
+        // silently leaving buyers on a spinner. A capture another door holds,
+        // or whose capture time is unproven, is not a failure: the poll
+        // answers PENDING.
+        if (!isCaptureDeferred(syncError)) {
           Sentry.captureException(
             syncError instanceof Error
               ? syncError
