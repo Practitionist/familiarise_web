@@ -133,7 +133,7 @@ Settlement writes `ConsultantEarnings` (and `OrganizationEarnings` for host orga
 ```text
   PaymentStatus:   PENDING ──(capture)──▶ SUCCEEDED
                       ├──(gateway failure)─▶ FAILED
-                      └──(timeout)─────────▶ EXPIRED   (a late capture on EXPIRED or FAILED is auto-refunded in full)
+                      └──(timeout)─────────▶ EXPIRED   (a late capture on EXPIRED or FAILED is auto-refunded; one above the payment's amount: see below)
 
   EarningStatus:   PENDING / PENDING_TRUST ──(holdUntil elapsed)──▶ READY ──(Monday batch)──▶ BATCHED ──(payout.processed)──▶ PAID
                    any holdable status ──(first hold)──▶ HELD ──(last hold released)──▶ prior status
@@ -144,7 +144,7 @@ Settlement writes `ConsultantEarnings` (and `OrganizationEarnings` for host orga
   RefundStatus:    PENDING (Serializable reservation) ──(gateway success + applyRefundCascade)──▶ SUCCEEDED (or FAILED)
 ```
 
-The sketch above shows only the main path. The edges it leaves out (a late capture on a payment whose hold was already released, a failed refund that revives, a payout the bank returns) are drawn on the pages below. This page draws no state machine of its own, so there is one picture of each and nothing to keep in step.
+The sketch above shows only the main path. The edges it leaves out (a late capture on a payment whose hold was already released, a failed refund that revives, a payout the bank returns) are drawn on the pages below. This page draws no state machine of its own, so there is one picture of each and nothing to keep in step. One late capture is not refunded in full automatically: a capture larger than the payment's own amount. The first attempt (`refundLateCapture` in `lib/payments/webhooks/handlers.ts`) asks for the whole capture, the refund engine refuses an amount above the refundable balance, and the failure is recorded for a person to refund by hand (`CAPTURE_AFTER_RELEASE_REFUND_FAILED`). The `retry-auto-refunds` sweep then refunds at most the payment's amount, so the surplus waits for that person.
 
 | State machine                                                             | Where it is drawn                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
