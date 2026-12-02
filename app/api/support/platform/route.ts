@@ -334,6 +334,7 @@ async function handleEscalatedTurn(
       supportTicketId: ticket.id,
       supportTicketReference: ticket.referenceNumber,
       replyByAt: ticket.ackDueAt?.toISOString() ?? null,
+      deduped: ticket.reused,
     },
   });
 }

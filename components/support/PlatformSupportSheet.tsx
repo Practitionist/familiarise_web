@@ -75,12 +75,15 @@ interface TurnResponse {
   supportTicketReference?: string | null;
   outcomeId?: string | null;
   replyByAt?: string | null;
+  deduped?: boolean;
 }
 
 interface DoneState {
   resolved: boolean;
   ticketId?: string;
   ticketReference?: string | null;
+  /** The answer went onto a case that was already open. */
+  existing?: boolean;
   outcomeId?: string | null;
   replyByAt?: string | null;
   collectFeedback?: boolean;
@@ -242,7 +245,15 @@ function PlatformDoneView({
     return (
       <div className="rounded-lg border border-dashed border-border bg-card px-3 py-2 text-xs text-muted-foreground">
         <Ticket className="mr-1 inline h-3 w-3" />
-        {done.ticketReference ? (
+        {done.existing && done.ticketReference ? (
+          <>
+            You already have an open request{" "}
+            <span className="font-mono text-foreground">
+              {done.ticketReference}
+            </span>{" "}
+            — we&apos;ve kept this there.{" "}
+          </>
+        ) : done.ticketReference ? (
           <>
             Request{" "}
             <span className="font-mono text-foreground">
@@ -570,6 +581,7 @@ export function PlatformSupportSheet({
           resolved: false,
           ticketId: result.supportTicketId,
           ticketReference: result.supportTicketReference,
+          existing: result.deduped === true,
           replyByAt: result.replyByAt ?? null,
         });
         void qc.invalidateQueries({ queryKey: supportKeys.requests() });
