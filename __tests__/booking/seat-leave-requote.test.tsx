@@ -141,7 +141,9 @@ it("a re-quoted leave stays open on the new amount and the second click commits 
   fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
 
   await screen.findByText("₹250.00");
-  expect(screen.getByText(/The refund changed while this was open/));
+  expect(
+    screen.getByText(/The refund changed while this was open/),
+  ).toBeInTheDocument();
   expect(mockToast).toHaveBeenCalledWith(
     expect.objectContaining({ title: "The refund has changed" }),
   );
