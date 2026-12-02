@@ -237,8 +237,14 @@ export default function RefundPolicyPage() {
                     </li>
                     <li>
                       Live classes: a voided session is offered as a free
-                      make-up within 14 days; if the make-up isn&apos;t taken,
-                      that session is refunded automatically.
+                      make-up within 14 days. If you can&apos;t make it, ask for
+                      the refund yourself: once a make-up is scheduled, choose
+                      &quot;Can&apos;t make it — refund this session&quot; on
+                      your booking before the make-up starts, and that session
+                      is refunded. If you don&apos;t ask and the make-up goes
+                      ahead, that session is not refunded, even if you miss the
+                      make-up. If no make-up is scheduled within 14 days, that
+                      session is refunded automatically.
                     </li>
                     <li>
                       Webinars: a webinar has no make-up. A voided webinar
@@ -289,9 +295,10 @@ export default function RefundPolicyPage() {
                 </li>
                 <li>
                   A session is voided under the rule in 3.5 and its remedy there
-                  is a refund: a class&apos;s make-up goes unused or is
-                  declined, or a webinar session is voided (a webinar has no
-                  make-up)
+                  is a refund: you ask for the refund before a class&apos;s
+                  make-up starts, or no class make-up is scheduled within 14
+                  days (a make-up you simply miss is not refunded), or a webinar
+                  session is voided (a webinar has no make-up)
                 </li>
                 <li>
                   Technical issues on our platform prevent service delivery
@@ -505,14 +512,23 @@ export default function RefundPolicyPage() {
                 </li>
                 <li>
                   Class: the host can schedule a free make-up session within 14
-                  days; you can skip it for an early refund of that session. If
-                  no make-up is scheduled in 14 days, that session is refunded
-                  automatically
+                  days. If you can&apos;t make it, ask for the refund yourself:
+                  once a make-up is scheduled, choose &quot;Can&apos;t make it —
+                  refund this session&quot; on your booking before the make-up
+                  starts, and that session is refunded. If you don&apos;t ask
+                  and the make-up goes ahead, that session is not refunded, even
+                  if you miss the make-up. If no make-up is scheduled in 14
+                  days, that session is refunded automatically
                 </li>
                 <li>
-                  Webinar: a webinar has no make-up. Each seat is refunded in
-                  full, automatically, within 14 days of our confirming what
-                  happened
+                  Webinar: a webinar has no make-up, and each seat is refunded
+                  in full, automatically. When we declare a platform incident,
+                  we start the refund at once, with no 14-day wait: our next
+                  settlement run after the declaration starts it. For a session
+                  voided without a declared incident, we start the refund 14
+                  days after we confirm the void, not before. In both cases your
+                  bank then needs a few more working days to show the money (see
+                  5.2)
                 </li>
                 <li>
                   Subscription: the session goes back in your plan, and after a

@@ -14,7 +14,8 @@ import { CONSULTATION_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-
 const prose = (file: string) =>
   readFileSync(join(process.cwd(), file), "utf8")
     .replace(/\s+/g, " ")
-    .replaceAll("&apos;", "'");
+    .replaceAll("&apos;", "'")
+    .replaceAll("&quot;", '"');
 
 const refundPolicy = prose("app/(pages)/refund/page.tsx");
 const noShowsArticle = supportArticles
@@ -75,6 +76,7 @@ const platformIssues = between(
   "8.2 User-Side",
 );
 const eligibleForRefund = between("4.1 Eligible for Refund", "4.2");
+const voidedSessions = between("3.5 Voided Sessions", "4. Refund Eligibility");
 
 describe("refund policy 8.1, a session lost to a platform outage", () => {
   it("gives a consultation the incident rebook, then the full refund", () => {
@@ -86,16 +88,37 @@ describe("refund policy 8.1, a session lost to a platform outage", () => {
     );
   });
 
-  it("gives a class a make-up within 14 days that a seat may skip, else an automatic refund", () => {
+  it("tells a class learner to ask for the refund before the make-up starts, and says what happens if they do not", () => {
     expect(platformIssues).toContain(
-      "Class: the host can schedule a free make-up session within 14 days; you can skip it for an early refund of that session. If no make-up is scheduled in 14 days, that session is refunded automatically",
+      "Class: the host can schedule a free make-up session within 14 days. If you can't make it, ask for the refund yourself: once a make-up is scheduled, choose \"Can't make it — refund this session\" on your booking before the make-up starts, and that session is refunded. If you don't ask and the make-up goes ahead, that session is not refunded, even if you miss the make-up. If no make-up is scheduled in 14 days, that session is refunded automatically",
     );
   });
 
-  it("says a webinar has no make-up and refunds each seat in full within 14 days", () => {
-    expect(platformIssues).toContain(
-      "Webinar: a webinar has no make-up. Each seat is refunded in full, automatically, within 14 days of our confirming what happened",
+  it("names the button the class learner presses exactly as the booking page labels it", () => {
+    const controls = prose(
+      "components/appointments/detail/ClassSessionControls.tsx",
     );
+    expect(controls).toContain("Can't make it — refund this session");
+  });
+
+  it("never promises a class refund for a make-up that is merely missed or unused", () => {
+    for (const text of [platformIssues, eligibleForRefund, voidedSessions]) {
+      expect(text).not.toMatch(/make-up (goes unused|isn't taken)/i);
+      expect(text).not.toMatch(/you can skip it/i);
+    }
+    expect(eligibleForRefund).toContain(
+      "you ask for the refund before a class's make-up starts, or no class make-up is scheduled within 14 days (a make-up you simply miss is not refunded)",
+    );
+    expect(voidedSessions).toContain(
+      "If you don't ask and the make-up goes ahead, that session is not refunded, even if you miss the make-up. If no make-up is scheduled within 14 days, that session is refunded automatically.",
+    );
+  });
+
+  it("gives a webinar seat a full refund started at once for a declared incident and 14 days after the void is confirmed otherwise, with the bank's extra days after both", () => {
+    expect(platformIssues).toContain(
+      "Webinar: a webinar has no make-up, and each seat is refunded in full, automatically. When we declare a platform incident, we start the refund at once, with no 14-day wait: our next settlement run after the declaration starts it. For a session voided without a declared incident, we start the refund 14 days after we confirm the void, not before. In both cases your bank then needs a few more working days to show the money (see 5.2)",
+    );
+    expect(platformIssues).not.toMatch(/within 14 days of our confirming/i);
   });
 
   it("puts a plan session back in the plan and moves its end 7 days after a declared incident", () => {
