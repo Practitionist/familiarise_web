@@ -414,11 +414,8 @@ export function SingleTimePicker({
     event,
     lead,
   });
-  const nextFreeKey = useMemo(() => {
-    if (!summary || !selectedKey) return null;
-    for (const [key, free] of summary) {
-      if (key > selectedKey && free) return key;
-    }
+  /** The following month's first free day once it is read, whatever day is selected. */
+  const followingFreeKey = useMemo(() => {
     if (!nextQuery.data) return null;
     const following = monthSummary(daysOfMonth(nextMonthStart), {
       ...input,
@@ -428,14 +425,14 @@ export function SingleTimePicker({
       if (free && (lastOpenKey === null || key <= lastOpenKey)) return key;
     }
     return null;
-  }, [
-    summary,
-    selectedKey,
-    nextQuery.data,
-    input,
-    lastOpenKey,
-    nextMonthStart,
-  ]);
+  }, [nextQuery.data, input, lastOpenKey, nextMonthStart]);
+  const nextFreeKey = useMemo(() => {
+    if (!summary || !selectedKey) return null;
+    for (const [key, free] of summary) {
+      if (key > selectedKey && free) return key;
+    }
+    return followingFreeKey;
+  }, [summary, selectedKey, followingFreeKey]);
 
   const shown = options.filter((option) => {
     if (audience === "buyer") return option.state === "free";
@@ -464,7 +461,8 @@ export function SingleTimePicker({
     audience === "buyer" &&
     summary !== null &&
     ![...summary.values()].some(Boolean) &&
-    (!canGoForward || (nextQuery.data !== undefined && nextFreeKey === null));
+    (!canGoForward ||
+      (nextQuery.data !== undefined && followingFreeKey === null));
   const searchedMonths = canGoForward
     ? `${MONTH_NAME.format(month)} or ${MONTH_NAME.format(nextMonthStart)}`
     : MONTH_NAME.format(month);

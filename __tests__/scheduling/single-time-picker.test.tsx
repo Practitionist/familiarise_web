@@ -269,6 +269,29 @@ it("says nothing about the search when a later day is free", () => {
   expect(screen.queryByText(/time is free in November/)).toBeNull();
 });
 
+it("does not say the next month is empty when it has a free day, even with no day selected", () => {
+  jest.setSystemTime(new Date("2026-11-30T23:00:00.000Z"));
+  const december3 = Date.parse("2026-12-03T00:00:00.000Z");
+  mockMonth = {
+    "2026-12-03": atoms(9, 11).map((atom) => ({
+      ...atom,
+      startsAt: new Date(
+        Date.parse(atom.startsAt) - DAY + december3,
+      ).toISOString(),
+      endsAt: new Date(Date.parse(atom.endsAt) - DAY + december3).toISOString(),
+    })),
+  };
+  render(<Harness sessionMinutes={60} />);
+  // November stays on screen with nothing picked while the clock passes midnight.
+  fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+  fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+  act(() => {
+    jest.advanceTimersByTime(2 * HOUR);
+  });
+
+  expect(screen.queryByText(/time is free in November/)).toBeNull();
+});
+
 it("says bookings open up to 90 days ahead on a day past the horizon", () => {
   mockMonth = {
     "2026-11-04": atoms(9, 11).map((atom) => ({
