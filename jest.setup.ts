@@ -14,9 +14,16 @@ delete process.env.SUPABASE_ACCESS_TOKEN;
 
 // A database URL that is not this machine's own Postgres is replaced with one
 // nothing listens on, so an unmocked query fails instead of reaching a shared database.
+const onThisMachine = (url: string): boolean => {
+  try {
+    return ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
 for (const name of ["DATABASE_URL", "DIRECT_URL"]) {
   const value = process.env[name];
-  if (value && !/@(localhost|127\.0\.0\.1)[:/]/.test(value)) {
+  if (value && !onThisMachine(value)) {
     process.env[name] = "postgresql://jest:jest@127.0.0.1:1/jest";
   }
 }
