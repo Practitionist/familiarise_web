@@ -112,8 +112,8 @@ export function assertSeatQuoteConfirmed(
     throw new SeatRefundQuoteError("REFUND_QUOTE_CHANGED", terms, true);
   }
   if (click?.expectedRefundPaise === undefined) {
-    if (terms.paid) throw new SeatRefundQuoteError("REFUND_QUOTE_REQUIRED", terms);
-    return;
+    if (!terms.paid) return;
+    throw new SeatRefundQuoteError("REFUND_QUOTE_REQUIRED", terms);
   }
   const creditChanged =
     click.expectedCreditRestoresInFull !== undefined &&

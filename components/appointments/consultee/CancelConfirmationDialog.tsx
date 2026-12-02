@@ -24,6 +24,7 @@ import {
   CancelRefundPreviewSchema,
   type CancelRefundPreview,
 } from "@/schemas/appointments";
+import type { SeatLeavePreview } from "@/schemas/seat-leave";
 import {
   cancelPreviewQueryKey,
   cancelPreviewUrl,
@@ -33,19 +34,8 @@ import {
   type ShownCancelQuote,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
-
-/** #1780 — `GET …/cancel/preview?scope=seat`: leaving the viewer's own seat. */
-type SeatLeavePreview =
-  | { seated: false }
-  | {
-      seated: true;
-      refused: boolean;
-      message: string | null;
-      estimatedRefundPaise: number;
-      remainingSessions: number | null;
-      currency: string;
-      freeBooking: boolean;
-    };
+import { shownSeatQuote } from "@/lib/appointments/seat-leave-requote";
+import { useSeatLeavePreview } from "./useSeatLeavePreview";
 
 interface CancelConfirmationDialogProps {
   isOpen: boolean;
@@ -149,34 +139,24 @@ export function CancelConfirmationDialog({
   // DELETE runs: refused inside the window, else what comes back.
   const seatPreviewEnabled = isOpen && !!appointmentId && isLeave;
   const { data: seatPreview, isLoading: isSeatPreviewLoading } =
-    useQuery<SeatLeavePreview>({
-      queryKey: ["seat-leave-preview", appointmentId],
-      queryFn: async () => {
-        const response = await fetch(
-          `/api/appointments/${appointmentId}/cancel/preview?scope=seat`,
-          { signal: AbortSignal.timeout(8_000) },
-        );
-        if (!response.ok) throw new Error("Could not estimate the refund");
-        return response.json();
-      },
-      enabled: seatPreviewEnabled,
-      staleTime: 0,
-      gcTime: 0,
-      retry: false,
-    });
+    useSeatLeavePreview(appointmentId, { enabled: seatPreviewEnabled });
   // The first figure shown this opening, so a server re-quote is named in the dialog.
   const [firstQuotedPaise, setFirstQuotedPaise] = useState<number | null>(null);
-  const quotedPaise =
+  const seatQuote = shownSeatQuote(seatPreview);
+  const cancelQuotedPaise =
     preview && preview.paid !== false ? preview.estimatedRefundPaise : null;
+  const quotedPaise = isLeave
+    ? (seatQuote?.estimatedRefundPaise ?? null)
+    : cancelQuotedPaise;
   useEffect(() => {
     if (!isOpen) setFirstQuotedPaise(null);
     else if (quotedPaise !== null)
       setFirstQuotedPaise((first) => first ?? quotedPaise);
   }, [isOpen, quotedPaise]);
   const requoted =
-    preview && preview.paid !== false && firstQuotedPaise !== null
-      ? preview.estimatedRefundPaise !== firstQuotedPaise
-      : false;
+    quotedPaise !== null &&
+    firstQuotedPaise !== null &&
+    quotedPaise !== firstQuotedPaise;
 
   const seatRefused = !!seatPreview?.seated && seatPreview.refused;
   const cancelRefusal =
@@ -190,7 +170,7 @@ export function CancelConfirmationDialog({
         </p>
       );
     }
-    if (seatPreview?.seated && seatPreview.freeBooking) {
+    if (seatPreview?.seated && (seatPreview.freeBooking || !seatPreview.paid)) {
       return (
         <p className="text-muted-foreground text-sm">
           {FREE_BOOKING_REFUND_LINE}
@@ -198,17 +178,22 @@ export function CancelConfirmationDialog({
       );
     }
     if (seatPreview?.seated) {
-      const amount = formatCurrencyAmount(
-        seatPreview.estimatedRefundPaise,
-        seatPreview.currency,
-      );
-      const sessions = seatPreview.remainingSessions;
       return (
-        <p className="text-muted-foreground text-sm">
-          Leaving now refunds{" "}
-          <strong className="text-foreground">{amount}</strong>
-          {sessions ? ` for the ${sessions} remaining sessions.` : "."}
-        </p>
+        <>
+          {requoted && (
+            <p className="text-sm font-medium text-amber-700" role="status">
+              The refund changed while this was open.{" "}
+              {refundNowSentence(
+                {
+                  refundPaise: seatPreview.estimatedRefundPaise,
+                  creditRestoresInFull: seatPreview.creditRestoresInFull,
+                },
+                seatPreview.currency,
+              )}
+            </p>
+          )}
+          <SeatRefundLine preview={seatPreview} />
+        </>
       );
     }
     return (
@@ -396,6 +381,7 @@ export function CancelConfirmationDialog({
 
   /** What the click binds to: the quote shown, or the unpaid screen of an approval awaiting payment. */
   const shownQuote = (): ShownCancelQuote | undefined => {
+    if (isLeave) return seatQuote;
     if (isPendingPayment) return UNPAID_CANCEL_QUOTE;
     if (!preview || preview.paid === false) return undefined;
     return {
@@ -504,5 +490,28 @@ export function CancelConfirmationDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** What leaving a paid seat returns now: credits whole, or an amount for the sessions left. */
+export function SeatRefundLine({
+  preview,
+}: Readonly<{ preview: Extract<SeatLeavePreview, { seated: true }> }>) {
+  if (preview.creditRestoresInFull) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        Leaving now returns your credits in full.
+      </p>
+    );
+  }
+  const sessions = preview.remainingSessions;
+  return (
+    <p className="text-muted-foreground text-sm">
+      Leaving now refunds{" "}
+      <strong className="text-foreground">
+        {formatCurrencyAmount(preview.estimatedRefundPaise, preview.currency)}
+      </strong>
+      {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+    </p>
   );
 }

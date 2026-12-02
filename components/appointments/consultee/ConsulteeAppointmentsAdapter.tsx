@@ -56,6 +56,10 @@ import {
   refundChangedToast,
   type ShownCancelQuote,
 } from "@/lib/appointments/cancel-requote";
+import {
+  sendSeatLeave,
+  type SeatLeaveOutcome,
+} from "@/lib/appointments/seat-leave-requote";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { trialCancelRequest } from "@/schemas/trials";
 import { bookingPayHref } from "@/lib/appointments/trial-checkout-href";
@@ -661,36 +665,30 @@ export function useConsulteeAppointmentsAdapter(options?: {
     return true;
   };
 
+  // The leave carries the seat quote the dialog showed; a changed one answers
+  // 409 and the dialog stays open on the new figure for a second click.
   const leaveEvent = async (
-    kind: Extract<AppointmentVM["kind"], "WEBINAR" | "CLASS">,
+    vm: AppointmentVM & { kind: "WEBINAR" | "CLASS" },
     id: string,
     userId: string,
-    title: string,
-  ) => {
-    let path: string;
-    switch (kind) {
-      case "WEBINAR":
-        path = `/api/participants/webinar/${id}?userId=${encodeURIComponent(userId)}`;
-        break;
-      case "CLASS":
-        path = `/api/participants/class/${id}?userId=${encodeURIComponent(userId)}`;
-        break;
-      default: {
-        const _exhaustive: never = kind;
-        throw new Error(`Unsupported leave-event kind: ${_exhaustive}`);
-      }
-    }
-    const response = await fetch(path, { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(
-        (data as { error?: string }).error || "Failed to leave the event",
-      );
-    }
-    toast({
-      title: "Left event",
-      description: `You have left "${title}".`,
+    quote?: ShownCancelQuote,
+  ): Promise<SeatLeaveOutcome> => {
+    const outcome = await sendSeatLeave({
+      kind: vm.kind === "WEBINAR" ? "webinar" : "class",
+      eventId: id,
+      userId,
+      appointmentId: vm.appointmentId,
+      quote,
+      queryClient,
+      toast,
     });
+    if (outcome === "left") {
+      toast({
+        title: "Left event",
+        description: `You have left "${vm.title}".`,
+      });
+    }
+    return outcome;
   };
 
   const confirmDestructive = async (quote?: ShownCancelQuote) => {
@@ -718,7 +716,18 @@ export function useConsulteeAppointmentsAdapter(options?: {
         if (activeVm.kind !== "WEBINAR" && activeVm.kind !== "CLASS") {
           throw new Error("Only webinars and classes support leave-event");
         }
-        await leaveEvent(activeVm.kind, id, userId, activeVm.title);
+        const outcome = await leaveEvent(
+          { ...activeVm, kind: activeVm.kind },
+          id,
+          userId,
+          quote,
+        );
+        if (outcome === "requoted") return;
+        if (outcome === "closed") {
+          closeDialog();
+          invalidateBookings();
+          return;
+        }
         // The seat is released, so its detail page no longer answers: go to the list, drop it.
         closeDialog();
         if (consulteeId) {

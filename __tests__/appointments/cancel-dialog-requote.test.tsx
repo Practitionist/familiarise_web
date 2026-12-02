@@ -118,3 +118,48 @@ describe("the re-quote reader and toast", () => {
     });
   });
 });
+
+describe("leaving a seat binds the click to the seat quote", () => {
+  const SEAT_QUOTE = {
+    seated: true,
+    refused: false,
+    message: null,
+    estimatedRefundPaise: 750_000,
+    remainingSessions: 7,
+    currency: "INR",
+    freeBooking: false,
+    paid: true,
+    creditRestoresInFull: false,
+  };
+
+  it("confirms with the amount, credit answer and paid state it showed", async () => {
+    const onConfirm = jest.fn();
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => SEAT_QUOTE,
+    }) as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CancelConfirmationDialog
+          isOpen
+          onConfirm={onConfirm}
+          onCancel={jest.fn()}
+          title="Spanish B1"
+          consultant="Priya"
+          appointmentType="Class"
+          appointmentId="apt-1"
+          mode="leave"
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/₹7,500/);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
+    expect(onConfirm).toHaveBeenCalledWith({
+      estimatedRefundPaise: 750_000,
+      creditRestoresInFull: false,
+      expectedPaid: true,
+      freeBooking: false,
+    });
+  });
+});
