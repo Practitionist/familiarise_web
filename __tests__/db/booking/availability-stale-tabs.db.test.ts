@@ -7,7 +7,14 @@
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { futureAt, HOUR_MS, seedHost, type SeededHost } from "./harness";
+import {
+  futureAt,
+  HOUR_MS,
+  seedConsultee,
+  seedHost,
+  seedOneToOne,
+  type SeededHost,
+} from "./harness";
 import { nextTransactionHook, sessionUser } from "./harness-edges";
 import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
 import { POST as convertZone } from "../../../app/api/scheduling/availability/weekly/zone/route";
@@ -196,6 +203,38 @@ it("a stale custom tab cannot put back a date the expert removed", async () => {
   expect(rows.map((row) => row.startsAt.toISOString())).toEqual([
     day1.toISOString(),
   ]);
+});
+
+it("a stale tab is told its hours changed before any refusal about what it sends", async () => {
+  const host = await expertWithBothWindows();
+  const stale = await loadTab(host);
+  // Another tab switches to custom hours; a booking then lands on them.
+  const day = futureAt(5, 4, 30);
+  const custom: Hours = {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [
+      {
+        startsAt: day.toISOString(),
+        endsAt: new Date(day.getTime() + 2 * HOUR_MS).toISOString(),
+      },
+    ],
+  };
+  expect((await saveHours(host, await loadTab(host), custom)).status).toBe(200);
+  await seedOneToOne(
+    "consultation",
+    host,
+    await seedConsultee(),
+    { startsAt: day, endsAt: new Date(day.getTime() + HOUR_MS) },
+    { status: "APPROVED", isTentative: false },
+  );
+
+  const second = await saveHours(host, stale, bothWeekly);
+
+  expect(second).toEqual({
+    status: 409,
+    body: expect.objectContaining({ code: "AVAILABILITY_CHANGED" }),
+  });
+  expect(await weeklyRows(host)).toEqual([]);
 });
 
 it("a Profile save after an Availability change leaves the hours alone", async () => {

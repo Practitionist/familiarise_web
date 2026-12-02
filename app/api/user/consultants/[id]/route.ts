@@ -405,6 +405,10 @@ export async function PUT(
           { status: 404 },
         );
       }
+      // A stale page is told its hours changed before any refusal about what it sends.
+      if ((await readAvailabilityDigest(prisma, id)) !== availability.digest) {
+        return availabilityChanged();
+      }
       const previousScheduleType = existingConsultant.scheduleType;
       const switching = previousScheduleType !== scheduleType;
 
@@ -530,11 +534,6 @@ export async function PUT(
       // The settings form asks first which bookings the new hours would leave
       // outside, and how many custom dates a weekly save removes; nothing is written.
       if (preview) {
-        if (
-          (await readAvailabilityDigest(prisma, id)) !== availability.digest
-        ) {
-          return availabilityChanged();
-        }
         return NextResponse.json({
           preview: await previewNewlyUncovered(prisma, id, {
             scheduleType,
