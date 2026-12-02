@@ -418,6 +418,15 @@ const settledOwedMetaSchema = z.object({
   settledOwed: z.object({ key: z.string(), settledPaise: z.number() }),
 });
 
+/** Whether a key is a holding marker's own, or that marker given back under its `:restored:` key after a failed hand refund. */
+function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {
+  if (heldKeys.has(key)) return true;
+  for (const held of heldKeys) {
+    if (key.startsWith(`${held}:restored:`)) return true;
+  }
+  return false;
+}
+
 /** What a refund paid toward top-ups: none of a holding refund, and none of a hand refund's share that settled one. */
 function topUpPaidBy(
   refund: {
@@ -427,10 +436,10 @@ function topUpPaidBy(
   },
   heldKeys: ReadonlySet<string>,
 ): number {
-  if (refund.dedupeKey && heldKeys.has(refund.dedupeKey)) return 0;
+  if (refund.dedupeKey && isHoldingKey(refund.dedupeKey, heldKeys)) return 0;
   const meta = settledOwedMetaSchema.safeParse(refund.metadata);
   const settledHeld =
-    meta.success && heldKeys.has(meta.data.settledOwed.key)
+    meta.success && isHoldingKey(meta.data.settledOwed.key, heldKeys)
       ? meta.data.settledOwed.settledPaise
       : 0;
   return Math.max(0, Number(refund.amountPaise) - settledHeld);
@@ -445,8 +454,9 @@ type OpenTopUp = {
 
 /**
  * What each top-up still owes after the refunds that landed on its payment
- * since it was recorded, paid to the payment's oldest open top-up first (two
- * losing doors on one payment each close on their own share).
+ * since it was recorded: a refund under a top-up's own door key pays that
+ * top-up first, and the rest goes to the payment's oldest open top-up first
+ * (two losing doors on one payment each close on their own share).
  */
 function stillOwedFifo(
   topUps: ReadonlyMap<string, OpenTopUp>,
@@ -466,9 +476,16 @@ function stillOwedFifo(
   const byTime = [...refunds].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
   );
+  const doorKeyOf = (ref: string, t: OpenTopUp) =>
+    ref.slice(`${OWED_ALREADY_HELD_PREFIX}${t.paymentId}:`.length);
   for (const refund of byTime) {
     let left = topUpPaidBy(refund, heldKeys);
-    for (const [ref, t] of oldestFirst) {
+    const ownFirst = [...oldestFirst].sort(
+      ([refA, a], [refB, b]) =>
+        Number(doorKeyOf(refB, b) === refund.dedupeKey) -
+        Number(doorKeyOf(refA, a) === refund.dedupeKey),
+    );
+    for (const [ref, t] of ownFirst) {
       if (left <= 0) break;
       if (t.paymentId !== refund.paymentId || refund.createdAt <= t.createdAt)
         continue;
@@ -586,12 +603,20 @@ export async function topUpStatuses(
 
 /**
  * The dispute's key of a lost seat's share recorded behind an incident's owed
- * refund, which the refund sweep stamps once that refund is made; null for any
- * other top-up, which is refunded by hand.
+ * refund in the last {@link OWED_HELD_WINDOW_DAYS} days, which the refund sweep
+ * stamps once that refund is made; null for any other top-up, and for one
+ * older than that, which is refunded by hand.
  */
-export function incidentHeldDisputeShareKey(
-  s: Pick<TopUpStatus, "ref" | "paymentId" | "heldKey">,
+export function followedDisputeShareKey(
+  s: Pick<TopUpStatus, "ref" | "paymentId" | "heldKey" | "createdAt">,
+  now: Date,
 ): string | null {
+  if (
+    s.createdAt.getTime() <
+    now.getTime() - OWED_HELD_WINDOW_DAYS * 86_400_000
+  ) {
+    return null;
+  }
   const key = s.ref.slice(`${OWED_ALREADY_HELD_PREFIX}${s.paymentId}:`.length);
   return key.startsWith(DISPUTE_LOST_KEY_PREFIX) &&
     s.heldKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)
@@ -600,13 +625,13 @@ export function incidentHeldDisputeShareKey(
 }
 
 /** The row's instruction: the top-up (behind any still-owed older refund), or its hold release. */
-function topUpRowCopy(s: TopUpStatus): string {
+function topUpRowCopy(s: TopUpStatus, now: Date): string {
   if (s.owed <= 0) {
     return s.otherUnpaid
       ? "the top-up is settled; its hold is released once the other top-up on this payment is paid."
       : "the top-up is settled; release its hold.";
   }
-  if (incidentHeldDisputeShareKey(s)) {
+  if (followedDisputeShareKey(s, now)) {
     return `the dispute's ${inr(s.owed)} is refunded automatically under its own key once the incident's refund ahead of it is made; refund nothing by hand.`;
   }
   const topUp = handTopUpCopy(s.owed, s.holding);
@@ -614,17 +639,17 @@ function topUpRowCopy(s: TopUpStatus): string {
   return `${topUp} The older refund of ${inr(s.older)} is still owed and a hand refund settles it first, so refund ${inr(s.owed + s.older)} in total.`;
 }
 
-function topUpItem(s: TopUpStatus) {
+function topUpItem(s: TopUpStatus, now: Date) {
   return {
     id: `owed-held:${s.ref}`,
-    message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s)}`,
+    message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s, now)}`,
     createdAt: s.createdAt,
     paymentId: s.paymentId,
     occurrenceId: null,
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
     amountPaise:
-      s.owed > 0 && !incidentHeldDisputeShareKey(s) ? s.owed + s.older : null,
+      s.owed > 0 && !followedDisputeShareKey(s, now) ? s.owed + s.older : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
     holdRef: s.ref,
     releasable: s.owed <= 0 && s.holding && !s.otherUnpaid,
@@ -667,7 +692,7 @@ export async function readOwedAlreadyHeld(
       const status = e.correlationId ? statuses.get(e.correlationId) : null;
       if (!status || seen.has(status.ref)) continue;
       seen.add(status.ref);
-      if (status.owed > 0 || status.holding) rows.push(topUpItem(status));
+      if (status.owed > 0 || status.holding) rows.push(topUpItem(status, now));
     }
   };
   // A top-up whose hold is still active stays listed however old.

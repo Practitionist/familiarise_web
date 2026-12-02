@@ -275,7 +275,7 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
     });
   }
   await retryRefundsOwed(limit, now, result, outOfTime);
-  await followDisputeShares(now, result);
+  await followDisputeShares(now, result, outOfTime);
   await reportAgedRefundsOwed(now, result);
   result.success = result.errors === 0;
   return result;
@@ -343,9 +343,17 @@ async function retryRefundsOwed(
 async function followDisputeShares(
   now: Date,
   result: RetryAutoRefundsResult,
+  outOfTime: () => boolean,
 ): Promise<void> {
+  if (outOfTime()) {
+    result.hasMore = true;
+    return;
+  }
   try {
-    result.owed.followed = await stampDisputeSharesAfterIncidents(now);
+    result.owed.followed = await stampDisputeSharesAfterIncidents(
+      now,
+      outOfTime,
+    );
   } catch (error) {
     result.errors += 1;
     reportSentryError(error, {
