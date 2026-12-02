@@ -6,7 +6,7 @@
  * blocked and offers it again.
  */
 import * as React from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { TConsultantProfile } from "@/types/consultant";
 import { consultantPublicApiSchema } from "@/lib/data/consultant-public";
@@ -26,6 +26,7 @@ import {
   HOURS_RELOAD_FAILED_MESSAGE,
   useConsultantSettingsForm,
 } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
+import { ConsultantSettingsLoader } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/ConsultantSettingsLoader";
 
 const LOADED = "a".repeat(64);
 const LATEST = "b".repeat(64);
@@ -88,7 +89,7 @@ let saveAnswer: { status: number; body: unknown } = {
   body: { data: { id: "cp-1" } },
 };
 /** How each reload of the owner read answers, in order; then it succeeds. */
-let reloadAnswers: ("unavailable" | "rejected")[] = [];
+let reloadAnswers: ("loaded" | "unavailable" | "rejected")[] = [];
 /** Bookings the preview lists outside the new hours: any makes the save wait for a confirm. */
 let previewSessions: unknown[] = [];
 const HOURS_CHANGED_409 = {
@@ -132,7 +133,7 @@ beforeEach(() => {
       if (answer === "unavailable") {
         return json(503, { error: "Service unavailable" });
       }
-      return json(200, { data: latest });
+      return json(200, { data: answer === "loaded" ? loaded : latest });
     }
     if (url.endsWith("?preview=availability")) {
       return json(200, {
@@ -153,7 +154,12 @@ function renderForm(options: Parameters<typeof useConsultantSettingsForm>[1]) {
   });
 }
 
-const submit = (form: ReturnType<typeof renderForm>) =>
+/** The form's latest render, from `renderHook` or from the page's loader. */
+type FormHandle = {
+  result: { current: ReturnType<typeof useConsultantSettingsForm> };
+};
+
+const submit = (form: FormHandle) =>
   act(async () => {
     await form.result.current.handleSubmit({
       preventDefault: () => undefined,
@@ -225,7 +231,7 @@ const toastsSaid = () =>
   );
 
 /** The hours the next accepted save sends, parsed by the route's schema. */
-async function nextSaveSends(form: ReturnType<typeof renderForm>) {
+async function nextSaveSends(form: FormHandle) {
   saveAnswer = { status: 200, body: { data: { id: "cp-1" } } };
   previewSessions = [];
   await submit(form);
@@ -304,6 +310,74 @@ it("a held save refused as changed, whose reload is rejected, keeps the dialog a
 
   expect(puts()).toHaveLength(sent);
   expect(form.result.current.pendingSave).toBeNull();
+  expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual(
+    LATEST_WEEKLY_ON_THE_WIRE,
+  );
+});
+
+/** The Availability form as the page mounts it: its profile is the loader's query data. */
+function renderUnderLoader(): FormHandle {
+  const handle = { result: { current: null } } as unknown as FormHandle;
+  function Probe({ consultant }: Readonly<{ consultant: TConsultantProfile }>) {
+    const form = useConsultantSettingsForm(consultant, {
+      scheduleSwitch: true,
+      hours: true,
+    });
+    React.useEffect(() => {
+      handle.result.current = form;
+    });
+    return null;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConsultantSettingsLoader consultantId="cp-1">
+        {(consultant) => <Probe consultant={consultant} />}
+      </ConsultantSettingsLoader>
+    </QueryClientProvider>,
+  );
+  return handle;
+}
+
+/** Reads of the owner profile, the one resource the loader and the reload share. */
+const ownerReads = () =>
+  calls.filter(
+    (call) =>
+      call.method === "GET" && call.url === "/api/user/consultants/cp-1",
+  );
+
+it("a refused save reads the latest hours once, and the page shows what that read decided", async () => {
+  reloadAnswers = ["loaded", "unavailable"];
+  saveAnswer = HOURS_CHANGED_409;
+  const form = renderUnderLoader();
+  await waitFor(() =>
+    expect(form.result.current?.weeklySlots.tuesday?.[0]).toMatchObject({
+      startTime: "10:00",
+    }),
+  );
+
+  await submit(form);
+  // Anything the reload set off has landed.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  // Blocked, and still showing the hours it loaded: the one failed read decided both.
+  expect({
+    rows: form.result.current.weeklySlots.tuesday?.[0]?.startTime,
+    blocked: form.result.current.saveBlockedReason,
+  }).toEqual({ rows: "10:00", blocked: HOURS_RELOAD_FAILED_MESSAGE });
+  expect(ownerReads()).toHaveLength(2);
+
+  const retry = mockToast.mock.calls.at(-1)?.[0].action as React.ReactElement<{
+    onClick: () => void;
+  }>;
+  await act(async () => {
+    retry.props.onClick();
+  });
+  await waitFor(() => expect(form.result.current.saveBlockedReason).toBeNull());
   expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
   const availability = await nextSaveSends(form);
   expect(availability?.digest).toBe(LATEST);

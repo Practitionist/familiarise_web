@@ -41,6 +41,7 @@ import {
 } from "./settings";
 import type { Option } from "./sections/ProfileSection";
 import { SCHEDULE_LOCK_FALLBACK, scheduleLockReason } from "./schedule-lock";
+import { fetchConsultantData } from "../../utils/fetchHelpers";
 import {
   availabilitySavePreviewSchema,
   type AvailabilitySavePreview,
@@ -541,35 +542,28 @@ export function useConsultantSettingsForm(
     }
   };
 
-  /** The owner read of the saved profile and hours, or null when it could not be read. */
-  const readLatest = async (): Promise<TConsultantProfile | null> => {
-    try {
-      const response = await fetch(`/api/user/consultants/${consultant.id}`);
-      if (!response.ok) return null;
-      const { data } = (await response.json()) as { data: TConsultantProfile };
-      return data;
-    } catch {
-      return null;
-    }
-  };
-
-  /** Puts the saved profile and hours back in the form, digest included; false when they could not be read. */
+  /**
+   * Puts the saved profile and hours back in the form, digest included; false
+   * when they could not be read. One read decides both the form and the shared
+   * query (the loader, the Requests page), and a failed read touches neither.
+   */
   const loadLatest = async (): Promise<boolean> => {
-    const updatedConsultant = await readLatest();
-    if (updatedConsultant) {
-      setWeeklySlots(getInitialWeeklySlots(updatedConsultant));
-      setCustomSlots(
-        getInitialCustomSlots(updatedConsultant, timezone || "UTC"),
-      );
-      setFormData(getInitialFormData(updatedConsultant));
-      setScheduleType(updatedConsultant.scheduleType);
-      setAvailabilityDigest(updatedConsultant.availabilityDigest);
+    let updatedConsultant: TConsultantProfile;
+    try {
+      updatedConsultant = await fetchConsultantData(consultant.id);
+    } catch {
+      return false;
     }
-    // The Requests page reads the same query for its paused banner.
-    await queryClient.invalidateQueries({
-      queryKey: consultantSettingsQueryKey(consultant.id),
-    });
-    return updatedConsultant !== null;
+    setWeeklySlots(getInitialWeeklySlots(updatedConsultant));
+    setCustomSlots(getInitialCustomSlots(updatedConsultant, timezone || "UTC"));
+    setFormData(getInitialFormData(updatedConsultant));
+    setScheduleType(updatedConsultant.scheduleType);
+    setAvailabilityDigest(updatedConsultant.availabilityDigest);
+    queryClient.setQueryData(
+      consultantSettingsQueryKey(consultant.id),
+      updatedConsultant,
+    );
+    return true;
   };
 
   /**
