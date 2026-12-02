@@ -90,16 +90,19 @@ it("an identical replay is a no-op and a different one rolls back the status com
   expect(replay.created).toBe(false);
   expect(replay.transactionId).toBe(first.transactionId);
 
+  let movedInTx = 0;
   const conflict = await prisma
     .$transaction(async (tx) => {
       const moved = await tx.payment.updateMany({
         where: { id: paymentId, paymentStatus: "PENDING" },
         data: { paymentStatus: "SUCCEEDED" },
       });
-      expect(moved.count).toBe(1);
+      movedInTx = moved.count;
       await postLedgerTxn(tx, journal(key, paymentId, 70_000));
     })
     .catch((e: unknown) => e);
+
+  expect(movedInTx).toBe(1);
 
   expect(await statusOf(paymentId)).toBe("PENDING");
   expect(await journalsFor(paymentId)).toEqual([

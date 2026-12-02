@@ -161,7 +161,7 @@ it.each<[string, Partial<PostLedgerTxnInput>]>([
       ],
     },
   ],
-  ["a different kind", { kind: "DISPUTE" }],
+  ["a different kind", { kind: "INVOICE_REFUND" }],
   ["a different payment", { paymentId: "pay_other" }],
   ["an invoice the stored journal does not name", { invoiceId: "inv_1" }],
   ["a payout the stored journal does not name", { payoutId: "po_1" }],
@@ -197,7 +197,10 @@ it.each<[string, Partial<PostLedgerTxnInput>]>([
 
 it("reports a conflicting key once per process however often it is replayed", async () => {
   const db = dbWith({});
-  const input = refundInput({ idempotencyKey: "refund:once", kind: "DISPUTE" });
+  const input = refundInput({
+    idempotencyKey: "refund:once",
+    kind: "INVOICE_REFUND",
+  });
 
   await expect(postLedgerTxn(db, input)).rejects.toThrow(
     LedgerReplayConflictError,
