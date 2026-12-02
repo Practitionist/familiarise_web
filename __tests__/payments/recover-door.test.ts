@@ -152,7 +152,10 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
     CHECKOUT_NOTES,
     undefined,
     undefined,
-    { recover: true, captureTime: { kind: "payment_started" } },
+    {
+      recover: true,
+      captureTime: { kind: "payment_started", decidesLate: true },
+    },
   );
   expect(opsLogCreate).toHaveBeenCalledWith(
     expect.objectContaining({

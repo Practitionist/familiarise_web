@@ -3,7 +3,7 @@ import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import { signedCaptureEventTime } from "@/schemas/webhooks/razorpay";
 import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 
-/** With no signed capture event stored this long after a door's earliest time for the payment, the capture counts as late. */
+/** With no signed capture event stored this long after the last instant an in-time capture could happen, the capture counts as late. */
 export const UNPROVEN_CAPTURE_LATE_AFTER_MS = 15 * 60_000;
 
 /**
@@ -16,8 +16,8 @@ export type CaptureTimeEvidence =
       kind: "payment_started";
       /** Absent when the door could not read the payment's start. */
       at?: Date;
-      /** With no signed event stored, the capture is late {@link UNPROVEN_CAPTURE_LATE_AFTER_MS} after this; "now" when it already is. */
-      decideLateFrom?: Date | "now";
+      /** This door decides the capture late when no signed event is stored {@link UNPROVEN_CAPTURE_LATE_AFTER_MS} after the later of the hold's end and the sale close. */
+      decidesLate?: boolean;
     };
 
 /** The capture time decides this confirmation and no evidence proves it yet; the transaction wrote nothing. */
@@ -85,7 +85,7 @@ export type CaptureClock = {
 /**
  * Reads the door's evidence once, a stored signed capture event first. A signed time decides both readings. A
  * start time puts the capture inside the hold only while the hold is still live now. On a lapsed hold it decides
- * nothing when the sale closed between the start and now: then the door's grace decides late, or nothing yet.
+ * nothing when the sale closed between the start and now: then the evidence wait decides late, or nothing yet.
  */
 export async function captureClock(
   tx: Tx,
@@ -117,7 +117,7 @@ export async function captureClock(
       paidAt: () => at,
     };
   }
-  const { at: started, decideLateFrom } = evidence;
+  const { at: started, decidesLate } = evidence;
   const holdLapsed = expiresAt !== null && expiresAt < now;
   return {
     paidInsideHold: expiresAt !== null && !holdLapsed,
@@ -127,11 +127,11 @@ export async function captureClock(
       if (started !== undefined && webinarSaleClosed(closesAt, started)) {
         return started;
       }
+      // An in-time capture happened by the later of the hold's end and the sale close, whenever the payment started.
+      const inTimeBy = Math.max(expiresAt.getTime(), closesAt.getTime());
       if (
-        decideLateFrom === "now" ||
-        (decideLateFrom !== undefined &&
-          now.getTime() - decideLateFrom.getTime() >=
-            UNPROVEN_CAPTURE_LATE_AFTER_MS)
+        decidesLate === true &&
+        now.getTime() - inTimeBy >= UNPROVEN_CAPTURE_LATE_AFTER_MS
       ) {
         return now;
       }

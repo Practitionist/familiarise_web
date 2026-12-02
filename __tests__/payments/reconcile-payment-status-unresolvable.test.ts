@@ -398,7 +398,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
       gatewayPaymentId: "pay_1905",
       notes: { appointmentId: "appt-1905", consultantProfileId: "cp-1" },
       amountPaise: 50000,
-      captureTime: { kind: "payment_started", decideLateFrom: "now" },
+      captureTime: { kind: "payment_started", decidesLate: true },
     });
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
@@ -521,7 +521,7 @@ describe("reconcile-payment-status — rows decide, and a bare 400 is not an unk
       captureTime: {
         kind: "payment_started",
         at: new Date(1_764_000_000 * 1000),
-        decideLateFrom: new Date(1_764_000_000 * 1000),
+        decidesLate: true,
       },
     });
   });

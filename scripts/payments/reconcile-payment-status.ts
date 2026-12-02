@@ -907,8 +907,7 @@ async function reconcilePaymentStatusUnlocked(
               captureTime: {
                 kind: "payment_started",
                 at: gatewayStatus.paymentStartedAt,
-                // An unreadable start is already past the grace.
-                decideLateFrom: gatewayStatus.paymentStartedAt ?? "now",
+                decidesLate: true,
               },
             });
             console.log(`   Confirmed via pipeline: ${payment.id}`);
@@ -916,7 +915,7 @@ async function reconcilePaymentStatusUnlocked(
             succeededCount++;
           } catch (err) {
             // Another door holds the order, or its capture time is unproven; a
-            // later run reads it again and decides it late once the grace has passed.
+            // later run reads it again and decides it late once the evidence wait has passed.
             if (isCaptureDeferred(err)) {
               console.log(
                 `   Skipped: ${payment.id} is not decided yet (${err.message})`,

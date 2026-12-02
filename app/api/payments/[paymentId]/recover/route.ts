@@ -256,13 +256,10 @@ export const POST = withOpsAction(
           body.metadata,
           undefined,
           undefined,
-          // This door reads no gateway time; the payment's own row is the earliest time it can establish.
+          // This door reads no gateway time; it decides late on the same evidence wait as reconcile.
           {
             recover: true,
-            captureTime: {
-              kind: "payment_started",
-              decideLateFrom: payment.createdAt,
-            },
+            captureTime: { kind: "payment_started", decidesLate: true },
           },
         );
       } catch (recoveryError) {
