@@ -109,33 +109,30 @@ it("PrismaPg hands its start-up options to the server", async () => {
   }
 });
 
+const NESTED_USER = {
+  user: { select: { banExpires: true, termsAcceptedAt: true } },
+} as const;
+type Strategy = "join" | "query";
+type NestedRow = {
+  user: { banExpires: Date | null; termsAcceptedAt: Date | null };
+};
+
 /** A user nested under its feedback row, loaded with join (JSON) and query loading. */
 async function nestedReads(
-  db: Pick<PrismaClient, "platformFeedback">,
   userId: string,
+  read: (id: string, relationLoadStrategy: Strategy) => Promise<NestedRow>,
 ) {
   const feedback = await prisma.platformFeedback.create({
     data: { userId, title: "Time zone", description: "Nested read" },
     select: { id: true },
   });
-  const read = (relationLoadStrategy: "join" | "query") =>
-    db.platformFeedback.findUniqueOrThrow({
-      where: { id: feedback.id },
-      select: {
-        user: { select: { banExpires: true, termsAcceptedAt: true } },
-      },
-      relationLoadStrategy,
-    });
-  const [join, query] = [await read("join"), await read("query")];
+  const iso = (row: NestedRow) => [
+    row.user.banExpires?.toISOString(),
+    row.user.termsAcceptedAt?.toISOString(),
+  ];
   return {
-    join: [
-      join.user.banExpires?.toISOString(),
-      join.user.termsAcceptedAt?.toISOString(),
-    ],
-    query: [
-      query.user.banExpires?.toISOString(),
-      query.user.termsAcceptedAt?.toISOString(),
-    ],
+    join: iso(await read(feedback.id, "join")),
+    query: iso(await read(feedback.id, "query")),
   };
 }
 
@@ -148,12 +145,28 @@ it("join and query loading agree on nested instants only on a UTC session", asyn
   const iso = INSTANT.toISOString();
   const late = new Date(INSTANT.getTime() + KOLKATA_OFFSET_MS).toISOString();
 
-  expect(await nestedReads(prisma, userId)).toEqual({
+  expect(
+    await nestedReads(userId, (id, relationLoadStrategy) =>
+      prisma.platformFeedback.findUniqueOrThrow({
+        where: { id },
+        select: NESTED_USER,
+        relationLoadStrategy,
+      }),
+    ),
+  ).toEqual({
     join: [iso, iso],
     query: [iso, iso],
   });
   // Join loading parses the JSON offset; query loading drops it.
-  expect(await nestedReads(kolkata, userId)).toEqual({
+  expect(
+    await nestedReads(userId, (id, relationLoadStrategy) =>
+      kolkata.platformFeedback.findUniqueOrThrow({
+        where: { id },
+        select: NESTED_USER,
+        relationLoadStrategy,
+      }),
+    ),
+  ).toEqual({
     join: [iso, iso],
     query: [late, iso],
   });
