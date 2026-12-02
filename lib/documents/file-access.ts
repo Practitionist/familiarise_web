@@ -242,6 +242,11 @@ export async function authorizePlanMaterial(
   };
 }
 
+/** Platform roles that review verification: they may open verification documents and certificate files. */
+function isVerificationReviewer(role: string | null | undefined): boolean {
+  return role === "ADMIN" || role === "STAFF";
+}
+
 /**
  * One verification document for its uploader, the consultant whose request
  * it belongs to, or platform ADMIN or STAFF; anyone else reads not found.
@@ -266,7 +271,7 @@ export async function authorizeVerificationDocument(
     !!document &&
     (document.uploadedByUserId === viewer.id ||
       document.verification?.consultantProfile.userId === viewer.id);
-  const isReviewer = viewer.role === "ADMIN" || viewer.role === "STAFF";
+  const isReviewer = isVerificationReviewer(viewer.role);
   if (!document || (!isOwner && !isReviewer)) {
     return {
       ok: false,
@@ -285,6 +290,48 @@ export async function authorizeVerificationDocument(
         document.mimeType,
         document.originalName,
       ),
+      viewerIsUploader: isOwner,
+      viewerRole: isOwner ? "consultant" : "consultee",
+      appointmentId: null,
+    },
+  };
+}
+
+/** A certification's file for its owner or verification reviewers; anyone else, or no file, reads not found. */
+export async function authorizeCertificateFile(
+  viewer: { id: string; role?: string | null },
+  certificationId: string,
+): Promise<FileAccessOutcome> {
+  const certification = await prisma.certification.findUnique({
+    where: { id: certificationId },
+    select: {
+      userId: true,
+      fileStoragePath: true,
+      fileOriginalName: true,
+      fileMimeType: true,
+    },
+  });
+  const isOwner = certification?.userId === viewer.id;
+  if (
+    !certification?.fileStoragePath ||
+    (!isOwner && !isVerificationReviewer(viewer.role))
+  ) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      viewerIsUploader: false,
+      appointmentId: null,
+    };
+  }
+  const originalName = certification.fileOriginalName ?? "certificate";
+  const mimeType = certification.fileMimeType ?? "application/octet-stream";
+  return {
+    ok: true,
+    file: {
+      storagePath: certification.fileStoragePath,
+      originalName,
+      mimeType,
+      previewable: isPreviewableMimeType(mimeType, originalName),
       viewerIsUploader: isOwner,
       viewerRole: isOwner ? "consultant" : "consultee",
       appointmentId: null,

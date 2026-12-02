@@ -11,7 +11,10 @@ import {
   abortProductAssetUploads,
   releaseUploadStorage,
 } from "@/lib/storage/multipart-upload";
-import { jsonError, requireOwnedProduct } from "@/lib/digital-products/creator";
+import {
+  jsonError,
+  requireProductManager,
+} from "@/lib/digital-products/creator";
 import { digitalProductsBucket } from "@/lib/digital-products/storage";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
 
@@ -47,7 +50,7 @@ async function releaseRetired(
 
 export async function DELETE(_request: Request, { params }: RouteParams) {
   const { productId, assetId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
 
   const asset = await prisma.digitalProductAsset.findFirst({

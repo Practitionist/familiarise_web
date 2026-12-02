@@ -17,6 +17,11 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 
 export const MY_DIGITAL_PRODUCTS_QUERY_KEY = ["digital-products", "mine"];
 
+/** An organisation's own products, as Catalog › Products lists them. */
+export function orgDigitalProductsQueryKey(orgId: string) {
+  return ["digital-products", "organization", orgId];
+}
+
 const rowSchema = z.object({
   id: z.string(),
   title: z.string(),

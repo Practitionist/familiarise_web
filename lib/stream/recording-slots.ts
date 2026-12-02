@@ -59,9 +59,7 @@ export type SlotMissingReason = Extract<
 >;
 
 export type RetentionLabelDTO =
-  | { kind: "DATE"; until: string }
-  | { kind: "WHILE_ACTIVE" }
-  | { kind: "NEVER" };
+  { kind: "DATE"; until: string } | { kind: "WHILE_ACTIVE" };
 
 export interface SlotPart {
   recordingId: string;
@@ -72,8 +70,8 @@ export interface SlotPart {
   durationInMinutes: number;
   makeUp: boolean;
   keptUntil: RetentionLabelDTO | null;
-  /** Hosts only: what the manage sheet needs. */
-  listing: { status: string; hasBuyers: boolean } | null;
+  /** Hosts only: the part is on the host's own run, so the manage sheet opens on it. */
+  manageable: boolean;
 }
 
 export interface RemovedPart {
@@ -153,12 +151,6 @@ const recordingSelect = {
   recordedAt: true,
   removedAt: true,
   removalReason: true,
-  listingStatus: true,
-  purchases: {
-    where: { status: { in: ["PENDING", "SUCCEEDED"] } },
-    select: { id: true },
-    take: 1,
-  },
 } satisfies Prisma.RecordingSelect;
 
 const sessionSelect = {
@@ -489,12 +481,7 @@ function toParts(
           ? { kind: "DATE", until: label.until.toISOString() }
           : label
         : null,
-      listing: host
-        ? {
-            status: recording.listingStatus,
-            hasBuyers: recording.purchases.length > 0,
-          }
-        : null,
+      manageable: host,
     };
   });
 }
@@ -1059,19 +1046,10 @@ function unusedRelations(
     paths.push(["participants"]);
   }
   if (!canHost) {
-    // Co-hosts and replay buyers only matter on the host side.
+    // Co-hosts only matter on the host side.
     paths.push(
       ["webinar", "select", "webinarPlan", "select", "collaborators"],
       ["class", "select", "classPlan", "select", "collaborators"],
-      [
-        "occurrences",
-        "select",
-        "meeting",
-        "select",
-        "recordings",
-        "select",
-        "purchases",
-      ],
     );
   }
   return paths;
@@ -1117,10 +1095,9 @@ async function readCatchUpRows(
       },
     },
     orderBy: [{ endsAt: "desc" }, { appointmentId: "asc" }],
-    // Catch-up parts are learner-side and never 1:1: no buyers or consents needed.
+    // Catch-up parts are learner-side and never 1:1: no consents needed.
     select: withoutRelations(runRowSelect, [
       ["meeting", "select", "recordingConsents"],
-      ["meeting", "select", "recordings", "select", "purchases"],
     ]),
   });
 }
@@ -1155,10 +1132,9 @@ async function readSharedRows(
       : [],
   );
   if (pins.length === 0) return [];
-  // Shared parts are learner-side and never 1:1: no buyers or consents needed.
+  // Shared parts are learner-side and never 1:1: no consents needed.
   const select = withoutRelations(runRowSelect, [
     ["meeting", "select", "recordingConsents"],
-    ["meeting", "select", "recordings", "select", "purchases"],
   ]);
   return prisma.appointmentOccurrence.findMany({
     where: { OR: pins, deletedAt: null },
@@ -1570,9 +1546,9 @@ function crossRunDecision(
 
 /**
  * Whether the viewer may play each recording as its host, a learner whose
- * slot lists it, a replay buyer, or through another run's catch-up or shared
- * slot. Reads the targets' bookings once, their purchases once and each
- * distinct run's other runs once. Operator and organisation roles are decided by the caller.
+ * slot lists it, or through another run's catch-up or shared slot. Reads the
+ * targets' bookings once and each distinct run's other runs once. Operator and
+ * organisation roles are decided by the caller.
  */
 export async function playbackAccess(
   userId: string,
@@ -1609,26 +1585,8 @@ export async function playbackAccess(
     }
     pending.push({ target, hiddenFromSeat });
   }
-  if (pending.length === 0) return decisions;
-
-  const bought = new Set(
-    (
-      await prisma.recordingPurchase.findMany({
-        where: {
-          recordingId: { in: pending.map((p) => p.target.id) },
-          buyerId: userId,
-          status: "SUCCEEDED",
-        },
-        select: { recordingId: true },
-      })
-    ).map((p) => p.recordingId),
-  );
   const otherRuns = new Map<string, RecordingBookingView[] | null>();
   for (const { target, hiddenFromSeat } of pending) {
-    if (bought.has(target.id)) {
-      decisions.set(target.id, { allowed: true });
-      continue;
-    }
     if (!otherRuns.has(target.appointmentId)) {
       otherRuns.set(
         target.appointmentId,
@@ -1650,7 +1608,7 @@ export async function playbackAccess(
   return decisions;
 }
 
-/** `playbackAccess` for one recording: the playback route and the replay page ask this. */
+/** `playbackAccess` for one recording: the playback route asks this. */
 export async function viewerPlaybackAccess(
   userId: string,
   recording: PlaybackTarget,

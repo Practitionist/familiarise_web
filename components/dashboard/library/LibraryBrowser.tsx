@@ -435,17 +435,15 @@ export function LibraryBrowser({
           />
         </div>
       );
-  } else if (groups.length === 0 && !data?.purchased?.length) {
+  } else if (groups.length === 0) {
     body = empty;
   } else {
     const sectionTitle = docs ? "Documents by session" : "Recordings";
     body = (
       <section className="space-y-3" aria-label={sectionTitle}>
-        {groups.length > 0 && (
-          <h2 className="text-sm font-semibold text-foreground">
-            {sectionTitle}
-          </h2>
-        )}
+        <h2 className="text-sm font-semibold text-foreground">
+          {sectionTitle}
+        </h2>
         {groups.map((group) =>
           !docs && group.timeline ? (
             <RecordingTimelineCard
@@ -639,23 +637,6 @@ export function LibraryBrowser({
           total={data.total}
           onPageChange={list.setPage}
         />
-      )}
-
-      {!docs && data?.purchased && data.purchased.length > 0 && (
-        <section className="space-y-2" aria-label="Purchased replays">
-          <h2 className="text-sm font-semibold text-foreground">
-            Purchased replays
-          </h2>
-          <p className="text-xs text-muted-foreground">Never expires</p>
-          <div className="rounded-xl border border-border bg-card p-2">
-            <RecordingTimelineTable
-              caption="Purchased replays"
-              rows={data.purchased as LibraryRecording[]}
-              retention={{ kind: "NEVER" }}
-              onPlay={(part) => play(part, null, null)}
-            />
-          </div>
-        </section>
       )}
 
       {!docs && (

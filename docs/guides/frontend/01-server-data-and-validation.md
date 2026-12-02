@@ -43,11 +43,12 @@ the image pair in `lib/storage/image-upload.ts`):
   (or `verifyDirectUploadedObject`), which sniffs the actual bytes and requires
   the result to equal the declared type; a mismatch deletes the object. This is
   the OWASP File Upload Cheat Sheet's central point.
-- **Stage every upload, then publish to a fresh key.** Images, verification
-  documents, plan materials and booking documents are all uploaded to the
-  private `upload-staging` bucket under `<destination bucket>/<path>`
-  (`lib/storage/upload-staging.ts`). A commit copies the staged object to a
-  private claim, checks the claim and publishes from the claim
+- **Stage every upload, then publish to a fresh key.** Images, an expert's
+  intro video, certificate files, verification documents, plan materials and
+  booking documents are all uploaded to the private `upload-staging` bucket
+  under `<destination bucket>/<path>` (`lib/storage/upload-staging.ts`). A
+  commit copies the staged object to a private claim, checks the claim (the
+  intro video's probe reads the claim too) and publishes from the claim
   (`withStagedClaim`), so nothing unchecked is ever readable in the
   destination bucket even if the staged key is replaced meanwhile. Each commit
   publishes under a name no earlier commit used
@@ -59,7 +60,9 @@ the image pair in `lib/storage/image-upload.ts`):
   lost commit acknowledgement, a dropped connection) keeps both for the retry
   or the orphan sweep (`settlePublishedWrite`). Removing an image clears the
   column by compare-and-swap first and deletes the object after; a failed
-  delete is left to the orphan sweep.
+  delete is left to the orphan sweep. Staging holds up to 50 MB, the largest
+  staged target's cap (the intro video); each target's own cap and types are
+  enforced at its grant and at its commit.
 - **Note that `normalizeDeclaredMime` is not the check.** It only canonicalises
   the string `image/jpg` → `image/jpeg`; it inspects nothing. Reading it as
   "we normalised, therefore we verified" is the mistake to avoid.

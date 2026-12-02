@@ -26,6 +26,7 @@ import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
 import { deliver } from "@/lib/email/deliver";
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";
 import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import { pingBetterStackHeartbeat } from "@/lib/observability/heartbeat";
 import {
   canaryAlertRecipient,
   escapeHtml,
@@ -59,7 +60,6 @@ const IDLE_ONLY_MS = 7 * DAY_MS;
 const RUN_HISTORY_MS = 180 * DAY_MS;
 /** Each vendor read; they run beside the database reads, inside the 24 s target timeout. */
 const HTTP_TIMEOUT_MS = 4_000;
-const HEARTBEAT_TIMEOUT_MS = 3_000;
 const VENDOR_PAGE_LIMIT = 5;
 const UPSTASH_WARN_PCT = 70;
 const CANARY_JOB = "sentry-ingest-canary";
@@ -788,21 +788,11 @@ function renderOpsDigest(
 }
 
 /** Pings the digest heartbeat; `/fail` marks an explicit failure. */
-async function pingHeartbeat(
-  ok: boolean,
-): Promise<OpsDigestSummary["heartbeat"]> {
-  const url = process.env.BETTERSTACK_DIGEST_HEARTBEAT_URL?.trim();
-  if (!url) return "not-configured";
-  try {
-    const res = await fetch(ok ? url : `${url.replace(/\/+$/, "")}/fail`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
-    });
-    if (!res.ok) return "ping-failed";
-    return ok ? "pinged" : "pinged-fail";
-  } catch {
-    return "ping-failed";
-  }
+function pingHeartbeat(ok: boolean): Promise<OpsDigestSummary["heartbeat"]> {
+  return pingBetterStackHeartbeat(
+    process.env.BETTERSTACK_DIGEST_HEARTBEAT_URL,
+    ok,
+  );
 }
 
 /**

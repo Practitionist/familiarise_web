@@ -130,7 +130,7 @@ Razorpay emits **both** `payment.captured` and `order.paid` when an order is pai
 
 - `payment.captured` carries `payload.payment.entity` (`id: "pay_..."`, `order_id: "order_..."`, `amount`, `notes`).
 - `order.paid` carries `contains: ["payment", "order"]` with **both** `payload.order.entity` and `payload.payment.entity` (#1582 F-P0-01).
-- In [`app/api/webhooks/razorpay-dispatch.ts`](../../../../../app/api/webhooks/razorpay-dispatch.ts), both events call `routeCapturedPayment`. Because `routeCapturedPayment` is idempotent on `Payment.paymentIntent` / `WalletEntry` / `OrganizationInvoice` / `RecordingPurchase`, receiving both events (plus the client `/api/checkout/verify-signature` call) is completely safe.
+- In [`app/api/webhooks/razorpay-dispatch.ts`](../../../../../app/api/webhooks/razorpay-dispatch.ts), both events call `routeCapturedPayment`. Because `routeCapturedPayment` is idempotent on `Payment.paymentIntent` / `WalletEntry` / `OrganizationInvoice` / `DigitalProductPurchase`, receiving both events (plus the client `/api/checkout/verify-signature` call) is completely safe.
 
 ---
 

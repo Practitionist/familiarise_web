@@ -8,6 +8,7 @@ import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { applyRateLimit } from "@/lib/rate-limit";
+import { managesOrgProducts } from "@/lib/digital-products/creator";
 import type { ImageOwner } from "./image-upload";
 import {
   IMAGE_UPLOAD_ERROR_STATUS,
@@ -32,7 +33,10 @@ export function imageUploadError(
   );
 }
 
-/** True when `userId` owns the plan or product; exhaustive so a new plan type needs a check. */
+/**
+ * True when `userId` owns the plan or product, or manages an organisation's
+ * product; exhaustive so a new plan type needs a check.
+ */
 export async function canManagePlanImage(
   planType: PlanImageType,
   planId: string,
@@ -63,11 +67,22 @@ export async function canManagePlanImage(
         (await prisma.subscriptionPlan.findUnique(ownerSelect))
           ?.consultantProfile?.userId === userId
       );
-    case "digital-products":
-      return (
-        (await prisma.digitalProduct.findUnique(ownerSelect))?.consultantProfile
-          ?.userId === userId
-      );
+    case "digital-products": {
+      const product = await prisma.digitalProduct.findUnique({
+        where: { id: planId },
+        select: {
+          organizationId: true,
+          consultantProfile: { select: { userId: true } },
+        },
+      });
+      if (product?.consultantProfile) {
+        return product.consultantProfile.userId === userId;
+      }
+      // An organisation's product: a catalog manager, as every other product write.
+      return product?.organizationId
+        ? managesOrgProducts(product.organizationId, "write")
+        : false;
+    }
   }
 }
 
@@ -106,8 +121,9 @@ type Authorized =
   { ok: true; owner: ImageOwner } | { ok: false; response: NextResponse };
 
 /**
- * One authoriser per target: the signed-in user for their own avatar and
- * display image, the plan's owner for its cover, `settings.manage` for branding.
+ * One authoriser per target: the signed-in user for their own avatar, display
+ * image and consultant cover, the plan's owner for its cover, `settings.manage`
+ * for branding.
  */
 export async function authorizeImageSubject(
   subject: ImageSubject,
@@ -117,6 +133,23 @@ export async function authorizeImageSubject(
     case "AVATAR":
     case "DISPLAY_IMAGE":
       return { ok: true, owner: { target: subject.target, userId } };
+    case "CONSULTANT_COVER": {
+      const { consultantProfileId } = subject;
+      const owned = await prisma.consultantProfile.findFirst({
+        where: { id: consultantProfileId, userId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!owned) {
+        return {
+          ok: false,
+          response: imageUploadError("FORBIDDEN", subject.target),
+        };
+      }
+      return {
+        ok: true,
+        owner: { target: subject.target, consultantProfileId, userId },
+      };
+    }
     case "PLAN_COVER": {
       const { planType, planId } = subject;
       if (!(await canManagePlanImage(planType, planId, userId))) {

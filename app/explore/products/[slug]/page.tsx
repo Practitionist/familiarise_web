@@ -11,6 +11,10 @@ import {
   getDigitalProductForViewer,
   type PublicProductFile,
 } from "@/lib/data/digital-products-public";
+import {
+  isOrgCatalogManager,
+  sellerLabel,
+} from "@/lib/digital-products/seller";
 import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
 import {
   findDigitalProductEntitlement,
@@ -99,7 +103,12 @@ export default async function DigitalProductPage({
 
   let viewer: ProductViewer = { kind: "signed-out" };
   if (user?.id) {
-    if (user.consultantProfileId === product.creator.consultantProfileId) {
+    const { organizationId } = product.creator;
+    const manages =
+      product.creator.kind === "organization" && organizationId
+        ? await isOrgCatalogManager(prisma, user.id, organizationId)
+        : user.consultantProfileId === product.creator.consultantProfileId;
+    if (manages) {
       viewer = { kind: "owner" };
     } else {
       const entitlement = await findDigitalProductEntitlement(
@@ -147,22 +156,26 @@ export default async function DigitalProductPage({
           buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
         });
 
-  const expertHref = `/explore/experts/${product.creator.consultantProfileId}`;
+  const seller = product.creator;
+  const sellerName = sellerLabel(seller);
+  const breadcrumb =
+    seller.kind === "expert" && seller.consultantProfileId
+      ? publicBreadcrumbItems(
+          { id: seller.consultantProfileId, name: seller.name },
+          product.title,
+        )
+      : [
+          { label: "Products", href: "/explore/products" },
+          { label: sellerName, ...(seller.href ? { href: seller.href } : {}) },
+          { label: product.title },
+        ];
   const libraryHref = viewer.kind === "owned" ? viewer.libraryHref : null;
 
   // DOM order is the mobile order: header, purchase panel, then the long description.
   return (
     <div className="container mx-auto grid max-w-5xl gap-x-8 gap-y-6 px-4 py-6 sm:py-10 lg:grid-cols-[1.6fr_1fr]">
       <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground lg:col-span-2">
-        <PublicBreadcrumb
-          items={publicBreadcrumbItems(
-            {
-              id: product.creator.consultantProfileId,
-              name: product.creator.name,
-            },
-            product.title,
-          )}
-        />
+        <PublicBreadcrumb items={breadcrumb} />
         {libraryHref && (
           <Link
             href={libraryHref}
@@ -205,13 +218,17 @@ export default async function DigitalProductPage({
           )}
           <p className="text-sm text-muted-foreground">
             By{" "}
-            <Link
-              href={expertHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              {product.creator.name ?? "this expert"}
-            </Link>
-            {product.creator.headline ? ` · ${product.creator.headline}` : ""}
+            {seller.href ? (
+              <Link
+                href={seller.href}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                {sellerName}
+              </Link>
+            ) : (
+              <span className="font-medium text-foreground">{sellerName}</span>
+            )}
+            {seller.headline ? ` · ${seller.headline}` : ""}
           </p>
         </div>
       </div>
@@ -232,13 +249,13 @@ export default async function DigitalProductPage({
           quote={quote}
           viewer={viewer}
         />
-        {viewer.kind !== "owner" && (
+        {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
           <Link
-            href={`${expertHref}#sessions`}
+            href={`${seller.href}#sessions`}
             className="block rounded-lg border p-3 text-sm transition-colors hover:bg-muted"
           >
             <span className="font-medium">
-              Book a session with {product.creator.name ?? "this expert"}
+              Book a session with {seller.name ?? "this expert"}
             </span>
             <span className="block text-xs text-muted-foreground">
               Talk it through 1:1 or see their other services.

@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { expertVerificationLabel } from "@/lib/labels/org-labels";
 import { isArchivedCatalogView } from "@/lib/dashboard/org-catalog-view";
 import { CatalogPanel } from "./CatalogPanel";
+import { ProductsPanel } from "./ProductsPanel";
 import {
   MaterialsPanel,
   type OrgMaterialRow,
@@ -45,12 +46,15 @@ export function CatalogClient({
   materials,
   materialsTotal,
   orgPlans,
+  productsEnabled = false,
 }: Readonly<{
   orgId: string;
   experts: Expert[];
   materials: OrgMaterialRow[];
   materialsTotal: number;
   orgPlans: OrgPlanOption[];
+  /** Hosting organisations are enabled, so the organisation may sell products. */
+  productsEnabled?: boolean;
 }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -173,7 +177,11 @@ export function CatalogClient({
     <>
       <DashboardHeader
         title="Catalog"
-        description="Webinars and classes this organization owns and sells, and their materials."
+        description={
+          productsEnabled
+            ? "Webinars, classes and digital products this organization owns and sells, and their materials."
+            : "Webinars and classes this organization owns and sells, and their materials."
+        }
       />
       <DashboardContent>
         {!blocked && (
@@ -279,6 +287,15 @@ export function CatalogClient({
                 />
               ),
             },
+            ...(productsEnabled
+              ? [
+                  {
+                    value: "products",
+                    label: "Products",
+                    content: <ProductsPanel orgId={orgId} />,
+                  },
+                ]
+              : []),
             {
               // Materials belong to plans.
               value: "materials",

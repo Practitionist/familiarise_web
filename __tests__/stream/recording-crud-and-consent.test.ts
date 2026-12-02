@@ -13,7 +13,6 @@ const mockRecordingUpdate = jest.fn();
 const mockRecordingUpdateMany = jest.fn();
 const mockRecordingUpdateManyAndReturn = jest.fn();
 const mockRecordingFindUnique = jest.fn();
-const mockRecordingPurchaseFindFirst = jest.fn();
 const mockMeetingUpdate = jest.fn();
 const mockDeleteRecordingAssets = jest.fn();
 const mockStopRecording = jest.fn();
@@ -50,10 +49,6 @@ jest.mock("../../lib/prisma", () => ({
       updateManyAndReturn: (...args: unknown[]) =>
         mockRecordingUpdateManyAndReturn(...args),
       findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
-    },
-    recordingPurchase: {
-      findFirst: (...args: unknown[]) =>
-        mockRecordingPurchaseFindFirst(...args),
     },
     meeting: {
       update: (...args: unknown[]) => mockMeetingUpdate(...args),
@@ -109,7 +104,6 @@ import {
 describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockRecordingPurchaseFindFirst.mockResolvedValue(null);
   });
 
   describe("PATCH /api/stream/recordings/[recordingId]", () => {
@@ -212,49 +206,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   });
 
   describe("DELETE /api/stream/recordings/[recordingId]", () => {
-    it("blocks deletion with 409 when published or unpublished recording has active or pending purchases", async () => {
-      mockGetSession.mockResolvedValue({
-        user: {
-          id: "consultant-user-1",
-          role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
-        },
-      });
-      mockGetRecordingById.mockResolvedValue({
-        id: "rec-published",
-        listingStatus: "UNPUBLISHED",
-        storagePath: "recordings/rec-published.mp4",
-        previewClipStoragePath: null,
-        meeting: {
-          occurrence: {
-            appointment: {
-              consultation: {
-                consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
-                },
-              },
-              subscription: null,
-              webinar: null,
-              class: null,
-            },
-          },
-        },
-      });
-      mockRecordingPurchaseFindFirst.mockResolvedValue({ id: "purchase-1" });
-
-      const req = new NextRequest(
-        "http://localhost:3000/api/stream/recordings/rec-published",
-        { method: "DELETE" },
-      );
-
-      const res = await deleteRecording(req, {
-        params: Promise.resolve({ recordingId: "rec-published" }),
-      });
-      expect(res.status).toBe(409);
-      expect(mockDeleteRecordingAssets).not.toHaveBeenCalled();
-    });
-
-    it("deletes storage objects and marks recording EXPIRED + UNPUBLISHED when authorized", async () => {
+    it("deletes storage objects and marks recording EXPIRED when authorized", async () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "consultant-user-1",
@@ -265,7 +217,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
       mockGetRecordingById.mockResolvedValue({
         id: "rec-del",
         status: "AVAILABLE",
-        listingStatus: "UNLISTED",
         storagePath: "recordings/rec-del.mp4",
         previewClipStoragePath: "previews/rec-del.mp4",
         meeting: {
@@ -299,22 +250,16 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         params: Promise.resolve({ recordingId: "rec-del" }),
       });
       expect(res.status).toBe(200);
-      // The row is CAS-expired before any stored object is touched; a live purchase refuses the claim.
+      // The row is CAS-expired before any stored object is touched.
       expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            id: "rec-del",
-            status: "AVAILABLE",
-            purchases: {
-              none: { status: { in: ["PENDING", "SUCCEEDED"] } },
-            },
-          },
-          data: expect.objectContaining({
+          where: { id: "rec-del", status: "AVAILABLE" },
+          data: {
             status: "EXPIRED",
             recordingUrl: "",
-            listingStatus: "UNPUBLISHED",
+            removedAt: expect.any(Date),
             removalReason: "EXPERT_DELETED",
-          }),
+          },
         }),
       );
       expect(mockNotifyRemoved).toHaveBeenCalledTimes(1);
@@ -331,7 +276,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           data: expect.objectContaining({
             storagePath: null,
             thumbnailUrl: null,
-            previewClipStoragePath: null,
           }),
         }),
       );
@@ -348,7 +292,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
       mockGetRecordingById.mockResolvedValue({
         id: "rec-del",
         status: "READY",
-        listingStatus: "UNLISTED",
         storagePath: null,
         meeting: {
           occurrence: {
@@ -391,7 +334,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
       mockGetRecordingById.mockResolvedValue({
         id: "rec-del",
         status: "AVAILABLE",
-        listingStatus: "UNLISTED",
         storagePath: "recordings/rec-del.mp4",
         meeting: {
           occurrence: {

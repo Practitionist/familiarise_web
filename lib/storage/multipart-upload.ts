@@ -245,7 +245,15 @@ export function insertProductAssetUploadTx(
 /** A product file's session; the product and its owner ride in the same read, so another product's id reads as none. */
 export function findProductAssetUpload(
   db: Pick<PrismaLike, "multipartUpload">,
-  where: { assetId: string; productId: string; consultantProfileId: string },
+  where: {
+    assetId: string;
+    productId: string;
+    /** The product's owner pair, exactly as stored: one consultant or one organisation. */
+    owner: {
+      consultantProfileId: string | null;
+      organizationId: string | null;
+    };
+  },
 ) {
   return db.multipartUpload.findFirst({
     where: {
@@ -253,7 +261,10 @@ export function findProductAssetUpload(
       productAsset: {
         id: where.assetId,
         productId: where.productId,
-        product: { consultantProfileId: where.consultantProfileId },
+        product: {
+          consultantProfileId: where.owner.consultantProfileId,
+          organizationId: where.owner.organizationId,
+        },
       },
     },
     select: uploadSessionSelect,
@@ -734,36 +745,84 @@ export function settleProductAssetUploadTx(
   });
 }
 
-/** Erasure: CAS the user's live recording uploads to ABORTED inside the scrub transaction. */
+/** Erasure: CAS the user's live uploads, recordings and product files alike, to ABORTED inside the scrub transaction. */
 export function abortUserUploadsTx(tx: Tx, userId: string) {
   return tx.multipartUpload.updateManyAndReturn({
-    where: {
-      uploadedById: userId,
-      purpose: MultipartUploadPurpose.SESSION_RECORDING,
-      status: { in: LIVE },
-    },
+    where: { uploadedById: userId, status: { in: LIVE } },
     data: { status: MultipartUploadStatus.ABORTED },
-    select: { id: true, storageKey: true, r2UploadId: true },
+    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
   });
+}
+
+type ErasedUpload = Pick<
+  UploadSession,
+  "id" | "purpose" | "storageKey" | "r2UploadId"
+>;
+
+/** Releases each session's R2 storage in its purpose's bucket; the ids whose release R2 confirmed, and a line per failure. */
+async function releaseByPurpose(
+  sessions: ErasedUpload[],
+): Promise<{ released: string[]; failures: string[] }> {
+  const released: string[] = [];
+  const failures: string[] = [];
+  for (const session of sessions) {
+    let failed: string[];
+    try {
+      failed = await releaseUploadStorage([session], {
+        bucket: bucketOf(session),
+      });
+    } catch (error) {
+      // An unconfigured product bucket is a failure to report, never a throw after commit.
+      failed = [
+        `upload ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
+      ];
+    }
+    if (failed.length === 0) released.push(session.id);
+    failures.push(...failed);
+  }
+  return { released, failures };
+}
+
+function erasedUploadFailures(failures: string[], userId: string): string[] {
+  if (failures.length === 0) return [];
+  reportSentryError(new Error("Upload storage not released on erasure"), {
+    subsystem: "compliance",
+    op: "scrubUser.releaseUploads",
+    extra: { userId, failed: failures.length, sample: failures.slice(0, 5) },
+  });
+  return [
+    `multipart_uploads: ${failures.length} upload(s) not confirmed deleted from R2`,
+  ];
 }
 
 /** After the scrub commits: release each aborted upload's R2 storage, reporting once for the run. */
 export async function releaseErasedUserUploads(
-  sessions: Array<Pick<UploadSession, "id" | "storageKey" | "r2UploadId">>,
+  sessions: ErasedUpload[],
   userId: string,
 ): Promise<string[]> {
   if (sessions.length === 0) return [];
-  const failures = await releaseUploadStorage(sessions);
-  if (failures.length === 0) return [];
-  reportSentryError(
-    new Error("Recording upload storage not released on erasure"),
-    {
-      subsystem: "compliance",
-      op: "scrubUser.releaseRecordingUploads",
-      extra: { userId, failed: failures.length, sample: failures.slice(0, 5) },
-    },
-  );
-  return [
-    `recording_uploads: ${failures.length} upload(s) not confirmed deleted from R2`,
-  ];
+  const { failures } = await releaseByPurpose(sessions);
+  return erasedUploadFailures(failures, userId);
+}
+
+/**
+ * The erasure retry: releases the R2 storage of every ABORTED session the
+ * erased user left, then deletes the rows R2 confirmed, so a later retry has none.
+ */
+export async function retryErasedUserUploads(
+  db: Pick<PrismaLike, "multipartUpload">,
+  userId: string,
+): Promise<string[]> {
+  const sessions = await db.multipartUpload.findMany({
+    where: { uploadedById: userId, status: MultipartUploadStatus.ABORTED },
+    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
+  });
+  if (sessions.length === 0) return [];
+  const { released, failures } = await releaseByPurpose(sessions);
+  if (released.length > 0) {
+    await db.multipartUpload.deleteMany({
+      where: { id: { in: released }, status: MultipartUploadStatus.ABORTED },
+    });
+  }
+  return erasedUploadFailures(failures, userId);
 }
