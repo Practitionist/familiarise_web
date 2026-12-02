@@ -145,9 +145,10 @@ CREATE CONSTRAINT TRIGGER payment_amount_vs_legs
 -- I-3: what left a payment never exceeds what came in. A Refund write commits only
 -- while Σ SUCCEEDED+PENDING refunds plus what the bank took on ended disputes stay
 -- ≤ Payment.amount. A LOST, CHARGE_REFUNDED or CLOSED dispute counts its recorded
--- deduction, 0 included, or its whole amount while none is recorded: the sum
--- refundableBalancePaise makes. Dispute writes are not guarded: a chargeback
--- verdict is the provider's and must always be storable.
+-- deduction, 0 included; with none recorded, LOST and CHARGE_REFUNDED count the whole
+-- amount and CLOSED counts 0, as runtimes that store no deduction read a closure.
+-- Dispute writes are not guarded: a chargeback verdict is the provider's and must
+-- always be storable.
 CREATE OR REPLACE FUNCTION assert_payment_refunds_within_amount(p_payment_id TEXT) RETURNS void AS $$
 DECLARE
   v_amount BIGINT;
@@ -165,7 +166,11 @@ BEGIN
   WHERE "paymentId" = p_payment_id
     AND "status" IN ('SUCCEEDED', 'PENDING');
 
-  SELECT COALESCE(SUM(COALESCE("deductedAmountPaise", "amountPaise")), 0) INTO v_charged_back
+  SELECT COALESCE(SUM(CASE
+    WHEN "deductedAmountPaise" IS NOT NULL THEN "deductedAmountPaise"
+    WHEN "status" IN ('LOST', 'CHARGE_REFUNDED') THEN "amountPaise"
+    ELSE 0
+  END), 0) INTO v_charged_back
   FROM "Dispute"
   WHERE "paymentId" = p_payment_id
     AND "status" IN ('LOST', 'CHARGE_REFUNDED', 'CLOSED');
