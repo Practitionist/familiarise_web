@@ -7,14 +7,12 @@
 // reported once per key. A retryable write conflict is not an unexpected fault.
 
 jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+  noteReportedFault: jest.fn(),
+  reportSentryError: jest.fn(() => "evt-conflict"),
   reportSentryMessage: jest.fn(),
 }));
 
-import {
-  reportSentryError,
-  reportSentryMessage,
-} from "@/lib/observability/report";
+import { reportSentryError } from "@/lib/observability/report";
 import {
   ledgerAccountId,
   LedgerReplayConflictError,
@@ -97,8 +95,8 @@ function dbWith(over: {
 
 const conflictReports = () =>
   jest
-    .mocked(reportSentryMessage)
-    .mock.calls.filter(([message]) => message.includes("differs"));
+    .mocked(reportSentryError)
+    .mock.calls.filter(([error]) => error instanceof LedgerReplayConflictError);
 
 const swapped = [
   { account: expert, direction: "CREDIT" as const, amountPaise: 80_000 },

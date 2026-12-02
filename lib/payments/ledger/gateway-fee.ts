@@ -61,12 +61,16 @@ export async function postGatewayFee(
     amountPaise: feePaise,
   });
   try {
-    const { created } = await postLedgerTxn(db, {
-      idempotencyKey,
-      kind: "GATEWAY_FEE",
-      description: `Gateway fee on ${gatewayPaymentId}`,
-      postings,
-    });
+    const { created } = await postLedgerTxn(
+      db,
+      {
+        idempotencyKey,
+        kind: "GATEWAY_FEE",
+        description: `Gateway fee on ${gatewayPaymentId}`,
+        postings,
+      },
+      { replayConflictExpected: true },
+    );
     return { created, bookedFeePaise: feePaise };
   } catch (err) {
     // A concurrent writer booked this capture's fee first, with other figures; its booking stands.

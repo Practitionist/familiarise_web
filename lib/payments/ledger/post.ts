@@ -1,4 +1,5 @@
 import {
+  noteReportedFault,
   reportSentryError,
   reportSentryMessage,
 } from "@/lib/observability/report";
@@ -203,26 +204,40 @@ type PostedJournal = {
   }[];
 };
 
-/** Keys whose replay already reported a conflict in this process; bounded. */
-const reportedReplayConflicts = new Set<string>();
+export interface PostLedgerTxnOptions {
+  /** The caller treats a differing replay of its key as a normal outcome: still thrown, reported at info. */
+  replayConflictExpected?: boolean;
+}
+
+/** Event id of each key's reported conflict in this process ("" when reported as expected); bounded. */
+const reportedReplayConflicts = new Map<string, string>();
 const MAX_REPORTED_REPLAY_CONFLICTS = 500;
 
-function reportReplayConflict(conflict: LedgerReplayConflictError): void {
-  if (reportedReplayConflicts.has(conflict.idempotencyKey)) return;
+/** One event per key per process; a later conflict on the key is the same fault to a caller's re-report. */
+function reportReplayConflict(
+  conflict: LedgerReplayConflictError,
+  expected: boolean,
+): void {
+  const prior = reportedReplayConflicts.get(conflict.idempotencyKey);
+  if (prior !== undefined) {
+    if (prior) noteReportedFault(conflict, prior);
+    return;
+  }
   if (reportedReplayConflicts.size >= MAX_REPORTED_REPLAY_CONFLICTS) {
     reportedReplayConflicts.clear();
   }
-  reportedReplayConflicts.add(conflict.idempotencyKey);
-  reportSentryMessage(conflict.message, {
+  const eventId = reportSentryError(conflict, {
     subsystem: "payments",
     op: "ledger.replay-conflict",
-    level: "error",
+    level: expected ? "info" : "error",
+    expected,
     extra: {
       idempotencyKey: conflict.idempotencyKey,
       stored: conflict.stored,
       requested: conflict.requested,
     },
   });
+  reportedReplayConflicts.set(conflict.idempotencyKey, expected ? "" : eventId);
 }
 
 /** An identical replay returns the posted journal; any other replay throws. */
@@ -230,6 +245,7 @@ function replayOf(
   posted: PostedJournal,
   input: PostLedgerTxnInput,
   requested: LedgerEconomicContent,
+  options: PostLedgerTxnOptions,
 ): { transactionId: string; created: false } {
   const stored: LedgerEconomicContent = {
     kind: posted.kind,
@@ -244,7 +260,7 @@ function replayOf(
       stored,
       requested,
     );
-    reportReplayConflict(conflict);
+    reportReplayConflict(conflict, options.replayConflictExpected ?? false);
     throw conflict;
   }
   return { transactionId: posted.id, created: false };
@@ -258,6 +274,7 @@ function replayOf(
 export async function postLedgerTxn(
   db: PrismaLike,
   input: PostLedgerTxnInput,
+  options: PostLedgerTxnOptions = {},
 ): Promise<{ transactionId: string; created: boolean }> {
   if (input.postings.length === 0) {
     const err = new Error(
@@ -306,7 +323,7 @@ export async function postLedgerTxn(
     select: POSTED_CONTENT_SELECT,
   });
   if (existing) {
-    const replay = replayOf(existing, input, requested);
+    const replay = replayOf(existing, input, requested, options);
     reportSentryMessage("Ledger posting idempotency short-circuit", {
       subsystem: "payments",
       expected: true,
@@ -364,7 +381,7 @@ export async function postLedgerTxn(
         });
       }
       if (winner) {
-        const replay = replayOf(winner, input, requested);
+        const replay = replayOf(winner, input, requested, options);
         reportSentryMessage("Ledger posting P2002 race rescued", {
           subsystem: "payments",
           expected: true,

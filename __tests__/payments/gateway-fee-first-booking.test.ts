@@ -6,6 +6,7 @@
 // figures (the webhook after the settlement job, or the loser of an insert race) posts nothing.
 
 jest.mock("@/lib/observability/report", () => ({
+  noteReportedFault: jest.fn(),
   reportSentryError: jest.fn(),
   reportSentryMessage: jest.fn(),
 }));
