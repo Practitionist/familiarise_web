@@ -720,6 +720,8 @@ export function useConsultantSettingsForm(
     handleNextMonth,
     handleToggleCustomDate,
     handleSubmit,
-    reset,
+    // While the latest hours failed to load, the form's own reset is the retry.
+    reset: hoursReloadFailed ? () => void reloadLatestHours() : reset,
+    resetLabel: hoursReloadFailed ? HOURS_RELOAD_ACTION : undefined,
   };
 }

@@ -54,6 +54,7 @@ export function AvailabilityForm({
         <SettingsFormActions
           isSaving={form.isSaving}
           onReset={form.reset}
+          resetLabel={form.resetLabel}
           saveBlockedReason={form.saveBlockedReason}
         />
       </form>

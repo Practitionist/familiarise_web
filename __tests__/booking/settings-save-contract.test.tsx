@@ -28,6 +28,7 @@ jest.mock("@/components/ui/use-toast", () => ({
 import {
   HOURS_CHANGED_MESSAGE,
   HOURS_CHANGED_TITLE,
+  HOURS_RELOAD_ACTION,
   HOURS_RELOAD_FAILED_MESSAGE,
   useConsultantSettingsForm,
 } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
@@ -434,4 +435,27 @@ it("the lasting reload-failed toast is dismissed when the form unmounts", async 
   form.unmount();
 
   expect(failed.dismiss).toHaveBeenCalled();
+});
+
+it("with the toast closed, the page's own reset button loads the latest hours and unblocks saving", async () => {
+  saveAnswer = HOURS_CHANGED_409;
+  reloadAnswers = ["unavailable"];
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+  await submit(form);
+  expect(form.result.current.resetLabel).toBe(HOURS_RELOAD_ACTION);
+
+  await act(async () => {
+    form.result.current.reset();
+  });
+
+  await waitFor(() => expect(form.result.current.saveBlockedReason).toBeNull());
+  expect(form.result.current.resetLabel).toBeUndefined();
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual(
+    LATEST_WEEKLY_ON_THE_WIRE,
+  );
 });
