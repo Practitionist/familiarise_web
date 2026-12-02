@@ -16,6 +16,9 @@ import {
   seedUser,
   settledValues,
 } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 const PAYMENT_PAISE = 100_000;
 

@@ -1900,14 +1900,13 @@ async function findExistingEarningsId(
     return { exists: false, id: null };
   }
 
-  const [existingOrgEarnings, existingConsultantEarnings] = await Promise.all([
-    tx.organizationEarnings.findFirst({
-      where: { paymentId, role: EarningRole.OWNER },
-    }),
-    tx.consultantEarnings.findFirst({
-      where: { paymentId },
-    }),
-  ]);
+  // Sequential: one transaction client runs one query at a time.
+  const existingOrgEarnings = await tx.organizationEarnings.findFirst({
+    where: { paymentId, role: EarningRole.OWNER },
+  });
+  const existingConsultantEarnings = await tx.consultantEarnings.findFirst({
+    where: { paymentId },
+  });
   if (existingOrgEarnings || existingConsultantEarnings) {
     console.warn(`Earnings already exist for payment ${paymentId}. Skipping.`);
     return { exists: true, id: existingConsultantEarnings?.id ?? null };
@@ -2234,7 +2233,12 @@ export async function createEarningsFromPayment(
     appointmentType,
     payment.appointment,
   );
-  if (!consultantProfileId && !planType) {
+  // An organisation's own digital product has no consultant and no plan; it settles to the organisation alone.
+  const orgOwnedProduct =
+    appointmentType === "DIGITAL_PRODUCT" &&
+    !consultantProfileId &&
+    Boolean(payment.appointment?.organizationId);
+  if (!consultantProfileId && !planType && !orgOwnedProduct) {
     console.warn(
       `No consultant profile found for payment ${payment.id}. Skipping earnings creation.`,
     );

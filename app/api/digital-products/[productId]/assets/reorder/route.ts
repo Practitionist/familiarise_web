@@ -5,14 +5,14 @@ import { reorderAssetsSchema } from "@/schemas/digital-products";
 import {
   jsonError,
   parseBody,
-  requireOwnedProduct,
+  requireProductManager,
 } from "@/lib/digital-products/creator";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
 export async function POST(request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const body = await parseBody(request, reorderAssetsSchema);
   if (!body.ok) return body.error;

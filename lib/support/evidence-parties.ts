@@ -37,6 +37,7 @@ export async function deliveringPartiesByAppointment(
     },
   };
   const bookings = await db.appointment.findMany({
+    relationLoadStrategy: "join",
     where: { id: { in: [...new Set(appointmentIds)] } },
     select: {
       id: true,

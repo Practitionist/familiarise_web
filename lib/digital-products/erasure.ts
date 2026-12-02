@@ -16,7 +16,7 @@ export async function scrubDigitalProductsTx(
   tx: Tx,
   userId: string,
   now: Date,
-): Promise<{ consultantProfileId: string; slug: string }[]> {
+): Promise<{ consultantProfileId: string | null; slug: string }[]> {
   const ownProducts = { consultantProfile: { userId } };
   const onSale = await tx.digitalProduct.findMany({
     where: { ...ownProducts, status: { not: "ARCHIVED" } },

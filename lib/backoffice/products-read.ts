@@ -86,7 +86,7 @@ interface SummaryRow {
   pricePaise: number;
   status: DigitalProductStatus;
   takenDownAt: Date | null;
-  consultantProfile: { user: PersonLike };
+  consultantProfile: { user: PersonLike } | null;
   organization: { name: string } | null;
   assets: { sizeBytes: number; durationSeconds: number | null }[];
   _count: { purchases: number; reports: number };
@@ -96,7 +96,8 @@ interface SummaryRow {
 export interface BackofficeProduct {
   id: string;
   title: string;
-  owner: PersonLike;
+  /** The owning consultant's user; null for an organisation's product. */
+  owner: PersonLike | null;
   organizationName: string | null;
   category: DigitalProductCategory;
   pricePaise: number;
@@ -114,7 +115,7 @@ function summaryOf(row: SummaryRow): BackofficeProduct {
   return {
     id: row.id,
     title: row.title,
-    owner: row.consultantProfile.user,
+    owner: row.consultantProfile?.user ?? null,
     organizationName: row.organization?.name ?? null,
     category: row.category,
     pricePaise: row.pricePaise,

@@ -28,7 +28,7 @@ const card = (id: string, pricePaise: number) => ({
   pricePaise,
   coverImagePath: null,
   fileCount: 2,
-  creator: { consultantProfileId: "c1", name: "Asha" },
+  creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });
 
 describe("ProductsGrid price", () => {

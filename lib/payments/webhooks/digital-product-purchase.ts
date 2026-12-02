@@ -89,12 +89,58 @@ interface SettlingPurchase {
   gatewayPaymentId: string | null;
   product: {
     id: string;
-    consultantProfileId: string;
+    consultantProfileId: string | null;
     organizationId: string | null;
     visibility: OrgPlanVisibility;
     status: DigitalProductStatus;
     takenDownAt: Date | null;
   };
+}
+
+type SaleOwner =
+  | { kind: "consultant"; consultantProfileId: string }
+  | { kind: "organization"; organizationId: string };
+
+function saleOwnerOf(product: SettlingPurchase["product"]): SaleOwner | null {
+  if (product.consultantProfileId) {
+    return {
+      kind: "consultant",
+      consultantProfileId: product.consultantProfileId,
+    };
+  }
+  return product.organizationId
+    ? { kind: "organization", organizationId: product.organizationId }
+    : null;
+}
+
+/** Earnings creation returned without writing anything for this sale. */
+export class UnbookedProductSaleError extends Error {
+  constructor(readonly paymentId: string) {
+    super(`digital product sale ${paymentId} wrote no earnings or journal`);
+    this.name = "UnbookedProductSaleError";
+  }
+}
+
+/**
+ * An earnings row, or the BOOKING journal alone when the whole price is the platform fee.
+ * Sequential, never Promise.all on tx: one connection serves the transaction.
+ */
+async function saleIsBooked(tx: Tx, paymentId: string): Promise<boolean> {
+  const consultantRow = await tx.consultantEarnings.findFirst({
+    where: { paymentId },
+    select: { id: true },
+  });
+  if (consultantRow) return true;
+  const orgRow = await tx.organizationEarnings.findFirst({
+    where: { paymentId },
+    select: { id: true },
+  });
+  if (orgRow) return true;
+  const journal = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `booking:${paymentId}` },
+    select: { id: true },
+  });
+  return journal !== null;
 }
 
 function stageRefund(tx: Tx, input: StageRefundInput) {
@@ -210,6 +256,7 @@ async function settleProductSale(
   tx: Tx,
   input: {
     purchase: SettlingPurchase;
+    owner: SaleOwner;
     orderPayment: Omit<CreateEarningsParams["payment"], "appointment"> | null;
     orderId: string;
     gatewayPaymentId: string | undefined;
@@ -286,12 +333,17 @@ async function settleProductSale(
     data: { paymentId: payment.id },
   });
 
+  const { owner } = input;
   await createEarningsFromPayment({
     payment: {
       ...payment,
       appointment: {
-        consultantProfile: { id: product.consultantProfileId },
-        organizationId: product.organizationId,
+        consultantProfile:
+          owner.kind === "consultant"
+            ? { id: owner.consultantProfileId }
+            : null,
+        organizationId:
+          owner.kind === "organization" ? owner.organizationId : null,
         webinar: null,
         class: null,
       },
@@ -301,6 +353,10 @@ async function settleProductSale(
     teamAt: payment.capturedAt ?? payment.createdAt,
     tx,
   });
+  // A sale commits only with its earnings or booking journal; otherwise it rolls back and the webhook retries.
+  if (!(await saleIsBooked(tx, payment.id))) {
+    throw new UnbookedProductSaleError(payment.id);
+  }
   return { kind: "settled", paymentId: payment.id };
 }
 
@@ -401,10 +457,36 @@ async function settleCapture(
   }
 
   // Product lock before the purchase CAS: a file removal or takedown committed first is seen here.
-  if (!(await lockDeliverableDigitalProduct(tx, purchase.productId))) {
+  const deliverable = await lockDeliverableDigitalProduct(
+    tx,
+    purchase.productId,
+  );
+  if (deliverable === "NO_DELIVERABLE") {
     return refundCapture(
       orderId,
       `NO_DELIVERABLE capture on digital product order ${orderId}; the product has no verified file or was taken down`,
+    );
+  }
+  if (deliverable === "NOT_SELLING") {
+    Sentry.captureMessage(
+      `[${RAIL}] capture on a product whose owner cannot sell: ${orderId}`,
+      { level: "warning", tags: { subsystem: "payments" } },
+    );
+    return refundCapture(
+      orderId,
+      `NOT_SELLING capture on digital product order ${orderId}; its organisation is not active, does not host, or hosting organisations are off`,
+    );
+  }
+  // Earnings need an owner to pay; a product without one is refunded, never granted.
+  const owner = saleOwnerOf(purchase.product);
+  if (!owner) {
+    Sentry.captureMessage(
+      `[${RAIL}] capture on a product with no owner: ${orderId}`,
+      { level: "error", tags: { subsystem: "payments" } },
+    );
+    return refundCapture(
+      orderId,
+      `NO_OWNER capture on digital product order ${orderId}; the product has no owner`,
     );
   }
 
@@ -420,6 +502,7 @@ async function settleCapture(
 
   return settleProductSale(tx, {
     purchase,
+    owner,
     orderPayment,
     orderId,
     gatewayPaymentId,
