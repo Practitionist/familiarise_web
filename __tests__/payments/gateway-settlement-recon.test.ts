@@ -271,6 +271,12 @@ jest.mock("../../lib/prisma", () => ({
     },
     dispute: { findMany: jest.fn(async () => []) },
     ledgerTransaction: {
+      findUnique: jest.fn(
+        async ({ where }: { where: { idempotencyKey: string } }) =>
+          mockJournals.has(where.idempotencyKey)
+            ? { id: `ltxn_${where.idempotencyKey}` }
+            : null,
+      ),
       findMany: jest.fn(
         async ({
           where,
@@ -334,6 +340,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   withRazorpaySdkTimeout: (_op: string, fn: () => Promise<unknown>) => fn(),
 }));
 jest.mock("../../lib/payments/ledger/post", () => ({
+  ...jest.requireActual("../../lib/payments/ledger/post"),
   postLedgerTxn: (db: unknown, input: PostInput) => mockPost(db, input),
 }));
 jest.mock("../../lib/observability/report", () => ({
