@@ -1059,6 +1059,40 @@ describe("auth rejections and workflow_not_found", () => {
       expect.objectContaining({ recipients: ["u1"], status: "DEAD_LETTER" }),
     ]);
   });
+
+  it("retries a bulk event whose separate messages only read as a missing workflow when joined", async () => {
+    mockTriggerBulk.mockResolvedValueOnce({
+      headers: {},
+      result: [
+        refusedWith("error", [
+          "Workflow execution was throttled",
+          "Subscriber not found",
+        ]),
+        refusedWith("error", [
+          "Workflow execution was throttled",
+          "Subscriber not found",
+        ]),
+      ],
+    });
+
+    const result = await attemptTrigger(
+      row({
+        kind: "MULTI",
+        status: "RETRY",
+        attempts: 1,
+        recipients: ["u1", "u2"],
+        firstAttemptAt: new Date(Date.now() - 60_000),
+      }),
+      { relay: true },
+    );
+
+    expect(result).toMatchObject({ outcome: "RETRY" });
+    expect(settleData()).toMatchObject({
+      status: "RETRY",
+      recipients: ["u1", "u2"],
+    });
+    expect(insertedRows()).toEqual([]);
+  });
 });
 
 describe("runNotificationDrainTick", () => {

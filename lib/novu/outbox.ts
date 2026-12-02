@@ -586,9 +586,9 @@ function eventOutcome(
     return { terminal: `novu_${result.status}` };
   }
   if (result.status !== "error") return "retry";
-  const message = (result.error ?? []).join("; ");
-  if (isDuplicateTransaction(message)) return "accepted";
-  if (isWorkflowNotFound(message)) {
+  const messages = result.error ?? [];
+  if (isDuplicateTransaction(messages.join("; "))) return "accepted";
+  if (messages.some(isWorkflowNotFound)) {
     return { terminal: "workflow_not_found" };
   }
   return "retry";
