@@ -237,8 +237,14 @@ export default function RefundPolicyPage() {
                     </li>
                     <li>
                       Live classes: a voided session is offered as a free
-                      make-up within 14 days; if the make-up isn&apos;t taken,
-                      that session is refunded automatically.
+                      make-up within 14 days. If you can&apos;t make it, ask for
+                      the refund yourself: once a make-up is scheduled, choose
+                      &quot;Can&apos;t make it — refund this session&quot; on
+                      your booking before the make-up starts, and that session
+                      is refunded. If you don&apos;t ask and the make-up goes
+                      ahead, that session is not refunded, even if you miss the
+                      make-up. If no make-up is scheduled within 14 days, that
+                      session is refunded automatically.
                     </li>
                     <li>
                       Webinars: a webinar has no make-up. A voided webinar
@@ -288,10 +294,11 @@ export default function RefundPolicyPage() {
                   Consultant cancels or fails to attend the scheduled session
                 </li>
                 <li>
-                  {/* #1569 B2: reference the void rule instead of
-                      re-stating it (see 3.5). */}
-                  A session is voided under the rule in 3.5, and the make-up
-                  offered for it goes unused or is declined
+                  A session is voided under the rule in 3.5 and its remedy there
+                  is a refund: you ask for the refund before a class&apos;s
+                  make-up starts, or no class make-up is scheduled within 14
+                  days (a make-up you simply miss is not refunded), or a webinar
+                  session is voided (a webinar has no make-up)
                 </li>
                 <li>
                   Technical issues on our platform prevent service delivery
@@ -492,28 +499,46 @@ export default function RefundPolicyPage() {
               <p>
                 If our platform experiences technical difficulties that prevent
                 service delivery — regardless of whether the host joined — the
-                session is voided, and the same remedy by service type described
-                in 3.5 applies:
+                session is voided. What you get depends on the service type:
               </p>
               <ul>
-                {/* #1833 review: the earlier bullet order read as a blanket
-                    make-up-first default that ignored the direct consultation
-                    refund and the subscription plan-allowance remedy —
-                    CodeRabbit caught the ambiguity. List the three service
-                    types explicitly instead of implying one default. */}
                 <li>
-                  For a one-on-one consultation that a platform issue cuts
-                  short, we refund it directly, without a make-up step
+                  One-on-one consultation: when we declare a platform incident,
+                  you can rebook the session free within 48 hours of that
+                  declaration, into a slot up to 30 days away; if you don&apos;t
+                  rebook, we refund you in full automatically. For an outage we
+                  have not declared, the booking is refunded in full
+                  automatically 14 days after we confirm what we recorded
                 </li>
                 <li>
-                  For a class or webinar, we offer a free make-up session within
-                  14 days first; if it goes unused or you decline it, we refund
-                  that session automatically
+                  Class: the host can schedule a free make-up session within 14
+                  days. If you can&apos;t make it, ask for the refund yourself:
+                  once a make-up is scheduled, choose &quot;Can&apos;t make it —
+                  refund this session&quot; on your booking before the make-up
+                  starts, and that session is refunded. If you don&apos;t ask
+                  and the make-up goes ahead, that session is not refunded, even
+                  if you miss the make-up. If no make-up is scheduled in 14
+                  days, that session is refunded automatically
                 </li>
                 <li>
-                  For a subscription, the session returns to your plan&apos;s
-                  allowance, and is refunded automatically if it&apos;s still
-                  unused when your plan or billing cycle ends
+                  Webinar: a webinar has no make-up, and each seat is refunded
+                  in full, automatically. When we declare a platform incident,
+                  we start the refund at once, with no 14-day wait: our next
+                  settlement run after the declaration starts it. For a session
+                  voided without a declared incident, we start the refund 14
+                  days after we confirm the void, not before. In both cases your
+                  bank then needs a few more working days to show the money (see
+                  5.2)
+                </li>
+                <li>
+                  Subscription: the session goes back in your plan, and after a
+                  platform incident we declare, your plan&apos;s end date also
+                  moves 7 days later. A session still unused when your plan or
+                  billing cycle ends is refunded automatically
+                </li>
+                <li>
+                  A seat counts for a voided session only if it was held before
+                  that session started
                 </li>
                 <li>
                   Report the issue as soon as you can so our technical team can
