@@ -48,6 +48,7 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { assertWindowMatchesPlanDuration } from "@/lib/booking/slot-validation";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import {
   capacityRefusal,
   lockRequestCapInTx,
@@ -635,6 +636,12 @@ export async function POST(request: NextRequest) {
               });
               // Waits for any other request to this expert to commit its count.
               await lockRequestCapInTx(tx, consultantProfileId);
+              // The rows the inserts reference, so no foreign-key wait comes after the decision time.
+              await lockRequestParentsInTx(tx, {
+                userIds: [consulteeUserId, consultantUserId],
+                consulteeProfileId,
+                plan: { kind: "SUBSCRIPTION", id: subscriptionPlanId },
+              });
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
                 tx,

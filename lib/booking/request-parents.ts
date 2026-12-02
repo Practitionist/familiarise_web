@@ -1,0 +1,30 @@
+import { Prisma } from "@prisma/client";
+import type { Tx } from "@/lib/prisma";
+
+/** The rows a request or trial insert references, other than the expert's profile. */
+export interface RequestParents {
+  /** The learner's and the expert's accounts (the participants' foreign keys). */
+  userIds: readonly string[];
+  consulteeProfileId: string;
+  plan: { kind: "CONSULTATION" | "SUBSCRIPTION"; id: string };
+}
+
+/**
+ * Takes now the key-share locks the request's inserts would otherwise wait for
+ * after its lead is decided, so a plan `FOR UPDATE` or a delete in flight is
+ * waited out first. Accounts, then the learner's profile, then the plan, each
+ * before the expert's standing read: the order the account and expert deletes lock them in.
+ */
+export async function lockRequestParentsInTx(
+  tx: Pick<Tx, "$executeRaw">,
+  parents: RequestParents,
+): Promise<void> {
+  const userIds = [...new Set(parents.userIds)].sort();
+  await tx.$executeRaw`SELECT 1 FROM users WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR KEY SHARE`;
+  await tx.$executeRaw`SELECT 1 FROM "ConsulteeProfile" WHERE "id" = ${parents.consulteeProfileId} FOR KEY SHARE`;
+  if (parents.plan.kind === "CONSULTATION") {
+    await tx.$executeRaw`SELECT 1 FROM "ConsultationPlan" WHERE "id" = ${parents.plan.id} FOR KEY SHARE`;
+  } else {
+    await tx.$executeRaw`SELECT 1 FROM "SubscriptionPlan" WHERE "id" = ${parents.plan.id} FOR KEY SHARE`;
+  }
+}

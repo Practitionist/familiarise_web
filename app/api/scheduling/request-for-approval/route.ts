@@ -73,6 +73,7 @@ import {
 import { getSession } from "@/lib/auth-server";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
 import * as Sentry from "@sentry/nextjs";
@@ -619,6 +620,15 @@ export async function POST(req: NextRequest) {
             );
             // Waits for any other request to this expert to commit its count.
             await lockRequestCapInTx(tx, consultantProfileId);
+            // The rows the inserts reference, so no foreign-key wait comes after the decision time.
+            await lockRequestParentsInTx(tx, {
+              userIds: [
+                session.user.id,
+                consultationPlan.consultantProfile.user.id,
+              ],
+              consulteeProfileId: consulteeProfile.id,
+              plan: { kind: "CONSULTATION", id: consultationPlanId },
+            });
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
             const standing = await assertExpertStandsInTx(

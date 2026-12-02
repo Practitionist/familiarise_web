@@ -1,8 +1,8 @@
 /**
  * A priced request or trial that passes the two-hour lead early and then waits
- * for a lock (the expert's request-cap lock, or the profile row its standing
- * read shares) is decided again once the wait is over: past the lead by then,
- * it is refused and nothing is held or minted.
+ * for a lock (the expert's request-cap lock, a row its standing read or its
+ * inserts' foreign keys need) is decided again once every wait is over: past
+ * the lead by then, it is refused and nothing is held or minted.
  */
 import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
@@ -57,45 +57,93 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-/** A lock a second connection holds on the expert, and how it lets go. */
-type Hold = {
-  take: (holder: Client, consultantProfileId: string) => Promise<unknown>;
-  release: (holder: Client, consultantProfileId: string) => Promise<unknown>;
+/** The rows a request touches: the expert, the plan it is for, and the learner. */
+type Parties = {
+  consultantProfileId: string;
+  plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
+  learner: { userId: string; consulteeProfileId: string };
 };
 
-const capKey = (consultantProfileId: string) => [
-  `request-cap:${consultantProfileId}`,
+/** A lock a second connection holds, and how it lets go. */
+type Hold = {
+  take: (holder: Client, parties: Parties) => Promise<unknown>;
+  release: (holder: Client, parties: Parties) => Promise<unknown>;
+};
+
+const capKey = (parties: Parties) => [
+  `request-cap:${parties.consultantProfileId}`,
 ];
 
-/** The request-cap advisory lock, and the profile row the standing read takes `FOR SHARE`. */
+/** A row lock taken by `sql` in an open transaction, and let go by `end`. */
+const rowHold = (
+  sql: string,
+  param: (parties: Parties) => string,
+  end: "COMMIT" | "ROLLBACK",
+): Hold => ({
+  take: async (holder, parties) => {
+    await holder.query("BEGIN");
+    await holder.query(sql, [param(parties)]);
+  },
+  release: (holder) => holder.query(end),
+});
+
+/**
+ * Each lock a request can wait on before its hold is written: the cap lock,
+ * the expert's profile row its standing read shares, the plan row a materials
+ * write locks, and a learner's profile or account delete that is rolled back.
+ */
 const HOLDS: [string, Hold][] = [
   [
     "the request-cap lock",
     {
-      take: (holder, id) =>
+      take: (holder, parties) =>
         holder.query(
           "SELECT pg_advisory_lock(hashtextextended($1, 42))",
-          capKey(id),
+          capKey(parties),
         ),
-      release: (holder, id) =>
+      release: (holder, parties) =>
         holder.query(
           "SELECT pg_advisory_unlock(hashtextextended($1, 42))",
-          capKey(id),
+          capKey(parties),
         ),
     },
   ],
   [
     "the expert's profile row",
+    rowHold(
+      'SELECT "id" FROM "ConsultantProfile" WHERE "id" = $1 FOR UPDATE',
+      (parties) => parties.consultantProfileId,
+      "COMMIT",
+    ),
+  ],
+  [
+    "the plan row a materials write locks",
     {
-      take: async (holder, id) => {
+      take: async (holder, parties) => {
         await holder.query("BEGIN");
         await holder.query(
-          'SELECT "id" FROM "ConsultantProfile" WHERE "id" = $1 FOR UPDATE',
-          [id],
+          `SELECT 1 FROM "${parties.plan.table}" WHERE id = $1 FOR UPDATE`,
+          [parties.plan.id],
         );
       },
       release: (holder) => holder.query("COMMIT"),
     },
+  ],
+  [
+    "a learner profile delete that rolls back",
+    rowHold(
+      'DELETE FROM "ConsulteeProfile" WHERE "id" = $1',
+      (parties) => parties.learner.consulteeProfileId,
+      "ROLLBACK",
+    ),
+  ],
+  [
+    "a learner account delete that rolls back",
+    rowHold(
+      'DELETE FROM users WHERE "id" = $1',
+      (parties) => parties.learner.userId,
+      "ROLLBACK",
+    ),
   ],
 ];
 
@@ -106,14 +154,14 @@ const HOLDS: [string, Hold][] = [
  */
 async function sendBehind<T>(
   hold: Hold,
-  consultantProfileId: string,
+  parties: Parties,
   grantedAt: Date,
   send: () => Promise<T>,
 ): Promise<T> {
   const holder = new Client({ connectionString: process.env.DATABASE_URL });
   await holder.connect();
   try {
-    await hold.take(holder, consultantProfileId);
+    await hold.take(holder, parties);
     const sent = send();
     let waiting = false;
     for (let i = 0; i < 1_000 && !waiting; i += 1) {
@@ -127,7 +175,7 @@ async function sendBehind<T>(
     }
     expect(waiting).toBe(true);
     jest.setSystemTime(grantedAt);
-    await hold.release(holder, consultantProfileId);
+    await hold.release(holder, parties);
     return await sent;
   } finally {
     await holder.end();
@@ -189,7 +237,11 @@ describe("a priced 1:1 request that waits", () => {
 
       const res = await sendBehind(
         hold,
-        host.consultantProfileId,
+        {
+          consultantProfileId: host.consultantProfileId,
+          plan: { table: "ConsultationPlan", id: plan.id },
+          learner: consultee,
+        },
         granted,
         async () => {
           const out = await requestForApproval(
@@ -272,7 +324,11 @@ describe("a paid trial that waits", () => {
 
       const res = await sendBehind(
         hold,
-        host.consultantProfileId,
+        {
+          consultantProfileId: host.consultantProfileId,
+          plan: { table: "SubscriptionPlan", id: plan.id },
+          learner: buyer,
+        },
         granted,
         async () => {
           const out = await requestTrial(
