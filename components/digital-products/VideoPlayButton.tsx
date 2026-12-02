@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
 import { Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,20 @@ const REFUSALS: Record<string, { message: string; retryable: boolean }> = {
     retryable: false,
   },
 };
+
+/** A paid video the player gives up on stays refundable through support. */
+const UNPLAYABLE_REFUND_NOTE = (
+  <>
+    If it still won&apos;t play,{" "}
+    <Link
+      href="/support"
+      className="font-medium text-foreground underline-offset-4 hover:underline"
+    >
+      contact support
+    </Link>
+    : a video you bought and can&apos;t play can be refunded.
+  </>
+);
 
 /** A fresh inline playback URL for one product video from the play route. */
 async function fetchAssetPlaybackUrl(
@@ -76,6 +91,7 @@ export function VideoPlayButton({
   durationSeconds,
   confirmFirst,
   onPlayResult,
+  paid = false,
 }: Readonly<{
   productId: string;
   assetId: string;
@@ -85,6 +101,8 @@ export function VideoPlayButton({
   confirmFirst?: (play: () => void) => void;
   /** Told whether each play request succeeded; only a success means the server recorded the play. */
   onPlayResult?: (ok: boolean) => void;
+  /** The viewer bought this video; a seller's preview and a free claim leave it unset. */
+  paid?: boolean;
 }>) {
   const [open, setOpen] = useState(false);
   const fetchPlaybackUrl = useCallback(
@@ -130,6 +148,7 @@ export function VideoPlayButton({
             key={assetId}
             title={name}
             fetchPlaybackUrl={fetchPlaybackUrl}
+            unplayableNote={paid ? UNPLAYABLE_REFUND_NOTE : null}
           />
         </DialogContent>
       </Dialog>

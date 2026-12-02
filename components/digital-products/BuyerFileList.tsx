@@ -139,6 +139,7 @@ export function BuyerFileList({
                 durationSeconds={file.video.durationSeconds}
                 confirmFirst={confirmPlay}
                 onPlayResult={onPlayResult}
+                paid={!free}
               />
             )}
             {file.downloadable && (
