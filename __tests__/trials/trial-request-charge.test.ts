@@ -321,3 +321,15 @@ it("a paid trial's cap count reads the open requests at the time its lead was de
   expect(mockCapCalls).toHaveLength(1);
   expect(mockCapCalls[0][2]).toBe(decidedAt);
 });
+
+it("a paid trial's pay deadline is derived from the time its lead was decided", async () => {
+  mockLeadCalls.length = 0;
+  plan.trialPriceInPaise = 50_000;
+
+  const res = await post();
+
+  expect(res.status).toBe(201);
+  const decidedAt = mockLeadCalls[1][2];
+  expect(decidedAt).toBeInstanceOf(Date);
+  expect((bookTrial.mock.calls[0][1] as { now?: Date }).now).toBe(decidedAt);
+});
