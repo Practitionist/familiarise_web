@@ -309,7 +309,7 @@ The hold is the payment's own deadline, not a fixed 24 hours: 30 minutes for a 1
 **Retry protection**:
 
 - User deduplication: 5-minute window blocks same-user duplicate attempts
-- No per-slot attempt cap: a live hold blocks every other attempt for that time, so the hold itself is the cap (`lib/payments/checkout/occupancy-validate.ts`)
+- No per-slot attempt cap: on an exclusive slot (a consultation, a plan session or a trial) a live hold blocks every other attempt for that time, so the hold itself is the cap (`validateSlotAvailability` in `lib/payments/checkout/occupancy-validate.ts`). A webinar or class `HELD` seat takes one place, so other buyers can still try for the remaining places.
 - Cleanup: the `abandoned-payments` sweep releases a lapsed hold, and the backstop `tentative-occurrences` sweep releases any slot still unpaid 24 hours after its last write (`TENTATIVE_EXPIRATION_HOURS = 24`); both run every 15 minutes on the ticker. Users can also self-release via `DELETE /api/checkout/pending/[paymentId]` (see [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md))
 - Expired payment detection: `APPROVED_PENDING_PAYMENT` consultations with expired payments are treated as available slots
 
