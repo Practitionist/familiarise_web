@@ -40,6 +40,14 @@ function timeLeftFor(deadline: CheckoutDeadline, stage: string): number {
   return left;
 }
 
+// The connection wait keeps its 2 s cap while half the time left covers it, and is never zero.
+function connectionWait(left: number): number {
+  return Math.max(
+    1,
+    Math.min(CHECKOUT_PRE_COMMIT_TX_OPTIONS.maxWait, Math.floor(left / 2)),
+  );
+}
+
 /**
  * A pre-commit transaction's limits, ending by the deadline: the connection
  * wait keeps its own cap while half the time left covers it; the run gets the rest.
@@ -49,10 +57,7 @@ export function stageTxOptions(
   stage: string,
 ): { maxWait: number; timeout: number } {
   const left = timeLeftFor(deadline, stage);
-  const maxWait = Math.min(
-    CHECKOUT_PRE_COMMIT_TX_OPTIONS.maxWait,
-    Math.floor(left / 2),
-  );
+  const maxWait = connectionWait(left);
   return {
     maxWait,
     timeout: Math.min(CHECKOUT_PRE_COMMIT_TX_OPTIONS.timeout, left - maxWait),
@@ -74,4 +79,9 @@ export function stageLockBudget(
 /** Refuses the gateway order and the booking commit once the deadline has passed. */
 export function assertTimeForCommit(deadline: CheckoutDeadline): void {
   if (deadline()) throw new CheckoutDeadlineError("the booking commit");
+}
+
+/** The booking commit's connection wait on a rail with no gateway order: the stages' rule, ending by the deadline. */
+export function commitConnectionWait(deadline: CheckoutDeadline): number {
+  return connectionWait(deadline.until - Date.now());
 }

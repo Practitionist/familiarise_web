@@ -628,7 +628,7 @@ export async function handleCheckout(
       return createPaymentIntent(gatewayOrder);
     };
     // Every other rail's first irreversible act is the booking write, so the
-    // deadline is checked after the commit's own lock renewal, just before it.
+    // deadline is checked after each attempt's lock renewal and again when its transaction starts.
     const mintsBeforeCommit =
       !isOrgSponsoredPayment && !isZeroAmountPayment && !preMintSeat;
     const commitRenewal = mintsBeforeCommit
@@ -737,6 +737,7 @@ export async function handleCheckout(
         mintedOrder,
         holdExpiresAt,
         renewOrAbort: commitRenewal,
+        commitDeadline: mintsBeforeCommit ? null : deadline,
         hostTimeEntries: [
           ...(Array.isArray(lock) ? slotGrantEntries(lock) : []),
           ...(buyerSeatGrant ? slotGrantEntries(buyerSeatGrant) : []),
