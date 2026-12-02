@@ -21,14 +21,12 @@ jest.mock("../../../lib/novu", () =>
 jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
-jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
-  ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
-  assertMoneyDoorsOpen: async () => undefined,
-}));
-jest.mock("../../../lib/data/public-cache", () => ({
-  ...jest.requireActual("../../../lib/data/public-cache"),
-  purgeReviewSurfaces: jest.fn(),
-}));
+jest.mock("../../../lib/backoffice/maintenance-gate", () =>
+  jest.requireActual("./harness-edges").moneyDoorsOpenMock(),
+);
+jest.mock("../../../lib/data/public-cache", () =>
+  jest.requireActual("./harness-edges").reviewCacheKeptMock(),
+);
 jest.mock("../../../lib/stream-client", () => ({
   ...jest.requireActual("../../../lib/stream-client"),
   isStreamConfigured: () => false,

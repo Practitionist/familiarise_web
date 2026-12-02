@@ -13,11 +13,9 @@ import { refundOnRowsEachTest } from "./harness-refunds";
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
-// The capture's chat step runs after its commit, past the end of the case; chat is not under test.
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  ...jest.requireActual("../../../lib/payments/webhooks/ensure-channels"),
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
+jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
+  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+);
 // The sweep reads the order at the gateway before it expires a hold: this one holds no money.
 jest.mock("../../../lib/payments/core/razorpay", () => ({
   ...jest.requireActual("../../../lib/payments/core/razorpay"),
@@ -26,11 +24,9 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
 jest.mock("../../../lib/compliance/dpdp", () =>
   jest.requireActual("./harness-edges").consentGrantedMock(),
 );
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
-}));
+jest.mock("../../../lib/cron/with-cron-lock", () =>
+  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+);
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
 );

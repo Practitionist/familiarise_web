@@ -7,7 +7,11 @@ import {
   seedSeatBuyer,
   seedWebinar,
 } from "./harness-seats";
+import { priorSeatRead as mockPriorSeatRead } from "./harness-edges";
 
+jest.mock("../../../lib/payments/checkout/seats", () =>
+  jest.requireActual("./harness-edges").priorSeatReadMock(),
+);
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
@@ -17,29 +21,6 @@ jest.mock("../../../lib/compliance/dpdp", () =>
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
 );
-
-/** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier read of the same seat is `skip`ped. */
-const mockPriorSeatRead = {
-  skip: 0,
-  release: null as null | (() => Promise<void>),
-};
-jest.mock("../../../lib/payments/checkout/seats", () => {
-  const actual = jest.requireActual("../../../lib/payments/checkout/seats");
-  return {
-    ...actual,
-    findPriorSeatPayment: async (...args: unknown[]) => {
-      const prior = await actual.findPriorSeatPayment(...args);
-      if (mockPriorSeatRead.skip > 0) {
-        mockPriorSeatRead.skip -= 1;
-        return prior;
-      }
-      const release = mockPriorSeatRead.release;
-      mockPriorSeatRead.release = null;
-      await release?.();
-      return prior;
-    },
-  };
-});
 
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";

@@ -153,6 +153,15 @@ const seatStatus = async (seatId: string) =>
     })
   ).status;
 
+/** What the late-capture report on this seat says. */
+const unseatedReport = async (seatId: string) =>
+  (
+    await prisma.systemEvent.findFirst({
+      where: { correlationId: `capture-unseated-seat:${seatId}` },
+      select: { message: true },
+    })
+  )?.message;
+
 describe("a capture on a HELD webinar seat", () => {
   it("confirms the seat while the session is ahead and the buyer is free", async () => {
     const { webinar, buyer, seatId } = await heldSeatOn();
@@ -172,11 +181,7 @@ describe("a capture on a HELD webinar seat", () => {
 
     expect(result).toEqual({ capturedAfterTerminal: true, seatReleased: true });
     expect(await seatStatus(seatId)).toBe("CANCELLED");
-    const event = await prisma.systemEvent.findFirst({
-      where: { correlationId: `capture-unseated-seat:${seatId}` },
-      select: { message: true },
-    });
-    expect(event?.message).toContain("the webinar has ended");
+    expect(await unseatedReport(seatId)).toContain("the webinar has ended");
   });
 
   it("after the session started, confirms a seat paid inside its hold and releases one paid after it lapsed", async () => {
@@ -198,11 +203,9 @@ describe("a capture on a HELD webinar seat", () => {
       }),
     ).toEqual({ capturedAfterTerminal: true, seatReleased: true });
     expect(await seatStatus(lapsed.seatId)).toBe("CANCELLED");
-    const event = await prisma.systemEvent.findFirst({
-      where: { correlationId: `capture-unseated-seat:${lapsed.seatId}` },
-      select: { message: true },
-    });
-    expect(event?.message).toContain("the webinar has started");
+    expect(await unseatedReport(lapsed.seatId)).toContain(
+      "the webinar has started",
+    );
   });
 
   it("judges a lapsed hold's capture after the start by when the gateway took the money, not when it was processed", async () => {
@@ -338,11 +341,7 @@ describe("a capture on a HELD seat and the buyer's erasure", () => {
 
     expect(result).toEqual({ capturedAfterTerminal: true, seatReleased: true });
     expect(await seatStatus(seatId)).toBe("CANCELLED");
-    const event = await prisma.systemEvent.findFirst({
-      where: { correlationId: `capture-unseated-seat:${seatId}` },
-      select: { message: true },
-    });
-    expect(event?.message).toContain("account has been erased");
+    expect(await unseatedReport(seatId)).toContain("account has been erased");
   });
 
   it("an erasure that starts while the capture is confirming waits for it, finds the paid seat and erases nothing", async () => {

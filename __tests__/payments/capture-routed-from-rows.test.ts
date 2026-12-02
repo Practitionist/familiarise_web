@@ -100,6 +100,7 @@ import {
   resolveCaptureRail,
 } from "../../lib/payments/webhooks/capture-rail";
 import prisma from "../../lib/prisma";
+import { CaptureTimeUnknownError } from "../../lib/payments/webhooks/capture-time";
 
 const ORDER = "order_TestOrder00001";
 const PAY = "pay_TestPay0000001";
@@ -256,6 +257,53 @@ describe("when the gateway took the money", () => {
         at: new Date((PAID_AT_SECONDS + 500) * 1000),
       },
     });
+  });
+});
+
+describe("a stored capture re-driven without its envelope time", () => {
+  it("passes only the payment's start, and defers the event while its capture time is unproven", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+    handlePaymentSuccess.mockRejectedValueOnce(
+      new CaptureTimeUnknownError(ORDER),
+    );
+    const { markWebhookEventProcessed } = jest.requireMock(
+      "../../app/api/webhooks/utils",
+    ) as { markWebhookEventProcessed: jest.Mock };
+
+    await processRazorpayWebhookEvent(
+      {
+        entity: "event",
+        account_id: "swept",
+        event: "payment.captured",
+        contains: ["payment"],
+        payload: {
+          payment: {
+            entity: {
+              id: PAY,
+              amount: 50_000,
+              currency: "INR",
+              status: "captured",
+              order_id: ORDER,
+              notes: [],
+              created_at: 1_764_000_000,
+            },
+          },
+        },
+      },
+      "payment.captured",
+      "evt-legacy",
+    );
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
+    });
+    expect(markWebhookEventProcessed).not.toHaveBeenCalled();
+    expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { deferCount: { increment: 1 } } }),
+    );
   });
 });
 

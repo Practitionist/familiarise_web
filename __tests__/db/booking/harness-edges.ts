@@ -142,3 +142,61 @@ export function renderedEmailMock(): object {
     renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
   };
 }
+
+/** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier reads are `skip`ped. */
+export const priorSeatRead = {
+  skip: 0,
+  release: null as null | (() => Promise<void>),
+};
+
+/** The checkout's seat reads, with {@link priorSeatRead} gating the prior-seat read. */
+export function priorSeatReadMock(): object {
+  const actual = jest.requireActual("../../../lib/payments/checkout/seats");
+  return {
+    ...actual,
+    findPriorSeatPayment: async (...args: unknown[]) => {
+      const prior = await actual.findPriorSeatPayment(...args);
+      if (priorSeatRead.skip > 0) {
+        priorSeatRead.skip -= 1;
+        return prior;
+      }
+      const release = priorSeatRead.release;
+      priorSeatRead.release = null;
+      await release?.();
+      return prior;
+    },
+  };
+}
+
+/** The money doors are open: the maintenance flag lives in Redis, which the database tier does not run. */
+export function moneyDoorsOpenMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
+    assertMoneyDoorsOpen: async () => undefined,
+  };
+}
+
+/** Review surfaces are never purged from the public cache. */
+export function reviewCacheKeptMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/data/public-cache"),
+    purgeReviewSurfaces: jest.fn(),
+  };
+}
+
+/** A capture's chat step does nothing: chat is not under test and it would run past the end of the case. */
+export function channelsEnsuredMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/payments/webhooks/ensure-channels"),
+    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+  };
+}
+
+/** A job runs without its cron lease. */
+export function cronLockPassThroughMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+    withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
+      run(),
+  };
+}
