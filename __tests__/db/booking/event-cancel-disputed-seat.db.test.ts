@@ -636,9 +636,16 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
 
   /** The gateway retries every keyed refund, the verdict is redelivered, the sweep runs again, and an operator issues every preset offered. */
   const retryEverything = async (paymentId: string, disputeId: string) => {
-    for (const [key, amount] of await keyedRefundsOf(paymentId)) {
-      if (key === null) continue;
-      await refundOnRows({ paymentId, amountPaise: amount, dedupeKey: key });
+    const sent = await prisma.refund.findMany({
+      where: { paymentId, dedupeKey: { not: null } },
+      select: { dedupeKey: true, amountPaise: true },
+    });
+    for (const r of sent) {
+      await refundOnRows({
+        paymentId,
+        amountPaise: Number(r.amountPaise),
+        dedupeKey: r.dedupeKey ?? undefined,
+      });
     }
     await handleDisputeUpdated(disputeId, "lost", null, null, TAKEN);
     await sweepUntilSettled(paymentId);
