@@ -85,7 +85,10 @@ it("a renewal at 15.9 s whose connection arrives at 17.1 s starts no statement a
 
   expect(lockHostTimeInTx).not.toHaveBeenCalled();
   const options = $transaction.mock.calls[0][1] as TxOptions;
-  expect(options).toMatchObject({ maxWait: 50, isolationLevel: "Serializable" });
+  expect(options).toMatchObject({
+    maxWait: 50,
+    isolationLevel: "Serializable",
+  });
 });
 
 it("a retried attempt whose connection arrives past the deadline starts no statement", async () => {
