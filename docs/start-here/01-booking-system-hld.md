@@ -375,7 +375,7 @@ stateDiagram-v2
   }
 ```
 
-In the diagram, a state prefixed `C_` or `S_` is the status of the same name for that product; Mermaid needs unique names across the groups. The edges that are not in the map but are legal because a caller widens the guard with `fromIn` are the self-edge on re-allocation, the reschedule edges into `PENDING` (`app/api/appointments/[appointmentId]/reschedule/route.ts`) and the incident rebook from `COMPLETED` back to `APPROVED` (`reopenBooking` in `lib/booking/incident-rebook.ts`).
+In the diagram, a state prefixed `C_` or `S_` is the status of the same name for that product; Mermaid needs unique names across the groups. The edges that are not in the map but are legal because a caller widens the guard with `fromIn` are the self-edge on re-allocation, the whole-booking reschedule edges from `APPROVED` into `PENDING` for a consultation and a plan (`app/api/appointments/[appointmentId]/reschedule/route.ts`) and the incident rebook from `COMPLETED` back to `APPROVED` (`reopenBooking` in `lib/booking/incident-rebook.ts`). `APPROVED_PENDING_PAYMENT` to `PENDING` is in `REQUEST_ALLOWED_FROM` already, as the payment-link reset, although the reschedule route also passes `fromIn` for it.
 
 ### 6.2 Participant seat, reschedule request and session outcome
 
