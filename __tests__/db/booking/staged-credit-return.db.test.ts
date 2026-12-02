@@ -24,6 +24,8 @@ jest.mock("../../../lib/stream/access-revocation", () => ({
 
 import { getEventAttendeeIds } from "../../../lib/stream/recording-utils";
 import { isFullyRefundedPurchase } from "../../../lib/payments/utils/refund-balance";
+import { postLedgerTxn, type Posting } from "../../../lib/payments/ledger/post";
+import { checkPayoutEligibility } from "../../../lib/payments/payouts/payout-service";
 
 // The database tier stubs the refund doors; this suite drives the real one.
 const { restoreSessionCredits } = jest.requireActual(
@@ -33,18 +35,24 @@ const { restoreSessionCredits } = jest.requireActual(
 const DAY_MS = 24 * HOUR_MS;
 const CREDIT = 120_000;
 
-/** A `free_` payment of `credit` paise of referral credit bought twenty days ago, with its usage row; `expired` lets the credit lapse yesterday. */
+/**
+ * A `free_` payment of `credit` paise of referral credit bought twenty days ago,
+ * with its usage row; `expired` lets the credit lapse yesterday, and `taxPaise`
+ * of the credit is GST.
+ */
 async function creditPayment(
   userId: string,
   appointmentId: string,
   credit: number,
   expired = false,
+  taxPaise = 0,
 ) {
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
       amount: BigInt(0),
-      originalAmount: BigInt(credit),
+      originalAmount: BigInt(credit - taxPaise),
+      taxAmount: BigInt(taxPaise),
       paymentMethod: "credits",
       paymentIntent: `free_${Date.now()}_${randomUUID().slice(0, 8)}`,
       paymentGateway: "RAZORPAY",
@@ -96,6 +104,7 @@ async function seedCreditSeat(
     sessions?: number;
     delivered?: number;
     expired?: boolean;
+    taxPaise?: number;
   } = {},
 ) {
   const { credit = CREDIT, sessions = 4, delivered = 0 } = shape;
@@ -118,6 +127,7 @@ async function seedCreditSeat(
     cls.appointmentId,
     credit,
     shape.expired,
+    shape.taxPaise,
   );
   const seat = await prisma.appointmentParticipant.create({
     data: {
@@ -137,6 +147,7 @@ async function seedCreditSeat(
     paymentId,
     userId: buyer.userId,
     seatId: seat.id,
+    consultantProfileId: host.consultantProfileId,
   };
 }
 
@@ -385,4 +396,267 @@ it("staff returning a credit that expired restore it, so the last return still e
 
   expect((await creditOf(s.paymentId)).consumed).toBe(0);
   expect(await accessOf(s)).toEqual(ended);
+});
+
+/**
+ * The booking's earnings and journal as the earnings pipeline leaves them: a
+ * READY expert earning, an optional organisation share and GST, and the
+ * platform fee as the rest of the credit the journal debited to PLATFORM_PROMO.
+ */
+async function seedPayable(
+  s: Seeded,
+  shape: {
+    credit: number;
+    expert: number;
+    org?: number;
+    taxPaise?: number;
+    couponPaise?: number;
+  },
+) {
+  const { credit, expert, org = 0, taxPaise = 0, couponPaise = 0 } = shape;
+  const fee = credit + couponPaise - expert - org - taxPaise;
+  const earning = await prisma.consultantEarnings.create({
+    data: {
+      consultantProfileId: s.consultantProfileId,
+      paymentId: s.paymentId,
+      grossAmount: BigInt(credit + couponPaise - taxPaise),
+      platformFeePaise: BigInt(fee),
+      consultantSharePaise: BigInt(expert),
+      status: "READY",
+    },
+    select: { id: true },
+  });
+  const postings: Posting[] = [
+    {
+      account: { kind: "PLATFORM_PROMO" },
+      direction: "DEBIT",
+      amountPaise: credit,
+    },
+    {
+      account: {
+        kind: "CONSULTANT_PAYABLE",
+        consultantProfileId: s.consultantProfileId,
+      },
+      direction: "CREDIT",
+      amountPaise: expert,
+    },
+    {
+      account: { kind: "PLATFORM_FEE" },
+      direction: "CREDIT",
+      amountPaise: fee,
+    },
+  ];
+  let orgEarningId: string | null = null;
+  if (org > 0) {
+    const organization = await prisma.organization.create({
+      data: { name: "Host org", slug: `host-${randomUUID()}` },
+      select: { id: true },
+    });
+    orgEarningId = (
+      await prisma.organizationEarnings.create({
+        data: {
+          organizationId: organization.id,
+          paymentId: s.paymentId,
+          grossAmountPaise: BigInt(credit + couponPaise - taxPaise),
+          platformFeePaise: BigInt(fee),
+          orgSharePaise: BigInt(org),
+          consultantSharePaise: BigInt(expert),
+          status: "READY",
+        },
+        select: { id: true },
+      })
+    ).id;
+    postings.push({
+      account: { kind: "ORG_PAYABLE", organizationId: organization.id },
+      direction: "CREDIT",
+      amountPaise: org,
+    });
+  }
+  if (couponPaise > 0) {
+    postings.push({
+      account: { kind: "DISCOUNT" },
+      direction: "DEBIT",
+      amountPaise: couponPaise,
+    });
+  }
+  if (taxPaise > 0) {
+    postings.push({
+      account: { kind: "GST_PAYABLE" },
+      direction: "CREDIT",
+      amountPaise: taxPaise,
+    });
+  }
+  await prisma.$transaction((tx) =>
+    postLedgerTxn(tx, {
+      idempotencyKey: `booking:${s.paymentId}`,
+      kind: "BOOKING",
+      paymentId: s.paymentId,
+      postings,
+    }),
+  );
+  return { earningId: earning.id, orgEarningId };
+}
+
+/** Each refund journal's signed lines per account kind, oldest first, and every kind's net over all the payment's journals. */
+async function journalOf(paymentId: string) {
+  const entries = await prisma.ledgerEntry.findMany({
+    where: { transaction: { paymentId } },
+    orderBy: [{ transaction: { postedAt: "asc" } }, { createdAt: "asc" }],
+    select: {
+      direction: true,
+      amountPaise: true,
+      account: { select: { kind: true } },
+      transaction: { select: { id: true, kind: true } },
+    },
+  });
+  const stages = new Map<string, Record<string, number>>();
+  const net: Record<string, number> = {};
+  for (const e of entries) {
+    const signed = (e.direction === "DEBIT" ? 1 : -1) * Number(e.amountPaise);
+    net[e.account.kind] = (net[e.account.kind] ?? 0) + signed;
+    if (e.transaction.kind !== "REFUND") continue;
+    const stage = stages.get(e.transaction.id) ?? {};
+    stage[e.account.kind] = (stage[e.account.kind] ?? 0) + signed;
+    stages.set(e.transaction.id, stage);
+  }
+  return { stages: [...stages.values()], net };
+}
+
+const allNetZero = (net: Record<string, number>) =>
+  Object.fromEntries(Object.keys(net).map((k) => [k, 0]));
+
+async function earningOf(id: string) {
+  const row = await prisma.consultantEarnings.findUniqueOrThrow({
+    where: { id },
+    select: { status: true, refundedShareAmount: true },
+  });
+  return { status: row.status, refunded: Number(row.refundedShareAmount) };
+}
+
+/** Returns `sessions` and replays the same key, which must answer the same refund. */
+async function returnTwice(s: Seeded, sessions: number) {
+  const key = `ops:${randomUUID()}`;
+  const first = await returnSessions(s, sessions, key);
+  const replay = await returnSessions(s, sessions, key);
+  expect(replay.refundId).toBe(first.refundId);
+  return first;
+}
+
+describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", () => {
+  const ONE_THOUSAND = 100_000;
+  const EXPERT = 80_000;
+
+  it("two sessions then the last, each replayed, reverse every paisa of it and leave nothing to pay", async () => {
+    const s = await seedCreditSeat({ credit: ONE_THOUSAND, sessions: 3 });
+    const { earningId } = await seedPayable(s, {
+      credit: ONE_THOUSAND,
+      expert: EXPERT,
+    });
+
+    await returnTwice(s, 2);
+    await returnTwice(s, 1);
+
+    expect(await creditOf(s.paymentId)).toEqual({
+      consumed: 0,
+      restored: ONE_THOUSAND,
+    });
+    expect(await earningOf(earningId)).toEqual({
+      status: "REFUNDED",
+      refunded: EXPERT,
+    });
+    const { stages, net } = await journalOf(s.paymentId);
+    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([53_332, 26_668]);
+    expect(stages.map((j) => -j.PLATFORM_PROMO)).toEqual([66_666, 33_334]);
+    expect(net).toEqual(allNetZero(net));
+    expect(
+      (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
+    ).toBe(0);
+  });
+
+  it("three returns of one session each sum to the whole payable", async () => {
+    const s = await seedCreditSeat({ credit: ONE_THOUSAND, sessions: 3 });
+    const { earningId } = await seedPayable(s, {
+      credit: ONE_THOUSAND,
+      expert: EXPERT,
+    });
+
+    await returnTwice(s, 1);
+    await returnTwice(s, 1);
+    await returnTwice(s, 1);
+
+    expect(await earningOf(earningId)).toEqual({
+      status: "REFUNDED",
+      refunded: EXPERT,
+    });
+    const { stages, net } = await journalOf(s.paymentId);
+    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([
+      26_666, 26_666, 26_668,
+    ]);
+    expect(net).toEqual(allNetZero(net));
+  });
+
+  it("with GST, a coupon and an organisation share over seven sessions, returns of three, three and one close every account", async () => {
+    const s = await seedCreditSeat({
+      credit: ONE_THOUSAND,
+      sessions: 7,
+      taxPaise: 15_254,
+    });
+    const { earningId, orgEarningId } = await seedPayable(s, {
+      credit: ONE_THOUSAND,
+      expert: 70_001,
+      org: 9_999,
+      taxPaise: 15_254,
+      couponPaise: 5_001,
+    });
+
+    await returnTwice(s, 3);
+    await returnTwice(s, 3);
+    await returnTwice(s, 1);
+
+    expect(await earningOf(earningId)).toEqual({
+      status: "REFUNDED",
+      refunded: 70_001,
+    });
+    const org = await prisma.organizationEarnings.findUniqueOrThrow({
+      where: { id: orgEarningId! },
+      select: { status: true, refundedAmountPaise: true },
+    });
+    expect([org.status, Number(org.refundedAmountPaise)]).toEqual([
+      "REFUNDED",
+      9_999,
+    ]);
+    const { stages, net } = await journalOf(s.paymentId);
+    // Each stage posts its cumulative target less what is posted: never past the target.
+    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([
+      29_998, 29_999, 10_004,
+    ]);
+    expect(stages.map((j) => j.ORG_PAYABLE)).toEqual([4_285, 4_285, 1_429]);
+    expect(stages.map((j) => j.GST_PAYABLE)).toEqual([6_537, 6_537, 2_180]);
+    expect(stages.map((j) => -j.DISCOUNT)).toEqual([2_143, 2_143, 715]);
+    expect(net).toEqual(allNetZero(net));
+  });
+
+  it("with one session delivered, two returned leave exactly that session's share payable", async () => {
+    const s = await seedCreditSeat({
+      credit: ONE_THOUSAND,
+      sessions: 3,
+      delivered: 1,
+    });
+    const { earningId } = await seedPayable(s, {
+      credit: ONE_THOUSAND,
+      expert: EXPERT,
+    });
+
+    await returnTwice(s, 2);
+
+    expect(await earningOf(earningId)).toEqual({
+      status: "READY",
+      refunded: 53_332,
+    });
+    expect(
+      (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
+    ).toBe(EXPERT - 53_332);
+    const { stages } = await journalOf(s.paymentId);
+    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([53_332]);
+  });
 });

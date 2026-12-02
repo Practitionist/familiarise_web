@@ -768,7 +768,11 @@ export async function restoreSessionCredits(input: {
             refundId: refundRow.id,
             initiatedByUserId: input.initiatedByUserId,
             reason: input.reason,
-            share: { num: restoredPaise, den: creditValue },
+            share: {
+              before: creditValue - stillUsed,
+              after: creditValue - stillUsed + restoredPaise,
+              den: creditValue,
+            },
             completes,
           });
           if (completes) {
@@ -1018,17 +1022,30 @@ async function reverseFreeCreditSettlement(
     refundId: string;
     initiatedByUserId: string | null;
     reason: string;
-    /** #1771 K-5 — reverse only num/den of the booking (a partial credit return). */
-    share?: { num: number; den: number };
-    /** This return exhausts the credit, so it takes the DISCOUNT's exact remainder. */
+    /** A staged credit return: of `den` paise of credit, `before` was back before this stage and `after` is back with it. */
+    share?: { before: number; after: number; den: number };
+    /** This return exhausts the credit, so every leg takes its exact remainder. */
     completes?: boolean;
   },
 ): Promise<void> {
   const share = input.share;
-  const part = (paise: number) =>
+  const final = input.completes ?? !share;
+  /** `total` scaled to `restored` of the credit, floored; the whole of it without a share. */
+  const upTo = (total: number, restored: "before" | "after") =>
     share
-      ? Number((BigInt(paise) * BigInt(share.num)) / BigInt(share.den))
-      : paise;
+      ? Number((BigInt(total) * BigInt(share[restored])) / BigInt(share.den))
+      : restored === "after"
+        ? total
+        : 0;
+  // Each stage posts its cumulative target less what is already posted, so the
+  // stages never pass the target and the final one lands the exact whole.
+  const stage = (total: number, posted: number) =>
+    Math.max(
+      0,
+      final ? total - posted : Math.min(total, upTo(total, "after")) - posted,
+    );
+  // The funding legs move with the credit itself: earlier stages posted the target at `before`.
+  const fundingStage = (total: number) => stage(total, upTo(total, "before"));
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: input.paymentId },
     select: {
@@ -1075,19 +1092,18 @@ async function reverseFreeCreditSettlement(
   });
 
   // The tax-inclusive value the credits funded, which is what the invoice billed.
-  const promoTotal = part(
-    payment.legs.reduce(
-      (s, l) =>
-        l.source === "REFERRAL_CREDIT" && l.amountPaise > 0
-          ? s + l.amountPaise
-          : s,
-      0,
-    ),
+  const promoLegs = payment.legs.reduce(
+    (s, l) =>
+      l.source === "REFERRAL_CREDIT" && l.amountPaise > 0
+        ? s + l.amountPaise
+        : s,
+    0,
   );
+  const promoTotal = fundingStage(promoLegs);
   const discountBack =
-    promoTotal > 0
+    promoLegs > 0
       ? 0
-      : part(payment.originalAmount + (payment.taxAmount ?? 0));
+      : fundingStage(payment.originalAmount + (payment.taxAmount ?? 0));
 
   await mintConsumerCreditNote(tx, {
     paymentId: input.paymentId,
@@ -1108,7 +1124,11 @@ async function reverseFreeCreditSettlement(
   const appliedByEarning = new Map<string, number>();
   const consultantClawbacks = new Map<string, PendingConsultantClawback>();
   for (const earnings of payment.earnings) {
-    const delta = part(earnings.consultantSharePaise);
+    // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
+    const delta = stage(
+      earnings.consultantSharePaise,
+      earnings.refundedShareAmount,
+    );
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
     const reversal = await applyCappedEarningReversal(tx, earnings, delta);
@@ -1153,7 +1173,7 @@ async function reverseFreeCreditSettlement(
   // `appliedByOrgEarning` is the org twin of `appliedByEarning` above.
   const appliedByOrgEarning = new Map<string, number>();
   for (const orgEarn of payment.organizationEarnings) {
-    const orgDelta = part(orgEarn.orgSharePaise);
+    const orgDelta = stage(orgEarn.orgSharePaise, orgEarn.refundedAmountPaise);
     // #CASC — same shared CAS writer as the consultant rows (org column names);
     // it asserts the transition itself before writing.
     const orgReversal = await applyCappedOrgEarningReversal(
@@ -1191,28 +1211,35 @@ async function reverseFreeCreditSettlement(
     }
   }
 
+  // What earlier refund journals already posted to DISCOUNT and GST_PAYABLE.
+  const basis = await refundReversalBasis(
+    tx,
+    input.paymentId,
+    (paise) => upTo(paise, "after"),
+    final,
+  );
   // The counter-posting. Funding returns to PLATFORM_PROMO (the account the
   // REFERRAL_CREDIT legs were debited to); legacy pre-legs payments booked
   // their gross as DISCOUNT instead (#1003 shape).
   const credits: Posting[] = [];
-  if (promoTotal > 0) {
-    credits.push({
-      account: { kind: "PLATFORM_PROMO" },
-      direction: "CREDIT",
-      amountPaise: promoTotal,
-    });
+  if (promoLegs > 0) {
+    if (promoTotal > 0) {
+      credits.push({
+        account: { kind: "PLATFORM_PROMO" },
+        direction: "CREDIT",
+        amountPaise: promoTotal,
+      });
+    }
     // A coupon on a credit-funded booking was booked to DISCOUNT; it returns with the credits.
-    const { discountBackPaise } = await refundReversalBasis(
-      tx,
-      input.paymentId,
-      part,
-      input.completes ?? !share,
+    const couponBack = stage(
+      Math.max(basis.discountBookedPaise, 0),
+      basis.discountBookedPaise - basis.discountRemainingPaise,
     );
-    if (discountBackPaise > 0) {
+    if (couponBack > 0) {
       credits.push({
         account: { kind: "DISCOUNT" },
         direction: "CREDIT",
-        amountPaise: discountBackPaise,
+        amountPaise: couponBack,
       });
     }
   } else if (discountBack > 0) {
@@ -1238,7 +1265,7 @@ async function reverseFreeCreditSettlement(
   const gstRev =
     taxPaise > 0 && isPastGstCreditNoteCutoff(payment.createdAt)
       ? 0
-      : part(taxPaise);
+      : stage(taxPaise, basis.gstReversedPaise);
   // PLATFORM_FEE is the residual plug (cascade Step 9 convention): positive →
   // the platform gives back its fee slice; negative (discount gap between the
   // funding and the shares) → the fee credit absorbs the shortfall.
@@ -1246,7 +1273,7 @@ async function reverseFreeCreditSettlement(
 
   const debits: Posting[] = [];
   for (const earnings of payment.earnings) {
-    // APPLIED paise, not `part(consultantSharePaise)` (the request) — debiting
+    // APPLIED paise, not the stage requested — debiting
     // the payable for paise the CAS never applied is the ledger-vs-earnings
     // divergence `reconcile-ledgers` raises as EARNINGS_LEDGER_DRIFT.
     const delta = appliedByEarning.get(earnings.id) ?? 0;
@@ -1262,7 +1289,7 @@ async function reverseFreeCreditSettlement(
     }
   }
   for (const orgEarn of payment.organizationEarnings) {
-    // APPLIED paise, not `part(orgSharePaise)` (the request) — debiting the
+    // APPLIED paise, not the stage requested — debiting the
     // payable for paise the CAS never applied is the ledger-vs-earnings
     // divergence `reconcile-ledgers` raises as EARNINGS_LEDGER_DRIFT.
     const orgDelta = appliedByOrgEarning.get(orgEarn.id) ?? 0;
