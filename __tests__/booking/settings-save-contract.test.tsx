@@ -325,7 +325,7 @@ it("a held save refused as changed, whose reload is rejected, keeps the dialog a
 });
 
 /** The Availability form as the page mounts it: its profile is the loader's query data. */
-function renderUnderLoader(): FormHandle {
+function renderUnderLoader(client = new QueryClient()): FormHandle {
   const handle = { result: { current: null } } as unknown as FormHandle;
   function Probe({ consultant }: Readonly<{ consultant: TConsultantProfile }>) {
     const form = useConsultantSettingsForm(consultant, {
@@ -338,7 +338,7 @@ function renderUnderLoader(): FormHandle {
     return null;
   }
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <ConsultantSettingsLoader consultantId="cp-1">
         {(consultant) => <Probe consultant={consultant} />}
       </ConsultantSettingsLoader>
@@ -483,4 +483,28 @@ it("a schedule type switched by another tab mid-save reloads the hours like any 
   expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
   const availability = await nextSaveSends(form);
   expect(availability?.digest).toBe(LATEST);
+});
+
+it("a refetch of the profile under an open form keeps the digest of the hours the form was loaded from", async () => {
+  reloadAnswers = ["loaded"];
+  const client = new QueryClient();
+  const form = renderUnderLoader(client);
+  await waitFor(() =>
+    expect(form.result.current?.weeklySlots.tuesday?.[0]).toMatchObject({
+      startTime: "10:00",
+    }),
+  );
+
+  // The loader's query refetches (a reconnect) and reads hours another tab saved.
+  await act(async () => {
+    await client.refetchQueries();
+  });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
+      startTime: "18:00",
+    }),
+  );
+  const availability = await nextSaveSends(form);
+
+  expect(availability?.digest).toBe(LOADED);
 });

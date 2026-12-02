@@ -146,11 +146,12 @@ export function useConsultantSettingsForm(
   >(null);
   useEffect(() => () => dismissReloadFailed?.(), [dismissReloadFailed]);
 
+  // The digest is not taken from a refetched profile: it changes only with the
+  // whole form (`loadLatest`), so a save from these hours stays checked against what was loaded.
   useEffect(() => {
     if (!timezoneLoading && timezone) {
       setWeeklySlots(getInitialWeeklySlots(consultant));
       setCustomSlots(getInitialCustomSlots(consultant, timezone));
-      setAvailabilityDigest(consultant.availabilityDigest);
     }
   }, [consultant, timezone, timezoneLoading]);
 
