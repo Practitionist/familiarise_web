@@ -15,7 +15,8 @@ const prose = (file: string) =>
   readFileSync(join(process.cwd(), file), "utf8")
     .replace(/\s+/g, " ")
     .replaceAll("&apos;", "'")
-    .replaceAll("&quot;", '"');
+    .replaceAll("&quot;", '"')
+    .replaceAll('\\"', '"');
 
 const refundPolicy = prose("app/(pages)/refund/page.tsx");
 const noShowsArticle = supportArticles
@@ -52,6 +53,35 @@ it.each(SURFACES)(
     expect(text).toMatch(/class[^.]*(make-up|replacement session)/i);
     expect(text).toMatch(
       /webinar[^.]*refunded automatically,? 14 days after we confirm/i,
+    );
+  },
+);
+
+it.each(SURFACES)(
+  "%s never promises a class refund for a make-up that merely goes unused",
+  (_surface, text) => {
+    expect(text).not.toMatch(/goes unused/i);
+  },
+);
+
+const CHOOSE_REFUND =
+  'choose "Can\'t make it — refund this session" on your booking before the make-up starts';
+
+it.each(
+  SURFACES.filter(([surface]) =>
+    [
+      "the no-shows help article",
+      "the learner's 'expert never showed up' answer",
+      "the home page FAQ",
+    ].includes(surface),
+  ),
+)(
+  "%s tells a class learner to choose the refund before the make-up starts, and that a missed make-up is not refunded",
+  (_surface, text) => {
+    expect(text).toContain(CHOOSE_REFUND);
+    expect(text).toMatch(/make-up you miss without choosing is not refunded/);
+    expect(text).toMatch(
+      /no make-up is scheduled within 14 days, (that|the) session is refunded automatically/,
     );
   },
 );
