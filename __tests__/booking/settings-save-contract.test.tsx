@@ -459,3 +459,28 @@ it("with the toast closed, the page's own reset button loads the latest hours an
     LATEST_WEEKLY_ON_THE_WIRE,
   );
 });
+
+it("a schedule type switched by another tab mid-save reloads the hours like any newer hours", async () => {
+  saveAnswer = {
+    status: 409,
+    body: {
+      error: "Your schedule type changed in another tab. Reload and try again.",
+      code: "SCHEDULE_SWITCH_CONFLICT",
+    },
+  };
+  const form = renderForm({ scheduleSwitch: true, hours: true });
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday).toHaveLength(1),
+  );
+
+  await submit(form);
+
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
+      startTime: "18:00",
+    }),
+  );
+  expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+});

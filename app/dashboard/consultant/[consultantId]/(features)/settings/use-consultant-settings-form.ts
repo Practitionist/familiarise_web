@@ -57,8 +57,11 @@ export const HOURS_RELOAD_FAILED_MESSAGE =
   "We couldn't load the latest hours, so nothing can be saved yet. Load them again to continue.";
 export const HOURS_RELOAD_ACTION = "Load latest hours";
 
+/** A schedule type switched by another tab mid-save makes this form's hours stale too. */
 const isHoursChanged = (error: unknown) =>
-  error instanceof ApiResponseError && error.code === AVAILABILITY_CHANGED.code;
+  error instanceof ApiResponseError &&
+  (error.code === AVAILABILITY_CHANGED.code ||
+    error.code === "SCHEDULE_SWITCH_CONFLICT");
 
 /** The first slot problems as the toast lists them, or null when every slot is valid. */
 function slotsRefusal(slots: SlotsType): string | null {
