@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { heartbeatResultSchema } from "@/lib/observability/heartbeat";
 import { releaseLagSchema } from "@/lib/observability/release-lag";
 
 /** The registry slug and run-row name of the daily ops digest. */
@@ -16,7 +17,7 @@ const standingSkipSchema = z.object({
 /** The digest's run-row summary; `/api/health/jobs` parses it instead of recomputing. */
 const opsDigestSummarySchema = z.object({
   success: z.boolean(),
-  heartbeat: z.enum(["pinged", "pinged-fail", "ping-failed", "not-configured"]),
+  heartbeat: heartbeatResultSchema,
   headline: z.string(),
   newItems: count,
   standingItems: count,

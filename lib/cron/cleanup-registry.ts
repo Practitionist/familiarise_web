@@ -2445,6 +2445,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             await import("@/lib/observability/ingest-alert");
           const { checkSentryQuota } =
             await import("@/lib/observability/quota-alert");
+          const { pingBetterStackHeartbeat } =
+            await import("@/lib/observability/heartbeat");
           // Fail-open: a read-only vendor probe whose repeat costs one stats read.
           return withCronLock(
             "sentry-ingest-canary",
@@ -2452,9 +2454,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             async () => {
               const check = await checkSentryIngest(token);
               const healthy = isIngestHealthy(check);
-              const alerted = healthy
-                ? false
-                : await sendSentryIngestAlert(check);
+              // An unreadable verdict sends no ping, so the heartbeat's grace window pages it.
+              const [alerted, heartbeat] = await Promise.all([
+                healthy ? false : sendSentryIngestAlert(check),
+                check.verdict === "stats-unreadable"
+                  ? null
+                  : pingBetterStackHeartbeat(
+                      process.env.BETTERSTACK_CANARY_HEARTBEAT_URL,
+                      healthy,
+                    ),
+              ]);
               // After the page: the 70% warning must not spend the ceiling ahead of it.
               const quota = await checkSentryQuota();
               return {
@@ -2463,6 +2472,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                 accepted: check.accepted,
                 rejections: check.rejections,
                 alerted,
+                heartbeat,
                 detail: describeIngest(check),
                 quota,
               };

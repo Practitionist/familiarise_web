@@ -257,6 +257,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
   });
   const financialScope = financialPaymentScope(supportCase);
   const payment = await tx.payment.findFirst({
+    relationLoadStrategy: "join",
     where: {
       ...financialScope,
       id: paymentId,
