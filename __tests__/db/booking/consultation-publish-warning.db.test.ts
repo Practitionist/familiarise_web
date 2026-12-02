@@ -111,3 +111,34 @@ it("does not warn for a draft, and warns when that draft is published", async ()
     "SESSION_LONGER_THAN_WINDOWS",
   ]);
 });
+
+it.each([
+  ["ended yesterday", -20 * HOUR_MS],
+  ["started an hour ago", -HOUR_MS],
+])(
+  "warns when the only 2-hour window %s, with less than a session still ahead",
+  async (_when, startOffsetMs) => {
+    const host = await seedHost();
+    await prisma.consultantProfile.update({
+      where: { id: host.consultantProfileId },
+      data: { scheduleType: "CUSTOM" },
+    });
+    const startsAt = new Date(
+      Math.floor((Date.now() + startOffsetMs) / (30 * 60_000)) * 30 * 60_000,
+    );
+    await prisma.availabilityWindowCustom.create({
+      data: {
+        consultantProfileId: host.consultantProfileId,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 2 * HOUR_MS),
+      },
+    });
+
+    const res = await publish(host, "PUBLISHED");
+
+    expect(res.status).toBe(201);
+    expect(res.body.feasibilityWarnings?.map((w) => w.code)).toEqual([
+      "SESSION_LONGER_THAN_WINDOWS",
+    ]);
+  },
+);

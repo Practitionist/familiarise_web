@@ -105,6 +105,18 @@ export interface FeasibilityReport {
 const ceilAtom = (ms: number) => Math.ceil(ms / ATOM_MS) * ATOM_MS;
 const floorAtom = (ms: number) => Math.floor(ms / ATOM_MS) * ATOM_MS;
 
+/** The longest whole run of half-hour atoms in `spans`, in minutes. */
+function longestSpanMinutes(spans: readonly TimeSpan[]): number {
+  return spans.reduce(
+    (longest, span) =>
+      Math.max(
+        longest,
+        (floorAtom(span.endMs) - ceilAtom(span.startMs)) / 60_000,
+      ),
+    0,
+  );
+}
+
 /** Merge overlapping or touching spans; input order does not matter. */
 export function mergeSpans(spans: readonly TimeSpan[]): TimeSpan[] {
   const sorted = spans
@@ -275,14 +287,7 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.weeks * 7,
   );
 
-  const longestWindowMinutes = windows.reduce(
-    (longest, span) =>
-      Math.max(
-        longest,
-        (floorAtom(span.endMs) - ceilAtom(span.startMs)) / 60_000,
-      ),
-    0,
-  );
+  const longestWindowMinutes = longestSpanMinutes(windows);
 
   const publishedByDay = sessionsByStartDay(
     windows,
@@ -611,7 +616,7 @@ const durationWords = (minutes: number) => {
 
 /**
  * The expert's warning when no open window holds one whole session: a session
- * cannot span two windows, so no learner can book it until a longer one opens.
+ * cannot span a gap in the open hours, so no learner can book it until a longer window opens.
  */
 export function sessionLongerThanWindowsWarning(
   sessionMinutes: number,
@@ -637,27 +642,18 @@ export async function consultationPublishWarnings(
   params: { consultantProfileId: string; sessionMinutes: number },
   now: Date = new Date(),
 ): Promise<FeasibilityReason[]> {
-  const owner = await db.consultantProfile.findUnique({
-    where: { id: params.consultantProfileId },
-    select: { user: { select: { timezone: true } } },
-  });
-  const report = await assessExpertFeasibility(
+  const nowMs = now.getTime();
+  const toMs = nowMs + (PLAN_FEASIBILITY_WEEKS * 7 + 1) * DAY_MS;
+  const { windows } = await readFeasibilitySpans(
     db,
-    {
-      consultantProfileId: params.consultantProfileId,
-      zone: resolveSchedulingTimezone(owner?.user?.timezone),
-      sessionMinutes: params.sessionMinutes,
-      sessionsPerWeek: 1,
-      perDayCap: 1,
-      notBeforeMs: now.getTime(),
-      weeks: PLAN_FEASIBILITY_WEEKS,
-      countBookings: false,
-    },
+    params.consultantProfileId,
+    { fromMs: nowMs - DAY_MS, toMs },
     now,
   );
+  // Only the open time still ahead can be booked: a window already under way counts from now.
   const warning = sessionLongerThanWindowsWarning(
     params.sessionMinutes,
-    report.longestWindowMinutes,
+    longestSpanMinutes(clip(mergeSpans(windows), nowMs, toMs)),
   );
   return warning ? [warning] : [];
 }
