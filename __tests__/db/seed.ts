@@ -70,7 +70,8 @@ export async function lockReferenceCounter() {
   return Prisma.sql`SELECT year FROM support_case_counters WHERE year = ${year} FOR UPDATE`;
 }
 
-async function waitForLockWaiters(count: number): Promise<void> {
+/** Resolves once `count` sessions in this database are waiting on a lock. */
+export async function waitForLockWaiters(count: number): Promise<void> {
   const deadline = Date.now() + 10_000;
   for (;;) {
     const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
