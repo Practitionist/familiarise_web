@@ -166,6 +166,9 @@
     "deepmerge-ts": "^8.0.2",
     "seroval": "^1.6.8",
     "source-map-js": "^1.2.2",
-    "effect": "^3.22.5"
+    "effect": "^3.22.5",
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    }
   }
 }

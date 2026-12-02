@@ -31,6 +31,7 @@ const mockFindUnique = jest.fn();
 const mockUserFindMany = jest.fn();
 const mockCaptureException = jest.fn();
 const mockPostOpsChat = jest.fn();
+const mockFindMany = jest.fn();
 
 jest.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
@@ -52,6 +53,7 @@ jest.mock("../../lib/prisma", () => {
     updateMany: (...args: unknown[]) => mockUpdateMany(...args),
     createMany: (...args: unknown[]) => mockCreateMany(...args),
     findUnique: (...args: unknown[]) => mockFindUnique(...args),
+    findMany: (...args: unknown[]) => mockFindMany(...args),
   };
   return {
     __esModule: true,
@@ -65,6 +67,12 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
+
+jest.mock("../../lib/cron/with-cron-lock", () => ({
+  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
+    fn(),
+}));
 
 jest.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => mockPostOpsChat(...args),
@@ -88,6 +96,7 @@ import {
 } from "@/lib/novu/outbox";
 import { PROVIDER_REPLAY_WINDOW_MS } from "@/lib/retry/provider-window";
 import {
+  drainNotificationOutbox,
   runNotificationDrainTick,
   URGENT_WORKFLOWS,
   type NotificationOutboxStore,
@@ -963,6 +972,129 @@ describe("conditional writes, rate limits and the replay window", () => {
   });
 });
 
+describe("auth rejections and workflow_not_found", () => {
+  const keyRejected = (statusCode: number) =>
+    Object.assign(new Error("Unauthorized"), {
+      statusCode,
+      body: '{"message":"API Key not found"}',
+    });
+
+  it.each([
+    [401, "API Key not found", null],
+    [403, "Forbidden", null],
+    [422, "workflow_not_found", "workflow_not_found"],
+    [404, "Subscriber not found", "http_404"],
+    [400, "Bad Request", "http_400"],
+  ])("classifies %i %s as %s", (status, message, reason) => {
+    expect(terminalTriggerReason(status, message)).toBe(reason);
+  });
+
+  it("retries a relay 401 on the backoff instead of dead-lettering it", async () => {
+    const now = Date.now();
+    mockTrigger.mockRejectedValue(keyRejected(401));
+
+    const result = await attemptTrigger(row(), { relay: true, now: () => now });
+
+    expect(result).toMatchObject({ success: false, outcome: "RETRY" });
+    expect(settleData()).toMatchObject({
+      status: "RETRY",
+      attempts: 1,
+      nextRetryAt: new Date(now + 5 * 60_000),
+    });
+  });
+
+  it("dead-letters a relay 401 once as exhausted at the attempt cap", async () => {
+    mockTrigger.mockRejectedValue(keyRejected(401));
+
+    const result = await attemptTrigger(
+      row({ status: "RETRY", attempts: 4, firstAttemptAt: new Date() }),
+      { relay: true },
+    );
+
+    expect(result).toMatchObject({ success: false, outcome: "DEAD_LETTER" });
+    expect(settleData()).toMatchObject({ status: "DEAD_LETTER", attempts: 5 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
+      level: "error",
+      fingerprint: ["novu-trigger-exhausted", "appointment-booked"],
+    });
+  });
+
+  it("leaves an inline 401 PENDING without a Sentry capture", async () => {
+    mockTrigger.mockRejectedValue(keyRejected(401));
+
+    const result = await attemptTrigger(row());
+
+    expect(result).toMatchObject({ success: false, outcome: "PENDING" });
+    expect(settleData()).not.toHaveProperty("status");
+    expect(mockCaptureException).not.toHaveBeenCalled();
+  });
+
+  it("drops only a bulk event refused as workflow_not_found, and retries one whose subscriber is missing", async () => {
+    mockTriggerBulk.mockResolvedValueOnce({
+      headers: {},
+      result: [
+        refusedWith("error", ["workflow_not_found"]),
+        refusedWith("error", ["Subscriber not found"]),
+      ],
+    });
+
+    const result = await attemptTrigger(
+      row({
+        kind: "MULTI",
+        status: "RETRY",
+        attempts: 1,
+        recipients: ["u1", "u2"],
+        firstAttemptAt: new Date(Date.now() - 60_000),
+      }),
+      { relay: true },
+    );
+
+    expect(result).toMatchObject({
+      outcome: "RETRY",
+      terminalSplit: expect.stringContaining("workflow_not_found"),
+    });
+    expect(settleData()).toMatchObject({ status: "RETRY", recipients: ["u2"] });
+    expect(insertedRows()).toEqual([
+      expect.objectContaining({ recipients: ["u1"], status: "DEAD_LETTER" }),
+    ]);
+  });
+
+  it("retries a bulk event whose separate messages only read as a missing workflow when joined", async () => {
+    mockTriggerBulk.mockResolvedValueOnce({
+      headers: {},
+      result: [
+        refusedWith("error", [
+          "Workflow execution was throttled",
+          "Subscriber not found",
+        ]),
+        refusedWith("error", [
+          "Workflow execution was throttled",
+          "Subscriber not found",
+        ]),
+      ],
+    });
+
+    const result = await attemptTrigger(
+      row({
+        kind: "MULTI",
+        status: "RETRY",
+        attempts: 1,
+        recipients: ["u1", "u2"],
+        firstAttemptAt: new Date(Date.now() - 60_000),
+      }),
+      { relay: true },
+    );
+
+    expect(result).toMatchObject({ outcome: "RETRY" });
+    expect(settleData()).toMatchObject({
+      status: "RETRY",
+      recipients: ["u1", "u2"],
+    });
+    expect(insertedRows()).toEqual([]);
+  });
+});
+
 describe("runNotificationDrainTick", () => {
   const now = new Date("2026-09-15T09:00:00Z");
   const due = {
@@ -1078,6 +1210,66 @@ describe("runNotificationDrainTick", () => {
     // The probe row, then one wave of five; r2's 429 stops the rest.
     expect(attempt).toHaveBeenCalledTimes(6);
     expect(result).toMatchObject({ scanned: 6, sent: 5, retried: 1 });
+  });
+});
+
+describe("registered drain with a rejected Novu key", () => {
+  const keyRejected = () =>
+    Object.assign(new Error("Unauthorized"), {
+      statusCode: 401,
+      body: '{"message":"API Key not found"}',
+    });
+
+  /** The urgent query finds nothing; the routine query finds `rows`. */
+  const dueRows = (rows: StagedTrigger[]) =>
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
+
+  it("reports one drain-outbox warning on a retry tick and never the per-row fingerprint", async () => {
+    mockTrigger.mockRejectedValue(keyRejected());
+    dueRows([row()]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, retried: 1, deadLettered: 0 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    const [error, context] = mockCaptureException.mock.calls[0];
+    expect(error.message).toContain(
+      "1 failure(s) (0 dead-lettered, 1 retried)",
+    );
+    expect(context).toMatchObject({
+      level: "warning",
+      tags: { subsystem: "novu", op: "drain-outbox" },
+    });
+    expect(context.tags).not.toHaveProperty("outbox_dead_letter");
+    expect(context).not.toHaveProperty("fingerprint");
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
+  });
+
+  it("reports one drain-outbox error tagged outbox_dead_letter on the tick that exhausts the row", async () => {
+    mockTrigger.mockRejectedValue(keyRejected());
+    dueRows([
+      row({ status: "RETRY", attempts: 4, firstAttemptAt: new Date() }),
+    ]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, retried: 0, deadLettered: 1 });
+    expect(settleData()).toMatchObject({ status: "DEAD_LETTER", attempts: 5 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    const [error, context] = mockCaptureException.mock.calls[0];
+    expect(error.message).toContain(
+      "1 failure(s) (1 dead-lettered, 0 retried)",
+    );
+    expect(context).toMatchObject({
+      level: "error",
+      tags: {
+        subsystem: "novu",
+        op: "drain-outbox",
+        outbox_dead_letter: "true",
+      },
+    });
+    expect(context).not.toHaveProperty("fingerprint");
+    expect(mockPostOpsChat).toHaveBeenCalledTimes(1);
   });
 });
 
