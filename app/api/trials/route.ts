@@ -647,6 +647,13 @@ export async function POST(request: NextRequest) {
               if (settings.acceptingRequests === false) {
                 throw expertPausedError();
               }
+              // The lead and the pay deadline are decided once every lock wait is over.
+              const decidedAt = new Date();
+              assertRequestLeadFits(
+                subscriptionPlan.trialPriceInPaise ?? 0,
+                startsAt,
+                decidedAt,
+              );
               const atCapacity = await capacityRefusal(tx, {
                 id: consultantProfileId,
                 maxOpenRequests: settings.maxOpenRequests,
@@ -669,6 +676,7 @@ export async function POST(request: NextRequest) {
                 agreedPricePaise: subscriptionPlan.trialPriceInPaise,
                 startsAt,
                 endsAt,
+                now: decidedAt,
               });
               // The confirmation notices commit with the booking.
               const notices = prepared

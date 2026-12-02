@@ -642,6 +642,9 @@ export async function POST(req: NextRequest) {
                 code: "REQUEST_NOT_OFFERED",
               });
             }
+            // The lead is decided again once every lock wait is over.
+            const decidedAt = new Date();
+            assertRequestLeadFits(consultationPlan.price, startTime, decidedAt);
             const atCapacity = await capacityRefusal(tx, {
               id: consultantProfileId,
               maxOpenRequests: settings.maxOpenRequests,

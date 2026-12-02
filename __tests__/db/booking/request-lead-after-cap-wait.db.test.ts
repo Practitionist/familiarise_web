@@ -1,0 +1,276 @@
+/**
+ * A priced request or trial that passes the two-hour lead early and then waits
+ * for the expert's request-cap lock is decided again at the time the lock is
+ * granted: past the lead by then, it is refused and nothing is held or minted.
+ */
+import "./harness-request-doors";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import {
+  HOUR_MS,
+  futureAt,
+  seedConsultee,
+  seedHost,
+  type SeededConsultee,
+  type SeededHost,
+} from "./harness";
+import { publishEveryHour, seedBuyer } from "./harness-host";
+import { sessionUser } from "./harness-edges";
+
+jest.mock("../../../lib/payments/index", () => ({
+  __esModule: true,
+  createPaymentIntent: jest.fn(async () => {
+    const id = `order_${globalThis.crypto.randomUUID()}`;
+    return { id, client_secret: id };
+  }),
+  cancelPaymentIntent: jest.fn(async () => undefined),
+}));
+
+import { createPaymentIntent } from "../../../lib/payments/index";
+import { POST as requestTrial } from "../../../app/api/trials/route";
+import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
+
+/** Only the application's clock is moved; timers and the database's clock stay real. */
+const ONLY_DATE: Parameters<typeof jest.useFakeTimers>[0] = {
+  doNotFake: [
+    "hrtime",
+    "nextTick",
+    "performance",
+    "queueMicrotask",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "requestIdleCallback",
+    "cancelIdleCallback",
+    "setImmediate",
+    "clearImmediate",
+    "setInterval",
+    "clearInterval",
+    "setTimeout",
+    "clearTimeout",
+  ],
+};
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+/**
+ * Holds the expert's request-cap advisory key on a second connection while
+ * `send` runs, until the request's backend is seen waiting on it; then moves
+ * the application clock to `grantedAt` and releases the key.
+ */
+async function sendBehindCapLock<T>(
+  consultantProfileId: string,
+  grantedAt: Date,
+  send: () => Promise<T>,
+): Promise<T> {
+  const holder = new Client({ connectionString: process.env.DATABASE_URL });
+  await holder.connect();
+  const key = `request-cap:${consultantProfileId}`;
+  try {
+    await holder.query("SELECT pg_advisory_lock(hashtextextended($1, 42))", [
+      key,
+    ]);
+    const sent = send();
+    let waiting = false;
+    for (let i = 0; i < 1_000 && !waiting; i += 1) {
+      const { rows } = await holder.query<{ waiting: boolean }>(`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks
+          WHERE locktype = 'advisory' AND NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS waiting`);
+      waiting = rows[0]?.waiting === true;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(waiting).toBe(true);
+    jest.setSystemTime(grantedAt);
+    await holder.query("SELECT pg_advisory_unlock(hashtextextended($1, 42))", [
+      key,
+    ]);
+    return await sent;
+  } finally {
+    await holder.end();
+  }
+}
+
+/** A noon session, and the clock two hours and one second before and after its lead edge. */
+function noonAndClocks() {
+  const startsAt = futureAt(3, 12);
+  return {
+    startsAt,
+    early: new Date(startsAt.getTime() - 2 * HOUR_MS - 1_000),
+    granted: new Date(startsAt.getTime() - 2 * HOUR_MS + 1_000),
+  };
+}
+
+/** Bells and emails staged for either party. */
+async function stagedNotices(userIds: string[]) {
+  const [bells, emails] = await Promise.all([
+    prisma.notificationOutbox.count({
+      where: { recipients: { hasSome: userIds } },
+    }),
+    prisma.failedEmail.count({ where: { deliveryUserId: { in: userIds } } }),
+  ]);
+  return bells + emails;
+}
+
+const heldOccurrences = (host: SeededHost) =>
+  prisma.appointmentOccurrence.count({
+    where: { consultantProfileId: host.consultantProfileId },
+  });
+
+describe("a priced 1:1 request that waits for the cap lock", () => {
+  it("is refused as too soon when the lock is granted past the lead", async () => {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    await prisma.consultantProfile.update({
+      where: { id: host.consultantProfileId },
+      data: { acceptingRequests: true, bookingMode: "REQUEST" },
+    });
+    const plan = await prisma.consultationPlan.create({
+      data: {
+        title: "Noon consultation",
+        price: BigInt(150_000),
+        consultantProfileId: host.consultantProfileId,
+        durationInHours: 1,
+      },
+    });
+    const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
+      where: { consultantProfileId: host.consultantProfileId },
+      select: { id: true },
+    });
+    const consultee: SeededConsultee = await seedConsultee();
+    sessionUser.current = { id: consultee.userId };
+    const { startsAt, early, granted } = noonAndClocks();
+    jest.useFakeTimers({ ...ONLY_DATE, now: early });
+
+    const res = await sendBehindCapLock(
+      host.consultantProfileId,
+      granted,
+      async () => {
+        const out = await requestForApproval(
+          new NextRequest(
+            "https://x.test/api/scheduling/request-for-approval",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": randomUUID(),
+              },
+              body: JSON.stringify({
+                consultantProfileId: host.consultantProfileId,
+                consultationPlanId: plan.id,
+                availabilityWindowCustomId: row.id,
+                startsAt: startsAt.toISOString(),
+                endsAt: new Date(startsAt.getTime() + HOUR_MS).toISOString(),
+              }),
+            },
+          ),
+        );
+        return {
+          status: out.status,
+          code: ((await out.json()) as { code?: string }).code,
+        };
+      },
+    );
+    jest.useRealTimers();
+
+    expect({
+      ...res,
+      requests: await prisma.consultation.count({
+        where: { consultationPlanId: plan.id },
+      }),
+      held: await heldOccurrences(host),
+      notices: await stagedNotices([host.userId, consultee.userId]),
+    }).toEqual({
+      status: 409,
+      code: "REQUEST_TOO_SOON",
+      requests: 0,
+      held: 0,
+      notices: 0,
+    });
+  }, 30_000);
+});
+
+describe("a paid trial that waits for the cap lock", () => {
+  it("is refused as too soon when the lock is granted past the lead, and no order is minted", async () => {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    const plan = await prisma.subscriptionPlan.create({
+      data: {
+        title: "Trial plan",
+        price: BigInt(400_000),
+        consultantProfileId: host.consultantProfileId,
+        sessionsPerWeek: 1,
+        durationInMonths: 1,
+        sessionDurationInHours: 1,
+        totalSessions: 4,
+        trialEnabled: true,
+        trialDurationMinutes: 30,
+        trialPriceInPaise: BigInt(50_000),
+      },
+    });
+    const buyer = await seedBuyer();
+    sessionUser.current = {
+      id: buyer.userId,
+      role: "CONSULTEE",
+      consulteeProfileId: buyer.consulteeProfileId,
+      consultantProfileId: null,
+      name: "Buyer",
+    };
+    jest.mocked(createPaymentIntent).mockClear();
+    const { startsAt, early, granted } = noonAndClocks();
+    jest.useFakeTimers({ ...ONLY_DATE, now: early });
+
+    const res = await sendBehindCapLock(
+      host.consultantProfileId,
+      granted,
+      async () => {
+        const out = await requestTrial(
+          new NextRequest("http://localhost/api/trials", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              consulteeProfileId: buyer.consulteeProfileId,
+              consultantProfileId: host.consultantProfileId,
+              subscriptionPlanId: plan.id,
+              slot: {
+                startsAt: startsAt.toISOString(),
+                endsAt: new Date(
+                  startsAt.getTime() + 30 * 60_000,
+                ).toISOString(),
+              },
+            }),
+          }),
+        );
+        return {
+          status: out.status,
+          code: ((await out.json()) as { code?: string }).code,
+        };
+      },
+    );
+    jest.useRealTimers();
+
+    expect({
+      ...res,
+      trials: await prisma.trial.count({
+        where: { subscriptionPlanId: plan.id },
+      }),
+      held: await heldOccurrences(host),
+      notices: await stagedNotices([host.userId, buyer.userId]),
+      payments: await prisma.payment.count({ where: { userId: buyer.userId } }),
+      ordersMinted: jest.mocked(createPaymentIntent).mock.calls.length,
+    }).toEqual({
+      status: 409,
+      code: "REQUEST_TOO_SOON",
+      trials: 0,
+      held: 0,
+      notices: 0,
+      payments: 0,
+      ordersMinted: 0,
+    });
+  }, 30_000);
+});

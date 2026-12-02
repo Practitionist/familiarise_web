@@ -299,11 +299,13 @@ Redis is the fast refusal before a transaction opens. Inside the transaction the
 **Lock order across a transaction.** The Redis tiers keep their order (below) and all come before the transaction. Inside it:
 
 1. Host-time advisory try-locks. They never wait, so they can hold but never queue.
-2. Waiting advisory locks: the allocator's per-event lock (`guardAllocationInTx`) and the per-plan tranche lock (`lockPlanTranches`, completion paths only).
+2. Waiting advisory locks: the allocator's per-event lock (`guardAllocationInTx`), the per-plan tranche lock (`lockPlanTranches`, completion paths only), and the expert's request-cap lock (`lockRequestCapInTx` in `lib/booking/request-caps.ts`, `request-cap:<consultantProfileId>`). The request and trial doors take the cap lock after their host and learner time try-locks and before the expert's standing read and the open-request count, so two requests to one expert count one after the other even when the Redis lease is lost.
 3. Row locks: the plan row (`lockPlanForAllocation`, `lockPlanForMove`), the expert's standing read `FOR SHARE`, then the writer's own rows.
 4. Compare-and-set writes.
 
 A deadlock needs a cycle of waits. Step 1 never waits, and no writer takes a host-time atom after step 2 or 3, so a writer queued at step 2 or 3 never holds something another writer is waiting for at step 1.
+
+**The lead is decided after the waits.** A request can pass its lead check before the transaction and then wait at steps 2 and 3. So the request and trial doors take one decision time once the standing read returns and run `assertRequestLeadFits` again with it, before the cap count and the hold write; the trial derives its pay deadline from the same time. Example: a learner asks at 09:59:59 for a ₹1,500 consultation at 12:00. The early check passes (two hours and one second ahead), the cap lock is granted at 10:00:01, and the request is refused with 409 `REQUEST_TOO_SOON` instead of holding a time that no approval could still open a pay link for. The early check stays, for a fast refusal.
 
 **Writers.**
 
