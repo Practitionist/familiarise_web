@@ -135,14 +135,18 @@ Three pieces set and check it.
    code issues one; tests do so only on a private connection to the disposable
    database.
 3. **The check.** `scripts/ci/check-db-sidecars.ts` reads
-   `scripts/db/session-time-zone.ts` and fails, naming `npm run db:sidecars` as
-   the fix, unless the session's zone is `UTC` or `Etc/UTC` and the database's
-   own setting in `pg_db_role_setting` is UTC. On a direct connection the
-   start-up option makes the session UTC whatever the database says, so the
-   database half is what proves the sidecar there (CI's `db-guards`). Through
-   the pooled `DATABASE_URL` (the owner's `db:push` and the daily
-   `db-live-drift.yml`) the session half sees what production sees, including a
-   role-level `ALTER ROLE … SET timezone`, which would override the database's.
+   `scripts/db/session-time-zone.ts` and fails unless the session's zone is
+   `UTC` or `Etc/UTC`, the database's own setting in `pg_db_role_setting` is
+   UTC, and the connecting role sets no other zone of its own, for every
+   database or for this one (`ALTER ROLE … SET timezone`), which would override
+   the database's for every session that role opens. Each failure names its
+   fix: `npm run db:sidecars` for the database, and for a role
+   `ALTER ROLE … RESET timezone`, which the sidecars cannot clear. On a direct
+   connection the start-up option makes the session UTC whatever the database
+   and the role say, so the catalog halves are what prove the setting there
+   (CI's `db-guards`). Through the pooled `DATABASE_URL` (the owner's
+   `db:push` and the daily `db-live-drift.yml`) the session half sees what
+   production sees.
 
 A new database or Supabase project gets the setting from `npm run db:push`,
 which runs `db:sidecars` and then the check. See the check pass before any

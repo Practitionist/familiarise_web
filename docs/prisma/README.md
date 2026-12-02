@@ -69,7 +69,8 @@ local database and Supabase's `postgres`. `npm run db:sidecars` applies it with
 the other sidecars (`scripts/db/apply-sidecars.ts --database-settings` applies
 it alone). It reaches new sessions only, so reconnect after applying it. The
 check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's
-zone and the database's own setting are both UTC, and names the fix.
+zone and the database's own setting are both UTC and the connecting role sets
+no other zone of its own, and names the fix for each.
 
 `lib/prisma.ts` also asks for UTC in the connection's start-up options, which a
 direct connection (local Postgres, CI) honours and Supabase's transaction pooler

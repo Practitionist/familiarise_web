@@ -8,7 +8,9 @@ import path from "node:path";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import { Pool } from "pg";
+import { randomUUID } from "node:crypto";
+
+import { Client, Pool } from "pg";
 
 import prisma from "../../lib/prisma";
 import { applySidecarStatements } from "../../scripts/db/apply-sidecar-statements";
@@ -227,5 +229,54 @@ describe("a session in Asia/Kolkata", () => {
     expect(
       Math.abs(kolkataRow.now.getTime() - KOLKATA_OFFSET_MS - Date.now()),
     ).toBeLessThan(60_000);
+  });
+});
+
+describe("a login role with its own time zone", () => {
+  const role = `tz_probe_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const password = randomUUID();
+
+  beforeAll(async () => {
+    await prisma.$executeRawUnsafe(
+      `CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`,
+    );
+    await prisma.$executeRawUnsafe(
+      `ALTER ROLE "${role}" SET timezone TO 'Asia/Kolkata'`,
+    );
+  });
+
+  afterAll(async () => {
+    await prisma.$executeRawUnsafe(`DROP ROLE IF EXISTS "${role}"`);
+  });
+
+  async function checkAs(options?: string) {
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    url.username = role;
+    url.password = password;
+    const client = new Client({ connectionString: url.toString(), options });
+    await client.connect();
+    try {
+      const tz = await readSessionTimeZone((sql) =>
+        client.query(sql).then((r) => r.rows),
+      );
+      return { tz, problems: sessionTimeZoneProblems(tz) };
+    } finally {
+      await client.end();
+    }
+  }
+
+  it("is reported when the start-up option hides it from the session", async () => {
+    const { tz, problems } = await checkAs("-c timezone=UTC");
+    expect(tz.sessionZone).toBe("UTC");
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`ALTER ROLE "${role}" RESET timezone`);
+    expect(problems[0]).not.toContain("db:sidecars");
+  });
+
+  it("is reported, with the role reset as the fix, when the session takes it", async () => {
+    const { tz, problems } = await checkAs();
+    expect(tz.sessionZone).toBe("Asia/Kolkata");
+    expect(problems).toHaveLength(2);
+    for (const p of problems) expect(p).not.toContain("db:sidecars");
   });
 });

@@ -13,6 +13,12 @@ export interface SessionTimeZone {
   /** The `ALTER DATABASE … SET timezone` value for this database, or null when unset. */
   databaseZone: string | null;
   database: string;
+  /** The role that logged in; its own settings override the database's. */
+  role: string;
+  /** `ALTER ROLE … SET timezone`, for every database. */
+  roleZone: string | null;
+  /** `ALTER ROLE … IN DATABASE … SET timezone`, for this database. */
+  roleDatabaseZone: string | null;
 }
 
 const UTC_ZONE_NAMES = ["utc", "etc/utc"];
@@ -21,17 +27,29 @@ export function isUtcZone(zone: string | null): boolean {
   return zone !== null && UTC_ZONE_NAMES.includes(zone.toLowerCase());
 }
 
-export const SESSION_TIME_ZONE_SQL = `
-  SELECT current_setting('TimeZone') AS "sessionZone",
-         current_database()::text AS "database",
+const zoneSetting = (role: string, database: string) => `
          (SELECT split_part(cfg, '=', 2)
             FROM pg_db_role_setting s
             CROSS JOIN LATERAL unnest(s.setconfig) AS cfg
-           WHERE s.setrole = 0
-             AND s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+           WHERE s.setrole = ${role}
+             AND s.setdatabase = ${database}
              AND lower(split_part(cfg, '=', 1)) = 'timezone'
-           LIMIT 1) AS "databaseZone"
+           LIMIT 1)`;
+const ROLE_OID = "(SELECT oid FROM pg_roles WHERE rolname = session_user)";
+const DATABASE_OID =
+  "(SELECT oid FROM pg_database WHERE datname = current_database())";
+
+export const SESSION_TIME_ZONE_SQL = `
+  SELECT current_setting('TimeZone') AS "sessionZone",
+         current_database()::text AS "database",
+         session_user::text AS "role",
+         ${zoneSetting("0", DATABASE_OID)} AS "databaseZone",
+         ${zoneSetting(ROLE_OID, "0")} AS "roleZone",
+         ${zoneSetting(ROLE_OID, DATABASE_OID)} AS "roleDatabaseZone"
 `;
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
 
 export async function readSessionTimeZone(
   run: RunQuery,
@@ -39,9 +57,11 @@ export async function readSessionTimeZone(
   const [row] = await run(SESSION_TIME_ZONE_SQL);
   return {
     sessionZone: String(row?.sessionZone ?? ""),
-    databaseZone:
-      typeof row?.databaseZone === "string" ? row.databaseZone : null,
+    databaseZone: text(row?.databaseZone),
     database: String(row?.database ?? ""),
+    role: String(row?.role ?? ""),
+    roleZone: text(row?.roleZone),
+    roleDatabaseZone: text(row?.roleDatabaseZone),
   };
 }
 
@@ -49,13 +69,41 @@ const FIX =
   "Fix: run `npm run db:sidecars` against this database (prisma/sql/database-settings.sql " +
   "runs ALTER DATABASE … SET timezone TO 'UTC'), then reconnect: the setting applies to new sessions only.";
 
-/** One line per problem; empty when the session and the database are both UTC. */
+/** A role-level zone that is not UTC overrides the database setting; db:sidecars cannot clear it. */
+function roleProblems(tz: SessionTimeZone): string[] {
+  const overrides = [
+    {
+      zone: tz.roleDatabaseZone,
+      scope: `in database "${tz.database}"`,
+      reset: `ALTER ROLE "${tz.role}" IN DATABASE "${tz.database}" RESET timezone`,
+    },
+    {
+      zone: tz.roleZone,
+      scope: "in every database",
+      reset: `ALTER ROLE "${tz.role}" RESET timezone`,
+    },
+  ];
+  return overrides
+    .filter((o) => o.zone !== null && !isUtcZone(o.zone))
+    .map(
+      (o) =>
+        `role "${tz.role}" has its own time zone "${o.zone}" ${o.scope}, which overrides the ` +
+        `database setting for every session it opens, including those behind the transaction pooler. ` +
+        `Fix: ${o.reset}, then reconnect.`,
+    );
+}
+
+/** One line per problem; empty when the session, the database and the role are all UTC. */
 export function sessionTimeZoneProblems(tz: SessionTimeZone): string[] {
+  const roles = roleProblems(tz);
   const problems: string[] = [];
   if (!isUtcZone(tz.sessionZone)) {
     problems.push(
       `this session's time zone is "${tz.sessionZone}", not UTC: the Prisma pg adapter drops the ` +
-        `offset of every timestamp, so each instant read or written on it is off by that zone's offset. ${FIX}`,
+        `offset of every timestamp, so each instant read or written on it is off by that zone's offset. ` +
+        (roles.length > 0
+          ? "The role setting reported below sets it; reset that."
+          : FIX),
     );
   }
   if (!isUtcZone(tz.databaseZone)) {
@@ -64,5 +112,5 @@ export function sessionTimeZoneProblems(tz: SessionTimeZone): string[] {
         `so a session that does not set its own zone (every one behind the transaction pooler) gets the server default. ${FIX}`,
     );
   }
-  return problems;
+  return [...problems, ...roles];
 }
