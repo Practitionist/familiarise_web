@@ -106,7 +106,7 @@ const capture = (
     (tx) =>
       confirmExistingAppointment(tx, appointmentId, payerUserId, {
         paidInsideHold: opts?.paidInsideHold,
-        paidAt: paidAt && (async () => paidAt),
+        paidAt: paidAt && (() => paidAt),
       }),
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );

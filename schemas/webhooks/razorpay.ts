@@ -270,8 +270,13 @@ const orderEventPayloadSchema = z.object({
     .catch(undefined),
 });
 
-/** The signed envelope's own time in Unix seconds; a stored event re-driven from before the inbox kept it has none. */
-const signedEventTimeSchema = z.number().int().positive().optional();
+/** The signed envelope's own time in Unix seconds; absent or unreadable, the event is handled with no signed time. */
+const signedEventTimeSchema = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .catch(undefined);
 
 /** The capture time a stored or delivered `payment.captured` / `order.paid` envelope was signed with. */
 export function signedCaptureEventTime(event: unknown): Date | undefined {

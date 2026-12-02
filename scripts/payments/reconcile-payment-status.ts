@@ -907,7 +907,8 @@ async function reconcilePaymentStatusUnlocked(
               captureTime: {
                 kind: "payment_started",
                 at: gatewayStatus.paymentStartedAt,
-                decideLateAfterGrace: true,
+                // An unreadable start is already past the grace.
+                decideLateFrom: gatewayStatus.paymentStartedAt ?? "now",
               },
             });
             console.log(`   Confirmed via pipeline: ${payment.id}`);

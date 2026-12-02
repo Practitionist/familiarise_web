@@ -13,18 +13,21 @@ import {
   afterWork,
   CONFIRMED,
   deliverSigned,
+  gatewayOrders,
   gatewayRest,
   redriveStored,
   RELEASED,
   seatOutcome,
   UNDECIDED,
   signWebhooksWithSuiteSecret,
+  classHold,
   webinarHold,
-  type WebinarHold,
+  type SeatHold,
 } from "./harness-webhook";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 import { refundOnRowsEachTest } from "./harness-refunds";
-import { sessionUser } from "./harness-edges";
+import { opsAdmin, sessionUser } from "./harness-edges";
+import { seedUser } from "../seed";
 
 jest.mock("next/server", () =>
   jest.requireActual("./harness-webhook").afterCollectorMock(),
@@ -44,9 +47,13 @@ jest.mock("../../../lib/payments/index", () =>
 jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
   jest.requireActual("./harness-edges").channelsEnsuredMock(),
 );
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
-);
+jest.mock("../../../lib/auth-helpers", () => {
+  const edges = jest.requireActual("./harness-edges");
+  return {
+    ...edges.authHelpersMock(),
+    requireBackofficeSurface: edges.opsAdminAuthMock().requireBackofficeSurface,
+  };
+});
 jest.mock("../../../lib/rate-limit", () =>
   jest.requireActual("./harness-edges").rateLimitMock(),
 );
@@ -62,6 +69,7 @@ import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
 import { routeCapturedPayment } from "../../../app/api/webhooks/razorpay-dispatch";
 import { CaptureTimeUnknownError } from "../../../lib/payments/webhooks/capture-time";
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
+import { POST as recover } from "../../../app/api/payments/[paymentId]/recover/route";
 
 refundOnRowsEachTest();
 signWebhooksWithSuiteSecret();
@@ -96,12 +104,12 @@ async function hold(
     expiresAt: offset(at.heldMs ?? -10 * MIN),
     paymentStartedAt: offset(at.startedMs ?? -MIN),
   });
-  seatedOn.push(seat.webinar.appointmentId);
+  seatedOn.push(seat.appointmentId);
   sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
   return { ...seat, offset };
 }
 
-const paymentStatus = async (seat: WebinarHold) =>
+const paymentStatus = async (seat: SeatHold) =>
   (
     await prisma.payment.findUniqueOrThrow({
       where: { id: seat.order.id },
@@ -110,7 +118,7 @@ const paymentStatus = async (seat: WebinarHold) =>
   ).paymentStatus;
 
 /** The client's return through verify-signature, its after() pipeline run to the end. */
-async function returnThroughVerifySignature(seat: WebinarHold) {
+async function returnThroughVerifySignature(seat: SeatHold) {
   const signature = crypto
     .createHmac("sha256", KEY_SECRET)
     .update(`${seat.order.paymentIntent}|${seat.paymentId}`)
@@ -131,7 +139,7 @@ async function returnThroughVerifySignature(seat: WebinarHold) {
 }
 
 /** The success page's poll with a gateway sync. */
-const pollWithSync = (seat: WebinarHold) =>
+const pollWithSync = (seat: SeatHold) =>
   verifyPoll(
     new NextRequest(
       `http://localhost/api/checkout/verify?payment_intent=${seat.order.paymentIntent}&sync=true`,
@@ -278,12 +286,106 @@ describe("a case the start time already decides, as before", () => {
       { startsInMs: 30 * MIN, heldMs: -32 * MIN, startedMs: -31 * MIN },
       CONFIRMED,
     ],
-    ["the payment started inside the hold", { heldMs: -30_000 }, CONFIRMED],
+    ["the hold is still live now", { heldMs: 5 * MIN }, CONFIRMED],
   ])("%s", async (_label, at, expected) => {
     const seat = await hold(at);
 
     await returnThroughVerifySignature(seat);
 
     expect(await seatOutcome(seat)).toEqual(expected);
+  });
+});
+
+/** The doors that read the payment first, each followed by the signed webhook. */
+const firstDoors: [string, (seat: SeatHold) => Promise<unknown>][] = [
+  ["verify-signature", returnThroughVerifySignature],
+  ["the verify poll", pollWithSync],
+  ["reconcile", () => reconcilePaymentStatus()],
+];
+
+describe("a payment that started inside a hold that lapsed before a capture after the start", () => {
+  // Webinar starts 10:00 and it is now 10:02; the hold lapsed at 09:59:30, the payment started at 09:59.
+  it.each(firstDoors)(
+    "%s first holds the seat undecided, and the webhook's capture at 10:01 releases it",
+    async (_door, door) => {
+      const seat = await hold({ heldMs: -30_000 });
+
+      await door(seat);
+      expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+      await deliverSigned(seat.event(seat.offset(MIN)));
+      expect(await seatOutcome(seat)).toEqual(RELEASED);
+    },
+  );
+
+  it("verify-signature first does not seat a class buyer whose enrolment closed after the hold lapsed", async () => {
+    const seat = await classHold({
+      expiresAt: new Date(Date.now() - 30_000),
+      paymentStartedAt: new Date(Date.now() - MIN),
+    });
+    seatedOn.push(seat.appointmentId);
+    sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+
+    await returnThroughVerifySignature(seat);
+
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+});
+
+describe("the recover door on an unlinked capture after the start with no signed event", () => {
+  /** The hold's capture recorded SUCCEEDED by a door that lost the booking link, its row made `madeMinutesAgo` ago. */
+  async function unlinkedCapture(madeMinutesAgo: number) {
+    const seat = await hold();
+    await prisma.payment.update({
+      where: { id: seat.order.id },
+      data: {
+        paymentStatus: "SUCCEEDED",
+        appointmentId: null,
+        gatewayPaymentId: seat.paymentId,
+        createdAt: new Date(Date.now() - madeMinutesAgo * MIN),
+        capturedAt: new Date(Date.now() - MIN),
+      },
+    });
+    opsAdmin.id = (await seedUser("ADMIN")).userId;
+    return seat;
+  }
+  const recoverSeat = async (seat: SeatHold) => {
+    const res = await recover(
+      new NextRequest(
+        `http://localhost/api/payments/${seat.order.id}/recover`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            metadata: gatewayOrders.get(seat.order.paymentIntent)?.notes,
+            reason: "lost link",
+          }),
+        },
+      ),
+      { params: Promise.resolve({ paymentId: seat.order.id }) },
+    );
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("releases the seat and refunds once 15 minutes have passed since the payment's row was made", async () => {
+    const seat = await unlinkedCapture(20);
+
+    const answer = await recoverSeat(seat);
+
+    expect(answer.body.code).not.toBe("CAPTURE_IN_PROGRESS");
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+
+  it("asks to retry in a few minutes before then", async () => {
+    const seat = await unlinkedCapture(5);
+
+    const answer = await recoverSeat(seat);
+
+    expect(answer).toMatchObject({
+      status: 409,
+      body: { code: "CAPTURE_IN_PROGRESS" },
+    });
+    expect(JSON.stringify(answer.body)).toMatch(/few minutes/);
+    expect((await seatOutcome(seat)).refundedPaise).toBe(0);
   });
 });

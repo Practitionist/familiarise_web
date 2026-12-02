@@ -3,7 +3,7 @@ import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import { signedCaptureEventTime } from "@/schemas/webhooks/razorpay";
 import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 
-/** With no signed capture event stored this long after the payment started, the reconcile pass treats the capture as after the sale close. */
+/** With no signed capture event stored this long after a door's earliest time for the payment, the capture counts as late. */
 export const UNPROVEN_CAPTURE_LATE_AFTER_MS = 15 * 60_000;
 
 /**
@@ -16,8 +16,8 @@ export type CaptureTimeEvidence =
       kind: "payment_started";
       /** Absent when the door could not read the payment's start. */
       at?: Date;
-      /** The reconcile pass: past {@link UNPROVEN_CAPTURE_LATE_AFTER_MS} with no signed event stored, the capture is late. */
-      decideLateAfterGrace?: boolean;
+      /** With no signed event stored, the capture is late {@link UNPROVEN_CAPTURE_LATE_AFTER_MS} after this; "now" when it already is. */
+      decideLateFrom?: Date | "now";
     };
 
 /** The capture time decides this confirmation and no evidence proves it yet; the transaction wrote nothing. */
@@ -38,21 +38,17 @@ export function isCaptureDeferred(
   );
 }
 
-/** Whether the capture fell inside a hold ending at `expiresAt`; a start time counts, as one reading of the capture. */
-export function captureInsideHold(
-  evidence: CaptureTimeEvidence | undefined,
-  expiresAt: Date | null,
-): boolean {
-  return (
-    expiresAt !== null && evidence?.at !== undefined && evidence.at <= expiresAt
-  );
-}
-
 /** The earliest time a signed `payment.captured` or `order.paid` for this payment stored in the inbox carries. */
 async function storedCaptureTime(
   tx: Tx,
-  ids: { orderId: string; gatewayPaymentId?: string | null },
+  ids: {
+    orderId: string;
+    gatewayPaymentId?: string | null;
+    /** No gateway event for the payment can be stored before its own row was. */
+    receivedSince: Date;
+  },
 ): Promise<Date | undefined> {
+  // An inbox id is `<event>:<entity id>:<Razorpay event id or body hash>`; the last part is not known here.
   const prefixes = [
     ...(ids.gatewayPaymentId
       ? [
@@ -65,6 +61,8 @@ async function storedCaptureTime(
   const rows = await tx.webhookEvent.findMany({
     where: {
       provider: "razorpay",
+      receivedAt: { gte: ids.receivedSince },
+      eventType: { in: ["payment.captured", "order.paid"] },
       signature: { not: null },
       OR: prefixes.map((prefix) => ({ eventId: { startsWith: prefix } })),
     },
@@ -78,40 +76,66 @@ async function storedCaptureTime(
     : undefined;
 }
 
+/** How one confirmation reads the capture: inside the seat's hold or not, and when to judge a sale closing at `closesAt`. */
+export type CaptureClock = {
+  paidInsideHold: boolean;
+  paidAt: (closesAt: Date) => Date;
+};
+
 /**
- * When the gateway took the money, read against a sale closing at `closesAt`. A door with only the payment's
- * start decides from it unless a lapsed hold's start and `now` fall either side of the close; then a stored
- * signed capture event decides, or the reconcile pass after its grace, or nothing yet.
+ * Reads the door's evidence once, a stored signed capture event first. A signed time decides both readings. A
+ * start time puts the capture inside the hold only while the hold is still live now. On a lapsed hold it decides
+ * nothing when the sale closed between the start and now: then the door's grace decides late, or nothing yet.
  */
-export function capturePaidAt(
+export async function captureClock(
   tx: Tx,
   args: {
     evidence: CaptureTimeEvidence | undefined;
-    holdLapsed: boolean;
+    expiresAt: Date | null;
     now: Date;
     orderId: string;
     gatewayPaymentId?: string | null;
+    paymentCreatedAt: Date;
   },
-): (closesAt: Date) => Promise<Date> {
-  return async (closesAt) => {
-    const { evidence, now } = args;
-    if (evidence === undefined) return now;
-    if (evidence.kind === "signed_event") return evidence.at;
-    const started = evidence.at;
-    const sensitive =
-      args.holdLapsed &&
-      webinarSaleClosed(closesAt, now) &&
-      (started === undefined || !webinarSaleClosed(closesAt, started));
-    if (!sensitive) return started ?? now;
-    const signed = await storedCaptureTime(tx, args);
-    if (signed) return signed;
-    if (
-      evidence.decideLateAfterGrace &&
-      started !== undefined &&
-      now.getTime() - started.getTime() >= UNPROVEN_CAPTURE_LATE_AFTER_MS
-    ) {
-      return now;
-    }
-    throw new CaptureTimeUnknownError(args.orderId);
+): Promise<CaptureClock> {
+  const { expiresAt, now } = args;
+  let evidence = args.evidence;
+  if (evidence?.kind === "payment_started") {
+    const signedAt = await storedCaptureTime(tx, {
+      ...args,
+      receivedSince: args.paymentCreatedAt,
+    });
+    if (signedAt) evidence = { kind: "signed_event", at: signedAt };
+  }
+  if (evidence === undefined) {
+    return { paidInsideHold: false, paidAt: () => now };
+  }
+  if (evidence.kind === "signed_event") {
+    const at = evidence.at;
+    return {
+      paidInsideHold: expiresAt !== null && at <= expiresAt,
+      paidAt: () => at,
+    };
+  }
+  const { at: started, decideLateFrom } = evidence;
+  const holdLapsed = expiresAt !== null && expiresAt < now;
+  return {
+    paidInsideHold: expiresAt !== null && !holdLapsed,
+    paidAt: (closesAt) => {
+      if (!holdLapsed) return started ?? now;
+      if (!webinarSaleClosed(closesAt, now)) return now;
+      if (started !== undefined && webinarSaleClosed(closesAt, started)) {
+        return started;
+      }
+      if (
+        decideLateFrom === "now" ||
+        (decideLateFrom !== undefined &&
+          now.getTime() - decideLateFrom.getTime() >=
+            UNPROVEN_CAPTURE_LATE_AFTER_MS)
+      ) {
+        return now;
+      }
+      throw new CaptureTimeUnknownError(args.orderId);
+    },
   };
 }

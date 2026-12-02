@@ -10,6 +10,8 @@ import prisma from "../../../lib/prisma";
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundedPaise } from "./harness-refunds";
+import { seedHost } from "./harness";
+import { CLASS_UNDER_WAY, seedClassUnderWay } from "./harness-class-series";
 
 const WEBHOOK_SECRET = "dbtier_razorpay_webhook_secret";
 
@@ -86,21 +88,23 @@ export function razorpayClientMock(): object {
     if (!payment) throw new Error(`no captured payment on ${orderId}`);
     return payment;
   };
+  const orderOf = async (orderId: string) => ({
+    id: orderId,
+    status: "paid",
+    amount: paymentOf(orderId).amount,
+    currency: "INR",
+    notes: paymentOf(orderId).notes,
+  });
   return {
     ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    fetchRazorpayOrder: orderOf,
     getRazorpayClient: () => ({
       payments: {
         fetch: async (paymentId: string) =>
           [...gatewayOrders.values()].find((p) => p.id === paymentId),
       },
       orders: {
-        fetch: async (orderId: string) => ({
-          id: orderId,
-          status: "paid",
-          amount: paymentOf(orderId).amount,
-          currency: "INR",
-          notes: paymentOf(orderId).notes,
-        }),
+        fetch: orderOf,
         fetchPayments: async (orderId: string) => ({
           items: [paymentOf(orderId)],
         }),
@@ -218,6 +222,20 @@ export async function webinarHold(at: {
       createdAt: new Date(at.expiresAt.getTime() - 15 * MIN),
     },
   });
+  return {
+    webinar,
+    ...atGateway(webinar.appointmentId, buyer, order, notes, at),
+  };
+}
+
+/** A held seat's order, captured at the gateway: the payment started at `paymentStartedAt`. */
+function atGateway(
+  appointmentId: string,
+  buyer: { userId: string },
+  order: { id: string; paymentIntent: string; amount: number },
+  notes: Record<string, string>,
+  at: { paymentStartedAt: Date },
+) {
   const payment = capturedPayment({
     orderId: order.paymentIntent,
     paymentId: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
@@ -227,7 +245,7 @@ export async function webinarHold(at: {
   });
   gatewayOrders.set(order.paymentIntent, payment);
   return {
-    webinar,
+    appointmentId,
     buyer,
     order,
     paymentId: payment.id,
@@ -235,13 +253,55 @@ export async function webinarHold(at: {
     event: (capturedAt: Date) => capturedEvent(payment, capturedAt),
   };
 }
+export type SeatHold = ReturnType<typeof atGateway>;
 export type WebinarHold = Awaited<ReturnType<typeof webinarHold>>;
 
-/** The buyer's seats on the webinar and the money refunded on the order. */
-export async function seatOutcome(hold: WebinarHold) {
+/**
+ * A ₹500 seat held on a class whose first three sessions have run and that allows no late join; the hold ended
+ * at `expiresAt` and the gateway payment started at `paymentStartedAt`.
+ */
+export async function classHold(at: {
+  expiresAt: Date;
+  paymentStartedAt: Date;
+}): Promise<SeatHold> {
+  const cls = await seedClassUnderWay(await seedHost(), {
+    ...CLASS_UNDER_WAY,
+    price: SEAT_PRICE,
+  });
+  const buyer = await seedSeatBuyer();
+  const price = BigInt(SEAT_PRICE);
+  const order = await prisma.payment.create({
+    data: {
+      amount: price,
+      originalAmount: price,
+      paymentMethod: "card",
+      paymentIntent: `order_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "PENDING",
+      userId: buyer.userId,
+      appointmentId: cls.appointmentId,
+      expiresAt: at.expiresAt,
+      createdAt: new Date(at.expiresAt.getTime() - 15 * MIN),
+      legs: { create: [{ source: "CARD", amountPaise: price }] },
+    },
+  });
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId: cls.appointmentId,
+      userId: buyer.userId,
+      role: "CONSULTEE",
+      status: "HELD",
+      paymentId: order.id,
+    },
+  });
+  return atGateway(cls.appointmentId, buyer, order, {}, at);
+}
+
+/** The buyer's seats on the event and the money refunded on the order. */
+export async function seatOutcome(hold: SeatHold) {
   const seats = await prisma.appointmentParticipant.findMany({
     where: {
-      appointmentId: hold.webinar.appointmentId,
+      appointmentId: hold.appointmentId,
       userId: hold.buyer.userId,
     },
     select: { status: true },

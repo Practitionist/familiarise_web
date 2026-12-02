@@ -56,8 +56,7 @@ import { takeCaptureLock } from "@/lib/payments/webhooks/capture-lock";
 import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import {
-  captureInsideHold,
-  capturePaidAt,
+  captureClock,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import {
@@ -1082,10 +1081,14 @@ export async function handlePaymentSuccess(
             payment.expiresAt < confirmNow;
 
           // A seat hold still live when the gateway took the money is honoured.
-          const paidInsideHold = captureInsideHold(
-            options?.captureTime,
-            payment.expiresAt,
-          );
+          const capture = await captureClock(tx, {
+            evidence: options?.captureTime,
+            expiresAt: payment.expiresAt,
+            now: confirmNow,
+            orderId: paymentIntentId,
+            gatewayPaymentId: gatewayPaymentId ?? payment.gatewayPaymentId,
+            paymentCreatedAt: payment.createdAt,
+          });
 
           const confirmResult = await confirmExistingAppointment(
             tx,
@@ -1094,15 +1097,8 @@ export async function handlePaymentSuccess(
             {
               holdExpired,
               now: confirmNow,
-              paidInsideHold,
-              paidAt: capturePaidAt(tx, {
-                evidence: options?.captureTime,
-                holdLapsed:
-                  payment.expiresAt !== null && payment.expiresAt < confirmNow,
-                now: confirmNow,
-                orderId: paymentIntentId,
-                gatewayPaymentId: gatewayPaymentId ?? payment.gatewayPaymentId,
-              }),
+              paidInsideHold: capture.paidInsideHold,
+              paidAt: capture.paidAt,
             },
           );
 
@@ -2022,7 +2018,7 @@ async function confirmSeatAfterCapture(
     /** The gateway took the money while the hold was live: only an ended event or a busy buyer refuses. */
     paidInsideHold: boolean;
     /** When the gateway took the money, read against a sale close; absent, the processing time. */
-    paidAt?: (closesAt: Date) => Promise<Date>;
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<SeatCaptureOutcome> {
   // A HELD seat is promoted only while checkout would still sell it to this
@@ -2105,7 +2101,7 @@ async function heldSeatRefusal(
     now: Date;
     holdExpired: boolean;
     paidInsideHold: boolean;
-    paidAt?: (closesAt: Date) => Promise<Date>;
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<string | null> {
   const { kind, eventId, now } = args;
@@ -2144,7 +2140,7 @@ async function heldSeatRefusal(
       !args.paidInsideHold &&
       webinarSaleClosed(
         first.startsAt,
-        args.paidAt ? await args.paidAt(first.startsAt) : now,
+        args.paidAt ? args.paidAt(first.startsAt) : now,
       )
     ) {
       return "the webinar has started";
@@ -2413,7 +2409,7 @@ export async function confirmExistingAppointment(
     /** The gateway took the money at or before the seat's hold deadline. */
     paidInsideHold?: boolean;
     /** When the gateway took the money, read against a sale close; absent, the processing time decides. */
-    paidAt?: (closesAt: Date) => Promise<Date>;
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<{
   capturedAfterTerminal: boolean;

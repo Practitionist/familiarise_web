@@ -165,7 +165,7 @@ const paymentReturned = () =>
 const captureInProgress = () =>
   new OpsRefusal(
     "CAPTURE_IN_PROGRESS",
-    "This payment's capture is still being confirmed: another door holds it, or Razorpay's signed capture event has not arrived. Retry shortly.",
+    "This payment's capture is still being confirmed: another door holds it, or Razorpay's signed capture event has not arrived. Retry in a few minutes.",
   );
 
 const alreadyRecovered = () =>
@@ -190,6 +190,7 @@ export const POST = withOpsAction(
           paymentGateway: true,
           paymentStatus: true,
           appointmentId: true,
+          createdAt: true,
         },
       });
       if (!payment) {
@@ -255,8 +256,14 @@ export const POST = withOpsAction(
           body.metadata,
           undefined,
           undefined,
-          // This door reads no gateway time for the payment.
-          { recover: true, captureTime: { kind: "payment_started" } },
+          // This door reads no gateway time; the payment's own row is the earliest time it can establish.
+          {
+            recover: true,
+            captureTime: {
+              kind: "payment_started",
+              decideLateFrom: payment.createdAt,
+            },
+          },
         );
       } catch (recoveryError) {
         if (

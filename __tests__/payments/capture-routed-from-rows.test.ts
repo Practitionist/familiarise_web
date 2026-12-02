@@ -307,6 +307,53 @@ describe("a stored capture re-driven without its envelope time", () => {
   });
 });
 
+describe("a capture event whose envelope time is unreadable", () => {
+  it.each([0, 1_764_000_060.5])(
+    "is handled with only the payment's start, not rejected (%s)",
+    async (envelopeTime) => {
+      paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+      await processRazorpayWebhookEvent(
+        {
+          entity: "event",
+          account_id: "acc_1",
+          event: "payment.captured",
+          contains: ["payment"],
+          created_at: envelopeTime,
+          payload: {
+            payment: {
+              entity: {
+                id: PAY,
+                amount: 50_000,
+                currency: "INR",
+                status: "captured",
+                order_id: ORDER,
+                notes: [],
+                created_at: 1_764_000_000,
+              },
+            },
+          },
+        },
+        "payment.captured",
+        "evt-bad-time",
+      );
+
+      expect(handlePaymentSuccess).toHaveBeenCalledWith(
+        ORDER,
+        {},
+        50_000,
+        PAY,
+        {
+          captureTime: {
+            kind: "payment_started",
+            at: new Date(1_764_000_000 * 1000),
+          },
+        },
+      );
+    },
+  );
+});
+
 describe("notes that disagree with the order's row", () => {
   it("the row wins and the disagreement is reported once", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
