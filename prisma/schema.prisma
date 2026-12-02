@@ -6024,26 +6024,28 @@ model DigitalProductAsset {
 // One purchase attempt. Entitlement = a SUCCEEDED row for (productId, buyerId),
 // unique through a partial index in prisma/sql/check-constraints.sql.
 model DigitalProductPurchase {
-  id                String                       @id @default(cuid())
-  product           DigitalProduct               @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  productId         String
-  buyer             User                         @relation("DigitalProductPurchaseBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
-  buyerId           String
+  id                         String                       @id @default(cuid())
+  product                    DigitalProduct               @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  productId                  String
+  buyer                      User                         @relation("DigitalProductPurchaseBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  buyerId                    String
   // Razorpay order id; null only on a free claim.
-  gatewayOrderId    String?                      @unique
-  gatewayPaymentId  String?
-  payment           Payment?                     @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  paymentId         String?                      @unique
-  amountPaise       BigInt
-  status            DigitalProductPurchaseStatus @default(PENDING)
+  gatewayOrderId             String?                      @unique
+  gatewayPaymentId           String?
+  payment                    Payment?                     @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  paymentId                  String?                      @unique
+  amountPaise                BigInt
+  status                     DigitalProductPurchaseStatus @default(PENDING)
   // Refundable until the first download stamps this.
-  firstDownloadedAt DateTime?                    @db.Timestamptz
+  firstDownloadedAt          DateTime?                    @db.Timestamptz
+  // When the buyer of a paid purchase confirmed that first access ends the refund window; null on a free claim and on rows older than the column.
+  refundWindowAcknowledgedAt DateTime?                    @db.Timestamptz
   // Last check by the recovery sweep (gateway or owed receipt); its rotation key, never the expiry clock.
-  reconciledAt      DateTime?                    @db.Timestamptz
+  reconciledAt               DateTime?                    @db.Timestamptz
   // Set when the receipt is staged or deliberately skipped; null on a SUCCEEDED row means it is still owed.
-  receiptStagedAt   DateTime?                    @db.Timestamptz
-  createdAt         DateTime                     @default(now()) @db.Timestamptz
-  updatedAt         DateTime                     @updatedAt @db.Timestamptz
+  receiptStagedAt            DateTime?                    @db.Timestamptz
+  createdAt                  DateTime                     @default(now()) @db.Timestamptz
+  updatedAt                  DateTime                     @updatedAt @db.Timestamptz
 
   downloads DigitalProductDownload[]
 
