@@ -113,6 +113,7 @@ export function SettingsLayout({
     .flatMap((g) => g.sections)
     .find((s) => isActive(s, pathname));
 
+  // The hub page renders nothing, so its loading fallback must not show under the hub.
   if (!active) {
     return (
       <div className="max-w-3xl">
@@ -120,7 +121,6 @@ export function SettingsLayout({
         <nav aria-label={`${title} sections`}>
           <SectionList groups={visible} />
         </nav>
-        {children}
       </div>
     );
   }

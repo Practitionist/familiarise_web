@@ -2,7 +2,7 @@
 
 import type { TConsultantProfile } from "types/consultant";
 import { Card, CardContent } from "@/components/ui/card";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { AvailabilitySection } from "../settings/sections/AvailabilitySection";
 import { SettingsFormActions } from "../settings/SettingsFormActions";
 import { AvailabilitySaveConfirm } from "../settings/AvailabilitySaveConfirm";
@@ -17,7 +17,7 @@ export function AvailabilityForm({
 }: Readonly<{ consultant: TConsultantProfile }>) {
   const form = useConsultantSettingsForm(consultant, { scheduleSwitch: true });
 
-  if (form.timezoneLoading) return <SettingsSkeleton />;
+  if (form.timezoneLoading) return <SettingsBodySkeleton />;
 
   return (
     <>

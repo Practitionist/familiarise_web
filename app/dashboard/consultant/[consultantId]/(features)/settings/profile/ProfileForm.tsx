@@ -6,7 +6,7 @@ import type { TConsultantProfile } from "types/consultant";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/dashboard/DataCard";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import type {
   ProfileMediaChange,
   ProfileMediaValues,
@@ -51,7 +51,7 @@ export function ProfileForm({
   };
 
   if (form.isContentLoading || form.timezoneLoading) {
-    return <SettingsSkeleton />;
+    return <SettingsBodySkeleton />;
   }
 
   if (form.contentError && form.domains.length === 0) {

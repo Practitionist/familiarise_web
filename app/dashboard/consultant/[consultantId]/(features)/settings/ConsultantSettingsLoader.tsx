@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { EmptyState } from "@/components/dashboard/DataCard";
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { fetchConsultantData } from "../../utils/fetchHelpers";
 import { consultantSettingsQueryKey } from "./settings";
 
@@ -38,7 +38,7 @@ export function ConsultantSettingsLoader({
     retry: 2,
   });
 
-  if (isLoading) return <SettingsSkeleton />;
+  if (isLoading) return <SettingsBodySkeleton />;
 
   if (error) {
     return (

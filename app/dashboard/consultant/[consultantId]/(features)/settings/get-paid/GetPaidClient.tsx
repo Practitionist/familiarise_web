@@ -6,7 +6,7 @@ import { CheckCircle2, Circle, Landmark, ReceiptText } from "lucide-react";
 
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { NO_PAN_BPS_194O } from "@/lib/compliance/tds";
@@ -391,7 +391,7 @@ export function GetPaidClient({
 
   let body: React.ReactNode = null;
   if (isLoading && !data) {
-    body = <SettingsSkeleton />;
+    body = <SettingsBodySkeleton />;
   } else if (error && !data) {
     body = (
       <div className="mx-auto max-w-md rounded-lg bg-red-50 p-4 text-center text-sm text-red-600">
