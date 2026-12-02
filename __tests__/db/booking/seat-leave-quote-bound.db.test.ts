@@ -9,7 +9,6 @@
  *  - matching terms release the seat with exactly the quoted refund;
  *  - a free seat leaves without a quote.
  */
-import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { readRefundQuoteChanged } from "../../../lib/appointments/cancel-requote";
@@ -31,6 +30,16 @@ import { shownSeatTerms } from "./harness-seat-leave";
 import { sessionUser } from "./harness-session";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 
+/** The route's edges as `harness-cancel-route` stubs them, except the seat access intent below. */
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("./harness-session").authAsSessionUser(),
+);
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-session").rateLimitOff(),
+);
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
 /** The seat access intent is written for real; only the Stream drive is stubbed. */
 jest.mock("../../../lib/stream/access-revocation", () => ({
   revokeEndedSeatAccess: jest.fn(async () => undefined),
