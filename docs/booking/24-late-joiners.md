@@ -44,7 +44,7 @@ Hannah teaches an eight-session writing class on Monday evenings, 19:00 to 20:00
 4. **Mon 7 Dec 2026: session 4 is voided** because the host dropped out. Fourteen days pass without a make-up, and on 21 December the sweep refunds one unit, ₹1,500.00 (150,000 paise), to each seat that held session 4: Priya and Arjun. A void of session 2 (23 Nov) would have owed Priya ₹1,500.00 and Arjun nothing, because session 2 started before his seat existed (`seatSessionClaim` answers `none`).
 5. **Tue 22 Dec 2026: Hannah cancels the class** after delivering session 6 on 21 December. Arjun held sessions 3 to 8. He was delivered three of them (3, 5 and 6; session 4 was voided), so the cancel owes him 900,000 − 3 × 150,000 = 450,000 paise, less the 150,000 already refunded for session 4: 300,000 paise (₹3,000.00) now, ₹4,500.00 in all. Priya was delivered sessions 1, 2, 3, 5 and 6, five in all, so the cancel owes her 1,200,000 − 5 × 150,000 = 450,000 paise, less the same 150,000: ₹3,000.00 now, ₹4,500.00 in all. The two end with the same refund because a late buyer's price was prorated at the same unit.
 
-What if Arjun had started checkout at 19:02 IST instead? Three sessions had then started, so five remain and the quote is floor(1,200,000 × 5 ÷ 8) = 750,000 paise (₹7,500.00). His seat would be created after session 3 began, so session 3 would never count for him: a void of it would owe him nothing, and a class cancellation would take only three units off his refund, not four.
+What if Arjun had started checkout at 19:02 IST instead? Three sessions had then started, so five remain and the quote is floor(1,200,000 × 5 ÷ 8) = 750,000 paise (₹7,500.00). His seat would be created after session 3 began, so session 3 would never count for him: a void of it would owe him nothing, and a class cancellation would take only two units off his refund (sessions 5 and 6, the held sessions delivered), not three.
 
 What if Arjun's card had been charged at 19:20 IST, after the hold lapsed? Enrolment would still be open (the next session is number 4) and a place free, so the seat could still be honoured, but with the stored six sessions he paid for. If the abandoned-payments sweep had already released the seat, the capture lands on an expired payment and is refunded in full ([the hold sequence](./13-cron-jobs-and-background-tasks.md#the-tentative-hold-and-its-expiry-sweep)).
 
@@ -67,21 +67,21 @@ Hannah runs a one-session webinar on Sat 12 Dec 2026, 11:00 to 12:30 IST, for �
 Three places do not follow "the seat's hold time decides" today.
 
 - **A late class purchase's referral can bind to an earlier session.** At capture, `firstLiveOccurrenceId` (`lib/referrals/capture.ts`) selects the first live session of the whole appointment by start time, not the first session the buyer's seat holds. A learner who joins after session 1 completed can therefore have their referrer's credit vest against that earlier completed session, before any session they paid for has run. This is a known gap, tracked in issue 3005. Until it is fixed, a referral on a late class purchase can vest earlier than the principle says.
-- **Reports are not limited to held sessions.** The party lists that judge a verdict (`reportParties` in `lib/booking/session-outcome-sweep.ts`) take every live learner seat of the appointment, and the support door (`app/api/appointments/[appointmentId]/support/route.ts`) accepts a report on any finished session of the booking. Refunds and notices do apply the hold time, but a late joiner's dispute or agreement can count on a session that started before their seat existed. No issue for this gap was read in preparing this page.
+- **Reports are not limited to held sessions.** The party lists that judge a verdict (`reportParties` in `lib/booking/session-outcome-sweep.ts`) take every live learner seat of the appointment, and the support door (`app/api/appointments/[appointmentId]/support/route.ts`) accepts a report on any finished session of the booking. Refunds apply the hold time (`seatSessionClaim`). The session-outcome notices apply only the seat's creation time (`seatHeld` in `lib/booking/outcome-notices.ts` calls `seatJoinedAt` without the payment), so a seat whose payment was created after a session started can still be sent that session's notice while its refund is withheld; pull request 3117 moves the notices onto the full rule. A late joiner's dispute or agreement can count on a session that started before their seat existed. No issue for this gap was read in preparing this page.
 - **A seat bought again keeps its first creation time.** The revive in `recordParticipants` (`lib/booking/participants.ts`) and the payment re-mint in `lib/payments/checkout/commit/payment-row.ts` rewrite the status but not `createdAt`; only a staff takeover resets it. A learner whose first hold lapsed before the start and who buys again after the series has started therefore carries the first attempt's time, which can count earlier sessions as held for them. Whether this is intended for a re-buy was not confirmed.
 
 ## 6. Where in code
 
-| Concern                                             | File                                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------ |
-| Seat hold time and the per-session refund claim     | `lib/booking/seat-session.ts`                                      |
-| The per-seat ledger, unit and cancel refund         | `lib/booking/class-series.ts`                                      |
-| Class enrolment gate and late price                 | `lib/booking/class-enrolment.ts`, `lib/payments/checkout/seats.ts` |
-| Webinar and class checkout handlers                 | `lib/payments/checkout/handlers/webinar.ts`, `handlers/class.ts`   |
-| Capture honoured or refused, seat or 1:1            | `lib/payments/webhooks/handlers.ts`                                |
-| Void and cancelled-session refunds, plan-end refund | `scripts/appointments/settle-cancelled-sessions.ts`                |
-| Whole-event refund                                  | `lib/payments/operations/event-refunds.ts`                         |
-| Referral capture and vest                           | `lib/referrals/capture.ts`, `lib/referrals/vesting.ts`             |
+| Concern                                             | File                                                                                   |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Seat hold time and the per-session refund claim     | `lib/booking/seat-session.ts`                                                          |
+| The per-seat ledger, unit and cancel refund         | `lib/booking/class-series.ts`                                                          |
+| Class enrolment gate and late price                 | `lib/booking/class-enrolment.ts`, `lib/payments/checkout/seats.ts`                     |
+| Webinar and class checkout handlers                 | `lib/payments/checkout/handlers/webinar.ts`, `lib/payments/checkout/handlers/class.ts` |
+| Capture honoured or refused, seat or 1:1            | `lib/payments/webhooks/handlers.ts`                                                    |
+| Void and cancelled-session refunds, plan-end refund | `scripts/appointments/settle-cancelled-sessions.ts`                                    |
+| Whole-event refund                                  | `lib/payments/operations/event-refunds.ts`                                             |
+| Referral capture and vest                           | `lib/referrals/capture.ts`, `lib/referrals/vesting.ts`                                 |
 
 ## Related issues
 
