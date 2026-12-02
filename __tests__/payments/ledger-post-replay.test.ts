@@ -147,7 +147,10 @@ it("a replay that differs only in its description is a no-op", async () => {
 
 it.each<[string, Partial<PostLedgerTxnInput>]>([
   ["every direction swapped, same accounts and total", { postings: swapped }],
-  ["paise shifted between the same accounts, same total", { postings: shifted }],
+  [
+    "paise shifted between the same accounts, same total",
+    { postings: shifted },
+  ],
   [
     "a different payee for the same amount",
     {
@@ -215,7 +218,10 @@ describe("the unique race: the insert loses to a concurrent poster", () => {
     Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
   const raceDb = (reread: jest.Mock, violation = uniqueViolation()) =>
     dbWith({
-      findUnique: jest.fn().mockResolvedValueOnce(null).mockImplementation(reread),
+      findUnique: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockImplementation(reread),
       create: jest.fn().mockRejectedValue(violation),
     });
 

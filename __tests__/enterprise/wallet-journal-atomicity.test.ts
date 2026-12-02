@@ -32,6 +32,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   createRazorpayRefund: jest.fn(),
 }));
 jest.mock("../../lib/payments/ledger/post", () => ({
+  ...jest.requireActual("../../lib/payments/ledger/post"),
   postLedgerTxn: jest.fn(),
 }));
 jest.mock("../../lib/payments/payouts", () => ({
@@ -53,7 +54,10 @@ import {
   readRazorpayOrderHolding,
 } from "../../lib/payments/core/razorpay";
 import { refundRemainingWalletBalance } from "../../lib/payments/operations/wallet-refund";
-import { postLedgerTxn } from "../../lib/payments/ledger/post";
+import {
+  LedgerReplayConflictError,
+  postLedgerTxn,
+} from "../../lib/payments/ledger/post";
 import { resolvePaymentForEarnings } from "../../lib/payments/payouts";
 import {
   adjustWallet,
@@ -217,6 +221,25 @@ describe("org wallet journal atomicity", () => {
     post.mockResolvedValue({ transactionId: "t2", created: false });
     await expect(adjust(tx, 700)).resolves.toMatchObject({ replayed: true });
     expect(tx.billingAccount.updateMany).not.toHaveBeenCalled();
+    post.mockRejectedValueOnce(
+      new LedgerReplayConflictError(
+        "walletadj:ba_1:k2",
+        {
+          kind: "WALLET_ADJUSTMENT",
+          paymentId: null,
+          invoiceId: null,
+          payoutId: null,
+          lines: [],
+        },
+        {
+          kind: "WALLET_ADJUSTMENT",
+          paymentId: null,
+          invoiceId: null,
+          payoutId: null,
+          lines: [],
+        },
+      ),
+    );
     await expect(adjust(tx, -700)).rejects.toBeInstanceOf(
       WalletAdjustmentKeyReusedError,
     );
