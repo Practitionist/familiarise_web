@@ -74,7 +74,7 @@ it("posts the fee when none is booked", async () => {
       feePaise: 2_360,
       taxPaise: 360,
     }),
-  ).resolves.toEqual({ created: true });
+  ).resolves.toEqual({ created: true, bookedFeePaise: 2_360 });
   expect(create).toHaveBeenCalledTimes(1);
 });
 
@@ -90,7 +90,7 @@ it.each([
 
     await expect(
       postGatewayFee(db, { gatewayPaymentId: PAY, feePaise, taxPaise }),
-    ).resolves.toEqual({ created: false });
+    ).resolves.toEqual({ created: false, bookedFeePaise: 2_360 });
     expect(create).not.toHaveBeenCalled();
     expect(findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -112,7 +112,7 @@ it("the loser of an insert race with different figures leaves the winner's booki
       feePaise: 4_720,
       taxPaise: 720,
     }),
-  ).resolves.toEqual({ created: false });
+  ).resolves.toEqual({ created: false, bookedFeePaise: 2_360 });
 });
 
 it("the loser of an insert race with the same figures is a quiet no-op", async () => {
@@ -127,5 +127,5 @@ it("the loser of an insert race with the same figures is a quiet no-op", async (
       feePaise: 2_360,
       taxPaise: 360,
     }),
-  ).resolves.toEqual({ created: false });
+  ).resolves.toEqual({ created: false, bookedFeePaise: 2_360 });
 });

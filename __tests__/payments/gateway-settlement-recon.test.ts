@@ -51,6 +51,8 @@ const mockJournals = new Map<string, number>([
   ["invoice-refund:rfnd_i2", 1_500],
   ["topup-refund:rfnd_neg", 2_000],
 ]);
+/** Fee journals a webhook booked after the page's lookups were read: only a direct read sees them. */
+const mockLateFees = new Map<string, number>();
 type PostInput = {
   idempotencyKey: string;
   postings: Array<{
@@ -272,10 +274,15 @@ jest.mock("../../lib/prisma", () => ({
     dispute: { findMany: jest.fn(async () => []) },
     ledgerTransaction: {
       findUnique: jest.fn(
-        async ({ where }: { where: { idempotencyKey: string } }) =>
-          mockJournals.has(where.idempotencyKey)
-            ? { id: `ltxn_${where.idempotencyKey}` }
-            : null,
+        async ({ where }: { where: { idempotencyKey: string } }) => {
+          const key = where.idempotencyKey;
+          const late = mockLateFees.get(key);
+          // The webhook's booking has committed by now; every later read sees it.
+          if (late !== undefined) mockJournals.set(key, late);
+          const value = mockJournals.get(key);
+          if (value === undefined) return null;
+          return { id: `ltxn_${key}`, entries: mockEntriesOf(key, value) };
+        },
       ),
       findMany: jest.fn(
         async ({
@@ -403,6 +410,8 @@ beforeEach(() => {
     if (key.startsWith("settlement:")) mockJournals.delete(key);
   }
   mockRefunds.length = 1;
+  for (const key of mockLateFees.keys()) mockJournals.delete(key);
+  mockLateFees.clear();
   jest.clearAllMocks();
 });
 
@@ -497,6 +506,82 @@ it("books the missing fee, flags the mismatch once, and settles the net to CASH 
     done: true,
   });
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+describe("a fee booked by the webhook after the page lookups were read", () => {
+  const now = new Date("2026-10-20T02:30:00Z");
+  /** The report charges ₹47.20 on pay_1; the webhook booked ₹23.60, of which ₹3.60 GST. */
+  const reportLine = {
+    settlement_id: "setl_late",
+    settled_at: settledOn("2026-10-19"),
+    entity_id: "pay_1",
+    type: "payment",
+    amount: 100_000,
+    fee: 4_720,
+    tax: 720,
+    credit: 95_280,
+    debit: 0,
+  };
+  const storedLine = () => mockLines.find((l) => l.entityId === "pay_1");
+
+  it("the booking it finds stands and the line is FEE_MISMATCH, not counted as posted", async () => {
+    mockPagesByDay.set("2026-10-19", [[reportLine]]);
+    mockLateFees.set("gatewayfee:pay_1", 2_360);
+
+    const result = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(storedLine()?.status).toBe("FEE_MISMATCH");
+    expect(storedLine()?.note).toBe("fee gateway 4720 vs booked 2360");
+    expect(result.feesPosted).toBe(0);
+    expect(mockPost).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ idempotencyKey: "gatewayfee:pay_1" }),
+    );
+  });
+
+  it("a fee booked by a writer that won the insert race is flagged the same way", async () => {
+    mockPagesByDay.set("2026-10-19", [[reportLine]]);
+    const { LedgerReplayConflictError, ledgerAccountId } = jest.requireActual<
+      typeof import("../../lib/payments/ledger/post")
+    >("../../lib/payments/ledger/post");
+    const winner = {
+      kind: "GATEWAY_FEE" as const,
+      paymentId: null,
+      invoiceId: null,
+      payoutId: null,
+      lines: [
+        {
+          accountId: ledgerAccountId({ kind: "GATEWAY_FEE" }),
+          direction: "DEBIT" as const,
+          amountPaise: 2_000,
+        },
+        {
+          accountId: ledgerAccountId({ kind: "GST_INPUT_CREDIT" }),
+          direction: "DEBIT" as const,
+          amountPaise: 360,
+        },
+        {
+          accountId: ledgerAccountId({ kind: "GATEWAY_CLEARING" }),
+          direction: "CREDIT" as const,
+          amountPaise: 2_360,
+        },
+      ],
+    };
+    mockPost.mockImplementationOnce(async (_db: unknown, input: PostInput) => {
+      mockJournals.set(input.idempotencyKey, 2_360);
+      throw new LedgerReplayConflictError(input.idempotencyKey, winner, {
+        ...winner,
+        lines: [],
+      });
+    });
+
+    const result = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(storedLine()?.status).toBe("FEE_MISMATCH");
+    expect(storedLine()?.note).toBe("fee gateway 4720 vs booked 2360");
+    expect(result.feesPosted).toBe(0);
+    mockJournals.delete("gatewayfee:pay_1");
+  });
 });
 
 it("matches top-up and org-invoice refunds by their journal, keeping a missed one visible", async () => {
