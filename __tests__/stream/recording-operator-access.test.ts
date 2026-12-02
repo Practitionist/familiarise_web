@@ -54,7 +54,7 @@ jest.mock("../../lib/stream/recording-storage", () => ({
   durablyOursWhere: jest.fn(() => ({})),
 }));
 
-// The viewer rule (host, own slot, purchase, catch-up) has its own suite; this
+// The viewer rule (host, own slot, catch-up or shared slot) has its own suite; this
 // suite controls its answer.
 const mockViewerPlaybackAccess = jest.fn();
 jest.mock("../../lib/stream/recording-slots", () => ({
@@ -67,7 +67,6 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     membership: { findFirst: jest.fn(async () => null) },
-    recordingPurchase: { findFirst: jest.fn(async () => null) },
     payment: { findMany: jest.fn(async () => []) },
     collaborator: { findFirst: jest.fn(async () => null) },
     orgAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
@@ -96,7 +95,6 @@ const db = prisma as unknown as {
   orgAuditLog: { create: jest.Mock };
   systemEvent: { create: jest.Mock };
   payment: { findMany: jest.Mock };
-  recordingPurchase: { findFirst: jest.Mock };
 };
 
 const RECORDING_ID = "rec-1";
@@ -135,7 +133,7 @@ const sessionFor = (role: string) => ({
   user: {
     id: `user-${role.toLowerCase()}`,
     role,
-    // No consultant profile and no purchases: every ownership and entitlement
+    // No consultant profile and no seat: every ownership and entitlement
     // path below the operator branch must fail.
     consultantProfileId: null,
     consulteeProfileId: null,
@@ -158,13 +156,11 @@ beforeEach(() => {
   // pass on a call an earlier test made.
   jest.clearAllMocks();
   mockViewerPlaybackAccess.mockReset();
-  mockViewerPlaybackAccess.mockImplementation(async () =>
-    (await db.recordingPurchase.findFirst())
-      ? { allowed: true }
-      : { allowed: false, code: "FORBIDDEN" },
-  );
+  mockViewerPlaybackAccess.mockResolvedValue({
+    allowed: false,
+    code: "FORBIDDEN",
+  });
   db.payment.findMany.mockResolvedValue([]);
-  db.recordingPurchase.findFirst.mockResolvedValue(null);
   db.orgAuditLog.create.mockResolvedValue({ id: "audit-1" });
   db.systemEvent.create.mockResolvedValue({ id: "evt-1" });
   mockedBestUrl.mockReturnValue("https://signed.example/play.mp4");
@@ -210,11 +206,10 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(body.access.level).toBe("METADATA_ONLY");
     expect(body.recording.playbackUrl).toBeNull();
 
-    // Not just the playback URL: a thumbnail is a frame of the session and the
-    // preview clip is a cut of it. Withholding one and shipping the other two
-    // would be theatre.
+    // Not just the playback URL: a thumbnail is a frame of the session.
+    // The row's preview clip column is never read, so it never ships.
     expect(body.recording.thumbnailUrl).toBeNull();
-    expect(body.recording.previewClipUrl).toBeNull();
+    expect(body.recording).not.toHaveProperty("previewClipUrl");
 
     // The metadata a support agent actually needs still comes back.
     expect(body.recording).toMatchObject({
@@ -238,15 +233,15 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(mockedBestUrl).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 410 to a buyer of an EXPIRED recording but keeps the ADMIN metadata view", async () => {
+  it("answers 410 to an attendee of an EXPIRED recording but keeps the ADMIN metadata view", async () => {
     mockedGetRecording.mockResolvedValue({
       ...recordingFixture,
       status: "EXPIRED",
     });
-    db.recordingPurchase.findFirst.mockResolvedValue({ id: "purchase-1" });
+    mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
     mockedGetSession.mockResolvedValue(sessionFor("CONSULTEE"));
-    const buyer = await GET(request(), params);
-    expect(buyer.status).toBe(410);
+    const attendee = await GET(request(), params);
+    expect(attendee.status).toBe(410);
 
     mockedGetSession.mockResolvedValue(sessionFor("ADMIN"));
     const admin = await GET(request(), params);

@@ -108,6 +108,8 @@ const mockUploads: Upload[] = [];
 const mockProduct = {
   id: "dp_1",
   consultantProfileId: "cp_1",
+  organizationId: null,
+  organization: null,
   slug: "course-1",
   status: "DRAFT",
   category: "VIDEO",

@@ -11,6 +11,7 @@ import {
   publicReviewSelect,
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
+import { publicCertificationSelect } from "@/lib/data/consultant-public";
 
 /**
  * Server-side data access for the expert detail page.
@@ -52,6 +53,10 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       twitterUrl: true,
       githubUrl: true,
       videoIntroUrl: true,
+      // Public URLs in the public `profile-media` bucket.
+      coverImagePath: true,
+      videoIntroPath: true,
+      videoIntroDurationSeconds: true,
       languages: true,
       toolsAndTechnologies: true,
       mentoringStyle: true,
@@ -91,6 +96,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
           },
           certifications: {
             orderBy: { issueDate: "desc" as const },
+            select: publicCertificationSelect,
           },
         },
       },
@@ -131,7 +137,22 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
     },
   });
   if (!consultant) return null;
-  const fullyBooked = await planClientsFull(prisma, consultant.id);
+  const [fullyBooked, filed] = await Promise.all([
+    planClientsFull(prisma, consultant.id),
+    // Which certifications have a file: ids only, the private path is never read.
+    prisma.certification.findMany({
+      where: { userId: consultant.userId, fileStoragePath: { not: null } },
+      select: { id: true },
+    }),
+  ]);
+  const filedIds = new Set(filed.map((row) => row.id));
+  const user = {
+    ...consultant.user,
+    certifications: consultant.user.certifications.map((certification) => ({
+      ...certification,
+      documentOnFile: filedIds.has(certification.id),
+    })),
+  };
 
   // The Prisma client extension at lib/prisma.ts:121-124 converts BigInt
   // `price` → Number for all four plan models. But the rows returned by
@@ -143,8 +164,11 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   // formatInTimeZone / date-fns, so this is safe here.
   try {
     return JSON.parse(
-      JSON.stringify({ ...consultant, planClientsFull: fullyBooked }),
-    ) as typeof consultant & { planClientsFull: boolean };
+      JSON.stringify({ ...consultant, user, planClientsFull: fullyBooked }),
+    ) as Omit<typeof consultant, "user"> & {
+      user: typeof user;
+      planClientsFull: boolean;
+    };
   } catch (error) {
     // A throw here means the row picked up something non-JSON-safe (a
     // serialization regression, not a missing/empty result) — the public

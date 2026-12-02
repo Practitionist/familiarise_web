@@ -112,6 +112,7 @@ const column: { image: string | null } = { image: null };
 const readUser = async () => ({
   image: column.image,
   profileDisplayImage: null,
+  erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
 });
 const mockUserFindUnique = jest.fn(async (..._a: unknown[]) => readUser());
 const mockUserUpdateMany = jest.fn(
@@ -125,7 +126,14 @@ const mockUserUpdateMany = jest.fn(
     return { count: 1 };
   },
 );
+// The owner's row as erasure leaves it; the share lock reads no row once it is erased.
+// `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
+const mockOwner = { erased: false, erasedAtStart: false };
 const mockTx = {
+  $queryRaw: jest.fn(async (_query: { sql: string }) =>
+    mockOwner.erased ? [] : [{ id: "u1" }],
+  ),
+  user: { updateMany: (args: never) => mockUserUpdateMany(args) },
   orgBrandingProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
   orgAuditLog: { create: jest.fn(async () => ({})) },
 };
@@ -165,6 +173,10 @@ import {
   MAX_FILE_BYTES,
 } from "@/lib/documents/file-policy";
 import { IMAGE_TARGET_POLICY } from "@/lib/storage/image-upload-policy";
+import {
+  INTRO_VIDEO_CONTENT_TYPE,
+  INTRO_VIDEO_MAX_BYTES,
+} from "@/lib/profiles/intro-video-contract";
 import {
   commitImageUpload,
   createImageUpload,
@@ -223,6 +235,8 @@ beforeEach(() => {
   goneStaged.clear();
   held.key = null;
   column.image = null;
+  mockOwner.erased = false;
+  mockOwner.erasedAtStart = false;
 });
 
 describe("the upload-staging bucket", () => {
@@ -231,16 +245,49 @@ describe("the upload-staging bucket", () => {
     const staging = BUCKET_POLICIES["upload-staging"];
     expect(staging.public).toBe(false);
     expect(staging.fileSizeLimit).toBe(
-      Math.max(MAX_FILE_BYTES, ...policies.map((p) => p.maxBytes)),
+      Math.max(
+        INTRO_VIDEO_MAX_BYTES,
+        MAX_FILE_BYTES,
+        ...policies.map((p) => p.maxBytes),
+      ),
     );
     for (const types of [
       ...policies.map((p) => p.mimeTypes),
       ALLOWED_FILE_MIME_TYPES,
+      [INTRO_VIDEO_CONTENT_TYPE],
     ]) {
       expect(staging.allowedMimeTypes).toEqual(
         expect.arrayContaining([...types]),
       );
     }
+  });
+
+  it("refuses a 50 MB avatar at create and at commit, though staging would hold it", async () => {
+    const fifty = 50 * 1024 * 1024;
+    expect(fifty).toBeLessThanOrEqual(
+      BUCKET_POLICIES["upload-staging"].fileSizeLimit,
+    );
+    expect(
+      await createImageUpload(avatar, {
+        mimeType: "image/png",
+        sizeBytes: fifty,
+      }),
+    ).toEqual({ ok: false, code: "IMAGE_TOO_LARGE" });
+    expect(mockCreateSignedUploadUrl).not.toHaveBeenCalled();
+
+    // A PUT that bypassed the declared size lands in staging and stops at the commit.
+    stored(PNG, fifty);
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "IMAGE_TOO_LARGE",
+    });
+    const [claim] = claimKeys();
+    expect(calls).toEqual([
+      `copy:upload-staging/${staged()}->upload-staging/${claim}`,
+      `delete:upload-staging/${staged()}`,
+      `delete:upload-staging/${claim}`,
+    ]);
+    expect(copiedKeys()).toEqual([]);
   });
 
   it("refuses an image over its target's cap though under the bucket's, at grant and at commit", async () => {
@@ -297,6 +344,34 @@ describe("createImageUpload", () => {
     );
     expect(mockEnsureBucket).toHaveBeenCalledWith("upload-staging");
   });
+
+  it.each([
+    [
+      "the display image",
+      { target: "DISPLAY_IMAGE", userId: "u1" } as ImageOwner,
+      `profile-images/display/u1/${KEY}.png`,
+    ],
+    [
+      "the consultant cover",
+      {
+        target: "CONSULTANT_COVER",
+        consultantProfileId: "cp1",
+        userId: "u1",
+      } as ImageOwner,
+      `profile-media/covers/cp1/${KEY}.png`,
+    ],
+  ])(
+    "signs %s into upload-staging under its public bucket's key",
+    async (_label, owner, stagedKey) => {
+      await createImageUpload(owner, { mimeType: "image/png", sizeBytes: 10 });
+      expect(mockCreateSignedUploadUrl).toHaveBeenCalledTimes(1);
+      expect(mockCreateSignedUploadUrl).toHaveBeenCalledWith(
+        "upload-staging",
+        stagedKey,
+        { upsert: false },
+      );
+    },
+  );
 
   it("refuses SVG, an unknown type and an oversize declaration before minting", async () => {
     for (const mimeType of ["image/svg+xml", "application/pdf"]) {
@@ -497,6 +572,8 @@ describe("commitImageUpload", () => {
     });
     let retry: unknown;
     mockUserFindUnique
+      // A's erased-owner check, then A's read of the column.
+      .mockImplementationOnce(readUser)
       .mockImplementationOnce(readUser)
       // A re-reads Y; retry B of the same grant then swaps Y to X before A finishes.
       .mockImplementationOnce(async () => {
@@ -520,6 +597,60 @@ describe("commitImageUpload", () => {
     expect(
       calls.filter((c) => c === `delete:upload-staging/${staged()}`),
     ).toHaveLength(1);
+  });
+
+  it("refuses an owner already erased before the replay lookup and any copy, and deletes only the staged object", async () => {
+    stored(PNG);
+    await commitImageUpload(avatar, path());
+    calls.length = 0;
+    jest.clearAllMocks();
+    // A replay of the committed grant after erasure gets no success answer.
+    mockOwner.erasedAtStart = true;
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(mockHead).not.toHaveBeenCalled();
+    expect(mockCopy).not.toHaveBeenCalled();
+    expect(calls).toEqual([`delete:upload-staging/${staged()}`]);
+  });
+
+  it("attaches nothing for an owner erased while the commit was in flight, and removes the published and staged objects", async () => {
+    stored(PNG);
+    // The scrub committed after this commit read the column: still null, owner now erased.
+    mockOwner.erased = true;
+
+    expect(await commitImageUpload(avatar, path())).toEqual({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    expect(column.image).toBeNull();
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
+    const [key] = copiedKeys();
+    const [claim] = claimKeys();
+    expect(key).toMatch(publishedShape());
+    expect(calls).toEqual([
+      `copy:upload-staging/${staged()}->upload-staging/${claim}`,
+      `copy:upload-staging/${claim}->profile-images/${key}`,
+      `delete:upload-staging/${claim}`,
+      `delete:profile-images/${key}`,
+      `delete:upload-staging/${staged()}`,
+    ]);
+  });
+
+  it("swaps a live owner's column under the owner's write lock, with the not-erased predicate in the swap", async () => {
+    stored(PNG);
+    expect(await commitImageUpload(avatar, path())).toMatchObject({ ok: true });
+    expect(mockTx.$queryRaw).toHaveBeenCalledTimes(1);
+    // Two swaps of one user's row each holding a share lock would deadlock on their updates.
+    expect(mockTx.$queryRaw.mock.calls[0][0].sql).toMatch(
+      /"erasedAt" IS NULL FOR NO KEY UPDATE$/,
+    );
+    const [key] = copiedKeys();
+    expect(mockUserUpdateMany).toHaveBeenCalledWith({
+      where: { id: "u1", image: null, erasedAt: null },
+      data: { image: publicImageUrl("profile-images", key) },
+    });
   });
 
   it("copies to a fresh public key, swaps the column, then deletes the staged object and the previous image", async () => {

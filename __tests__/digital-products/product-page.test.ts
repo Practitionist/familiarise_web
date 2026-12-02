@@ -80,7 +80,15 @@ const archived = {
   title: "Workbook",
   subtitle: "Sub",
   description: "d",
-  creator: { consultantProfileId: "cp_owner", name: "Hannah", headline: null },
+  creator: {
+    kind: "expert",
+    consultantProfileId: "cp_owner",
+    organizationId: null,
+    name: "Hannah",
+    image: null,
+    headline: null,
+    href: "/explore/experts/cp_owner",
+  },
 };
 const params = Promise.resolve({ slug: archived.slug });
 

@@ -9,6 +9,7 @@ import {
   Coins,
   CreditCard,
   FileWarning,
+  Film,
   Gauge,
   Gift,
   Handshake,
@@ -18,6 +19,7 @@ import {
   Landmark,
   ListChecks,
   Megaphone,
+  Package,
   Play,
   Receipt,
   RefreshCw,
@@ -162,6 +164,13 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           surface: "moderation.manage",
           badgeKey: "moderation",
         },
+        // Reported products are a moderation queue; the takedown door is moderation.manage.
+        {
+          name: "Products",
+          icon: Package,
+          path: "products",
+          surface: "moderation.manage",
+        },
       ],
     },
     {
@@ -178,6 +187,12 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           icon: CalendarCheck,
           path: "appointments",
           surface: "appointments.manage",
+        },
+        {
+          name: "Recordings",
+          icon: Film,
+          path: "recordings",
+          surface: "recordings.read",
         },
         {
           name: "Collaborations",

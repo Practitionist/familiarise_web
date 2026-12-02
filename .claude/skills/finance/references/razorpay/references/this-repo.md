@@ -69,13 +69,13 @@ Read this before any other file in `references/`. Everything here is verified ag
 
 Every Razorpay Order created by this app stamps `notes.type` so webhooks (`payment.captured`, `order.paid`, `payment.failed`), `/api/checkout/verify-signature`, and `reconcile-payment-status.ts` route to the exact same handler:
 
-| `notes.type`           | Success Handler                            | Failure Handler                  | Target Record                                         |
-| ---------------------- | ------------------------------------------ | -------------------------------- | ----------------------------------------------------- |
-| `"credit_purchase"`    | `handleOrgPaymentSuccess` → `confirmTopUp` | `handleOrgPaymentFailure`        | `WalletEntry` (`walletEntryOrderId`)                  |
-| `"invoice_payment"`    | `handleOrgPaymentSuccess`                  | `handleOrgPaymentFailure`        | `OrganizationInvoice` (`invoiceId`)                   |
-| `"overage_member"`     | `handleOverageMemberSuccess`               | `handleOverageMemberFailure`     | Member overage side-payment (`orderId`)               |
-| `"recording_purchase"` | `handleRecordingPurchaseSuccess`           | `handleRecordingPurchaseFailure` | `RecordingPurchase` (`gatewayOrderId`)                |
-| _(default / booking)_  | `handlePaymentSuccess`                     | `handlePaymentFailure`           | `Payment` (`paymentIntent = orderId`) + `Appointment` |
+| `notes.type`                 | Success Handler                            | Failure Handler                       | Target Record                                         |
+| ---------------------------- | ------------------------------------------ | ------------------------------------- | ----------------------------------------------------- |
+| `"credit_purchase"`          | `handleOrgPaymentSuccess` → `confirmTopUp` | `handleOrgPaymentFailure`             | `WalletEntry` (`walletEntryOrderId`)                  |
+| `"invoice_payment"`          | `handleOrgPaymentSuccess`                  | `handleOrgPaymentFailure`             | `OrganizationInvoice` (`invoiceId`)                   |
+| `"overage_member"`           | `handleOverageMemberSuccess`               | `handleOverageMemberFailure`          | Member overage side-payment (`orderId`)               |
+| `"digital_product_purchase"` | `handleDigitalProductPurchaseSuccess`      | `handleDigitalProductPurchaseFailure` | `DigitalProductPurchase` (`gatewayOrderId`)           |
+| _(default / booking)_        | `handlePaymentSuccess`                     | `handlePaymentFailure`                | `Payment` (`paymentIntent = orderId`) + `Appointment` |
 
 ---
 

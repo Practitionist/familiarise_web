@@ -106,10 +106,6 @@ jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: jest.fn(),
   handleOverageMemberFailure: jest.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: jest.fn(),
-  handleRecordingPurchaseFailure: jest.fn(),
-}));
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: jest.fn(async () => 0),
 }));

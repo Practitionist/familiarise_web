@@ -1719,6 +1719,22 @@ ALTER TABLE "DigitalProduct" DROP CONSTRAINT IF EXISTS "digital_product_price_fr
 ALTER TABLE "DigitalProduct" ADD CONSTRAINT "digital_product_price_free_or_min_paid"
   CHECK ("pricePaise" = 0 OR "pricePaise" >= 100);
 -- SPLIT
+-- A product has exactly one owner: a consultant or an organisation.
+ALTER TABLE "DigitalProduct"
+  DROP CONSTRAINT IF EXISTS "digital_product_single_owner",
+  ADD CONSTRAINT "digital_product_single_owner"
+    CHECK (num_nonnulls("consultantProfileId", "organizationId") = 1) NOT VALID;
+-- SPLIT
+ALTER TABLE "DigitalProduct" VALIDATE CONSTRAINT "digital_product_single_owner";
+-- SPLIT
+-- Only an organisation's product may be other than PUBLIC.
+ALTER TABLE "DigitalProduct"
+  DROP CONSTRAINT IF EXISTS "digital_product_org_visibility",
+  ADD CONSTRAINT "digital_product_org_visibility"
+    CHECK ("organizationId" IS NOT NULL OR "visibility" = 'PUBLIC') NOT VALID;
+-- SPLIT
+ALTER TABLE "DigitalProduct" VALIDATE CONSTRAINT "digital_product_org_visibility";
+-- SPLIT
 -- A free claim has no gateway order and a paid purchase always has one.
 ALTER TABLE "DigitalProductPurchase" DROP CONSTRAINT IF EXISTS "digital_product_purchase_free_has_no_order";
 -- SPLIT
