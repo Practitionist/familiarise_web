@@ -65,6 +65,8 @@ import {
 } from "./event-waitlist";
 import { liveParticipant, releaseParticipant } from "./participants";
 import { inRetimeFreeLeave } from "./retime-leave";
+import { assertSeatQuoteConfirmed, seatQuoteTerms } from "./seat-leave-quote";
+import type { SeatLeaveClick } from "@/schemas/seat-leave";
 
 export type EventKind = "class" | "webinar";
 
@@ -381,6 +383,9 @@ export type SeatLeaveQuote =
       currency: string;
       /** Nothing was paid for the seat, so leaving refunds nothing (`seatRefundOwed`'s rule). */
       freeBooking: boolean;
+      /** A payment carrying money or credit funds the seat. */
+      paid: boolean;
+      creditRestoresInFull: boolean;
     };
 
 /**
@@ -391,6 +396,7 @@ export async function quoteSeatLeave(
   kind: EventKind,
   eventId: string,
   userId: string,
+  opts: { exit?: boolean } = {},
 ): Promise<SeatLeaveQuote> {
   return prisma.$transaction(async (tx) => {
     const seat = await tx.appointmentParticipant.findFirst({
@@ -409,9 +415,6 @@ export async function quoteSeatLeave(
     });
     if (!seat) return { seated: false } as const;
     const payment = await seatPayment(tx, kind, eventId, userId);
-    const balance = payment
-      ? refundableBalancePaise(Number(payment.amount), payment)
-      : 0;
     const base = {
       seated: true as const,
       currency: payment?.currency ?? "INR",
@@ -423,21 +426,19 @@ export async function quoteSeatLeave(
           amountPaise: Number(payment.amount),
           listPricePaise: Number(payment.originalAmount),
         }),
+      paid: seatCarriesMoney(payment),
     };
     try {
-      const plan = await planSelfLeave(
-        tx,
-        kind,
-        eventId,
-        seat,
-        payment,
-        userId,
-      );
+      const plan = opts.exit
+        ? await planSeriesExit(tx, seat, payment, userId)
+        : await planSelfLeave(tx, kind, eventId, seat, payment, userId);
+      const terms = seatQuoteTerms(payment, plan);
       return {
         ...base,
         refused: false,
         message: null,
-        estimatedRefundPaise: "mode" in plan ? balance : plan.amountPaise,
+        estimatedRefundPaise: terms.refundPaise,
+        creditRestoresInFull: terms.creditRestoresInFull,
         remainingSessions: plan.sessions ?? null,
       };
     } catch (error) {
@@ -447,6 +448,7 @@ export async function quoteSeatLeave(
         refused: true,
         message: error.message,
         estimatedRefundPaise: 0,
+        creditRestoresInFull: false,
       };
     }
   });
@@ -467,6 +469,8 @@ export async function leaveEventSeat(args: {
   isSelfLeave: boolean;
   /** The class exit right (E-5): a full refund of the undelivered sessions. */
   exit?: boolean;
+  /** The terms the learner's dialog showed; a self-leave commits only these. */
+  expected?: SeatLeaveClick;
 }) {
   const filter = eventFilter(args.kind, args.eventId);
   const eventAppointment = await prisma.appointment.findFirst({
@@ -515,6 +519,13 @@ export async function leaveEventSeat(args: {
               seat,
               payment,
               args.userId,
+            );
+          }
+          // Priced under the lock, before any write: other terms refuse with nothing committed.
+          if (args.isSelfLeave) {
+            assertSeatQuoteConfirmed(
+              seatQuoteTerms(payment, plan),
+              args.expected,
             );
           }
           // The status read above pins the CAS, so the history needs no second read.
