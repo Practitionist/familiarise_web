@@ -56,6 +56,7 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
 }));
 
 import { POST } from "@/app/api/payments/[paymentId]/recover/route";
+import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 
 const PLAN = "cjld2cyuq0000t3rmniod1foy";
 const OTHER_PLAN = "cjld2cyuq0000t3rmniod1zzz";
@@ -150,7 +151,7 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
     CHECKOUT_NOTES,
     undefined,
     undefined,
-    { recover: true },
+    { recover: true, captureTime: { kind: "payment_started" } },
   );
   expect(opsLogCreate).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -163,4 +164,13 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
       }),
     }),
   );
+});
+
+it("answers retry-later, not a fault, while the capture time that decides the seat is unproven", async () => {
+  handlePaymentSuccess.mockRejectedValueOnce(
+    new CaptureTimeUnknownError("order_abc"),
+  );
+  const res = await recover(CHECKOUT_NOTES);
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("CAPTURE_TIME_UNKNOWN");
 });

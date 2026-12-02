@@ -100,11 +100,17 @@ const capture = (
   appointmentId: string,
   payerUserId: string,
   opts?: { paidInsideHold: boolean; paidAt?: Date },
-) =>
-  prisma.$transaction(
-    (tx) => confirmExistingAppointment(tx, appointmentId, payerUserId, opts),
+) => {
+  const paidAt = opts?.paidAt;
+  return prisma.$transaction(
+    (tx) =>
+      confirmExistingAppointment(tx, appointmentId, payerUserId, {
+        paidInsideHold: opts?.paidInsideHold,
+        paidAt: paidAt && (async () => paidAt),
+      }),
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
+};
 
 /** A buyer holding an unpaid seat on a class whose first three sessions have run and that allows no late join. */
 async function heldSeatOnClassUnderWay() {

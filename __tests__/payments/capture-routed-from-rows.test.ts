@@ -199,27 +199,30 @@ describe("a capture whose payment carries no notes", () => {
   });
 });
 
-describe("the gateway's own time for the payment", () => {
+describe("when the gateway took the money", () => {
   const PAID_AT_SECONDS = 1_764_000_000;
 
   it("rides from the door to the booking writer", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
-    const gatewayCapturedAt = new Date(PAID_AT_SECONDS * 1000);
+    const captureTime = {
+      kind: "payment_started" as const,
+      at: new Date(PAID_AT_SECONDS * 1000),
+    };
 
     await routeCapturedPayment({
       orderId: ORDER,
       notes: {},
       amountPaise: 50_000,
       gatewayPaymentId: PAY,
-      gatewayCapturedAt,
+      captureTime,
     });
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
-      gatewayCapturedAt,
+      captureTime,
     });
   });
 
-  it("is read off the payment entity of a payment.captured event", async () => {
+  it("is the payment.captured event's signed time, not when its payment started", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
 
     await processRazorpayWebhookEvent(
@@ -248,7 +251,10 @@ describe("the gateway's own time for the payment", () => {
     );
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
-      gatewayCapturedAt: new Date(PAID_AT_SECONDS * 1000),
+      captureTime: {
+        kind: "signed_event",
+        at: new Date((PAID_AT_SECONDS + 500) * 1000),
+      },
     });
   });
 });

@@ -32,6 +32,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
+import {
+  CaptureTimeUnknownError,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
   getRazorpayClient,
@@ -165,7 +169,7 @@ export async function POST(req: NextRequest) {
     // notes, and both are needed to run the same pipeline the webhook runs.
     let notes: Record<string, string> = {};
     let capturedAmountPaise: number | undefined;
-    let gatewayCapturedAt: Date | undefined;
+    let captureTime: CaptureTimeEvidence | undefined;
     try {
       if (!razorpayClient) throw new Error("RAZORPAY_NOT_INITIALIZED");
       // A malformed gateway answer throws into the catch below and defers.
@@ -176,7 +180,11 @@ export async function POST(req: NextRequest) {
       );
       notes = gatewayPayment.notes;
       capturedAmountPaise = gatewayPayment.amount;
-      gatewayCapturedAt = gatewayPaymentTime(gatewayPayment.created_at);
+      // The fetched payment carries only when it started, not when it was captured.
+      captureTime = {
+        kind: "payment_started",
+        at: gatewayPaymentTime(gatewayPayment.created_at),
+      };
 
       // The signature proves the id pair came from Razorpay. It says nothing
       // about capture state, and this route is the ONLY confirmation path that
@@ -275,21 +283,24 @@ export async function POST(req: NextRequest) {
           notes,
           amountPaise: capturedAmountPaise,
           gatewayPaymentId: razorpay_payment_id,
-          gatewayCapturedAt,
+          captureTime,
         });
       } catch (err) {
         // Mirrors the webhook's posture: report and let the durable paths
         // recover. The `payment.captured` redelivery and the stuck-event
-        // sweeper both still own this payment.
-        Sentry.captureException(
-          err instanceof Error ? err : new Error(String(err)),
-          {
-            tags: { subsystem: "payments" },
-            contexts: {
-              payment: { paymentId: payment.id, orderId: razorpay_order_id },
+        // sweeper both still own this payment. An unproven capture time is
+        // not a failure: the webhook or the reconcile pass decides it.
+        if (!(err instanceof CaptureTimeUnknownError)) {
+          Sentry.captureException(
+            err instanceof Error ? err : new Error(String(err)),
+            {
+              tags: { subsystem: "payments" },
+              contexts: {
+                payment: { paymentId: payment.id, orderId: razorpay_order_id },
+              },
             },
-          },
-        );
+          );
+        }
         console.error(
           `verify-signature: pipeline failed for ${razorpay_order_id}`,
           err,

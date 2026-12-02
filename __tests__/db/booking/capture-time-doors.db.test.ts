@@ -1,0 +1,252 @@
+/**
+ * The doors that fetch the payment know only when it started, on Postgres. When a lapsed webinar hold's start
+ * and now fall either side of the sale close, a stored signed capture event decides; with none, verify and
+ * verify-signature answer pending and the reconcile pass waits, then decides late once 15 minutes have passed
+ * since the payment started. Every other case is decided from the start time as before.
+ */
+import crypto from "node:crypto";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import {
+  afterWork,
+  CONFIRMED,
+  deliverSigned,
+  gatewayRest,
+  RELEASED,
+  seatOutcome,
+  UNDECIDED,
+  signWebhooksWithSuiteSecret,
+  webinarHold,
+  type WebinarHold,
+} from "./harness-webhook";
+import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
+import { refundOnRowsEachTest } from "./harness-refunds";
+import { sessionUser } from "./harness-edges";
+
+jest.mock("next/server", () =>
+  jest.requireActual("./harness-webhook").afterCollectorMock(),
+);
+jest.mock("../../../lib/payments/core/razorpay", () =>
+  jest.requireActual("./harness-webhook").razorpayClientMock(),
+);
+jest.mock("../../../lib/payments/index", () =>
+  jest.requireActual("./harness-edges").orderGatewayMock(),
+);
+jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
+  ...jest.requireActual("../../../lib/payments/webhooks/ensure-channels"),
+  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+}));
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("./harness-edges").authHelpersMock(),
+);
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-edges").rateLimitMock(),
+);
+jest.mock("../../../lib/compliance/dpdp", () =>
+  jest.requireActual("./harness-edges").consentGrantedMock(),
+);
+jest.mock("../../../lib/cron/with-cron-lock", () => ({
+  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
+    run(),
+}));
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/novu/stage-then-attempt", () =>
+  jest.requireActual("./harness-edges").noFlushMock(),
+);
+
+import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
+import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
+import { routeCapturedPayment } from "../../../app/api/webhooks/razorpay-dispatch";
+import { CaptureTimeUnknownError } from "../../../lib/payments/webhooks/capture-time";
+import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
+
+refundOnRowsEachTest();
+signWebhooksWithSuiteSecret();
+const seatedOn = closeUnpaidSeatOrdersAfterAll();
+
+const MIN = 60_000;
+const KEY_SECRET = "dbtier_razorpay_key_secret";
+const priorEnv = { ...process.env };
+const realFetch = global.fetch;
+beforeAll(() => {
+  process.env.RAZORPAY_KEY_ID = "rzp_test_dbtier";
+  process.env.RAZORPAY_SECRET = KEY_SECRET;
+  global.fetch = gatewayRest as typeof fetch;
+});
+afterAll(() => {
+  process.env.RAZORPAY_KEY_ID = priorEnv.RAZORPAY_KEY_ID;
+  process.env.RAZORPAY_SECRET = priorEnv.RAZORPAY_SECRET;
+  global.fetch = realFetch;
+});
+
+/**
+ * A webinar that started two minutes ago (10:00, now 10:02). Offsets are from the start: by default the hold
+ * lapsed at 09:50 and the payment started at 09:59.
+ */
+async function hold(
+  at: { startsInMs?: number; heldMs?: number; startedMs?: number } = {},
+) {
+  const startsAt = new Date(Date.now() + (at.startsInMs ?? -2 * MIN));
+  const offset = (ms: number) => new Date(startsAt.getTime() + ms);
+  const seat = await webinarHold({
+    startsAt,
+    expiresAt: offset(at.heldMs ?? -10 * MIN),
+    paymentStartedAt: offset(at.startedMs ?? -MIN),
+  });
+  seatedOn.push(seat.webinar.appointmentId);
+  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+  return { ...seat, offset };
+}
+
+const paymentStatus = async (seat: WebinarHold) =>
+  (
+    await prisma.payment.findUniqueOrThrow({
+      where: { id: seat.order.id },
+      select: { paymentStatus: true },
+    })
+  ).paymentStatus;
+
+/** The client's return through verify-signature, its after() pipeline run to the end. */
+async function returnThroughVerifySignature(seat: WebinarHold) {
+  const signature = crypto
+    .createHmac("sha256", KEY_SECRET)
+    .update(`${seat.order.paymentIntent}|${seat.paymentId}`)
+    .digest("hex");
+  const res = await verifySignature(
+    new NextRequest("http://localhost/api/checkout/verify-signature", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        razorpay_order_id: seat.order.paymentIntent,
+        razorpay_payment_id: seat.paymentId,
+        razorpay_signature: signature,
+      }),
+    }),
+  );
+  for (const work of afterWork.splice(0)) await work();
+  return res.json();
+}
+
+/** The success page's poll with a gateway sync. */
+const pollWithSync = (seat: WebinarHold) =>
+  verifyPoll(
+    new NextRequest(
+      `http://localhost/api/checkout/verify?payment_intent=${seat.order.paymentIntent}&sync=true`,
+    ),
+  );
+
+/** Stores the signed capture event as a delivery that crashed before dispatch. */
+const storeSignedCapture = (
+  seat: Awaited<ReturnType<typeof hold>>,
+  offsetMs: number,
+) => deliverSigned(seat.event(seat.offset(offsetMs)), { run: false });
+
+describe("verify-signature on a lapsed hold paid across the start", () => {
+  it("answers pending and holds the seat while no signed event is stored, then decides from the stored one; a repeat changes nothing", async () => {
+    const seat = await hold();
+
+    expect(await returnThroughVerifySignature(seat)).toMatchObject({
+      pendingConfirmation: true,
+    });
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+    expect(await paymentStatus(seat)).toBe("PENDING");
+
+    await storeSignedCapture(seat, MIN);
+    await returnThroughVerifySignature(seat);
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+
+    await returnThroughVerifySignature(seat);
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+});
+
+describe("the verify poll with a sync on a lapsed hold paid across the start", () => {
+  it("answers pending while no signed event is stored, then confirms from a stored capture before the start; a repeat changes nothing", async () => {
+    const seat = await hold();
+
+    const pending = await pollWithSync(seat);
+    expect(pending.status).toBe(400);
+    expect(await pending.json()).toMatchObject({ status: "PENDING" });
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+    await storeSignedCapture(seat, -30_000);
+    expect((await pollWithSync(seat)).status).toBe(200);
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+
+    expect((await pollWithSync(seat)).status).toBe(200);
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+  });
+});
+
+describe("the reconcile pass on a lapsed hold paid across the start", () => {
+  it("leaves it for the webhook inside 15 minutes of the payment's start, and the webhook decides", async () => {
+    const seat = await hold();
+
+    await reconcilePaymentStatus();
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+    await deliverSigned(seat.event(seat.offset(-30_000)));
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+  });
+
+  it("decides it late once 15 minutes have passed since the payment started with no signed event; a rerun changes nothing", async () => {
+    // Hold lapsed at 09:40, payment started 09:46, webinar started 10:00, now 10:02.
+    const seat = await hold({ heldMs: -20 * MIN, startedMs: -16 * MIN });
+
+    await reconcilePaymentStatus();
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+
+    await reconcilePaymentStatus();
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+
+  it("decides from a stored signed event inside the 15 minutes", async () => {
+    const seat = await hold();
+    await storeSignedCapture(seat, MIN);
+
+    await reconcilePaymentStatus();
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+});
+
+describe("a door that read no start time for the payment", () => {
+  it("does not decide while no signed event is stored, and decides from the stored one", async () => {
+    const seat = await hold();
+    const capture = () =>
+      routeCapturedPayment({
+        orderId: seat.order.paymentIntent,
+        notes: {},
+        amountPaise: seat.order.amount,
+        gatewayPaymentId: seat.paymentId,
+        captureTime: { kind: "payment_started" },
+      });
+
+    await expect(capture()).rejects.toBeInstanceOf(CaptureTimeUnknownError);
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+    await storeSignedCapture(seat, -30_000);
+    await capture();
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+  });
+});
+
+describe("a case the start time already decides, as before", () => {
+  it.each([
+    ["the payment started after the start", { startedMs: 30_000 }, RELEASED],
+    [
+      "the webinar has not started",
+      { startsInMs: 30 * MIN, heldMs: -32 * MIN, startedMs: -31 * MIN },
+      CONFIRMED,
+    ],
+    ["the payment started inside the hold", { heldMs: -30_000 }, CONFIRMED],
+  ])("%s", async (_label, at, expected) => {
+    const seat = await hold(at);
+
+    await returnThroughVerifySignature(seat);
+
+    expect(await seatOutcome(seat)).toEqual(expected);
+  });
+});

@@ -32,6 +32,7 @@ import { PaymentStatus, PaymentGateway, Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
+import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
@@ -261,8 +262,8 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
-      /** The gateway's own time for the captured payment. */
-      gatewayCapturedAt?: Date;
+      /** When the captured payment started; the gateway's payment record has no capture time. */
+      paymentStartedAt?: Date;
     }
   | { kind: "unknown_id"; detail: string }
   | { kind: "gateway_error"; detail: string };
@@ -349,7 +350,7 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
-            gatewayCapturedAt: gatewayPaymentTime(
+            paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
                 .optional()
@@ -894,12 +895,24 @@ async function reconcilePaymentStatusUnlocked(
               notes,
               amountPaise: gatewayStatus.amountPaise,
               gatewayPaymentId: gatewayStatus.paymentId,
-              gatewayCapturedAt: gatewayStatus.gatewayCapturedAt,
+              captureTime: {
+                kind: "payment_started",
+                at: gatewayStatus.paymentStartedAt,
+                decideLateAfterGrace: true,
+              },
             });
             console.log(`   Confirmed via pipeline: ${payment.id}`);
             reconciledCount++;
             succeededCount++;
           } catch (err) {
+            // A later run reads it again, and decides it late once the grace has passed.
+            if (err instanceof CaptureTimeUnknownError) {
+              console.log(
+                `   Skipped: the capture time of ${payment.id} is not proven yet`,
+              );
+              skippedCount++;
+              continue;
+            }
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`   Pipeline failed for ${payment.id}: ${msg}`);
             errors.push(`Payment ${payment.id}: ${msg}`);

@@ -10,6 +10,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 import { PaymentGateway, PaymentStatus, UserRole } from "@prisma/client";
 import { validateWebhookMetadata } from "@/schemas/webhooks/metadata";
 import { z, ZodError } from "zod";
@@ -161,6 +162,12 @@ const paymentReturned = () =>
     "This payment has a refund, an owed-refund marker or an open or lost dispute, so it cannot be booked.",
   );
 
+const captureTimeUnknown = () =>
+  new OpsRefusal(
+    "CAPTURE_TIME_UNKNOWN",
+    "Whether this payment was captured before the sale closed is not proven until Razorpay's signed capture event arrives. Retry later.",
+  );
+
 const alreadyRecovered = () =>
   new OpsRefusal(
     "ALREADY_RECOVERED",
@@ -248,7 +255,8 @@ export const POST = withOpsAction(
           body.metadata,
           undefined,
           undefined,
-          { recover: true },
+          // This door reads no gateway time for the payment.
+          { recover: true, captureTime: { kind: "payment_started" } },
         );
       } catch (recoveryError) {
         if (
@@ -260,6 +268,9 @@ export const POST = withOpsAction(
             recoveryError.message,
             recoveryError.httpStatus,
           );
+        }
+        if (recoveryError instanceof CaptureTimeUnknownError) {
+          throw captureTimeUnknown();
         }
         throw recoveryError;
       }

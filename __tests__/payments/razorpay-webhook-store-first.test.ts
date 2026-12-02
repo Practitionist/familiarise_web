@@ -136,39 +136,41 @@ beforeEach(() => {
   markWebhookEventProcessed.mockResolvedValue(undefined);
 });
 
-describe("the route stores a signed event before it reads its shape", () => {
+describe("the route stores a signed event whole before it reads its shape", () => {
   it("stores and acknowledges a refund whose speed is a value the app has never seen", async () => {
-    const payload = {
-      refund: { entity: refundEntity({ speed_processed: "turbo" }) },
+    const event = {
+      event: "refund.processed",
+      payload: {
+        refund: { entity: refundEntity({ speed_processed: "turbo" }) },
+      },
     };
-    const res = await POST(
-      signed(JSON.stringify({ event: "refund.processed", payload })),
-    );
+    const res = await POST(signed(JSON.stringify(event)));
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
       "razorpay",
       "refund.processed:rfnd_1:evt_1",
       "refund.processed",
-      payload,
+      event,
       "sig",
     );
   });
 
   it("stores and acknowledges a dispute whose deduct_at_onset is not a boolean", async () => {
-    const payload = {
-      dispute: { entity: { id: "disp_1", deduct_at_onset: "yes" } },
+    const event = {
+      event: "payment.dispute.created",
+      payload: {
+        dispute: { entity: { id: "disp_1", deduct_at_onset: "yes" } },
+      },
     };
-    const res = await POST(
-      signed(JSON.stringify({ event: "payment.dispute.created", payload })),
-    );
+    const res = await POST(signed(JSON.stringify(event)));
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
       "razorpay",
       "payment.dispute.created:disp_1:evt_1",
       "payment.dispute.created",
-      payload,
+      event,
       "sig",
     );
   });

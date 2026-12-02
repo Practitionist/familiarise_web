@@ -42,6 +42,10 @@ import {
   gatewayPaymentTime,
   razorpayWebhookEnvelopeSchema,
 } from "@/schemas/webhooks/razorpay";
+import {
+  CaptureTimeUnknownError,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import { handleFundAccountValidationWebhook } from "@/lib/payments/payouts/reverse-penny-drop";
 import {
   getRazorpayClient,
@@ -178,8 +182,8 @@ export async function routeCapturedPayment(params: {
   gatewayPaymentId?: string;
   /** Razorpay's `method`; the standalone sale rails record it on their Payment. */
   method?: string;
-  /** The gateway's own time for the payment; a seat hold still live then is honoured. */
-  gatewayCapturedAt?: Date;
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence;
   /** Gateway fee (GST included) and its GST, from the webhook's payment entity only. */
   fee?: { feePaise: number; taxPaise: number };
   /** The webhook payment entity's payer fields, hashed onto the Payment for the referral vest. */
@@ -204,10 +208,10 @@ async function dispatchCapturedPayment(params: {
   amountPaise?: number;
   gatewayPaymentId?: string;
   method?: string;
-  gatewayCapturedAt?: Date;
+  captureTime?: CaptureTimeEvidence;
 }): Promise<void> {
   const { orderId, notes, amountPaise, gatewayPaymentId, method } = params;
-  const { gatewayCapturedAt } = params;
+  const { captureTime } = params;
 
   // #1861 P4b — IDs only. `orderId` is what Payment.paymentIntent stores;
   // an internal Payment.id or appointmentId is not yet resolved at this
@@ -245,12 +249,26 @@ async function dispatchCapturedPayment(params: {
       return;
     default:
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
-      await (gatewayCapturedAt
+      await (captureTime
         ? handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId, {
-            gatewayCapturedAt,
+            captureTime,
           })
         : handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId));
   }
+}
+
+/** A capture event's signed envelope time is the capture time; without it only the payment's start is known. */
+function eventCaptureTime(
+  envelopeSeconds: number | undefined,
+  paymentStartedSeconds: number | undefined,
+): CaptureTimeEvidence {
+  const signedAt = gatewayPaymentTime(envelopeSeconds);
+  return signedAt
+    ? { kind: "signed_event", at: signedAt }
+    : {
+        kind: "payment_started",
+        at: gatewayPaymentTime(paymentStartedSeconds),
+      };
 }
 
 /** Events that move or describe money: a shape the handlers cannot read is retried before it is given up. */
@@ -311,7 +329,10 @@ export async function processRazorpayWebhookEvent(
           amountPaise: capturedEntity.amount,
           gatewayPaymentId: capturedEntity.id,
           method: capturedEntity.method,
-          gatewayCapturedAt: gatewayPaymentTime(capturedEntity.created_at),
+          captureTime: eventCaptureTime(
+            capturedEvent.created_at,
+            capturedEntity.created_at,
+          ),
           fee: payloadFee(capturedEntity),
           payer: capturedEntity,
         });
@@ -327,7 +348,10 @@ export async function processRazorpayWebhookEvent(
           amountPaise: paidEntity?.amount,
           gatewayPaymentId: paidEntity?.id,
           method: paidEntity?.method,
-          gatewayCapturedAt: gatewayPaymentTime(paidEntity?.created_at),
+          captureTime: eventCaptureTime(
+            paidEvent.created_at,
+            paidEntity?.created_at,
+          ),
           fee: paidEntity ? payloadFee(paidEntity) : undefined,
           payer: paidEntity,
         });
@@ -691,6 +715,12 @@ export async function processRazorpayWebhookEvent(
           },
         );
       }
+    } else if (handlerError instanceof CaptureTimeUnknownError) {
+      // No signed capture time yet: the sweeper re-drives it, or the reconcile pass decides it.
+      deferred = true;
+      console.log(
+        `⏳ Deferring ${eventType} ${eventId}: its capture time is not proven yet`,
+      );
     } else {
       processingError = errorMessageOf(handlerError);
       console.error(

@@ -769,13 +769,15 @@ describe("a capture the gateway took while the seat's hold was live", () => {
     });
     return new Date(Date.now() - 3 * MIN_MS);
   };
-  const capture = (gatewayCapturedAt?: Date) =>
+  const capture = (capturedAt?: Date) =>
     handlePaymentSuccess(
       "order-1",
       CLASS_METADATA as unknown as Record<string, string>,
       10000,
       "pay_gw_1",
-      gatewayCapturedAt ? { gatewayCapturedAt } : undefined,
+      capturedAt
+        ? { captureTime: { kind: "signed_event", at: capturedAt } }
+        : undefined,
     );
 
   it("seats a buyer who paid at 09:58 for a class that started at 10:00, processed at 10:01", async () => {

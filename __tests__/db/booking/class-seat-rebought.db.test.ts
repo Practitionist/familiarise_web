@@ -71,7 +71,7 @@ const orderOf = (cls: Cls, userId: string) =>
     where: { userId, appointmentId: cls.appointmentId },
   });
 
-const capture = async (cls: Cls, userId: string, gatewayCapturedAt: Date) => {
+const capture = async (cls: Cls, userId: string, capturedAt: Date) => {
   const order = await orderOf(cls, userId);
   await handlePaymentSuccess(
     order.paymentIntent,
@@ -84,7 +84,7 @@ const capture = async (cls: Cls, userId: string, gatewayCapturedAt: Date) => {
     },
     Number(order.amount),
     undefined,
-    { gatewayCapturedAt },
+    { captureTime: { kind: "signed_event", at: capturedAt } },
   );
 };
 

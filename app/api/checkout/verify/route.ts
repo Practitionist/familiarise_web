@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -267,7 +268,11 @@ export async function GET(req: NextRequest) {
                 ? Number(captured.amount)
                 : undefined,
             gatewayPaymentId: captured?.id,
-            gatewayCapturedAt: gatewayPaymentTime(captured?.created_at),
+            // The fetched payment carries only when it started, not when it was captured.
+            captureTime: {
+              kind: "payment_started",
+              at: gatewayPaymentTime(captured?.created_at),
+            },
           });
 
           // Re-read the whole graph: bookingState below reads the request
@@ -278,11 +283,17 @@ export async function GET(req: NextRequest) {
       } catch (syncError) {
         // Non-fatal: the webhook and the stuck-event sweeper remain the durable
         // path. Report so a systematically failing sync is visible rather than
-        // silently leaving buyers on a spinner.
-        Sentry.captureException(
-          syncError instanceof Error ? syncError : new Error(String(syncError)),
-          { tags: { subsystem: "payments" } },
-        );
+        // silently leaving buyers on a spinner. An unproven capture time is
+        // not a failure: the poll answers PENDING until the webhook or the
+        // reconcile pass decides it.
+        if (!(syncError instanceof CaptureTimeUnknownError)) {
+          Sentry.captureException(
+            syncError instanceof Error
+              ? syncError
+              : new Error(String(syncError)),
+            { tags: { subsystem: "payments" } },
+          );
+        }
         console.warn(
           `Failed to sync payment status from Razorpay for ${paymentIntent}:`,
           syncError,
