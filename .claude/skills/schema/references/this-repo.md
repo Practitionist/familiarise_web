@@ -123,7 +123,9 @@ Three pieces set and check it.
    applier's transaction, which Postgres allows for `ALTER DATABASE … SET`, and
    applying it again changes nothing. It takes effect for new sessions only: a
    backend that is already open, including a pooler's server connection, keeps
-   its zone until it reconnects. It is the one setting every new backend sees,
+   its zone until the pooler recycles it; restarting the application does not
+   retire it, so restart the pooler or apply the sidecar before any traffic on a
+   new database. It is the one setting every new backend sees,
    whatever the pooler does with the client's start-up packet.
 2. **The start-up option.** `lib/prisma.ts` passes `options: "-c timezone=UTC"`
    to the pool, and `PrismaPg` hands its config to `pg.Pool` unchanged.

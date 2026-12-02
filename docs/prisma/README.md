@@ -67,7 +67,15 @@ The sidecar `prisma/sql/database-settings.sql` sets it once per database:
 block that names the current database, so the same file serves CI's `ci`, a
 local database and Supabase's `postgres`. `npm run db:sidecars` applies it with
 the other sidecars (`scripts/db/apply-sidecars.ts --database-settings` applies
-it alone). It reaches new sessions only, so reconnect after applying it. The
+it alone). It reaches new backend sessions only. A backend that was open before the
+statement keeps the zone it started with, and the transaction pooler keeps
+backends open and hands them to later clients, so reconnecting or restarting
+the application does not retire them: restart the pooler (or the project) from
+the Supabase dashboard, or wait for its backends to recycle, then run the check
+through the pooled URL until it passes. On a new project, apply the sidecar
+before any traffic so no older backend exists. Where every session already ran
+in UTC, as on today's shared database, an older backend is already correct and
+the statement only pins that. The
 check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's
 zone and the database's own setting are both UTC and the connecting role sets
 no other zone of its own, and names the fix for each.
