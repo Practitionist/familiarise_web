@@ -111,6 +111,30 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+/** The arguments each lead check and cap count received, in order. */
+const mockLeadCalls: unknown[][] = [];
+const mockCapCalls: unknown[][] = [];
+jest.mock("../../lib/booking/lead-time", () => {
+  const actual = jest.requireActual("../../lib/booking/lead-time");
+  return {
+    ...actual,
+    assertRequestLeadFits: (...a: unknown[]) => {
+      mockLeadCalls.push(a);
+      return actual.assertRequestLeadFits(...a);
+    },
+  };
+});
+jest.mock("../../lib/booking/request-caps", () => {
+  const actual = jest.requireActual("../../lib/booking/request-caps");
+  return {
+    ...actual,
+    capacityRefusal: (...a: unknown[]) => {
+      mockCapCalls.push(a);
+      return actual.capacityRefusal(...a);
+    },
+  };
+});
+
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
 
@@ -280,4 +304,20 @@ it("the trial PATCH has no accept or decline door", () => {
   expect(route).not.toContain("TRIAL_UNPAID");
   expect(route).not.toContain("REJECTED");
   expect(route).not.toContain("createApprovalPaymentIntent");
+});
+
+it("a paid trial's cap count reads the open requests at the time its lead was decided", async () => {
+  mockLeadCalls.length = 0;
+  mockCapCalls.length = 0;
+  plan.trialPriceInPaise = 50_000;
+
+  const res = await post();
+
+  expect(res.status).toBe(201);
+  // The early check, then the one inside the transaction.
+  expect(mockLeadCalls).toHaveLength(2);
+  const decidedAt = mockLeadCalls[1][2];
+  expect(decidedAt).toBeInstanceOf(Date);
+  expect(mockCapCalls).toHaveLength(1);
+  expect(mockCapCalls[0][2]).toBe(decidedAt);
 });

@@ -647,17 +647,21 @@ export async function POST(request: NextRequest) {
               if (settings.acceptingRequests === false) {
                 throw expertPausedError();
               }
-              // The lead and the pay deadline are decided once every lock wait is over.
+              // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
               const decidedAt = new Date();
               assertRequestLeadFits(
                 subscriptionPlan.trialPriceInPaise ?? 0,
                 startsAt,
                 decidedAt,
               );
-              const atCapacity = await capacityRefusal(tx, {
-                id: consultantProfileId,
-                maxOpenRequests: settings.maxOpenRequests,
-              });
+              const atCapacity = await capacityRefusal(
+                tx,
+                {
+                  id: consultantProfileId,
+                  maxOpenRequests: settings.maxOpenRequests,
+                },
+                decidedAt,
+              );
               if (atCapacity) {
                 throw new Refusal({
                   code: atCapacity.code,

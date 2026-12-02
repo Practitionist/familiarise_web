@@ -133,6 +133,30 @@ jest.mock("../../lib/prisma", () => ({
     }),
 }));
 
+/** The arguments each lead check and cap count received, in order. */
+const mockLeadCalls: unknown[][] = [];
+const mockCapCalls: unknown[][] = [];
+jest.mock("../../lib/booking/lead-time", () => {
+  const actual = jest.requireActual("../../lib/booking/lead-time");
+  return {
+    ...actual,
+    assertRequestLeadFits: (...a: unknown[]) => {
+      mockLeadCalls.push(a);
+      return actual.assertRequestLeadFits(...a);
+    },
+  };
+});
+jest.mock("../../lib/booking/request-caps", () => {
+  const actual = jest.requireActual("../../lib/booking/request-caps");
+  return {
+    ...actual,
+    capacityRefusal: (...a: unknown[]) => {
+      mockCapCalls.push(a);
+      return actual.capacityRefusal(...a);
+    },
+  };
+});
+
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/scheduling/request-for-approval/route";
@@ -596,5 +620,23 @@ describe("request-for-approval Idempotency-Key", () => {
       expect(res.status).toBe(422);
       expect((await res.json()).code).toBe("IDEMPOTENCY_KEY_REUSED");
     });
+  });
+});
+
+describe("request-for-approval decision time", () => {
+  it("the cap count reads the open requests at the time the lead was decided", async () => {
+    mockLeadCalls.length = 0;
+    mockCapCalls.length = 0;
+    mockProfile.maxOpenRequests = 3;
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(201);
+    // The early check, then the one inside the transaction.
+    expect(mockLeadCalls).toHaveLength(2);
+    const decidedAt = mockLeadCalls[1][2];
+    expect(decidedAt).toBeInstanceOf(Date);
+    expect(mockCapCalls).toHaveLength(1);
+    expect(mockCapCalls[0][2]).toBe(decidedAt);
   });
 });
