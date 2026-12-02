@@ -84,8 +84,8 @@ export type CaptureClock = {
 
 /**
  * Reads the door's evidence once, a stored signed capture event first. A signed time decides both readings. A
- * start time puts the capture inside the hold only while the hold is still live now. On a lapsed hold it decides
- * nothing when the sale closed between the start and now: then the evidence wait decides late, or nothing yet.
+ * start time puts the capture inside the hold only while the hold is still live now. On a lapsed hold past its
+ * sale close it decides late only a start after both; otherwise the evidence wait decides late, or nothing yet.
  */
 export async function captureClock(
   tx: Tx,
@@ -124,10 +124,14 @@ export async function captureClock(
     paidAt: (closesAt) => {
       if (!holdLapsed) return started ?? now;
       if (!webinarSaleClosed(closesAt, now)) return now;
-      if (started !== undefined && webinarSaleClosed(closesAt, started)) {
+      // A capture after both the hold's end and the sale close is late; an in-time one happened by the later of them.
+      if (
+        started !== undefined &&
+        started > expiresAt &&
+        webinarSaleClosed(closesAt, started)
+      ) {
         return started;
       }
-      // An in-time capture happened by the later of the hold's end and the sale close, whenever the payment started.
       const inTimeBy = Math.max(expiresAt.getTime(), closesAt.getTime());
       if (
         decidesLate === true &&

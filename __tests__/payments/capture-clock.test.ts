@@ -119,3 +119,64 @@ describe("captureClock's evidence wait on a lapsed hold paid across the sale clo
     },
   );
 });
+
+describe("captureClock on a payment started after the sale close, under a hold ending at 10:10", () => {
+  const holdEnds = at(10);
+
+  it.each([
+    ["at 10:11", 11],
+    ["at 10:24:59", 25 - 1 / 60],
+  ])(
+    "waits %s when it started at 10:01, inside the hold",
+    async (_label, nowMinutes) => {
+      const clock = await paidAt({
+        now: at(nowMinutes),
+        holdEnds,
+        evidence: lateDecider(1),
+      });
+
+      expect(clock.paidAt).toThrow(CaptureTimeUnknownError);
+    },
+  );
+
+  it("decides late at 10:25 when it started at 10:01", async () => {
+    const clock = await paidAt({
+      now: at(25),
+      holdEnds,
+      evidence: lateDecider(1),
+    });
+
+    expect(clock.paidAt()).toEqual(at(25));
+  });
+
+  it("waits when it started at the hold's last instant", async () => {
+    const clock = await paidAt({
+      now: at(11),
+      holdEnds,
+      evidence: lateDecider(10),
+    });
+
+    expect(clock.paidAt).toThrow(CaptureTimeUnknownError);
+  });
+
+  it("decides late at once on its start when it started at 10:11, after both", async () => {
+    const clock = await paidAt({
+      now: at(12),
+      holdEnds,
+      evidence: { kind: "payment_started", at: at(11) },
+    });
+
+    expect(clock.paidAt()).toEqual(at(11));
+  });
+
+  it("takes a stored signed 10:02 capture as inside the hold", async () => {
+    const clock = await paidAt({
+      now: at(11),
+      holdEnds,
+      evidence: lateDecider(1),
+      stored: [signedCapture(at(2))],
+    });
+
+    expect(clock.paidInsideHold).toBe(true);
+  });
+});

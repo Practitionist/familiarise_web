@@ -288,51 +288,99 @@ async function charged(seat: SeatHold) {
   };
 }
 
+/** 10:00 on the controlled clock, the webinar's start; each case places it so its first door runs near real time. */
+let ten = 0;
+const at = (minutesFromTen: number) => new Date(ten + minutesFromTen * MIN);
+const clockAt = (minutesFromTen: number) =>
+  jest.setSystemTime(at(minutesFromTen));
+
+/** A ₹500 hold on a 10:00 webinar ending at `heldUntil`, its payment started at `started`; the clock then reads `now`. */
+async function heldOnTheClock(minutes: {
+  heldUntil: number;
+  started: number;
+  now: number;
+}) {
+  ten = Math.floor(Date.now() / MIN) * MIN - minutes.now * MIN;
+  const seat = await webinarHold({
+    startsAt: at(0),
+    expiresAt: at(minutes.heldUntil),
+    paymentStartedAt: at(minutes.started),
+  });
+  seatedOn.push(seat.appointmentId);
+  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+  fakeDateAt(at(minutes.now));
+  return seat;
+}
+
+// A later clock makes every order other suites left behind stale too; each run must still reach this one.
+const reconcileEveryStaleOrder = () => reconcilePaymentStatus({ limit: 1_000 });
+
+/** The hold's capture recorded SUCCEEDED by a door that lost the booking link, for the admin recover door. */
+async function unlinkedCapture<T extends SeatHold>(seat: T): Promise<T> {
+  await prisma.payment.update({
+    where: { id: seat.order.id },
+    data: {
+      paymentStatus: "SUCCEEDED",
+      appointmentId: null,
+      gatewayPaymentId: seat.paymentId,
+      capturedAt: new Date(Date.now() - MIN),
+    },
+  });
+  opsAdmin.id = (await seedUser("ADMIN")).userId;
+  return seat;
+}
+
+const recoverSeat = async (seat: SeatHold) => {
+  const res = await recover(
+    new NextRequest(`http://localhost/api/payments/${seat.order.id}/recover`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        metadata: gatewayOrders.get(seat.order.paymentIntent)?.notes,
+        reason: "lost link",
+      }),
+    }),
+    { params: Promise.resolve({ paymentId: seat.order.id }) },
+  );
+  return { status: res.status, body: await res.json() };
+};
+
+const confirmedOnce = {
+  paymentStatus: "SUCCEEDED",
+  bookingJournals: 1,
+  refundedPaise: 0,
+  refundCalls: 0,
+};
+const releasedOnce = {
+  paymentStatus: "SUCCEEDED",
+  bookingJournals: 0,
+  refundedPaise: SEAT_PRICE,
+  refundCalls: 1,
+};
+const heldUncharged = {
+  paymentStatus: "PENDING",
+  bookingJournals: 0,
+  refundedPaise: 0,
+  refundCalls: 0,
+};
+
 describe("a capture inside the hold whose signed event reaches the inbox after the webinar starts", () => {
   // A ₹500 hold opened at 09:38 lapses at 09:53; the payment started at 09:40 and the gateway captured it at
   // 09:49. The webinar starts at 10:00, the later of the two, so the evidence wait runs until 10:15.
-  let ten: number;
-  const at = (minutesFromTen: number) => new Date(ten + minutesFromTen * MIN);
-  const clockAt = (minutesFromTen: number) =>
-    jest.setSystemTime(at(minutesFromTen));
-
-  async function heldAndCaptured() {
-    ten = Math.floor(Date.now() / MIN) * MIN - 2 * MIN;
-    const seat = await webinarHold({
-      startsAt: at(0),
-      expiresAt: at(-7),
-      paymentStartedAt: at(-20),
-    });
-    seatedOn.push(seat.appointmentId);
-    fakeDateAt(at(2));
-    return seat;
-  }
+  const heldAndCaptured = () =>
+    heldOnTheClock({ heldUntil: -7, started: -20, now: 2 });
   afterEach(() => jest.useRealTimers());
-  // A later clock makes every order other suites left behind stale too; each run must still reach this one.
-  const reconcileEveryStaleOrder = () =>
-    reconcilePaymentStatus({ limit: 1_000 });
 
   it("holds the seat with no refund at 10:02, then the delayed signed event confirms it once and replays and reruns change nothing", async () => {
     const seat = await heldAndCaptured();
 
     await reconcileEveryStaleOrder();
     expect(await seatOutcome(seat)).toEqual(UNDECIDED);
-    expect(await charged(seat)).toEqual({
-      paymentStatus: "PENDING",
-      bookingJournals: 0,
-      refundedPaise: 0,
-      refundCalls: 0,
-    });
+    expect(await charged(seat)).toEqual(heldUncharged);
 
     clockAt(3);
     const event = seat.event(at(-11));
     await deliverSigned(event, { headerEventId: "evt_dbtier_in_time" });
-    const confirmedOnce = {
-      paymentStatus: "SUCCEEDED",
-      bookingJournals: 1,
-      refundedPaise: 0,
-      refundCalls: 0,
-    };
     expect(await seatOutcome(seat)).toEqual(CONFIRMED);
     expect(await charged(seat)).toEqual(confirmedOnce);
 
@@ -353,12 +401,6 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
 
     clockAt(15);
     await reconcileEveryStaleOrder();
-    const releasedOnce = {
-      paymentStatus: "SUCCEEDED",
-      bookingJournals: 0,
-      refundedPaise: SEAT_PRICE,
-      refundCalls: 1,
-    };
     expect(await seatOutcome(seat)).toEqual(RELEASED);
     expect(await charged(seat)).toEqual(releasedOnce);
 
@@ -374,6 +416,141 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
     await deliverSigned(seat.event(at(1)), { run: false });
 
     await reconcileEveryStaleOrder();
+
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+});
+
+describe("a payment started after the webinar's start inside a hold that ends after it", () => {
+  // A ₹500 hold opened at 09:55 for a 10:00 webinar ends at 10:10; the payment started at 10:01 and the
+  // gateway captured it at 10:02, inside the hold. The wait for its signed event runs from 10:10 to 10:25.
+  const paidInsideHold = () =>
+    heldOnTheClock({ heldUntil: 10, started: 1, now: 11 });
+  afterEach(() => jest.useRealTimers());
+
+  it("reconcile at 10:11 holds the seat with no refund, the signed 10:02 event confirms it once, and replays and a rerun change nothing", async () => {
+    const seat = await paidInsideHold();
+
+    await reconcileEveryStaleOrder();
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+    expect(await charged(seat)).toEqual(heldUncharged);
+
+    clockAt(12);
+    const event = seat.event(at(2));
+    await deliverSigned(event, { headerEventId: "evt_dbtier_hold_decides" });
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+    expect(await charged(seat)).toEqual(confirmedOnce);
+
+    await deliverSigned(event, { headerEventId: "evt_dbtier_hold_decides" });
+    await deliverSigned(event);
+    clockAt(30);
+    await reconcileEveryStaleOrder();
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+    expect(await charged(seat)).toEqual(confirmedOnce);
+  });
+
+  it("reconcile with no signed event still holds the seat at 10:24:59 and releases it with one full refund at 10:25; a rerun changes nothing", async () => {
+    const seat = await paidInsideHold();
+
+    jest.setSystemTime(new Date(at(25).getTime() - 1_000));
+    await reconcileEveryStaleOrder();
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+    clockAt(25);
+    await reconcileEveryStaleOrder();
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+    expect(await charged(seat)).toEqual(releasedOnce);
+
+    clockAt(26);
+    await reconcileEveryStaleOrder();
+    expect(await charged(seat)).toEqual(releasedOnce);
+  });
+
+  it.each([
+    ["verify-signature", returnThroughVerifySignature],
+    ["the verify poll", pollWithSync],
+  ])(
+    "%s answers pending at 10:11 and still at 10:25, then confirms from the stored signed 10:02 event",
+    async (_door, door) => {
+      const seat = await paidInsideHold();
+
+      await door(seat);
+      expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+      clockAt(25);
+      await door(seat);
+      expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+      await deliverSigned(seat.event(at(2)), { run: false });
+      await door(seat);
+      expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+    },
+  );
+
+  it("the recover door asks to retry at 10:11 and at 10:24:59, and releases the seat with a full refund at 10:25", async () => {
+    const seat = await unlinkedCapture(await paidInsideHold());
+
+    const first = await recoverSeat(seat);
+    jest.setSystemTime(new Date(at(25).getTime() - 1_000));
+    const beforeEnd = await recoverSeat(seat);
+    expect([first.body.code, beforeEnd.body.code]).toEqual([
+      "CAPTURE_IN_PROGRESS",
+      "CAPTURE_IN_PROGRESS",
+    ]);
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+    clockAt(25);
+    await recoverSeat(seat);
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+
+  it("the recover door confirms at 10:11 from the stored signed 10:02 event", async () => {
+    const seat = await unlinkedCapture(await paidInsideHold());
+    await deliverSigned(seat.event(at(2)), { run: false });
+
+    expect((await recoverSeat(seat)).status).toBe(200);
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+  });
+});
+
+describe("a payment started after both the webinar's start and the hold's end", () => {
+  // The hold ended at 10:10 and the payment started at 10:11: late on every door at once, at 10:12.
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ["verify-signature", returnThroughVerifySignature],
+    ["the verify poll", pollWithSync],
+    ["reconcile", () => reconcileEveryStaleOrder()],
+    [
+      "the webhook, signed 10:12",
+      (seat: SeatHold) => deliverSigned(seat.event(at(12))),
+    ],
+  ])("%s releases the seat and refunds", async (_door, door) => {
+    const seat = await heldOnTheClock({ heldUntil: 10, started: 11, now: 12 });
+
+    await door(seat);
+
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+
+  it("the recover door, which reads no start, asks to retry at 10:12 and releases the seat with a full refund at 10:25", async () => {
+    const seat = await unlinkedCapture(
+      await heldOnTheClock({ heldUntil: 10, started: 11, now: 12 }),
+    );
+
+    expect((await recoverSeat(seat)).body.code).toBe("CAPTURE_IN_PROGRESS");
+    clockAt(25);
+    await recoverSeat(seat);
+
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+  });
+
+  it("the recover door releases the seat at 10:12 from a stored signed 10:12 capture", async () => {
+    const seat = await unlinkedCapture(
+      await heldOnTheClock({ heldUntil: 10, started: 11, now: 12 }),
+    );
+    await deliverSigned(seat.event(at(12)), { run: false });
+
+    await recoverSeat(seat);
 
     expect(await seatOutcome(seat)).toEqual(RELEASED);
   });
@@ -455,42 +632,10 @@ describe("a payment that started inside a hold that lapsed before a capture afte
 });
 
 describe("the recover door on an unlinked capture after the start with no signed event", () => {
-  /** The hold's capture recorded SUCCEEDED by a door that lost the booking link. */
-  async function unlinkedCapture() {
-    const seat = await hold();
-    await prisma.payment.update({
-      where: { id: seat.order.id },
-      data: {
-        paymentStatus: "SUCCEEDED",
-        appointmentId: null,
-        gatewayPaymentId: seat.paymentId,
-        capturedAt: new Date(Date.now() - MIN),
-      },
-    });
-    opsAdmin.id = (await seedUser("ADMIN")).userId;
-    return seat;
-  }
-  const recoverSeat = async (seat: SeatHold) => {
-    const res = await recover(
-      new NextRequest(
-        `http://localhost/api/payments/${seat.order.id}/recover`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            metadata: gatewayOrders.get(seat.order.paymentIntent)?.notes,
-            reason: "lost link",
-          }),
-        },
-      ),
-      { params: Promise.resolve({ paymentId: seat.order.id }) },
-    );
-    return { status: res.status, body: await res.json() };
-  };
   afterEach(() => jest.useRealTimers());
 
   it("asks to retry in a few minutes until 15 minutes after the webinar started, though the order is older", async () => {
-    const seat = await unlinkedCapture();
+    const seat = await unlinkedCapture(await hold());
     fakeDateAt(seat.offset(15 * MIN - 1_000));
 
     const answer = await recoverSeat(seat);
@@ -504,7 +649,7 @@ describe("the recover door on an unlinked capture after the start with no signed
   });
 
   it("releases the seat and refunds at 15 minutes after the webinar started", async () => {
-    const seat = await unlinkedCapture();
+    const seat = await unlinkedCapture(await hold());
     fakeDateAt(seat.offset(15 * MIN));
 
     const answer = await recoverSeat(seat);
