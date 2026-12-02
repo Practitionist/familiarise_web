@@ -41,6 +41,8 @@ These are two separate guarantees, enforced in two places.
 
 A balanced replay can still be wrong, which is why the second check exists. Key `refund:abc` first posts `Dr CONSULTANT_PAYABLE 80,000`, `Dr PLATFORM_FEE 20,000`, `Cr GATEWAY_CLEARING 1,00,000` (₹800 + ₹200 against ₹1,000). A retry that recomputes ₹700 + ₹300 is balanced, touches the same accounts and has the same ₹1,000 total, but it would leave the expert's payable ₹100 different from what the retrying caller believes it booked. The poster refuses it, and the refund stays unmarked until someone decides which figure is right.
 
+One writer opts out of the conflict on purpose. The capture fee (`gatewayfee:<pay_id>`) is booked by the capture webhook from the payment event and by the settlement job from Razorpay's report, and the two can legitimately differ. `postGatewayFee` reads the key first and returns `created: false` when a fee is booked, and treats a race conflict on its own key the same way: the first booking stands, `FEE_MISMATCH` on the settlement line is the signal, and an adjustment is a person's separately authorised journal ([the fee journal](05-gateway-clearing-and-settlement.md#the-fee-journal)).
+
 The same comparison runs when two posters race. The fast-path read finds nothing, both insert, and the unique index on the key fails the loser with `P2002`. On the base client the loser re-reads the winner and is either a no-op or a conflict, exactly as above. Inside an interactive transaction Postgres has already aborted the loser's transaction, so no read is attempted and the original `P2002` propagates for the caller to roll back.
 
 ### What a conflict means and what an operator does
