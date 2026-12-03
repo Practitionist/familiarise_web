@@ -412,8 +412,6 @@ const owedHeldContextSchema = z.object({
   paymentId: z.string(),
   heldKey: z.string(),
   owedPaise: z.number().positive(),
-  /** Sized while a dispute's figure was awaited, so without the bank's return. */
-  provisional: z.boolean().optional(),
 });
 
 /** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
@@ -453,13 +451,12 @@ type OpenTopUp = {
   paymentId: string;
   heldKey: string;
   owedPaise: number;
-  provisional?: boolean;
 };
 
 /** The event that settles a held top-up inside a released seat's share, keyed `top-up-settled:<the top-up's event key>`. */
 export const TOP_UP_SETTLED_PREFIX = "top-up-settled:";
 
-/** The event that takes a dispute's return off a provisional held top-up, keyed `top-up-netted:<the top-up's event key>:<the dispute's row id>`. */
+/** The event that takes a dispute's return off a held top-up, keyed `top-up-netted:<the top-up's event key>:<the dispute's row id>`. */
 export const TOP_UP_NETTED_PREFIX = "top-up-netted:";
 
 /** What a netting event recorded: the top-up it came off, and by how much. */
@@ -545,8 +542,6 @@ export type TopUpStatus = {
   unpaid: number;
   /** Unpaid while a dispute decided against the platform has no figure: nothing is refunded and no hold released until it arrives. */
   awaitsFigure: boolean;
-  /** Sized while a dispute's figure was awaited, so without the bank's return: the figure nets it. */
-  provisional: boolean;
   /** An older refund still stamped on the payment, which a hand refund settles first. */
   older: number;
   /** Its OPERATOR hold is still active. */
@@ -670,7 +665,6 @@ export async function topUpStatuses(
       unpaid,
       awaitsFigure:
         unpaid > 0 && (payment?.disputes.some(disputeAwaitsFigure) ?? false),
-      provisional: t.provisional === true,
       older,
       holding: held.has(ref),
       otherUnpaid: false,

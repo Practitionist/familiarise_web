@@ -20,7 +20,6 @@ import type { FundingRail } from "@/lib/payments/funding-rail";
 import { GATEWAY_NOT_FOUND } from "@/lib/payments/core/types";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
-  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
   refundableBalancePaise,
@@ -846,21 +845,19 @@ async function holdForHandTopUp(
 /**
  * What the losing door still adds on top of the holding marker: its own amount
  * (a full-balance door: everything left), capped at the balance the holding
- * marker leaves. Zero when a full-balance marker already covers it. Sized
- * while a dispute's figure is awaited it is `provisional`: the balance leaves
- * that dispute out, and the figure nets the top-up once.
+ * marker leaves. Zero when a full-balance marker already covers it.
  */
-async function topUpOwed(
+async function topUpOwedPaise(
   tx: Tx,
   marker: RefundOwedMarker,
   held: { key: string; paise: number | null },
-): Promise<{ owedPaise: number; provisional: boolean }> {
-  if (held.paise === null) return { owedPaise: 0, provisional: false };
+): Promise<number> {
+  if (held.paise === null) return 0;
   const payment = await tx.payment.findUnique({
     where: { id: marker.paymentId },
     select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  if (!payment) return { owedPaise: 0, provisional: false };
+  if (!payment) return 0;
   // A holding refund already sent (or in flight) is in the balance; never subtract it twice.
   const sent = await tx.refund.findFirst({
     where: {
@@ -871,10 +868,7 @@ async function topUpOwed(
   });
   const left =
     owedBalancePaise(Number(payment.amount), payment) - (sent ? 0 : held.paise);
-  return {
-    owedPaise: Math.max(0, Math.min(marker.amountPaise ?? left, left)),
-    provisional: payment.disputes.some(disputeAwaitsFigure),
-  };
+  return Math.max(0, Math.min(marker.amountPaise ?? left, left));
 }
 
 async function reportHeld(
@@ -893,7 +887,7 @@ async function reportHeld(
     heldPaise,
     note: owedAlreadyHeldNote(marker.paymentId, heldKey, heldPaise),
   };
-  const { owedPaise, provisional } = await topUpOwed(tx, marker, {
+  const owedPaise = await topUpOwedPaise(tx, marker, {
     key: heldKey,
     paise: heldPaise,
   });
@@ -910,12 +904,7 @@ async function reportHeld(
       category: "PAYMENT",
       severity: "WARN",
       message: held.note,
-      context: {
-        ...held,
-        reason: marker.reason,
-        owedPaise,
-        ...(provisional ? { provisional: true } : {}),
-      },
+      context: { ...held, reason: marker.reason, owedPaise },
       correlationId,
       db: tx,
       strict: true,

@@ -4,7 +4,7 @@
  * while another top-up on the payment is still unpaid, and while a refund or a
  * dispute on the payment is still open. A top-up a released seat's share
  * already counts is settled inside that share, in the share's transaction; a
- * top-up sized while a dispute's figure was awaited comes off by that figure.
+ * top-up recorded before a lost dispute's figure comes off by that figure.
  */
 
 import {
@@ -76,9 +76,10 @@ export async function settleTopUpsIntoSeatShareTx(
 /**
  * In the transaction that records a lost dispute's figure, for a seat another
  * door already released: what the bank returned and no owed marker absorbed
- * comes off the payment's provisional held top-ups, oldest first, once per
- * dispute. Those were sized with the dispute left out, so the learner ends
- * with the share and no more. An incident's refund stays whole.
+ * comes off the payment's held top-ups, oldest first, once per dispute. Every
+ * one was sized before this figure, so the learner ends with the share and no
+ * more, whether it was recorded while the dispute was open or awaiting its
+ * figure. An incident's refund stays whole.
  */
 export async function netHeldTopUpsOfDisputeReturnTx(
   tx: Tx,
@@ -94,11 +95,7 @@ export async function netHeldTopUpsOfDisputeReturnTx(
   for (const s of oldestFirst) {
     if (left <= 0) break;
     const doorKey = s.ref.slice(prefix.length);
-    if (
-      !s.provisional ||
-      s.unpaid <= 0 ||
-      doorKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)
-    ) {
+    if (s.unpaid <= 0 || doorKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)) {
       continue;
     }
     const nettedPaise = Math.min(left, s.unpaid);

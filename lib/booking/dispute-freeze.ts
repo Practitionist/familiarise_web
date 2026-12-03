@@ -456,28 +456,23 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
-    // A refund the payment already owed comes off by the bank's return first, once,
-    // unless it is an incident's, which stays whole; the seat's share then comes off by
-    // what no refund absorbed, and by a refund still owed for its own undelivered sessions.
+    // A refund the payment already owes comes off by the bank's return first, once, unless it is an
+    // incident's; the seat's share then takes off the rest, and what a marker for its own sessions absorbed.
     const owedBefore = await tx.payment.findUnique({
       where: { id: payment.id },
-      select: { refundOwedKey: true, refundOwedPaise: true },
+      select: { refundOwedKey: true },
     });
-    const sessionsOwed =
-      owedBefore?.refundOwedKey &&
-      owedBefore.refundOwedPaise !== null &&
-      returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
-        ? Number(owedBefore.refundOwedPaise)
-        : 0;
     const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
-    const unabsorbed =
-      dispute && !disputeAwaitsFigure(dispute)
-        ? await netOwedOfDisputeReturn(
-            tx,
-            payment.id,
-            disputeReturnedPaise(dispute),
-          )
-        : 0;
+    const figured = dispute && !disputeAwaitsFigure(dispute) ? dispute : null;
+    const returned = figured ? disputeReturnedPaise(figured) : 0;
+    const unabsorbed = figured
+      ? await netOwedOfDisputeReturn(tx, payment.id, returned)
+      : 0;
+    const seatReturned =
+      owedBefore?.refundOwedKey &&
+      returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
+        ? returned
+        : unabsorbed;
     const otherReturns = payment.disputes
       .filter((d) => d.id !== args.disputeRowId && !disputeAwaitsFigure(d))
       .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
@@ -486,9 +481,9 @@ export async function applyDisputeVerdictToBooking(
       booking.id,
       payment,
       args,
-      unabsorbed + otherReturns + sessionsOwed,
+      seatReturned + otherReturns,
     );
-    // A seat another door released while the figure was awaited left its refund held whole behind the marker: the bank's return comes off it here.
+    // A seat another door released before the figure left its share held behind another marker: the bank's return comes off it here.
     if (!ended) {
       await netHeldTopUpsOfDisputeReturnTx(tx, payment.id, {
         disputeRowId: args.disputeRowId,

@@ -26,6 +26,7 @@ import type {
   OccurrenceOutcome,
 } from "@prisma/client";
 
+import { z } from "zod";
 import type { Tx } from "@/lib/prisma";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { classEnrolmentFrom } from "./class-enrolment";
@@ -208,14 +209,13 @@ export function releasedSeatRefundPaise(args: {
 }
 
 /**
- * What a released seat is still owed in money: its undelivered share less the
- * sessions already refunded one by one, never above the payment's balance. A
- * seat a lost payment dispute ended also takes off what the bank returned and
- * no other owed refund absorbed, so the learner ends with the undelivered share and no more.
+ * What a released seat is still owed in money: its undelivered share less what
+ * is already owed or paid for those sessions under their own keys, less the
+ * bank's return on them, never below zero or above the payment's balance.
  */
 export function releasedSeatOwedPaise(args: {
   undeliveredPaise: number;
-  occurrenceRefundsPaise: number;
+  sessionsOwedPaise: number;
   payment: {
     amount: bigint | number;
     refunds: { amountPaise: number; status: string }[];
@@ -225,7 +225,7 @@ export function releasedSeatOwedPaise(args: {
       deductedAmountPaise: number | null;
     }[];
   };
-  /** What else comes off: the bank's return no owed refund absorbed, and a session refund already owed. */
+  /** What a lost dispute's bank returned that no other obligation on the payment absorbed. */
   lessReturnedPaise?: number;
 }): number {
   const { payment } = args;
@@ -233,7 +233,7 @@ export function releasedSeatOwedPaise(args: {
     0,
     Math.min(
       args.undeliveredPaise -
-        args.occurrenceRefundsPaise -
+        args.sessionsOwedPaise -
         (args.lessReturnedPaise ?? 0),
       owedBalancePaise(Number(payment.amount), payment),
     ),
@@ -521,14 +521,15 @@ const SEAT_REFUND_KEY_PREFIXES = [
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */
 const PAYMENT_KEYED_PREFIXES = ["occ:", ...SEAT_REFUND_KEY_PREFIXES] as const;
 
-/** Whether a key returns this payment's undelivered sessions, by one session or the seat: never an incident's delivered-session void. */
+/** Whether a key returns this payment's undelivered sessions, by one session or the seat, its `:restored:` form included: never an incident's. */
 export function returnsUndeliveredSessionsOf(
   dedupeKey: string,
   paymentId: string,
 ): boolean {
+  const key = dedupeKey.split(":restored:")[0];
   return (
-    PAYMENT_KEYED_PREFIXES.some((prefix) => dedupeKey.startsWith(prefix)) &&
-    dedupeKey.endsWith(`:pay:${paymentId}`)
+    PAYMENT_KEYED_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+    key.endsWith(`:pay:${paymentId}`)
   );
 }
 
@@ -580,25 +581,50 @@ export async function occurrenceRefundsPaise(
   );
 }
 
-/** What one payment already got back for its own undelivered sessions; an incident's refund is a separate obligation. */
-export async function undeliveredSessionRefundsPaise(
-  db: Pick<Tx, "refund">,
+/** The part of a hand refund that settled an owed marker first, as its Refund row records it (`settleOwedByHand`). */
+const handSettledMetaSchema = z.object({
+  settledOwed: z.object({ key: z.string(), settledPaise: z.number() }),
+});
+
+/**
+ * What one payment already owes or got back for its own undelivered sessions:
+ * refunds under those keys, a hand refund's share that settled such a marker,
+ * and the marker itself while no refund under its key is sent. An incident's
+ * refund is a separate obligation.
+ */
+export async function undeliveredSessionsOwedPaise(
+  db: Pick<Tx, "refund" | "payment">,
   paymentId: string,
 ): Promise<number> {
-  const rows = await db.refund.findMany({
-    where: {
-      paymentId,
-      status: { in: ["SUCCEEDED", "PENDING"] },
-      OR: PAYMENT_KEYED_PREFIXES.map((prefix) => ({
-        dedupeKey: { startsWith: prefix },
-      })),
-    },
-    select: { dedupeKey: true, amountPaise: true },
+  const ofSessions = (key: string | null | undefined): key is string =>
+    !!key && returnsUndeliveredSessionsOf(key, paymentId);
+  const refunds = await db.refund.findMany({
+    where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
+    select: { dedupeKey: true, amountPaise: true, metadata: true },
   });
-  return rows
-    .filter(
-      (r) =>
-        r.dedupeKey && returnsUndeliveredSessionsOf(r.dedupeKey, paymentId),
-    )
-    .reduce((sum, r) => sum + Number(r.amountPaise), 0);
+  let paise = 0;
+  for (const r of refunds) {
+    if (ofSessions(r.dedupeKey)) {
+      paise += Number(r.amountPaise);
+      continue;
+    }
+    const hand = handSettledMetaSchema.safeParse(r.metadata);
+    if (hand.success && ofSessions(hand.data.settledOwed.key)) {
+      paise += hand.data.settledOwed.settledPaise;
+    }
+  }
+  const marker = await db.payment.findUnique({
+    where: { id: paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  const owedKey = marker?.refundOwedKey;
+  const owedPaise = marker?.refundOwedPaise ?? null;
+  if (
+    ofSessions(owedKey) &&
+    owedPaise !== null &&
+    !refunds.some((r) => r.dedupeKey === owedKey)
+  ) {
+    paise += Number(owedPaise);
+  }
+  return paise;
 }

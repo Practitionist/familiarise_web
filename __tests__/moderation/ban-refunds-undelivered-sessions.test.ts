@@ -91,6 +91,11 @@ const mockTx = {
               disputes: [],
             },
     ),
+    // No owed refund on the payment for the seat's sessions.
+    findUnique: jest.fn(async () => ({
+      refundOwedKey: null,
+      refundOwedPaise: null,
+    })),
   },
   refund: { findMany: jest.fn(async () => []) },
   subscription: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },

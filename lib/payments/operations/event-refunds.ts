@@ -45,11 +45,10 @@ import {
   seatLedgerFrom,
   seatSessionsByAppointment,
   occurrenceRefundsByPayment,
-  occurrenceRefundsPaise,
   releasedSeatOwedPaise,
   releasedSeatRefundPaise,
   returnsUndeliveredSessionsOf,
-  undeliveredSessionRefundsPaise,
+  undeliveredSessionsOwedPaise,
   seriesCancelRefundPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
@@ -625,8 +624,8 @@ export async function classSeriesLedgers(
 /**
  * What a seat released at `releasedAt` with nothing refunded is owed for what
  * it was not delivered: every session it holds that had not ended by then,
- * less any refunded on its own, capped at the balance; a held top-up still
- * owed for one of those sessions is settled inside it. A null amount is a
+ * less what is owed or paid for any of them under its own key, capped at the
+ * balance; a held top-up still owed for one of those sessions is settled inside it. A null amount is a
  * whole credit restoration. A credit seat delivered part of its sessions is
  * queued for a person in the caller's commit, because the credits rail cannot
  * split, and owes no marker; so does a seat with nothing left to return.
@@ -651,7 +650,7 @@ export async function releasedSeatOwedTx(
     releasedAt: Date;
     /** Why the seat was released, for the operator's queue row. */
     cause: string;
-    /** A lost payment dispute ended the seat: what the bank returned, less what an owed refund absorbed. */
+    /** A lost payment dispute ended the seat: what the bank returned, less what another obligation's marker absorbed. */
     lessReturnedPaise?: number;
   },
 ): Promise<{ amountPaise: number | null } | null> {
@@ -697,13 +696,10 @@ export async function releasedSeatOwedTx(
     });
     return null;
   }
+  // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
   const amountPaise = releasedSeatOwedPaise({
     undeliveredPaise: Number(refundPaise),
-    // A seat a dispute's figure ended keeps an incident's refund apart from its undelivered share.
-    occurrenceRefundsPaise:
-      args.lessReturnedPaise === undefined
-        ? await occurrenceRefundsPaise(tx, payment.id)
-        : await undeliveredSessionRefundsPaise(tx, payment.id),
+    sessionsOwedPaise: await undeliveredSessionsOwedPaise(tx, payment.id),
     payment,
     lessReturnedPaise: args.lessReturnedPaise,
   });

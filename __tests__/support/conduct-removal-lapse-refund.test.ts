@@ -65,6 +65,11 @@ const mockTx = {
       disputes: [],
     })),
     updateMany: (args: Parameters<typeof mockStamp>[0]) => mockStamp(args),
+    // No owed refund on the payment for the seat's sessions.
+    findUnique: jest.fn(async () => ({
+      refundOwedKey: null,
+      refundOwedPaise: null,
+    })),
   },
   appointmentParticipant: {
     findUnique: jest.fn(async () => ({
