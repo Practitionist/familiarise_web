@@ -1036,6 +1036,25 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     expect(await refundedPaise(seat.paymentId)).toBe(600_000);
   });
 
+  it("no dispute: the session's 1,000 is paid by a hand refund that settled its marker before the ban: the ban's share is 5,000, 6,000 in all", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    await hostEarning(host, seat.paymentId);
+    await voidOwed(cls.occurrenceIds[OWNER.delivered], seat.paymentId);
+    await operatorRefunds(seat.paymentId, 100_000);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
+
+    const summary = await banSeatHolder(seat.paymentId);
+    expect(summary.failures).toEqual([]);
+    await retryEverything(seat.paymentId);
+    await retryEverything(seat.paymentId);
+
+    expect((await refundsOf(seat.paymentId)).sort((a, b) => a - b)).toEqual([
+      100_000, 500_000,
+    ]);
+  });
+
   it("no dispute: the session's 1,000 is settled by a hand refund that fails and is given back under its restored key before the ban: still 1,000 for the session and 5,000 for the ban's share", async () => {
     const host = await seedHost();
     const cls = await seedClassUnderWay(host, OWNER);
