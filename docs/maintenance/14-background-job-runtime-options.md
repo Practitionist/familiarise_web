@@ -943,7 +943,7 @@ They can contend, but a conflict costs wasted work and waiting, not corruption. 
 
 `withCronLock` in `lib/cron/with-cron-lock.ts` is admission control, not a fence against an old worker. It admits one lease holder per job at a time, but it cannot stop a run that has lost its lease:
 
-1. On Netlify the lease is capped at 90 s (`NETLIFY_MAX_LEASE_MS`) and renewed every third of that.
+1. On every host the lease is capped at 90 s (`MAX_LEASE_MS`) and renewed every third of that.
 2. If renewals stop reaching the database, the lease expires, and the next caller sweeps the expired RUNNING row and takes a new lease.
 3. When the old run's next renewal matches zero rows, `startLeaseRenewal` only sets `lost`, logs and stops renewing. The old `fn()` keeps executing.
 4. The old run's final CAS on its execution row fails, which protects run history and freshness. It does not undo the business writes or vendor calls the old run made after takeover.
