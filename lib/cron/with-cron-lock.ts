@@ -6,6 +6,7 @@ import {
   CronLockUnavailableError,
 } from "@/lib/cron/cron-lock-errors";
 import { isPoolExhaustion, isUniqueViolation } from "@/lib/db/pg-errors";
+import type { PrismaLike } from "@/lib/prisma";
 import { jobOutcome } from "@/lib/cron/job-outcome";
 import {
   currentRun,
@@ -21,7 +22,6 @@ import {
   statusOfOutcome,
   type RunOutcome,
 } from "@/lib/cron/run-outcome";
-import { onNetlify } from "@/lib/runtime-host";
 import { mayWriteProductionState } from "@/lib/production-state";
 
 // Postgres leases prevent overlap; each worker must independently tolerate replay.
@@ -118,8 +118,10 @@ async function touchRedisHeartbeat(): Promise<void> {
  */
 export async function readJobCheckpoint(
   jobName: string,
+  db?: Pick<PrismaLike, "$queryRaw">,
 ): Promise<string | null> {
-  const { default: prisma } = await import("@/lib/prisma");
+  // A caller inside a transaction reads through it; the pool may hold one connection.
+  const prisma = db ?? (await import("@/lib/prisma")).default;
   // Prisma's JSON filters cannot test for a key, and a missing key differs from a JSON null only in SQL.
   const rows = await prisma.$queryRaw<{ result: unknown }[]>`
     SELECT "result" FROM "SystemJobExecution"
@@ -179,12 +181,12 @@ function tagSentryRun(executionId: string): void {
   }
 }
 
-// Renewal refreshes a live run every ttl/3 (background functions included), so a
-// short lease only shortens how long a killed Netlify run's row blocks the next tick.
-const NETLIFY_MAX_LEASE_MS = 90_000;
+// One cap on every host: a taker judges a run stale by its own lease, so hosts sharing
+// the database must use the same length. Renewal every ttl/3 keeps a live run owned.
+const MAX_LEASE_MS = 90_000;
 
 export function effectiveLeaseTtlMs(ttlMs: number): number {
-  return onNetlify() ? Math.min(ttlMs, NETLIFY_MAX_LEASE_MS) : ttlMs;
+  return Math.min(ttlMs, MAX_LEASE_MS);
 }
 
 export async function withCronLock<T>(

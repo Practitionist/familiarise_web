@@ -79,6 +79,7 @@ jest.mock("../../lib/prisma", () => {
   db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   // The expert-standing read under a share lock; no row reads as standing.
   db.$queryRaw = jest.fn(async () => []);
+  db.$executeRaw = jest.fn(async () => 0);
   return { __esModule: true, default: db };
 });
 

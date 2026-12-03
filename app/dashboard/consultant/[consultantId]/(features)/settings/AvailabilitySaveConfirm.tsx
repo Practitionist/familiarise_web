@@ -14,6 +14,10 @@ import {
 import { formatDateTimeLabel } from "@/lib/time/display";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import type { AvailabilitySavePreview } from "@/schemas/availability-preview";
+import {
+  HOURS_CHANGED_TITLE,
+  HOURS_RELOAD_ACTION,
+} from "./use-consultant-settings-form";
 
 type Session = AvailabilitySavePreview["sessions"][number];
 
@@ -78,6 +82,7 @@ export function AvailabilitySaveConfirm({
   consultantId,
   preview,
   saved,
+  reloadFailed = false,
   onConfirm,
   onClose,
 }: Readonly<{
@@ -85,6 +90,8 @@ export function AvailabilitySaveConfirm({
   preview: AvailabilitySavePreview | null;
   /** The held save went through; the dialog now offers the bookings' links. */
   saved: boolean;
+  /** Newer hours refused the save and could not be loaded: the confirm loads them again. */
+  reloadFailed?: boolean;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }>) {
@@ -106,15 +113,15 @@ export function AvailabilitySaveConfirm({
           }
           onClose();
         }}
-        title="Save these hours?"
-        confirmLabel="Save anyway"
+        title={reloadFailed ? HOURS_CHANGED_TITLE : "Save these hours?"}
+        confirmLabel={reloadFailed ? HOURS_RELOAD_ACTION : "Save anyway"}
         cancelLabel="Keep editing"
         onConfirm={async () => {
           await onConfirm();
           handedOver.current = true;
         }}
       >
-        <div className="space-y-3 text-sm">
+        <div className="space-y-3 text-sm" hidden={reloadFailed}>
           {count > 0 && (
             <>
               <p>

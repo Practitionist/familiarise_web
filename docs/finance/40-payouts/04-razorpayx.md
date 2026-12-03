@@ -30,13 +30,13 @@ flowchart TD
 
 ## Source files
 
-| File                                            | Responsibility                                                                                                           |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `lib/payments/payouts/razorpay-payouts.ts`      | The REST client, `determinePayoutMode`, `boundPayoutIdempotencyKey`, `isDefinitiveGatewayRejection`, the live-key guards |
-| `lib/payments/payouts/reverse-penny-drop.ts`    | UPI intent verification: `startReversePennyDrop`, `settleReversePennyDrop`, `handleFundAccountValidationWebhook`         |
-| `lib/payments/payouts/payout-gateway-lookup.ts` | Polling helpers: `getRazorpayPayoutStatus`, `findRazorpayPayoutByReference`, `mapGatewayStatus`                          |
-| `lib/payments/payouts/balance-preflight.ts`     | `assertPayoutBalance`, the check before a run                                                                            |
-| `app/api/webhooks/utils.ts`                     | `handleRazorpayPayoutWebhook`, which routes `payout.*` events to the consultant or organisation handler                  |
+| File                                            | Responsibility                                                                                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lib/payments/payouts/razorpay-payouts.ts`      | The REST client, `determinePayoutMode`, `boundPayoutIdempotencyKey`, `isDefinitiveGatewayRejection`, the live-key guards                                     |
+| `lib/payments/payouts/reverse-penny-drop.ts`    | UPI intent verification: `startReversePennyDrop`, `settleReversePennyDrop`, `handleFundAccountValidationWebhook`                                             |
+| `lib/payments/payouts/payout-gateway-lookup.ts` | Polling reads: `getRazorpayPayoutStatus`, `findRazorpayPayoutByReference`; `classifyPayoutStatusRead` in `shared-lifecycle.ts` decides what an answer proves |
+| `lib/payments/payouts/balance-preflight.ts`     | `assertPayoutBalance`, the check before a run                                                                                                                |
+| `app/api/webhooks/utils.ts`                     | `handleRazorpayPayoutWebhook`, which routes `payout.*` events to the consultant or organisation handler                                                      |
 
 ## Contacts and fund accounts
 
@@ -85,7 +85,7 @@ Webhook events reach `handleRazorpayPayoutWebhook` in `app/api/webhooks/utils.ts
 | `reversed`                  | REVERSED: after completion with the inverse journal, before completion with the earnings detached to READY | REVERSED: the same two cases                                                                                                        |
 | `payout.updated` with a UTR | UTR backfilled, including a late NEFT or RTGS UTR                                                          | UTR written unconditionally, and the event's status is applied through the status helpers, which ignore a stale terminal transition |
 
-An unknown status is recorded as a system event and leaves the payout unchanged. The consultant polling jobs use `mapGatewayStatus`, which treats `queued` and `pending` as PROCESSING and `rejected`, `failed` and `reversed` as FAILED for a payout that was never completed. Organisation polling instead passes the raw status to `applyOrgGatewayStatus`, which stores a pre-completion reversal as REVERSED and writes a UTR only while none is stored. A reversal of a payout the platform already marked COMPLETED arrives through the webhook or through the reconcile job's completed-payout check.
+An unknown status is recorded as a system event and leaves the payout unchanged. Both rails' polling jobs classify a status read once, through `classifyPayoutStatusRead`: `processed` is COMPLETED; `queued`, `pending` and `processing` are in flight; `failed` and `rejected` are FAILED; `cancelled` and `reversed` are their own classes; and an id the gateway does not know, a failed read or a status the code does not know is a HOLD that moves nothing. The status is read without regard to case. Each rail then applies the class with its own engine: the consultant jobs hand `handlePayoutWebhook` FAILED for a failure and for a reversal of a payout that was never completed; `applyOrgGatewayStatus` stores a pre-completion reversal as REVERSED and writes a UTR only while none is stored. A reversal of a payout the platform already marked COMPLETED arrives through the webhook or through the reconcile job's completed-payout check.
 
 ## Live-key guards
 
