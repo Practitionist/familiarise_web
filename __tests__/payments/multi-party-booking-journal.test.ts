@@ -468,6 +468,10 @@ describe("#773 multi-party booking journal", () => {
     // transaction is replayed, asking to post the same lines again.
     mockedTx.ledgerTransaction.findUnique.mockResolvedValue({
       id: "ltxn-existing",
+      kind: "BOOKING",
+      paymentId: PAYMENT_ID,
+      invoiceId: null,
+      payoutId: null,
       entries: posted,
     });
     mockedTx.ledgerTransaction.create.mockClear();

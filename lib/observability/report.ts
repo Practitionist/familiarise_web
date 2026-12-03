@@ -292,6 +292,11 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
   return id;
 }
 
+/** Records `error` as the same fault as an event already sent, so reporting it again sends nothing. */
+export function noteReportedFault(error: object, eventId: string): void {
+  reportedFaults.set(error, eventId);
+}
+
 /** Sibling of `reportSentryError` for sites with no exception object to attach — idempotency short-circuits, race-losses, malformed-input rejections. */
 export function reportSentryMessage(message: string, opts: ReportOpts): string {
   const context = buildSentryCaptureContext(opts);
