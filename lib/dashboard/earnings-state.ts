@@ -243,14 +243,28 @@ export function sanitizePayoutFailure(reason: string | null): string {
   return FAILURE_WORDS.find(([re]) => re.test(reason))?.[1] ?? GENERIC_FAILURE;
 }
 
+/**
+ * What a payee is told when the bank returns a payout that had completed: the
+ * account it went to is paused, and how payouts to it resume.
+ */
+export const PAYOUT_ACCOUNT_PAUSED_NOTICE = {
+  CONSULTANT:
+    "the amount is back in your balance and payouts to that account are paused; check its details or choose another account, then contact support to resume",
+  ORG: "the amount is back in your balance and payouts to that account are paused; confirm or correct the bank details on the Payouts page to resume",
+} as const;
+const PAUSED_NOTICES = new Set<string>(
+  Object.values(PAYOUT_ACCOUNT_PAUSED_NOTICE),
+);
+
 /** One plain clause for a failed or returned payout in an email or bell; never the gateway text. */
 export function payoutNoticeReason(
   kind: "FAILED" | "REVERSED",
   raw: string | null | undefined,
 ): string {
-  return kind === "REVERSED"
-    ? "the amount is back in your balance"
-    : sanitizePayoutFailure(raw ?? null);
+  if (kind === "FAILED") return sanitizePayoutFailure(raw ?? null);
+  return raw && PAUSED_NOTICES.has(raw)
+    ? raw
+    : "the amount is back in your balance";
 }
 
 /** What a payout row says to the consultant it pays. */

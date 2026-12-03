@@ -51,6 +51,7 @@ describe("recordParticipants", () => {
           status: "HELD",
           paymentId: null,
           organizationId: "org1",
+          holdStartedAt: expect.any(Date),
         },
         {
           appointmentId: "apt_1",
@@ -59,6 +60,7 @@ describe("recordParticipants", () => {
           status: "HELD",
           paymentId: null,
           organizationId: "org1",
+          holdStartedAt: expect.any(Date),
         },
       ],
       skipDuplicates: true,

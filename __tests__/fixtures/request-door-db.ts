@@ -82,6 +82,8 @@ export function requestDoorDb(
         maxOpenRequests: profileOf().maxOpenRequests,
       },
     ]),
+    // The expert's request-cap advisory lock.
+    $executeRaw: jest.fn(async () => 0),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     ...extra,
   };

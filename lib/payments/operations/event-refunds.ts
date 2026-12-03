@@ -1,3 +1,4 @@
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
@@ -565,7 +566,12 @@ export async function classSeriesLedgers(
       appointment: { classId },
       userId: { in: payments.map((p) => p.userId) },
     },
-    select: { userId: true, createdAt: true, sessionsPurchased: true },
+    select: {
+      userId: true,
+      createdAt: true,
+      holdStartedAt: true,
+      sessionsPurchased: true,
+    },
   });
   const placed = payments.flatMap((p) =>
     p.appointmentId ? [{ ...p, appointmentId: p.appointmentId }] : [],
@@ -581,7 +587,6 @@ export async function classSeriesLedgers(
   const now = new Date();
   for (const p of placed) {
     const seat = seats.find((s) => s.userId === p.userId);
-    const seatAt = seat?.createdAt;
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {
       N: 0,
       occurrences: [],
@@ -590,7 +595,7 @@ export async function classSeriesLedgers(
       ...seatLedgerFrom({
         N,
         amountPaise: p.amount,
-        joinedAt: seatAt && seatAt > p.createdAt ? seatAt : p.createdAt,
+        joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
         occurrences,
         now,
         sessionsPurchased: seat?.sessionsPurchased,
@@ -635,7 +640,7 @@ export async function releasedSeatOwedTx(
         userId: args.userId,
       },
     },
-    select: { createdAt: true, sessionsPurchased: true },
+    select: { createdAt: true, holdStartedAt: true, sessionsPurchased: true },
   });
   const sessions = (
     await seatSessionsByAppointment(tx, [args.appointmentId])
@@ -643,11 +648,7 @@ export async function releasedSeatOwedTx(
   const { refundPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,
     amountPaise: payment.amount,
-    // A re-bought seat reuses its row, so the later of the two is the purchase.
-    joinedAt:
-      seat && seat.createdAt > payment.createdAt
-        ? seat.createdAt
-        : payment.createdAt,
+    joinedAt: seat ? seatJoinedAt(seat, payment) : payment.createdAt,
     sessionsPurchased: seat?.sessionsPurchased,
     releasedAt: args.releasedAt,
   });

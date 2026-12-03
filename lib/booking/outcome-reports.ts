@@ -93,7 +93,7 @@ export interface ReportedVerdict {
   /** `outcomeAt` plus the report window; a reason answered up to here counts. */
   windowClosesAt: Date;
   hostUserIds: readonly string[];
-  /** Live learner seat holders of the appointment. */
+  /** Live learner seats that held this session. */
   learnerUserIds: readonly string[];
 }
 

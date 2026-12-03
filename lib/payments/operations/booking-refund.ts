@@ -33,6 +33,7 @@
  * SUCCEEDED payment through.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   noticeReason,
   refundNoticeKind,
@@ -842,12 +843,14 @@ async function classSeatCreditBounds(
 ) {
   const seat = await tx.appointmentParticipant.findFirst({
     where: { paymentId: payment.id },
-    select: { createdAt: true, status: true, sessionsPurchased: true },
+    select: {
+      createdAt: true,
+      holdStartedAt: true,
+      status: true,
+      sessionsPurchased: true,
+    },
   });
-  const joinedAt =
-    seat && seat.createdAt > payment.createdAt
-      ? seat.createdAt
-      : payment.createdAt;
+  const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
   const ledger = await seatLedger(
     tx,
     {

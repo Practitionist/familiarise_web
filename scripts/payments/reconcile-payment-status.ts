@@ -32,7 +32,7 @@ import { PaymentStatus, PaymentGateway, Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
-import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
@@ -262,8 +262,8 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
-      /** The gateway's own time for the captured payment. */
-      gatewayCapturedAt?: Date;
+      /** When the captured payment started; the gateway's payment record has no capture time. */
+      paymentStartedAt?: Date;
     }
   | { kind: "unknown_id"; detail: string }
   | { kind: "gateway_error"; detail: string };
@@ -350,7 +350,7 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
-            gatewayCapturedAt: gatewayPaymentTime(
+            paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
                 .optional()
@@ -692,7 +692,7 @@ async function reconcilePaymentStatusUnlocked(
           }
         } catch (err) {
           // Another door holds the order's capture lock; the next run reads it again.
-          if (err instanceof CaptureLockBusyError) {
+          if (isCaptureDeferred(err)) {
             console.log(`   Skipped: another door is confirming ${payment.id}`);
             skippedCount++;
             keepPlace = true;
@@ -904,15 +904,21 @@ async function reconcilePaymentStatusUnlocked(
               notes,
               amountPaise: gatewayStatus.amountPaise,
               gatewayPaymentId: gatewayStatus.paymentId,
-              gatewayCapturedAt: gatewayStatus.gatewayCapturedAt,
+              captureTime: {
+                kind: "payment_started",
+                at: gatewayStatus.paymentStartedAt,
+                decidesLate: true,
+              },
             });
             console.log(`   Confirmed via pipeline: ${payment.id}`);
             reconciledCount++;
             succeededCount++;
           } catch (err) {
-            if (err instanceof CaptureLockBusyError) {
+            // Another door holds the order, or its capture time is unproven; a
+            // later run reads it again and decides it late once the evidence wait has passed.
+            if (isCaptureDeferred(err)) {
               console.log(
-                `   Skipped: another door is confirming ${payment.id}`,
+                `   Skipped: ${payment.id} is not decided yet (${err.message})`,
               );
               skippedCount++;
               continue;

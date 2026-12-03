@@ -37,9 +37,14 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
       { status: 409 },
     );
   }
+  // A seat checkout has no cancel door: it ends when it is paid or its window passes.
+  const seatOrderNote =
+    block.held.openSeatOrders > 0
+      ? " A seat awaiting payment clears on its own once its checkout is paid or its payment window passes."
+      : "";
   return NextResponse.json(
     {
-      error: `Erasure is blocked while this user still holds live bookings (${describeLiveBookings(block.held)}). Cancel each booking through its cancel door, and release a class or webinar seat from its roster, then process this request again. Erasure never cancels a booking itself.`,
+      error: `Erasure is blocked while this user still holds live bookings (${describeLiveBookings(block.held)}). Cancel each booking through its cancel door, and release a class or webinar seat from its roster, then process this request again.${seatOrderNote} Erasure never cancels a booking itself.`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
       counts: block.held,
     },

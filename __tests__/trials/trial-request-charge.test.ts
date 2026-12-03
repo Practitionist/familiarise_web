@@ -71,10 +71,17 @@ jest.mock("../../lib/trials/book-trial", () => ({
 }));
 
 const plan = { trialPriceInPaise: 0, acceptingRequests: true };
+/** The buyer's ACTIVE learner membership in the tagged organisation, as each read finds it. */
+const sponsor = { learnerMembership: true };
+const membershipFindFirst = jest.fn(async (..._args: unknown[]) =>
+  sponsor.learnerMembership ? { id: "m-1" } : null,
+);
+const executeRaw = jest.fn(async (..._statement: unknown[]) => 0);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     trial: { findFirst: jest.fn(async () => null) },
+    membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     subscriptionPlan: {
       findUnique: jest.fn(async () => ({
@@ -101,15 +108,47 @@ jest.mock("../../lib/prisma", () => ({
         user: { id: "u-buyer", name: "B", image: null },
       })),
     },
-    // The standing read under a share lock is the only tx call this suite meets.
+    // The locks, the standing read under a share lock and the membership re-read.
     $transaction: jest.fn(async (fn: (t: unknown) => unknown) =>
-      fn({ $queryRaw: jest.fn(async () => []) }),
+      fn({
+        $queryRaw: jest.fn(async () => []),
+        $executeRaw: (...a: unknown[]) => executeRaw(...a),
+        membership: {
+          findFirst: (...a: unknown[]) => membershipFindFirst(...a),
+        },
+      }),
     ),
   },
 }));
 
+/** The arguments each lead check and cap count received, in order. */
+const mockLeadCalls: unknown[][] = [];
+const mockCapCalls: unknown[][] = [];
+jest.mock("../../lib/booking/lead-time", () => {
+  const actual = jest.requireActual("../../lib/booking/lead-time");
+  return {
+    ...actual,
+    assertRequestLeadFits: (...a: unknown[]) => {
+      mockLeadCalls.push(a);
+      return actual.assertRequestLeadFits(...a);
+    },
+  };
+});
+jest.mock("../../lib/booking/request-caps", () => {
+  const actual = jest.requireActual("../../lib/booking/request-caps");
+  return {
+    ...actual,
+    capacityRefusal: (...a: unknown[]) => {
+      mockCapCalls.push(a);
+      return actual.capacityRefusal(...a);
+    },
+  };
+});
+
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
+import { freezeDateAt } from "../fixtures/frozen-date";
+import { isOrganisationRowLock } from "../fixtures/organisation-row-lock";
 
 const DAY_MS = 86_400_000;
 const start = new Date(
@@ -136,6 +175,7 @@ const post = (body: Record<string, unknown> = {}) =>
 beforeEach(() => {
   jest.clearAllMocks();
   plan.acceptingRequests = true;
+  sponsor.learnerMembership = true;
 });
 
 it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, nothing written", async () => {
@@ -277,4 +317,104 @@ it("the trial PATCH has no accept or decline door", () => {
   expect(route).not.toContain("TRIAL_UNPAID");
   expect(route).not.toContain("REJECTED");
   expect(route).not.toContain("createApprovalPaymentIntent");
+});
+
+it("a paid trial's cap count reads the open requests at the time its lead was decided", async () => {
+  mockLeadCalls.length = 0;
+  mockCapCalls.length = 0;
+  plan.trialPriceInPaise = 50_000;
+
+  const res = await post();
+
+  expect(res.status).toBe(201);
+  // The early check, then the one inside the transaction.
+  expect(mockLeadCalls).toHaveLength(2);
+  const decidedAt = mockLeadCalls[1][2];
+  expect(decidedAt).toBeInstanceOf(Date);
+  expect(mockCapCalls).toHaveLength(1);
+  expect(mockCapCalls[0][2]).toBe(decidedAt);
+});
+
+it("a paid trial's pay deadline is derived from the time its lead was decided", async () => {
+  mockLeadCalls.length = 0;
+  plan.trialPriceInPaise = 50_000;
+
+  const res = await post();
+
+  expect(res.status).toBe(201);
+  const decidedAt = mockLeadCalls[1][2];
+  expect(decidedAt).toBeInstanceOf(Date);
+  expect((bookTrial.mock.calls[0][1] as { now?: Date }).now).toBe(decidedAt);
+});
+
+describe("a trial tagged with an organisation", () => {
+  const LEAD_EDGE_MS = start.getTime() - 2 * 3_600_000;
+
+  /** Runs `onGranted` when the organisation's row lock is granted, as a wait behind a settings save ends. */
+  function whenOrganisationRowIsGranted(onGranted: () => void) {
+    executeRaw.mockImplementation(async (...statement: unknown[]) => {
+      if (isOrganisationRowLock(statement, "org-1")) onGranted();
+      return 0;
+    });
+  }
+
+  afterEach(() => {
+    executeRaw.mockImplementation(async () => 0);
+    jest.useRealTimers();
+  });
+
+  it("a paid trial that waits for its organisation's row past the lead is refused as too soon: nothing booked, no order minted", async () => {
+    plan.trialPriceInPaise = 50_000;
+    freezeDateAt(new Date(LEAD_EDGE_MS - 1_000).toISOString());
+    // The settings save holding the row commits two seconds later.
+    whenOrganisationRowIsGranted(() =>
+      jest.setSystemTime(LEAD_EDGE_MS + 1_000),
+    );
+
+    const res = await post({ organizationId: "org-1" });
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("REQUEST_TOO_SOON");
+    expect(bookTrial).not.toHaveBeenCalled();
+    expect(createIntent).not.toHaveBeenCalled();
+  });
+
+  it("a learner membership that ended while the trial waited for the organisation's row tags nothing: 403, nothing booked", async () => {
+    plan.trialPriceInPaise = 50_000;
+    whenOrganisationRowIsGranted(() => {
+      sponsor.learnerMembership = false;
+    });
+
+    const res = await post({ organizationId: "org-1" });
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
+    expect(bookTrial).not.toHaveBeenCalled();
+    expect(createIntent).not.toHaveBeenCalled();
+  });
+
+  it("a trial whose membership is unchanged is booked with the organisation", async () => {
+    plan.trialPriceInPaise = 50_000;
+
+    const res = await post({ organizationId: "org-1" });
+
+    expect(res.status).toBe(201);
+    expect(bookTrial).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ organizationId: "org-1" }),
+    );
+  });
+
+  it("a trial tagged with no organisation locks no organisation row", async () => {
+    plan.trialPriceInPaise = 50_000;
+
+    const res = await post();
+
+    expect(res.status).toBe(201);
+    expect(
+      executeRaw.mock.calls.some(([pieces]) =>
+        (pieces as string[]).join("").includes("organizations"),
+      ),
+    ).toBe(false);
+  });
 });

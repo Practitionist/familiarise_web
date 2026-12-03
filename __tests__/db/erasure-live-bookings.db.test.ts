@@ -43,6 +43,33 @@ describe("a learner's class or webinar seat and erasure", () => {
   });
 });
 
+describe("a class or webinar seat checkout in progress and erasure", () => {
+  /** What blocks a buyer whose seat is HELD by an unpaid order that lapses `lapsesInMs` from now. */
+  async function seatOrder(lapsesInMs: number) {
+    const webinar = await seedWebinar({ capacity: 10 });
+    const { buyer } = await seedHeldSeat(webinar, {
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + lapsesInMs),
+    });
+    const held = await liveBookingsForUser(prisma, buyer.userId);
+    return {
+      paid: held.activeEventSeats,
+      awaitingPayment: held.openSeatOrders,
+    };
+  }
+
+  it("blocks while the order can still be paid", async () => {
+    expect(await seatOrder(10 * 60_000)).toEqual({
+      paid: 0,
+      awaitingPayment: 1,
+    });
+  });
+
+  it("stops blocking once the payment window has passed", async () => {
+    expect(await seatOrder(-60_000)).toEqual({ paid: 0, awaitingPayment: 0 });
+  });
+});
+
 describe("an expert's hosted bookings and erasure", () => {
   it("counts a scheduled free trial the expert hosts", async () => {
     const host = await seedHost();
