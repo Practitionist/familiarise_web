@@ -206,6 +206,23 @@ describe("a URL that carries its own start-up options", () => {
     });
   });
 
+  it("reads a stored 10:00 UTC as 10:00 when a nested connectionString asks for another zone", async () => {
+    const outer = new URL(process.env.DATABASE_URL ?? "");
+    outer.searchParams.set(
+      "connectionString",
+      withOptions("", "-c timezone=Asia/Kolkata"),
+    );
+    const session = await sessionOf(
+      utcPoolConfig({ connectionString: outer.toString() }),
+    );
+    expect(session).toEqual(
+      expect.objectContaining({
+        zone: "UTC",
+        banExpires: INSTANT.toISOString(),
+      }),
+    );
+  });
+
   it("is refused when it names another zone", () => {
     expect(() =>
       utcPoolConfig({

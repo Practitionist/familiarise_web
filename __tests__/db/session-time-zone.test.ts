@@ -192,11 +192,45 @@ describe("utcPoolConfig", () => {
     }
   });
 
+  it("forwards no key outside the allowlist: a nested connectionString, connection, stream or an unknown key", () => {
+    const nested = withOptions("", "-c timezone=Asia/Kolkata");
+    const outer = `${BASE}?connectionString=${encodeURIComponent(nested)}&connection=x&stream=y&pgbouncer=true&connection_limit=1&schema=public`;
+    // As it is, the driver ignores every one of these keys in a URL.
+    expect(sent({ connectionString: outer, options: "-c timezone=UTC" })).toBe(
+      "-c timezone=UTC",
+    );
+
+    const config = utcPoolConfig({ connectionString: outer });
+    for (const key of [
+      "connectionString",
+      "connection",
+      "stream",
+      "pgbouncer",
+      "connection_limit",
+      "schema",
+    ]) {
+      expect(config).not.toHaveProperty(key);
+    }
+    expect(sent(config)).toBe("-c timezone=UTC");
+    expect(() => new Client(config)).not.toThrow();
+  });
+
+  it("takes a URL's timeouts from the config instead, as the allowlist omits them", () => {
+    const config = utcPoolConfig({
+      connectionString: `${BASE}?statement_timeout=2500&query_timeout=1`,
+      statement_timeout: 5000,
+      query_timeout: 6000,
+    });
+    expect(params(config)).toEqual(
+      expect.objectContaining({ statement_timeout: 5000, query_timeout: 6000 }),
+    );
+  });
+
   it("resolves every other connection parameter as the driver does from the raw URL", () => {
     const base = { statement_timeout: 5000, query_timeout: 6000 };
     for (const query of [
       "sslmode=require&application_name=web",
-      "ssl=no-verify&statement_timeout=2500",
+      "ssl=no-verify&application_name=api",
       "ssl=true&port=6543&host=pooler.internal",
       "options=-c%20statement_timeout%3D5000",
     ]) {
