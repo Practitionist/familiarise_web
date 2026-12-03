@@ -513,10 +513,15 @@ describe("consumer credit notes", () => {
   const balances = (a: ConsumerCreditNoteAmounts): number =>
     a.taxableValuePaise + a.cgstPaise + a.sgstPaise + a.igstPaise;
 
-  function credit(alreadyCreditedPaise: number, requestedPaise: number) {
+  function credit(
+    alreadyCreditedPaise: number,
+    requestedPaise: number,
+    alreadyCreditedTax = { cgstPaise: 0, sgstPaise: 0, igstPaise: 0 },
+  ) {
     return deriveConsumerCreditNoteAmounts({
       ...INVOICE,
       alreadyCreditedPaise,
+      alreadyCreditedTax,
       requestedPaise,
     });
   }
@@ -551,11 +556,22 @@ describe("consumer credit notes", () => {
   });
 
   it("caps the second note at the remainder and refuses the third", () => {
-    const second = credit(30_000, 40_000);
+    // The first note of 30,000 carried CGST 2,288 and SGST 2,288.
+    const second = credit(30_000, 40_000, {
+      cgstPaise: 2_288,
+      sgstPaise: 2_288,
+      igstPaise: 0,
+    });
     if (second.outcome !== "CREDIT") throw new Error("expected a credit");
     expect(second.amounts.creditedTotalPaise).toBe(29_001);
     expect(balances(second.amounts)).toBe(29_001);
 
-    expect(credit(59_001, 1_000).outcome).toBe("FULLY_CREDITED");
+    expect(
+      credit(59_001, 1_000, {
+        cgstPaise: 4_500,
+        sgstPaise: 4_501,
+        igstPaise: 0,
+      }).outcome,
+    ).toBe("FULLY_CREDITED");
   });
 });

@@ -460,6 +460,9 @@ export type ConsumerCreditNoteDerivation =
  * every head at or below the invoice's, since both are monotone in the
  * credited fraction. The taxable value absorbs the residual paise, because a
  * credit note may never reverse more tax than the invoice charged.
+ *
+ * The note that completes the credit takes what is left of each head instead,
+ * so the notes of a staged return sum to the invoice's taxable value and heads.
  */
 export function deriveConsumerCreditNoteAmounts(params: {
   invoiceTotalPaise: number;
@@ -468,6 +471,12 @@ export function deriveConsumerCreditNoteAmounts(params: {
   invoiceIgstPaise: number;
   /** Sum of `totalPaise` over the notes already issued against this invoice. */
   alreadyCreditedPaise: number;
+  /** Tax heads those notes carried; null once one of them is commercial, which carries none. */
+  alreadyCreditedTax: {
+    cgstPaise: number;
+    sgstPaise: number;
+    igstPaise: number;
+  } | null;
   requestedPaise: number;
 }): ConsumerCreditNoteDerivation {
   const creditablePaise =
@@ -479,6 +488,31 @@ export function deriveConsumerCreditNoteAmounts(params: {
     creditablePaise,
   );
   if (creditedTotalPaise <= 0) return { outcome: "NOTHING_TO_CREDIT" };
+
+  // The completing note takes each head's remainder, unless a head is already
+  // credited past the invoice's or the tax left is more than the note itself.
+  const credited = params.alreadyCreditedTax;
+  if (credited && creditedTotalPaise === creditablePaise) {
+    const cgstPaise = params.invoiceCgstPaise - credited.cgstPaise;
+    const sgstPaise = params.invoiceSgstPaise - credited.sgstPaise;
+    const igstPaise = params.invoiceIgstPaise - credited.igstPaise;
+    const taxLeftPaise = cgstPaise + sgstPaise + igstPaise;
+    if (
+      Math.min(cgstPaise, sgstPaise, igstPaise) >= 0 &&
+      taxLeftPaise <= creditedTotalPaise
+    ) {
+      return {
+        outcome: "CREDIT",
+        amounts: {
+          creditedTotalPaise,
+          taxableValuePaise: creditedTotalPaise - taxLeftPaise,
+          cgstPaise,
+          sgstPaise,
+          igstPaise,
+        },
+      };
+    }
+  }
 
   const invoiceTaxPaise =
     params.invoiceCgstPaise + params.invoiceSgstPaise + params.invoiceIgstPaise;
@@ -512,9 +546,9 @@ export function deriveConsumerCreditNoteAmounts(params: {
  * invoice — an org-funded refund is handled by `mintRefundCreditNote` on the
  * org series instead.
  *
- * The reversal is strictly proportional over the tax-INCLUSIVE total, capped
- * at what the invoice still has left to credit, and uses the same tax head the
- * invoice used.
+ * The reversal is proportional over the tax-INCLUSIVE total, capped at what
+ * the invoice still has left to credit, and uses the same tax head the invoice
+ * used; the note that completes the credit takes the tax still left.
  */
 export async function mintConsumerCreditNote(
   tx: Tx,
@@ -563,7 +597,12 @@ export async function mintConsumerCreditNote(
   await tx.$executeRaw`SELECT id FROM "ConsumerInvoice" WHERE id = ${invoice.id} FOR UPDATE`;
   const taxNotes = await tx.consumerCreditNote.aggregate({
     where: { consumerInvoiceId: invoice.id, isCommercial: false },
-    _sum: { totalPaise: true },
+    _sum: {
+      totalPaise: true,
+      cgstPaise: true,
+      sgstPaise: true,
+      igstPaise: true,
+    },
   });
   const commercialNotes = await tx.consumerCreditNote.aggregate({
     where: { consumerInvoiceId: invoice.id, isCommercial: true },
@@ -586,6 +625,14 @@ export async function mintConsumerCreditNote(
     invoiceIgstPaise: invoice.igstPaise,
     // Aggregations bypass the money result extension — see lib/prisma-extensions.
     alreadyCreditedPaise: sumPaise(taxNotes._sum.totalPaise) + commercialGross,
+    alreadyCreditedTax:
+      commercialGross > 0
+        ? null
+        : {
+            cgstPaise: sumPaise(taxNotes._sum.cgstPaise),
+            sgstPaise: sumPaise(taxNotes._sum.sgstPaise),
+            igstPaise: sumPaise(taxNotes._sum.igstPaise),
+          },
     requestedPaise: params.amountPaise,
   });
   if (derived.outcome === "FULLY_CREDITED") {
