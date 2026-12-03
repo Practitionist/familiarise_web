@@ -3,7 +3,73 @@
 import type { Tx } from "@/lib/prisma";
 import { applyCreditsToPayment, getUserCredits } from "@/lib/referrals/service";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
+import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
+import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
+
+/** The 409 a checkout answers when its code is no longer the one it was priced with. */
+function codeChangedRefusal(what: string): Error {
+  return Object.assign(
+    new Error(
+      `Discount code refused at commit: ${what} after the order was priced`,
+    ),
+    { httpStatus: 409, code: "DISCOUNT_NOT_APPLICABLE" },
+  );
+}
+
+/**
+ * Re-reads the priced code on the checkout tx and refuses one that was deleted, disabled,
+ * has expired or no longer takes the priced amount off this order; returns its use counts.
+ */
+async function readCodeStillPricingOrder(
+  tx: Tx,
+  discountCodeId: string,
+  input: CheckoutCommitInput,
+): Promise<{ maxUses: number | null; currentUses: number }> {
+  const liveCode = await tx.discountCode.findUnique({
+    where: { id: discountCodeId },
+    select: {
+      isActive: true,
+      expiresAt: true,
+      discountType: true,
+      discountValue: true,
+      maxDiscount: true,
+      currency: true,
+      maxUses: true,
+      currentUses: true,
+    },
+  });
+  if (!liveCode) throw codeChangedRefusal("the code was deleted");
+  if (!liveCode.isActive) throw codeChangedRefusal("the code was disabled");
+  if (liveCode.expiresAt && new Date() > liveCode.expiresAt) {
+    throw codeChangedRefusal("the code expired");
+  }
+  const { priced } = input;
+  if (!validateDiscountCurrency(liveCode, priced.currency)) {
+    throw codeChangedRefusal("the code's currency changed");
+  }
+  // Pricing lets a code through only when the order's fee funds promo, so that fee is the promo take.
+  const live = await deriveCheckoutAmount({
+    basePaise: priced.originalAmount,
+    buyerCountry: priced.buyerCountry,
+    gstRegime: priced.gstRegime,
+    serviceType: appointmentTypeToServiceType(
+      input.validatedData.appointmentType,
+    ),
+    discount: liveCode,
+    promoFeeBps: priced.platformFeeBps,
+  });
+  const pricedDiscountPaise =
+    priced.originalAmount +
+    priced.taxAmount -
+    priced.amount -
+    priced.creditsApplied;
+  if (live.discountPaise !== pricedDiscountPaise) {
+    throw codeChangedRefusal("the code's value changed");
+  }
+  return { maxUses: liveCode.maxUses, currentUses: liveCode.currentUses };
+}
 
 export async function settleCheckoutLegs(
   tx: Tx,
@@ -39,31 +105,12 @@ export async function settleCheckoutLegs(
     });
   }
 
-  // Increment discount code usage count atomically (only after payment is created)
-  // This ensures count only increases when payment is successfully created.
-  // Re-validate maxUses inside the Serializable TX: two concurrent checkouts could
-  // both pass the check in calculateAmountAndValidate (non-Serializable TX) and
-  // both reach here. The Serializable re-read ensures only one succeeds.
+  // A code's use is spent only while the code still prices this order as it was quoted; the
+  // cap is re-read with it because two checkouts can both pass the pricing read.
   if (discountCodeId) {
-    const discountForIncrement = await tx.discountCode.findUnique({
-      where: { id: discountCodeId },
-      select: { maxUses: true, currentUses: true },
-    });
-
-    if (!discountForIncrement) {
-      throw new Error(
-        "Discount code is no longer available. Please remove the code and try again.",
-      );
-    }
-
-    if (
-      discountForIncrement.maxUses !== null &&
-      discountForIncrement.currentUses >= discountForIncrement.maxUses
-    ) {
-      throw new DiscountExhaustedError(
-        discountForIncrement.currentUses,
-        discountForIncrement.maxUses,
-      );
+    const uses = await readCodeStillPricingOrder(tx, discountCodeId, input);
+    if (uses.maxUses !== null && uses.currentUses >= uses.maxUses) {
+      throw new DiscountExhaustedError(uses.currentUses, uses.maxUses);
     }
     await tx.discountCode.update({
       where: { id: discountCodeId },
