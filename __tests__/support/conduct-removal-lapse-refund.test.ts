@@ -70,6 +70,8 @@ const mockTx = {
       refundOwedKey: null,
       refundOwedPaise: null,
     })),
+    // The balance the share reads under the payment row's lock: nothing returned yet.
+    findUniqueOrThrow: jest.fn(async () => ({ refunds: [], disputes: [] })),
   },
   appointmentParticipant: {
     findUnique: jest.fn(async () => ({
