@@ -14,6 +14,8 @@ import {
 import { faqCreateNested, planContentInclude } from "@/lib/api/plans/content";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
+import { publishedConsultationWarnings } from "@/lib/api/plans/consultation-warnings";
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -188,7 +190,11 @@ export async function POST(request: NextRequest) {
 
     // Transform topics to strings in response
     return NextResponse.json(
-      { data: transformTopicsToStrings(newConsultationPlan) },
+      {
+        data: transformTopicsToStrings(newConsultationPlan),
+        feasibilityWarnings:
+          await publishedConsultationWarnings(newConsultationPlan),
+      },
       { status: 201 },
     );
   } catch (error) {

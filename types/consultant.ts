@@ -32,7 +32,10 @@ export type TConsultantProfile = Prisma.ConsultantProfileGetPayload<{
     classPlans: true;
     reviews: true;
   };
-}>;
+}> & {
+  /** Owner reads only: names the hours shown, sent back with an hours save. */
+  availabilityDigest?: string;
+};
 
 /**
  * Data shape for consultant cards in public listings.

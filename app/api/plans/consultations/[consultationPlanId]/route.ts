@@ -35,6 +35,8 @@ import {
   sessionLookupFailedResponse,
 } from "@/lib/auth/session-lookup-error";
 import * as Sentry from "@sentry/nextjs";
+import { publishedConsultationWarnings } from "@/lib/api/plans/consultation-warnings";
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ consultationPlanId: string }> },
@@ -220,7 +222,11 @@ export async function PUT(
     });
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      {
+        data: transformTopicsToStrings(consultationPlan),
+        feasibilityWarnings:
+          await publishedConsultationWarnings(consultationPlan),
+      },
       { status: 200 },
     );
   } catch (error) {

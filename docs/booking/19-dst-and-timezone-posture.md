@@ -80,6 +80,18 @@ file other than the writers mentions `utcOffsetMinutes`.
   `POST /api/scheduling/availability/weekly/zone`, which rewrites each row's
   `timezone` and keeps its local clock times. Keeping them leaves the rows in their
   own zone, and the availability page shows a persistent note saying so.
+- **The conversion and a stale tab cannot undo each other.** The conversion
+  checks the target against the saved profile zone twice: before its
+  transaction, and again inside it, with the rows it rewrites. A profile-zone
+  save that lands in between refuses the conversion with 409
+  `ZONE_NOT_PROFILE_ZONE`. The other way round, an Availability tab loaded before
+  a conversion carries an availability digest that names the old rows' zone and
+  the old profile zone, so its save is refused with 409 `AVAILABILITY_CHANGED`
+  instead of writing the hours back in the old zone. Example: an expert in
+  Asia/Kolkata moves to Europe/London and converts; a tab still open from
+  before then saves Tuesday 18:00–20:00 in Kolkata time. That save is refused,
+  and the Tuesday rows stay at 18:00–20:00 London time. See
+  `docs/onboarding/03-availability-contract.md` for the digest.
 - **UTC+05:45 and other off-grid zones are refused for weekly hours.** The booking
   grid is 30 minutes in UTC, so a zone whose offset is not a whole number of
   30-minute atoms (Asia/Kathmandu, Australia/Eucla, Pacific/Chatham) puts every
