@@ -9,6 +9,7 @@
  * does not have it.
  */
 
+import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import prisma from "@/lib/prisma";
 import {
   PaymentGateway,
@@ -38,6 +39,8 @@ export type OperatorPayoutFilters = {
    * `/api/organizations/[orgId]/payouts` route.
    */
   orgId?: string | null;
+  /** Only payouts parked for a person: PROCESSING with `needsReconciliationAt` set. */
+  needsReconciliation?: boolean;
 };
 
 export type OperatorPayout = {
@@ -111,6 +114,9 @@ export function payoutListWhere(
     where.status = status;
   } else if (filters.statusIn?.length) {
     where.status = { in: filters.statusIn };
+  }
+  if (filters.needsReconciliation) {
+    Object.assign(where, PARKED_PAYOUT_WHERE);
   }
   if (filters.kind) {
     where.kind = filters.kind;

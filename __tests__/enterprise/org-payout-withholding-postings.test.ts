@@ -188,6 +188,33 @@ describe("#1470 — markOrgPayoutCompleted ORG_PAYOUT posting", () => {
     );
   });
 
+  it("files the TDS record under the first submission's year and quarter, not the completion clock", async () => {
+    // Submitted on 31 March (FY 2025-26, Q4), confirmed by the bank on 1 April.
+    mockedPrisma.organizationPayout.findUniqueOrThrow.mockResolvedValue(
+      payoutRow({ tdsDeductedAt: new Date("2026-03-31T10:00:00.000Z") }),
+    );
+    jest.useFakeTimers({ now: new Date("2026-04-01T06:00:00.000Z") });
+    try {
+      await markOrgPayoutCompleted(PAYOUT_ID);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(recordOrgTDSDeduction).toHaveBeenCalledWith(
+      expect.objectContaining({ financialYear: "2025-26", quarter: 4 }),
+    );
+    // The year's running total counts earlier payouts by their own deduction date.
+    const window = { gte: expect.any(Date), lt: expect.any(Date) };
+    expect(
+      mockedPrisma.organizationPayout.aggregate.mock.calls[0][0].where,
+    ).toMatchObject({
+      OR: [
+        { tdsDeductedAt: window },
+        { tdsDeductedAt: null, processedAt: window },
+      ],
+    });
+  });
+
   it("refuses to post a guessed figure when the withholding identity is broken", async () => {
     // The pre-#1470 row shape: amountPaise never reduced by the withholding.
     mockedPrisma.organizationPayout.findUniqueOrThrow.mockResolvedValue(

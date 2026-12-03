@@ -96,10 +96,8 @@ export function accumulatePaidConsultantClawback(
     } | null;
   },
   reversedPaise: number,
-  options?: { isOrgPayment?: boolean },
 ): void {
   if (
-    options?.isOrgPayment ||
     earnings.status !== "PAID" ||
     !earnings.payoutId ||
     earnings.payout?.status !== "COMPLETED" ||
@@ -142,7 +140,7 @@ export async function applyPaidConsultantClawbacks(
   let initiated = false;
   for (const [consultantPayoutId, claw] of map) {
     if (claw.netAmountPaise <= 0) continue;
-    await tx.consultantPayout?.update?.({
+    await tx.consultantPayout.update({
       where: { id: consultantPayoutId },
       data: {
         clawbackAmountPaise: { increment: claw.netAmountPaise },

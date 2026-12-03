@@ -82,6 +82,15 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 
 import { createOrgPayoutBatches } from "@/lib/payments/payouts/org-payout-service";
 
+it("starts no organisation once the run is out of time and reports it as remaining", async () => {
+  const r = await createOrgPayoutBatches({
+    periodEnd: WINDOW,
+    limit: 10,
+    pastDeadline: () => true,
+  });
+  expect(r).toMatchObject({ payoutsCreated: 0, failed: 0, remaining: 1 });
+});
+
 it("batches an org READY earning created 20 days before the window", async () => {
   const r = await createOrgPayoutBatches({ periodEnd: WINDOW, limit: 10 });
   expect(r).toMatchObject({ payoutsCreated: 1, failed: 0, remaining: 0 });

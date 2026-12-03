@@ -7,7 +7,7 @@
  * co-approval by someone other than its maker or org approver, a platform hold
  * parks it, verifying a sponsor releases only that sponsor's trust park, one
  * org's batch failure is counted without aborting the run, and a stuck org
- * payout is re-armed only when the gateway confirms it holds none.
+ * payout is retried in place only when the gateway confirms it holds none.
  */
 
 type Row = Record<string, unknown>;
@@ -57,6 +57,8 @@ jest.mock("../../lib/auth-helpers", () => ({
   })),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
+  // The job has recorded the debit account configured now.
+  readJobCheckpoint: jest.fn(async () => "debit-account:test"),
   withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1000,
 }));
@@ -85,6 +87,7 @@ const createPayout = jest.fn(async () => ({ id: "pout_1" }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
+  debitAccountFingerprint: () => "debit-account:test",
   getRazorpayPayoutsService: () => ({
     generateIdempotencyKey: (id: string) => `idem_${id}`,
     determinePayoutMode: () => "IMPS",
@@ -95,14 +98,14 @@ const findByReference = jest.fn();
 jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   findRazorpayPayoutByReference: (...a: unknown[]) => findByReference(...a),
   getRazorpayPayoutStatus: jest.fn(),
-  mapGatewayStatus: jest.fn(),
-  retireUnknownGatewayPayout: jest.fn(),
-  WEBHOOK_STATUS_MAP: {},
 }));
+const retryStagedOrgPayout = jest.fn();
 jest.mock("../../lib/payments/payouts", () => ({
+  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
   applyOrgGatewayStatus: jest.fn(),
   handlePayoutWebhook: jest.fn(),
   markOrgPayoutFailed: jest.fn(),
+  retryStagedOrgPayout: (...a: unknown[]) => retryStagedOrgPayout(...a),
 }));
 
 const db = {
@@ -128,6 +131,10 @@ const db = {
   organizationPayoutAccount: { findUnique: jest.fn() },
   organizationEarnings: {
     findFirst: jest.fn(async () => null),
+    // The batched earnings still owe exactly what the payout was minted for.
+    aggregate: jest.fn(async () => ({
+      _sum: { orgSharePaise: payout.amountPaise, refundedAmountPaise: 0 },
+    })),
     findMany: jest.fn(),
     groupBy: jest.fn(),
     updateMany: jest.fn(async (_a: { where: Where }) => ({ count: 1 })),
@@ -151,6 +158,7 @@ const db = {
   },
   // The second-approval count: one active admin, so the door runs directly.
   user: { count: jest.fn(async () => 1) },
+  overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
   $transaction: jest.fn(
     async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
   ),
@@ -340,13 +348,20 @@ it("counts an org's batch failure once and still batches the next org", async ()
   );
 });
 
-it("re-arms a stuck org payout only when the gateway confirms it holds none", async () => {
+it("retries a stuck org payout in place only when the gateway confirms it holds none", async () => {
   payout = {
     id: "op_s",
     status: "PROCESSING",
     gatewayPayoutId: null,
+    retryCount: 0,
+    // Its first send recorded the debit account configured now.
+    debitAccountHash: "debit-account:test",
     updatedAt: new Date(0),
   };
+  retryStagedOrgPayout.mockResolvedValue({
+    kind: "sent",
+    providerPayoutId: "pout_retry",
+  });
   findByReference.mockResolvedValueOnce({
     kind: "gateway_error",
     detail: "503",
@@ -354,9 +369,11 @@ it("re-arms a stuck org payout only when the gateway confirms it holds none", as
   const first = await handleStuckPayouts();
   expect(payout.status).toBe("PROCESSING");
   expect(first.errors).toHaveLength(1);
+  expect(retryStagedOrgPayout).not.toHaveBeenCalled();
 
   findByReference.mockResolvedValueOnce({ kind: "none" });
   const second = await handleStuckPayouts();
-  expect(payout.status).toBe("APPROVED");
+  expect(retryStagedOrgPayout).toHaveBeenCalledWith("op_s", expect.anything());
+  expect(payout.status).toBe("PROCESSING");
   expect(second.retriedCount).toBe(1);
 });
