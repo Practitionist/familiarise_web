@@ -356,7 +356,7 @@ const SOURCES: readonly AttentionSource[] = [
     key: "unappliedCaptures",
     label: "Captures no booking can take",
     money: true,
-    note: "Parked once per gateway payment and never refunded automatically; listed until an operator applies or refunds it.",
+    note: "Parked once per gateway payment and never refunded automatically; an operator applies or refunds it.",
     read: async (now) => {
       const where: Prisma.SystemEventWhereInput = {
         correlationId: { startsWith: UNAPPLIED_CAPTURE_PREFIX },
@@ -847,7 +847,7 @@ const SOURCES: readonly AttentionSource[] = [
 
 /**
  * The stuck items of every watched queue, read-only and in sequence for
- * `PG_POOL_MAX=1`: ten statements while each table fits the cap, two more
+ * `PG_POOL_MAX=1`: eleven statements while each table fits the cap, two more
  * (newest rows and a count) for each table that overflows it, and one more for
  * each window of refunded live bookings that names a payment.
  */
