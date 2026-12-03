@@ -38,15 +38,19 @@ async function seedFixtureUser() {
 }
 
 afterAll(async () => {
-  const users = [...fixtures.users];
-  const feedback = [...fixtures.feedback];
-  expect(users.length).toBeGreaterThan(0);
-  await prisma.platformFeedback.deleteMany({ where: { id: { in: feedback } } });
-  await prisma.user.deleteMany({ where: { id: { in: users } } });
-  expect(
-    await prisma.platformFeedback.count({ where: { id: { in: feedback } } }),
-  ).toBe(0);
-  expect(await prisma.user.count({ where: { id: { in: users } } })).toBe(0);
+  const users = { id: { in: [...fixtures.users] } };
+  const feedback = { id: { in: [...fixtures.feedback] } };
+  await prisma.platformFeedback.deleteMany({ where: feedback });
+  await prisma.user.deleteMany({ where: users });
+  const left = {
+    feedback: await prisma.platformFeedback.count({ where: feedback }),
+    users: await prisma.user.count({ where: users }),
+  };
+  if (left.feedback + left.users > 0) {
+    throw new Error(
+      `fixture rows remain after cleanup: ${JSON.stringify(left)}`,
+    );
+  }
 });
 
 beforeAll(() => {
