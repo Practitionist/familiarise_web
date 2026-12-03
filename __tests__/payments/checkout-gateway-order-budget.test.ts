@@ -47,8 +47,14 @@ async function settledAfter(promise: Promise<unknown>, ms: number) {
   const started = Date.now();
   let settledAt: number | null = null;
   const outcome = promise.then(
-    (value) => ((settledAt = Date.now()), { value }),
-    (error: unknown) => ((settledAt = Date.now()), { error }),
+    (value): { value: unknown; error?: unknown } => (
+      (settledAt = Date.now()),
+      { value }
+    ),
+    (error: unknown): { value?: unknown; error: unknown } => (
+      (settledAt = Date.now()),
+      { error }
+    ),
   );
   await jest.advanceTimersByTimeAsync(ms);
   const result = await outcome;
