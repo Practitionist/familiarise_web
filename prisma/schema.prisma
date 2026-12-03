@@ -2267,8 +2267,11 @@ model OrganizationEarnings {
   preHoldStatus EarningStatus? @map("preDisputeStatus")
   holds         EarningsHold[]
 
-  orgPayoutId String?
-  orgPayout   OrganizationPayout? @relation(fields: [orgPayoutId], references: [id])
+  orgPayoutId          String?
+  orgPayout            OrganizationPayout? @relation(fields: [orgPayoutId], references: [id])
+  /// The last payout that released this row back to READY on failure, so a late
+  /// gateway completion of that payout can find what it actually paid.
+  releasedFromPayoutId String?
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
   createdAt DateTime @default(now()) @db.Timestamptz
@@ -2310,32 +2313,50 @@ model OrganizationPayout {
   netPayoutPaise    BigInt
 
   // India statutory (fields final; cron + derivation stubbed in v1)
-  tdsSectionApplied String? // "194J" | "194O" | "194C"
+  tdsSectionApplied     String? // "194J" | "194O" | "194C"
   // #1354 — the rate and the FY the withholding was reckoned in, mirroring
   // ConsultantPayout. The TDSRecord written at COMPLETED reads both, so
   // without them a re-derivation at completion time could pick a different
   // rate (rate cards are effective-dated) or file the row under the wrong FY
   // when a batch built in March settles in April.
-  tdsRateAppliedBps Int?
-  tdsFinancialYear  String?
-  tdsAmountPaise    BigInt?
-  mustPayByDate     DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
+  tdsRateAppliedBps     Int?
+  tdsFinancialYear      String?
+  tdsAmountPaise        BigInt?
+  /// The TDS deduction date: stamped by the claim that first submits the payout, never moved by a
+  /// retry. The completion files the TDS record under this date's financial year and quarter.
+  tdsDeductedAt         DateTime?           @db.Timestamptz
+  /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
+  /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
+  /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
+  /// or by the gateway's own terminal answer for the payout.
+  needsReconciliationAt DateTime?           @db.Timestamptz
+  /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
+  /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
+  debitAccountHash      String?
+  /// Fund account the first send was addressed to, stamped once with debitAccountHash by its transaction;
+  /// the operator's bind and every retry compare against it, never the account row as it reads now.
+  sentFundAccountId     String?
+  mustPayByDate         DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
-  paRouteProvider   PayoutRailProvider?
-  paReferenceId     String?
-  form15caPartCRef  String?
-  form15cbRef       String?
+  paRouteProvider       PayoutRailProvider?
+  paReferenceId         String?
+  form15caPartCRef      String?
+  form15cbRef           String?
   // Pinned to match Payment.exchangeRateAtCheckout / Refund.exchangeRateAtRefund.
   // Left unbounded these are Postgres `numeric` with arbitrary precision, so the
   // same FX rate could round differently on the payment and the payout sides of
   // one booking and the reconciler would report drift that isn't real.
-  dtaaRateApplied   Decimal?            @db.Decimal(18, 6)
-  rbiPurposeCode    String? // P0802 | P0807
-  fxRateUsed        Decimal?            @db.Decimal(18, 6)
-  firceRef          String?
+  dtaaRateApplied       Decimal?            @db.Decimal(18, 6)
+  rbiPurposeCode        String? // P0802 | P0807
+  fxRateUsed            Decimal?            @db.Decimal(18, 6)
+  firceRef              String?
 
   payoutReference            String?
   failureReason              String?
+  /// Sends attempted after the first. `retryStagedOrgPayout` increments it by compare-and-set to
+  /// record each retry in place; the stuck-payout job reads it against
+  /// PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS and parks the payout for an operator at the ceiling.
+  retryCount                 Int       @default(0)
   processedAt                DateTime? @db.Timestamptz
   failedAt                   DateTime? @db.Timestamptz
   createdBy                  String?
@@ -5029,6 +5050,14 @@ model AppointmentParticipant {
   role   ParticipantRole
   status ParticipantStatus @default(HELD)
 
+  /// When the hold this seat is paid under began; createdAt keeps the first attempt for audit.
+  /// Written by recordParticipants (lib/booking/participants.ts) on create, takeover and revive,
+  /// and by the seat checkout's re-mint of a lapsed order (lib/payments/checkout/commit/payment-row.ts).
+  /// Read through seatJoinedAt / seatHeldSession(Where) (lib/booking/seat-session.ts) by report intake
+  /// and judgement, void settlement, the class seat ledger, leave quotes, incident remedies and notices.
+  /// Null on rows older than the column; readers then use createdAt.
+  holdStartedAt DateTime? @db.Timestamptz
+
   /// Which money row funded this seat. SetNull, not Cascade: a soft-deleted
   /// Payment must not take the participation record with it (#781 §B).
   payment   Payment? @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -5323,6 +5352,7 @@ model RescheduleProposedTime {
 enum RescheduleInitiatorRole {
   CONSULTEE
   CONSULTANT
+  OPERATOR
 }
 
 /// #1065 — the half-day band a replacement session is preferred to land in,
@@ -6565,6 +6595,19 @@ enum RefundStatus {
 model Dispute {
   id                  String         @id @default(uuid())
   amountPaise         BigInt // Disputed amount in paise
+  /// What the bank took on this dispute, in paise, stored with every terminal
+  /// status: 0 when it ended with nothing taken. Null while the dispute is open,
+  /// and on a terminal row whose figure is not known; readers then count the
+  /// whole `amountPaise` for LOST, CHARGE_REFUNDED and CLOSED.
+  deductedAmountPaise BigInt?
+  /// When the dispute reached its terminal status (WON, LOST, CHARGE_REFUNDED or
+  /// CLOSED), stamped by the write that moves it there: the webhook handlers (which
+  /// the discovery walk calls) and the reconcile poll. Later edits leave it alone.
+  /// The Refunds needs-human list counts the seven-day wait for a missing deducted
+  /// figure from it, and the settlement that fills the figure nets only an owed
+  /// refund stamped before it. Null while the dispute is live, and on a row decided
+  /// before the stamp existed (readers then fall back to `updatedAt`).
+  decidedAt           DateTime?      @db.Timestamptz
   currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway
   status              DisputeStatus
@@ -6767,16 +6810,30 @@ model ConsultantPayout {
   kind                String? // #1771 row 6 — 'INSTANT'; null = the Monday batch
 
   // TDS (Tax Deducted at Source) — Section 194J
-  tdsDeducted       BigInt  @default(0) // TDS amount deducted from this payout, in paise
-  netAmount         BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
-  tdsRateAppliedBps Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
-  tdsFinancialYear  String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
+  tdsDeducted           BigInt    @default(0) // TDS amount deducted from this payout, in paise
+  netAmount             BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
+  tdsRateAppliedBps     Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
+  tdsFinancialYear      String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
+  /// The TDS deduction date: stamped with the staged body at the first submission, never moved by
+  /// a retry. The completion files the TDS record under this date's financial year and quarter.
+  tdsDeductedAt         DateTime? @db.Timestamptz
+  /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
+  /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
+  /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
+  /// or by the gateway's own terminal answer for the payout.
+  needsReconciliationAt DateTime? @db.Timestamptz
+  /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
+  /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
+  debitAccountHash      String?
+  /// Fund account the first send was addressed to, stamped once with debitAccountHash by its transaction;
+  /// the operator's bind and every retry compare against it, never the account row as it reads now.
+  sentFundAccountId     String?
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
   // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
   // collected from earlier ones (−), and excess TDS credited back in cash.
-  tdsCatchUpFy      String?
-  tdsCarryPaise     BigInt  @default(0)
-  tdsCreditPaise    BigInt  @default(0)
+  tdsCatchUpFy          String?
+  tdsCarryPaise         BigInt    @default(0)
+  tdsCreditPaise        BigInt    @default(0)
 
   // MSME 43B(h) settlement deadline; mirrors OrganizationPayout. #776 — the
   // consultant is the supplier here, so the deadline derives from the
@@ -7170,6 +7227,9 @@ model IdempotencyRecord {
   /// means a request is in flight; a concurrent duplicate gets a 409 rather
   /// than racing it.
   completedAt DateTime? @db.Timestamptz
+  /// Lease on an in-flight key. Reserved: nothing writes or reads it yet; the
+  /// claim still uses expiresAt.
+  lockedUntil DateTime? @db.Timestamptz
 
   createdAt DateTime @default(now()) @db.Timestamptz
   /// Swept by the cleanup-auth-tokens cron; 24h is longer than any client
