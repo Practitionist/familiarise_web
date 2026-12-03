@@ -457,7 +457,7 @@ export async function applyDisputeVerdictToBooking(
     args.settledAs === "lost"
   ) {
     // A refund the payment already owes comes off by the bank's return first, once, unless it is an
-    // incident's; the seat's share then takes off the rest, and what a marker for its own sessions absorbed.
+    // incident's; the seat's share then takes off the figure less what another obligation's marker absorbed.
     const owedBefore = await tx.payment.findUnique({
       where: { id: payment.id },
       select: { refundOwedKey: true },
@@ -468,20 +468,17 @@ export async function applyDisputeVerdictToBooking(
     const unabsorbed = figured
       ? await netOwedOfDisputeReturn(tx, payment.id, returned)
       : 0;
-    const seatReturned =
+    const absorbedElsewhere =
       owedBefore?.refundOwedKey &&
       returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
-        ? returned
-        : unabsorbed;
-    const otherReturns = payment.disputes
-      .filter((d) => d.id !== args.disputeRowId && !disputeAwaitsFigure(d))
-      .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
+        ? 0
+        : returned - unabsorbed;
     const ended = await endDisputedSeat(
       tx,
       booking.id,
       payment,
       args,
-      seatReturned + otherReturns,
+      absorbedElsewhere,
     );
     // A seat another door released before the figure left its share held behind another marker: the bank's return comes off it here.
     if (!ended) {
@@ -589,7 +586,7 @@ async function endDisputedSeat(
   appointmentId: string,
   payment: DisputedPayment,
   args: VerdictArgs,
-  lessReturnedPaise: number,
+  returnAbsorbedPaise: number,
 ): Promise<boolean> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: {
@@ -618,7 +615,7 @@ async function endDisputedSeat(
     payment,
     releasedAt: args.now,
     cause: "payment dispute lost",
-    lessReturnedPaise,
+    returnAbsorbedPaise,
   });
   // Another door's refund still owed keeps the payment; this share is then recorded for a person.
   if (owed?.amountPaise) {

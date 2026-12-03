@@ -31,6 +31,7 @@ import { stampRefundOwed } from "../../../lib/payments/operations/refund-owed";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
+import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 
 const refundDoor = refundBookingPayment as jest.Mock;
 const DAY_MS = 24 * HOUR_MS;
@@ -151,6 +152,7 @@ async function seatOn(
 async function removeAndLapse(
   event: { host: SeededHost; appointmentId: string },
   userId: string,
+  beforeLapse?: () => Promise<void>,
 ) {
   const removed = await removeAttendeeForConduct({
     appointmentId: event.appointmentId,
@@ -160,6 +162,7 @@ async function removeAndLapse(
     authorizeTx: async () => true,
     note: "Abusive messages in chat",
   });
+  await beforeLapse?.();
   const errors: string[] = [];
   await sweepConductRemovalDeadlines({
     limit: 50,
@@ -289,6 +292,43 @@ describe("a lapsed conduct removal on a class seat", () => {
       .filter((row) => row.paymentId === seat.paymentId)
       .map((row) => row.amountPaise);
     expect(offered).toEqual([5 * UNIT]);
+  });
+
+  it("a dispute lost with ₹3,000 taken after the removal and before the lapse: the case refunds the ₹3,000 left of the ₹6,000 undelivered", async () => {
+    const cls = await seedClass({ delivered: 2 });
+    const seat = await seatOn(cls, {
+      paise: SEAT,
+      sessions: SESSIONS,
+      boughtAt: longAgo(),
+    });
+
+    await removeAndLapse(cls, seat.userId, async () => {
+      const dispute = await prisma.dispute.create({
+        data: {
+          paymentId: seat.paymentId,
+          amountPaise: BigInt(SEAT),
+          reason: "fraud",
+          status: "NEEDS_RESPONSE",
+          disputeId: `disp_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        },
+      });
+      await handleDisputeUpdated(
+        dispute.disputeId,
+        "lost",
+        null,
+        null,
+        3 * UNIT,
+      );
+    });
+    await prisma.payment.updateMany({
+      where: { id: seat.paymentId, refundOwedKey: { not: null } },
+      data: { refundOwedAt: new Date(Date.now() - DAY_MS) },
+    });
+    await retryAutoRefunds({ limit: 50 });
+
+    // Six undelivered sessions, less what the bank already returned.
+    expect(await refundedPaise(seat.paymentId)).toBe(3 * UNIT);
   });
 
   it("a late joiner who bought sessions 3 to 8 for ₹6,000, removed after session 4: ₹4,000", async () => {

@@ -429,7 +429,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         appointmentId: "apt-class",
         userId: "u-seat",
         releasedAt: NOW,
-        lessReturnedPaise: 300_000,
+        returnAbsorbedPaise: 0,
       }),
     );
     expect(stampOwedOrHeld).toHaveBeenCalledWith(tx, {
@@ -454,7 +454,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
     expect(releasedSeatOwedTx).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ lessReturnedPaise: 100_000 }),
+      expect.objectContaining({ returnAbsorbedPaise: 200_000 }),
     );
     expect(stampOwedOrHeld).toHaveBeenCalledWith(
       tx,
@@ -537,7 +537,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
     expect(releasedSeatOwedTx).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ lessReturnedPaise: 100_000 }),
+      expect.objectContaining({ returnAbsorbedPaise: 0 }),
     );
     expect(stampOwedOrHeld).toHaveBeenCalledWith(
       tx,

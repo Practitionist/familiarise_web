@@ -6,6 +6,8 @@ import {
 } from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  disputeAwaitsFigure,
+  disputeReturnedPaise,
   owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -653,8 +655,8 @@ export async function releasedSeatOwedTx(
     releasedAt: Date;
     /** Why the seat was released, for the operator's queue row. */
     cause: string;
-    /** A lost payment dispute ended the seat: what the bank returned, less what another obligation's marker absorbed. */
-    lessReturnedPaise?: number;
+    /** What a lost dispute's return already took off another obligation's owed marker in the caller's transaction. */
+    returnAbsorbedPaise?: number;
   },
 ): Promise<{ amountPaise: number | null } | null> {
   const { payment } = args;
@@ -721,7 +723,14 @@ export async function releasedSeatOwedTx(
       paidTowardSessionTopUps,
     ),
     payment,
-    lessReturnedPaise: args.lessReturnedPaise,
+    // The bank's figure nets the share once, whichever door releases the seat.
+    lessReturnedPaise: Math.max(
+      0,
+      payment.disputes
+        .filter((d) => !disputeAwaitsFigure(d))
+        .reduce((sum, d) => sum + disputeReturnedPaise(d), 0) -
+        (args.returnAbsorbedPaise ?? 0),
+    ),
   });
   // One unit, one obligation: an unpaid held top-up for this seat's own undelivered sessions is inside the share.
   await settleTopUpsIntoSeatShareTx(tx, payment.id, {
