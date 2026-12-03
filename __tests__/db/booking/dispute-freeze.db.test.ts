@@ -90,10 +90,7 @@ import {
   markerFromRow,
   REFUND_OWED_SELECT,
 } from "../../../lib/payments/operations/refund-owed";
-import { withFigureAwareRefundCap } from "./harness-refund-cap";
 import { refundOnRows } from "./harness-refunds";
-
-withFigureAwareRefundCap();
 
 const PRICE = 400_000;
 const DAY_MS = 24 * HOUR_MS;

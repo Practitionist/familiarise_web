@@ -21,7 +21,6 @@ import {
   refundOnRows,
   refundOnRowsEachTest,
 } from "./harness-refunds";
-import { withFigureAwareRefundCap } from "./harness-refund-cap";
 
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
@@ -63,7 +62,6 @@ const SHAPE = { price: 800_000, sessions: 8, delivered: 3 };
 const UNDELIVERED = (SHAPE.price / SHAPE.sessions) * 5;
 
 refundOnRowsEachTest();
-withFigureAwareRefundCap();
 
 const openDispute = (paymentId: string, price = SHAPE.price) =>
   prisma.dispute.create({
