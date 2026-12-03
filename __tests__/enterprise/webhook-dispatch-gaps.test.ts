@@ -290,6 +290,7 @@ describe("order.paid carries the payment entity (#1582 F-P0-01)", () => {
           kind: "signed_event",
           at: new Date(1_700_000_000 * 1000),
         },
+        currency: "INR",
       },
     );
   });

@@ -174,6 +174,8 @@ export async function routeCapturedPayment(params: {
   notes: Record<string, string>;
   /** Captured amount in paise, for the parity check. */
   amountPaise?: number;
+  /** The captured payment's currency as the gateway reported it; the booking rail parks anything but INR. */
+  currency: string | undefined;
   /**
    * Razorpay `pay_*` id. Present on `payment.captured`, on the client return
    * and on `order.paid` when its payment entity is shipped (#1582 F-P0-01);
@@ -206,12 +208,13 @@ async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
   amountPaise?: number;
+  currency: string | undefined;
   gatewayPaymentId?: string;
   method?: string;
   captureTime?: CaptureTimeEvidence;
 }): Promise<void> {
   const { orderId, notes, amountPaise, gatewayPaymentId, method } = params;
-  const { captureTime } = params;
+  const { captureTime, currency } = params;
 
   // #1861 P4b — IDs only. `orderId` is what Payment.paymentIntent stores;
   // an internal Payment.id or appointmentId is not yet resolved at this
@@ -249,11 +252,16 @@ async function dispatchCapturedPayment(params: {
       return;
     default:
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
-      await (captureTime
-        ? handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId, {
-            captureTime,
-          })
-        : handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId));
+      await handlePaymentSuccess(
+        orderId,
+        notes,
+        amountPaise,
+        gatewayPaymentId,
+        {
+          ...(captureTime ? { captureTime } : {}),
+          currency,
+        },
+      );
   }
 }
 
@@ -327,6 +335,7 @@ export async function processRazorpayWebhookEvent(
           orderId: capturedEntity.order_id ?? "",
           notes: capturedEntity.notes,
           amountPaise: capturedEntity.amount,
+          currency: capturedEntity.currency,
           gatewayPaymentId: capturedEntity.id,
           method: capturedEntity.method,
           captureTime: eventCaptureTime(
@@ -346,6 +355,8 @@ export async function processRazorpayWebhookEvent(
           orderId: paidEvent.payload.order.entity.id,
           notes: paidEvent.payload.order.entity.notes,
           amountPaise: paidEntity?.amount,
+          currency:
+            paidEntity?.currency ?? paidEvent.payload.order.entity.currency,
           gatewayPaymentId: paidEntity?.id,
           method: paidEntity?.method,
           captureTime: eventCaptureTime(

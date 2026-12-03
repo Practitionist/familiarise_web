@@ -2,7 +2,11 @@ import { z } from "zod";
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { postUnappliedCaptureReceipt } from "@/lib/payments/ledger/unapplied-receipts";
+import { MANUAL_RECOVERY_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
 import { formatCurrencyAmount } from "@/utils/formatting";
+
+/** Every booking order is minted in INR, so only an INR capture can pay for one. */
+export const BOOKING_CAPTURE_CURRENCY = "INR";
 
 /** A parked capture's one operator finding is keyed on its gateway payment id. */
 export const UNAPPLIED_CAPTURE_PREFIX = "unapplied-capture:";
@@ -10,7 +14,7 @@ export const UNAPPLIED_CAPTURE_PREFIX = "unapplied-capture:";
 export const unappliedCaptureKey = (gatewayPaymentId: string): string =>
   `${UNAPPLIED_CAPTURE_PREFIX}${gatewayPaymentId}`;
 
-const UNAPPLIED_CAPTURE_REASONS = ["NO_MATCHING_ORDER"] as const;
+const UNAPPLIED_CAPTURE_REASONS = ["NO_MATCHING_ORDER", "NOT_INR"] as const;
 export type UnappliedCaptureReason = (typeof UNAPPLIED_CAPTURE_REASONS)[number];
 
 /** What Stuck work says of each parked capture. */
@@ -18,48 +22,91 @@ export const UNAPPLIED_CAPTURE_STATE: Readonly<
   Record<UnappliedCaptureReason, string>
 > = {
   NO_MATCHING_ORDER: "No order matches this capture",
+  NOT_INR: "Captured in a currency other than INR",
 };
 
 /** The finding's stored context, as Stuck work reads it back. */
 export const unappliedCaptureFindingSchema = z.object({
   reason: z.enum(UNAPPLIED_CAPTURE_REASONS),
+  paymentId: z.string().nullable().catch(null),
 });
 
+/** The captured amount as the operator reads it; only INR minor units are paise. */
+function capturedAmountText(amount: number, currency: string): string {
+  return currency === BOOKING_CAPTURE_CURRENCY
+    ? formatCurrencyAmount(amount, currency)
+    : `${amount} ${currency} minor units`;
+}
+
 /**
- * Parks a capture no booking can take, once per gateway payment and never refunded: its cash goes to
- * UNAPPLIED_RECEIPTS and one PAYMENT finding names it. A repeat for the same payment writes nothing.
+ * Parks a capture no booking can take, once per gateway payment and never refunded: an INR capture's cash goes to
+ * UNAPPLIED_RECEIPTS, one PAYMENT finding names it, and its unconfirmed order row leaves the reconcile pass.
  */
 export async function parkUnappliedCapture(
   tx: Tx,
   capture: {
     gatewayPaymentId: string;
     orderId: string;
-    capturedPaise: number;
-    reason: UnappliedCaptureReason;
+    /** In the minor units of `currency`. */
+    amount: number;
+    currency: string;
+    /** The booking order the capture names; null when no row names it. */
+    order: { id: string; description: string | null } | null;
   },
 ): Promise<void> {
-  const correlationId = unappliedCaptureKey(capture.gatewayPaymentId);
-  await postUnappliedCaptureReceipt(tx, {
-    gatewayPaymentId: capture.gatewayPaymentId,
-    capturedPaise: capture.capturedPaise,
-  });
+  const { gatewayPaymentId, amount, currency, order } = capture;
+  const reason: UnappliedCaptureReason = order
+    ? "NOT_INR"
+    : "NO_MATCHING_ORDER";
+  // The ledger holds INR paise only; a foreign capture's INR value is not known here.
+  if (currency === BOOKING_CAPTURE_CURRENCY) {
+    await postUnappliedCaptureReceipt(tx, {
+      gatewayPaymentId,
+      capturedPaise: amount,
+    });
+  }
+  if (order) {
+    // The marker the reconcile pass's cohorts exclude; the status is left as it is.
+    await tx.payment.updateMany({
+      where: {
+        id: order.id,
+        paymentStatus: { not: "SUCCEEDED" },
+        OR: [
+          { description: null },
+          { NOT: { description: { startsWith: MANUAL_RECOVERY_PREFIX } } },
+        ],
+      },
+      data: {
+        description: `${MANUAL_RECOVERY_PREFIX} capture ${gatewayPaymentId} was taken in ${currency}, not INR; parked for an operator, booking not confirmed.${order.description ? ` Was: ${order.description}` : ""}`,
+      },
+    });
+  }
+  const correlationId = unappliedCaptureKey(gatewayPaymentId);
   const found = await tx.systemEvent.findFirst({
     where: { correlationId },
     select: { id: true },
   });
   if (found) return;
+  const why = order
+    ? `was taken in ${currency}, not INR, on booking payment ${order.id}`
+    : "matches no booking order";
+  const parked =
+    currency === BOOKING_CAPTURE_CURRENCY
+      ? "parked in UNAPPLIED_RECEIPTS"
+      : "not posted to the INR ledger";
   await recordSystemEvent({
     db: tx,
     category: "PAYMENT",
     severity: "ERROR",
-    message: `GATEWAY_CAPTURE_UNAPPLIED: ${formatCurrencyAmount(capture.capturedPaise, "INR")} captured as ${capture.gatewayPaymentId} on order ${capture.orderId || "(none)"} matches no booking order; parked in UNAPPLIED_RECEIPTS for an operator to apply or refund`,
+    message: `GATEWAY_CAPTURE_UNAPPLIED: ${capturedAmountText(amount, currency)} captured as ${gatewayPaymentId} on order ${capture.orderId || "(none)"} ${why}; ${parked} for an operator to apply or refund`,
     correlationId,
     context: {
-      gatewayPaymentId: capture.gatewayPaymentId,
+      gatewayPaymentId,
       orderId: capture.orderId,
-      amount: capture.capturedPaise,
-      currency: "INR",
-      reason: capture.reason,
+      paymentId: order?.id ?? null,
+      amount,
+      currency,
+      reason,
     },
   });
 }

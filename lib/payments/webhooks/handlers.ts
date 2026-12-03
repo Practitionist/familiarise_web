@@ -83,7 +83,10 @@ import {
   postUnappliedReceipt,
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
-import { parkUnappliedCapture } from "@/lib/payments/webhooks/unapplied-capture";
+import {
+  BOOKING_CAPTURE_CURRENCY,
+  parkUnappliedCapture,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import {
   normalizeLegacySlotKeys,
   validateWebhookMetadata,
@@ -398,9 +401,14 @@ export async function handlePaymentSuccess(
     deferLateCaptureRefund?: boolean;
     /** What the door knows of when the gateway took the money; absent, the processing time decides. */
     captureTime?: CaptureTimeEvidence;
+    /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
+    currency?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
+  const notInr =
+    options?.currency !== undefined &&
+    options.currency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
   const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
 
@@ -425,6 +433,7 @@ export async function handlePaymentSuccess(
     }
     if (
       existing?.paymentStatus === PaymentStatus.SUCCEEDED &&
+      !notInr &&
       (gatewayAmountPaise === undefined ||
         gatewayAmountPaise === existing.amount) &&
       (!gatewayPaymentId ||
@@ -545,20 +554,22 @@ export async function handlePaymentSuccess(
               ? await readPayment()
               : null);
 
-          // A capture on an order no row names is parked once and left; no later delivery can book it.
-          if (
-            !payment &&
-            !recovering &&
-            gatewayPaymentId &&
-            gatewayAmountPaise !== undefined
-          ) {
-            await parkUnappliedCapture(tx, {
-              gatewayPaymentId,
-              orderId: paymentIntentId,
-              capturedPaise: gatewayAmountPaise,
-              reason: "NO_MATCHING_ORDER",
-            });
-            return null;
+          // A capture on an order no row names, or not in INR, is parked once and left; it never books.
+          if ((!payment || notInr) && !recovering) {
+            if (gatewayPaymentId && gatewayAmountPaise !== undefined) {
+              await parkUnappliedCapture(tx, {
+                gatewayPaymentId,
+                orderId: paymentIntentId,
+                amount: gatewayAmountPaise,
+                currency: options?.currency ?? BOOKING_CAPTURE_CURRENCY,
+                order: payment
+                  ? { id: payment.id, description: payment.description }
+                  : null,
+              });
+              return null;
+            }
+            // Not keyed yet: the delivery that names the gateway payment parks it.
+            if (notInr) return null;
           }
           if (!payment) {
             const err = new Error(

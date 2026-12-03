@@ -389,7 +389,15 @@ const SOURCES: readonly AttentionSource[] = [
               ageMs: now.getTime() - e.createdAt.getTime(),
               attempts: null,
               lastError: lastError(e.message),
-              links: [],
+              links: finding.paymentId
+                ? [
+                    {
+                      label: "Payment",
+                      path: `payments/${encodeURIComponent(finding.paymentId)}`,
+                    },
+                    tracePayment(finding.paymentId),
+                  ]
+                : [],
             },
           };
         }),

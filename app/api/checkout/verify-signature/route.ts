@@ -169,6 +169,7 @@ export async function POST(req: NextRequest) {
     // notes, and both are needed to run the same pipeline the webhook runs.
     let notes: Record<string, string> = {};
     let capturedAmountPaise: number | undefined;
+    let capturedCurrency: string | undefined;
     let captureTime: CaptureTimeEvidence | undefined;
     try {
       if (!razorpayClient) throw new Error("RAZORPAY_NOT_INITIALIZED");
@@ -180,6 +181,7 @@ export async function POST(req: NextRequest) {
       );
       notes = gatewayPayment.notes;
       capturedAmountPaise = gatewayPayment.amount;
+      capturedCurrency = gatewayPayment.currency;
       // The fetched payment carries only when it started, not when it was captured.
       captureTime = {
         kind: "payment_started",
@@ -282,6 +284,7 @@ export async function POST(req: NextRequest) {
           orderId: razorpay_order_id,
           notes,
           amountPaise: capturedAmountPaise,
+          currency: capturedCurrency,
           gatewayPaymentId: razorpay_payment_id,
           captureTime,
         });

@@ -1,0 +1,201 @@
+/**
+ * Every booking order is minted in INR, so a capture taken in another currency never confirms a booking, on
+ * Postgres. A buyer holds a ₹500 webinar seat whose hold is still live, and the gateway reports the capture in
+ * USD. Each door that confirms a capture (the webhook, verify-signature, the verify poll's sync and both arms of
+ * the reconcile pass) leaves the seat held and unpaid, refunds nothing, writes one finding keyed on the gateway
+ * payment id, and takes the order out of the reconcile pass so it is not read again.
+ */
+import crypto from "node:crypto";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import {
+  afterWork,
+  deliverSigned,
+  gatewayOrders,
+  gatewayRest,
+  seatOutcome,
+  signWebhooksWithSuiteSecret,
+  UNDECIDED,
+  webinarHold,
+  type SeatHold,
+} from "./harness-webhook";
+import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
+import { refundOnRowsEachTest } from "./harness-refunds";
+import { sessionUser } from "./harness-edges";
+
+jest.mock("next/server", () =>
+  jest.requireActual("./harness-webhook").afterCollectorMock(),
+);
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/novu/stage-then-attempt", () =>
+  jest.requireActual("./harness-edges").noFlushMock(),
+);
+jest.mock("../../../lib/payments/core/razorpay", () =>
+  jest.requireActual("./harness-webhook").razorpayClientMock(),
+);
+jest.mock("../../../lib/payments/index", () =>
+  jest.requireActual("./harness-edges").orderGatewayMock(),
+);
+jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
+  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+);
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("./harness-edges").authHelpersMock(),
+);
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-edges").rateLimitMock(),
+);
+jest.mock("../../../lib/compliance/dpdp", () =>
+  jest.requireActual("./harness-edges").consentGrantedMock(),
+);
+jest.mock("../../../lib/cron/with-cron-lock", () =>
+  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+);
+
+import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
+import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
+import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
+
+refundOnRowsEachTest();
+signWebhooksWithSuiteSecret();
+const seatedOn = closeUnpaidSeatOrdersAfterAll();
+
+const MIN = 60_000;
+const KEY_SECRET = "dbtier_razorpay_key_secret";
+const priorEnv = { ...process.env };
+const realFetch = global.fetch;
+const gatewayReads = jest.fn(gatewayRest);
+beforeAll(() => {
+  process.env.RAZORPAY_KEY_ID = "rzp_test_dbtier";
+  process.env.RAZORPAY_SECRET = KEY_SECRET;
+  global.fetch = gatewayReads as typeof fetch;
+});
+afterAll(() => {
+  process.env.RAZORPAY_KEY_ID = priorEnv.RAZORPAY_KEY_ID;
+  process.env.RAZORPAY_SECRET = priorEnv.RAZORPAY_SECRET;
+  global.fetch = realFetch;
+});
+
+/** A ₹500 webinar seat two hours ahead, its hold live for five more minutes, captured at the gateway in USD. */
+async function heldSeatPaidInUsd() {
+  const startsAt = new Date(Date.now() + 120 * MIN);
+  const seat = await webinarHold({
+    startsAt,
+    expiresAt: new Date(Date.now() + 5 * MIN),
+    paymentStartedAt: new Date(Date.now() - MIN),
+  });
+  seatedOn.push(seat.appointmentId);
+  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+  const captured = gatewayOrders.get(seat.order.paymentIntent);
+  if (!captured) throw new Error("no gateway payment for the seat");
+  captured.currency = "USD";
+  return seat;
+}
+
+const webhookDoor = (seat: SeatHold) => deliverSigned(seat.event(new Date()));
+
+async function verifySignatureDoor(seat: SeatHold) {
+  const signature = crypto
+    .createHmac("sha256", KEY_SECRET)
+    .update(`${seat.order.paymentIntent}|${seat.paymentId}`)
+    .digest("hex");
+  await verifySignature(
+    new NextRequest("http://localhost/api/checkout/verify-signature", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        razorpay_order_id: seat.order.paymentIntent,
+        razorpay_payment_id: seat.paymentId,
+        razorpay_signature: signature,
+      }),
+    }),
+  );
+  for (const work of afterWork.splice(0)) await work();
+}
+
+const verifyPollDoor = (seat: SeatHold) =>
+  verifyPoll(
+    new NextRequest(
+      `http://localhost/api/checkout/verify?payment_intent=${seat.order.paymentIntent}&sync=true`,
+    ),
+  );
+
+const reconcileDoor = () => reconcilePaymentStatus();
+
+/** The order as the reconcile pass's closed-order arm finds it: closed by the sweep, its capture unrecorded. */
+async function reconcileClosedOrderDoor(seat: SeatHold) {
+  await prisma.payment.update({
+    where: { id: seat.order.id },
+    data: { paymentStatus: "EXPIRED" },
+  });
+  await reconcilePaymentStatus();
+}
+
+const orderRow = (seat: SeatHold) =>
+  prisma.payment.findUniqueOrThrow({
+    where: { id: seat.order.id },
+    select: { paymentStatus: true, description: true, capturedAt: true },
+  });
+
+const readsOf = (seat: SeatHold) =>
+  gatewayReads.mock.calls.filter(([url]) =>
+    String(url).includes(seat.order.paymentIntent),
+  ).length;
+
+it.each([
+  ["the webhook", "PENDING", webhookDoor],
+  ["verify-signature", "PENDING", verifySignatureDoor],
+  ["the verify poll's sync", "PENDING", verifyPollDoor],
+  ["the reconcile pass", "PENDING", reconcileDoor],
+  [
+    "the reconcile pass's closed-order arm",
+    "EXPIRED",
+    reconcileClosedOrderDoor,
+  ],
+] as const)(
+  "%s never confirms a capture taken in USD: the seat stays held, nothing is refunded, one finding, and the reconcile pass stops reading it",
+  async (_door, status, door) => {
+    const seat = await heldSeatPaidInUsd();
+
+    await door(seat);
+    await webhookDoor(seat);
+
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+    const row = await orderRow(seat);
+    expect(row).toMatchObject({ paymentStatus: status, capturedAt: null });
+    expect(row.description).toMatch(
+      /^REQUIRES_MANUAL_RECOVERY: capture pay_\w+ was taken in USD/,
+    );
+    const findings = await prisma.systemEvent.findMany({
+      where: { correlationId: `unapplied-capture:${seat.paymentId}` },
+      select: { context: true },
+    });
+    expect(findings).toEqual([
+      {
+        context: expect.objectContaining({
+          gatewayPaymentId: seat.paymentId,
+          paymentId: seat.order.id,
+          amount: 50_000,
+          currency: "USD",
+          reason: "NOT_INR",
+        }),
+      },
+    ]);
+    // USD minor units are not paise: nothing is posted to the INR ledger.
+    expect(
+      await prisma.ledgerTransaction.count({
+        where: {
+          idempotencyKey: {
+            in: [`unapplied:${seat.paymentId}`, `unapplied:${seat.order.id}`],
+          },
+        },
+      }),
+    ).toBe(0);
+
+    const readsBefore = readsOf(seat);
+    await reconcilePaymentStatus();
+    expect(readsOf(seat)).toBe(readsBefore);
+  },
+);

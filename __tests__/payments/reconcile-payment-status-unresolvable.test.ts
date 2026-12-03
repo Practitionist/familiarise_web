@@ -846,7 +846,13 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
       ok: true,
       json: async () => ({
         items: [
-          { id: "pay_closed", status: "captured", amount: 50000, notes: {} },
+          {
+            id: "pay_closed",
+            status: "captured",
+            amount: 50000,
+            currency: "INR",
+            notes: {},
+          },
         ],
       }),
     });

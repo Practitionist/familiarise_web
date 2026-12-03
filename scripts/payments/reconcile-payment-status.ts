@@ -262,6 +262,8 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
+      /** The captured payment's currency; the booking writer parks anything but INR. */
+      currency?: string;
       /** When the captured payment started; the gateway's payment record has no capture time. */
       paymentStartedAt?: Date;
     }
@@ -350,6 +352,11 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
+            currency: z
+              .string()
+              .optional()
+              .catch(undefined)
+              .parse(capturedPayment.currency),
             paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
@@ -379,6 +386,7 @@ const orderPaymentsSchema = z.object({
         id: z.string(),
         status: z.string(),
         amount: z.number().int().positive(),
+        currency: z.string(),
         amount_refunded: z.number().int().nonnegative().optional(),
         notes: razorpayNotesSchema,
       })
@@ -393,6 +401,7 @@ type ClosedOrderLookup =
       paymentId: string;
       notes: Record<string, string>;
       amountPaise: number;
+      currency: string;
       /** Refunded at the gateway already, for example from the Razorpay dashboard. */
       refundedPaise: number;
     }
@@ -419,6 +428,7 @@ async function readClosedOrder(
         paymentId: captured.id,
         notes: captured.notes,
         amountPaise: captured.amount,
+        currency: captured.currency,
         refundedPaise: captured.amount_refunded ?? 0,
       };
     }
@@ -458,7 +468,7 @@ async function refundClosedOrderCapture(
     held.notes,
     held.amountPaise,
     held.paymentId,
-    { deferLateCaptureRefund: true },
+    { deferLateCaptureRefund: true, currency: held.currency },
   );
   if (outcome !== "captured_after_release") return false;
   if (held.refundedPaise > 0) {
@@ -903,6 +913,7 @@ async function reconcilePaymentStatusUnlocked(
               orderId: payment.paymentIntent,
               notes,
               amountPaise: gatewayStatus.amountPaise,
+              currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
               captureTime: {
                 kind: "payment_started",

@@ -564,6 +564,7 @@ describe("a door that read no start time for the payment", () => {
         orderId: seat.order.paymentIntent,
         notes: {},
         amountPaise: seat.order.amount,
+        currency: "INR",
         gatewayPaymentId: seat.paymentId,
         captureTime: { kind: "payment_started" },
       });
