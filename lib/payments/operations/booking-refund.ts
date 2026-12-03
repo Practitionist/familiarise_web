@@ -607,6 +607,8 @@ async function refundFreeCreditPayment(
  * consumed), a ₹0 Refund row under the caller's key, and the booking journal
  * reversed pro rata, so delivered sessions keep their earnings. A later whole
  * restoration is refused (the row exists); further returns come back here.
+ * The return that leaves no credit consumed is a whole restoration: its row is
+ * marked `free-credit` and it ends the seat as the credits rail does.
  */
 export async function restoreSessionCredits(input: {
   paymentId: string;
@@ -667,6 +669,7 @@ export async function restoreSessionCredits(input: {
   let restoredPaise = 0;
   let notice: StagedRefundNotice | null = null;
   let createdRefundId = null as string | null;
+  let revocationGeneration = null as Date | null;
   const { result } = await withDedupe(input, "CREDITS", () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -675,6 +678,7 @@ export async function restoreSessionCredits(input: {
           restoredPaise = 0;
           notice = null;
           createdRefundId = null;
+          revocationGeneration = null;
           const usages = await tx.referralCreditUsage.findMany({
             where: { paymentId: payment.id },
             select: { amount: true, originalAmount: true },
@@ -701,7 +705,13 @@ export async function restoreSessionCredits(input: {
             eligible,
             seatLive,
           });
-          const asked = Number(ledger.unitPaise) * input.sessions;
+          const unit = Number(ledger.unitPaise);
+          // Returning the last purchased session when none was delivered gives back the unit's rounding remainder too.
+          const returnsLast =
+            eligible === ledger.heldCount &&
+            unit * input.sessions ===
+              unit * eligible - (creditValue - stillUsed);
+          const asked = returnsLast ? stillUsed : unit * input.sessions;
           const refundRow = await tx.refund.create({
             data: {
               paymentId: payment.id,
@@ -731,9 +741,14 @@ export async function restoreSessionCredits(input: {
               "CREDIT_EXPIRED",
             );
           }
+          // Whole once no usage row of the payment is still consumed, read after this return wrote them.
+          const completes =
+            (await tx.referralCreditUsage.count({
+              where: { paymentId: payment.id, amount: { gt: 0 } },
+            })) === 0;
           // Only operators return session credits, so this settles the owed refund by hand.
           const settledOwed = await settleOwedByHand(tx, payment.id, {
-            kind: restoredPaise >= stillUsed ? "whole" : "credits-part",
+            kind: completes ? "whole" : "credits-part",
           });
           // Kept on the row, so a keyed replay answers the real amount.
           await tx.refund.update({
@@ -741,7 +756,7 @@ export async function restoreSessionCredits(input: {
             data: {
               metadata: {
                 initiatedByUserId: input.initiatedByUserId,
-                source: "free-credit-partial",
+                source: completes ? "free-credit" : "free-credit-partial",
                 sessions: input.sessions,
                 restoredPaise,
                 ...(settledOwed ? { settledOwed } : {}),
@@ -754,9 +769,25 @@ export async function restoreSessionCredits(input: {
             refundId: refundRow.id,
             initiatedByUserId: input.initiatedByUserId,
             reason: input.reason,
-            share: { num: restoredPaise, den: creditValue },
-            completes: restoredPaise >= stillUsed,
+            share: {
+              before: creditValue - stillUsed,
+              after: creditValue - stillUsed + restoredPaise,
+              den: creditValue,
+            },
+            completes,
           });
+          if (completes) {
+            await transitionParticipant(
+              tx,
+              { paymentId: payment.id },
+              "REFUNDED",
+              refundedSeat(input.initiatedByUserId),
+            );
+            revocationGeneration = await persistRefundRevocationInTx(tx, {
+              refundId: refundRow.id,
+              payerUserId: payment.userId,
+            });
+          }
           // An ended plan's tranches waited unheld for this return; what the
           // reversal left of them starts its hold in the same commit.
           if (isSubscription && !seatLive) {
@@ -791,6 +822,15 @@ export async function restoreSessionCredits(input: {
     return { ...result, restoredPaise: await restoredOn(result.refundId) };
   }
   await attemptRefundNotice(notice);
+  if (revocationGeneration) {
+    // After commit, as the credits rail's door does: the seat loses chat and call access.
+    const { revokeRefundedSeatAccess } =
+      await import("@/lib/stream/access-revocation");
+    await revokeRefundedSeatAccess(
+      { refundId: result.refundId, payerUserId: payment.userId },
+      revocationGeneration,
+    );
+  }
   return { ...result, restoredPaise };
 }
 
@@ -859,7 +899,10 @@ async function subscriptionCreditBounds(
   const status = row?.subscription?.status;
   const seatLive = status !== "CANCELLED" && status !== "COMPLETED";
   return {
-    ledger: { unitPaise: BigInt(creditValue) / BigInt(Math.max(total, 1)) },
+    ledger: {
+      unitPaise: BigInt(creditValue) / BigInt(Math.max(total, 1)),
+      heldCount: total,
+    },
     eligible: seatLive ? 0 : Math.max(0, total - delivered),
     seatLive,
   };
@@ -982,17 +1025,30 @@ async function reverseFreeCreditSettlement(
     refundId: string;
     initiatedByUserId: string | null;
     reason: string;
-    /** #1771 K-5 — reverse only num/den of the booking (a partial credit return). */
-    share?: { num: number; den: number };
-    /** This return exhausts the credit, so it takes the DISCOUNT's exact remainder. */
+    /** A staged credit return: of `den` paise of credit, `before` was back before this stage and `after` is back with it. */
+    share?: { before: number; after: number; den: number };
+    /** This return exhausts the credit, so every leg takes its exact remainder. */
     completes?: boolean;
   },
 ): Promise<void> {
   const share = input.share;
-  const part = (paise: number) =>
+  const final = input.completes ?? !share;
+  /** `total` scaled to `restored` of the credit, floored; the whole of it without a share. */
+  const upTo = (total: number, restored: "before" | "after") =>
     share
-      ? Number((BigInt(paise) * BigInt(share.num)) / BigInt(share.den))
-      : paise;
+      ? Number((BigInt(total) * BigInt(share[restored])) / BigInt(share.den))
+      : restored === "after"
+        ? total
+        : 0;
+  // Each stage posts its cumulative target less what is already posted, so the
+  // stages never pass the target and the final one lands the exact whole.
+  const stage = (total: number, posted: number) =>
+    Math.max(
+      0,
+      final ? total - posted : Math.min(total, upTo(total, "after")) - posted,
+    );
+  // The funding legs move with the credit itself: earlier stages posted the target at `before`.
+  const fundingStage = (total: number) => stage(total, upTo(total, "before"));
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: input.paymentId },
     select: {
@@ -1039,19 +1095,18 @@ async function reverseFreeCreditSettlement(
   });
 
   // The tax-inclusive value the credits funded, which is what the invoice billed.
-  const promoTotal = part(
-    payment.legs.reduce(
-      (s, l) =>
-        l.source === "REFERRAL_CREDIT" && l.amountPaise > 0
-          ? s + l.amountPaise
-          : s,
-      0,
-    ),
+  const promoLegs = payment.legs.reduce(
+    (s, l) =>
+      l.source === "REFERRAL_CREDIT" && l.amountPaise > 0
+        ? s + l.amountPaise
+        : s,
+    0,
   );
+  const promoTotal = fundingStage(promoLegs);
   const discountBack =
-    promoTotal > 0
+    promoLegs > 0
       ? 0
-      : part(payment.originalAmount + (payment.taxAmount ?? 0));
+      : fundingStage(payment.originalAmount + (payment.taxAmount ?? 0));
 
   await mintConsumerCreditNote(tx, {
     paymentId: input.paymentId,
@@ -1072,7 +1127,11 @@ async function reverseFreeCreditSettlement(
   const appliedByEarning = new Map<string, number>();
   const consultantClawbacks = new Map<string, PendingConsultantClawback>();
   for (const earnings of payment.earnings) {
-    const delta = part(earnings.consultantSharePaise);
+    // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
+    const delta = stage(
+      earnings.consultantSharePaise,
+      earnings.refundedShareAmount,
+    );
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
     const reversal = await applyCappedEarningReversal(tx, earnings, delta);
@@ -1117,7 +1176,7 @@ async function reverseFreeCreditSettlement(
   // `appliedByOrgEarning` is the org twin of `appliedByEarning` above.
   const appliedByOrgEarning = new Map<string, number>();
   for (const orgEarn of payment.organizationEarnings) {
-    const orgDelta = part(orgEarn.orgSharePaise);
+    const orgDelta = stage(orgEarn.orgSharePaise, orgEarn.refundedAmountPaise);
     // #CASC — same shared CAS writer as the consultant rows (org column names);
     // it asserts the transition itself before writing.
     const orgReversal = await applyCappedOrgEarningReversal(
@@ -1155,28 +1214,35 @@ async function reverseFreeCreditSettlement(
     }
   }
 
+  // What earlier refund journals already posted to DISCOUNT and GST_PAYABLE.
+  const basis = await refundReversalBasis(
+    tx,
+    input.paymentId,
+    (paise) => upTo(paise, "after"),
+    final,
+  );
   // The counter-posting. Funding returns to PLATFORM_PROMO (the account the
   // REFERRAL_CREDIT legs were debited to); legacy pre-legs payments booked
   // their gross as DISCOUNT instead (#1003 shape).
   const credits: Posting[] = [];
-  if (promoTotal > 0) {
-    credits.push({
-      account: { kind: "PLATFORM_PROMO" },
-      direction: "CREDIT",
-      amountPaise: promoTotal,
-    });
+  if (promoLegs > 0) {
+    if (promoTotal > 0) {
+      credits.push({
+        account: { kind: "PLATFORM_PROMO" },
+        direction: "CREDIT",
+        amountPaise: promoTotal,
+      });
+    }
     // A coupon on a credit-funded booking was booked to DISCOUNT; it returns with the credits.
-    const { discountBackPaise } = await refundReversalBasis(
-      tx,
-      input.paymentId,
-      part,
-      input.completes ?? !share,
+    const couponBack = stage(
+      Math.max(basis.discountBookedPaise, 0),
+      basis.discountBookedPaise - basis.discountRemainingPaise,
     );
-    if (discountBackPaise > 0) {
+    if (couponBack > 0) {
       credits.push({
         account: { kind: "DISCOUNT" },
         direction: "CREDIT",
-        amountPaise: discountBackPaise,
+        amountPaise: couponBack,
       });
     }
   } else if (discountBack > 0) {
@@ -1202,7 +1268,7 @@ async function reverseFreeCreditSettlement(
   const gstRev =
     taxPaise > 0 && isPastGstCreditNoteCutoff(payment.createdAt)
       ? 0
-      : part(taxPaise);
+      : stage(taxPaise, basis.gstReversedPaise);
   // PLATFORM_FEE is the residual plug (cascade Step 9 convention): positive →
   // the platform gives back its fee slice; negative (discount gap between the
   // funding and the shares) → the fee credit absorbs the shortfall.
@@ -1210,7 +1276,7 @@ async function reverseFreeCreditSettlement(
 
   const debits: Posting[] = [];
   for (const earnings of payment.earnings) {
-    // APPLIED paise, not `part(consultantSharePaise)` (the request) — debiting
+    // APPLIED paise, not the stage requested — debiting
     // the payable for paise the CAS never applied is the ledger-vs-earnings
     // divergence `reconcile-ledgers` raises as EARNINGS_LEDGER_DRIFT.
     const delta = appliedByEarning.get(earnings.id) ?? 0;
@@ -1226,7 +1292,7 @@ async function reverseFreeCreditSettlement(
     }
   }
   for (const orgEarn of payment.organizationEarnings) {
-    // APPLIED paise, not `part(orgSharePaise)` (the request) — debiting the
+    // APPLIED paise, not the stage requested — debiting the
     // payable for paise the CAS never applied is the ledger-vs-earnings
     // divergence `reconcile-ledgers` raises as EARNINGS_LEDGER_DRIFT.
     const orgDelta = appliedByOrgEarning.get(orgEarn.id) ?? 0;

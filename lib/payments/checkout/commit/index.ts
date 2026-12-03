@@ -32,6 +32,10 @@ import {
   stageFreeSeatNoticeTx,
 } from "@/lib/payments/checkout/free-seat-notice";
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
+import {
+  assertTimeForCommit,
+  commitConnectionWait,
+} from "@/lib/payments/checkout/request-deadline";
 
 /**
  * The booking transaction: Serializable, retried on P2034, with the slot grant
@@ -43,6 +47,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     userId,
     isMockPayment,
     renewOrAbort,
+    commitDeadline,
     hostTimeEntries,
     learnerTimes,
     perAttemptTtl,
@@ -66,6 +71,8 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     await renewOrAbort(perAttemptTtl);
     return prisma.$transaction(
       async (tx) => {
+        // Without an order, an attempt whose connection arrived past the deadline writes nothing.
+        if (commitDeadline) assertTimeForCommit(commitDeadline);
         // The database arbitrates the held times before any row is read or locked.
         await lockHostTimeInTx(
           tx,
@@ -357,6 +364,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         };
       },
       {
+        ...(commitDeadline
+          ? { maxWait: commitConnectionWait(commitDeadline) }
+          : {}),
         timeout: checkoutTxTimeoutMs,
         // H6 FIX: Use Serializable isolation for booking transactions to prevent
         // phantom reads on capacity-limited events (webinars, classes). The

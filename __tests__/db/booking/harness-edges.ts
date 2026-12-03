@@ -168,6 +168,34 @@ export function priorSeatReadMock(): object {
   };
 }
 
+/** The checkout commit's payment rows in write order; with `conflictFirst`, the first loses a write conflict after it lands. */
+export const commitWrites = { written: [] as string[], conflictFirst: false };
+
+/** `commit/payment-row` recording into `commitWrites`, the first write answering P2034 when `conflictFirst` is set. */
+export function conflictingPaymentRowMock(): object {
+  const actual = jest.requireActual(
+    "../../../lib/payments/checkout/commit/payment-row",
+  );
+  return {
+    ...actual,
+    writeCheckoutPayment: async (...args: unknown[]) => {
+      const row = await actual.writeCheckoutPayment(...args);
+      commitWrites.written.push(row.id);
+      if (commitWrites.conflictFirst && commitWrites.written.length === 1) {
+        const { Prisma } = jest.requireActual("@prisma/client");
+        throw new Prisma.PrismaClientKnownRequestError(
+          "serialization failure",
+          {
+            code: "P2034",
+            clientVersion: "test",
+          },
+        );
+      }
+      return row;
+    },
+  };
+}
+
 /** The money doors are open: the maintenance flag lives in Redis, which the database tier does not run. */
 export function moneyDoorsOpenMock(): object {
   return {
@@ -184,19 +212,19 @@ export function reviewCacheKeptMock(): object {
   };
 }
 
-/** A capture's chat step does nothing: chat is not under test and it would run past the end of the case. */
-export function channelsEnsuredMock(): object {
-  return {
-    ...jest.requireActual("../../../lib/payments/webhooks/ensure-channels"),
-    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-  };
-}
-
 /** A job runs without its cron lease. */
 export function cronLockPassThroughMock(): object {
   return {
     ...jest.requireActual("../../../lib/cron/with-cron-lock"),
     withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
       run(),
+  };
+}
+
+/** Chat channels, made after the response, report ensured without calling Stream. */
+export function channelsEnsuredMock(): object {
+  return {
+    __esModule: true,
+    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
   };
 }

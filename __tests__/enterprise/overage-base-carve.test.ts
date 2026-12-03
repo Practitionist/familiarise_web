@@ -137,8 +137,17 @@ describe("restoreOverageBaseCarve", () => {
     await restoreOverageBaseCarve(held.tx, { overageEventId: "ov1" });
     expect(held.eventCount).toHaveBeenCalledWith({
       where: {
+        // Owed: a member overage still PENDING, or FAILED on a licence-funded parent.
         overageBehavior: "CHARGE_MEMBER",
-        chargeStatus: { in: ["PENDING"] },
+        OR: [
+          { chargeStatus: "PENDING" },
+          {
+            chargeStatus: "FAILED",
+            payment: {
+              parentPayment: { legs: { some: { source: "LICENSE" } } },
+            },
+          },
+        ],
         paymentId: { not: "side1" },
         payment: { parentPaymentId: "parent1" },
       },

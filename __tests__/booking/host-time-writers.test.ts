@@ -102,10 +102,12 @@ describe("host-time writers take the database's locks first", () => {
       );
       expect(opened).toBeGreaterThan(-1);
       // The lock call is the callback's first statement: no read, no row lock
-      // and no Redis round trip runs inside the transaction ahead of it.
+      // and no Redis round trip runs inside the transaction ahead of it. The
+      // request deadline's clock check issues no statement, so it may come first.
       const lead = before
         .slice(before.indexOf("{", opened) + 1)
-        .replace(/^\s*\/\/.*$/gm, "");
+        .replace(/^\s*\/\/.*$/gm, "")
+        .replace(/^\s*(?:if \(\w+\) )?assertTimeForCommit\(\w+\);$/gm, "");
       expect(lead.trim()).toBe("");
     }
   });
