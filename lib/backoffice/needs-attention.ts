@@ -22,6 +22,11 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import {
+  UNAPPLIED_CAPTURE_PREFIX,
+  UNAPPLIED_CAPTURE_STATE,
+  unappliedCaptureFindingSchema,
+} from "@/lib/payments/webhooks/unapplied-capture";
 
 /** Oldest rows shown per queue, and newest rows when the queue holds more. */
 export const ATTENTION_ROW_CAP = 25;
@@ -31,6 +36,7 @@ const LAST_ERROR_MAX_CHARS = 200;
 const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
   stuckAutoRefunds: 0,
+  unappliedCaptures: 0,
 } as const;
 
 export type AttentionQueueKey =
@@ -342,6 +348,51 @@ const SOURCES: readonly AttentionSource[] = [
             ],
           },
         })),
+        total,
+      );
+    },
+  },
+  {
+    key: "unappliedCaptures",
+    label: "Captures no booking can take",
+    money: true,
+    note: "Parked once per gateway payment and never refunded automatically; listed until an operator applies or refunds it.",
+    read: async (now) => {
+      const where: Prisma.SystemEventWhereInput = {
+        correlationId: { startsWith: UNAPPLIED_CAPTURE_PREFIX },
+      };
+      const { rows, total } = await windowOf(
+        (order, take) =>
+          prisma.systemEvent.findMany({
+            where,
+            orderBy: [{ createdAt: order }, { id: order }],
+            take,
+            select: {
+              correlationId: true,
+              message: true,
+              context: true,
+              createdAt: true,
+            },
+          }),
+        () => prisma.systemEvent.count({ where }),
+      );
+      return splitWindow(
+        rows.map((e) => {
+          const finding = unappliedCaptureFindingSchema.parse(e.context);
+          return {
+            key: e.createdAt.getTime(),
+            item: {
+              id: (e.correlationId ?? "").slice(
+                UNAPPLIED_CAPTURE_PREFIX.length,
+              ),
+              state: UNAPPLIED_CAPTURE_STATE[finding.reason],
+              ageMs: now.getTime() - e.createdAt.getTime(),
+              attempts: null,
+              lastError: lastError(e.message),
+              links: [],
+            },
+          };
+        }),
         total,
       );
     },

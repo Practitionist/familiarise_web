@@ -83,6 +83,7 @@ import {
   postUnappliedReceipt,
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
+import { parkUnappliedCapture } from "@/lib/payments/webhooks/unapplied-capture";
 import {
   normalizeLegacySlotKeys,
   validateWebhookMetadata,
@@ -544,6 +545,21 @@ export async function handlePaymentSuccess(
               ? await readPayment()
               : null);
 
+          // A capture on an order no row names is parked once and left; no later delivery can book it.
+          if (
+            !payment &&
+            !recovering &&
+            gatewayPaymentId &&
+            gatewayAmountPaise !== undefined
+          ) {
+            await parkUnappliedCapture(tx, {
+              gatewayPaymentId,
+              orderId: paymentIntentId,
+              capturedPaise: gatewayAmountPaise,
+              reason: "NO_MATCHING_ORDER",
+            });
+            return null;
+          }
           if (!payment) {
             const err = new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
