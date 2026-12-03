@@ -39,6 +39,31 @@ export type CarveOutcome =
 
 type CarveRef = { overageEventId: string } | { sidePaymentId: string };
 
+/** A member overage still owed: PENDING, or FAILED on a LICENSE parent, whose base was never restored to the org. */
+export const UNPAID_MEMBER_OVERAGE = {
+  overageBehavior: "CHARGE_MEMBER",
+  OR: [
+    { chargeStatus: "PENDING" },
+    {
+      chargeStatus: "FAILED",
+      payment: { parentPayment: { legs: { some: { source: "LICENSE" } } } },
+    },
+  ],
+} satisfies Prisma.OverageEventWhereInput;
+
+/**
+ * A parent payment with a member overage still owed: its earnings neither
+ * release nor batch, whichever status they are parked in.
+ */
+export const MEMBER_OVERAGE_UNPAID_PAYMENT = {
+  childPayments: { some: { overageEvents: { some: UNPAID_MEMBER_OVERAGE } } },
+} satisfies Prisma.PaymentWhereInput;
+
+/** {@link MEMBER_OVERAGE_UNPAID_PAYMENT} negated. */
+export const NO_MEMBER_OVERAGE_UNPAID_PAYMENT = {
+  childPayments: { none: { overageEvents: { some: UNPAID_MEMBER_OVERAGE } } },
+} satisfies Prisma.PaymentWhereInput;
+
 /**
  * Release the parent's OVERAGE holds once no other member overage on it is
  * unpaid. A FAILED one still holds on a LICENSE parent, whose base was never
@@ -77,11 +102,7 @@ export async function releaseOverageHeldParentEarnings(
   // then either committed and counted, or forces this transaction to retry.
   await lockHeldOverageEarnings(tx, consultantIds, orgIds);
   const unpaidSiblings = await tx.overageEvent.count({
-    where: await unpaidMemberOverageWhere(
-      tx,
-      parentPaymentId,
-      settledSidePaymentId,
-    ),
+    where: unpaidMemberOverageWhere(parentPaymentId, settledSidePaymentId),
   });
   if (unpaidSiblings > 0) return;
 
@@ -93,21 +114,13 @@ export async function releaseOverageHeldParentEarnings(
   await releaseEarningsHolds(tx, "org", orgIds, match);
 }
 
-/** The parent's member overages still owed: PENDING, or FAILED on a LICENSE parent. */
-async function unpaidMemberOverageWhere(
-  tx: Pick<Tx, "paymentLeg">,
+/** The parent's member overages still owed, but for the side payment settling now. */
+function unpaidMemberOverageWhere(
   parentPaymentId: string,
   settledSidePaymentId?: string,
-): Promise<Prisma.OverageEventWhereInput> {
-  const licenseLeg = await tx.paymentLeg.findUnique({
-    where: {
-      paymentId_source: { paymentId: parentPaymentId, source: "LICENSE" },
-    },
-    select: { amountPaise: true },
-  });
+): Prisma.OverageEventWhereInput {
   return {
-    overageBehavior: "CHARGE_MEMBER",
-    chargeStatus: { in: licenseLeg ? ["PENDING", "FAILED"] : ["PENDING"] },
+    ...UNPAID_MEMBER_OVERAGE,
     ...(settledSidePaymentId && { paymentId: { not: settledSidePaymentId } }),
     payment: { parentPaymentId },
   };
@@ -157,7 +170,7 @@ export async function holdNewEarningsForUnpaidMemberOverage(
   // A no-op write on the owed overages: every path that settles one moves its
   // row first, so it either commits before this read or waits for this hold.
   const owed = await tx.overageEvent.updateMany({
-    where: await unpaidMemberOverageWhere(tx, paymentId),
+    where: unpaidMemberOverageWhere(paymentId),
     data: { chargeAttemptCount: { increment: 0 } },
   });
   if (owed.count === 0) return;

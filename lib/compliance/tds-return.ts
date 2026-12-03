@@ -123,9 +123,9 @@ export function closedIndianFyQuarterOf(instantUTC: Date): {
 }
 
 /**
- * Aggregation key for a deductee across every section they were withheld
- * under. The CSV's full-PAN lookup is keyed the same way, because a PAN
- * belongs to the person, not to the section a payment was classified under.
+ * A deductee's identity across every section they were withheld under: the
+ * full-PAN lookup and the earlier-quarter baseline are keyed by it, because a
+ * PAN belongs to the person, not to the section a payment was classified under.
  */
 export function tdsDeducteeKey(
   deducteeType: TdsDeducteeType,
