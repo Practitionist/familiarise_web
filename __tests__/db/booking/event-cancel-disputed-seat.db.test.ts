@@ -30,6 +30,7 @@ import {
   readOwedAlreadyHeld,
 } from "../../../lib/backoffice/needs-human";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
+import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import {
   leaveEventSeat,
   quoteSeatLeave,
@@ -675,6 +676,33 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   const activeHoldCount = (sourceRef: string) =>
     prisma.earningsHold.count({ where: { sourceRef, releasedAt: null } });
 
+  /** A moderation ban on the seat's learner, through the real door; the ban reads the profile ids off the user row. */
+  const banSeatHolder = async (paymentId: string) => {
+    const { userId } = await prisma.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { userId: true },
+    });
+    const consultant = await prisma.consultantProfile.findFirst({
+      where: { userId },
+      select: { id: true },
+    });
+    const consultee = await prisma.consulteeProfile.findFirst({
+      where: { userId },
+      select: { id: true },
+    });
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        consultantProfileId: consultant?.id ?? null,
+        consulteeProfileId: consultee?.id ?? null,
+      },
+    });
+    const admin = await seedHost();
+    return cancelFutureEngagementsForUser(userId, {
+      initiatedByUserId: admin.userId,
+    });
+  };
+
   it("2,000 owed for the incident, 6,000 undelivered, 3,000 taken: 2,000 under the incident's key and 3,000 under the dispute's, however often the verdict is replayed", async () => {
     const seat = await seatOwingIncident();
 
@@ -869,6 +897,45 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     expect(await keyedRefundsOf(seat.paymentId)).toEqual([
       [seat.disputeKey, 600_000 - TAKEN],
       [seat.incidentKey, 100_000],
+    ]);
+    // 4,000 from us and 3,000 from the bank: 7,000 back, 1,000 kept for the one delivered session the incident left.
+    expect((await refundedPaise(seat.paymentId)) + TAKEN).toBe(700_000);
+  });
+
+  it("a ban releases the seat while the figure is awaited, with a voided session's unit held behind the incident: the unit is settled inside the ban's share, the figure comes off that share once, and the learner ends with 7,000", async () => {
+    // One delivered session voided by the incident, so 1,000 stays refundable at the end.
+    const seat = await seatOwingIncident(100_000);
+    await hostEarning(seat.host, seat.paymentId);
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, null);
+    await voidAndSettle(seat.cls.occurrenceIds[OWNER.delivered], 16);
+
+    // The ban's share is the 6,000 undelivered, the voided session included, recorded behind the incident's marker.
+    const summary = await banSeatHolder(seat.paymentId);
+    expect(summary.failures).toEqual([]);
+    expect(summary.attendeeRemovals).toBe(1);
+    expect((await markerOf(seat.paymentId)).refundOwedKey).toBe(
+      seat.incidentKey,
+    );
+    // Nothing can be refunded by hand before the bank's figure.
+    expect(await offeredOn(seat.paymentId)).toEqual([]);
+
+    await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);
+    await sweepUntilSettled(seat.paymentId);
+
+    // The incident is refunded on its own; the share is offered once, net of the bank's 3,000, and nothing for the session.
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [seat.incidentKey, 100_000],
+    ]);
+    expect(await offeredOn(seat.paymentId)).toEqual([600_000 - TAKEN]);
+
+    // The gateway's retries, the redelivered verdict, the sweep and the operator's door, twice over.
+    await retryEverything(seat.paymentId, seat.disputeId);
+    expect(await offeredOn(seat.paymentId)).toEqual([]);
+    await retryEverything(seat.paymentId, seat.disputeId);
+
+    expect((await refundsOf(seat.paymentId)).sort((a, b) => a - b)).toEqual([
+      100_000,
+      600_000 - TAKEN,
     ]);
     // 4,000 from us and 3,000 from the bank: 7,000 back, 1,000 kept for the one delivered session the incident left.
     expect((await refundedPaise(seat.paymentId)) + TAKEN).toBe(700_000);

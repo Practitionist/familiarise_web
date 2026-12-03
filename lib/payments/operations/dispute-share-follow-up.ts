@@ -80,7 +80,10 @@ async function sharesDue(db: PrismaLike, now: Date): Promise<TopUpStatus[]> {
   );
   return [...statuses.values()].filter(
     (s) =>
-      refs.has(s.ref) && s.owed > 0 && followedDisputeShareKey(s, now) !== null,
+      refs.has(s.ref) &&
+      s.owed > 0 &&
+      !s.awaitsFigure &&
+      followedDisputeShareKey(s, now) !== null,
   );
 }
 
@@ -120,7 +123,9 @@ function stampShare(
       async (tx) => {
         const status = (await topUpStatuses(tx, [paymentId])).get(ref);
         const key = status ? followedDisputeShareKey(status, now) : null;
-        if (!status || !key || status.owed <= 0) return false;
+        // While another dispute's figure is awaited the balance is a stand-in: the share is stamped once that figure is recorded.
+        if (!status || !key || status.owed <= 0 || status.awaitsFigure)
+          return false;
         const prior = await tx.refund.findUnique({
           where: { dedupeKey: key },
           select: { id: true },

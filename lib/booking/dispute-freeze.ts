@@ -29,6 +29,7 @@ import { releaseParticipant } from "@/lib/booking/participants";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
+import { netHeldTopUpsOfDisputeReturnTx } from "@/lib/backoffice/top-up-hold";
 import {
   DISPUTE_LOST_KEY_PREFIX,
   returnsUndeliveredSessionsOf,
@@ -480,13 +481,20 @@ export async function applyDisputeVerdictToBooking(
     const otherReturns = payment.disputes
       .filter((d) => d.id !== args.disputeRowId && !disputeAwaitsFigure(d))
       .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
-    await endDisputedSeat(
+    const ended = await endDisputedSeat(
       tx,
       booking.id,
       payment,
       args,
       unabsorbed + otherReturns + sessionsOwed,
     );
+    // A seat another door released while the figure was awaited left its refund held whole behind the marker: the bank's return comes off it here.
+    if (!ended) {
+      await netHeldTopUpsOfDisputeReturnTx(tx, payment.id, {
+        disputeRowId: args.disputeRowId,
+        returnedPaise: unabsorbed,
+      });
+    }
   }
 }
 

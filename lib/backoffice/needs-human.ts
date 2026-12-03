@@ -5,6 +5,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
+  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -411,6 +412,8 @@ const owedHeldContextSchema = z.object({
   paymentId: z.string(),
   heldKey: z.string(),
   owedPaise: z.number().positive(),
+  /** Sized while a dispute's figure was awaited, so without the bank's return. */
+  provisional: z.boolean().optional(),
 });
 
 /** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
@@ -450,17 +453,30 @@ type OpenTopUp = {
   paymentId: string;
   heldKey: string;
   owedPaise: number;
+  provisional?: boolean;
 };
 
 /** The event that settles a held top-up inside a released seat's share, keyed `top-up-settled:<the top-up's event key>`. */
 export const TOP_UP_SETTLED_PREFIX = "top-up-settled:";
 
+/** The event that takes a dispute's return off a provisional held top-up, keyed `top-up-netted:<the top-up's event key>:<the dispute's row id>`. */
+export const TOP_UP_NETTED_PREFIX = "top-up-netted:";
+
+/** What a netting event recorded: the top-up it came off, and by how much. */
+const topUpNettedContextSchema = z.object({
+  ref: z.string(),
+  nettedPaise: z.number().positive(),
+});
+
+/** Money that came off a top-up without a refund to it: all of it (`paise` null, settled inside a seat's share) or a dispute's return. */
+type TopUpReduction = { ref: string; at: Date; paise: number | null };
+
 /**
  * What each top-up still owes after the refunds that landed on its payment
  * since it was recorded: a refund under a top-up's own door key pays that
  * top-up first, and the rest goes to the payment's oldest open top-up first
- * (two losing doors on one payment each close on their own share). A top-up
- * settled inside a seat's share (`settledAt`) owes nothing from then on.
+ * (two losing doors on one payment each close on their own share). A
+ * reduction comes off its top-up from its own time on, before any later refund.
  */
 function stillOwedFifo(
   topUps: ReadonlyMap<string, OpenTopUp>,
@@ -471,7 +487,7 @@ function stillOwedFifo(
     amountPaise: number | bigint;
     metadata: unknown;
   }[],
-  settledAt: ReadonlyMap<string, Date>,
+  reductions: readonly TopUpReduction[],
 ): Map<string, number> {
   const oldestFirst = [...topUps.entries()].sort(
     ([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime(),
@@ -483,13 +499,21 @@ function stillOwedFifo(
   );
   const doorKeyOf = (ref: string, t: OpenTopUp) =>
     ref.slice(`${OWED_ALREADY_HELD_PREFIX}${t.paymentId}:`.length);
-  const settleUpTo = (at: Date | null) => {
-    for (const [ref, settled] of settledAt) {
-      if (still.has(ref) && (at === null || settled <= at)) still.set(ref, 0);
+  const inOrder = [...reductions].sort(
+    (a, b) => a.at.getTime() - b.at.getTime(),
+  );
+  let next = 0;
+  const reduceUpTo = (at: Date | null) => {
+    for (; next < inOrder.length; next += 1) {
+      const { ref, at: reducedAt, paise } = inOrder[next];
+      if (at !== null && reducedAt > at) break;
+      const owes = still.get(ref);
+      if (owes === undefined) continue;
+      still.set(ref, paise === null ? 0 : Math.max(0, owes - paise));
     }
   };
   for (const refund of byTime) {
-    settleUpTo(refund.createdAt);
+    reduceUpTo(refund.createdAt);
     let left = topUpPaidBy(refund, heldKeys);
     const ownFirst = [...oldestFirst].sort(
       ([refA, a], [refB, b]) =>
@@ -505,7 +529,7 @@ function stillOwedFifo(
       left -= pays;
     }
   }
-  settleUpTo(null);
+  reduceUpTo(null);
   return still;
 }
 
@@ -515,8 +539,14 @@ export type TopUpStatus = {
   createdAt: Date;
   paymentId: string;
   heldKey: string;
-  /** Still owed to the buyer; zero or less once refunds cover it. */
+  /** Still owed to the buyer and refundable now: `unpaid` within the payment's balance; zero or less once refunds cover it. */
   owed: number;
+  /** The obligation itself after refunds, settlements and netting, whatever the balance allows now. */
+  unpaid: number;
+  /** Unpaid while a dispute decided against the platform has no figure: nothing is refunded and no hold released until it arrives. */
+  awaitsFigure: boolean;
+  /** Sized while a dispute's figure was awaited, so without the bank's return: the figure nets it. */
+  provisional: boolean;
   /** An older refund still stamped on the payment, which a hand refund settles first. */
   older: number;
   /** Its OPERATOR hold is still active. */
@@ -592,17 +622,39 @@ export async function topUpStatuses(
     orderBy: { createdAt: "asc" },
     select: EVENT_SELECT,
   });
-  const settledAt = new Map<string, Date>();
+  const reductions = new Map<string, TopUpReduction>();
   for (const e of settlements) {
     const ref = e.correlationId?.slice(TOP_UP_SETTLED_PREFIX.length);
-    if (ref && !settledAt.has(ref)) settledAt.set(ref, e.createdAt);
+    if (!e.correlationId || !ref || reductions.has(e.correlationId)) continue;
+    reductions.set(e.correlationId, { ref, at: e.createdAt, paise: null });
   }
-  const still = stillOwedFifo(first, refunds, settledAt);
+  const nettings = await db.systemEvent.findMany({
+    where: {
+      category: "PAYMENT",
+      OR: [...first.keys()].map((ref) => ({
+        correlationId: { startsWith: `${TOP_UP_NETTED_PREFIX}${ref}:` },
+      })),
+    },
+    orderBy: { createdAt: "asc" },
+    select: EVENT_SELECT,
+  });
+  for (const e of nettings) {
+    const ctx = topUpNettedContextSchema.safeParse(e.context);
+    if (!e.correlationId || !ctx.success || reductions.has(e.correlationId))
+      continue;
+    reductions.set(e.correlationId, {
+      ref: ctx.data.ref,
+      at: e.createdAt,
+      paise: ctx.data.nettedPaise,
+    });
+  }
+  const still = stillOwedFifo(first, refunds, [...reductions.values()]);
   const statuses = new Map<string, TopUpStatus>();
   for (const [ref, t] of first) {
     const payment = byPayment.get(t.paymentId);
+    const unpaid = still.get(ref) ?? 0;
     const owed = Math.min(
-      still.get(ref) ?? 0,
+      unpaid,
       payment ? refundableBalancePaise(Number(payment.amount), payment) : 0,
     );
     const older =
@@ -615,6 +667,10 @@ export async function topUpStatuses(
       paymentId: t.paymentId,
       heldKey: t.heldKey,
       owed,
+      unpaid,
+      awaitsFigure:
+        unpaid > 0 && (payment?.disputes.some(disputeAwaitsFigure) ?? false),
+      provisional: t.provisional === true,
       older,
       holding: held.has(ref),
       otherUnpaid: false,
@@ -622,7 +678,10 @@ export async function topUpStatuses(
   }
   for (const s of statuses.values()) {
     s.otherUnpaid = [...statuses.values()].some(
-      (o) => o.ref !== s.ref && o.paymentId === s.paymentId && o.owed > 0,
+      (o) =>
+        o.ref !== s.ref &&
+        o.paymentId === s.paymentId &&
+        (o.owed > 0 || o.awaitsFigure),
     );
   }
   return statuses;
@@ -653,6 +712,9 @@ export function followedDisputeShareKey(
 
 /** The row's instruction: the top-up (behind any still-owed older refund), or its hold release. */
 function topUpRowCopy(s: TopUpStatus, now: Date): string {
+  if (s.awaitsFigure) {
+    return "the top-up waits for the amount the bank took on a dispute; refund nothing by hand and keep its hold until that figure is recorded.";
+  }
   if (s.owed <= 0) {
     return s.otherUnpaid
       ? "the top-up is settled; its hold is released once the other top-up on this payment is paid."
@@ -676,10 +738,12 @@ function topUpItem(s: TopUpStatus, now: Date) {
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
     amountPaise:
-      s.owed > 0 && !followedDisputeShareKey(s, now) ? s.owed + s.older : null,
+      s.owed > 0 && !s.awaitsFigure && !followedDisputeShareKey(s, now)
+        ? s.owed + s.older
+        : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
     holdRef: s.ref,
-    releasable: s.owed <= 0 && s.holding && !s.otherUnpaid,
+    releasable: s.owed <= 0 && !s.awaitsFigure && s.holding && !s.otherUnpaid,
     kind: "owed-already-held" as const,
     caseId: null,
     creditPlan: false,

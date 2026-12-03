@@ -65,6 +65,13 @@ jest.mock("@/lib/payments/operations/refund-owed", () => ({
   netOwedOfDisputeReturn: (tx: unknown, paymentId: string, paise: number) =>
     netOwedOfDisputeReturn(tx, paymentId, paise),
 }));
+const netHeldTopUpsOfDisputeReturnTx = jest.fn(
+  async (..._a: unknown[]) => undefined,
+);
+jest.mock("@/lib/backoffice/top-up-hold", () => ({
+  netHeldTopUpsOfDisputeReturnTx: (...a: unknown[]) =>
+    netHeldTopUpsOfDisputeReturnTx(...a),
+}));
 jest.mock("@/lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
     persistSeatRevocationInTx(...a),
@@ -469,6 +476,28 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 
     expect(releaseParticipant).not.toHaveBeenCalled();
     expect(netOwedOfDisputeReturn).toHaveBeenCalledWith(tx, "pay-1", 300_000);
+  });
+
+  it("lost after another door released the seat: what no owed marker absorbed comes off the refunds held behind it, under this dispute", async () => {
+    netOwedOfDisputeReturn.mockResolvedValueOnce(200_000);
+    const tx = seatTx(null, [lostInPart]);
+
+    await verdict(tx, "lost");
+
+    expect(netHeldTopUpsOfDisputeReturnTx.mock.calls).toEqual([
+      [tx, "pay-1", { disputeRowId: "dispute-row-1", returnedPaise: 200_000 }],
+    ]);
+  });
+
+  it("lost on a live seat: the bank's return comes off the seat's own share, so nothing held is netted", async () => {
+    releasedSeatOwedTx.mockResolvedValueOnce({ amountPaise: 300_000 });
+
+    await verdict(
+      seatTx({ id: "seat-1", status: "CONFIRMED" }, [lostInPart]),
+      "lost",
+    );
+
+    expect(netHeldTopUpsOfDisputeReturnTx).not.toHaveBeenCalled();
   });
 
   it("lost with no figure after the event was already cancelled: the cancel's owed refund is kept whole for the figure to net", async () => {
