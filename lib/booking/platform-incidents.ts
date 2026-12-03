@@ -4,6 +4,7 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
@@ -152,7 +153,12 @@ const RETRO_SELECT = {
       },
       participants: {
         where: { role: "CONSULTEE", status: { in: LIVE_PARTICIPANT_STATUSES } },
-        select: { userId: true, paymentId: true, createdAt: true },
+        select: {
+          userId: true,
+          paymentId: true,
+          createdAt: true,
+          holdStartedAt: true,
+        },
       },
       payment: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
@@ -198,7 +204,7 @@ export function remedyRowsFor(
 ): Prisma.IncidentRemedyCreateManyInput[] {
   const appt = occ.appointment;
   return appt.participants
-    .filter((seat) => seat.createdAt < occ.startsAt)
+    .filter((seat) => seatJoinedAt(seat) < occ.startsAt)
     .flatMap((seat) => {
       const paymentId =
         appt.trial?.paymentId ??
@@ -295,6 +301,7 @@ async function stampSettledParentRefunds(
       paymentId: true,
       status: true,
       createdAt: true,
+      holdStartedAt: true,
       updatedAt: true,
       sessionsPurchased: true,
     },
@@ -306,10 +313,7 @@ async function stampSettledParentRefunds(
         (s.paymentId === null && s.userId === payment.userId),
     );
     if (!seat) return [];
-    const joinedAt = Math.max(
-      seat.createdAt.getTime(),
-      payment.createdAt.getTime(),
-    );
+    const joinedAt = seatJoinedAt(seat, payment).getTime();
     const heldIt =
       joinedAt < occ.startsAt.getTime() &&
       (LIVE_PARTICIPANT_STATUSES.includes(seat.status) ||

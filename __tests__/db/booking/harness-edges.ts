@@ -39,6 +39,8 @@ export function chatRevocationMock(): object {
     revokeEndedSeatAccess: jest.fn(async () => undefined),
     persistSeatRevocation: jest.fn(async () => undefined),
     persistSeatRevocationInTx: jest.fn(async () => null),
+    // A due revocation another suite left in the shared database is drained as done.
+    redriveAccessRevocation: jest.fn(async () => null),
   };
 }
 
@@ -141,6 +143,31 @@ export function renderedEmailMock(): object {
   };
 }
 
+/** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier reads are `skip`ped. */
+export const priorSeatRead = {
+  skip: 0,
+  release: null as null | (() => Promise<void>),
+};
+
+/** The checkout's seat reads, with {@link priorSeatRead} gating the prior-seat read. */
+export function priorSeatReadMock(): object {
+  const actual = jest.requireActual("../../../lib/payments/checkout/seats");
+  return {
+    ...actual,
+    findPriorSeatPayment: async (...args: unknown[]) => {
+      const prior = await actual.findPriorSeatPayment(...args);
+      if (priorSeatRead.skip > 0) {
+        priorSeatRead.skip -= 1;
+        return prior;
+      }
+      const release = priorSeatRead.release;
+      priorSeatRead.release = null;
+      await release?.();
+      return prior;
+    },
+  };
+}
+
 /** A one-shot hook run between a route's first reads and its transaction, standing in for a request that commits first. */
 export const nextTransactionHook = {
   current: null as null | (() => Promise<void>),
@@ -190,6 +217,31 @@ export function conflictingPaymentRowMock(): object {
       }
       return row;
     },
+  };
+}
+
+/** The money doors are open: the maintenance flag lives in Redis, which the database tier does not run. */
+export function moneyDoorsOpenMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
+    assertMoneyDoorsOpen: async () => undefined,
+  };
+}
+
+/** Review surfaces are never purged from the public cache. */
+export function reviewCacheKeptMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/data/public-cache"),
+    purgeReviewSurfaces: jest.fn(),
+  };
+}
+
+/** A job runs without its cron lease. */
+export function cronLockPassThroughMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+    withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
+      run(),
   };
 }
 

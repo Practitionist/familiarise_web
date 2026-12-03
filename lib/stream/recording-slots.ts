@@ -1,3 +1,4 @@
+import { seatJoinedAt, type SeatTimes } from "@/lib/booking/seat-session";
 import "server-only";
 
 import {
@@ -980,6 +981,7 @@ function viewerBookingSelect(userId: string) {
       select: {
         status: true,
         createdAt: true,
+        holdStartedAt: true,
         payment: { select: { createdAt: true } },
       },
     },
@@ -1055,13 +1057,11 @@ function unusedRelations(
   return paths;
 }
 
-/** A late joiner's floor: the later of the seat and its payment, since a re-bought seat reuses its row. */
+/** A late joiner's floor: when the seat joined, as every seat-time reader dates it. */
 function seatFloor(
-  seat: { createdAt: Date; payment: { createdAt: Date } | null } | undefined,
+  seat: (SeatTimes & { payment: { createdAt: Date } | null }) | undefined,
 ): Date | null {
-  if (!seat) return null;
-  const paidAt = seat.payment?.createdAt;
-  return paidAt && paidAt > seat.createdAt ? paidAt : seat.createdAt;
+  return seat ? seatJoinedAt(seat, seat.payment) : null;
 }
 
 /** One read for the catch-up candidates of every (plan, ordinal) the page needs. */

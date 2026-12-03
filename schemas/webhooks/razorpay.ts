@@ -270,6 +270,25 @@ const orderEventPayloadSchema = z.object({
     .catch(undefined),
 });
 
+/** The signed envelope's own time in Unix seconds; absent or unreadable, the event is handled with no signed time. */
+const signedEventTimeSchema = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .catch(undefined);
+
+/** The capture time a stored or delivered `payment.captured` / `order.paid` envelope was signed with. */
+export function signedCaptureEventTime(event: unknown): Date | undefined {
+  const parsed = z
+    .object({
+      event: z.enum(["payment.captured", "order.paid"]),
+      created_at: z.number().int().positive(),
+    })
+    .safeParse(event);
+  return parsed.success ? new Date(parsed.data.created_at * 1000) : undefined;
+}
+
 // Combined event schemas
 export const razorpayPaymentCapturedEventSchema = z.object({
   entity: z.literal("event"),
@@ -277,7 +296,7 @@ export const razorpayPaymentCapturedEventSchema = z.object({
   event: z.literal("payment.captured"),
   contains: z.array(z.string()),
   payload: paymentEventPayloadSchema,
-  created_at: z.number(),
+  created_at: signedEventTimeSchema,
 });
 
 export const razorpayOrderPaidEventSchema = z.object({
@@ -286,7 +305,7 @@ export const razorpayOrderPaidEventSchema = z.object({
   event: z.literal("order.paid"),
   contains: z.array(z.string()),
   payload: orderEventPayloadSchema,
-  created_at: z.number(),
+  created_at: signedEventTimeSchema,
 });
 
 export const razorpayPaymentFailedEventSchema = z.object({
@@ -295,7 +314,7 @@ export const razorpayPaymentFailedEventSchema = z.object({
   event: z.literal("payment.failed"),
   contains: z.array(z.string()),
   payload: paymentEventPayloadSchema,
-  created_at: z.number(),
+  created_at: signedEventTimeSchema,
 });
 
 // A generic schema to parse the event type first
@@ -318,8 +337,6 @@ const ingressEntitySchema = z.object({
 export function readRazorpayIngress(raw: unknown): {
   eventType: string;
   accountId: string | undefined;
-  /** What the inbox row stores: the payload member, or the whole body when it names no event. */
-  stored: unknown;
   entityId: (member: string) => string | undefined;
 } {
   const envelope = z
@@ -333,7 +350,6 @@ export function readRazorpayIngress(raw: unknown): {
     return {
       eventType: UNREADABLE_RAZORPAY_EVENT,
       accountId: undefined,
-      stored: raw,
       entityId: () => undefined,
     };
   }
@@ -344,7 +360,6 @@ export function readRazorpayIngress(raw: unknown): {
   return {
     eventType: envelope.data.event,
     accountId: envelope.data.account_id,
-    stored: envelope.data.payload ?? {},
     entityId: (member) => {
       const entity = ingressEntitySchema.safeParse(members[member]);
       return entity.success ? entity.data.entity.id : undefined;

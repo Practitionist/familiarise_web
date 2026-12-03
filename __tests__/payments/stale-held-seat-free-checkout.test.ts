@@ -77,6 +77,10 @@ function arrange(seatStatus: string) {
         ],
       }),
     },
+    // The sale cutoff's direct read of the first live session.
+    appointmentOccurrence: {
+      findFirst: async () => ({ startsAt: new Date("2030-01-01T10:00:00Z") }),
+    },
     appointmentParticipant: memTable(seats, "part", {
       unique: [["appointmentId", "userId"]],
     }),

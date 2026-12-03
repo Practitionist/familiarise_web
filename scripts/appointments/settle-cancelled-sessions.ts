@@ -404,6 +404,7 @@ async function settleSeat(
       id: true,
       status: true,
       createdAt: true,
+      holdStartedAt: true,
       sessionsPurchased: true,
     },
   });

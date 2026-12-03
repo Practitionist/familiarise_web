@@ -14,6 +14,8 @@ const db = {
   } | null,
   refunds: [] as { amountPaise: number; status: string }[],
   liveSeat: true,
+  /** The seat's paid hold; null on a row older than the stamp. */
+  holdStartedAt: null as Date | null,
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -36,7 +38,12 @@ jest.mock("../../lib/prisma", () => ({
     },
     appointmentParticipant: {
       findFirst: async () =>
-        db.liveSeat ? { createdAt: new Date("2026-09-20T00:00:00Z") } : null,
+        db.liveSeat
+          ? {
+              createdAt: new Date("2026-09-20T00:00:00Z"),
+              holdStartedAt: db.holdStartedAt,
+            }
+          : null,
     },
     refund: { findUnique: async () => db.prior },
   },
@@ -106,4 +113,19 @@ it("replays an identical retry after the session refund ended the seat", async (
   await expect(ask(10_000)).rejects.toMatchObject({
     code: "IDEMPOTENCY_KEY_REUSED",
   });
+});
+
+it("refuses a session that started before a re-bought seat's paid hold, though both rows are older", async () => {
+  db.prior = null;
+  db.refunds = [];
+  db.liveSeat = true;
+  db.occurrenceAppt = "apt-1";
+  // The first attempt's rows date from 20 Sep and 1 Oct; the hold that was paid began 10 Oct.
+  db.holdStartedAt = new Date("2026-10-10T00:00:00Z");
+  db.occurrenceStart = new Date("2026-10-08T10:00:00Z");
+
+  await expect(ask(10_000)).rejects.toMatchObject({
+    code: "SESSION_BEFORE_SEAT",
+  });
+  db.holdStartedAt = null;
 });
