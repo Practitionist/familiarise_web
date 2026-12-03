@@ -649,18 +649,20 @@ async function storePage(
   let complete = true;
   for (const row of rows) {
     if (seen.has(`${row.entity_id}|${row.type}`)) continue;
-    const booked = lookups.bookedFees.get(row.entity_id);
+    let booked = lookups.bookedFees.get(row.entity_id);
     if (row.type === "payment" && booked === undefined && (row.fee ?? 0) > 0) {
       if (isPastDeadline()) {
         complete = false;
         break;
       }
-      await postGatewayFee(prisma, {
+      const fee = await postGatewayFee(prisma, {
         gatewayPaymentId: row.entity_id,
         feePaise: row.fee ?? 0,
         taxPaise: row.tax ?? 0,
       });
-      result.feesPosted += 1;
+      // A fee another writer booked since the lookups stands, and is compared with the line.
+      if (fee.created) result.feesPosted += 1;
+      else if (fee.bookedFeePaise !== null) booked = fee.bookedFeePaise;
     }
     const match = feeChecked(row, matchLine(row, lookups), booked);
     pending.push(lineData(row, match));

@@ -36,6 +36,7 @@ import {
   isExclusionViolation,
   isQueryReadTimeout,
   isTransactionExpired,
+  isTransactionStartTimeout,
   isWriteConflict,
 } from "@/lib/db/pg-errors";
 import {
@@ -47,6 +48,10 @@ import {
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import {
+  checkoutDeadline,
+  CheckoutDeadlineError,
+} from "@/lib/payments/checkout/request-deadline";
 
 /** Contention refusals per reason; their share of checkout attempts is the slot-reservation trigger. */
 function countCheckoutConflict(reason: string): void {
@@ -78,6 +83,7 @@ function isSlotTaken(error: unknown): boolean {
 }
 
 export async function POST(req: NextRequest) {
+  const deadline = checkoutDeadline();
   // #828 — hoisted so the P2002 catch can replay without re-reading the
   // (already consumed) request body.
   let replayUserId: string | undefined;
@@ -175,6 +181,7 @@ export async function POST(req: NextRequest) {
           {
             viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
           },
+          deadline,
         ).then((value) => {
           // Which gateway ran, not what was asked for: auto-routing may have
           // overridden the request above, and it is the one input that changes
@@ -405,7 +412,13 @@ export async function POST(req: NextRequest) {
 
     // Only a timeout after the replay lookup and before the booking commits arrives bare:
     // the lookup's and the booking transaction's (whose COMMIT may have landed) are wrapped.
-    if (isTransactionExpired(error) || isQueryReadTimeout(error)) {
+    // A checkout out of time stopped before its gateway order and commit.
+    if (
+      isTransactionExpired(error) ||
+      isTransactionStartTimeout(error) ||
+      isQueryReadTimeout(error) ||
+      error instanceof CheckoutDeadlineError
+    ) {
       reportSentryError(error, {
         subsystem: "checkout",
         op: "database-timeout",

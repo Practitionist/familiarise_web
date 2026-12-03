@@ -1,7 +1,12 @@
+import { Prisma } from "@prisma/client";
 import {
-  isUniqueViolation,
   isExclusionViolation,
   isLockTimeout,
+  isPoolExhaustion,
+  isRolledBackTransaction,
+  isTransactionExpired,
+  isTransactionStartTimeout,
+  isUniqueViolation,
 } from "@/lib/db/pg-errors";
 
 // What Prisma 7 rethrows for an adapter-pg `kind: "postgres"` (unmapped) error.
@@ -72,6 +77,58 @@ describe("pg-errors predicates", () => {
         false,
       );
       expect(isExclusionViolation(undefined)).toBe(false);
+    });
+  });
+
+  describe("isTransactionStartTimeout", () => {
+    const START =
+      "Transaction API error: Unable to start a transaction in the given time.";
+    // Prisma 7's TransactionManagerError, as the transaction manager throws it.
+    const managerError = () =>
+      Object.assign(new Error(START), {
+        name: "TransactionManagerError",
+        code: "P2028",
+      });
+    // The same failure once the client wraps it as a known request error.
+    const knownRequestError = () =>
+      new Prisma.PrismaClientKnownRequestError(START, {
+        code: "P2028",
+        clientVersion: "7.10.1",
+      });
+
+    it.each([
+      ["the transaction manager's error", managerError],
+      ["the client's known request error", knownRequestError],
+    ])("matches %s, which rolled nothing forward", (_shape, make) => {
+      expect(isTransactionStartTimeout(make())).toBe(true);
+      expect(isRolledBackTransaction(make())).toBe(true);
+      expect(isPoolExhaustion(make())).toBe(true);
+      expect(isTransactionExpired(make())).toBe(false);
+    });
+
+    it("needs the code and the wording together", () => {
+      expect(isTransactionStartTimeout(new Error(START))).toBe(false);
+      expect(
+        isTransactionStartTimeout(
+          Object.assign(
+            new Error(
+              "Transaction API error: Transaction already closed: A query cannot be executed on a transaction that was rolled back.",
+            ),
+            { code: "P2028" },
+          ),
+        ),
+      ).toBe(false);
+      expect(
+        isTransactionStartTimeout(
+          Object.assign(
+            new Error(
+              "Transaction API error: A query cannot be executed on an expired transaction. The timeout for this transaction was 8000 ms, however 8100 ms passed since the start of the transaction.",
+            ),
+            { code: "P2028" },
+          ),
+        ),
+      ).toBe(false);
+      expect(isTransactionStartTimeout(null)).toBe(false);
     });
   });
 });
