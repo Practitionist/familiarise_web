@@ -28,6 +28,27 @@ const KOLKATA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 let kolkataPool: Pool;
 let kolkata: PrismaClient;
 
+/** Every row this file creates, removed by id once it finishes. */
+const fixtures = { users: new Set<string>(), feedback: new Set<string>() };
+
+async function seedFixtureUser() {
+  const seeded = await seedUser();
+  fixtures.users.add(seeded.userId);
+  return seeded;
+}
+
+afterAll(async () => {
+  const users = [...fixtures.users];
+  const feedback = [...fixtures.feedback];
+  expect(users.length).toBeGreaterThan(0);
+  await prisma.platformFeedback.deleteMany({ where: { id: { in: feedback } } });
+  await prisma.user.deleteMany({ where: { id: { in: users } } });
+  expect(
+    await prisma.platformFeedback.count({ where: { id: { in: feedback } } }),
+  ).toBe(0);
+  expect(await prisma.user.count({ where: { id: { in: users } } })).toBe(0);
+});
+
 beforeAll(() => {
   kolkataPool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -64,7 +85,7 @@ describe("the application's Prisma client", () => {
   });
 
   it("stores and reads back the same instant in a timestamptz and a timestamp column", async () => {
-    const { userId } = await seedUser();
+    const { userId } = await seedFixtureUser();
     await prisma.user.update({
       where: { id: userId },
       data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
@@ -122,7 +143,7 @@ describe("a URL that carries its own start-up options", () => {
 
   /** The session zone, its statement_timeout, and how a stored 10:00 UTC reads back. */
   async function sessionOf(config: PoolConfig) {
-    const { userId } = await seedUser();
+    const { userId } = await seedFixtureUser();
     await prisma.user.update({
       where: { id: userId },
       data: { banExpires: INSTANT },
@@ -207,6 +228,7 @@ async function nestedReads(
     data: { userId, title: "Time zone", description: "Nested read" },
     select: { id: true },
   });
+  fixtures.feedback.add(feedback.id);
   const iso = (row: NestedRow) => [
     row.user.banExpires?.toISOString(),
     row.user.termsAcceptedAt?.toISOString(),
@@ -218,7 +240,7 @@ async function nestedReads(
 }
 
 it("join and query loading agree on nested instants only on a UTC session", async () => {
-  const { userId } = await seedUser();
+  const { userId } = await seedFixtureUser();
   await prisma.user.update({
     where: { id: userId },
     data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
@@ -264,7 +286,7 @@ describe("a session in Asia/Kolkata", () => {
   });
 
   it("reads a correctly stored timestamptz 5.5 hours late", async () => {
-    const { userId } = await seedUser();
+    const { userId } = await seedFixtureUser();
     await prisma.user.update({
       where: { id: userId },
       data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
@@ -281,7 +303,7 @@ describe("a session in Asia/Kolkata", () => {
   });
 
   it("stores a timestamptz 5.5 hours early while reading its own write back unchanged", async () => {
-    const { userId } = await seedUser();
+    const { userId } = await seedFixtureUser();
     await kolkata.user.update({
       where: { id: userId },
       data: { banExpires: INSTANT, termsAcceptedAt: INSTANT },
@@ -301,6 +323,7 @@ describe("a session in Asia/Kolkata", () => {
 
   it("stores a Prisma-filled @default(now()) 5.5 hours early", async () => {
     const id = randomUUID();
+    fixtures.users.add(id);
     const before = Date.now();
     await kolkata.user.create({
       data: { id, name: "Kolkata", email: `${id}@db-tier.example.invalid` },
@@ -314,7 +337,7 @@ describe("a session in Asia/Kolkata", () => {
   });
 
   it("compares a future plain timestamp with now() as already past", async () => {
-    const { userId } = await seedUser();
+    const { userId } = await seedFixtureUser();
     await prisma.user.update({
       where: { id: userId },
       data: { termsAcceptedAt: new Date(Date.now() + 60 * 60 * 1000) },
