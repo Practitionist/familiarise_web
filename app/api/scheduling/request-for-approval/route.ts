@@ -2,7 +2,7 @@ import { readJsonBody } from "@/lib/api/parse";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { assertRequestLeadFits } from "@/lib/booking/lead-time";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
 import {
   lockSlotBatch,
@@ -179,6 +179,49 @@ class RequestRefusal extends Error {
   }
 }
 
+/**
+ * Why `organizationId` cannot sponsor `userId`'s request, or null. The
+ * organisation must sponsor and be ACTIVE or PENDING_VERIFICATION (the gate
+ * checkout applies), and the requester an ACTIVE learner in it.
+ */
+async function sponsorRefusal(
+  db: Pick<Tx, "organization" | "membership">,
+  organizationId: string,
+  userId: string,
+): Promise<{ httpStatus: number; body: Record<string, unknown> } | null> {
+  const [org, membership] = await Promise.all([
+    db.organization.findUnique({
+      where: { id: organizationId },
+      select: { canSponsor: true, status: true },
+    }),
+    db.membership.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { status: true, role: true },
+    }),
+  ]);
+  const orgTransactable =
+    org?.status === "ACTIVE" || org?.status === "PENDING_VERIFICATION";
+  if (!org?.canSponsor || !orgTransactable || membership?.status !== "ACTIVE") {
+    return {
+      httpStatus: 403,
+      body: {
+        error:
+          "This organization cannot sponsor your booking (it is not a sponsor org, it is not in good standing, or you are not an active member).",
+      },
+    };
+  }
+  if (membership.role !== "LEARNER") {
+    return {
+      httpStatus: 409,
+      body: {
+        error: "Sponsored seats are for learners in your organisation",
+        code: "SPONSOR_SEAT_ROLE",
+      },
+    };
+  }
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const session = await getSession();
@@ -256,48 +299,13 @@ export async function POST(req: NextRequest) {
     // The request now carries it, stamped onto the Appointment below; the
     // approval pay-link and Payment row inherit it from there.
     if (organizationId) {
-      const [org, membership] = await Promise.all([
-        prisma.organization.findUnique({
-          where: { id: organizationId },
-          select: { canSponsor: true, status: true },
-        }),
-        prisma.membership.findUnique({
-          where: {
-            userId_organizationId: {
-              userId: session.user.id,
-              organizationId,
-            },
-          },
-          select: { status: true, role: true },
-        }),
-      ]);
-      // Same gate the checkout path applies: PENDING_VERIFICATION orgs may
-      // still transact, anything else (suspended/inactive) may not. Without
-      // it a suspended org rides the Appointment and then the Payment row,
-      // and nothing re-checks status downstream.
-      const orgTransactable =
-        org?.status === "ACTIVE" || org?.status === "PENDING_VERIFICATION";
-      if (
-        !org?.canSponsor ||
-        !orgTransactable ||
-        membership?.status !== "ACTIVE"
-      ) {
-        return NextResponse.json(
-          {
-            error:
-              "This organization cannot sponsor your booking (it is not a sponsor org, it is not in good standing, or you are not an active member).",
-          },
-          { status: 403 },
-        );
-      }
-      if (membership.role !== "LEARNER") {
-        return NextResponse.json(
-          {
-            error: "Sponsored seats are for learners in your organisation",
-            code: "SPONSOR_SEAT_ROLE",
-          },
-          { status: 409 },
-        );
+      const refused = await sponsorRefusal(
+        prisma,
+        organizationId,
+        session.user.id,
+      );
+      if (refused) {
+        return NextResponse.json(refused.body, { status: refused.httpStatus });
       }
     }
 
@@ -627,6 +635,7 @@ export async function POST(req: NextRequest) {
                 consultationPlan.consultantProfile.user.id,
               ],
               consulteeProfileId: consulteeProfile.id,
+              organizationId: organizationId ?? null,
               plan: { kind: "CONSULTATION", id: consultationPlanId },
             });
             // Standing, mode, cap and availability are read on this transaction, after
@@ -651,6 +660,17 @@ export async function POST(req: NextRequest) {
                 error: REQUEST_NOT_OFFERED_MESSAGE,
                 code: "REQUEST_NOT_OFFERED",
               });
+            }
+            // The sponsor and the membership as they stand with the organisation's row held and every lock wait over.
+            if (organizationId) {
+              const refused = await sponsorRefusal(
+                tx,
+                organizationId,
+                session.user.id,
+              );
+              if (refused) {
+                throw new RequestRefusal(refused.httpStatus, refused.body);
+              }
             }
             // The lead and the cap are decided at one time, once every lock wait is over.
             const decidedAt = new Date();

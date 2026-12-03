@@ -1,6 +1,6 @@
 import { readJsonBody } from "@/lib/api/parse";
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   blockingTrialWhere,
   TRIAL_PAIR_BLOCKING_INDEX,
@@ -355,6 +355,22 @@ const expertPausedError = () =>
     "This expert is not taking new 1:1 bookings or trials right now. Pick another expert, or try again later.",
   );
 
+const ORG_LEARNER_REQUIRED_MESSAGE =
+  "Only learners in an organisation can link a trial to it. Request the trial without the organisation.";
+
+/** Whether `userId` is an ACTIVE learner of the organisation: the only membership that tags a trial with it. */
+async function isActiveOrgLearner(
+  db: Pick<Tx, "membership">,
+  organizationId: string,
+  userId: string,
+): Promise<boolean> {
+  const membership = await db.membership.findFirst({
+    where: { organizationId, userId, status: "ACTIVE", role: "LEARNER" },
+    select: { id: true },
+  });
+  return Boolean(membership);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireApiAuth();
@@ -536,22 +552,11 @@ export async function POST(request: NextRequest) {
     // resolves against the BetterAuth User id on the session.
     let resolvedOrgId: string | null = null;
     if (organizationId) {
-      const membership = await prisma.membership.findFirst({
-        where: {
-          organizationId,
-          userId: session.user.id,
-          status: "ACTIVE",
-          role: "LEARNER",
-        },
-        select: { id: true },
-      });
-      if (!membership) {
+      if (
+        !(await isActiveOrgLearner(prisma, organizationId, session.user.id))
+      ) {
         return NextResponse.json(
-          {
-            error:
-              "Only learners in an organisation can link a trial to it. Request the trial without the organisation.",
-            code: "ORG_LEARNER_REQUIRED",
-          },
+          { error: ORG_LEARNER_REQUIRED_MESSAGE, code: "ORG_LEARNER_REQUIRED" },
           { status: 403 },
         );
       }
@@ -640,6 +645,7 @@ export async function POST(request: NextRequest) {
               await lockRequestParentsInTx(tx, {
                 userIds: [consulteeUserId, consultantUserId],
                 consulteeProfileId,
+                organizationId: resolvedOrgId,
                 plan: { kind: "SUBSCRIPTION", id: subscriptionPlanId },
               });
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
@@ -653,6 +659,17 @@ export async function POST(request: NextRequest) {
               const settings = standing ?? subscriptionPlan.consultantProfile;
               if (settings.acceptingRequests === false) {
                 throw expertPausedError();
+              }
+              // The membership as it stands with the organisation's row held and every lock wait over.
+              if (
+                resolvedOrgId &&
+                !(await isActiveOrgLearner(tx, resolvedOrgId, session.user.id))
+              ) {
+                throw new Refusal({
+                  code: "ORG_LEARNER_REQUIRED",
+                  httpStatus: 403,
+                  userMessage: ORG_LEARNER_REQUIRED_MESSAGE,
+                });
               }
               // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
               const decidedAt = new Date();

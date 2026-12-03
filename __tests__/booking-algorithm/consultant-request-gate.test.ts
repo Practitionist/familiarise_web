@@ -122,15 +122,25 @@ const mockConsultationCount = jest.fn(async () => 0);
 const mockSubscriptionCount = jest.fn(async () => 0);
 const mockTrialCount = jest.fn(async () => 0);
 const mockProfile = requestDoorProfile();
+/** The sponsoring organisation and the requester's membership in it, as each read finds them. */
+const mockSponsor: {
+  org: { canSponsor: boolean; status: string } | null;
+  membership: { status: string; role: string } | null;
+} = { org: null, membership: null };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: jest
-    .requireActual("../fixtures/request-door-db")
-    .requestDoorDb(() => mockProfile, {
+  default: jest.requireActual("../fixtures/request-door-db").requestDoorDb(
+    () => mockProfile,
+    {
       consultation: (...a: unknown[]) => mockConsultationCount(...(a as [])),
       subscription: (...a: unknown[]) => mockSubscriptionCount(...(a as [])),
       trial: (...a: unknown[]) => mockTrialCount(...(a as [])),
-    }),
+    },
+    {
+      organization: { findUnique: async () => mockSponsor.org },
+      membership: { findUnique: async () => mockSponsor.membership },
+    },
+  ),
 }));
 
 /** The arguments each lead check and cap count received, in order. */
@@ -163,6 +173,7 @@ import { POST } from "../../app/api/scheduling/request-for-approval/route";
 import { PROFILE_WITH_USER_SELECT } from "../../lib/booking/list-selects";
 import { AllocationConflictError } from "../../utils/scheduling-engine/errors";
 import { freezeDateAt } from "../fixtures/frozen-date";
+import { isOrganisationRowLock } from "../fixtures/organisation-row-lock";
 import { assertSlotsStillPublished } from "../../lib/booking/allocation/coverage";
 import {
   expectNoBareProfile,
@@ -171,11 +182,13 @@ import {
 
 const mockedPrisma = prisma as unknown as {
   consultation: { create: jest.Mock; findUnique: jest.Mock };
+  $executeRaw: jest.Mock;
 };
 
 function request(
   startsAt = "2030-01-01T10:00:00.000Z",
   headers: Record<string, string> = {},
+  body: Record<string, unknown> = {},
 ) {
   return new NextRequest("https://x.test/api/scheduling/request-for-approval", {
     method: "POST",
@@ -186,6 +199,7 @@ function request(
       startsAt,
       endsAt: "2030-01-01T11:00:00.000Z",
       availabilityWindowWeeklyId: "aw_1",
+      ...body,
     }),
   });
 }
@@ -198,6 +212,8 @@ beforeEach(() => {
   mockProfile.acceptingRequests = true;
   mockProfile.bookingMode = "REQUEST";
   mockProfile.maxOpenRequests = null;
+  mockSponsor.org = { canSponsor: true, status: "ACTIVE" };
+  mockSponsor.membership = { status: "ACTIVE", role: "LEARNER" };
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -638,5 +654,117 @@ describe("request-for-approval decision time", () => {
     expect(decidedAt).toBeInstanceOf(Date);
     expect(mockCapCalls).toHaveLength(1);
     expect(mockCapCalls[0][2]).toBe(decidedAt);
+  });
+});
+
+describe("request-for-approval sponsoring organisation", () => {
+  const SLOT = "2030-01-01T10:00:00.000Z";
+  const LEAD_EDGE_MS = Date.parse(SLOT) - 2 * 3_600_000;
+  const sponsored = () => request(SLOT, {}, { organizationId: "org_1" });
+
+  /** Runs `onGranted` when the organisation's row lock is granted, as a wait behind a settings save ends. */
+  function whenOrganisationRowIsGranted(onGranted: () => void) {
+    mockedPrisma.$executeRaw.mockImplementation(
+      async (...statement: unknown[]) => {
+        if (isOrganisationRowLock(statement, "org_1")) onGranted();
+        return 0;
+      },
+    );
+  }
+
+  afterEach(() => {
+    mockedPrisma.$executeRaw.mockImplementation(async () => 0);
+  });
+
+  it("a sponsored request that waits for its organisation's row past the lead is refused as too soon, nothing held or staged", async () => {
+    freezeDateAt(new Date(LEAD_EDGE_MS - 1_000).toISOString());
+    // The settings save holding the row commits two seconds later.
+    whenOrganisationRowIsGranted(() =>
+      jest.setSystemTime(LEAD_EDGE_MS + 1_000),
+    );
+
+    const res = await POST(sponsored());
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("REQUEST_TOO_SOON");
+    expect(mockedPrisma.consultation.create).not.toHaveBeenCalled();
+    expect(mockStageNotices).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "stopped sponsoring",
+      () => {
+        mockSponsor.org = { canSponsor: false, status: "ACTIVE" };
+      },
+      403,
+      undefined,
+    ],
+    [
+      "was suspended",
+      () => {
+        mockSponsor.org = { canSponsor: true, status: "SUSPENDED" };
+      },
+      403,
+      undefined,
+    ],
+    [
+      "was deleted",
+      () => {
+        mockSponsor.org = null;
+        mockSponsor.membership = null;
+      },
+      403,
+      undefined,
+    ],
+    [
+      "removed the member",
+      () => {
+        mockSponsor.membership = { status: "REMOVED", role: "LEARNER" };
+      },
+      403,
+      undefined,
+    ],
+    [
+      "made the member an expert",
+      () => {
+        mockSponsor.membership = { status: "ACTIVE", role: "EXPERT" };
+      },
+      409,
+      "SPONSOR_SEAT_ROLE",
+    ],
+  ])(
+    "an organisation that %s while the request waited for its row sponsors nothing",
+    async (_change, committed, status, code) => {
+      whenOrganisationRowIsGranted(committed);
+
+      const res = await POST(sponsored());
+
+      expect(res.status).toBe(status);
+      expect((await res.json()).code).toBe(code);
+      expect(mockedPrisma.consultation.create).not.toHaveBeenCalled();
+      expect(mockStageNotices).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a sponsored request whose organisation is unchanged is created with it", async () => {
+    const res = await POST(sponsored());
+
+    expect(res.status).toBe(201);
+    expect(
+      mockedPrisma.consultation.create.mock.calls[0][0].data.appointment.create
+        .organizationId,
+    ).toBe("org_1");
+  });
+
+  it("a request with no organisation locks no organisation row", async () => {
+    const res = await POST(request(SLOT));
+
+    expect(res.status).toBe(201);
+    expect(
+      mockedPrisma.$executeRaw.mock.calls.some(([pieces]) =>
+        (pieces as string[]).join("").includes("organizations"),
+      ),
+    ).toBe(false);
   });
 });

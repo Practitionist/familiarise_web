@@ -57,17 +57,20 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-/** The rows a request touches: the expert, the plan it is for, and the learner. */
+/** The rows a request touches: the expert, the plan it is for, the learner, and the organisation it is tagged with. */
 type Parties = {
   consultantProfileId: string;
   plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
   learner: { userId: string; consulteeProfileId: string };
+  organizationId: string | null;
 };
 
 /** A lock a second connection holds, and how it lets go. */
 type Hold = {
   take: (holder: Client, parties: Parties) => Promise<unknown>;
   release: (holder: Client, parties: Parties) => Promise<unknown>;
+  /** The request is tagged with an organisation the learner belongs to. */
+  sponsored?: true;
 };
 
 const capKey = (parties: Parties) => [
@@ -90,7 +93,8 @@ const rowHold = (
 /**
  * Each lock a request can wait on before its hold is written: the cap lock,
  * the expert's profile row its standing read shares, the plan row a materials
- * write locks, and a learner's profile or account delete that is rolled back.
+ * write locks, a learner's profile or account delete that is rolled back, and
+ * the tagged organisation's row while a settings save renames its slug.
  */
 const HOLDS: [string, Hold][] = [
   [
@@ -145,7 +149,33 @@ const HOLDS: [string, Hold][] = [
       "ROLLBACK",
     ),
   ],
+  [
+    "its organisation's row while a settings save renames the slug",
+    {
+      ...rowHold(
+        `UPDATE organizations SET "slug" = "slug" || '-renamed' WHERE "id" = $1`,
+        (parties) => parties.organizationId ?? "",
+        "COMMIT",
+      ),
+      sponsored: true,
+    },
+  ],
 ];
+
+/** An ACTIVE sponsoring organisation with `userId` an ACTIVE learner in it. */
+async function seedSponsor(userId: string): Promise<string> {
+  const org = await prisma.organization.create({
+    data: {
+      name: "Sponsor org",
+      slug: `sponsor-${randomUUID()}`,
+      status: "ACTIVE",
+    },
+  });
+  await prisma.membership.create({
+    data: { userId, organizationId: org.id, role: "LEARNER" },
+  });
+  return org.id;
+}
 
 /**
  * Holds `hold` on a second connection while `send` runs, until the request's
@@ -232,6 +262,9 @@ describe("a priced 1:1 request that waits", () => {
       });
       const consultee: SeededConsultee = await seedConsultee();
       sessionUser.current = { id: consultee.userId };
+      const organizationId = hold.sponsored
+        ? await seedSponsor(consultee.userId)
+        : null;
       const { startsAt, early, granted } = noonAndClocks();
       jest.useFakeTimers({ ...ONLY_DATE, now: early });
 
@@ -241,6 +274,7 @@ describe("a priced 1:1 request that waits", () => {
           consultantProfileId: host.consultantProfileId,
           plan: { table: "ConsultationPlan", id: plan.id },
           learner: consultee,
+          organizationId,
         },
         granted,
         async () => {
@@ -259,6 +293,7 @@ describe("a priced 1:1 request that waits", () => {
                   availabilityWindowCustomId: row.id,
                   startsAt: startsAt.toISOString(),
                   endsAt: new Date(startsAt.getTime() + HOUR_MS).toISOString(),
+                  ...(organizationId ? { organizationId } : {}),
                 }),
               },
             ),
@@ -319,6 +354,9 @@ describe("a paid trial that waits", () => {
         name: "Buyer",
       };
       jest.mocked(createPaymentIntent).mockClear();
+      const organizationId = hold.sponsored
+        ? await seedSponsor(buyer.userId)
+        : null;
       const { startsAt, early, granted } = noonAndClocks();
       jest.useFakeTimers({ ...ONLY_DATE, now: early });
 
@@ -328,6 +366,7 @@ describe("a paid trial that waits", () => {
           consultantProfileId: host.consultantProfileId,
           plan: { table: "SubscriptionPlan", id: plan.id },
           learner: buyer,
+          organizationId,
         },
         granted,
         async () => {
@@ -345,6 +384,7 @@ describe("a paid trial that waits", () => {
                     startsAt.getTime() + 30 * 60_000,
                   ).toISOString(),
                 },
+                ...(organizationId ? { organizationId } : {}),
               }),
             }),
           );
