@@ -223,6 +223,24 @@ async function firstSessionStartOf(
   return first?.startsAt ?? null;
 }
 
+/**
+ * The deadline a new order runs to: the pay window, and for a trial never past
+ * the deadline its booking stamped, which is what the unpaid-trial sweep acts on.
+ */
+async function payDeadlineOf(
+  params: CreateApprovalPaymentParams,
+  now: Date,
+): Promise<Date> {
+  const window = payWindowEnd(now, await firstSessionStartOf(params));
+  if (params.appointmentType !== "TRIAL" || !params.trialId) return window;
+  const trial = await prisma.trial.findUnique({
+    where: { id: params.trialId },
+    select: { paymentDueAt: true },
+  });
+  const dueAt = trial?.paymentDueAt;
+  return dueAt && dueAt.getTime() < window.getTime() ? dueAt : window;
+}
+
 /** Whether a payment for the request behind this mint has already succeeded. */
 async function requestAlreadyPaid(
   params: CreateApprovalPaymentParams,
@@ -417,15 +435,15 @@ export async function createApprovalPaymentIntent(
           currency: existingPayment.currency,
           expiresAt:
             existingPayment.expiresAt ??
-            payWindowEnd(new Date(), await firstSessionStartOf(params)),
+            (await payDeadlineOf(params, new Date())),
         };
       }
     }
 
     // One deadline for the gateway's capture window and the row, clamped to
-    // the first session's start; too short a window is refused.
+    // the first session's start and a trial's own deadline; too short a window is refused.
     const now = new Date();
-    const holdExpiresAt = payWindowEnd(now, await firstSessionStartOf(params));
+    const holdExpiresAt = await payDeadlineOf(params, now);
     if (holdExpiresAt.getTime() - now.getTime() < MIN_PAY_WINDOW_MS) {
       throw new ApprovalTooCloseToStartError();
     }
