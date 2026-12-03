@@ -55,6 +55,8 @@ import {
   type SeriesSeat,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
+import { topUpStatuses } from "@/lib/backoffice/needs-human";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
 
 /**
  * Whole-event refund: every attendee of a cancelled class or
@@ -624,8 +626,9 @@ export async function classSeriesLedgers(
 /**
  * What a seat released at `releasedAt` with nothing refunded is owed for what
  * it was not delivered: every session it holds that had not ended by then,
- * less what is owed or paid for any of them under its own key, capped at the
- * balance; a held top-up still owed for one of those sessions is settled inside it. A null amount is a
+ * less what is owed or paid for any of them under its own key or toward a
+ * top-up held for one, capped at the balance; a held top-up still owed for one
+ * of those sessions is settled inside it. A null amount is a
  * whole credit restoration. A credit seat delivered part of its sessions is
  * queued for a person in the caller's commit, because the credits rail cannot
  * split, and owes no marker; so does a seat with nothing left to return.
@@ -697,15 +700,32 @@ export async function releasedSeatOwedTx(
     return null;
   }
   // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
+  const ofSessions = (doorKey: string) =>
+    returnsUndeliveredSessionsOf(doorKey, payment.id);
+  const topUpPrefix = `${OWED_ALREADY_HELD_PREFIX}${payment.id}:`;
+  const paidTowardSessionTopUps = new Map<string, number>();
+  for (const s of (await topUpStatuses(tx, [payment.id])).values()) {
+    if (!ofSessions(s.ref.slice(topUpPrefix.length))) continue;
+    for (const [refundId, paise] of s.paidBy) {
+      paidTowardSessionTopUps.set(
+        refundId,
+        (paidTowardSessionTopUps.get(refundId) ?? 0) + paise,
+      );
+    }
+  }
   const amountPaise = releasedSeatOwedPaise({
     undeliveredPaise: Number(refundPaise),
-    sessionsOwedPaise: await undeliveredSessionsOwedPaise(tx, payment.id),
+    sessionsOwedPaise: await undeliveredSessionsOwedPaise(
+      tx,
+      payment.id,
+      paidTowardSessionTopUps,
+    ),
     payment,
     lessReturnedPaise: args.lessReturnedPaise,
   });
   // One unit, one obligation: an unpaid held top-up for this seat's own undelivered sessions is inside the share.
   await settleTopUpsIntoSeatShareTx(tx, payment.id, {
-    counts: (doorKey) => returnsUndeliveredSessionsOf(doorKey, payment.id),
+    counts: ofSessions,
     cause: args.cause,
   });
   return amountPaise > 0 ? { amountPaise } : null;

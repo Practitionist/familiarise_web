@@ -588,19 +588,21 @@ const handSettledMetaSchema = z.object({
 
 /**
  * What one payment already owes or got back for its own undelivered sessions:
- * refunds under those keys, a hand refund's share that settled such a marker,
- * and the marker itself while no refund under its key is sent. An incident's
- * refund is a separate obligation.
+ * refunds under those keys, a hand refund's share that settled such a marker
+ * or paid a top-up held for such a key (`paidTowardSessionTopUps`, by refund
+ * id), and the marker itself while no refund under its key is sent. An
+ * incident's refund is a separate obligation.
  */
 export async function undeliveredSessionsOwedPaise(
   db: Pick<Tx, "refund" | "payment">,
   paymentId: string,
+  paidTowardSessionTopUps: ReadonlyMap<string, number>,
 ): Promise<number> {
   const ofSessions = (key: string | null | undefined): key is string =>
     !!key && returnsUndeliveredSessionsOf(key, paymentId);
   const refunds = await db.refund.findMany({
     where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
-    select: { dedupeKey: true, amountPaise: true, metadata: true },
+    select: { id: true, dedupeKey: true, amountPaise: true, metadata: true },
   });
   let paise = 0;
   for (const r of refunds) {
@@ -609,9 +611,14 @@ export async function undeliveredSessionsOwedPaise(
       continue;
     }
     const hand = handSettledMetaSchema.safeParse(r.metadata);
-    if (hand.success && ofSessions(hand.data.settledOwed.key)) {
-      paise += hand.data.settledOwed.settledPaise;
-    }
+    const settled =
+      hand.success && ofSessions(hand.data.settledOwed.key)
+        ? hand.data.settledOwed.settledPaise
+        : 0;
+    paise += Math.min(
+      Number(r.amountPaise),
+      settled + (paidTowardSessionTopUps.get(r.id) ?? 0),
+    );
   }
   const marker = await db.payment.findUnique({
     where: { id: paymentId },

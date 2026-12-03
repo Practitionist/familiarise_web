@@ -470,14 +470,16 @@ type TopUpReduction = { ref: string; at: Date; paise: number | null };
 
 /**
  * What each top-up still owes after the refunds that landed on its payment
- * since it was recorded: a refund under a top-up's own door key pays that
- * top-up first, and the rest goes to the payment's oldest open top-up first
- * (two losing doors on one payment each close on their own share). A
- * reduction comes off its top-up from its own time on, before any later refund.
+ * since it was recorded, and which refund paid how much of it: a refund under
+ * a top-up's own door key pays that top-up first, and the rest goes to the
+ * payment's oldest open top-up first (two losing doors on one payment each
+ * close on their own share). A reduction comes off its top-up from its own
+ * time on, before any later refund.
  */
 function stillOwedFifo(
   topUps: ReadonlyMap<string, OpenTopUp>,
   refunds: readonly {
+    id: string;
     paymentId: string;
     createdAt: Date;
     dedupeKey: string | null;
@@ -485,11 +487,14 @@ function stillOwedFifo(
     metadata: unknown;
   }[],
   reductions: readonly TopUpReduction[],
-): Map<string, number> {
+): { still: Map<string, number>; paidBy: Map<string, Map<string, number>> } {
   const oldestFirst = [...topUps.entries()].sort(
     ([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime(),
   );
   const still = new Map(oldestFirst.map(([ref, t]) => [ref, t.owedPaise]));
+  const paidBy = new Map(
+    oldestFirst.map(([ref]) => [ref, new Map<string, number>()]),
+  );
   const heldKeys = new Set(oldestFirst.map(([, t]) => t.heldKey));
   const byTime = [...refunds].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
@@ -523,11 +528,12 @@ function stillOwedFifo(
         continue;
       const pays = Math.min(left, still.get(ref) ?? 0);
       still.set(ref, (still.get(ref) ?? 0) - pays);
+      if (pays > 0) paidBy.get(ref)?.set(refund.id, pays);
       left -= pays;
     }
   }
   reduceUpTo(null);
-  return still;
+  return { still, paidBy };
 }
 
 /** One held top-up as it stands: what it still owes and what its hold allows. */
@@ -540,6 +546,8 @@ export type TopUpStatus = {
   owed: number;
   /** The obligation itself after refunds, settlements and netting, whatever the balance allows now. */
   unpaid: number;
+  /** What each refund paid toward it, by refund id. */
+  paidBy: ReadonlyMap<string, number>;
   /** Unpaid while a dispute decided against the platform has no figure: nothing is refunded and no hold released until it arrives. */
   awaitsFigure: boolean;
   /** An older refund still stamped on the payment, which a hand refund settles first. */
@@ -591,6 +599,7 @@ export async function topUpStatuses(
   const refunds = await db.refund.findMany({
     where: { paymentId: { in: ids }, status: { in: ["SUCCEEDED", "PENDING"] } },
     select: {
+      id: true,
       paymentId: true,
       dedupeKey: true,
       createdAt: true,
@@ -643,7 +652,9 @@ export async function topUpStatuses(
       paise: ctx.data.nettedPaise,
     });
   }
-  const still = stillOwedFifo(first, refunds, [...reductions.values()]);
+  const { still, paidBy } = stillOwedFifo(first, refunds, [
+    ...reductions.values(),
+  ]);
   const statuses = new Map<string, TopUpStatus>();
   for (const [ref, t] of first) {
     const payment = byPayment.get(t.paymentId);
@@ -663,6 +674,7 @@ export async function topUpStatuses(
       heldKey: t.heldKey,
       owed,
       unpaid,
+      paidBy: paidBy.get(ref) ?? new Map(),
       awaitsFigure:
         unpaid > 0 && (payment?.disputes.some(disputeAwaitsFigure) ?? false),
       older,
