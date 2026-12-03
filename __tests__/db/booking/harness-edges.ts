@@ -164,3 +164,39 @@ export function serializableRetryWithHookMock(): object {
     },
   };
 }
+
+/** The checkout commit's payment rows in write order; with `conflictFirst`, the first loses a write conflict after it lands. */
+export const commitWrites = { written: [] as string[], conflictFirst: false };
+
+/** `commit/payment-row` recording into `commitWrites`, the first write answering P2034 when `conflictFirst` is set. */
+export function conflictingPaymentRowMock(): object {
+  const actual = jest.requireActual(
+    "../../../lib/payments/checkout/commit/payment-row",
+  );
+  return {
+    ...actual,
+    writeCheckoutPayment: async (...args: unknown[]) => {
+      const row = await actual.writeCheckoutPayment(...args);
+      commitWrites.written.push(row.id);
+      if (commitWrites.conflictFirst && commitWrites.written.length === 1) {
+        const { Prisma } = jest.requireActual("@prisma/client");
+        throw new Prisma.PrismaClientKnownRequestError(
+          "serialization failure",
+          {
+            code: "P2034",
+            clientVersion: "test",
+          },
+        );
+      }
+      return row;
+    },
+  };
+}
+
+/** Chat channels, made after the response, report ensured without calling Stream. */
+export function channelsEnsuredMock(): object {
+  return {
+    __esModule: true,
+    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+  };
+}

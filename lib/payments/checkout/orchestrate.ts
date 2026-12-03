@@ -23,8 +23,10 @@ import {
   ApprovalLock,
   ConsulteeBookingBusyError,
   EventCheckoutBusyError,
+  LockContentionError,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
+import { SlotLockError } from "@/utils/errors/SlotLockError";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import {
   mintPreMintedSeatOrder,
@@ -93,6 +95,24 @@ import {
   currentGstRegime,
 } from "@/lib/payments/tax/gst-regime";
 import { dispatchProgramBell } from "@/lib/payments/checkout/program-bell";
+import {
+  assertTimeForCommit,
+  checkoutDeadline,
+  CheckoutDeadlineError,
+  stageLockBudget,
+  stageTxOptions,
+  type CheckoutDeadline,
+} from "@/lib/payments/checkout/request-deadline";
+
+/** A checkout lock tier's busy answer: its key is held, or its wait ran out. */
+function isLockTierBusy(error: unknown): boolean {
+  return (
+    error instanceof LockContentionError ||
+    error instanceof EventCheckoutBusyError ||
+    error instanceof ConsulteeBookingBusyError ||
+    error instanceof SlotLockError
+  );
+}
 
 export const REFERRAL_CREDITS_DROPPED_NOTICE =
   "Referral credits can't be used on organisation-funded bookings, so none were spent.";
@@ -144,6 +164,8 @@ export async function handleCheckout(
   buyerCountry: string = "IN",
   /** The `fam_via` own-link cookie, read by the route. */
   attribution: { viaToken?: string | null } = {},
+  /** Started when the request arrived; bounds every stage before the booking commit. */
+  deadline: CheckoutDeadline = checkoutDeadline(),
 ) {
   const requestedType = validatedData.appointmentType;
   // Trials are booked through the trial flow; checkout never prices one.
@@ -199,6 +221,7 @@ export async function handleCheckout(
         viaToken: attribution.viaToken ?? null,
         orgFunded: fundingSource !== null && fundingSource !== "PERSONAL",
       },
+      stageTxOptions(deadline, "pricing"),
     );
     const {
       amount,
@@ -275,15 +298,25 @@ export async function handleCheckout(
         ? planData.consultantProfile?.id
         : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
-    const lockBudget = requestLockBudget();
+    const lockBudget = stageLockBudget(deadline, requestLockBudget());
+    // A tier refused once the deadline has passed ran out of time, not into another checkout.
+    const outOfTime = (error: unknown): never => {
+      throw deadline() && isLockTierBusy(error)
+        ? new CheckoutDeadlineError("the checkout lock")
+        : error;
+    };
     if (isSlotBasedCheckout) {
       if (planSalesProfileId) {
         planSalesLock = await lockExpertPlanSales(
           planSalesProfileId,
           lockBudget,
-        );
+        ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(userId, undefined, lockBudget);
+      consulteeLock = await lockConsulteeBooking(
+        userId,
+        undefined,
+        lockBudget,
+      ).catch(outOfTime);
     }
     const buyerProfile = isSlotBasedCheckout
       ? await prisma.consultantProfile.findUnique({
@@ -296,16 +329,20 @@ export async function handleCheckout(
       planData,
       buyerProfile?.id ?? null,
       lockBudget,
-    );
+    ).catch(outOfTime);
     lockType = validatedData.startsAt ? "slot-based" : "event-based";
     if (!isSlotBasedCheckout) {
       if (planSalesProfileId) {
         planSalesLock = await lockExpertPlanSales(
           planSalesProfileId,
           lockBudget,
-        );
+        ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(userId, undefined, lockBudget);
+      consulteeLock = await lockConsulteeBooking(
+        userId,
+        undefined,
+        lockBudget,
+      ).catch(outOfTime);
       if (
         (appointmentType === "WEBINAR" || appointmentType === "CLASS") &&
         validatedData.eventId
@@ -315,7 +352,7 @@ export async function handleCheckout(
           appointmentType,
           validatedData.eventId,
           lockBudget,
-        );
+        ).catch(outOfTime);
       }
     }
 
@@ -342,6 +379,7 @@ export async function handleCheckout(
             billingAccountId,
           }
         : null,
+      stageTxOptions(deadline, "the in-lock checks"),
     );
     // Re-bind the rail from the locked read. This is the only place
     // fundingSource becomes authoritative, and it sits above every derivation
@@ -431,6 +469,7 @@ export async function handleCheckout(
       await releaseSupersededHolds({
         paymentIds: supersededOrders.map((s) => s.id),
         userId,
+        txOptions: stageTxOptions(deadline, "the superseded-hold release"),
       });
       console.log(
         JSON.stringify({
@@ -531,6 +570,8 @@ export async function handleCheckout(
         );
       }
     };
+    // Checked again at the last reversible point of each rail below.
+    assertTimeForCommit(deadline);
     await renewOrAbort(perAttemptTtl);
 
     // A full expert is refused before any gateway order exists; the commit
@@ -570,21 +611,32 @@ export async function handleCheckout(
       !isOrgSponsoredPayment &&
       !isZeroAmountPayment &&
       !isMockPayment;
+    const gatewayOrder = {
+      amount,
+      currency,
+      metadata: buildPaymentMetadata(validatedData, userId, {
+        organizationId,
+        fundingSource,
+      }),
+      paymentGateway: validatedData.paymentGateway,
+      isMockPayment,
+      customerId: savedCardCustomer,
+      holdExpiresAt: gatewayExpiresAt,
+    };
     const mintGatewayOrder = async () => {
       const { createPaymentIntent } = await import("../index");
-      return createPaymentIntent({
-        amount,
-        currency,
-        metadata: buildPaymentMetadata(validatedData, userId, {
-          organizationId,
-          fundingSource,
-        }),
-        paymentGateway: validatedData.paymentGateway,
-        isMockPayment,
-        customerId: savedCardCustomer,
-        holdExpiresAt: gatewayExpiresAt,
-      });
+      return createPaymentIntent(gatewayOrder);
     };
+    // Every other rail's first irreversible act is the booking write, so the
+    // deadline is checked after each attempt's lock renewal and again when its transaction starts.
+    const mintsBeforeCommit =
+      !isOrgSponsoredPayment && !isZeroAmountPayment && !preMintSeat;
+    const commitRenewal = mintsBeforeCommit
+      ? renewOrAbort
+      : async (ttl: number) => {
+          await renewOrAbort(ttl);
+          assertTimeForCommit(deadline);
+        };
 
     // Enterprise org funding skips the gateway entirely.
     if (isOrgSponsoredPayment) {
@@ -610,8 +662,11 @@ export async function handleCheckout(
     } else if (preMintSeat) {
       paymentResponse = newSeatPreMintIntent();
     } else {
+      const { createPaymentIntent } = await import("../index");
+      // The last reversible point on the gateway path: nothing is awaited between this check and the order.
+      assertTimeForCommit(deadline);
       try {
-        paymentResponse = await mintGatewayOrder();
+        paymentResponse = await createPaymentIntent(gatewayOrder);
       } catch (paymentError) {
         console.error("Payment intent creation failed:", paymentError);
         reportSentryError(paymentError, { subsystem: "payments" });
@@ -681,7 +736,8 @@ export async function handleCheckout(
         isMockPayment,
         mintedOrder,
         holdExpiresAt,
-        renewOrAbort,
+        renewOrAbort: commitRenewal,
+        commitDeadline: mintsBeforeCommit ? null : deadline,
         hostTimeEntries: [
           ...(Array.isArray(lock) ? slotGrantEntries(lock) : []),
           ...(buyerSeatGrant ? slotGrantEntries(buyerSeatGrant) : []),
@@ -865,6 +921,8 @@ export async function handleCheckout(
           : null,
       };
     } catch (caught) {
+      // Raised before a gateway-free rail's first write: nothing exists to cancel or retire.
+      if (caught instanceof CheckoutDeadlineError) throw caught;
       // The seat was committed and is already released: a mint failure is a
       // gateway answer, never a failed booking write.
       if (caught instanceof SeatOrderMintFailure) {
@@ -1097,8 +1155,12 @@ export async function handleCheckout(
     );
     // #1583 C-P1-04 — the same-key collision the inner catch let through.
     const isKeyCollision = isUniqueViolationOn(error, "clientIdempotencyKey");
-    // A bare rollback or database timeout is answered and reported once, by the route.
-    if (!isRolledBackTransaction(error) && !isQueryReadTimeout(error)) {
+    // A bare rollback, database timeout or spent deadline is answered and reported once, by the route.
+    if (
+      !isRolledBackTransaction(error) &&
+      !isQueryReadTimeout(error) &&
+      !(error instanceof CheckoutDeadlineError)
+    ) {
       reportSentryError(error, {
         subsystem: "payments",
         expected:
