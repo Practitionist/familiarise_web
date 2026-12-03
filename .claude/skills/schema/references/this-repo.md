@@ -149,8 +149,10 @@ Three pieces set and check it.
    `scripts/db/session-time-zone.ts` and fails unless the session's zone is
    `UTC` or `Etc/UTC`, the database's own setting in `pg_db_role_setting` is
    UTC, and the connecting role sets no other zone of its own, for every
-   database or for this one (`ALTER ROLE … SET timezone`), which would override
-   the database's for every session that role opens. Each failure names its
+   database or for this one (`ALTER ROLE … SET timezone`). Either overrides the
+   database's setting; the role's setting for this database also overrides its
+   every-database one here, but the check reports both, since the every-database
+   one still reaches the role's other databases. Each failure names its
    fix: `npm run db:sidecars` for the database, and for a role
    `ALTER ROLE … RESET timezone`, which the sidecars cannot clear. On a direct
    connection the start-up option makes the session UTC whatever the database

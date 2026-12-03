@@ -59,6 +59,22 @@ describe("sessionTimeZoneProblems", () => {
       'ALTER ROLE "app_user" IN DATABASE "postgres" RESET timezone',
     );
   });
+
+  it("still reports a role's every-database zone that its own setting for this database masks, without claiming it applies here", () => {
+    const problems = sessionTimeZoneProblems(
+      tz("Asia/Kolkata", "UTC", {
+        roleZone: "Asia/Kolkata",
+        roleDatabaseZone: "UTC",
+      }),
+    );
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).not.toContain("role setting reported below sets it");
+    expect(problems[1]).toContain('ALTER ROLE "app_user" RESET timezone');
+    expect(problems[1]).toContain(
+      'its setting for database "postgres" ("UTC") takes precedence here',
+    );
+    expect(problems[1]).not.toContain("for every session it opens");
+  });
 });
 
 it("reads the database setting as null when the row carries none", async () => {

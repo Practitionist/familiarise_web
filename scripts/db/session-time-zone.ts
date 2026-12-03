@@ -69,39 +69,45 @@ const FIX =
   "Fix: run `npm run db:sidecars` against this database (prisma/sql/database-settings.sql " +
   "runs ALTER DATABASE … SET timezone TO 'UTC'), then reconnect: the setting applies to new sessions only.";
 
-/** A role-level zone that is not UTC overrides the database setting; db:sidecars cannot clear it. */
+/**
+ * A role's zone overrides the database setting; its setting for this database also
+ * overrides its every-database one here. db:sidecars clears neither, so both are reported.
+ */
 function roleProblems(tz: SessionTimeZone): string[] {
-  const overrides = [
-    {
-      zone: tz.roleDatabaseZone,
-      scope: `in database "${tz.database}"`,
-      reset: `ALTER ROLE "${tz.role}" IN DATABASE "${tz.database}" RESET timezone`,
-    },
-    {
-      zone: tz.roleZone,
-      scope: "in every database",
-      reset: `ALTER ROLE "${tz.role}" RESET timezone`,
-    },
-  ];
-  return overrides
-    .filter((o) => o.zone !== null && !isUtcZone(o.zone))
-    .map(
-      (o) =>
-        `role "${tz.role}" has its own time zone "${o.zone}" ${o.scope}, which overrides the ` +
-        `database setting for every session it opens, including those behind the transaction pooler. ` +
-        `Fix: ${o.reset}, then reconnect.`,
+  const problems: string[] = [];
+  if (tz.roleDatabaseZone !== null && !isUtcZone(tz.roleDatabaseZone)) {
+    problems.push(
+      `role "${tz.role}" has its own time zone "${tz.roleDatabaseZone}" in database "${tz.database}", ` +
+        `which overrides the database setting for every session it opens here, including those behind ` +
+        `the transaction pooler. Fix: ALTER ROLE "${tz.role}" IN DATABASE "${tz.database}" RESET timezone, then reconnect.`,
     );
+  }
+  if (tz.roleZone !== null && !isUtcZone(tz.roleZone)) {
+    const reach =
+      tz.roleDatabaseZone === null
+        ? "so it sets every session the role opens here, including those behind the transaction pooler"
+        : `but its setting for database "${tz.database}" ("${tz.roleDatabaseZone}") takes precedence here, so it reaches only the role's other databases`;
+    problems.push(
+      `role "${tz.role}" has its own time zone "${tz.roleZone}" in every database, which overrides the ` +
+        `database setting wherever the role has no setting for that database, ${reach}. ` +
+        `Fix: ALTER ROLE "${tz.role}" RESET timezone, then reconnect.`,
+    );
+  }
+  return problems;
 }
 
 /** One line per problem; empty when the session, the database and the role are all UTC. */
 export function sessionTimeZoneProblems(tz: SessionTimeZone): string[] {
   const roles = roleProblems(tz);
+  const roleSetsSession = !isUtcZone(
+    tz.roleDatabaseZone ?? tz.roleZone ?? "UTC",
+  );
   const problems: string[] = [];
   if (!isUtcZone(tz.sessionZone)) {
     problems.push(
       `this session's time zone is "${tz.sessionZone}", not UTC: the Prisma pg adapter drops the ` +
         `offset of every timestamp, so each instant read or written on it is off by that zone's offset. ` +
-        (roles.length > 0
+        (roleSetsSession
           ? "The role setting reported below sets it; reset that."
           : FIX),
     );
