@@ -50,7 +50,7 @@ function isLiveRefund(refund: RefundLike): boolean {
   );
 }
 
-/** The metadata `restoreSessionCredits` stamps on its ₹0 partial credit-return row. */
+/** The metadata `restoreSessionCredits` stamps on a ₹0 stage that leaves credit consumed; the last stage is marked whole. */
 const partialCreditReturnSchema = z.object({
   source: z.literal("free-credit-partial"),
 });

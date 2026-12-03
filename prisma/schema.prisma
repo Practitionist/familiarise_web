@@ -5050,6 +5050,14 @@ model AppointmentParticipant {
   role   ParticipantRole
   status ParticipantStatus @default(HELD)
 
+  /// When the hold this seat is paid under began; createdAt keeps the first attempt for audit.
+  /// Written by recordParticipants (lib/booking/participants.ts) on create, takeover and revive,
+  /// and by the seat checkout's re-mint of a lapsed order (lib/payments/checkout/commit/payment-row.ts).
+  /// Read through seatJoinedAt / seatHeldSession(Where) (lib/booking/seat-session.ts) by report intake
+  /// and judgement, void settlement, the class seat ledger, leave quotes, incident remedies and notices.
+  /// Null on rows older than the column; readers then use createdAt.
+  holdStartedAt DateTime? @db.Timestamptz
+
   /// Which money row funded this seat. SetNull, not Cascade: a soft-deleted
   /// Payment must not take the participation record with it (#781 §B).
   payment   Payment? @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -6587,10 +6595,19 @@ enum RefundStatus {
 model Dispute {
   id                  String         @id @default(uuid())
   amountPaise         BigInt // Disputed amount in paise
-  /// What the bank took when the dispute closed against the platform, in paise.
-  /// Null while the dispute is open, when it closed with nothing taken, and when
-  /// the gateway reported no figure; readers then fall back to `amountPaise`.
+  /// What the bank took on this dispute, in paise, stored with every terminal
+  /// status: 0 when it ended with nothing taken. Null while the dispute is open,
+  /// and on a terminal row whose figure is not known; readers then count the
+  /// whole `amountPaise` for LOST, CHARGE_REFUNDED and CLOSED.
   deductedAmountPaise BigInt?
+  /// When the dispute reached its terminal status (WON, LOST, CHARGE_REFUNDED or
+  /// CLOSED), stamped by the write that moves it there: the webhook handlers (which
+  /// the discovery walk calls) and the reconcile poll. Later edits leave it alone.
+  /// The Refunds needs-human list counts the seven-day wait for a missing deducted
+  /// figure from it, and the settlement that fills the figure nets only an owed
+  /// refund stamped before it. Null while the dispute is live, and on a row decided
+  /// before the stamp existed (readers then fall back to `updatedAt`).
+  decidedAt           DateTime?      @db.Timestamptz
   currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway
   status              DisputeStatus

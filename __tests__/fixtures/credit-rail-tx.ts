@@ -28,7 +28,12 @@ export function creditRailTxBase() {
       // The REFUNDED stamp's pre-read for event learner seats; a 1:1 seat has none.
       findMany: jest.fn().mockResolvedValue([]),
     },
-    referralCreditUsage: { findMany: jest.fn(), aggregate: jest.fn() },
+    referralCreditUsage: {
+      findMany: jest.fn(),
+      aggregate: jest.fn(),
+      // Usage rows still consumed after a partial return; 0 makes it the completing one.
+      count: jest.fn().mockResolvedValue(1),
+    },
     streamRevocationRetry: { updateMany: jest.fn(), createMany: jest.fn() },
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
