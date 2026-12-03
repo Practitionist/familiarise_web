@@ -228,6 +228,7 @@ Every money clock (a sales cutoff, a refund window, a payout hold) is a stored i
 
 - [ ] Set the database time zone to UTC: `npm run db:push` applies it with the sidecars (`prisma/sql/database-settings.sql`), or run `npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --database-settings` on its own. It reaches new sessions only.
 - [ ] See the check pass through the pooled `DATABASE_URL`: `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` exits `0`; a time zone failure names the fix.
+- [ ] Verify the pooler's backends recycled, apart from that check: it samples one backend. On a project that had traffic before the setting, restart the pooler, then confirm no client backend in `pg_stat_activity` started before the sidecar ran ([the database time zone](../../prisma/README.md#the-database-time-zone-is-utc) has the query).
 
 ## Where in code
 

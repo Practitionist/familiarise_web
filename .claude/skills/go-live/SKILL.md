@@ -78,7 +78,7 @@ For the environment variables involved, see [the README's environment section](.
 
 ## A new database or Supabase project
 
-Set the database time zone to UTC and see the check pass before any traffic: `npm run db:push` applies `prisma/sql/database-settings.sql` with the sidecars (new sessions only), and `scripts/ci/check-db-sidecars.ts` through the pooled `DATABASE_URL` must pass. The Prisma adapter drops timestamp offsets, so a non-UTC session moves every money clock. [Checklist Part 7](../../../docs/finance/70-operations/07-go-live-checklist.md#part-7-a-new-database-or-supabase-project).
+Set the database time zone to UTC and see the check pass before any traffic: `npm run db:push` applies `prisma/sql/database-settings.sql` with the sidecars (new sessions only), and `scripts/ci/check-db-sidecars.ts` through the pooled `DATABASE_URL` must pass. That pass samples one backend; on a project that had traffic before the setting, verify separately that no client backend predates the sidecar. The Prisma adapter drops timestamp offsets, so a non-UTC session moves every money clock. [Checklist Part 7](../../../docs/finance/70-operations/07-go-live-checklist.md#part-7-a-new-database-or-supabase-project).
 
 ## Deprecated & Superseded Approaches
 

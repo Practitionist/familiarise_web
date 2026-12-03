@@ -125,7 +125,10 @@ Three pieces set and check it.
    backend that is already open, including a pooler's server connection, keeps
    its zone until the pooler recycles it; restarting the application does not
    retire it, so restart the pooler or apply the sidecar before any traffic on a
-   new database. It is the one setting every new backend sees,
+   new database. A check that passes through the pooler samples one backend and
+   does not prove the others recycled; that is verified apart from it, by
+   finding no client backend in `pg_stat_activity` whose `backend_start` is
+   older than the sidecar (`docs/prisma/README.md`). It is the one setting every new backend sees,
    whatever the pooler does with the client's start-up packet.
 2. **The start-up option.** `lib/prisma.ts` asks for `-c timezone=UTC` in the
    pool's start-up options, and `PrismaPg` hands its config to `pg.Pool`

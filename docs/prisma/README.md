@@ -71,9 +71,16 @@ it alone). It reaches new backend sessions only. A backend that was open before 
 statement keeps the zone it started with, and the transaction pooler keeps
 backends open and hands them to later clients, so reconnecting or restarting
 the application does not retire them: restart the pooler (or the project) from
-the Supabase dashboard, or wait for its backends to recycle, then run the check
-through the pooled URL until it passes. On a new project, apply the sidecar
-before any traffic so no older backend exists. Where every session already ran
+the Supabase dashboard, or wait for its backends to recycle.
+
+A pass of the check through the pooled URL is a sample: it reads the one
+backend that query landed on, so it does not show that every backend has
+recycled. Verify recycling separately. Note the time the sidecar ran, then,
+on a direct connection or the Supabase MCP, confirm that no client backend on
+the database is older:
+`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND backend_start < '<time the sidecar ran>'`
+returns 0. Only then does the sampled pass stand for every pooled session. On a
+new project, apply the sidecar before any traffic so no older backend exists. Where every session already ran
 in UTC, as on today's shared database, an older backend is already correct and
 the statement only pins that. The
 check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's
