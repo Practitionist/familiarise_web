@@ -20,6 +20,16 @@ import {
   reportPaymentsError,
 } from "@/app/checkout/plans/utils";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import {
+  ApiResponseError,
+  isOutcomeUnknown,
+  OUTCOME_UNKNOWN_MESSAGE,
+  requireJsonResponse,
+} from "@/lib/fetch-helpers";
+import { z } from "zod";
+
+/** The coarse bucket a checkout refusal carries beside its `code`. */
+const refusalTypeSchema = z.object({ errorType: z.string().optional() });
 
 interface RazorpayPaymentResponse {
   razorpay_payment_id: string;
@@ -218,16 +228,30 @@ export default function RazorpayCheckout({
     );
 
     if (!response.ok) {
-      const errorData = await response.json();
+      const refusal = await requireJsonResponse(
+        response,
+        "Payment request failed",
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      if (!(refusal instanceof ApiResponseError)) throw refusal;
+      // An edge 504 page may land after the booking committed; the same key's retry resumes it.
+      if (isOutcomeUnknown(refusal)) {
+        onPaymentError({ description: OUTCOME_UNKNOWN_MESSAGE });
+        return null;
+      }
+      const refused = refusalTypeSchema.safeParse(refusal.body);
+      const errorType = refused.success ? refused.data.errorType : undefined;
       onPaymentError({
-        description: errorData.error || "Payment request failed",
+        description: refusal.message,
         // #1583 E-P1-03 — the route's TYPED refusal when it sent one
         // (SLOT_TOO_SOON / SLOT_NOT_ON_GRID), else the coarse errorType. The
         // typed one has to win or the lead-time refusal is titled with the
         // availability bucket, and a buyer who dawdled on the pay page is told
         // the listing went away when only their chosen minute did.
-        code: errorData.code || errorData.errorType,
-        errorType: errorData.errorType,
+        code: refusal.code || errorType,
+        errorType,
       });
       return null;
     }
