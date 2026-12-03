@@ -37,19 +37,50 @@ async function seedFixtureUser() {
   return seeded;
 }
 
+/** Whether a backend with this pid is still connected, seen from a connection of its own. */
+async function backendOpen(pid: number): Promise<boolean> {
+  const observer = new Client({ connectionString: process.env.DATABASE_URL });
+  await observer.connect();
+  try {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const { rowCount } = await observer.query(
+        "SELECT 1 FROM pg_stat_activity WHERE pid = $1",
+        [pid],
+      );
+      if (rowCount === 0) return false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return true;
+  } finally {
+    await observer.end();
+  }
+}
+
 afterAll(async () => {
   const users = { id: { in: [...fixtures.users] } };
   const feedback = { id: { in: [...fixtures.feedback] } };
-  await prisma.platformFeedback.deleteMany({ where: feedback });
-  await prisma.user.deleteMany({ where: users });
-  const left = {
-    feedback: await prisma.platformFeedback.count({ where: feedback }),
-    users: await prisma.user.count({ where: users }),
-  };
-  if (left.feedback + left.users > 0) {
-    throw new Error(
-      `fixture rows remain after cleanup: ${JSON.stringify(left)}`,
-    );
+  let pid: number | undefined;
+  try {
+    await prisma.platformFeedback.deleteMany({ where: feedback });
+    await prisma.user.deleteMany({ where: users });
+    const left = {
+      feedback: await prisma.platformFeedback.count({ where: feedback }),
+      users: await prisma.user.count({ where: users }),
+    };
+    if (left.feedback + left.users > 0) {
+      throw new Error(
+        `fixture rows remain after cleanup: ${JSON.stringify(left)}`,
+      );
+    }
+    [{ pid }] = await prisma.$queryRaw<
+      { pid: number }[]
+    >`SELECT pg_backend_pid() AS pid`;
+  } finally {
+    // The shared setup hook may already have disconnected; these queries reopened the pool.
+    await prisma.$disconnect();
+  }
+  if (pid !== undefined && (await backendOpen(pid))) {
+    throw new Error(`the cleanup's backend ${pid} is still open`);
   }
 });
 
