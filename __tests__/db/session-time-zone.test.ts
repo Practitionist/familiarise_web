@@ -1,8 +1,10 @@
 /** @jest-environment node */
-import { Client } from "pg";
+import { createRequire } from "node:module";
+
+import { Client, Pool, type PoolConfig } from "pg";
 import { z } from "zod";
 
-import { utcSession } from "../../lib/db/utc-session";
+import { utcPoolConfig } from "../../lib/db/utc-session";
 import {
   readSessionTimeZone,
   sessionTimeZoneProblems,
@@ -80,72 +82,90 @@ it("reads the database setting as null when the row carries none", async () => {
   });
 });
 
-describe("utcSession", () => {
+describe("utcPoolConfig", () => {
   const BASE = "postgresql://app:secret@db.internal:5432/app";
   // The driver's resolved parameters are not in its public types.
   const resolved = z.object({
-    connectionParameters: z.object({ options: z.string().optional() }),
+    connectionParameters: z
+      .object({ options: z.string().optional() })
+      .passthrough(),
   });
-  /** The start-up options the driver sends for this configuration, without connecting. */
-  const sent = (connectionString: string | undefined, options: string) =>
-    resolved.parse(new Client({ connectionString, options }))
-      .connectionParameters.options;
+  /** The parameters the driver resolves for this config, without connecting. */
+  const params = (config: PoolConfig) =>
+    resolved.parse(new Client(config)).connectionParameters;
+  const sent = (config: PoolConfig) => params(config).options;
+  const withOptions = (...values: string[]) =>
+    `${BASE}?${values.map((v) => `options=${encodeURIComponent(v)}`).join("&")}`;
 
-  it("leaves a URL with no options untouched and asks for UTC beside it", () => {
-    const session = utcSession(`${BASE}?sslmode=require`);
-    expect(session).toEqual({
-      connectionString: `${BASE}?sslmode=require`,
-      options: "-c timezone=UTC",
-    });
-    expect(sent(session.connectionString, session.options)).toBe(
+  it("parses URLs with the driver's own copy of pg-connection-string", () => {
+    const fromDriver = createRequire(require.resolve("pg")).resolve(
+      "pg-connection-string",
+    );
+    expect(require.resolve("pg-connection-string")).toBe(fromDriver);
+  });
+
+  it("asks for UTC when the URL carries no options, and when there is no URL", () => {
+    expect(sent(utcPoolConfig({ connectionString: BASE }))).toBe(
       "-c timezone=UTC",
     );
+    expect(utcPoolConfig({})).toEqual({ options: "-c timezone=UTC" });
   });
 
-  it("asks for UTC when there is no URL at all", () => {
-    expect(utcSession(undefined)).toEqual({
-      connectionString: undefined,
-      options: "-c timezone=UTC",
-    });
-  });
-
-  it("keeps a URL's own start-up options and adds UTC to what the driver sends", () => {
-    const url = `${BASE}?options=-c%20statement_timeout%3D5000&sslmode=require`;
-    // The driver lets the URL's options replace the configured one.
-    expect(sent(url, "-c timezone=UTC")).toBe("-c statement_timeout=5000");
-
-    const session = utcSession(url);
-    expect(sent(session.connectionString, session.options)).toBe(
+  it("keeps a URL's own options and puts UTC last", () => {
+    const url = withOptions("-c statement_timeout=5000");
+    // As it is, the driver lets the URL's options replace the configured one.
+    expect(sent({ connectionString: url, options: "-c timezone=UTC" })).toBe(
+      "-c statement_timeout=5000",
+    );
+    expect(sent(utcPoolConfig({ connectionString: url }))).toBe(
       "-c statement_timeout=5000 -c timezone=UTC",
     );
-    const rewritten = new URL(session.connectionString ?? "");
-    expect(rewritten.searchParams.get("sslmode")).toBe("require");
-    expect(rewritten.password).toBe("secret");
-    expect(rewritten.host).toBe("db.internal:5432");
+  });
+
+  it("reads a repeated options key as the driver does, the last value winning", () => {
+    expect(
+      sent({
+        connectionString: withOptions("", "-c timezone=Asia/Kolkata"),
+        options: "-c timezone=UTC",
+      }),
+    ).toBe("-c timezone=Asia/Kolkata");
+    expect(
+      sent(
+        utcPoolConfig({
+          connectionString: withOptions("", "-c statement_timeout=5000"),
+        }),
+      ),
+    ).toBe("-c statement_timeout=5000 -c timezone=UTC");
+    expect(
+      sent(
+        utcPoolConfig({
+          connectionString: withOptions("-c timezone=Asia/Kolkata", ""),
+        }),
+      ),
+    ).toBe("-c timezone=UTC");
   });
 
   it("accepts a URL that already asks for UTC, in either spelling", () => {
     for (const zone of ["UTC", "Etc/UTC", "'utc'"]) {
-      const url = `${BASE}?options=${encodeURIComponent(`-c TimeZone=${zone}`)}`;
-      const session = utcSession(url);
-      expect(sent(session.connectionString, session.options)).toBe(
-        `-c TimeZone=${zone}`,
-      );
+      const config = utcPoolConfig({
+        connectionString: withOptions(`-c TimeZone=${zone}`),
+      });
+      expect(sent(config)).toBe(`-c TimeZone=${zone} -c timezone=UTC`);
     }
   });
 
-  it("refuses a URL whose options name another zone, without printing the URL", () => {
-    for (const setting of [
-      "-c timezone=Asia/Kolkata",
-      "-ctimezone=Asia/Kolkata",
-      "--timezone=Asia/Kolkata",
-      "-c statement_timeout=5000 -c TimeZone='Asia/Kolkata'",
-      "-c timezone=UTC -c timezone=Asia/Kolkata",
+  it("refuses options that name another zone, without printing the URL", () => {
+    for (const values of [
+      ["-c timezone=Asia/Kolkata"],
+      ["-ctimezone=Asia/Kolkata"],
+      ["--timezone=Asia/Kolkata"],
+      ["-c statement_timeout=5000 -c TimeZone='Asia/Kolkata'"],
+      ["-c timezone=UTC -c timezone=Asia/Kolkata"],
+      ["", "-c timezone=Asia/Kolkata"],
     ]) {
-      const url = `${BASE}?options=${encodeURIComponent(setting)}`;
       let message = "";
       try {
-        utcSession(url);
+        utcPoolConfig({ connectionString: withOptions(...values) });
       } catch (err) {
         message = err instanceof Error ? err.message : String(err);
       }
@@ -153,6 +173,43 @@ describe("utcSession", () => {
       expect(message).toContain("DATABASE_URL");
       expect(message).not.toContain("secret");
       expect(message).not.toContain("db.internal");
+    }
+  });
+
+  it("resolves every other connection parameter as the driver does from the raw URL", () => {
+    const base = { statement_timeout: 5000, query_timeout: 6000 };
+    for (const query of [
+      "sslmode=require&application_name=web",
+      "ssl=no-verify&statement_timeout=2500",
+      "ssl=true&port=6543&host=pooler.internal",
+      "options=-c%20statement_timeout%3D5000",
+    ]) {
+      const raw = { ...base, connectionString: `${BASE}?${query}` };
+      const { options: rawOptions, ...expected } = params(raw);
+      const { options, ...actual } = params(utcPoolConfig(raw));
+      expect(actual).toEqual(expected);
+      expect(new Client(utcPoolConfig(raw)).password).toBe("secret");
+      expect(options).toBe(
+        rawOptions ? `${rawOptions} -c timezone=UTC` : "-c timezone=UTC",
+      );
+    }
+  });
+
+  it("leaves the pool's own settings to the config, as a raw URL does", () => {
+    const connectionString = `${BASE}?max=50&idleTimeoutMillis=1&connectionTimeoutMillis=1`;
+    for (const config of [
+      { connectionString },
+      { connectionString, max: 1, connectionTimeoutMillis: 3000 },
+    ]) {
+      const raw = new Pool(config).options;
+      const normalised = new Pool(utcPoolConfig(config)).options;
+      for (const key of [
+        "max",
+        "idleTimeoutMillis",
+        "connectionTimeoutMillis",
+      ] as const) {
+        expect(normalised[key]).toBe(raw[key]);
+      }
     }
   });
 });
@@ -164,7 +221,7 @@ describe("lib/prisma.ts", () => {
     else process.env.DATABASE_URL = savedUrl;
   });
 
-  async function adapterConfig(databaseUrl: string): Promise<unknown> {
+  async function adapterConfig(databaseUrl: string): Promise<PoolConfig> {
     process.env.DATABASE_URL = databaseUrl;
     const PrismaPg = jest.fn();
     await jest.isolateModulesAsync(async () => {
@@ -183,25 +240,24 @@ describe("lib/prisma.ts", () => {
     ).toEqual(expect.objectContaining({ options: "-c timezone=UTC" }));
   });
 
-  it("opens the pool with a URL whose own options now carry UTC", async () => {
+  it("opens the pool with the parsed URL, its own options first and UTC last", async () => {
     const config = await adapterConfig(
-      "postgresql://app:secret@db.internal:5432/app?options=-c%20statement_timeout%3D5000",
+      "postgresql://app:secret@db.internal:5432/app?options=&options=-c%20statement_timeout%3D5000",
     );
     expect(config).toEqual(
       expect.objectContaining({
+        host: "db.internal",
+        database: "app",
         options: "-c statement_timeout=5000 -c timezone=UTC",
       }),
     );
-    const { connectionString } = config as { connectionString: string };
-    expect(new URL(connectionString).searchParams.get("options")).toBe(
-      "-c statement_timeout=5000 -c timezone=UTC",
-    );
+    expect(config).not.toHaveProperty("connectionString");
   });
 
   it("refuses to start on a URL that asks for another zone", async () => {
     await expect(
       adapterConfig(
-        "postgresql://app:secret@db.internal:5432/app?options=-c%20timezone%3DAsia%2FKolkata",
+        "postgresql://app:secret@db.internal:5432/app?options=&options=-c%20timezone%3DAsia%2FKolkata",
       ),
     ).rejects.toThrow('"Asia/Kolkata"');
   });

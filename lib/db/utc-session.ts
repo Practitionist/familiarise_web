@@ -1,46 +1,54 @@
+import type { PoolConfig } from "pg";
+import { parse } from "pg-connection-string";
+
 const UTC_OPTION = "-c timezone=UTC";
 // A `-c timezone=…` or `--timezone=…` start-up setting; the server reads the name case-insensitively.
 const ZONE_SETTING = /(?:^|\s)(?:-c\s*|--)timezone\s*=\s*(\S+)/gi;
 const UTC_ZONE = /^(?:utc|etc\/utc)$/i;
-
-/** What a pool is opened with so that every session it starts is UTC. */
-export interface UtcSession {
-  connectionString: string | undefined;
-  options: string;
-}
-
-function asUrl(connectionString: string | undefined): URL | null {
-  if (!connectionString || !/^postgres(?:ql)?:\/\//i.test(connectionString)) {
-    return null;
-  }
-  try {
-    return new URL(connectionString);
-  } catch {
-    return null;
-  }
-}
+// pg-pool reads these from its own config and never from the URL, so a URL cannot set them.
+const POOL_KEYS = new Set([
+  "max",
+  "poolSize",
+  "min",
+  "idleTimeoutMillis",
+  "connectionTimeoutMillis",
+  "maxUses",
+  "maxLifetimeSeconds",
+  "allowExitOnIdle",
+  "log",
+  "Client",
+  "Promise",
+  "verify",
+  "onConnect",
+]);
 
 /**
- * The driver lets a URL's own `options` replace the configured one, so a URL
- * that carries any gets UTC written into them. A URL that names another zone is
- * refused: the adapter drops every timestamp's offset, so a non-UTC session
- * reads and writes the wrong instants.
+ * The settings pg would connect with for this config, with UTC as the last
+ * start-up option. The URL goes through pg's own parser (the last of a repeated
+ * key wins) and over the config the way pg merges it, so the options checked
+ * are the ones the driver would send. A non-UTC zone in them is refused: the
+ * adapter drops every timestamp's offset, so that session would shift every instant.
  */
-export function utcSession(connectionString: string | undefined): UtcSession {
-  const url = asUrl(connectionString);
-  const own = url?.searchParams.get("options")?.trim();
-  if (!url || !own) return { connectionString, options: UTC_OPTION };
-
-  const zones = [...own.matchAll(ZONE_SETTING)].map((match) =>
-    match[1].replace(/['"\\]/g, ""),
+export function utcPoolConfig(config: PoolConfig): PoolConfig {
+  const { connectionString, ...rest } = config;
+  const fromUrl = Object.fromEntries(
+    Object.entries(connectionString ? parse(connectionString) : {}).filter(
+      ([key]) => !POOL_KEYS.has(key),
+    ),
   );
-  const other = zones.find((zone) => !UTC_ZONE.test(zone));
+  const resolved = Object.assign({}, rest, fromUrl);
+  const own =
+    typeof resolved.options === "string" ? resolved.options.trim() : "";
+
+  const other = [...own.matchAll(ZONE_SETTING)]
+    .map((match) => match[1].replace(/['"\\]/g, ""))
+    .find((zone) => !UTC_ZONE.test(zone));
   if (other !== undefined) {
     throw new Error(
       `DATABASE_URL asks for the session time zone "${other}" in its options. Every database session must be UTC: remove that setting from the URL.`,
     );
   }
-  const options = zones.length > 0 ? own : `${own} ${UTC_OPTION}`;
-  url.searchParams.set("options", options);
-  return { connectionString: url.toString(), options };
+  return Object.assign(resolved, {
+    options: own ? `${own} ${UTC_OPTION}` : UTC_OPTION,
+  });
 }

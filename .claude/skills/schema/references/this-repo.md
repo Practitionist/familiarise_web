@@ -127,12 +127,15 @@ Three pieces set and check it.
    retire it, so restart the pooler or apply the sidecar before any traffic on a
    new database. It is the one setting every new backend sees,
    whatever the pooler does with the client's start-up packet.
-2. **The start-up option.** `lib/prisma.ts` passes `options: "-c timezone=UTC"`
-   to the pool, and `PrismaPg` hands its config to `pg.Pool` unchanged.
-   Postgres honours it on a direct connection: local Postgres and CI.
-   `pg` lets a URL's own `options` replace the configured one, so `utcSession`
-   (`lib/db/utc-session.ts`) writes UTC into a `DATABASE_URL` that carries any
-   and throws at start-up on one that names another zone.
+2. **The start-up option.** `lib/prisma.ts` asks for `-c timezone=UTC` in the
+   pool's start-up options, and `PrismaPg` hands its config to `pg.Pool`
+   unchanged. Postgres honours it on a direct connection: local Postgres and CI.
+   `pg` lets a URL's own `options` replace the configured one, and a repeated
+   key resolves to its last value. So `utcPoolConfig` (`lib/db/utc-session.ts`)
+   parses `DATABASE_URL` with `pg-connection-string`, the parser `pg` itself
+   uses, and merges it as `pg` does. It then puts UTC last in the resulting
+   options and gives the pool those parsed settings, never the raw URL. It
+   throws at start-up when the options name another zone.
    Supabase's transaction pooler (Supavisor, port 6543) drops start-up options
    other than `search_path`: that is read from Supavisor's source and matches
    this repository's note that it ignores `statement_timeout`, and it is not yet

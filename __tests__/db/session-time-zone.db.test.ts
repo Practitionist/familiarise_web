@@ -10,9 +10,9 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client, Pool, type PoolConfig } from "pg";
 
-import { utcSession } from "../../lib/db/utc-session";
+import { utcPoolConfig } from "../../lib/db/utc-session";
 import prisma from "../../lib/prisma";
 import { applySidecarStatements } from "../../scripts/db/apply-sidecar-statements";
 import {
@@ -113,16 +113,20 @@ it("PrismaPg hands its start-up options to the server", async () => {
 });
 
 describe("a URL that carries its own start-up options", () => {
-  const withOptions = (options: string) => {
+  /** DATABASE_URL with each value appended as its own `options` parameter. */
+  const withOptions = (...values: string[]) => {
     const url = new URL(process.env.DATABASE_URL ?? "");
-    url.searchParams.set("options", options);
+    for (const value of values) url.searchParams.append("options", value);
     return url.toString();
   };
 
-  async function sessionOf(config: {
-    connectionString: string | undefined;
-    options: string;
-  }) {
+  /** The session zone, its statement_timeout, and how a stored 10:00 UTC reads back. */
+  async function sessionOf(config: PoolConfig) {
+    const { userId } = await seedUser();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { banExpires: INSTANT },
+    });
     const client = new PrismaClient({
       adapter: new PrismaPg({ ...config, max: 1 }),
     });
@@ -133,9 +137,14 @@ describe("a URL that carries its own start-up options", () => {
       const [timeout] = await client.$queryRawUnsafe<
         { statement_timeout: string }[]
       >("SHOW statement_timeout");
+      const read = await client.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { banExpires: true },
+      });
       return {
         zone: tz.sessionZone,
         statementTimeout: timeout.statement_timeout,
+        banExpires: read.banExpires?.toISOString(),
       };
     } finally {
       await client.$disconnect();
@@ -144,23 +153,40 @@ describe("a URL that carries its own start-up options", () => {
 
   it("replaces the configured UTC option when handed to the driver as it is", async () => {
     const session = await sessionOf({
-      connectionString: withOptions("-c timezone=Asia/Kolkata"),
+      connectionString: withOptions("", "-c timezone=Asia/Kolkata"),
       options: "-c timezone=UTC",
     });
     expect(session.zone).toBe("Asia/Kolkata");
+    expect(session.banExpires).toBe("2026-12-02T15:30:00.000Z");
   });
 
-  it("opens a UTC session through utcSession and keeps its other settings", async () => {
+  it("is refused when an empty first options value hides another zone in the last", () => {
+    expect(() =>
+      utcPoolConfig({
+        connectionString: withOptions("", "-c timezone=Asia/Kolkata"),
+      }),
+    ).toThrow('"Asia/Kolkata"');
+  });
+
+  it("opens a UTC session that keeps an unrelated option and round-trips an instant", async () => {
     const session = await sessionOf(
-      utcSession(withOptions("-c statement_timeout=5000")),
+      utcPoolConfig({
+        connectionString: withOptions("-c statement_timeout=5000"),
+      }),
     );
-    expect(session).toEqual({ zone: "UTC", statementTimeout: "5s" });
+    expect(session).toEqual({
+      zone: "UTC",
+      statementTimeout: "5s",
+      banExpires: INSTANT.toISOString(),
+    });
   });
 
-  it("is refused by utcSession when it names another zone", () => {
-    expect(() => utcSession(withOptions("-c timezone=Asia/Kolkata"))).toThrow(
-      '"Asia/Kolkata"',
-    );
+  it("is refused when it names another zone", () => {
+    expect(() =>
+      utcPoolConfig({
+        connectionString: withOptions("-c timezone=Asia/Kolkata"),
+      }),
+    ).toThrow('"Asia/Kolkata"');
   });
 });
 

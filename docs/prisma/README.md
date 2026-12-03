@@ -82,9 +82,11 @@ no other zone of its own, and names the fix for each.
 
 `lib/prisma.ts` also asks for UTC in the connection's start-up options, which a
 direct connection (local Postgres, CI) honours. The driver lets a URL's own
-`options` replace the configured one, so `utcSession` (`lib/db/utc-session.ts`)
-writes UTC into a `DATABASE_URL` that carries any, and refuses to start on one
-that names another zone. Supabase's transaction pooler
+`options` replace the configured one, and where a key repeats it takes the last
+value. So `utcPoolConfig` (`lib/db/utc-session.ts`) parses `DATABASE_URL` with
+the driver's own parser, puts UTC last in the options the driver would send,
+and hands the pool the parsed settings instead of the URL. It refuses to start
+when those options name another zone. Supabase's transaction pooler
 drops it, as read from Supavisor's source (not yet observed on a deploy), so the
 database setting is what covers production. Code never runs
 `SET TIME ZONE`: through the transaction pooler a session-level setting stays on
