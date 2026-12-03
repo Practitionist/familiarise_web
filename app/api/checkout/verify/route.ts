@@ -26,6 +26,12 @@ import {
   nextSessionAhead,
 } from "@/lib/appointments/calendar-links";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
+import { scheduleAfter } from "@/lib/api/after-safe";
+import {
+  confirmDeadline,
+  confirmGatewayTimeout,
+  settledBy,
+} from "@/lib/payments/checkout/request-deadline";
 
 /**
  * #1586 P1-J07/J08 — what the buyer's booking actually is once the money is
@@ -165,6 +171,7 @@ async function buyerCalendarLinks(
 }
 
 export async function GET(req: NextRequest) {
+  const deadline = confirmDeadline();
   try {
     const razorpayClient = getRazorpayClient();
     // ?sync=true drives routeCapturedPayment, so a banned or revoked session must not reach it.
@@ -231,33 +238,38 @@ export async function GET(req: NextRequest) {
         syncRetryAfter = Number(limited.headers.get("Retry-After")) || null;
       }
     }
+    // Each gateway read waits at most 8 s of the 18 s; with under 1 s left it is not made.
+    const orderWait = confirmGatewayTimeout(deadline);
     if (
       shouldSync &&
       syncRetryAfter === null &&
+      orderWait !== null &&
       payment.paymentStatus === "PENDING" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
       try {
-        // Bounded like every other SDK call: a hung gateway must not hold
-        // the buyer's poll (or this instance) open.
-        const rzpOrder = await withRazorpaySdkTimeout("orders.fetch", () =>
-          razorpayClient.orders.fetch(paymentIntent),
+        const rzpOrder = await withRazorpaySdkTimeout(
+          "orders.fetch",
+          () => razorpayClient.orders.fetch(paymentIntent),
+          orderWait,
         );
-        if (rzpOrder.status === "paid") {
+        const paymentsWait = confirmGatewayTimeout(deadline);
+        if (rzpOrder.status === "paid" && paymentsWait !== null) {
           // Resolve the captured payment so the parity check sees gateway
           // truth. The app writes its notes on the order, so the order's are
           // handed on; the payment's stand in only when the order has none.
           const orderPayments = await withRazorpaySdkTimeout(
             "orders.fetchPayments",
             () => razorpayClient.orders.fetchPayments(paymentIntent),
+            paymentsWait,
           );
           const captured = orderPayments.items?.find(
             (p) => p.status === "captured",
           );
 
           const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
-          await routeCapturedPayment({
+          const pipeline = routeCapturedPayment({
             orderId: paymentIntent,
             notes:
               Object.keys(orderNotes).length > 0
@@ -275,10 +287,22 @@ export async function GET(req: NextRequest) {
             },
           });
 
-          // Re-read the whole graph: bookingState below reads the request
-          // status and the occurrences the pipeline just flipped (#1586).
-          const updated = await loadVerifyPayment(paymentIntent);
-          if (updated) payment = updated;
+          if (await settledBy(pipeline, deadline)) {
+            // Re-read the whole graph: bookingState below reads the request
+            // status and the occurrences the pipeline just flipped.
+            const updated = await loadVerifyPayment(paymentIntent);
+            if (updated) payment = updated;
+          } else {
+            // Past 18 s the poll answers PENDING and the same run finishes
+            // after it; a later poll or the webhook finds it done or deferred.
+            void scheduleAfter(
+              () =>
+                pipeline.catch((error: unknown) => {
+                  if (!isCaptureDeferred(error)) throw error;
+                }),
+              "checkout.verify-sync-pipeline",
+            );
+          }
         }
       } catch (syncError) {
         // Non-fatal: the webhook and the stuck-event sweeper remain the durable

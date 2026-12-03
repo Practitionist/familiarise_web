@@ -1,5 +1,6 @@
 // One deadline per checkout request, shared by every stage from route entry:
 // the checks end by 12 s, the gateway order waits at most 6 s, the commit gets the rest.
+// The confirm routes answer by 18 s, each gateway read waiting at most 8 s.
 
 import type { RunDeadline } from "@/lib/cron/run-deadline";
 import type { LockRetryConfig } from "@/utils/appointmentlock";
@@ -177,4 +178,53 @@ export function commitTxOptions(
 /** Inside the commit, before its first statement: a connection that arrived past the deadline writes nothing. */
 export function assertTimeForCommit(deadline: CheckoutDeadline): void {
   if (deadline()) throw new CheckoutDeadlineError("the booking commit");
+}
+
+/** A confirm request (verify-signature, verify ?sync=true) answers by then, under the ~26 s edge 504. */
+export const CONFIRM_REQUEST_DEADLINE_MS = 18_000;
+
+/** One gateway read's longest wait on a confirm route. */
+export const CONFIRM_GATEWAY_CALL_MAX_MS = 8_000;
+
+// A gateway read left less than this is not started.
+const CONFIRM_GATEWAY_FLOOR_MS = 1_000;
+
+/** When a confirm request must answer (ms epoch). */
+export type ConfirmDeadline = { until: number };
+
+export function confirmDeadline(
+  startedAt: number = Date.now(),
+): ConfirmDeadline {
+  return { until: startedAt + CONFIRM_REQUEST_DEADLINE_MS };
+}
+
+/** A confirm route's gateway read wait: at most 8 s of what is left; null when under 1 s is left. */
+export function confirmGatewayTimeout(
+  deadline: ConfirmDeadline,
+): number | null {
+  const left = deadline.until - Date.now();
+  if (left < CONFIRM_GATEWAY_FLOOR_MS) return null;
+  return Math.min(CONFIRM_GATEWAY_CALL_MAX_MS, left);
+}
+
+/**
+ * Waits for `work` until the confirm deadline: true once it resolved, its
+ * error if it failed in time, false if it is still running then.
+ */
+export async function settledBy(
+  work: Promise<unknown>,
+  deadline: ConfirmDeadline,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cut = new Promise<false>((resolve) => {
+    timer = setTimeout(
+      () => resolve(false),
+      Math.max(0, deadline.until - Date.now()),
+    );
+  });
+  try {
+    return await Promise.race([work.then(() => true as const), cut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
