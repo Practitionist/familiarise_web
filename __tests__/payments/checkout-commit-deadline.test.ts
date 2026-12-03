@@ -2,8 +2,9 @@
  * @jest-environment node
  */
 
-// On a rail with no gateway order, the booking commit re-checks the request
-// deadline when its transaction actually starts, after the connection wait.
+// The booking commit ends by the request deadline on every rail: each attempt
+// gets what is left, a serialization retry needs 3 s of it, and an attempt
+// whose connection arrives past the deadline starts no statement.
 
 const T0 = Date.UTC(2026, 11, 1, 9);
 const clock = { now: T0 };
@@ -27,15 +28,17 @@ import type { CheckoutCommitInput } from "../../lib/payments/checkout/commit/typ
 import {
   checkoutDeadline,
   CheckoutDeadlineError,
-  CHECKOUT_PRE_COMMIT_DEADLINE_MS,
-  commitConnectionWait,
   type CheckoutDeadline,
 } from "../../lib/payments/checkout/request-deadline";
 
-type TxOptions = { maxWait?: number; isolationLevel?: string };
+type TxOptions = {
+  maxWait?: number;
+  timeout?: number;
+  isolationLevel?: string;
+};
 
-/** The ₹1,500 wallet commit's input; only what runs before its first statement matters here. */
-function walletCommit(commitDeadline: CheckoutDeadline | null) {
+/** A ₹1,500 card commit's input; only what runs before its first statement matters here. */
+function cardCommit(deadline: CheckoutDeadline) {
   const input: Partial<CheckoutCommitInput> = {
     validatedData: {
       appointmentType: "CONSULTATION",
@@ -44,9 +47,8 @@ function walletCommit(commitDeadline: CheckoutDeadline | null) {
     hostTimeEntries: [],
     learnerTimes: [],
     perAttemptTtl: 60_000,
-    checkoutTxTimeoutMs: 25_000,
     priced: { amount: 150_000 } as CheckoutCommitInput["priced"],
-    commitDeadline,
+    deadline,
   };
   return commitCheckout(input as CheckoutCommitInput);
 }
@@ -71,69 +73,79 @@ beforeEach(() => {
   jest.clearAllMocks();
   clock.now = T0;
   jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+  // The retry helper's backoff spends the request clock instead of real time.
+  jest.spyOn(Math, "random").mockReturnValue(0);
+  jest.spyOn(global, "setTimeout").mockImplementation(((
+    resolve: () => void,
+    ms: number,
+  ) => {
+    clock.now += ms;
+    resolve();
+    return 0;
+  }) as unknown as typeof setTimeout);
 });
 afterEach(() => jest.restoreAllMocks());
 
-it("a renewal at 15.9 s whose connection arrives at 17.1 s starts no statement and answers the deadline", async () => {
+it("an order minted at 11 s commits on what is left of the 22 s", async () => {
   const deadline = checkoutDeadline(T0);
-  clock.now = T0 + 15_900;
-  connectionWaitOf(1_200);
+  clock.now = T0 + 11_000;
+  connectionWaitOf(10);
 
-  await expect(walletCommit(deadline)).rejects.toBeInstanceOf(
-    CheckoutDeadlineError,
-  );
+  await expect(cardCommit(deadline)).rejects.toThrow("first statement reached");
 
-  expect(lockHostTimeInTx).not.toHaveBeenCalled();
-  const options = $transaction.mock.calls[0][1] as TxOptions;
-  expect(options).toMatchObject({
-    maxWait: 50,
+  expect($transaction.mock.calls[0][1] as TxOptions).toEqual({
+    maxWait: 2_000,
+    timeout: 9_000,
     isolationLevel: "Serializable",
   });
 });
 
-it("a retried attempt whose connection arrives past the deadline starts no statement", async () => {
+it("a card commit whose connection arrives past the deadline starts no statement", async () => {
   const deadline = checkoutDeadline(T0);
-  clock.now = T0 + 15_000;
-  $transaction
-    .mockImplementationOnce(async () => {
-      clock.now += 500;
-      throw writeConflict();
-    })
-    .mockImplementationOnce(async (fn: (tx: object) => Promise<unknown>) => {
-      clock.now += 1_000;
-      return fn({});
-    });
+  clock.now = T0 + 18_000;
+  connectionWaitOf(4_100);
 
-  await expect(walletCommit(deadline)).rejects.toBeInstanceOf(
+  await expect(cardCommit(deadline)).rejects.toBeInstanceOf(
     CheckoutDeadlineError,
   );
 
-  expect($transaction).toHaveBeenCalledTimes(2);
   expect(lockHostTimeInTx).not.toHaveBeenCalled();
 });
 
-it("a minted gateway order still commits after the deadline, on Prisma's own wait", async () => {
-  clock.now = T0 + 15_900;
-  connectionWaitOf(1_200);
+it("a write conflict with under 3 s left is not retried", async () => {
+  const deadline = checkoutDeadline(T0);
+  clock.now = T0 + 18_000;
+  $transaction.mockImplementationOnce(async () => {
+    clock.now += 1_000;
+    throw writeConflict();
+  });
 
-  await expect(walletCommit(null)).rejects.toThrow("first statement reached");
+  await expect(cardCommit(deadline)).rejects.toBeInstanceOf(
+    CheckoutDeadlineError,
+  );
 
-  expect(lockHostTimeInTx).toHaveBeenCalledTimes(1);
-  expect(($transaction.mock.calls[0][1] as TxOptions).maxWait).toBeUndefined();
+  expect($transaction).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  [10_000, 2_000],
-  [4_000, 2_000],
-  [3_000, 1_500],
-  [1, 1],
-  [-500, 1],
-])(
-  "with %i ms left the commit waits at most %i ms for a connection",
-  (left, maxWait) => {
-    const deadline = checkoutDeadline(
-      clock.now + left - CHECKOUT_PRE_COMMIT_DEADLINE_MS,
+it("a write conflict with 3 s left is retried on what remains", async () => {
+  const deadline = checkoutDeadline(T0);
+  clock.now = T0 + 18_000;
+  $transaction
+    .mockImplementationOnce(async () => {
+      clock.now += 900;
+      throw writeConflict();
+    })
+    .mockImplementationOnce(async (fn: (tx: object) => Promise<unknown>) =>
+      fn({}),
     );
-    expect(commitConnectionWait(deadline)).toBe(maxWait);
-  },
-);
+
+  await expect(cardCommit(deadline)).rejects.toThrow("first statement reached");
+
+  expect($transaction).toHaveBeenCalledTimes(2);
+  // 18 s + 900 ms of the first attempt + its 50 ms backoff.
+  expect($transaction.mock.calls[1][1] as TxOptions).toEqual({
+    maxWait: 1_525,
+    timeout: 1_525,
+    isolationLevel: "Serializable",
+  });
+});

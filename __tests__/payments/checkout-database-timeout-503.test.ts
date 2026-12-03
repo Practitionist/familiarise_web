@@ -77,6 +77,7 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { DriverAdapterError } from "@prisma/driver-adapter-utils";
 import { POST } from "../../app/api/checkout/route";
+import { CHECKOUT_REQUEST_DEADLINE_MS } from "../../lib/payments/checkout/request-deadline";
 import {
   busyRetryToast,
   fetchCheckoutWithBusyRetry,
@@ -215,13 +216,17 @@ describe("a database timeout before the booking commits answers a typed 503", ()
   it("the booking transaction past its timeout: rolled back, the minted order retired", async () => {
     calculateAmountAndValidate.mockResolvedValueOnce(PRICED);
     revalidateInsideLock.mockResolvedValueOnce(null);
-    $transaction.mockRejectedValueOnce(expiredTransaction(25_000, 25_040));
+    $transaction.mockRejectedValueOnce(expiredTransaction(9_000, 9_040));
 
     const res = await POST(consultationCheckout());
 
-    expect($transaction).toHaveBeenCalledWith(
-      expect.any(Function),
-      expect.objectContaining({ timeout: 25_000 }),
+    // The commit's connection wait and run end by the request deadline.
+    const limits = $transaction.mock.calls[0][1] as {
+      maxWait: number;
+      timeout: number;
+    };
+    expect(limits.maxWait + limits.timeout).toBeLessThanOrEqual(
+      CHECKOUT_REQUEST_DEADLINE_MS,
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);

@@ -135,6 +135,26 @@ export class PaymentError extends Error {
   }
 }
 
+/** Our own bound on a gateway call ran out; the call itself may still complete at the gateway. */
+export class GatewayCallTimeoutError extends Error {
+  constructor(
+    readonly op: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`Razorpay SDK ${op} timed out after ${timeoutMs}ms`);
+    this.name = "GatewayCallTimeoutError";
+  }
+}
+
+/** A gateway call that failed because our wait ran out, bare or wrapped by the gateway's error mapper. */
+export function isGatewayCallTimeout(error: unknown): boolean {
+  return (
+    error instanceof GatewayCallTimeoutError ||
+    (error instanceof PaymentError &&
+      error.originalError instanceof GatewayCallTimeoutError)
+  );
+}
+
 export class RefundError extends Error {
   constructor(
     message: string,

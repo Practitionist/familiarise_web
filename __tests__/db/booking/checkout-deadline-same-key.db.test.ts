@@ -35,7 +35,7 @@ jest.mock("../../../lib/payments/checkout/request-deadline", () => {
       if (!mockSpentDeadline.next) return actual.checkoutDeadline(startedAt);
       mockSpentDeadline.next = false;
       return actual.checkoutDeadline(
-        Date.now() - actual.CHECKOUT_PRE_COMMIT_DEADLINE_MS - 1_000,
+        Date.now() - actual.CHECKOUT_REQUEST_DEADLINE_MS - 1_000,
       );
     },
   };
