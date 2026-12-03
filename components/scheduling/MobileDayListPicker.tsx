@@ -28,6 +28,7 @@ import {
 import type { JustTakenReason } from "@/lib/scheduling/week-grid-model";
 import { SLOT_STATUS_TOKENS } from "@/lib/scheduling/interval-status-tokens";
 import { useJustTaken } from "@/lib/scheduling/use-just-taken";
+import { noLengthFreeInTwoWeeks } from "@/lib/scheduling/no-free-time";
 import { cn } from "@/utils/tailwind";
 
 export interface MobileDayListPickerProps {
@@ -76,7 +77,9 @@ function NoTimesNote({
   quotaLine,
   someDayHasTimes,
   canNext,
+  sessionMinutes,
 }: Readonly<{
+  sessionMinutes: number;
   limitIsWhy: boolean;
   horizonIsWhy: boolean;
   quotaLine: string | null;
@@ -95,13 +98,10 @@ function NoTimesNote({
       </div>
     );
   }
-  let note = "No free times in these two weeks.";
+  let note = noLengthFreeInTwoWeeks(sessionMinutes, canNext);
   if (horizonIsWhy) note = BEYOND_HORIZON.hint;
   else if (someDayHasTimes)
     note = "No free times on this day. Pick another day.";
-  else if (canNext) {
-    note = "No free times in these two weeks. Try the next two weeks.";
-  }
   return <p className="text-sm text-muted-foreground">{note}</p>;
 }
 
@@ -455,6 +455,7 @@ export function MobileDayListPicker({
               quotaLine={quotaLine}
               someDayHasTimes={days.some((day) => day.starts.length > 0)}
               canNext={canNext}
+              sessionMinutes={sessionMinutes}
             />
           )}
 
