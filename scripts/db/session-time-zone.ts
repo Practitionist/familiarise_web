@@ -10,6 +10,8 @@ export type RunQuery = (sql: string) => Promise<Record<string, unknown>[]>;
 export interface SessionTimeZone {
   /** `SHOW timezone` on the connection that ran the query. */
   sessionZone: string;
+  /** Where that value came from: `pg_settings.source`, such as client, session, database user, user or database. */
+  sessionZoneSource: string;
   /** The `ALTER DATABASE … SET timezone` value for this database, or null when unset. */
   databaseZone: string | null;
   database: string;
@@ -41,6 +43,7 @@ const DATABASE_OID =
 
 export const SESSION_TIME_ZONE_SQL = `
   SELECT current_setting('TimeZone') AS "sessionZone",
+         (SELECT source FROM pg_settings WHERE name = 'TimeZone') AS "sessionZoneSource",
          current_database()::text AS "database",
          session_user::text AS "role",
          ${zoneSetting("0", DATABASE_OID)} AS "databaseZone",
@@ -57,6 +60,7 @@ export async function readSessionTimeZone(
   const [row] = await run(SESSION_TIME_ZONE_SQL);
   return {
     sessionZone: String(row?.sessionZone ?? ""),
+    sessionZoneSource: String(row?.sessionZoneSource ?? ""),
     databaseZone: text(row?.databaseZone),
     database: String(row?.database ?? ""),
     role: String(row?.role ?? ""),
@@ -96,20 +100,33 @@ function roleProblems(tz: SessionTimeZone): string[] {
   return problems;
 }
 
+/** What set the session's zone, from `pg_settings.source`, and its fix. */
+function sessionCause(source: string): string {
+  switch (source) {
+    case "user":
+    case "database user":
+      return "The role setting reported below sets it; reset that.";
+    case "client":
+      return (
+        "A start-up option on this connection sets it (the client's `options` or PGOPTIONS); " +
+        "remove it, then reconnect."
+      );
+    case "session":
+      return "A SET on this connection sets it; nothing may set the zone per session.";
+    default:
+      return FIX;
+  }
+}
+
 /** One line per problem; empty when the session, the database and the role are all UTC. */
 export function sessionTimeZoneProblems(tz: SessionTimeZone): string[] {
   const roles = roleProblems(tz);
-  const roleSetsSession = !isUtcZone(
-    tz.roleDatabaseZone ?? tz.roleZone ?? "UTC",
-  );
   const problems: string[] = [];
   if (!isUtcZone(tz.sessionZone)) {
     problems.push(
       `this session's time zone is "${tz.sessionZone}", not UTC: the Prisma pg adapter drops the ` +
         `offset of every timestamp, so each instant read or written on it is off by that zone's offset. ` +
-        (roleSetsSession
-          ? "The role setting reported below sets it; reset that."
-          : FIX),
+        sessionCause(tz.sessionZoneSource),
     );
   }
   if (!isUtcZone(tz.databaseZone)) {

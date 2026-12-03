@@ -157,7 +157,10 @@ Three pieces set and check it.
    every-database one here, but the check reports both, since the every-database
    one still reaches the role's other databases. Each failure names its
    fix: `npm run db:sidecars` for the database, and for a role
-   `ALTER ROLE … RESET timezone`, which the sidecars cannot clear. On a direct
+   `ALTER ROLE … RESET timezone`, which the sidecars cannot clear. A non-UTC
+   session is blamed on where `pg_settings.source` says its zone came from (a
+   start-up option, a `SET`, a role or the database), never on a default the
+   live value did not come from. On a direct
    connection the start-up option makes the session UTC whatever the database
    and the role say, so the catalog halves are what prove the setting there
    (CI's `db-guards`). Through the pooled `DATABASE_URL` (the owner's

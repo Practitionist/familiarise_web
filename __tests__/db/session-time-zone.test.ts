@@ -13,14 +13,19 @@ import {
 const tz = (
   sessionZone: string,
   databaseZone: string | null,
-  role: { roleZone?: string | null; roleDatabaseZone?: string | null } = {},
+  extra: {
+    roleZone?: string | null;
+    roleDatabaseZone?: string | null;
+    source?: string;
+  } = {},
 ) => ({
   sessionZone,
+  sessionZoneSource: extra.source ?? "configuration file",
   databaseZone,
   database: "postgres",
   role: "app_user",
-  roleZone: role.roleZone ?? null,
-  roleDatabaseZone: role.roleDatabaseZone ?? null,
+  roleZone: extra.roleZone ?? null,
+  roleDatabaseZone: extra.roleDatabaseZone ?? null,
 });
 
 describe("sessionTimeZoneProblems", () => {
@@ -51,9 +56,13 @@ describe("sessionTimeZoneProblems", () => {
 
   it("names the database-scoped role reset, and sends a pooled session's problem to it", () => {
     const problems = sessionTimeZoneProblems(
-      tz("Asia/Kolkata", "UTC", { roleDatabaseZone: "Asia/Kolkata" }),
+      tz("Asia/Kolkata", "UTC", {
+        roleDatabaseZone: "Asia/Kolkata",
+        source: "database user",
+      }),
     );
     expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain("role setting reported below sets it");
     for (const p of problems) expect(p).not.toContain("db:sidecars");
     expect(problems.join("\n")).toContain(
       'ALTER ROLE "app_user" IN DATABASE "postgres" RESET timezone',
@@ -65,6 +74,7 @@ describe("sessionTimeZoneProblems", () => {
       tz("Asia/Kolkata", "UTC", {
         roleZone: "Asia/Kolkata",
         roleDatabaseZone: "UTC",
+        source: "client",
       }),
     );
     expect(problems).toHaveLength(2);
@@ -75,12 +85,32 @@ describe("sessionTimeZoneProblems", () => {
     );
     expect(problems[1]).not.toContain("for every session it opens");
   });
+
+  it("names the session zone's actual source, not a role default that differs from it", () => {
+    const fromClient = sessionTimeZoneProblems(
+      tz("Asia/Kolkata", "UTC", {
+        roleDatabaseZone: "Europe/Berlin",
+        source: "client",
+      }),
+    );
+    expect(fromClient[0]).toContain("start-up option");
+    expect(fromClient[0]).not.toContain("role setting");
+    expect(fromClient[0]).not.toContain("db:sidecars");
+    expect(fromClient[1]).toContain('"Europe/Berlin"');
+
+    const fromSet = sessionTimeZoneProblems(
+      tz("Asia/Kolkata", "UTC", { source: "session" }),
+    );
+    expect(fromSet[0]).toContain("SET");
+    expect(fromSet[0]).not.toContain("db:sidecars");
+  });
 });
 
 it("reads the database setting as null when the row carries none", async () => {
   const read = await readSessionTimeZone(async () => [
     {
       sessionZone: "UTC",
+      sessionZoneSource: "database",
       databaseZone: null,
       database: "ci",
       role: "postgres",
@@ -90,6 +120,7 @@ it("reads the database setting as null when the row carries none", async () => {
   ]);
   expect(read).toEqual({
     sessionZone: "UTC",
+    sessionZoneSource: "database",
     databaseZone: null,
     database: "ci",
     role: "postgres",

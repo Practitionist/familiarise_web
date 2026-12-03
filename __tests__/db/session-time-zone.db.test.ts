@@ -352,13 +352,14 @@ it("join and query loading agree on nested instants only on a UTC session", asyn
 });
 
 describe("a session in Asia/Kolkata", () => {
-  it("is reported by the check, naming the fix", async () => {
+  it("is reported by the check, naming its SET as the cause", async () => {
     const tz = await readSessionTimeZone((sql) => kolkata.$queryRawUnsafe(sql));
     expect(tz.sessionZone).toBe("Asia/Kolkata");
+    expect(tz.sessionZoneSource).toBe("session");
     const problems = sessionTimeZoneProblems(tz);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('"Asia/Kolkata", not UTC');
-    expect(problems[0]).toContain("npm run db:sidecars");
+    expect(problems[0]).toContain("SET");
   });
 
   it("reads a correctly stored timestamptz 5.5 hours late", async () => {
@@ -487,5 +488,26 @@ describe("a login role with its own time zone", () => {
     expect(tz.sessionZone).toBe("Asia/Kolkata");
     expect(problems).toHaveLength(2);
     for (const p of problems) expect(p).not.toContain("db:sidecars");
+  });
+
+  it("names a start-up option as the session's cause when the role's default here differs", async () => {
+    const [{ database }] = await prisma.$queryRaw<{ database: string }[]>`
+      SELECT current_database()::text AS "database"`;
+    await prisma.$executeRawUnsafe(
+      `ALTER ROLE "${role}" IN DATABASE "${database}" SET timezone TO 'Europe/Berlin'`,
+    );
+    try {
+      const { tz, problems } = await checkAs("-c timezone=Asia/Kolkata");
+      expect(tz.sessionZone).toBe("Asia/Kolkata");
+      expect(tz.sessionZoneSource).toBe("client");
+      expect(tz.roleDatabaseZone).toBe("Europe/Berlin");
+      expect(problems[0]).toContain("start-up option");
+      expect(problems[0]).not.toContain("role setting");
+      expect(problems.join("\n")).toContain('"Europe/Berlin"');
+    } finally {
+      await prisma.$executeRawUnsafe(
+        `ALTER ROLE "${role}" IN DATABASE "${database}" RESET timezone`,
+      );
+    }
   });
 });
