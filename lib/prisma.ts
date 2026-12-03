@@ -62,8 +62,8 @@ if (onNetlify() && !IS_NEXT_BUILD && !PG_POOL_MAX.success) {
   );
 }
 
-// Sessions must be UTC: the adapter drops every timestamp's offset. The transaction
-// pooler drops this start-up option; prisma/sql/database-settings.sql covers it there.
+// The adapter rewrites every timestamptz offset to +00:00 (normalize_timestamptz), so it is
+// right only on a UTC session; prisma/sql/database-settings.sql covers the pooler, which drops this.
 const poolConfig = utcPoolConfig({
   // Use pooled connection (DATABASE_URL) for runtime queries to avoid connection exhaustion
   // DIRECT_URL is only for migrations (handled by prisma.config.ts)

@@ -128,7 +128,8 @@ Three pieces set and check it.
    new database. A check that passes through the pooler samples one backend and
    does not prove the others recycled; that is verified apart from it, by
    finding no client backend in `pg_stat_activity` whose `backend_start` is
-   older than the sidecar (`docs/prisma/README.md`). It is the one setting every new backend sees,
+   older than a cutoff taken after the sidecar committed, read by a role that
+   sees every backend's details (`docs/prisma/README.md`). It is the one setting every new backend sees,
    whatever the pooler does with the client's start-up packet.
 2. **The start-up option.** `lib/prisma.ts` asks for `-c timezone=UTC` in the
    pool's start-up options, and `PrismaPg` hands its config to `pg.Pool`
@@ -137,8 +138,13 @@ Three pieces set and check it.
    key resolves to its last value. So `utcPoolConfig` (`lib/db/utc-session.ts`)
    parses `DATABASE_URL` with `pg-connection-string`, the parser `pg` itself
    uses, and merges it as `pg` does. It then puts UTC last in the resulting
-   options and gives the pool those parsed settings, never the raw URL. It
-   throws at start-up when the options name another zone.
+   options and gives the pool a fixed allowlist of the parsed fields (host,
+   port, user, password, database, the SSL fields, `application_name`,
+   `options`), never the raw URL, so a nested `connectionString` or a
+   client-only key cannot reach `pg`. It throws at start-up when the options
+   name another zone or any of those fields holds a NUL byte. `DATABASE_URL` is
+   the owner's configuration: a deliberately malformed value is a follow-up,
+   while a documented Supabase URL that opens a non-UTC session is blocking.
    Supabase's transaction pooler (Supavisor, port 6543) drops start-up options
    other than `search_path`: that is read from Supavisor's source and matches
    this repository's note that it ignores `statement_timeout`, and it is not yet

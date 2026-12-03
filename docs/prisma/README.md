@@ -56,7 +56,8 @@ in the build sees it, because the build only generates the Prisma client.
 ## The database time zone is UTC
 
 Every database session must run in UTC. The Prisma driver adapter
-(`@prisma/adapter-pg`) drops the offset of every timestamp it reads and writes,
+(`@prisma/adapter-pg`) rewrites the offset of every `timestamptz` it reads to
+`+00:00` (its `normalize_timestamptz`) and writes instants without an offset,
 so on a session in another zone each instant moves by that zone's offset. On an
 `Asia/Kolkata` session a webinar starting at 10:00 UTC is read as 15:30 UTC and
 its sales cutoff and refund clock run 5.5 hours late, while a time the
@@ -75,11 +76,17 @@ the Supabase dashboard, or wait for its backends to recycle.
 
 A pass of the check through the pooled URL is a sample: it reads the one
 backend that query landed on, so it does not show that every backend has
-recycled. Verify recycling separately. Note the time the sidecar ran, then,
-on a direct connection or the Supabase MCP, confirm that no client backend on
-the database is older:
-`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND backend_start < '<time the sidecar ran>'`
-returns 0. Only then does the sampled pass stand for every pooled session. On a
+recycled. Verify recycling separately. Take the cutoff after the sidecar's
+transaction has committed (`SELECT now()` on a new connection once
+`db:sidecars` has returned): a backend opened between the statement and the
+commit started before the setting was visible, and a cutoff taken at the start
+would miss it. Then confirm that no client backend on the database is older:
+`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND backend_start < '<cutoff>'`
+returns 0. Run it as a role that sees every backend's details, such as a
+superuser, the database owner or a member of `pg_read_all_stats`. Another
+role still sees the rows of other roles' backends but with `backend_start` and
+`backend_type` hidden, so the count reads 0 whatever is open. Only then does
+the sampled pass stand for every pooled session. On a
 new project, apply the sidecar before any traffic so no older backend exists. Where every session already ran
 in UTC, as on today's shared database, an older backend is already correct and
 the statement only pins that. The
@@ -91,9 +98,25 @@ no other zone of its own, and names the fix for each.
 direct connection (local Postgres, CI) honours. The driver lets a URL's own
 `options` replace the configured one, and where a key repeats it takes the last
 value. So `utcPoolConfig` (`lib/db/utc-session.ts`) parses `DATABASE_URL` with
-the driver's own parser, puts UTC last in the options the driver would send,
-and hands the pool the parsed settings instead of the URL. It refuses to start
-when those options name another zone. Supabase's transaction pooler
+the driver's own parser and hands the pool a fixed allowlist of its fields,
+never the URL: `host`, `port`, `user`, `password`, `database`, the SSL fields
+(`ssl`, which the parser derives from `sslmode`, and `sslcert`, `sslkey`,
+`sslrootcert`), `application_name` and `options`, with UTC put last in the
+options. Every other key is dropped. Supabase's `pgbouncer=true` and
+`connection_limit=1` were never read by the driver and still are not; a URL's
+`statement_timeout`, `query_timeout` and the driver's other client settings,
+which the driver used to take from the URL, now come from `lib/prisma.ts` only;
+and a nested `connectionString`, `connection` or `stream` can no longer reach
+the driver. It refuses to start when the options name another zone, or when
+any of those fields holds a NUL byte, which the driver would treat as the end
+of that start-up field and send the rest as another setting.
+
+The threat model: `DATABASE_URL` is the owner's own configuration, like an API
+key. A finding that needs a deliberately malformed value is a follow-up; a
+documented Supabase URL that opens a non-UTC session is a blocking bug. The
+primary guard is the database-level setting above (Supabase documents
+`alter database postgres set timezone to …`), and the start-up option protects
+direct connections. Supabase's transaction pooler
 drops it, as read from Supavisor's source (not yet observed on a deploy), so the
 database setting is what covers production. Code never runs
 `SET TIME ZONE`: through the transaction pooler a session-level setting stays on
