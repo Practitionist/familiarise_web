@@ -5,7 +5,13 @@ import { ScheduleType } from "@prisma/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "components/ui/use-toast";
 import { ToastAction } from "components/ui/toast";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { TConsultantProfile } from "types/consultant";
 import { useTimezone } from "@/hooks/useTimezone";
 import {
@@ -146,14 +152,32 @@ export function useConsultantSettingsForm(
   >(null);
   useEffect(() => () => dismissReloadFailed?.(), [dismissReloadFailed]);
 
-  // The digest is not taken from a refetched profile: it changes only with the
-  // whole form (`loadLatest`), so a save from these hours stays checked against what was loaded.
+  // Set by every hours edit, cleared when a whole profile's hours are installed.
+  const hoursEdited = useRef(false);
+
+  /** Puts one profile's rows, schedule type and digest in the form together. */
+  const installHours = useCallback(
+    (profile: TConsultantProfile, zone: string) => {
+      hoursEdited.current = false;
+      setWeeklySlots(getInitialWeeklySlots(profile));
+      setCustomSlots(getInitialCustomSlots(profile, zone));
+      setScheduleType(profile.scheduleType);
+      setFormData((prev) =>
+        prev.scheduleType === profile.scheduleType
+          ? prev
+          : { ...prev, scheduleType: profile.scheduleType },
+      );
+      setAvailabilityDigest(profile.availabilityDigest);
+    },
+    [],
+  );
+
+  // An untouched form takes a refetched profile's hours whole; an edited one
+  // keeps its draft and the digest it was made from until it is reloaded or reset.
   useEffect(() => {
-    if (!timezoneLoading && timezone) {
-      setWeeklySlots(getInitialWeeklySlots(consultant));
-      setCustomSlots(getInitialCustomSlots(consultant, timezone));
-    }
-  }, [consultant, timezone, timezoneLoading]);
+    if (timezoneLoading || !timezone || hoursEdited.current) return;
+    installHours(consultant, timezone);
+  }, [consultant, timezone, timezoneLoading, installHours]);
 
   useEffect(() => {
     if (!scheduleSwitch) return;
@@ -291,6 +315,7 @@ export function useConsultantSettingsForm(
         });
         return;
       }
+      hoursEdited.current = true;
       React.startTransition(() => {
         setScheduleType(scheduleTypeValue);
         setFormData((prev) => ({ ...prev, scheduleType: scheduleTypeValue }));
@@ -307,6 +332,7 @@ export function useConsultantSettingsForm(
 
   const handleAddSlot = useCallback(
     (day: string) => {
+      hoursEdited.current = true;
       React.startTransition(() => {
         const updateSlots = (prev: SlotsType) => ({
           ...prev,
@@ -332,6 +358,7 @@ export function useConsultantSettingsForm(
       field: "startTime" | "endTime",
       value: string,
     ) => {
+      hoursEdited.current = true;
       React.startTransition(() => {
         const currentSlots =
           scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots;
@@ -382,6 +409,7 @@ export function useConsultantSettingsForm(
 
   const handleDeleteSlot = useCallback(
     (day: string, index: number) => {
+      hoursEdited.current = true;
       React.startTransition(() => {
         const deleteSlot = (prev: SlotsType) => {
           const updatedSlots = {
@@ -415,6 +443,7 @@ export function useConsultantSettingsForm(
 
   const handleToggleCustomDate = useCallback(
     (dateString: string, isSelected: boolean) => {
+      hoursEdited.current = true;
       React.startTransition(() => {
         setCustomSlots((prev) => {
           const next = { ...prev };
@@ -433,11 +462,9 @@ export function useConsultantSettingsForm(
   const reset = useCallback(() => {
     React.startTransition(() => {
       setFormData(getInitialFormData(consultant));
-      setScheduleType(consultant.scheduleType);
-      setWeeklySlots(getInitialWeeklySlots(consultant));
-      setCustomSlots(getInitialCustomSlots(consultant, timezone || "UTC"));
+      installHours(consultant, timezone || "UTC");
     });
-  }, [consultant, timezone]);
+  }, [consultant, timezone, installHours]);
 
   /** Why the form cannot be sent as it stands, or null. */
   const submitRefusal = (): string | null => {
@@ -563,11 +590,8 @@ export function useConsultantSettingsForm(
     } catch {
       return false;
     }
-    setWeeklySlots(getInitialWeeklySlots(updatedConsultant));
-    setCustomSlots(getInitialCustomSlots(updatedConsultant, timezone || "UTC"));
+    installHours(updatedConsultant, timezone || "UTC");
     setFormData(getInitialFormData(updatedConsultant));
-    setScheduleType(updatedConsultant.scheduleType);
-    setAvailabilityDigest(updatedConsultant.availabilityDigest);
     queryClient.setQueryData(
       consultantSettingsQueryKey(consultant.id),
       updatedConsultant,

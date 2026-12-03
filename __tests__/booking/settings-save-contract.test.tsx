@@ -485,7 +485,8 @@ it("a schedule type switched by another tab mid-save reloads the hours like any 
   expect(availability?.digest).toBe(LATEST);
 });
 
-it("a refetch of the profile under an open form keeps the digest of the hours the form was loaded from", async () => {
+/** The Availability form at 09:00 on the hours `loaded` holds, with the loader's query client. */
+async function openAtNine() {
   reloadAnswers = ["loaded"];
   const client = new QueryClient();
   const form = renderUnderLoader(client);
@@ -494,19 +495,107 @@ it("a refetch of the profile under an open form keeps the digest of the hours th
       startTime: "10:00",
     }),
   );
+  return { form, client };
+}
 
-  // The loader's query refetches (a reconnect) and reads hours another tab saved.
-  await act(async () => {
+/**
+ * 09:02: the loader's query refetches (a reconnect) and reads the hours another
+ * tab saved. The query hands them to the form on a later task, awaited here.
+ */
+const refetchAtNineOhTwo = (client: QueryClient) =>
+  act(async () => {
     await client.refetchQueries();
+    await new Promise((resolve) => setTimeout(resolve, 50));
   });
+
+/** Moves Tuesday's first window to end at `endTime`, as the time picker does. */
+const endTuesdayAt = (form: FormHandle, endTime: string) =>
+  act(async () => {
+    form.result.current.handleUpdateSlot("tuesday", 0, "endTime", endTime);
+  });
+
+/** Tuesday 10:00–13:00 IST, the draft `endTuesdayAt(form, "13:00")` leaves on `loaded`. */
+const DRAFT_WEEKLY_ON_THE_WIRE = [
+  {
+    dayOfWeekforStartTimeInUTC: "TUESDAY",
+    dayOfWeekforEndTimeInUTC: "TUESDAY",
+    startsAt: "1970-01-01T04:30:00.000Z",
+    endsAt: "1970-01-01T07:30:00.000Z",
+  },
+];
+
+it("a refetch under an untouched form installs the refetched hours with their own digest, so the next edit saves", async () => {
+  const { form, client } = await openAtNine();
+
+  await refetchAtNineOhTwo(client);
+
   await waitFor(() =>
     expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
       startTime: "18:00",
+      endTime: "20:00",
+    }),
+  );
+  // The expert adjusts the hours now on screen and saves.
+  await endTuesdayAt(form, "21:00");
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual([
+    { ...LATEST_WEEKLY_ON_THE_WIRE[0], endsAt: "1970-01-01T15:30:00.000Z" },
+  ]);
+});
+
+it("a refetch under an edited form keeps the draft and the digest it was made from; the refused save then loads the latest hours", async () => {
+  const { form, client } = await openAtNine();
+  await endTuesdayAt(form, "13:00");
+
+  await refetchAtNineOhTwo(client);
+
+  expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
+    startTime: "10:00",
+    endTime: "13:00",
+  });
+  // The save carries the draft with the digest of the hours it was made from, and is refused.
+  saveAnswer = HOURS_CHANGED_409;
+  await submit(form);
+  const refused = consultantSettingsSaveSchema.parse(
+    puts().at(-1)?.body,
+  ).availability;
+  expect(refused?.digest).toBe(LOADED);
+  expect(refused?.availabilityWindowsWeekly).toEqual(DRAFT_WEEKLY_ON_THE_WIRE);
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
+      startTime: "18:00",
+      endTime: "20:00",
+    }),
+  );
+  expect(toastsSaid().at(-1)).toBe(HOURS_CHANGED_MESSAGE);
+  const availability = await nextSaveSends(form);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual(
+    LATEST_WEEKLY_ON_THE_WIRE,
+  );
+});
+
+it("resetting an edited form after a refetch installs the refetched hours with their own digest", async () => {
+  const { form, client } = await openAtNine();
+  await endTuesdayAt(form, "13:00");
+  await refetchAtNineOhTwo(client);
+
+  await act(async () => {
+    form.result.current.reset();
+  });
+
+  await waitFor(() =>
+    expect(form.result.current.weeklySlots.tuesday?.[0]).toMatchObject({
+      startTime: "18:00",
+      endTime: "20:00",
     }),
   );
   const availability = await nextSaveSends(form);
-
-  expect(availability?.digest).toBe(LOADED);
+  expect(availability?.digest).toBe(LATEST);
+  expect(availability?.availabilityWindowsWeekly).toEqual(
+    LATEST_WEEKLY_ON_THE_WIRE,
+  );
 });
 
 it("a save whose follow-up read fails keeps saving blocked until the saved hours load", async () => {
