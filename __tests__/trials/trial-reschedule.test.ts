@@ -19,6 +19,7 @@ const closeConfirmedProposal = jest.fn(async () => undefined);
 const transitionOccurrenceCompletion = jest.fn(async () => db.moved);
 const release = jest.fn(async () => undefined);
 const lockTrialPick = jest.fn(async () => release);
+const lockTrialPickInTx = jest.fn(async () => undefined);
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -40,7 +41,7 @@ jest.mock("../../lib/booking/transitions", () => ({
 }));
 jest.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockTrialPick(...(a as [])),
-  lockTrialPickInTx: jest.fn(async () => undefined),
+  lockTrialPickInTx: (...a: unknown[]) => lockTrialPickInTx(...(a as [])),
 }));
 jest.mock("../../lib/trials/slot-check", () => ({
   trialWindowRefusal: jest.fn(async () => db.refusal),
@@ -240,6 +241,58 @@ describe("confirmTrialProposal", () => {
       now: NOW,
     });
     expect(out).toEqual({ confirmed: false, reason: "TOO_CLOSE_TO_START" });
+  });
+
+  it("refuses a move whose lock wait carries it inside the 24-hour lead, and writes nothing", async () => {
+    // Five seconds outside the lead when the request arrives.
+    db.request = openRequest({
+      proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 5_000))],
+    });
+    const realNow = Date.now.bind(Date);
+    const clock = jest.spyOn(Date, "now");
+    lockTrialPickInTx.mockImplementationOnce(async () => {
+      // The slot lock is granted ten seconds later.
+      const granted = realNow() + 10_000;
+      clock.mockImplementation(() => granted);
+      return undefined;
+    });
+    try {
+      const out = await confirmTrialProposal({
+        rescheduleRequestId: "rr-1",
+        to: "ACCEPTED",
+        resolvedById: "u-expert",
+        now: NOW,
+      });
+      expect(out).toEqual({ confirmed: false, reason: "TOO_CLOSE_TO_START" });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(closeConfirmedProposal).not.toHaveBeenCalled();
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms a move that is still outside the lead after its lock wait", async () => {
+    db.request = openRequest({
+      proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 60_000))],
+    });
+    const realNow = Date.now.bind(Date);
+    const clock = jest.spyOn(Date, "now");
+    lockTrialPickInTx.mockImplementationOnce(async () => {
+      const granted = realNow() + 10_000;
+      clock.mockImplementation(() => granted);
+      return undefined;
+    });
+    try {
+      const out = await confirmTrialProposal({
+        rescheduleRequestId: "rr-1",
+        to: "AUTO_ACCEPTED",
+        now: NOW,
+      });
+      expect(out).toEqual({ confirmed: true });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it.each([

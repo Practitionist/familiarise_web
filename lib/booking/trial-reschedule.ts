@@ -93,6 +93,7 @@ export async function confirmTrialProposal(args: {
   now?: Date;
 }): Promise<TrialConfirmOutcome> {
   const now = args.now ?? new Date();
+  const enteredAtMs = Date.now();
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: args.rescheduleRequestId },
     select: {
@@ -191,6 +192,18 @@ export async function confirmTrialProposal(args: {
           },
           () => new TrialMoveRefused("TIMES_TAKEN"),
         );
+        // The lead is decided again once the locks are held: the wait for them counts.
+        const decidedAtMs = now.getTime() + (Date.now() - enteredAtMs);
+        if (
+          isTooSoonFor(
+            "reschedule",
+            { settled: true },
+            window.startsAt.getTime(),
+            decidedAtMs,
+          )
+        ) {
+          throw new TrialMoveRefused("TOO_CLOSE_TO_START");
+        }
         await closeConfirmedProposal(tx, {
           where: { id: request.id },
           to: args.to,
