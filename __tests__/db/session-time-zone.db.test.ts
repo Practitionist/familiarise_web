@@ -223,6 +223,30 @@ describe("a URL that carries its own start-up options", () => {
     );
   });
 
+  it("opens in another zone when a NUL in application_name adds a start-up field, handed to the driver as it is", async () => {
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    url.searchParams.set("application_name", "review\0TimeZone\0Asia/Kolkata");
+    const session = await sessionOf({
+      connectionString: url.toString(),
+      options: "-c timezone=UTC",
+    });
+    expect(session.zone).toBe("Asia/Kolkata");
+    expect(session.banExpires).toBe("2026-12-02T15:30:00.000Z");
+  });
+
+  it("is refused when application_name or options carries a NUL", () => {
+    for (const [key, value] of [
+      ["application_name", "review\0TimeZone\0Asia/Kolkata"],
+      ["options", "-c statement_timeout=5000\0TimeZone\0Asia/Kolkata"],
+    ]) {
+      const url = new URL(process.env.DATABASE_URL ?? "");
+      url.searchParams.set(key, value);
+      expect(() => utcPoolConfig({ connectionString: url.toString() })).toThrow(
+        "NUL",
+      );
+    }
+  });
+
   it("is refused when it names another zone", () => {
     expect(() =>
       utcPoolConfig({

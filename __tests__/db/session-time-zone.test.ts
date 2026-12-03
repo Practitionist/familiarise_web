@@ -215,6 +215,25 @@ describe("utcPoolConfig", () => {
     expect(() => new Client(config)).not.toThrow();
   });
 
+  it("refuses a NUL byte in a URL field, which would split one start-up field into two, without printing the URL", () => {
+    for (const query of [
+      "application_name=review%00TimeZone%00Asia%2FKolkata",
+      "options=-c%20statement_timeout%3D5000%00TimeZone%00Asia%2FKolkata",
+      "host=db%00internal",
+    ]) {
+      let message = "";
+      try {
+        utcPoolConfig({ connectionString: `${BASE}?${query}` });
+      } catch (err) {
+        message = err instanceof Error ? err.message : String(err);
+      }
+      expect(message).toContain("NUL");
+      expect(message).toContain("DATABASE_URL");
+      expect(message).not.toContain("secret");
+      expect(message).not.toContain("Kolkata");
+    }
+  });
+
   it("takes a URL's timeouts from the config instead, as the allowlist omits them", () => {
     const config = utcPoolConfig({
       connectionString: `${BASE}?statement_timeout=2500&query_timeout=1`,

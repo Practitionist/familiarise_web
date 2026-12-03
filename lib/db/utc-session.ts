@@ -36,6 +36,15 @@ export function utcPoolConfig(config: PoolConfig): PoolConfig {
   const fromUrl = Object.fromEntries(
     URL_FIELDS.filter((key) => key in parsed).map((key) => [key, parsed[key]]),
   );
+  // pg ends each start-up field at a NUL, so one inside a value would add a field of its own.
+  const withNul = Object.entries(fromUrl).find(
+    ([, value]) => typeof value === "string" && value.includes("\0"),
+  )?.[0];
+  if (withNul !== undefined) {
+    throw new Error(
+      `DATABASE_URL's ${withNul} contains a NUL byte, which would add a start-up setting of its own. Remove it from the URL.`,
+    );
+  }
   const resolved = Object.assign({}, rest, fromUrl);
   const own =
     typeof resolved.options === "string" ? resolved.options.trim() : "";
