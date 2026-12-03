@@ -47,6 +47,7 @@ import {
   stampRefundOwed,
 } from "../../../lib/payments/operations/refund-owed";
 import { disputeLostRefundKey } from "../../../lib/booking/dispute-freeze";
+import { releasedSeatOwedTx } from "../../../lib/payments/operations/event-refunds";
 import {
   hasDisputeShareToStamp,
   stampDisputeSharesAfterIncidents,
@@ -1054,6 +1055,79 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
 
     expect((await refundsOf(seat.paymentId)).sort((a, b) => a - b)).toEqual([
       100_000, 500_000,
+    ]);
+  });
+
+  it("no dispute: the sweep drives a voided session's owed 1,000 while a released seat's share is being read: the session counts once, the share is 5,000", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, OWNER);
+    const seat = await seatClassBuyer(cls, OWNER);
+    const voided = cls.occurrenceIds[OWNER.delivered];
+    await voidOwed(voided, seat.paymentId);
+    await pastGrace(seat.paymentId);
+    const payment = await prisma.payment.findUniqueOrThrow({
+      where: { id: seat.paymentId },
+      select: {
+        id: true,
+        amount: true,
+        paymentIntent: true,
+        createdAt: true,
+        ...REFUNDABLE_BALANCE_SELECT,
+      },
+    });
+    let atMarker!: () => void;
+    const markerRead = new Promise<void>((resolve) => (atMarker = resolve));
+    let resume!: () => void;
+    const resumed = new Promise<void>((resolve) => (resume = resolve));
+
+    // The share's own transaction, paused just before it reads the payment's owed marker.
+    const share = prisma.$transaction(
+      (tx) => {
+        let paused = false;
+        const payments = new Proxy(tx.payment, {
+          get(target, name) {
+            const real = Reflect.get(target, name);
+            if (name !== "findUnique" || typeof real !== "function")
+              return real;
+            return async (args: { select?: { refundOwedKey?: boolean } }) => {
+              if (!paused && args.select?.refundOwedKey) {
+                paused = true;
+                atMarker();
+                await resumed;
+              }
+              return real.call(target, args);
+            };
+          },
+        });
+        const pausing = new Proxy(tx, {
+          get(target, name) {
+            if (name === "payment") return payments;
+            const real = Reflect.get(target, name);
+            return typeof real === "function" ? real.bind(target) : real;
+          },
+        });
+        return releasedSeatOwedTx(pausing, {
+          appointmentId: cls.appointmentId,
+          userId: seat.userId,
+          payment,
+          releasedAt: new Date(),
+          cause: "moderation",
+        });
+      },
+      { timeout: 30_000 },
+    );
+    await markerRead;
+    const sweep = retryAutoRefunds({ limit: 50 });
+    await Promise.race([
+      sweep,
+      new Promise((resolve) => setTimeout(resolve, 3_000)),
+    ]);
+    resume();
+
+    await expect(share).resolves.toEqual({ amountPaise: 500_000 });
+    await sweep;
+    expect(await keyedRefundsOf(seat.paymentId)).toEqual([
+      [occurrenceRefundKey(voided, seat.paymentId), 100_000],
     ]);
   });
 

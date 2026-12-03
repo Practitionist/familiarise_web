@@ -659,7 +659,15 @@ export async function releasedSeatOwedTx(
     returnAbsorbedPaise?: number;
   },
 ): Promise<{ amountPaise: number | null } | null> {
-  const { payment } = args;
+  // One share at a time per payment: a refund or marker change on it commits before these reads or waits for this commit.
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${args.payment.id} FOR UPDATE`;
+  const payment = {
+    ...args.payment,
+    ...(await tx.payment.findUniqueOrThrow({
+      where: { id: args.payment.id },
+      select: REFUNDABLE_BALANCE_SELECT,
+    })),
+  };
   const seat = await tx.appointmentParticipant.findUnique({
     where: {
       appointmentId_userId: {
