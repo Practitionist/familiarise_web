@@ -35,7 +35,7 @@ jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
 jest.mock("../../lib/payments/checkout/occupancy-validate", () => ({
   validateSlotAvailability: jest.fn(async () => undefined),
 }));
-const applyCredits = jest.fn(async () => undefined);
+const applyCredits: jest.Mock = jest.fn(async () => undefined);
 jest.mock("../../lib/referrals/service", () => ({
   ...jest.requireActual("../../lib/referrals/service"),
   applyCreditsToPayment: (...args: unknown[]) => applyCredits(...args),
