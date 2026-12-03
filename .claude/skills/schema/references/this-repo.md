@@ -130,6 +130,9 @@ Three pieces set and check it.
 2. **The start-up option.** `lib/prisma.ts` passes `options: "-c timezone=UTC"`
    to the pool, and `PrismaPg` hands its config to `pg.Pool` unchanged.
    Postgres honours it on a direct connection: local Postgres and CI.
+   `pg` lets a URL's own `options` replace the configured one, so `utcSession`
+   (`lib/db/utc-session.ts`) writes UTC into a `DATABASE_URL` that carries any
+   and throws at start-up on one that names another zone.
    Supabase's transaction pooler (Supavisor, port 6543) drops start-up options
    other than `search_path`: that is read from Supavisor's source and matches
    this repository's note that it ignores `statement_timeout`, and it is not yet

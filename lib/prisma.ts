@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 
+import { utcSession } from "./db/utc-session";
 import { moneyResultExtensions } from "./prisma-extensions";
 import { ssoSecretDecryptExtension } from "./prisma-sso-secret-extension";
 import { onNetlify } from "./runtime-host";
@@ -61,10 +62,14 @@ if (onNetlify() && !IS_NEXT_BUILD && !PG_POOL_MAX.success) {
   );
 }
 
+// Sessions must be UTC: the adapter drops every timestamp's offset. The transaction
+// pooler drops this start-up option; prisma/sql/database-settings.sql covers it there.
+const session = utcSession(process.env.DATABASE_URL);
+
 const adapter = new PrismaPg({
   // Use pooled connection (DATABASE_URL) for runtime queries to avoid connection exhaustion
   // DIRECT_URL is only for migrations (handled by prisma.config.ts)
-  connectionString: process.env.DATABASE_URL,
+  connectionString: session.connectionString,
   connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS,
   query_timeout: PG_QUERY_TIMEOUT_MS,
   // ~1s below query_timeout so the server cancels first on the direct session-mode
@@ -74,9 +79,7 @@ const adapter = new PrismaPg({
     PG_QUERY_TIMEOUT_MS > 1000
       ? PG_QUERY_TIMEOUT_MS - 1000
       : Math.max(1, Math.floor(PG_QUERY_TIMEOUT_MS * 0.8)),
-  // Sessions must be UTC: the adapter drops every timestamp's offset. The transaction
-  // pooler drops this start-up option; prisma/sql/database-settings.sql covers it there.
-  options: "-c timezone=UTC",
+  options: session.options,
   // pg.Pool defaults to 10 clients PER function instance; at Netlify's 125
   // concurrent invocations that can dwarf Supavisor's client cap. Set
   // PG_POOL_MAX=1 (or 2) in serverless deploy env; unset = pg default for

@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 
 import { Client, Pool } from "pg";
 
+import { utcSession } from "../../lib/db/utc-session";
 import prisma from "../../lib/prisma";
 import { applySidecarStatements } from "../../scripts/db/apply-sidecar-statements";
 import {
@@ -109,6 +110,58 @@ it("PrismaPg hands its start-up options to the server", async () => {
   } finally {
     await client.$disconnect();
   }
+});
+
+describe("a URL that carries its own start-up options", () => {
+  const withOptions = (options: string) => {
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    url.searchParams.set("options", options);
+    return url.toString();
+  };
+
+  async function sessionOf(config: {
+    connectionString: string | undefined;
+    options: string;
+  }) {
+    const client = new PrismaClient({
+      adapter: new PrismaPg({ ...config, max: 1 }),
+    });
+    try {
+      const tz = await readSessionTimeZone((sql) =>
+        client.$queryRawUnsafe(sql),
+      );
+      const [timeout] = await client.$queryRawUnsafe<
+        { statement_timeout: string }[]
+      >("SHOW statement_timeout");
+      return {
+        zone: tz.sessionZone,
+        statementTimeout: timeout.statement_timeout,
+      };
+    } finally {
+      await client.$disconnect();
+    }
+  }
+
+  it("replaces the configured UTC option when handed to the driver as it is", async () => {
+    const session = await sessionOf({
+      connectionString: withOptions("-c timezone=Asia/Kolkata"),
+      options: "-c timezone=UTC",
+    });
+    expect(session.zone).toBe("Asia/Kolkata");
+  });
+
+  it("opens a UTC session through utcSession and keeps its other settings", async () => {
+    const session = await sessionOf(
+      utcSession(withOptions("-c statement_timeout=5000")),
+    );
+    expect(session).toEqual({ zone: "UTC", statementTimeout: "5s" });
+  });
+
+  it("is refused by utcSession when it names another zone", () => {
+    expect(() => utcSession(withOptions("-c timezone=Asia/Kolkata"))).toThrow(
+      '"Asia/Kolkata"',
+    );
+  });
 });
 
 const NESTED_USER = {
