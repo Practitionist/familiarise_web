@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
 /** The rows a request or trial insert references, other than the expert's profile. */
 export interface RequestParents {
@@ -22,7 +23,7 @@ export async function lockRequestParentsInTx(
   tx: Pick<Tx, "$executeRaw">,
   parents: RequestParents,
 ): Promise<void> {
-  const userIds = [...new Set(parents.userIds)].sort();
+  const userIds = [...new Set(parents.userIds)].sort(byCodeUnit);
   await tx.$executeRaw`SELECT 1 FROM users WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR KEY SHARE`;
   await tx.$executeRaw`SELECT 1 FROM "ConsulteeProfile" WHERE "id" = ${parents.consulteeProfileId} FOR KEY SHARE`;
   if (parents.organizationId) {
