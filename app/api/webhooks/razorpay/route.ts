@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
     "razorpay",
     eventId,
     eventType,
-    ingress.stored,
+    rawEvent,
     signature || undefined,
   );
 

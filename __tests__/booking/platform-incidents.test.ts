@@ -254,7 +254,14 @@ function occ(
       trial: null,
       subscription: null,
       class: null,
-      participants: [{ userId: "u1", paymentId: "pay-1", createdAt: at(-60) }],
+      participants: [
+        {
+          userId: "u1",
+          paymentId: "pay-1",
+          createdAt: at(-60),
+          holdStartedAt: null,
+        },
+      ],
       payment: [{ id: "pay-1", userId: "u1" }],
       ...appointment,
     },
@@ -340,7 +347,14 @@ describe("remedy rows", () => {
   it("skips a seat bought after the session started", () => {
     const late = occ({
       webinarId: "w",
-      participants: [{ userId: "u1", paymentId: "pay-1", createdAt: at(5) }],
+      participants: [
+        {
+          userId: "u1",
+          paymentId: "pay-1",
+          createdAt: at(5),
+          holdStartedAt: null,
+        },
+      ],
     });
     expect(remedyRowsFor(late, "inc-1", at(0))).toEqual([]);
   });

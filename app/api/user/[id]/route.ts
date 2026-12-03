@@ -311,10 +311,14 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
       { status: 409 },
     );
   }
+  // A seat checkout cannot be cancelled or left: it ends when it is paid or its window passes.
+  const seatOrderNote =
+    block.held.openSeatOrders > 0
+      ? " A class or webinar seat you started paying for is still awaiting payment: complete the payment, or wait for it to lapse, then try again."
+      : "";
   return NextResponse.json(
     {
-      error:
-        "Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.",
+      error: `Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
       counts: block.held,
     },

@@ -49,6 +49,8 @@ import {
 import { GET } from "../../app/api/admin/sessions/needs-human/route";
 
 const NOW = new Date("2026-11-17T12:00:00Z");
+/** When the fixture's learner took their seat: long before any session here. */
+const SEATED = new Date("2026-01-01T00:00:00Z");
 
 const noPlans = {
   consultation: null,
@@ -312,7 +314,7 @@ it("lists a reported verdict and names each counted report by side, leaving out 
       consultation: {
         consultationPlan: { consultantProfile: { userId: "u-expert" } },
       },
-      participants: [{ userId: "u-learner" }],
+      participants: [{ userId: "u-learner", createdAt: SEATED }],
     },
   };
   const filed = new Date("2026-11-16T15:00:00Z");
@@ -376,7 +378,7 @@ it("counts a paid trial's expert's 'I was there' as the host's dispute in the op
               consultantProfile: { userId: "u-trial-expert" },
             },
           },
-          participants: [{ userId: "u-learner" }],
+          participants: [{ userId: "u-learner", createdAt: SEATED }],
         },
       },
     },
