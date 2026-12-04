@@ -55,6 +55,8 @@ jest.mock("../../lib/novu/service", () => ({
 // bookingStatusHistory.create (the audit row the helper appends).
 jest.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     consultation: {
       findMany: jest.fn(),
       findFirst: jest.fn(),

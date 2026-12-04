@@ -12,7 +12,7 @@
  * states can escalate into a real dispute (NEEDS_RESPONSE), which moves to
  * UNDER_REVIEW and then a terminal verdict. Terminal states are final.
  */
-import type { DisputeStatus } from "@prisma/client";
+import type { DisputeStatus, Prisma } from "@prisma/client";
 
 /** Verdicts that must never transition again. */
 export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [
@@ -21,6 +21,17 @@ export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [
   "CHARGE_REFUNDED",
   "CLOSED",
 ];
+
+/** The needs-human finding a figure raises against a settlement an earlier runtime booked on another amount. */
+export const DISPUTE_FIGURE_MISMATCH_PREFIX = "dispute-figure-mismatch:";
+
+/** The decision stamp a write moving a dispute to `status` carries: only a verdict sets it, once. */
+export function decidedStamp(
+  status: DisputeStatus,
+  now: Date = new Date(),
+): { decidedAt?: Date } {
+  return TERMINAL_DISPUTE_STATUSES.includes(status) ? { decidedAt: now } : {};
+}
 
 /**
  * #1019 — statuses that must NOT block an app refund or an appointment mutation.
@@ -36,6 +47,36 @@ export const DISPUTE_INACTIVE_FOR_GATING: DisputeStatus[] = [
   ...TERMINAL_DISPUTE_STATUSES,
   "WARNING_CLOSED",
 ];
+
+/** Verdicts against the platform: what the bank took is in the recorded figure. */
+const SETTLED_AGAINST: DisputeStatus[] = ["LOST", "CHARGE_REFUNDED", "CLOSED"];
+
+/**
+ * A dispute keeps the booking it was raised on frozen while it is live, and
+ * after a verdict against the platform until its deducted figure is known:
+ * only the figure decides the booking.
+ */
+export const BOOKING_FROZEN_DISPUTE_WHERE = {
+  OR: [
+    { status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
+    {
+      status: { in: SETTLED_AGAINST },
+      deductedAmountPaise: null,
+    },
+  ],
+} satisfies Prisma.DisputeWhereInput;
+
+/** The row form of {@link BOOKING_FROZEN_DISPUTE_WHERE}. */
+export function disputeKeepsBookingFrozen(dispute: {
+  status: DisputeStatus;
+  deductedAmountPaise: number | null;
+}): boolean {
+  return (
+    !DISPUTE_INACTIVE_FOR_GATING.includes(dispute.status) ||
+    (SETTLED_AGAINST.includes(dispute.status) &&
+      dispute.deductedAmountPaise === null)
+  );
+}
 
 /** Allowed forward transitions. Same-status is handled separately (idempotent). */
 const ALLOWED: Record<DisputeStatus, DisputeStatus[]> = {
@@ -167,6 +208,36 @@ export function mapDisputeStatus(status: string): DisputeStatus | null {
     // update path skips it (a coerced NEEDS_RESPONSE could mis-advance a
     // warning-cluster dispute); the create path falls back to the
     // protective NEEDS_RESPONSE hold explicitly at the call site.
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a status records as taken by the bank, never above the disputed amount.
+ * A verdict in the platform's favour took nothing: 0. A closure records the
+ * reported figure, 0 included. A loss records a reported figure above 0; with
+ * 0 or none it settles on the disputed amount and the figure is not known.
+ * Null is "not known" on a terminal status and "not decided" on a live one.
+ */
+export function recordedDeductionPaise(
+  status: DisputeStatus,
+  disputedPaise: number,
+  reportedPaise: number | null,
+): number | null {
+  switch (status) {
+    case "WON":
+    case "WARNING_CLOSED":
+      return 0;
+    case "LOST":
+    case "CHARGE_REFUNDED":
+      return reportedPaise !== null && reportedPaise > 0
+        ? Math.min(reportedPaise, disputedPaise)
+        : null;
+    case "CLOSED":
+      return reportedPaise === null
+        ? null
+        : Math.min(Math.max(0, reportedPaise), disputedPaise);
     default:
       return null;
   }

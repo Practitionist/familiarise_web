@@ -233,6 +233,50 @@ describe("a dispute the database holds", () => {
     expect(run).toMatchObject({ listed: 2, alreadyKnown: 2 });
   });
 
+  it("a decided dispute whose row never recorded what the bank took goes to handleDisputeUpdated with the listed figure; one that holds a figure, or lists none to record, is left alone", async () => {
+    mockList.mockResolvedValue([
+      listed("disp_unrecorded", { status: "closed", amount_deducted: 20_000 }),
+      listed("disp_recorded", { status: "closed", amount_deducted: 20_000 }),
+      listed("disp_lost_unknown", { status: "lost", amount_deducted: 0 }),
+      listed("disp_open"),
+    ]);
+    const rows: Record<string, [string, number | null]> = {
+      disp_unrecorded: ["CLOSED", null],
+      disp_recorded: ["CLOSED", 20_000],
+      disp_lost_unknown: ["LOST", null],
+      disp_open: ["NEEDS_RESPONSE", null],
+    };
+    db.dispute.findMany.mockImplementation(
+      async (args: { where: { disputeId: { in: string[] } } }) =>
+        args.where.disputeId.in.map((disputeId) => ({
+          disputeId,
+          status: rows[disputeId][0],
+          deductedAmountPaise: rows[disputeId][1],
+        })),
+    );
+
+    const run = await discoverGatewayDisputes(never);
+
+    expect(mockCalls).toEqual(["updated"]);
+    expect(mockHandleDisputeUpdated).toHaveBeenCalledWith(
+      "disp_unrecorded",
+      "closed",
+      null,
+      1_800_000_000,
+      20_000,
+      "chargeback",
+      "dispute-discovery:disp_unrecorded:closed:chargeback",
+    );
+    // The row already holds the listed status: known, not a move the handler refused.
+    expect(run).toMatchObject({
+      listed: 4,
+      alreadyKnown: 4,
+      updated: 0,
+      notAdopted: 0,
+      errors: [],
+    });
+  });
+
   it("goes through handleDisputeUpdated when the listed status differs, carrying the deduction", async () => {
     mockList.mockResolvedValue([
       listed("disp_review", { status: "lost", amount_deducted: 30_000 }),

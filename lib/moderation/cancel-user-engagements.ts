@@ -1058,10 +1058,18 @@ async function removeAttendee(
   // and the seat's refund is stamped owed in the same commit as the release.
   const removal = await withAppointmentLock(eventWrapper.id, () =>
     prisma.$transaction(async (tx) => {
-      const released = await releaseParticipant(tx, {
-        appointmentId: eventWrapper.id,
-        userId: targetUserId,
-      });
+      // The release is recorded at the instant the share is priced at.
+      const released = await releaseParticipant(
+        tx,
+        { appointmentId: eventWrapper.id, userId: targetUserId },
+        {
+          history: {
+            reason: "banned",
+            actorUserId: ctx.initiatedByUserId,
+            at: now,
+          },
+        },
+      );
       if (released === 0) return null;
       // No amount floor: a seat paid entirely in credits is owed its restoration.
       const seatPayment = await tx.payment.findFirst({

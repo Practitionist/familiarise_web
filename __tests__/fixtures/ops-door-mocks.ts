@@ -22,5 +22,11 @@ export function moneyBudgetModule(): object {
 
 /** `lib/backoffice/refund-eligibility`: every door is open; eligibility has its own suite on real rows. */
 export function openRefundDoorModule(): object {
-  return { assertRefundDoorOpen: jest.fn(async () => undefined) };
+  const { assertTopUpOfPayment } = jest.requireActual(
+    "../../lib/backoffice/refund-eligibility",
+  ) as typeof import("../../lib/backoffice/refund-eligibility");
+  return {
+    assertRefundDoorOpen: jest.fn(async () => undefined),
+    assertTopUpOfPayment,
+  };
 }

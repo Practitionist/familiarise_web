@@ -24,7 +24,7 @@ import {
   stampOwedOrHeld,
   type RefundOwedMarker,
 } from "../../../lib/payments/operations/refund-owed";
-import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
 import { releaseTopUpHold } from "../../../lib/backoffice/top-up-hold";
 import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
 import { releaseHeldEarnings } from "../../../lib/payments/payouts/earnings-hold-ops";
