@@ -5,7 +5,6 @@ import { applyCreditsToPayment, getUserCredits } from "@/lib/referrals/service";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
-import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 
@@ -44,35 +43,33 @@ async function lockCodeStillPricingOrder(
     validateDiscountCurrency(liveCode, priced.currency)
       ? liveCode
       : null;
-  // Pricing lets a code through only when the order's fee funds promo, so that fee is the
-  // promo take. The credits the order was priced with ride along, held to the room the
-  // live discount leaves under the profitability floor.
-  const live = await deriveCheckoutAmount({
-    basePaise: priced.originalAmount,
-    buyerCountry: priced.buyerCountry,
-    gstRegime: priced.gstRegime,
-    serviceType: appointmentTypeToServiceType(
-      input.validatedData.appointmentType,
-    ),
-    discount: usableCode,
-    promoFeeBps: priced.platformFeeBps,
-    useReferralCredits: priced.creditsApplied > 0,
-    creditCapBps: 10_000,
-    resolveAvailableCreditsPaise: () => priced.creditsApplied,
-  });
-  // The total before referral credits moves one-for-one with the discount, so an edited
-  // code that leaves it equal took the same paise off and the order commits as priced.
-  if (
-    !usableCode ||
-    live.taxedAmount !== priced.amount + priced.creditsApplied
-  ) {
-    throw new DiscountPriceChangedError(
-      live.amount,
-      priced.currency,
-      usableCode === null,
-    );
+  // With a code the total before referral credits moves one-for-one with the discount, so
+  // an edited code that leaves it equal took the same paise off and the order commits as priced.
+  if (usableCode) {
+    const beforeCredits = await deriveCheckoutAmount({
+      ...priced.quoteTerms,
+      discount: usableCode,
+    });
+    if (beforeCredits.taxedAmount === priced.amount + priced.creditsApplied) {
+      return {
+        maxUses: usableCode.maxUses,
+        currentUses: usableCode.currentUses,
+      };
+    }
   }
-  return { maxUses: usableCode.maxUses, currentUses: usableCode.currentUses };
+  // The refusal carries what a fresh checkout is priced at: the pricing read's own terms, the
+  // code as it is now or no code, and the buyer's credit balance as this transaction sees it.
+  const requote = await deriveCheckoutAmount({
+    ...priced.quoteTerms,
+    discount: usableCode,
+    resolveAvailableCreditsPaise: async () =>
+      (await getUserCredits(input.userId, tx)).totalAvailable,
+  });
+  throw new DiscountPriceChangedError(
+    requote.amount,
+    priced.currency,
+    usableCode === null,
+  );
 }
 
 export async function settleCheckoutLegs(

@@ -33,6 +33,7 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
   arrangeMarketplaceSubscription,
+  arrangeReferredFirstPurchase,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
 import { freezeDateAt } from "../fixtures/frozen-date";
@@ -105,12 +106,16 @@ async function pricedThenChanged(
   return priced;
 }
 
-/** The commit refused with the price-changed 409 carrying `body`, and wrote nothing for the code. */
+/**
+ * The commit of `priced` is refused with the price-changed 409 carrying `body`, writes nothing
+ * for the code, and the total it carries is what a fresh checkout of `request` is then priced at.
+ */
 async function expectPriceChanged(
-  committing: Promise<unknown>,
+  priced: Priced,
   body: { newTotalPaise: number; discountRemoved: boolean },
+  request: CheckoutInput = checkout,
 ) {
-  await expect(committing).rejects.toMatchObject({
+  await expect(commit(priced, request)).rejects.toMatchObject({
     httpStatus: 409,
     code: "DISCOUNT_PRICE_CHANGED",
     currency: "INR",
@@ -118,6 +123,11 @@ async function expectPriceChanged(
   });
   expect(tx.discountCode.update).not.toHaveBeenCalled();
   expect(applyCredits).not.toHaveBeenCalled();
+  const fresh = await calculateAmountAndValidate(
+    body.discountRemoved ? { ...request, discountCode: undefined } : request,
+    "buyer",
+  );
+  expect(fresh.amount).toBe(body.newTotalPaise);
 }
 
 beforeEach(() => {
@@ -142,7 +152,7 @@ describe("a code that can no longer be used at the commit", () => {
       const priced = await pricedThenChanged(atPricing, change);
       expect(priced.amount).toBeLessThan(LIST_PAISE);
 
-      await expectPriceChanged(commit(priced), {
+      await expectPriceChanged(priced, {
         newTotalPaise: LIST_PAISE,
         discountRemoved: true,
       });
@@ -153,7 +163,7 @@ describe("a code that can no longer be used at the commit", () => {
     const priced = await pricedThenChanged(flat(0), { isActive: false });
     expect(priced.amount).toBe(LIST_PAISE);
 
-    await expectPriceChanged(commit(priced), {
+    await expectPriceChanged(priced, {
       newTotalPaise: LIST_PAISE,
       discountRemoved: true,
     });
@@ -171,28 +181,65 @@ describe("a code edited so the buyer's total changes", () => {
       const priced = await pricedThenChanged({}, change);
       expect(priced.amount).toBe(QUOTED_PAISE);
 
-      await expectPriceChanged(commit(priced), {
+      await expectPriceChanged(priced, {
         newTotalPaise,
         discountRemoved: false,
       });
     },
   );
 
-  it("carries the new total net of the referral credit the order was priced with", async () => {
-    const withCredits = { ...checkout, useReferralCredits: true };
-    tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
-    // 10% takes ₹200; ₹129.20 of credit fills the rest of the floor: ₹1,670.80 to pay.
-    const priced = await pricedThenChanged(
-      { discountValue: 10 },
-      { isActive: false },
-      withCredits,
-    );
-    expect(priced.creditsApplied).toBe(12_920);
+  it("is refused with the ₹1,800 a referred first-time buyer pays once the welcome discount replaces the dead code", async () => {
+    arrangeReferredFirstPurchase();
+    const priced = await pricedThenChanged({}, { isActive: false });
+    // A code rides instead of the welcome discount: 25% held to ₹329.20.
     expect(priced.amount).toBe(QUOTED_PAISE);
 
-    await expectPriceChanged(commit(priced, withCredits), {
-      newTotalPaise: LIST_PAISE - 12_920,
+    await expectPriceChanged(priced, {
+      newTotalPaise: 180_000,
       discountRemoved: true,
+    });
+  });
+
+  describe("on an order that spends referral credit from a ₹300 balance", () => {
+    const withCredits = { ...checkout, useReferralCredits: true };
+    beforeEach(() => {
+      tx.referralCredit.findMany.mockResolvedValue([
+        { remainingAmount: 30_000 },
+      ]);
+    });
+
+    it("is refused with ₹1,700 when the dead code's ₹200 leaves room for the whole balance", async () => {
+      // 10% takes ₹200 and ₹129.20 of credit fills the rest of the floor: ₹1,670.80 to pay.
+      const priced = await pricedThenChanged(
+        { discountValue: 10 },
+        { isActive: false },
+        withCredits,
+      );
+      expect(priced.creditsApplied).toBe(12_920);
+      expect(priced.amount).toBe(QUOTED_PAISE);
+
+      await expectPriceChanged(
+        priced,
+        { newTotalPaise: 170_000, discountRemoved: true },
+        withCredits,
+      );
+    });
+
+    it("is refused with the same ₹1,670.80 when a flat ₹100 becomes ₹150 and the credit it leaves room for shrinks", async () => {
+      // ₹100 off and ₹229.20 of credit; at ₹150 off the floor leaves ₹179.20 of credit.
+      const priced = await pricedThenChanged(
+        flat(10_000),
+        flat(15_000),
+        withCredits,
+      );
+      expect(priced.creditsApplied).toBe(22_920);
+      expect(priced.amount).toBe(QUOTED_PAISE);
+
+      await expectPriceChanged(
+        priced,
+        { newTotalPaise: QUOTED_PAISE, discountRemoved: false },
+        withCredits,
+      );
     });
   });
 
@@ -240,7 +287,7 @@ describe("a commit that waits for the code's row lock", () => {
       return 1;
     });
 
-    await expectPriceChanged(commit(priced), {
+    await expectPriceChanged(priced, {
       newTotalPaise: LIST_PAISE,
       discountRemoved: true,
     });
@@ -272,7 +319,7 @@ describe("on a GST-registered platform", () => {
     expect(priced.amount).toBe(198_659);
     expect(priced.taxAmount).toBe(30_304);
 
-    await expectPriceChanged(commit(priced), {
+    await expectPriceChanged(priced, {
       newTotalPaise: 200_600,
       discountRemoved: false,
     });
@@ -282,7 +329,7 @@ describe("on a GST-registered platform", () => {
     const priced = await pricedThenChanged({}, { isActive: false });
     expect(priced.amount).toBe(198_659);
 
-    await expectPriceChanged(commit(priced), {
+    await expectPriceChanged(priced, {
       newTotalPaise: 236_000,
       discountRemoved: true,
     });

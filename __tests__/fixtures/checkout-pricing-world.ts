@@ -17,10 +17,11 @@ export const pricingTx = {
   user: reads("findUnique"),
   subscriptionPlan: reads("findUnique"),
   discountCode: reads("findUnique", "update"),
-  payment: reads("findMany"),
+  payment: reads("findMany", "count"),
   paymentLeg: reads("create"),
   referralCredit: reads("findMany"),
   referralCreditUsage: reads("aggregate"),
+  referral: reads("findFirst"),
   platformFeeSchedule: reads("findFirst"),
   referralProgramConfig: reads("findUnique"),
   expertCustomerRelationship: reads("findUnique"),
@@ -45,6 +46,7 @@ const HOST = { profileId: "cp-1", userId: "u-host" };
 export function arrangeMarketplaceSubscription(listPaise: number): void {
   const unset = [
     pricingTx.referralProgramConfig.findUnique,
+    pricingTx.referral.findFirst,
     pricingTx.expertCustomerRelationship.findUnique,
     pricingTx.consultantFeeWaiver.findFirst,
     pricingTx.membership.findFirst,
@@ -85,4 +87,26 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
       deletedAt: null,
     },
   });
+}
+
+/**
+ * The buyer signed up through another member's code and has paid for nothing yet, under a
+ * live programme: 10% off a first booking up to ₹500, and credits up to 20% of the list price.
+ */
+export function arrangeReferredFirstPurchase(): void {
+  pricingTx.referralProgramConfig.findUnique.mockResolvedValue({
+    isActive: true,
+    paused: false,
+    monthlyBudgetPaise: 1_000_000,
+    qualifyWindowDays: 30,
+    discountBps: 1000,
+    discountMaxPaise: 50_000,
+    minOrderPaise: 0,
+    redemptionCapBps: 2000,
+  });
+  pricingTx.referral.findFirst.mockResolvedValue({
+    id: "ref-1",
+    referralCode: { userId: "u-referrer" },
+  });
+  pricingTx.payment.count.mockResolvedValue(0);
 }

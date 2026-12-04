@@ -64,6 +64,15 @@ export interface DeriveCheckoutAmountInput {
   resolveAvailableCreditsPaise?: () => number | Promise<number>;
 }
 
+/**
+ * Everything an order's amount is derived from except its discount code and the buyer's
+ * credit balance: the pricing read fixes these once, and a re-quote of the same order reuses them.
+ */
+export type CheckoutQuoteTerms = Omit<
+  DeriveCheckoutAmountInput,
+  "discount" | "resolveAvailableCreditsPaise"
+>;
+
 export interface DerivedCheckoutAmount {
   /** List price before discount, tax or credits — the consultant's earnings base. */
   originalAmount: number;

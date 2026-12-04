@@ -19,6 +19,7 @@ import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import {
   deriveCheckoutAmount,
   type CheckoutDiscountInput,
+  type CheckoutQuoteTerms,
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
@@ -490,24 +491,29 @@ export async function calculateAmountAndValidate(
     // The credit balance is still read lazily, only once the order clears the
     // redemption floor, so orders that cannot spend a credit keep it out of the
     // transaction's read set.
+    // The welcome terms are read as for an order with no code: the derivation drops them
+    // while a code applies, and the commit needs them to quote the order without its code.
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
       consultantProfileId: plan.consultantProfile?.id ?? null,
       consultantUserId: plan.consultantProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,
-      hasDiscountCode: appliedDiscount !== null,
+      hasDiscountCode: false,
     });
-    const derived = await deriveCheckoutAmount({
+    const quoteTerms: CheckoutQuoteTerms = {
       basePaise: amount,
       buyerCountry,
       gstRegime,
       serviceType: appointmentTypeToServiceType(validatedData.appointmentType),
-      discount: appliedDiscount,
       welcomeDiscount: attribution.welcomeDiscount,
       creditCapBps: attribution.creditCapBps,
       promoFeeBps: attribution.promoFeeBps,
       useReferralCredits: validatedData.useReferralCredits === true,
+    };
+    const derived = await deriveCheckoutAmount({
+      ...quoteTerms,
+      discount: appliedDiscount,
       resolveAvailableCreditsPaise: async () =>
         (await getUserCredits(userId, tx)).totalAvailable +
         (await readOwnHolds()).creditsPaise,
@@ -559,6 +565,9 @@ export async function calculateAmountAndValidate(
       platformFeeBps: attribution.platformFeeBps,
       welcomeDiscountPaise: derived.welcomeDiscountPaise,
       gstRegime,
+      // What this order was derived from apart from its code and the credit balance, so
+      // the commit can quote it again with the same derivation.
+      quoteTerms,
     };
   }, txOptions);
 }
