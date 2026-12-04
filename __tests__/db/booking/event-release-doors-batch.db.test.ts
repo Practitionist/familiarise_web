@@ -239,3 +239,22 @@ describe("a webinar seat on a whole-event door keeps its refundable balance", ()
     expect(await refundedPaise(payment.id)).toBe(50_000);
   });
 });
+
+describe("the cancel preview with a seat a person decides", () => {
+  it("₹12,000 to 2 seats, and 1 seat decided by support", async () => {
+    const { cls, paid } = await classWithSeats(3);
+    await plainRefund(paid[2].paymentId, UNIT);
+
+    const quote = await quoteWholeEventRefunds(
+      "class",
+      cls.classId,
+      await classSeriesLedgers(cls.classId),
+    );
+
+    expect(quote).toMatchObject({
+      owedPaise: 2 * 6 * UNIT,
+      seats: 2,
+      parkedSeats: 1,
+    });
+  });
+});
