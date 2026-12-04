@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
 import { seedHost } from "./harness";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
-import { refundedPaise } from "./harness-refunds";
+import { refundedPaise, refundOnRows } from "./harness-refunds";
 import { opsAdmin, refundDoor } from "./harness-edges";
 import { banLearner, sweepOwed } from "./harness-ban";
 
@@ -62,10 +62,14 @@ const CLASS = { price: 800_000, sessions: 8, delivered: 2 };
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;
 });
+// The operator's and the support remedy's refunds go through the real writer; the sweep's drives write rows only.
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(
-    writer.refundBookingPayment,
+    (input: Parameters<typeof writer.refundBookingPayment>[0]) =>
+      input.owedMarker
+        ? refundOnRows(input)
+        : writer.refundBookingPayment(input),
   );
 });
 
