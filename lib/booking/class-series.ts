@@ -38,6 +38,8 @@ import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { isNegativeMoneyOutcome, missedAt } from "./misses";
 
 export interface LedgerOccurrence {
+  /** Present where the reader needs to name the session, as a release's incident overlap does. */
+  id?: string;
   ordinal: number;
   startsAt: Date;
   endsAt: Date;
@@ -316,7 +318,7 @@ export async function seatSessionsByAppointment(
   });
   const rows = await db.appointmentOccurrence.findMany({
     where: { appointmentId: { in: ids }, ...LEDGER_OCCURRENCE_WHERE },
-    select: { ...LEDGER_OCCURRENCE_SELECT, appointmentId: true },
+    select: { ...LEDGER_OCCURRENCE_SELECT, appointmentId: true, id: true },
   });
   const sessions = new Map<
     string,
@@ -642,4 +644,56 @@ export function unsentSessionsOwedPaiseFrom(
     !sent.some((r) => r.dedupeKey === owedKey)
     ? Number(owedPaise)
     : 0;
+}
+
+/** The session an incident's refund key names (`incident:<incident>:<occurrence>:<user>`, its `:restored:` form included), or null. */
+function incidentSessionOf(
+  dedupeKey: string | null | undefined,
+): string | null {
+  if (!dedupeKey) return null;
+  const key = dedupeKey.split(":restored:")[0];
+  if (!key.startsWith(INCIDENT_REFUND_KEY_PREFIX)) return null;
+  const parts = key.slice(INCIDENT_REFUND_KEY_PREFIX.length).split(":");
+  return parts.length === 3 ? parts[1] : null;
+}
+
+/**
+ * What a platform incident already returned, or owes unsent under the
+ * payment's marker, for sessions a release at `releasedAt` counts as
+ * undelivered: sessions the seat held and had not been delivered by then,
+ * matched by the session each incident key names. An incident's refund for a
+ * session outside that set is a separate obligation and counts for nothing
+ * here. Pure.
+ */
+export function incidentReturnsUndeliveredPaise(args: {
+  refunds: readonly SessionRefund[];
+  marker: OwedMarker | null;
+  occurrences: readonly LedgerOccurrence[];
+  joinedAt: Date;
+  releasedAt: Date;
+}): { paise: number; unsentMarkerPaise: number } {
+  const undelivered = new Set(
+    args.occurrences
+      .filter(
+        (o) => o.startsAt > args.joinedAt && !isDelivered(o, args.releasedAt),
+      )
+      .flatMap((o) => (o.id ? [o.id] : [])),
+  );
+  const ofUndelivered = (key: string | null | undefined) => {
+    const session = incidentSessionOf(key);
+    return session !== null && undelivered.has(session);
+  };
+  const sent = args.refunds
+    .filter((r) => ofUndelivered(r.dedupeKey))
+    .reduce((sum, r) => sum + Number(r.amountPaise), 0);
+  const owedKey = args.marker?.refundOwedKey;
+  const owedPaise = args.marker?.refundOwedPaise ?? null;
+  const unsentMarkerPaise =
+    owedKey &&
+    owedPaise !== null &&
+    ofUndelivered(owedKey) &&
+    !args.refunds.some((r) => r.dedupeKey === owedKey)
+      ? Number(owedPaise)
+      : 0;
+  return { paise: sent + unsentMarkerPaise, unsentMarkerPaise };
 }

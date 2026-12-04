@@ -56,6 +56,7 @@ import {
   returnsUndeliveredSessionsOf,
   sessionsOwedPaiseFrom,
   unsentSessionsOwedPaiseFrom,
+  incidentReturnsUndeliveredPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
@@ -1037,10 +1038,11 @@ function sizeReleasedSeatFrom(
     N: 0,
     occurrences: [],
   };
+  const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
   const { refundPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,
     amountPaise: payment.amount,
-    joinedAt: seat ? seatJoinedAt(seat, payment) : payment.createdAt,
+    joinedAt,
     sessionsPurchased: seat?.sessionsPurchased,
     releasedAt: args.releasedAt,
   });
@@ -1082,16 +1084,22 @@ function sizeReleasedSeatFrom(
   const sessionMarker = ofOtherDoors(own.marker.refundOwedKey)
     ? own.marker
     : null;
-  // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
+  // An incident's refund is a separate obligation, but a session it already returned is not returned again.
+  const incident = incidentReturnsUndeliveredPaise({
+    refunds: sessionRefunds,
+    marker: sessionMarker,
+    occurrences: sessions.occurrences,
+    joinedAt,
+    releasedAt: args.releasedAt,
+  });
+  // Every door that releases a seat computes its share here.
   return {
     kind: "money",
     amountPaise: releasedSeatOwedPaise({
       undeliveredPaise: Number(refundPaise),
-      sessionsOwedPaise: sessionsOwedPaiseFrom(
-        payment.id,
-        sessionRefunds,
-        sessionMarker,
-      ),
+      sessionsOwedPaise:
+        sessionsOwedPaiseFrom(payment.id, sessionRefunds, sessionMarker) +
+        incident.paise,
       payment,
       // The bank's figure nets the share once, whichever door releases the seat.
       lessReturnedPaise: Math.max(
@@ -1100,11 +1108,12 @@ function sizeReleasedSeatFrom(
       ),
       ...(nothingDelivered
         ? {
-            unsentOwedPaise: unsentSessionsOwedPaiseFrom(
-              payment.id,
-              sessionRefunds,
-              sessionMarker,
-            ),
+            unsentOwedPaise:
+              unsentSessionsOwedPaiseFrom(
+                payment.id,
+                sessionRefunds,
+                sessionMarker,
+              ) + incident.unsentMarkerPaise,
           }
         : {}),
     }),
