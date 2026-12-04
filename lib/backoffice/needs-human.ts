@@ -2,7 +2,7 @@ import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import { SEAT_SHARE_UNRECORDED_PREFIX } from "@/lib/payments/operations/refund-purpose";
 import {
   owedHeldContextSchema,

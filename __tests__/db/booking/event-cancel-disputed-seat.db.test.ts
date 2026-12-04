@@ -36,7 +36,7 @@ import {
 } from "../../../lib/booking/seat-leave";
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
-import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
 import {
   driveRefundOwed,
   markerFromRow,

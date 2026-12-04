@@ -158,7 +158,8 @@ import {
   type RefundOwedMarker,
 } from "./refund-owed";
 import { type HandSettledOwed } from "./owed-refund-failure";
-import { paysTopUpsTx, type PaidTopUp } from "./top-up-attribution";
+import { paysTopUpsTx } from "./top-up-attribution";
+import type { PaidTopUp } from "./top-up-record";
 
 import {
   applyCappedEarningReversal,

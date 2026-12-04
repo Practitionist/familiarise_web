@@ -27,9 +27,9 @@ import {
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
-  OWED_ALREADY_HELD_PREFIX,
   placeEarningsHolds,
 } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
   cancelOpenPayoutsForPayment,
   cancelOpenPayoutsForPayments,

@@ -13,7 +13,7 @@ import {
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
 import { assertRefundReplayMatches } from "@/lib/payments/operations/refund";
-import { topUpDoorKey } from "@/lib/payments/operations/top-up-attribution";
+import { topUpDoorKey } from "@/lib/payments/operations/top-up-record";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,

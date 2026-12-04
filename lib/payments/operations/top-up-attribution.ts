@@ -6,12 +6,13 @@ import { RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
-import {
-  handSettledOwedSchema,
-  type HandSettledOwed,
-} from "./owed-refund-failure";
+import type { HandSettledOwed } from "./owed-refund-failure";
 import type { OwedMarkerInput } from "./refund-owed";
+import {
+  handRefundPaidSchema,
+  topUpDoorKey,
+  type PaidTopUp,
+} from "./top-up-record";
 
 /** The event that settles a held top-up inside a released seat's share, keyed `top-up-settled:<the top-up's event key>`. */
 export const TOP_UP_SETTLED_PREFIX = "top-up-settled:";
@@ -31,26 +32,6 @@ export const topUpNettedContextSchema = z.object({
   ref: z.string(),
   nettedPaise: z.number().positive(),
 });
-
-const paidTopUpSchema = z.object({
-  ref: z.string().min(1),
-  paise: z.number().int().positive(),
-});
-export type PaidTopUp = z.infer<typeof paidTopUpSchema>;
-
-/** A hand refund's metadata as recorded: the owed refund it settled first, and the held top-ups it paid. */
-export const handRefundPaidSchema = z.object({
-  settledOwed: handSettledOwedSchema
-    .pick({ key: true, settledPaise: true })
-    .optional(),
-  paysTopUps: z.array(paidTopUpSchema).optional(),
-});
-
-/** The door key a top-up was held for: the key of the refund that lost the owed marker. */
-export const topUpDoorKey = (ref: string, paymentId: string): string | null => {
-  const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
-  return ref.startsWith(prefix) ? ref.slice(prefix.length) : null;
-};
 
 /** What a held top-up still owes by recorded payments only: refunds under its door key and hand refunds that named it, less settlements and netting. */
 async function recordedTopUpUnpaidPaise(

@@ -17,10 +17,8 @@ import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
-import {
-  OWED_ALREADY_HELD_PREFIX,
-  releaseEarningsHolds,
-} from "@/lib/payments/payouts/earnings-holds";
+import { releaseEarningsHolds } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import { OpsRefusal } from "./ops-refusal-error";
 import {

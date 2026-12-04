@@ -19,7 +19,7 @@ import {
   type TopUpStatus,
 } from "@/lib/backoffice/needs-human";
 import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import { DISPUTE_LOST_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import { stampRefundOwed } from "./refund-owed";
 

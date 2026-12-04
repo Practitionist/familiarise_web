@@ -10,7 +10,7 @@ import {
   DISPUTE_LOST_KEY_PREFIX,
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
-import { handRefundPaidSchema } from "./top-up-attribution";
+import { handRefundPaidSchema } from "./top-up-record";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
 export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";

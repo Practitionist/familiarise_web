@@ -31,7 +31,7 @@ import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import {
   handRefundPaidSchema,
   topUpDoorKey,
-} from "@/lib/payments/operations/top-up-attribution";
+} from "@/lib/payments/operations/top-up-record";
 import { classEnrolmentFrom } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
