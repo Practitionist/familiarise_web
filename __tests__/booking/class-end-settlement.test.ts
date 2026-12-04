@@ -214,23 +214,22 @@ function classDb(count: number) {
   return { db: db as unknown as PrismaLike, payments, reads };
 }
 
-it("classSeriesLedgers gives every seat its per-seat ledger in five reads, for 1 seat or 50", async () => {
+it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1 seat or 50", async () => {
   const one = classDb(1);
   await classSeriesLedgers("cls-1", one.db);
   const fifty = classDb(50);
   const ledgers = await classSeriesLedgers("cls-1", fifty.db);
-  expect(one.reads()).toBe(5);
-  expect(fifty.reads()).toBe(5);
+  expect(one.reads()).toBe(4);
+  expect(fifty.reads()).toBe(4);
   for (const [i, p] of fifty.payments.entries()) {
     const seat = {
       appointmentId: p.appointmentId,
       createdAt: p.createdAt,
       sessionsPurchased: i % 4 === 0 ? null : 10,
     };
-    expect(ledgers.get(p.id)).toEqual({
-      ...(await seatLedger(fifty.db, seat, p.amount)),
-      occRefundedPaise: i % 5 === 0 ? 1_000 : 0,
-    });
+    expect(ledgers.get(p.id)).toEqual(
+      await seatLedger(fifty.db, seat, p.amount),
+    );
   }
 });
 

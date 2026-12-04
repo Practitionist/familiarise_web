@@ -45,15 +45,6 @@ it("reads every seat's ledger only through the client it is given", async () => 
       ]),
     },
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
-    refund: {
-      findMany: jest.fn(async () => [
-        {
-          paymentId: "pay-a",
-          dedupeKey: "occ:o-1:pay:pay-a",
-          amountPaise: 1_000,
-        },
-      ]),
-    },
   };
 
   const ledgers = await classSeriesLedgers(
@@ -61,12 +52,8 @@ it("reads every seat's ledger only through the client it is given", async () => 
     db as unknown as PrismaLike,
   );
 
-  expect(ledgers.get("pay-a")).toMatchObject({
-    heldCount: 10,
-    occRefundedPaise: 1_000,
-  });
+  expect(ledgers.get("pay-a")).toMatchObject({ heldCount: 10 });
   expect(db.appointmentOccurrence.findMany).toHaveBeenCalled();
-  expect(db.refund.findMany).toHaveBeenCalled();
 });
 
 it("the cancel route reads the ledgers on its transaction, inside the locks", () => {

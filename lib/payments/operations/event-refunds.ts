@@ -49,16 +49,14 @@ import {
 import {
   seatLedgerFrom,
   seatSessionsByAppointment,
-  occurrenceRefundsByPayment,
   releasedSeatOwedPaise,
   releasedSeatRefundPaise,
   returnsUndeliveredSessionsOf,
   sessionsOwedPaiseFrom,
   unsentSessionsOwedPaiseFrom,
-  seriesCancelRefundPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
-  type SeriesSeat,
+  type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
 import { rupees } from "./owed-refund-failure";
@@ -139,21 +137,17 @@ type EventRefundArgs = {
    * sessions (classSeriesLedgers); each seat then refunds only what was not
    * delivered. Absent (a webinar, a moderation sweep) → every seat in full.
    */
-  ledgers?: ReadonlyMap<string, SeriesSeat>;
+  ledgers?: ReadonlyMap<string, SeatLedger>;
   /** Scopes the seat keys to the calling door, so two doors never share one refund. */
   dedupeKeyPrefix?: string;
-  /**
-   * What a seat with a ledger is owed: everything undelivered (a cancel, the
-   * default) or only the sessions sold but never placed (class-end settlement).
-   */
-  basis?: "undelivered" | "unplaced";
-  /**
-   * The instant the door releases every seat. Set, each class money seat with a
-   * ledger is sized as a released seat ({@link releasedSeatSharesTx}); a webinar
-   * seat keeps its refundable balance, which already nets every refund.
-   */
-  releasedAt?: Date;
-};
+} & (EventReleaseArgs | { basis: "unplaced" });
+
+/**
+ * A door that releases every seat at `releasedAt`: each class money seat with a
+ * ledger is sized as a released seat ({@link releasedSeatSharesTx}); a webinar
+ * seat keeps its refundable balance, which already nets every refund.
+ */
+type EventReleaseArgs = { basis?: undefined; releasedAt: Date };
 
 /** A paid seat's payment as the plan reads it. */
 type EventSeatPayment = {
@@ -174,7 +168,7 @@ type ReleasedSeatsSizer = (
 type UnplacedSeat = {
   payment: EventSeatPayment;
   owedPaise: number;
-  ledger: SeriesSeat;
+  ledger: SeatLedger;
 };
 
 /** The class-end seats a person must size instead, all at once. */
@@ -192,9 +186,9 @@ async function planEventSeats(
   db: PrismaLike,
   args: EventRefundArgs,
   hooks: {
-    sizeReleased?: ReleasedSeatsSizer;
+    sizeReleased: ReleasedSeatsSizer;
     parkUnplaced?: UnplacedSeatsGuard;
-  } = {},
+  },
 ): Promise<{ plans: Map<string, EventSeatPlan>; currency: string }> {
   const prefix = args.dedupeKeyPrefix ?? "event-cancel";
   const eventFilter =
@@ -229,6 +223,7 @@ async function planEventSeats(
       .map((p) => p.id),
   );
   const unplacedBasis = args.basis === "unplaced";
+  const releasedAt = args.basis === "unplaced" ? null : args.releasedAt;
   const classEndPaid = unplacedBasis
     ? await classEndRefundedPaise(db, args.eventId)
     : new Map<string, number>();
@@ -296,19 +291,12 @@ async function planEventSeats(
       }
       continue;
     }
-    if (
-      sizeReleased &&
-      args.releasedAt &&
-      p.appointmentId &&
-      !unplacedBasis &&
-      args.kind === "class" &&
-      ledger
-    ) {
+    if (releasedAt && args.kind === "class" && ledger && p.appointmentId) {
       released.push({
         appointmentId: p.appointmentId,
         userId: p.userId,
         payment: p,
-        releasedAt: args.releasedAt,
+        releasedAt,
         cause: prefix,
       });
       // Decided below with the other released seats; the entry keeps the seat's place.
@@ -317,7 +305,10 @@ async function planEventSeats(
     }
     const balance = owedBalancePaise(Number(p.amount), p);
     const owed = Math.min(
-      seatOwedPaise(ledger, p, balance, classEndPaid, unplacedBasis),
+      unplacedBasis && ledger
+        ? Number(classEndRefundPaise(ledger, p.amount)) -
+            (classEndPaid.get(p.id) ?? 0)
+        : balance,
       balance,
     );
     if (owed > 0 && unplacedBasis && ledger && parkUnplaced) {
@@ -340,7 +331,7 @@ async function planEventSeats(
         : { kind: "settled" },
     );
   }
-  if (sizeReleased && released.length > 0) {
+  if (released.length > 0) {
     const shares = await sizeReleased(released);
     for (const { payment } of released) {
       const share = shares.get(payment.id);
@@ -363,31 +354,6 @@ async function planEventSeats(
   }
   // Settlement is INR-only by design, so the seats of one event share a currency.
   return { plans, currency: payments[0]?.currency ?? "INR" };
-}
-
-/**
- * A money seat's share before the balance clamp: its unplaced sessions net of
- * any class-end refund already paid, or everything undelivered net of the
- * sessions already refunded one by one (`occ:*`); the whole balance with no ledger.
- */
-function seatOwedPaise(
-  ledger: SeriesSeat | undefined,
-  payment: { id: string; amount: bigint | number },
-  balance: number,
-  classEndPaid: ReadonlyMap<string, number>,
-  unplacedBasis: boolean,
-): number {
-  if (!ledger) return balance;
-  if (unplacedBasis) {
-    return (
-      Number(classEndRefundPaise(ledger, payment.amount)) -
-      (classEndPaid.get(payment.id) ?? 0)
-    );
-  }
-  return (
-    Number(seriesCancelRefundPaise(ledger, payment.amount)) -
-    (ledger.occRefundedPaise ?? 0)
-  );
 }
 
 /** Class-end refunds already sent or in flight on the class, by payment. */
@@ -418,7 +384,7 @@ async function classEndRefundedPaise(
 export async function quoteWholeEventRefunds(
   kind: "class" | "webinar",
   eventId: string,
-  ledgers: ReadonlyMap<string, SeriesSeat> | null,
+  ledgers: ReadonlyMap<string, SeatLedger> | null,
 ): Promise<{
   owedPaise: number;
   seats: number;
@@ -556,16 +522,18 @@ export async function refundWholeEventPayments(
   eventId: string,
   reason: string,
   initiatedByUserId: string | null,
-  opts: {
-    ledgers?: ReadonlyMap<string, SeriesSeat>;
-    dedupeKeyPrefix?: string;
-    releasedAt?: Date;
-    /**
-     * The plans the cancelling commit stamped. That commit released every
-     * seat, so a fresh plan would read them all as already settled.
-     */
-    plans?: ReadonlyMap<string, EventSeatPlan>;
-  } = {},
+  opts:
+    | {
+        /**
+         * The plans the cancelling commit stamped. That commit released every
+         * seat, so a fresh plan would read them all as already settled.
+         */
+        plans: ReadonlyMap<string, EventSeatPlan>;
+      }
+    | ({
+        ledgers?: ReadonlyMap<string, SeatLedger>;
+        dedupeKeyPrefix?: string;
+      } & EventReleaseArgs),
 ): Promise<WholeEventRefundSummary> {
   const summary: WholeEventRefundSummary = {
     refundsIssued: 0,
@@ -578,14 +546,14 @@ export async function refundWholeEventPayments(
     alreadyRefunded: false,
     nothingToRefund: false,
   };
-  const { plans: stamped, ...rest } = opts;
-  const args: EventRefundArgs = { kind, eventId, reason, ...rest };
-
   const plans =
-    stamped ??
-    (await prisma.$transaction((tx) => stampWholeEventRefundsOwed(tx, args), {
-      timeout: STAMP_TX_TIMEOUT_MS,
-    }));
+    "plans" in opts
+      ? opts.plans
+      : await prisma.$transaction(
+          (tx) =>
+            stampWholeEventRefundsOwed(tx, { kind, eventId, reason, ...opts }),
+          { timeout: STAMP_TX_TIMEOUT_MS },
+        );
   if (plans.size === 0) return summary;
 
   const owing: string[] = [];
@@ -722,13 +690,13 @@ export async function refundWholeEventPayments(
 /**
  * Each paid class seat's ledger by payment id, joined at the later of its
  * participant row and its payment (a re-bought seat reuses the row). At most
- * five reads on `db` whatever the roster, so a door's transaction stays short.
+ * four reads on `db` whatever the roster, so a door's transaction stays short.
  */
 export async function classSeriesLedgers(
   classId: string,
   db: PrismaLike = prisma,
   now: Date = new Date(),
-): Promise<Map<string, SeriesSeat>> {
+): Promise<Map<string, SeatLedger>> {
   const payments = await db.payment.findMany({
     where: {
       appointment: { classId },
@@ -743,7 +711,7 @@ export async function classSeriesLedgers(
       appointmentId: true,
     },
   });
-  const ledgers = new Map<string, SeriesSeat>();
+  const ledgers = new Map<string, SeatLedger>();
   if (payments.length === 0) return ledgers;
   const seats = await db.appointmentParticipant.findMany({
     where: {
@@ -764,18 +732,15 @@ export async function classSeriesLedgers(
     db,
     placed.map((p) => p.appointmentId),
   );
-  const refunded = await occurrenceRefundsByPayment(
-    db,
-    placed.map((p) => p.id),
-  );
   for (const p of placed) {
     const seat = seats.find((s) => s.userId === p.userId);
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {
       N: 0,
       occurrences: [],
     };
-    ledgers.set(p.id, {
-      ...seatLedgerFrom({
+    ledgers.set(
+      p.id,
+      seatLedgerFrom({
         N,
         amountPaise: p.amount,
         joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
@@ -783,8 +748,7 @@ export async function classSeriesLedgers(
         now,
         sessionsPurchased: seat?.sessionsPurchased,
       }),
-      occRefundedPaise: refunded.get(p.id) ?? 0,
-    });
+    );
   }
   return ledgers;
 }

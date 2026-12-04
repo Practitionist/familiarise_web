@@ -43,7 +43,6 @@ import {
   classSeriesLedgers,
   releasedSeatOwedTx,
 } from "../../../lib/payments/operations/event-refunds";
-import { seriesCancelRefundPaise } from "../../../lib/booking/class-series";
 
 refundOnRowsEachTest();
 
@@ -200,9 +199,9 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
   const rebought = await orderOf(cls, lapsed.userId);
 
   const ledger = (await classSeriesLedgers(cls.classId)).get(rebought.id);
-  expect(seriesCancelRefundPaise(ledger!, rebought.amount)).toBe(
-    BigInt(PRICE / 2),
-  );
+  expect(
+    BigInt(rebought.amount) - ledger!.unitPaise * BigInt(ledger!.deliveredHeld),
+  ).toBe(BigInt(PRICE / 2));
 
   const owed = await prisma.$transaction((tx) =>
     releasedSeatOwedTx(tx, {

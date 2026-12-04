@@ -149,22 +149,6 @@ export function seatLedgerFrom(args: {
   };
 }
 
-/** A seat's ledger plus what it already got back per session (D-5). */
-export type SeriesSeat = SeatLedger & { occRefundedPaise?: number };
-
-/**
- * What a host cancelling the whole series refunds this seat (D-5): everything
- * not yet delivered, the session under way included.
- */
-export function seriesCancelRefundPaise(
-  ledger: SeatLedger,
-  amountPaise: bigint | number,
-): bigint {
-  const left =
-    BigInt(amountPaise) - ledger.unitPaise * BigInt(ledger.deliveredHeld);
-  return left > BigInt(0) ? left : BigInt(0);
-}
-
 /**
  * The sessions a seat was sold, fixed at purchase: its stored count, or for a
  * seat without one what checkout would have sold at `joinedAt` (the plan's
@@ -558,7 +542,7 @@ function returnsSessionsOf(dedupeKey: string | null, paymentId: string) {
  * per session (`occ:*`, `incident:*`) and per seat (`seat-leave:*`,
  * `seat-exit:*`, `class-end:*`), in one read whatever the count.
  */
-export async function occurrenceRefundsByPayment(
+async function occurrenceRefundsByPayment(
   db: Pick<Tx, "refund">,
   paymentIds: readonly string[],
 ): Promise<Map<string, number>> {

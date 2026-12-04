@@ -954,7 +954,7 @@ async function cancelGroupEvent(
     eventId,
     GROUP_EVENT_REFUND_REASON,
     ctx.initiatedByUserId,
-    { ledgers: seriesLedgers ?? undefined, plans },
+    { plans },
   );
   ctx.summary.refundsIssued += eventRefund.refundsIssued;
   ctx.summary.refundedPaise += eventRefund.refundedPaise;
