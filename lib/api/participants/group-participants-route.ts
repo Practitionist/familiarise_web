@@ -23,6 +23,7 @@ import {
 } from "@/lib/auth-helpers";
 import { leaveEventSeat } from "@/lib/booking/seat-leave";
 import { SeatRefundQuoteError } from "@/lib/booking/seat-leave-quote";
+import { startCutoffRefusal } from "@/lib/booking/seat-leave-cutoff";
 import { SeatLeaveBodySchema, type SeatLeaveClick } from "@/schemas/seat-leave";
 import { removeAttendeeForConduct } from "@/lib/booking/conduct-removal";
 import { liftSeatRemovalAsOrganiser } from "@/lib/booking/seat-removal-lift";
@@ -35,7 +36,6 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
 import { isRefusal } from "@/lib/errors/refusal";
 import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
-import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
   applyRateLimit,
   eventMutationLimiter,
@@ -406,35 +406,13 @@ async function verifyGroupEventExistsForDelete(
   return Boolean(found);
 }
 
+/** A fast refusal before the lock; the leave's commit decides again at its own instant. */
 async function checkSelfLeaveWindow(
   kind: GroupEventKind,
   eventId: string,
 ): Promise<NextResponse | null> {
-  if (kind === "webinar") {
-    const earliestLive = await findLiveEventSlot(
-      { webinarId: eventId },
-      { order: "asc" },
-    );
-    if (earliestLive && earliestLive.startsAt.getTime() <= Date.now()) {
-      return NextResponse.json(
-        { error: "Cannot leave an event that has already started." },
-        { status: 400 },
-      );
-    }
-    return null;
-  }
-
-  const lastLive = await findLiveEventSlot(
-    { classId: eventId },
-    { order: "desc" },
-  );
-  if (lastLive && lastLive.startsAt.getTime() <= Date.now()) {
-    return NextResponse.json(
-      { error: "Cannot leave a class after its last session has started." },
-      { status: 400 },
-    );
-  }
-  return null;
+  const started = await startCutoffRefusal(kind, eventId, new Date());
+  return started ? bookingRuleResponse(started) : null;
 }
 
 async function executeGroupSeatLeave(opts: {

@@ -376,7 +376,10 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
             class: { classPlan: { totalSessions: 12 } },
           }),
         },
-        appointmentOccurrence: { findMany: async () => [] },
+        appointmentOccurrence: {
+          findMany: async () => [],
+          findFirst: async () => null,
+        },
         // The leave reads the seat's payment once, before the rule runs.
         payment: { findFirst: async () => null },
       }),

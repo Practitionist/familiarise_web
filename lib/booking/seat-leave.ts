@@ -67,6 +67,7 @@ import {
 import { liveParticipant, releaseParticipant } from "./participants";
 import { inRetimeFreeLeave } from "./retime-leave";
 import { assertSeatQuoteConfirmed, seatQuoteTerms } from "./seat-leave-quote";
+import { startCutoffRefusal } from "./seat-leave-cutoff";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
 
 export type EventKind = "class" | "webinar";
@@ -428,9 +429,12 @@ export async function quoteSeatLeave(
       paid: seatCarriesMoney(payment),
     };
     try {
+      const now = new Date();
+      const started = await startCutoffRefusal(kind, eventId, now, tx);
+      if (started) throw started;
       const plan = opts.exit
-        ? await planSeriesExit(tx, seat, payment, userId)
-        : await planSelfLeave(tx, kind, eventId, seat, payment, userId);
+        ? await planSeriesExit(tx, seat, payment, userId, now)
+        : await planSelfLeave(tx, kind, eventId, seat, payment, userId, now);
       const terms = seatQuoteTerms(payment, plan);
       return {
         ...base,
@@ -510,6 +514,16 @@ export async function leaveEventSeat(args: {
           );
           // The instant the refund is priced at, and the release is recorded at.
           const pricedAt = new Date();
+          // The learner's own leave is refused once the event has started, at this instant.
+          if (args.isSelfLeave) {
+            const started = await startCutoffRefusal(
+              args.kind,
+              args.eventId,
+              pricedAt,
+              tx,
+            );
+            if (started) throw started;
+          }
           let plan: SeatRefundPlan = { mode: "full" };
           if (args.exit) {
             plan = await planSeriesExit(
