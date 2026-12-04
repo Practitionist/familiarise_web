@@ -2,9 +2,6 @@
  * Whether every refund on a payment says what it paid for: its key names the
  * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
  */
-import { RefundStatus } from "@prisma/client";
-
-import type { Tx } from "@/lib/prisma";
 import {
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
@@ -72,16 +69,4 @@ export function purposeRecorded(refund: PaymentRefund): boolean {
       (meta.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
     : 0;
   return recorded >= Number(refund.amountPaise);
-}
-
-/** The payment's refunds that moved or are moving money, oldest first, read on `tx`. */
-export function liveRefundsOf(tx: Pick<Tx, "refund">, paymentId: string) {
-  return tx.refund.findMany({
-    where: {
-      paymentId,
-      status: { in: [RefundStatus.SUCCEEDED, RefundStatus.PENDING] },
-    },
-    orderBy: { createdAt: "asc" },
-    select: { dedupeKey: true, amountPaise: true, metadata: true },
-  });
 }

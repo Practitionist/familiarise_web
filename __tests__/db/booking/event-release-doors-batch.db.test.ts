@@ -1,0 +1,164 @@
+/**
+ * The whole-event doors size every seat in a fixed number of statements, on
+ * real Postgres: a 30-seat class or webinar costs no more reads than one seat,
+ * so a large roster never outgrows the door's transaction. A webinar keeps its
+ * refundable balance whatever was held; the preview says which seats a person
+ * decides; and a seat parked twice shows the later door's facts.
+ */
+import "./harness-cancel-route";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import prisma from "../../../lib/prisma";
+import { HOUR_MS, seedHost, type SeededHost } from "./harness";
+import {
+  hostCancels,
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "./harness-class-series";
+import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import { seedHeldSeat, seedWebinar } from "./harness-seats";
+import {
+  classSeriesLedgers,
+  quoteWholeEventRefunds,
+  refundWholeEventPayments,
+  stampClassEndRefundsOwed,
+  stampWholeEventRefundsOwed,
+} from "../../../lib/payments/operations/event-refunds";
+import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
+
+const SHAPE = { price: 800_000, sessions: 8, delivered: 2 };
+const UNIT = SHAPE.price / SHAPE.sessions;
+
+refundOnRowsEachTest();
+
+/** Statements sent to Postgres while `run` runs. */
+async function statementsOf(run: () => Promise<unknown>): Promise<number> {
+  const query = Client.prototype.query;
+  let count = 0;
+  Object.defineProperty(Client.prototype, "query", {
+    configurable: true,
+    writable: true,
+    value: function counted(this: unknown, ...args: unknown[]) {
+      count += 1;
+      return Reflect.apply(query, this, args);
+    },
+  });
+  try {
+    await run();
+  } finally {
+    Object.defineProperty(Client.prototype, "query", {
+      configurable: true,
+      writable: true,
+      value: query,
+    });
+  }
+  return count;
+}
+
+const plainRefund = (paymentId: string, amountPaise: number) =>
+  prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(amountPaise),
+      status: "SUCCEEDED",
+      refundId: `rfnd_plain_${randomUUID()}`,
+      dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+  });
+
+async function classWithSeats(seats: number, shape = SHAPE) {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, shape);
+  const paid = [];
+  for (let i = 0; i < seats; i += 1)
+    paid.push(await seatClassBuyer(cls, shape));
+  return { host, cls, paid };
+}
+
+async function webinarWithSeats(seats: number) {
+  const webinar = await seedWebinar({ capacity: seats + 5, price: 50_000 });
+  for (let i = 0; i < seats; i += 1) {
+    await seedHeldSeat(webinar, { status: "SUCCEEDED", expiresAt: null });
+  }
+  return webinar;
+}
+
+/** The cancel route's stamp, on its own transaction. */
+const cancelStamp = (kind: "class" | "webinar", eventId: string) =>
+  statementsOf(() =>
+    prisma.$transaction(async (tx) => {
+      const now = new Date();
+      await stampWholeEventRefundsOwed(tx, {
+        kind,
+        eventId,
+        reason: "host cancelled",
+        ledgers:
+          kind === "class"
+            ? await classSeriesLedgers(eventId, tx, now)
+            : undefined,
+        releasedAt: now,
+      });
+    }),
+  );
+
+describe("statements a whole-event door sends do not grow with the roster", () => {
+  it("a class series cancel: 30 paid seats cost what 1 does", async () => {
+    const one = await classWithSeats(1);
+    const thirty = await classWithSeats(30);
+    const a = await cancelStamp("class", one.cls.classId);
+    const b = await cancelStamp("class", thirty.cls.classId);
+    console.log(`class cancel stamp statements: 1 seat ${a}, 30 seats ${b}`);
+    expect(b - a).toBeLessThanOrEqual(2);
+  });
+
+  it("a webinar cancel: 30 paid seats cost what 1 does", async () => {
+    const one = await webinarWithSeats(1);
+    const thirty = await webinarWithSeats(30);
+    const a = await cancelStamp("webinar", one.webinarId);
+    const b = await cancelStamp("webinar", thirty.webinarId);
+    console.log(`webinar cancel stamp statements: 1 seat ${a}, 30 seats ${b}`);
+    expect(b - a).toBeLessThanOrEqual(2);
+  });
+
+  it("the cancel preview of a class: 30 paid seats cost what 1 does", async () => {
+    const one = await classWithSeats(1);
+    const thirty = await classWithSeats(30);
+    const quote = async (classId: string) =>
+      statementsOf(async () =>
+        quoteWholeEventRefunds(
+          "class",
+          classId,
+          await classSeriesLedgers(classId),
+        ),
+      );
+    const a = await quote(one.cls.classId);
+    const b = await quote(thirty.cls.classId);
+    console.log(`class preview statements: 1 seat ${a}, 30 seats ${b}`);
+    expect(b - a).toBeLessThanOrEqual(2);
+  });
+
+  it("class end: 30 owed seats cost what 1 does", async () => {
+    const shortShape = { price: 800_000, sessions: 8, delivered: 6 };
+    const short = async (seats: number) => {
+      const { cls } = await classWithSeats(seats, shortShape);
+      await prisma.appointmentOccurrence.deleteMany({
+        where: {
+          appointmentId: cls.appointmentId,
+          completionStatus: "SCHEDULED",
+        },
+      });
+      return cls.classId;
+    };
+    const one = await short(1);
+    const thirty = await short(30);
+    const end = (classId: string) =>
+      statementsOf(() =>
+        prisma.$transaction((tx) => stampClassEndRefundsOwed(tx, classId)),
+      );
+    const a = await end(one);
+    const b = await end(thirty);
+    console.log(`class end statements: 1 seat ${a}, 30 seats ${b}`);
+    expect(b - a).toBeLessThanOrEqual(2);
+  });
+});

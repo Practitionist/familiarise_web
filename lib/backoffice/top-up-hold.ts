@@ -40,26 +40,51 @@ export async function settleTopUpsIntoSeatShareTx(
   paymentId: string,
   args: { counts: (doorKey: string) => boolean; cause: string },
 ): Promise<void> {
-  const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+  await settleTopUpsIntoSeatSharesTx(
+    tx,
+    [{ paymentId, cause: args.cause }],
+    (doorKey) => args.counts(doorKey),
+  );
+}
+
+/** {@link settleTopUpsIntoSeatShareTx} for many released seats at once: one read of their top-ups, writes only for the ones it settles. */
+export async function settleTopUpsIntoSeatSharesTx(
+  tx: Tx,
+  seats: readonly { paymentId: string; cause: string }[],
+  counts: (doorKey: string, paymentId: string) => boolean,
+): Promise<void> {
+  if (seats.length === 0) return;
+  const statuses = [
+    ...(
+      await topUpStatuses(
+        tx,
+        seats.map((s) => s.paymentId),
+      )
+    ).values(),
+  ];
   const settled: string[] = [];
-  for (const s of (await topUpStatuses(tx, [paymentId])).values()) {
-    const doorKey = s.ref.slice(prefix.length);
-    if (s.unpaid <= 0 || !args.counts(doorKey)) continue;
-    await recordSystemEvent({
-      db: tx,
-      strict: true,
-      category: "PAYMENT",
-      severity: "INFO",
-      message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${args.cause}), so it is not refunded again`,
-      context: {
-        paymentId,
-        ref: s.ref,
-        settledPaise: s.unpaid,
-        cause: args.cause,
-      },
-      correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
-    });
-    settled.push(s.ref);
+  for (const { paymentId, cause } of seats) {
+    const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+    for (const s of statuses) {
+      if (!s.ref.startsWith(prefix)) continue;
+      const doorKey = s.ref.slice(prefix.length);
+      if (s.unpaid <= 0 || !counts(doorKey, paymentId)) continue;
+      await recordSystemEvent({
+        db: tx,
+        strict: true,
+        category: "PAYMENT",
+        severity: "INFO",
+        message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${cause}), so it is not refunded again`,
+        context: {
+          paymentId,
+          ref: s.ref,
+          settledPaise: s.unpaid,
+          cause,
+        },
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
+      });
+      settled.push(s.ref);
+    }
   }
   for (const ref of settled) {
     try {

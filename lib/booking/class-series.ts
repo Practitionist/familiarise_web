@@ -594,22 +594,33 @@ export async function occurrenceRefundsPaise(
   );
 }
 
+/** A refund of the payment that moved or is moving money, as the session sums read it. */
+export type SessionRefund = {
+  dedupeKey: string | null;
+  amountPaise: number | bigint;
+  metadata: unknown;
+};
+
+/** The payment's owed marker. */
+export type OwedMarker = {
+  refundOwedKey: string | null;
+  refundOwedPaise: number | bigint | null;
+};
+
 /**
- * What one payment already owes or got back for its own undelivered sessions:
- * refunds under those keys, the part of a hand refund recorded as settling such
- * a marker or paying a top-up held for such a key, and the marker itself while
- * no refund under its key is sent. An incident's refund is a separate obligation.
+ * What one payment already owes or got back for its own undelivered sessions,
+ * from its succeeded and pending refunds and its marker: refunds under those
+ * keys, the part of a hand refund recorded as settling such a marker or paying
+ * a top-up held for such a key, and the marker itself while no refund under its
+ * key is sent. An incident's refund is a separate obligation. Pure.
  */
-export async function undeliveredSessionsOwedPaise(
-  db: Pick<Tx, "refund" | "payment">,
+export function sessionsOwedPaiseFrom(
   paymentId: string,
-): Promise<number> {
+  refunds: readonly SessionRefund[],
+  marker: OwedMarker | null,
+): number {
   const ofSessions = (key: string | null | undefined): key is string =>
     !!key && returnsUndeliveredSessionsOf(key, paymentId);
-  const refunds = await db.refund.findMany({
-    where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
-    select: { dedupeKey: true, amountPaise: true, metadata: true },
-  });
   let paise = 0;
   for (const r of refunds) {
     if (ofSessions(r.dedupeKey)) {
@@ -626,30 +637,15 @@ export async function undeliveredSessionsOwedPaise(
       .reduce((sum, t) => sum + t.paise, 0);
     paise += Math.min(Number(r.amountPaise), settled + toppedUp);
   }
-  return paise + (await unsentMarkerPaise(db, paymentId, refunds));
+  return paise + unsentSessionsOwedPaiseFrom(paymentId, refunds, marker);
 }
 
-/** The payment's owed marker under one of its own session or seat keys while no refund under that key is sent. */
-export async function unsentSessionsOwedPaise(
-  db: Pick<Tx, "refund" | "payment">,
-  paymentId: string,
-): Promise<number> {
-  const refunds = await db.refund.findMany({
-    where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
-    select: { dedupeKey: true },
-  });
-  return unsentMarkerPaise(db, paymentId, refunds);
-}
-
-async function unsentMarkerPaise(
-  db: Pick<Tx, "payment">,
+/** The payment's owed marker under one of its own session or seat keys while no refund under that key is sent. Pure. */
+export function unsentSessionsOwedPaiseFrom(
   paymentId: string,
   sent: readonly { dedupeKey: string | null }[],
-): Promise<number> {
-  const marker = await db.payment.findUnique({
-    where: { id: paymentId },
-    select: { refundOwedKey: true, refundOwedPaise: true },
-  });
+  marker: OwedMarker | null,
+): number {
   const owedKey = marker?.refundOwedKey;
   const owedPaise = marker?.refundOwedPaise ?? null;
   return owedKey &&
