@@ -556,6 +556,30 @@ describe("after the checks: the gateway order and the commit share the 22 s", ()
     expect(captureException).toHaveBeenCalledTimes(1);
   });
 
+  /** When the booking commit handed this checkout must end, from route entry. */
+  const commitEndsAt = () =>
+    (
+      commitCheckout.mock.calls[0][0] as unknown as {
+        deadline: { until: number };
+      }
+    ).deadline.until - T0;
+
+  it("a paid seat, minted after its commit, commits by 16 s to leave its mint 2 s and its fill 4 s", async () => {
+    stages(EARLY_SEAT);
+
+    await POST(webinarCheckout());
+
+    expect(commitEndsAt()).toBe(16_000);
+  });
+
+  it("a consultation, whose order is minted before its commit, commits by 22 s", async () => {
+    stages(EARLY_SEAT);
+
+    await POST(consultationCheckout());
+
+    expect(commitEndsAt()).toBe(22_000);
+  });
+
   it("a paid seat committed at 14 s mints on min(6 s, 22 - 14 - 4) and releases its seat when that runs out", async () => {
     stages(EARLY_SEAT);
     delays.commit = 2_200;

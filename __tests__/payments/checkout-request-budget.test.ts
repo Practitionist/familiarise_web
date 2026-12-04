@@ -11,6 +11,7 @@ import {
   CheckoutDeadlineError,
   commitTxOptions,
   gatewayOrderTimeout,
+  seatCommitDeadline,
   stageLockBudget,
   stageTxOptions,
   withinChecks,
@@ -120,6 +121,31 @@ describe("the commit gets what is left; a retry only with 3 s", () => {
     const deadline = checkoutDeadline(T0);
     at(20_001);
     expect(() => commitTxOptions(deadline, 0)).toThrow(CheckoutDeadlineError);
+  });
+});
+
+describe("a seat commits first, so its commit leaves the mint 2 s and the fill 4 s", () => {
+  it("a seat commit at 12 s ends by 16 s", () => {
+    const seat = seatCommitDeadline(checkoutDeadline(T0));
+    at(12_000);
+    const { maxWait, timeout } = commitTxOptions(seat, 0);
+    expect(maxWait + timeout).toBe(4_000);
+  });
+
+  it("a seat commit retry after a conflict at 14 s is refused before it writes", () => {
+    const seat = seatCommitDeadline(checkoutDeadline(T0));
+    at(14_050);
+    expect(() => commitTxOptions(seat, 1)).toThrow(CheckoutDeadlineError);
+  });
+
+  it("a seat committed by 16 s still mints with its 2 s wait", () => {
+    const deadline = checkoutDeadline(T0);
+    const seat = seatCommitDeadline(deadline);
+    at(15_999);
+    expect(seat()).toBe(false);
+    at(16_000);
+    expect(seat()).toBe(true);
+    expect(gatewayOrderTimeout(deadline)).toBe(2_000);
   });
 });
 

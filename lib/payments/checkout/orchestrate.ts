@@ -102,6 +102,7 @@ import {
   CHECKOUT_REQUEST_DEADLINE_MS,
   checksSpent,
   gatewayOrderTimeout,
+  seatCommitDeadline,
   stageLockBudget,
   stageTxOptions,
   withinChecks,
@@ -745,7 +746,7 @@ export async function handleCheckout(
         mintedOrder,
         holdExpiresAt,
         renewOrAbort,
-        deadline,
+        deadline: preMintSeat ? seatCommitDeadline(deadline) : deadline,
         hostTimeEntries: [
           ...(Array.isArray(lock) ? slotGrantEntries(lock) : []),
           ...(buyerSeatGrant ? slotGrantEntries(buyerSeatGrant) : []),

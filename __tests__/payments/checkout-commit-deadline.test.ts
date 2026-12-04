@@ -28,6 +28,7 @@ import type { CheckoutCommitInput } from "../../lib/payments/checkout/commit/typ
 import {
   checkoutDeadline,
   CheckoutDeadlineError,
+  seatCommitDeadline,
   type CheckoutDeadline,
 } from "../../lib/payments/checkout/request-deadline";
 
@@ -148,4 +149,20 @@ it("a write conflict with 3 s left is retried on what remains", async () => {
     timeout: 1_525,
     isolationLevel: "Serializable",
   });
+});
+
+it("a ₹999 seat whose first attempt conflicts at 14 s is refused before a retry that would leave its mint no time", async () => {
+  // The seat's order is minted after its commit, so the commit ends by 16 s.
+  const deadline = seatCommitDeadline(checkoutDeadline(T0));
+  clock.now = T0 + 12_000;
+  $transaction.mockImplementationOnce(async () => {
+    clock.now += 2_000;
+    throw writeConflict();
+  });
+
+  await expect(cardCommit(deadline)).rejects.toBeInstanceOf(
+    CheckoutDeadlineError,
+  );
+
+  expect($transaction).toHaveBeenCalledTimes(1);
 });

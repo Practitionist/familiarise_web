@@ -175,6 +175,21 @@ export function commitTxOptions(
       );
 }
 
+/**
+ * A seat commits before its order is minted, so its commit ends early enough
+ * to leave the mint its 2 s wait and the fill its 4 s: 16 s after entry.
+ */
+export function seatCommitDeadline(
+  deadline: CheckoutDeadline,
+): CheckoutDeadline {
+  const until =
+    deadline.until - CHECKOUT_STAGE_FLOOR_MS - CHECKOUT_COMMIT_FLOOR_MS;
+  return Object.assign(() => Date.now() >= until, {
+    checksUntil: deadline.checksUntil,
+    until,
+  });
+}
+
 /** Inside the commit, before its first statement: a connection that arrived past the deadline writes nothing. */
 export function assertTimeForCommit(deadline: CheckoutDeadline): void {
   if (deadline()) throw new CheckoutDeadlineError("the booking commit");
