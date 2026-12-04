@@ -15,6 +15,7 @@
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -30,7 +31,7 @@ import {
 } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
+  owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { refundRemovedAttendeeSeat } from "@/lib/payments/operations/event-refunds";
 import { isPriceFreePayment } from "@/lib/payments/funding-rail";
@@ -79,6 +80,7 @@ type Seat = {
   id: string;
   appointmentId: string;
   createdAt: Date;
+  holdStartedAt: Date | null;
   refundWindowHours: number | null;
   /** #1819 — the sessions this seat paid for; null on a legacy seat. */
   sessionsPurchased: number | null;
@@ -194,7 +196,7 @@ export async function classSeatQuote(
         ? [next.startsAt.getTime()]
         : [],
     alreadyRefundedPaise: await occurrenceRefundsPaise(tx, payment.id),
-    refundablePaise: refundableBalancePaise(Number(payment.amount), payment),
+    refundablePaise: owedBalancePaise(Number(payment.amount), payment),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -233,11 +235,12 @@ export async function planSelfLeave(
     await planWindowHours(tx, kind, eventId),
   );
   if (kind === "webinar") {
-    // An order captured after a move still bought the old time.
+    // An order captured after a move still bought the old time; a seat bought again bought at its paid hold.
     const joinedAt =
-      payment && payment.createdAt < seat.createdAt
+      seat.holdStartedAt ??
+      (payment && payment.createdAt < seat.createdAt
         ? payment.createdAt
-        : seat.createdAt;
+        : seat.createdAt);
     if (await inRetimeFreeLeave(tx, "webinar", eventId, joinedAt, now)) {
       return { mode: "full" };
     }
@@ -257,10 +260,7 @@ export async function planSelfLeave(
   }
   await refuseWhileVoidPending(tx, seat, payment, userId, now);
   if (!payment) return { mode: "full" };
-  // A re-bought seat reuses its row, so the later of the two is the purchase.
-  const joinedAt = new Date(
-    Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
-  );
+  const joinedAt = seatJoinedAt(seat, payment);
   const ledger = await seatLedger(
     tx,
     {
@@ -331,9 +331,7 @@ async function planSeriesExit(
   }
   await refuseWhileVoidPending(tx, seat, payment, userId, now);
   if (!payment) return { mode: "full" };
-  const joinedAt = new Date(
-    Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
-  );
+  const joinedAt = seatJoinedAt(seat, payment);
   const ledger = await seatLedger(
     tx,
     {
@@ -364,7 +362,7 @@ async function fullUndeliveredQuote(
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
     neverScheduled: ledger.neverScheduled,
     alreadyRefundedPaise: await occurrenceRefundsPaise(tx, payment.id),
-    refundablePaise: refundableBalancePaise(Number(payment.amount), payment),
+    refundablePaise: owedBalancePaise(Number(payment.amount), payment),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -409,6 +407,7 @@ export async function quoteSeatLeave(
         id: true,
         appointmentId: true,
         createdAt: true,
+        holdStartedAt: true,
         refundWindowHours: true,
         sessionsPurchased: true,
       },
@@ -497,6 +496,7 @@ export async function leaveEventSeat(args: {
               status: true,
               appointmentId: true,
               createdAt: true,
+              holdStartedAt: true,
               refundWindowHours: true,
               sessionsPurchased: true,
             },
@@ -508,9 +508,17 @@ export async function leaveEventSeat(args: {
             args.eventId,
             args.userId,
           );
+          // The instant the refund is priced at, and the release is recorded at.
+          const pricedAt = new Date();
           let plan: SeatRefundPlan = { mode: "full" };
           if (args.exit) {
-            plan = await planSeriesExit(tx, seat, payment, args.userId);
+            plan = await planSeriesExit(
+              tx,
+              seat,
+              payment,
+              args.userId,
+              pricedAt,
+            );
           } else if (args.isSelfLeave) {
             plan = await planSelfLeave(
               tx,
@@ -519,6 +527,7 @@ export async function leaveEventSeat(args: {
               seat,
               payment,
               args.userId,
+              pricedAt,
             );
           }
           // Priced under the lock, before any write: other terms refuse with nothing committed.
@@ -541,6 +550,7 @@ export async function leaveEventSeat(args: {
               history: {
                 reason: args.isSelfLeave ? "self_leave" : "organiser_removal",
                 actorUserId: args.actorUserId,
+                at: pricedAt,
               },
             },
           );
@@ -654,7 +664,7 @@ function seatRefundOwed(
     })
   )
     return null;
-  const balance = refundableBalancePaise(Number(payment.amount), payment);
+  const balance = owedBalancePaise(Number(payment.amount), payment);
   const amountPaise =
     "mode" in plan ? null : Math.min(plan.amountPaise, balance);
   if (amountPaise !== null && amountPaise <= 0) return null;

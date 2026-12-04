@@ -179,8 +179,8 @@ async function dispatchClaimedStuckEvent(
     return;
   }
 
-  // Dispatch parses the stored event itself; a row stored whole (it named no
-  // event) is handed back as it was received.
+  // Dispatch parses the stored event itself, its signed envelope time included.
+  // A row that kept only the payload member is re-wrapped with no envelope time.
   const payloadKeys =
     typeof ev.payload === "object" &&
     ev.payload !== null &&
@@ -188,14 +188,13 @@ async function dispatchClaimedStuckEvent(
       ? Object.keys(ev.payload)
       : [];
   const storedEvent =
-    ev.eventType === UNREADABLE_RAZORPAY_EVENT
+    ev.eventType === UNREADABLE_RAZORPAY_EVENT || payloadKeys.includes("event")
       ? ev.payload
       : {
           entity: "event",
           account_id: "swept",
           event: ev.eventType,
           contains: payloadKeys,
-          created_at: Math.floor(ev.receivedAt.getTime() / 1000),
           payload: ev.payload,
         };
   await withEventTimeout(ev.eventId, () =>

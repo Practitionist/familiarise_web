@@ -9,6 +9,7 @@
  * all) give the learners the right to leave with every undelivered session refunded.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   OccurrenceCompletionStatus,
   Prisma,
@@ -1249,7 +1250,12 @@ async function skipUnderLock(args: {
       userId: args.userId,
       ...SEATED,
     },
-    select: { createdAt: true, paymentId: true, sessionsPurchased: true },
+    select: {
+      createdAt: true,
+      holdStartedAt: true,
+      paymentId: true,
+      sessionsPurchased: true,
+    },
   });
   // The live seat's own order: an earlier purchase may be a left-and-refunded seat.
   const payment = seat
@@ -1271,9 +1277,7 @@ async function skipUnderLock(args: {
       })
     : null;
   if (!source || !seat || !payment) throw notSkippable();
-  const joinedAt = new Date(
-    Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
-  );
+  const joinedAt = seatJoinedAt(seat, payment);
   if (source.startsAt <= joinedAt) {
     throw new BookingRuleError(
       "MAKEUP_NOT_SKIPPABLE",

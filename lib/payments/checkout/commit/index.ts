@@ -32,6 +32,10 @@ import {
   stageFreeSeatNoticeTx,
 } from "@/lib/payments/checkout/free-seat-notice";
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
+import {
+  assertTimeForCommit,
+  commitConnectionWait,
+} from "@/lib/payments/checkout/request-deadline";
 
 /**
  * The booking transaction: Serializable, retried on P2034, with the slot grant
@@ -43,6 +47,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     userId,
     isMockPayment,
     renewOrAbort,
+    commitDeadline,
     hostTimeEntries,
     learnerTimes,
     perAttemptTtl,
@@ -66,6 +71,8 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     await renewOrAbort(perAttemptTtl);
     return prisma.$transaction(
       async (tx) => {
+        // Without an order, an attempt whose connection arrived past the deadline writes nothing.
+        if (commitDeadline) assertTimeForCommit(commitDeadline);
         // The database arbitrates the held times before any row is read or locked.
         await lockHostTimeInTx(
           tx,
@@ -120,6 +127,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           organizationId?: string | null;
         } | null = null;
         let priorSeat: PriorSeatPayment | null = null;
+        let seatHeldAt: Date | null = null;
         let eventPricePaise: number | null = null;
 
         const skipPayment =
@@ -224,6 +232,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             createdAppointment = webinarResult.appointment;
             bookedPlan = webinarResult.plan;
             priorSeat = webinarResult.priorSeat;
+            seatHeldAt = webinarResult.heldAt;
             eventPricePaise = webinarResult.amount;
             engagementsForCap = 1;
             break;
@@ -258,6 +267,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             createdAppointment = classResult.appointment || null;
             bookedPlan = classResult.plan;
             priorSeat = classResult.priorSeat;
+            seatHeldAt = classResult.heldAt;
             eventPricePaise = classResult.amount;
             engagementsForCap = classResult.engagementsConsumed;
             classEngagementIds = classResult.engagementIds;
@@ -283,6 +293,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           bookedPlan,
           skipPayment,
           priorSeat,
+          seatHeldAt,
           eventPricePaise,
         });
         // No capture follows a free seat, so its booked notice commits with the join here.
@@ -353,6 +364,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         };
       },
       {
+        ...(commitDeadline
+          ? { maxWait: commitConnectionWait(commitDeadline) }
+          : {}),
         timeout: checkoutTxTimeoutMs,
         // H6 FIX: Use Serializable isolation for booking transactions to prevent
         // phantom reads on capacity-limited events (webinars, classes). The

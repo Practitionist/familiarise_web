@@ -327,6 +327,31 @@ describe("the batched loader and library pages", () => {
     expect(loaded.get("b2")!.view.expertName).toBe("Ananya Anderson");
   });
 
+  it("dates a re-bought seat's floor from its paid hold, not its first attempt's rows", async () => {
+    // The first attempt's rows predate session 1; the hold that was paid began after it.
+    const rebought = {
+      ...classBooking("b4"),
+      participants: [
+        {
+          status: "CONFIRMED",
+          createdAt: ago(30),
+          holdStartedAt: ago(4),
+          payment: { createdAt: ago(30) },
+        },
+      ],
+      payment: [],
+      occurrences: [session(1, 5), session(2, 3, [{ id: "b4-rec" }])],
+    };
+    (prisma.appointment.findMany as jest.Mock)
+      .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
+      .mockResolvedValueOnce([rebought]);
+    const loaded = await loadRecordingViews(["b4"], "learner", NOW);
+    expect(loaded.get("b4")!.view.slots[0]!.state).toBe("before_you_joined");
+    const { select } = (prisma.appointment.findMany as jest.Mock).mock
+      .calls[1][0];
+    expect(select.participants.select).toMatchObject({ holdStartedAt: true });
+  });
+
   it("keeps the payment relation on a 1:1-only page and revokes a fully refunded learner", async () => {
     const row = {
       ...oneToOneBooking("b1"),

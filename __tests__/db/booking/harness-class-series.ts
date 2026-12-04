@@ -121,3 +121,40 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
   );
   return { status: res.status, body: (await res.json()) as unknown };
 }
+
+/** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
+export async function seedLateJoinClass(host: SeededHost, price: number) {
+  await prisma.consultantProfile.update({
+    where: { id: host.consultantProfileId },
+    data: { verificationStatus: "VERIFIED" },
+  });
+  const cls = await seedClassUnderWay(host, {
+    price,
+    sessions: 2,
+    delivered: 0,
+  });
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: cls.classId },
+    select: { classPlanId: true },
+  });
+  await prisma.classPlan.update({
+    where: { id: classPlanId },
+    data: { lateJoinUntilSession: 2 },
+  });
+  return { ...cls, classPlanId };
+}
+
+/** The checkout body that buys a seat on `cls`. */
+export function classCheckoutInput(
+  cls: { classPlanId: string; classId: string },
+  key: string,
+) {
+  return {
+    appointmentType: "CLASS" as const,
+    planId: cls.classPlanId,
+    eventId: cls.classId,
+    paymentGateway: "RAZORPAY" as const,
+    clientIdempotencyKey: key,
+    consumerStateCode: "29",
+  };
+}

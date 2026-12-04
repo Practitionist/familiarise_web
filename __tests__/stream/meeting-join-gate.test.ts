@@ -126,6 +126,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+import "../fixtures/no-open-dispute";
 import { POST } from "../../app/api/meetings/[meetingId]/join/route";
 // The mocked class — `instanceof` in the route must match what we throw here.
 import { StreamUnavailableError } from "../../lib/stream-client";

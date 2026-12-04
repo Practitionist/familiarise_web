@@ -284,8 +284,13 @@ describe("order.paid carries the payment entity (#1582 F-P0-01)", () => {
       { type: "booking" },
       118000,
       "pay_OrderPaid000001",
-      // The payment entity's own time rides along for the hold-deadline rule.
-      { gatewayCapturedAt: new Date(1_700_000_000 * 1000) },
+      // The signed event's own time is the capture time.
+      {
+        captureTime: {
+          kind: "signed_event",
+          at: new Date(1_700_000_000 * 1000),
+        },
+      },
     );
   });
 });

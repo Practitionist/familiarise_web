@@ -129,6 +129,7 @@ export const SIDECAR_FILES = [
   "ledger-triggers.sql",
   "payment-legs-triggers.sql",
   "analytics-views.sql",
+  "database-settings.sql",
 ] as const;
 
 /** Every declared object across the sidecar files in `dir`. */

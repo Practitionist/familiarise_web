@@ -405,6 +405,10 @@ beforeEach(() => {
     },
     appointmentOccurrence: {
       update: jest.fn(async ({ where }: { where: unknown }) => where),
+      // The sale cutoff's direct read of the webinar's first live session.
+      findFirst: jest.fn(async () => ({
+        startsAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
+      })),
     },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 1 }),

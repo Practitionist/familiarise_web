@@ -4,14 +4,14 @@
  * terms the dialog showed.
  */
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
-import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
+import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
 import { seatCarriesMoney } from "./pending-void-gate";
 import type { SeatRefundPlan } from "./seat-leave";
 
 /** The seat payment fields the terms read: `seatPayment`'s select. */
 type SeatMoney = NonNullable<Parameters<typeof seatCarriesMoney>[0]> &
-  Parameters<typeof refundableBalancePaise>[1];
+  Parameters<typeof owedBalancePaise>[1];
 
 export type SeatQuoteTerms = {
   refundPaise: number;
@@ -35,7 +35,7 @@ export function seatQuoteTerms(
     };
   }
   const grossPaise = Number(payment.amount);
-  const balance = refundableBalancePaise(grossPaise, payment);
+  const balance = owedBalancePaise(grossPaise, payment);
   const refundPaise =
     "mode" in plan ? balance : Math.min(plan.amountPaise, balance);
   // The credits rail restores whole only on a full leave; a part needs a human.

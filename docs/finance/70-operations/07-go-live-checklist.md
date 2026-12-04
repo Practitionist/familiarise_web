@@ -168,7 +168,9 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
 3. Watch the payout go `PROCESSING` then `COMPLETED`, and confirm the live `payout.processed` webhook arrived, the bank reference is stored, and the ledger imbalance is `0`. A ₹1.00 payout is a sufficient canary.
 4. Run `reconcile-ledgers` and expect no unbaselined findings, then release the held payouts.
 
-**Rollback:** set the flag to `false` and redeploy. New runs stop submitting; payouts already submitted keep settling through their webhooks, because a transfer cannot be un-sent. A wrong disbursement is recovered by the clawback path, which nets the amount against the payee's future payouts; see [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md). A row stuck in `PROCESSING` with no terminal webhook is polled by `handle-stuck-payouts`.
+**Rollback:** set the flag to `false` and redeploy. New runs stop submitting, and a payout already `PROCESSING` is not sent again while the flag is off (the retry in place passes the same send gate); payouts already submitted keep settling through their webhooks, because a transfer cannot be un-sent. A wrong disbursement is recovered by the clawback path, which nets the amount against the payee's future payouts; see [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md). A row stuck in `PROCESSING` with no terminal webhook is polled by `handle-stuck-payouts`.
+
+**Changing the RazorpayX debit account (`RAZORPAYX_ACCOUNT_NUMBER`) or the RazorpayX key:** avoid it while a payout is in flight. Each payout records the account and key its first send went out under (`debitAccountHash`), and no reference lookup or retry runs under a different one: a staged payout with no gateway id that recorded another account, or none, is parked (`DEBIT_ACCOUNT_CHANGED`, `DEBIT_ACCOUNT_UNVERIFIED`) and must be settled through the operator door against the statement of the account it was sent from. So before the change, confirm no `ConsultantPayout` or `OrganizationPayout` is `PROCESSING` without a gateway payout id, and settle any that is (`needsReconciliation=1` lists the parked ones) against the old account's statement; a retiring deploy that sends after the switch is caught by the same record. Payouts staged before the column existed record nothing: they are parked (`DEBIT_ACCOUNT_UNVERIFIED`), listed under `needsReconciliation=1`, and the door refuses both outcomes for them (`PAYOUT_PREDATES_SEND_EVIDENCE`) until an audited resolution exists. No such payout can exist where `ENABLE_LIVE_PAYOUTS` has never been `true`: with it off, neither rail claims a payout (`processApprovedPayouts` returns before any claim, and `processOrgPayoutClaim` claims nothing), so nothing is ever staged or sent. Whether the flag was ever set in production is not shown by the code; check the environment's history before go-live. The job records the account on its first tick after `RAZORPAYX_ACCOUNT_NUMBER` is set, when nothing is staged yet; confirm the first `handle-stuck-payouts` run shows a `checkpoint` before the first disbursement.
 
 ## Part 3: the daily ops digest reads clean
 
@@ -221,6 +223,14 @@ The release that carries the booking lifecycle change drops four enum values the
 - [ ] Run the read in [Rows holding a removed value](../../prisma/README.md#rows-holding-a-removed-value) and expect no rows.
 - [ ] Cancel a `PENDING` trial it finds through the trial cancel door on the production deploy, as an operator, which refunds a paid one in full; never edit a row by hand. Take any other row to the owner ([decision 8](../../decisions/2026-11-13-product-lifecycles.md#decisions)).
 - [ ] Run the read in [A refund the deleted retry still owed](../../prisma/README.md#a-refund-the-deleted-retry-still-owed). If a row exists, run the old `expire-unpaid-trials` job once on production before the promotion, which sends the keyed full refund.
+
+## Part 7: a new database or Supabase project
+
+Every money clock (a sales cutoff, a refund window, a payout hold) is a stored instant, and the Prisma driver adapter reads them correctly only on a UTC session ([the database time zone](../../prisma/README.md#the-database-time-zone-is-utc)). For any new database or Supabase project, before any traffic reaches it:
+
+- [ ] Set the database time zone to UTC: `npm run db:push` applies it with the sidecars (`prisma/sql/database-settings.sql`), or run `npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --database-settings` on its own. It reaches new sessions only.
+- [ ] See the check pass through the pooled `DATABASE_URL`: `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` exits `0`; a time zone failure names the fix.
+- [ ] Verify the pooler's backends recycled, apart from that check: it samples one backend. On a project that had traffic before the setting, restart the pooler, then, as a role that sees every backend's details, confirm no client backend in `pg_stat_activity` started before a cutoff taken after the sidecar committed ([the database time zone](../../prisma/README.md#the-database-time-zone-is-utc) has the query).
 
 ## Where in code
 

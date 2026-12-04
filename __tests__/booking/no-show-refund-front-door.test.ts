@@ -55,6 +55,8 @@ jest.mock("../../lib/novu/service", () => ({
 // bookingStatusHistory.create (the audit row the helper appends).
 jest.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     consultation: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
@@ -693,6 +695,57 @@ describe("consultant no-show refunds", () => {
       deletedAt: null,
     });
     expect(paymentFilter).not.toHaveProperty("amount");
+  });
+
+  describe("the learner's refund-processed notice", () => {
+    const processedNotices = () => ({
+      bells: (
+        jest.requireMock("../../lib/novu/service") as {
+          notifyRefundProcessed: jest.Mock;
+        }
+      ).notifyRefundProcessed.mock.calls.length,
+      emails: (
+        jest.requireMock("../../lib/email") as {
+          sendRefundProcessedEmail: jest.Mock;
+        }
+      ).sendRefundProcessedEmail.mock.calls.length,
+    });
+
+    const started =
+      "Your ₹1,500.00 refund has started and usually reaches you in 5–7 working days.";
+    const onItsWay = "A refund of ₹1,500.00 is on its way";
+    it.each([
+      // The gateway took the ₹1,500 refund but has not settled it: its settlement sends the notice.
+      ["still PENDING at the gateway", "PENDING", 0, started],
+      // The refund door's settle already sent it.
+      ["SUCCEEDED in the refund door", "SUCCEEDED", 0, onItsWay],
+      // No settlement status came back, so no settle path announces it.
+      ["answered with no settlement status", undefined, 1, onItsWay],
+    ] as const)(
+      "a refund %s: the claim's own processed notices and its cancellation line say what is true",
+      async (_case, status, ownNotices, refundText) => {
+        (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+          proposedClaimRow({ id: "pay-1" }),
+        );
+        refundBookingPayment.mockResolvedValue({
+          refundId: "rf-1",
+          amountRefundedPaise: 150_000,
+          rail: "GATEWAY",
+          ...(status ? { status } : {}),
+        });
+
+        await confirmOcc1();
+
+        expect(processedNotices()).toEqual({
+          bells: ownNotices,
+          emails: ownNotices,
+        });
+        expect(mockSendCancelledEmail).toHaveBeenCalledWith(
+          expect.objectContaining({ refundText }),
+          expect.anything(),
+        );
+      },
+    );
   });
 
   it("records a durable system event when the confirmed claim's refund fails", async () => {

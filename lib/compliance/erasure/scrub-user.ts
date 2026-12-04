@@ -233,6 +233,8 @@ export interface LiveBookings {
   activeTrials: number;
   /** Class or webinar seats on an event with a session ahead or under way. */
   activeEventSeats: number;
+  /** Class or webinar seats held by a checkout whose order is unpaid and still inside its window. */
+  openSeatOrders: number;
 }
 
 const ACTIVE_BOOKING_STATUSES = [
@@ -257,6 +259,7 @@ export async function liveBookingsForUser(
     activeSubscriptions,
     activeTrials,
     activeEventSeats,
+    openSeatOrders,
   ] = await Promise.all([
     db.consultation.count({
       where: {
@@ -287,12 +290,34 @@ export async function liveBookingsForUser(
         occurrences: { some: { ...LIVE_SLOT_WHERE, endsAt: { gt: now } } },
       },
     }),
+    // A capture can still confirm this seat, so it blocks until it is paid,
+    // released, or its payment window passes.
+    db.appointment.count({
+      where: {
+        deletedAt: null,
+        OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
+        participants: {
+          some: {
+            userId,
+            role: "CONSULTEE",
+            status: "HELD",
+            payment: {
+              is: {
+                paymentStatus: "PENDING",
+                OR: [{ expiresAt: null }, { expiresAt: { gte: now } }],
+              },
+            },
+          },
+        },
+      },
+    }),
   ]);
   return {
     activeConsultations,
     activeSubscriptions,
     activeTrials,
     activeEventSeats,
+    openSeatOrders,
   };
 }
 
@@ -411,6 +436,11 @@ export function describeLiveBookings(counts: LiveBookings): string {
       counts.activeEventSeats,
       "class or webinar seat",
       "class or webinar seats",
+    ),
+    ...part(
+      counts.openSeatOrders,
+      "class or webinar seat awaiting payment",
+      "class or webinar seats awaiting payment",
     ),
   ].join(", ");
 }
