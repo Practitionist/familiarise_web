@@ -27,18 +27,6 @@ import {
 } from "@/lib/payments/operations/top-up-attribution";
 import { topUpStatuses } from "./needs-human";
 
-export async function settleTopUpsIntoSeatShareTx(
-  tx: Tx,
-  paymentId: string,
-  args: { counts: (doorKey: string) => boolean; cause: string },
-): Promise<void> {
-  await settleTopUpsIntoSeatSharesTx(
-    tx,
-    [{ paymentId, cause: args.cause }],
-    (doorKey) => args.counts(doorKey),
-  );
-}
-
 /**
  * In the transaction that records released seats' shares: every held top-up
  * on a seat's payment whose door key `counts` (a unit the share already

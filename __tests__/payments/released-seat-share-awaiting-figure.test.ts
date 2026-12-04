@@ -257,7 +257,7 @@ import {
 } from "@/lib/payments/operations/top-up-attribution";
 import {
   releaseTopUpHold,
-  settleTopUpsIntoSeatShareTx,
+  settleTopUpsIntoSeatSharesTx,
 } from "@/lib/backoffice/top-up-hold";
 import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import { applyDisputeVerdictToBooking } from "@/lib/booking/dispute-freeze";
@@ -287,10 +287,11 @@ async function seatRemovedDuringTheWait() {
     reason: "the session was voided",
   });
   world.now = at("10:02");
-  await settleTopUpsIntoSeatShareTx(tx, "pay-1", {
-    counts: (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-    cause: "moderation",
-  });
+  await settleTopUpsIntoSeatSharesTx(
+    tx,
+    [{ paymentId: "pay-1", cause: "moderation" }],
+    (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
+  );
   await stampOwedOrHeld(tx, {
     paymentId: "pay-1",
     amountPaise: 600_000,
