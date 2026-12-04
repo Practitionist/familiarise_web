@@ -16,7 +16,7 @@ import {
   RefundGatewayError,
   type RefundReplayRequest,
 } from "@/lib/payments/operations/refund";
-import { handSettledOwedSchema } from "@/lib/payments/operations/refund-owed";
+import { handSettledOwedSchema } from "@/lib/payments/operations/owed-refund-failure";
 import { OpsRefusal } from "./ops-refusal-error";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {

@@ -237,8 +237,24 @@ describe("an incident after the plan was settled", () => {
     };
     const held = await seat();
     const leftEarly = await seat();
-    // Released a day before the session, so it never held it.
-    await prisma.$executeRaw`UPDATE "AppointmentParticipant" SET "updatedAt" = ${new Date(window.startsAt.getTime() - DAY_MS)} WHERE id = ${leftEarly.seatId}`;
+    // Each release's SEAT row: one at the class cancel after the session, one a day before it.
+    const released = (seatId: string, at: Date) =>
+      prisma.bookingStatusHistory.create({
+        data: {
+          entity: "SEAT",
+          entityId: seatId,
+          appointmentId: appointment.id,
+          fromStatus: "CONFIRMED",
+          toStatus: "CANCELLED",
+          reason: "event_cancelled",
+          createdAt: at,
+        },
+      });
+    await released(held.seatId, new Date(window.endsAt.getTime() + DAY_MS));
+    await released(
+      leftEarly.seatId,
+      new Date(window.startsAt.getTime() - DAY_MS),
+    );
 
     const incidentId = await declareOver(window, host.userId);
 

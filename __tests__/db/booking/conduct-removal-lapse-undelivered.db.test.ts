@@ -27,6 +27,11 @@ jest.mock("../../../lib/stream/event-channel-service", () => ({
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
+import { stampRefundOwed } from "../../../lib/payments/operations/refund-owed";
+import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
+import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
+import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
+import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 
 const refundDoor = refundBookingPayment as jest.Mock;
 const DAY_MS = 24 * HOUR_MS;
@@ -147,6 +152,7 @@ async function seatOn(
 async function removeAndLapse(
   event: { host: SeededHost; appointmentId: string },
   userId: string,
+  beforeLapse?: () => Promise<void>,
 ) {
   const removed = await removeAttendeeForConduct({
     appointmentId: event.appointmentId,
@@ -156,6 +162,7 @@ async function removeAndLapse(
     authorizeTx: async () => true,
     note: "Abusive messages in chat",
   });
+  await beforeLapse?.();
   const errors: string[] = [];
   await sweepConductRemovalDeadlines({
     limit: 50,
@@ -215,6 +222,113 @@ describe("a lapsed conduct removal on a class seat", () => {
     await removeAndLapse(cls, seat.userId);
 
     expect(await refundedPaise(seat.paymentId)).toBe(SEAT);
+  });
+
+  it("a voided session's ₹1,000 owed and waiting at the removal: ₹1,000 under the session's key and at most ₹5,000 for the case, ₹6,000 in all", async () => {
+    const cls = await seedClass({ delivered: 2 });
+    const seat = await seatOn(cls, {
+      paise: SEAT,
+      sessions: SESSIONS,
+      boughtAt: longAgo(),
+    });
+    // The third session ran five days ago and was voided by an outage; its unit is owed.
+    const voided = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: { appointmentId: cls.appointmentId, ordinal: 3 },
+      select: { id: true },
+    });
+    const startsAt = new Date(Date.now() - 5 * DAY_MS);
+    const voidedAt = new Date(startsAt.getTime() + DAY_MS);
+    await prisma.appointmentOccurrence.update({
+      where: { id: voided.id },
+      data: {
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HOUR_MS),
+        completionStatus: "VOIDED",
+        outcome: "PLATFORM_OUTAGE",
+        outcomeAt: voidedAt,
+        voidedAt,
+      },
+    });
+    // A refund that could not be driven yet leaves the unit owed under the session's key.
+    const sessionKey = occurrenceRefundKey(voided.id, seat.paymentId);
+    await prisma.$transaction((tx) =>
+      stampRefundOwed(tx, {
+        paymentId: seat.paymentId,
+        amountPaise: UNIT,
+        key: sessionKey,
+        reason: "session voided by a platform outage",
+      }),
+    );
+    expect(
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: seat.paymentId },
+        select: { refundOwedKey: true, refundOwedPaise: true },
+      }),
+    ).toMatchObject({ refundOwedKey: sessionKey, refundOwedPaise: UNIT });
+
+    await removeAndLapse(cls, seat.userId);
+    for (let i = 0; i < 2; i += 1) {
+      await prisma.payment.updateMany({
+        where: { id: seat.paymentId, refundOwedKey: { not: null } },
+        data: { refundOwedAt: new Date(Date.now() - DAY_MS) },
+      });
+      await retryAutoRefunds({ limit: 50 });
+      await sweepConductRemovalDeadlines({
+        limit: 50,
+        now: new Date(Date.now() + 73 * HOUR_MS),
+        errors: [],
+      });
+    }
+
+    const refunds = await prisma.refund.findMany({
+      where: { paymentId: seat.paymentId },
+      select: { amountPaise: true, dedupeKey: true },
+    });
+    expect(refunds).toMatchObject([
+      { amountPaise: UNIT, dedupeKey: sessionKey },
+    ]);
+    // The case's share is the six undelivered sessions less the one its own key returns.
+    const offered = (await readOwedAlreadyHeld())
+      .filter((row) => row.paymentId === seat.paymentId)
+      .map((row) => row.amountPaise);
+    expect(offered).toEqual([5 * UNIT]);
+  });
+
+  it("a dispute lost with ₹3,000 taken after the removal and before the lapse: the case refunds the ₹3,000 left of the ₹6,000 undelivered", async () => {
+    const cls = await seedClass({ delivered: 2 });
+    const seat = await seatOn(cls, {
+      paise: SEAT,
+      sessions: SESSIONS,
+      boughtAt: longAgo(),
+    });
+
+    await removeAndLapse(cls, seat.userId, async () => {
+      const dispute = await prisma.dispute.create({
+        data: {
+          paymentId: seat.paymentId,
+          amountPaise: BigInt(SEAT),
+          reason: "fraud",
+          status: "NEEDS_RESPONSE",
+          disputeId: `disp_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        },
+      });
+      await handleDisputeUpdated(
+        dispute.disputeId,
+        "lost",
+        null,
+        null,
+        3 * UNIT,
+      );
+    });
+    await prisma.payment.updateMany({
+      where: { id: seat.paymentId, refundOwedKey: { not: null } },
+      data: { refundOwedAt: new Date(Date.now() - DAY_MS) },
+    });
+    await retryAutoRefunds({ limit: 50 });
+
+    // Six undelivered sessions, less what the bank already returned.
+    expect(await refundedPaise(seat.paymentId)).toBe(3 * UNIT);
   });
 
   it("a late joiner who bought sessions 3 to 8 for ₹6,000, removed after session 4: ₹4,000", async () => {

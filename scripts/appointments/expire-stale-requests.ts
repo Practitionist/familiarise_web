@@ -21,11 +21,11 @@ import { refundableBalancePaiseSql } from "@/lib/payments/refundable-balance-sql
 import {
   driveRefundOwed,
   markerFromRow,
-  MAX_REFUND_OWED_ATTEMPTS,
   REFUND_OWED_SELECT,
   stampRefundsOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
+import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import {
   RESCHEDULE_OPEN_STATUSES,

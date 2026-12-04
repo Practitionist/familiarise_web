@@ -8,11 +8,13 @@
  * and the needs-human queue lists a stuck one until it is gone.
  */
 const mockPaymentFindMany = jest.fn();
+const mockDisputeFindMany = jest.fn();
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findMany: (...a: unknown[]) => mockPaymentFindMany(...a) },
+    dispute: { findMany: (...a: unknown[]) => mockDisputeFindMany(...a) },
   },
 }));
 const mockRecordSystemError = jest.fn();
@@ -25,12 +27,16 @@ jest.mock("@/lib/payments/operations/booking-refund", () => ({
 }));
 
 import type { Tx } from "@/lib/prisma";
-import { readStuckOwedRefunds } from "@/lib/backoffice/needs-human";
+import {
+  readDisputesAwaitingFigure,
+  readStuckOwedRefunds,
+} from "@/lib/backoffice/needs-human";
+import { settleOwedByHand } from "@/lib/payments/operations/refund-owed";
 import {
   MAX_REFUND_OWED_ATTEMPTS,
   restoreOwedOnFailedRefund,
-  settleOwedByHand,
-} from "@/lib/payments/operations/refund-owed";
+  countOwedDriveFailure,
+} from "@/lib/payments/operations/owed-refund-failure";
 
 function fakeDb(
   opts: {
@@ -379,5 +385,118 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         / Its earnings stay held until this is settled\.$/,
       );
     }
+  });
+});
+
+describe("a marker's own refund confirmed FAILED", () => {
+  it("counts its failed drive once, however many callers settle the same failure", async () => {
+    const refund = {
+      paymentId: "pay-1",
+      dedupeKey: "cancel:appt-1:pay-1",
+      metadata: {} as Record<string, unknown>,
+      updatedAt: new Date(1),
+    };
+    const bumps: unknown[] = [];
+    const tx = {
+      refund: {
+        findUnique: jest.fn(async () => ({ ...refund })),
+        updateMany: jest.fn(
+          async (a: {
+            where: { updatedAt: Date };
+            data: { metadata: Record<string, unknown> };
+          }) => {
+            if (a.where.updatedAt.getTime() !== refund.updatedAt.getTime())
+              return { count: 0 };
+            refund.metadata = a.data.metadata;
+            refund.updatedAt = new Date(refund.updatedAt.getTime() + 1);
+            return { count: 1 };
+          },
+        ),
+      },
+      payment: {
+        findUnique: jest.fn(async () => ({
+          refundOwedKey: "cancel:appt-1:pay-1",
+          refundOwedAttempts: bumps.length,
+        })),
+        updateMany: jest.fn(async (a: unknown) => {
+          bumps.push(a);
+          return { count: 1 };
+        }),
+      },
+    };
+
+    await countOwedDriveFailure(tx as unknown as Tx, "rf-1");
+    await countOwedDriveFailure(tx as unknown as Tx, "rf-1");
+
+    expect(bumps).toHaveLength(1);
+  });
+});
+
+describe("needs-human lists each decided dispute still waiting for its figure after seven days", () => {
+  const closedAt = new Date("2026-12-01T00:00:00Z");
+  const row = (payment: Record<string, unknown>) => ({
+    id: "dsp_row_3",
+    decidedAt: closedAt,
+    // An operator's note since the close moves this, not the count.
+    updatedAt: new Date("2026-12-07T00:00:00Z"),
+    paymentId: "pay_3",
+    payment: {
+      refundOwedKey: null,
+      refundOwedPaise: null,
+      user: { name: "Asha Rao" },
+      appointment: null,
+      ...payment,
+    },
+  });
+
+  it("reads the disputes themselves, counted from the decision, whether or not a refund is owed", async () => {
+    mockDisputeFindMany.mockResolvedValue([]);
+    await readDisputesAwaitingFigure(new Date("2026-12-09T00:00:00Z"));
+    const cutoff = new Date("2026-12-02T00:00:00Z");
+    expect(mockDisputeFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+          deductedAmountPaise: null,
+          decidedAt: { lte: cutoff },
+        },
+      }),
+    );
+  });
+
+  it("with no refund owed: one actionable row naming what is held", async () => {
+    mockDisputeFindMany.mockResolvedValue([row({})]);
+
+    const items = await readDisputesAwaitingFigure(
+      new Date("2026-12-09T00:00:00Z"),
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: "dispute-figure:dsp_row_3",
+      kind: "dispute-awaiting-figure",
+      disputeRowId: "dsp_row_3",
+      paymentId: "pay_3",
+      createdAt: new Date("2026-12-08T00:00:00Z"),
+    });
+    expect(items[0].message).toMatch(/^Asha Rao's dispute on a booking/);
+    expect(items[0].message).toContain(
+      "the booking stays frozen and the expert's earnings stay held",
+    );
+  });
+
+  it("with a refund owed: the row shows the amount", async () => {
+    mockDisputeFindMany.mockResolvedValue([
+      row({
+        refundOwedKey: "event-cancel:cls-1:pay:pay_3",
+        refundOwedPaise: 600_000,
+      }),
+    ]);
+
+    const [item] = await readDisputesAwaitingFigure(
+      new Date("2026-12-09T00:00:00Z"),
+    );
+
+    expect(item.message).toContain("is owed a refund of ₹6,000.00");
   });
 });

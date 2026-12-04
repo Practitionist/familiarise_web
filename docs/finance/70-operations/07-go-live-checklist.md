@@ -377,6 +377,14 @@ The release that carries the booking lifecycle change drops four enum values the
 - [ ] Cancel a `PENDING` trial it finds through the trial cancel door on the production deploy, as an operator, which refunds a paid one in full; never edit a row by hand. Take any other row to the owner ([decision 8](../../decisions/2026-11-13-product-lifecycles.md#decisions)).
 - [ ] Run the read in [A refund the deleted retry still owed](../../prisma/README.md#a-refund-the-deleted-retry-still-owed). If a row exists, run the old `expire-unpaid-trials` job once on production before the promotion, which sends the keyed full refund.
 
+## Part 7: a new database or Supabase project
+
+Every money clock (a sales cutoff, a refund window, a payout hold) is a stored instant, and the Prisma driver adapter reads them correctly only on a UTC session ([the database time zone](../../prisma/README.md#the-database-time-zone-is-utc)). For any new database or Supabase project, before any traffic reaches it:
+
+- [ ] Set the database time zone to UTC: `npm run db:push` applies it with the sidecars (`prisma/sql/database-settings.sql`), or run `npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --database-settings` on its own. It reaches new sessions only.
+- [ ] See the check pass through the pooled `DATABASE_URL`: `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` exits `0`; a time zone failure names the fix.
+- [ ] Verify the pooler's backends recycled, apart from that check: it samples one backend. On a project that had traffic before the setting, restart the pooler, then, as a role that sees every backend's details, confirm no client backend in `pg_stat_activity` started before a cutoff taken after the sidecar committed ([the database time zone](../../prisma/README.md#the-database-time-zone-is-utc) has the query).
+
 ## Where in code
 
 | Concern                                             | File                                                                                                           |

@@ -112,7 +112,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A reconciler reads the vendor's current status for an object and then runs a status-specific money effect from the local row's stored status instead, so a stale local row (a FAILED row whose money later left) drives an effect the vendor's answer contradicts.
 
-**Where it bites now.** The collision branch of `bindGatewayRefundToPlaceholder` in `scripts/refunds/reconcile-pending-refunds.ts` merges a placeholder onto the webhook's own row; when that row is stored FAILED, the gateway status in hand decides: failed runs the failure effects, processed or pending returns the row to PENDING, and processed is then settled through `handleRefundCreated`.
+**Where it bites now.** The collision branch of `bindGatewayRefundToPlaceholder` in `scripts/refunds/reconcile-pending-refunds.ts` merges a placeholder onto the webhook's own row through `retireSupersededPlaceholderTx` (`lib/payments/operations/refund-placeholder.ts`); when that row is stored FAILED, the gateway status in hand decides: failed runs the failure effects, processed or pending returns the row to PENDING, and processed is then settled through `settleAdoptedLateSuccess`.
 
 **How to look for it.** For each effect a reconcile or webhook handler runs, note which status decides it. If the handler holds a vendor status (`nextStatus`, a fetched object's `status`) and the branch reads a stored column (`winner.status`, `row.status`), write a test where the two disagree.
 
@@ -140,7 +140,15 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **How to look for it.** When a diff adds a canonical helper, grep for the old expression's shape across the whole tree, not only the files the diff touches (`git grep -nE 'createdAt (>|<) [a-z.]*createdAt|Math.max\(\s*[a-z.]*createdAt' -- lib scripts app`, and every importer of the module the old rule lived in). Each hit either calls the helper or states why it does not.
 
-## r. A check made just outside the transaction that authorises the money step
+## r. A safe-side stand-in for an unknown figure drives a step that cannot be undone
+
+**Pattern.** While a figure is not known yet, a reader substitutes a stand-in that is safe for a cap (count the whole amount), and a one-way step (clearing a marker, netting it, settling a plan) acts on that stand-in, so when the real figure arrives there is nothing left for it to correct.
+
+**Where it bites now.** `disputeReturnedPaise` and `RETURNED_DISPUTE_WHERE` in `lib/payments/refundable-balance.ts` count a decided dispute with no `deductedAmountPaise` at its whole disputed amount, which keeps a refund from being too large. The owed-refund drive (`driveRefundOwed` in `lib/payments/operations/refund-owed.ts`) reads the condition itself (`awaitsDisputeFigure`) before refunding, inside the refund's transaction and before a zero balance clears the marker, and every door that stamps a marker stamps it on `owedBalancePaise`, which leaves a figure-less dispute out, so the marker waits whole; the fill that records the figure nets the marker once (`netOwedOfDisputeReturn`, through `applyDisputeVerdictToBooking`).
+
+**How to look for it.** For each fallback in the diff that stands in for a missing value (`?? amountPaise`, a null read as "all" or "none"), list every consumer and mark the ones that clear, net, end or settle something once. For each of those, ask what happens when the real value arrives later: is the step re-run or corrected, or was the stand-in final? `git diff origin/<base>...<head> | grep -nE '^\+.*\?\? |=== null \?'` finds the fallbacks to follow.
+
+## s. A check made just outside the transaction that authorises the money step
 
 **Pattern.** The last read that says a payout may go runs before, and outside, the transaction whose write authorises the send, so another writer can change what the read saw. Rule: the gating read and the authorising write share one transaction on `tx`, or the write's `WHERE` re-states the read; when the other writer commits at a lower isolation level, take a row lock on what it changes.
 
@@ -150,7 +158,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **How to look for it.** For each read in the diff that decides whether money may go (an eligibility, a balance, an overage, a hold), find the write that authorises the send and ask whether the read runs on the same `tx`. If it does not, ask whether the write's `WHERE` re-states it, and whether the other writer commits at a lower isolation level than Serializable, in which case look for `SELECT ... FOR UPDATE` on the row it changes. A test that commits the other writer between the read and the write is the proof.
 
-## s. A gateway record's creation time used as its capture time
+## t. A gateway record's creation time used as its capture time
 
 **Pattern.** A rule that depends on when money was taken reads the gateway record's `created_at`, which is when the payment was started, not when it was captured. Rule: decide time-sensitive money rules on the signed event's own time; a door that only fetches the record treats the capture time as unknown.
 
