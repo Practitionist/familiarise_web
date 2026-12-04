@@ -45,6 +45,17 @@ interface ValidateResponse {
   message?: string;
 }
 
+/** The applied code a valid answer describes, or null when the code was refused. */
+function appliedFrom(data: ValidateResponse): AppliedDiscount | null {
+  if (!data.valid || !data.code || !data.discountType) return null;
+  return {
+    code: data.code,
+    discountType: data.discountType,
+    discountValue: data.discountValue ?? 0,
+    discountAmount: data.discountAmount,
+  };
+}
+
 /** The discount code state of one checkout page: the input, the applied code and its inline error. */
 export function useDiscountCode(params: {
   amountPaise: number;
@@ -64,6 +75,24 @@ export function useDiscountCode(params: {
     setError(null);
   }, []);
 
+  /** Asks what `code` takes off this order now. */
+  const validate = useCallback(
+    async (code: string): Promise<ValidateResponse> => {
+      const response = await fetch("/api/payments/discounts/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          amount: amountPaise,
+          consultantProfileId,
+          ...(checkout ? { checkout } : {}),
+        }),
+      });
+      return response.json();
+    },
+    [amountPaise, consultantProfileId, checkout],
+  );
+
   const apply = useCallback(async () => {
     if (!input.trim()) {
       setError("Please enter a discount code");
@@ -72,24 +101,10 @@ export function useDiscountCode(params: {
     setIsApplying(true);
     setError(null);
     try {
-      const response = await fetch("/api/payments/discounts/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: input,
-          amount: amountPaise,
-          consultantProfileId,
-          ...(checkout ? { checkout } : {}),
-        }),
-      });
-      const data: ValidateResponse = await response.json();
-      if (data.valid && data.code && data.discountType) {
-        setApplied({
-          code: data.code,
-          discountType: data.discountType,
-          discountValue: data.discountValue ?? 0,
-          discountAmount: data.discountAmount,
-        });
+      const data = await validate(input);
+      const accepted = appliedFrom(data);
+      if (accepted) {
+        setApplied(accepted);
         setInputValue("");
       } else {
         setError(data.message || "Invalid discount code");
@@ -99,7 +114,30 @@ export function useDiscountCode(params: {
     } finally {
       setIsApplying(false);
     }
-  }, [input, amountPaise, consultantProfileId, checkout]);
+  }, [input, validate]);
+
+  const appliedCode = applied?.code;
+  /**
+   * Re-reads what the applied code takes off, after checkout found it re-valued; a code
+   * refused now is dropped with the reason.
+   */
+  const requote = useCallback(async () => {
+    if (!appliedCode) return;
+    setIsApplying(true);
+    try {
+      const data = await validate(appliedCode);
+      const accepted = appliedFrom(data);
+      setApplied(accepted);
+      if (!accepted) {
+        setInputValue(appliedCode);
+        setError(data.message || "Invalid discount code");
+      }
+    } catch {
+      // The applied figures stay as shown; checkout prices the order again at the confirm.
+    } finally {
+      setIsApplying(false);
+    }
+  }, [appliedCode, validate]);
 
   const remove = useCallback(() => {
     setApplied(null);
@@ -122,6 +160,7 @@ export function useDiscountCode(params: {
     apply,
     remove,
     refuse,
+    requote,
   };
 }
 

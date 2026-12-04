@@ -28,19 +28,36 @@ jest.mock("@/hooks/useMaintenanceGuard", () => ({
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
+/** Each press of a pay button with the order it would send; a queued refusal answers the next press. */
+const mockPay = {
+  presses: [] as Array<{ discountCode?: string }>,
+  refusals: [] as Array<Record<string, unknown>>,
+};
 // Pressed on a page that showed the order free, the server answers with ₹1,179.41 to pay.
 jest.mock("@/app/checkout/components/RazorpayCheckout", () => ({
   __esModule: true,
   default: ({
     label = "Pay with Razorpay",
+    checkoutData,
+    disabled,
     onPaidWhenFree,
+    onPaymentError,
   }: {
     label?: string;
+    checkoutData: { discountCode?: string };
+    disabled?: boolean;
     onPaidWhenFree?: (order: { amount: number; currency: string }) => void;
+    onPaymentError: (error: Record<string, unknown>) => void;
   }) => (
     <button
       type="button"
-      onClick={() => onPaidWhenFree?.({ amount: 117941, currency: "INR" })}
+      disabled={disabled}
+      onClick={() => {
+        mockPay.presses.push(checkoutData);
+        const refusal = mockPay.refusals.shift();
+        if (refusal) onPaymentError(refusal);
+        else onPaidWhenFree?.({ amount: 117941, currency: "INR" });
+      }}
     >
       {label}
     </button>
@@ -134,6 +151,8 @@ const PLANS: Record<string, unknown> = {
 };
 
 beforeEach(() => {
+  mockPay.presses = [];
+  mockPay.refusals = [];
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     const body =
@@ -440,5 +459,125 @@ describe("shared plan checkout", () => {
     expect(
       await screen.findByText((text) => text.startsWith(lines.cycle)),
     ).toBeTruthy();
+  });
+});
+
+describe("a discount code that changed before the order was created", () => {
+  const VALIDATE = "/api/payments/discounts/validate";
+  /** What the code is worth on the ₹999.50 plan when the page asks. */
+  const codeWorth = (discountAmount: number) => {
+    PLANS[VALIDATE] = {
+      valid: true,
+      code: "SAVE10",
+      discountType: "PERCENTAGE",
+      discountValue: 10,
+      discountAmount,
+    };
+  };
+  const validations = () =>
+    (global.fetch as jest.Mock).mock.calls.filter(
+      ([url]) => String(url) === VALIDATE,
+    ).length;
+  const priceChanged = (newTotalPaise: number, discountRemoved: boolean) => ({
+    description: "The price changed because your discount code changed.",
+    code: "DISCOUNT_PRICE_CHANGED",
+    errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
+    body: {
+      code: "DISCOUNT_PRICE_CHANGED",
+      newTotalPaise,
+      currency: "INR",
+      discountRemoved,
+    },
+  });
+  const button = (name: string) => screen.getByRole("button", { name });
+
+  /** The consultation checkout with SAVE10 applied: ₹99.95 off, ₹1,061.47 to pay. */
+  async function renderWithCodeApplied() {
+    codeWorth(9_995);
+    renderPage(
+      <ConsultationCheckoutPage
+        params={params}
+        searchParams={search({
+          startsAt: future(48),
+          endsAt: future(49),
+          availabilityWindowWeeklyId: "aw1",
+        })}
+      />,
+    );
+    await findPricedCheckout("Consultation Pricing");
+    fireEvent.change(screen.getByPlaceholderText("Enter discount code"), {
+      target: { value: "save10" },
+    });
+    fireEvent.click(button("Apply"));
+    expect(await screen.findByText("₹1,061.47")).toBeTruthy();
+  }
+
+  afterEach(() => {
+    delete PLANS[VALIDATE];
+  });
+
+  it("shows the new total in place when the code died, and charges nothing until the buyer confirms without it", async () => {
+    await renderWithCodeApplied();
+    mockPay.refusals.push(priceChanged(117_941, true));
+
+    fireEvent.click(button("Pay with Razorpay"));
+
+    expect(
+      await screen.findByText("The price changed. New total ₹1,179.41."),
+    ).toBeTruthy();
+    expect(mockPay.presses).toEqual([
+      expect.objectContaining({ discountCode: "SAVE10" }),
+    ]);
+    // The dead code is gone from the page and the ordinary pay button waits for the confirm.
+    expect(screen.queryByText("SAVE10")).toBeNull();
+    expect(button("Pay with Razorpay")).toBeDisabled();
+
+    fireEvent.click(button("Confirm and pay"));
+
+    expect(mockPay.presses).toHaveLength(2);
+    expect(mockPay.presses[1].discountCode).toBeUndefined();
+  });
+
+  it("keeps a re-valued code, re-reads what it is worth and confirms with it", async () => {
+    await renderWithCodeApplied();
+    // The code now takes ₹49.98 off: ₹949.52 plus 18% GST is ₹1,120.43.
+    codeWorth(4_998);
+    mockPay.refusals.push(priceChanged(112_043, false));
+
+    fireEvent.click(button("Pay with Razorpay"));
+
+    expect(
+      await screen.findByText("The price changed. New total ₹1,120.43."),
+    ).toBeTruthy();
+    expect(await screen.findByText("₹1,120.43")).toBeTruthy();
+    expect(validations()).toBe(2);
+    expect(screen.getByText("SAVE10")).toBeTruthy();
+    expect(mockPay.presses).toHaveLength(1);
+
+    await waitFor(() => expect(button("Confirm and pay")).toBeEnabled());
+    fireEvent.click(button("Confirm and pay"));
+
+    expect(mockPay.presses).toHaveLength(2);
+    expect(mockPay.presses[1].discountCode).toBe("SAVE10");
+  });
+
+  it("asks again when the price moved once more at the confirm", async () => {
+    await renderWithCodeApplied();
+    codeWorth(4_998);
+    mockPay.refusals.push(
+      priceChanged(112_043, false),
+      priceChanged(117_941, true),
+    );
+
+    fireEvent.click(button("Pay with Razorpay"));
+    await screen.findByText("The price changed. New total ₹1,120.43.");
+    await waitFor(() => expect(button("Confirm and pay")).toBeEnabled());
+    fireEvent.click(button("Confirm and pay"));
+
+    expect(
+      await screen.findByText("The price changed. New total ₹1,179.41."),
+    ).toBeTruthy();
+    expect(screen.queryByText("SAVE10")).toBeNull();
+    expect(mockPay.presses).toHaveLength(2);
   });
 });
