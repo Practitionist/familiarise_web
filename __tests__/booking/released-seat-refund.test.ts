@@ -209,6 +209,7 @@ describe("incidentReturnsUndeliveredPaise", () => {
     marker: { refundOwedKey: string; refundOwedPaise: number } | null = null,
   ) =>
     incidentReturnsUndeliveredPaise({
+      paymentId: "pay-1",
       refunds: refunds.map((r) => ({ ...r, metadata: null })),
       marker,
       occurrences,

@@ -129,13 +129,14 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
   });
 });
 
-describe("occurrenceRefundsPaise reads the class-end prefix", () => {
-  it("counts a class-end refund as sessions already returned on the payment", async () => {
+describe("occurrenceRefundsPaise counts a class-end refund", () => {
+  it("counts a class-end refund as sessions already returned on the payment, from the payment's live refunds", async () => {
     const findMany = jest.fn(async () => [
       {
         paymentId: "pay-a",
         dedupeKey: "class-end:cls-1:pay:pay-a",
         amountPaise: 2_000,
+        metadata: null,
       },
     ]);
     const total = await occurrenceRefundsPaise(
@@ -144,10 +145,11 @@ describe("occurrenceRefundsPaise reads the class-end prefix", () => {
     );
     expect(total).toBe(2_000);
     const calls = findMany.mock.calls as unknown as [
-      { where: { OR: { dedupeKey: { startsWith: string } }[] } },
+      { where: { paymentId: unknown; status: unknown } },
     ][];
-    expect(calls[0][0].where.OR).toContainEqual({
-      dedupeKey: { startsWith: "class-end:" },
+    expect(calls[0][0].where).toMatchObject({
+      paymentId: { in: ["pay-a"] },
+      status: { in: ["SUCCEEDED", "PENDING"] },
     });
   });
 });
@@ -294,15 +296,23 @@ function fakeTx(opts: {
       ),
     },
     refund: {
-      // The class-end snapshot reads every refund of the seats' payments under the lock.
-      findMany: jest.fn(async () =>
-        (opts.classEndRefunds ?? []).map((r) => ({
+      // The class-end snapshot reads every refund of the seats' payments under the lock: its own, and a support remedy's.
+      findMany: jest.fn(async () => [
+        ...(opts.classEndRefunds ?? []).map((r) => ({
           ...r,
           dedupeKey: `class-end:cls-1:pay:${r.paymentId}`,
           status: "SUCCEEDED",
           metadata: null,
         })),
-      ),
+        ...opts.seats.flatMap((seat) =>
+          seat.refunds.map((r) => ({
+            ...r,
+            paymentId: seat.id,
+            dedupeKey: `case-recommendation:case-1:pay:${seat.id}`,
+            metadata: null,
+          })),
+        ),
+      ]),
     },
     referralCreditUsage: {
       findMany: jest.fn(async () => [{ paymentId: "pay-c", amount: 10_000 }]),
