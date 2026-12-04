@@ -8,6 +8,8 @@
  * expiry restore the original time through `restoreRescheduledBooking`, like
  * every other booking.
  */
+import { Prisma, RescheduleRequestStatus } from "@prisma/client";
+import { z } from "zod";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import {
   AppointmentBusyError,
@@ -73,6 +75,34 @@ class TrialMoveRefused extends Error {
     super(reason);
     this.name = "TrialMoveRefused";
   }
+}
+
+const LockedProposalRowsSchema = z.array(
+  z.object({
+    status: z.nativeEnum(RescheduleRequestStatus),
+    expiresAt: z.date(),
+  }),
+);
+
+/**
+ * Row-locks the proposal, then the released sessions the move rewrites, and
+ * returns the proposal as the lock holds it: every wait a later write could
+ * meet on these rows is over before the move is decided. The proposal comes
+ * first, the order every ending of a proposal writes the two in.
+ */
+async function lockProposalAndSessionsInTx(
+  tx: Pick<Tx, "$queryRaw" | "$executeRaw">,
+  request: { id: string; releasedOccurrenceIds: string[] },
+): Promise<z.infer<typeof LockedProposalRowsSchema>[number] | null> {
+  const [proposal] = LockedProposalRowsSchema.parse(
+    await tx.$queryRaw(
+      Prisma.sql`SELECT "status", "expiresAt" FROM "RescheduleRequest" WHERE "id" = ${request.id} FOR NO KEY UPDATE`,
+    ),
+  );
+  if (request.releasedOccurrenceIds.length > 0) {
+    await tx.$executeRaw`SELECT 1 FROM "AppointmentOccurrence" WHERE "id" IN (${Prisma.join(request.releasedOccurrenceIds)}) ORDER BY "id" FOR NO KEY UPDATE`;
+  }
+  return proposal ?? null;
 }
 
 /**
@@ -192,14 +222,23 @@ export async function confirmTrialProposal(args: {
           },
           () => new TrialMoveRefused("TIMES_TAKEN"),
         );
-        // The lead is decided again once the locks are held: the wait for them counts.
-        const decidedAtMs = now.getTime() + (Date.now() - enteredAtMs);
+        // Row locks follow the host-time try-locks.
+        const proposal = await lockProposalAndSessionsInTx(tx, request);
+        // Every lock wait is over: this one instant decides the proposal's
+        // deadline and the lead, and is the deadline the closing write carries.
+        const decidedAt = new Date(now.getTime() + (Date.now() - enteredAtMs));
+        if (proposal?.status !== "PENDING_REVIEW") {
+          throw new TrialMoveRefused("RESCHEDULE_NO_LONGER_OPEN");
+        }
+        if (proposal.expiresAt.getTime() <= decidedAt.getTime()) {
+          throw new TrialMoveRefused("PROPOSAL_EXPIRED");
+        }
         if (
           isTooSoonFor(
             "reschedule",
             { settled: true },
             window.startsAt.getTime(),
-            decidedAtMs,
+            decidedAt.getTime(),
           )
         ) {
           throw new TrialMoveRefused("TOO_CLOSE_TO_START");
@@ -210,9 +249,7 @@ export async function confirmTrialProposal(args: {
           ...(args.resolvedById
             ? { data: { resolvedById: args.resolvedById } }
             : {}),
-          // The deadline is part of the write: a confirmation that reaches
-          // its commit after the proposal lapsed moves nothing.
-          whereAnd: { expiresAt: { gt: new Date() } },
+          whereAnd: { expiresAt: { gt: decidedAt } },
         });
         const refusal = await trialWindowRefusal(tx, {
           consultantProfileId: trial.consultantProfileId,
@@ -285,19 +322,6 @@ export async function confirmTrialProposal(args: {
       };
     }
     if (error instanceof AllocationConflictError) {
-      if (error.errorCode === "RESCHEDULE_NO_LONGER_OPEN") {
-        const after = await prisma.rescheduleRequest.findUnique({
-          where: { id: request.id },
-          select: { status: true, expiresAt: true },
-        });
-        // Still unanswered, so the write missed on its deadline.
-        if (
-          after?.status === "PENDING_REVIEW" &&
-          after.expiresAt.getTime() <= Date.now()
-        ) {
-          return { confirmed: false, reason: "PROPOSAL_EXPIRED" };
-        }
-      }
       return { confirmed: false, reason: error.errorCode };
     }
     if (
