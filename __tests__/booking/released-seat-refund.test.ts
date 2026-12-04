@@ -158,3 +158,20 @@ describe("a seat a lost payment dispute ended: 8 sessions for 800,000 paise, 2 d
     ).toBe(500_000);
   });
 });
+
+describe("releasedSeatOwedPaise with nothing delivered", () => {
+  it("₹8,000 seat, ₹500 refunded with no record, session 1's ₹1,000 owed and unsent: ₹6,500, so ₹8,000 in all", () => {
+    expect(
+      releasedSeatOwedPaise({
+        undeliveredPaise: 800_000,
+        sessionsOwedPaise: 100_000,
+        payment: {
+          amount: 800_000,
+          refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
+          disputes: [],
+        },
+        unsentOwedPaise: 100_000,
+      }),
+    ).toBe(650_000);
+  });
+});

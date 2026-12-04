@@ -233,6 +233,8 @@ export function releasedSeatOwedPaise(args: {
   };
   /** What a lost dispute's bank returned that no other obligation on the payment absorbed. */
   lessReturnedPaise?: number;
+  /** Set only when nothing was delivered: what the payment's session marker still owes unsent, so the share is the balance less it. */
+  unsentOwedPaise?: number;
 }): number {
   const { payment } = args;
   return Math.max(
@@ -241,7 +243,8 @@ export function releasedSeatOwedPaise(args: {
       args.undeliveredPaise -
         args.sessionsOwedPaise -
         (args.lessReturnedPaise ?? 0),
-      owedBalancePaise(Number(payment.amount), payment),
+      owedBalancePaise(Number(payment.amount), payment) -
+        (args.unsentOwedPaise ?? 0),
     ),
   );
 }
@@ -623,18 +626,36 @@ export async function undeliveredSessionsOwedPaise(
       .reduce((sum, t) => sum + t.paise, 0);
     paise += Math.min(Number(r.amountPaise), settled + toppedUp);
   }
+  return paise + (await unsentMarkerPaise(db, paymentId, refunds));
+}
+
+/** The payment's owed marker under one of its own session or seat keys while no refund under that key is sent. */
+export async function unsentSessionsOwedPaise(
+  db: Pick<Tx, "refund" | "payment">,
+  paymentId: string,
+): Promise<number> {
+  const refunds = await db.refund.findMany({
+    where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
+    select: { dedupeKey: true },
+  });
+  return unsentMarkerPaise(db, paymentId, refunds);
+}
+
+async function unsentMarkerPaise(
+  db: Pick<Tx, "payment">,
+  paymentId: string,
+  sent: readonly { dedupeKey: string | null }[],
+): Promise<number> {
   const marker = await db.payment.findUnique({
     where: { id: paymentId },
     select: { refundOwedKey: true, refundOwedPaise: true },
   });
   const owedKey = marker?.refundOwedKey;
   const owedPaise = marker?.refundOwedPaise ?? null;
-  if (
-    ofSessions(owedKey) &&
+  return owedKey &&
+    returnsUndeliveredSessionsOf(owedKey, paymentId) &&
     owedPaise !== null &&
-    !refunds.some((r) => r.dedupeKey === owedKey)
-  ) {
-    paise += Number(owedPaise);
-  }
-  return paise;
+    !sent.some((r) => r.dedupeKey === owedKey)
+    ? Number(owedPaise)
+    : 0;
 }

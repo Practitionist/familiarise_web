@@ -52,6 +52,7 @@ import {
   releasedSeatRefundPaise,
   returnsUndeliveredSessionsOf,
   undeliveredSessionsOwedPaise,
+  unsentSessionsOwedPaise,
   seriesCancelRefundPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
@@ -872,7 +873,13 @@ async function sizeReleasedSeat(
   // A refund on the payment that does not say what it paid for leaves the share to a person: nothing is stamped or held.
   const refunds = await liveRefundsOf(db, payment.id);
   const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
-  if (balancePaise > 0 && !refunds.every(purposeRecorded)) {
+  // With nothing delivered the share is the balance, whatever an earlier refund paid for.
+  const nothingDelivered = deliveredHeld === 0;
+  if (
+    balancePaise > 0 &&
+    !nothingDelivered &&
+    !refunds.every(purposeRecorded)
+  ) {
     return {
       kind: "unrecorded",
       refunds,
@@ -893,6 +900,9 @@ async function sizeReleasedSeat(
         0,
         bankFigurePaise - (args.returnAbsorbedPaise ?? 0),
       ),
+      ...(nothingDelivered
+        ? { unsentOwedPaise: await unsentSessionsOwedPaise(db, payment.id) }
+        : {}),
     }),
   };
 }

@@ -215,6 +215,37 @@ describe("the host's series cancel on a class of three seats", () => {
   });
 });
 
+describe("a seat released before any session was delivered: the balance, whatever an earlier refund was for", () => {
+  it("a ₹500 webinar with ₹100 from the plain refund door, cancelled by the host before it starts: ₹400 more, no operator row", async () => {
+    const webinar = await seedWebinar({ capacity: 10, price: 50_000 });
+    const { payment } = await seedHeldSeat(webinar, {
+      status: "SUCCEEDED",
+      expiresAt: null,
+    });
+    await plainRefund(payment.id, 10_000);
+
+    expect(
+      (await hostCancels(webinar.host, webinar.appointmentId)).status,
+    ).toBe(200);
+
+    expect(await refundedPaise(payment.id)).toBe(50_000);
+    expect(await operatorRows(payment.id)).toBe(0);
+  });
+
+  it("an ₹8,000 class cancelled before session 1 with ₹1,000 from the plain refund door: ₹7,000 more, no operator row", async () => {
+    const host = await seedHost();
+    const shape = { ...SHAPE, delivered: 0 };
+    const cls = await seedClassUnderWay(host, shape);
+    const seat = await seatClassBuyer(cls, shape);
+    await plainRefund(seat.paymentId, UNIT);
+
+    expect((await hostCancels(host, cls.appointmentId)).status).toBe(200);
+
+    expect(await refundedPaise(seat.paymentId)).toBe(SHAPE.price);
+    expect(await operatorRows(seat.paymentId)).toBe(0);
+  });
+});
+
 describe("a webinar seat with nothing else on the payment", () => {
   it("the host's cancel refunds it in full, as before", async () => {
     const webinar = await seedWebinar({ capacity: 10, price: 50_000 });
