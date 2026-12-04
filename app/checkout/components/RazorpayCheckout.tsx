@@ -256,6 +256,7 @@ export default function RazorpayCheckout({
         // the listing went away when only their chosen minute did.
         code: refusal.code || errorType,
         errorType,
+        body: refusal.body,
       });
       return null;
     }

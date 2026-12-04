@@ -17,8 +17,10 @@ import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { getUserCredits } from "@/lib/referrals/service";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import {
+  assertChargeableTotal,
   deriveCheckoutAmount,
   type CheckoutDiscountInput,
+  type CheckoutQuoteTerms,
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
@@ -490,24 +492,29 @@ export async function calculateAmountAndValidate(
     // The credit balance is still read lazily, only once the order clears the
     // redemption floor, so orders that cannot spend a credit keep it out of the
     // transaction's read set.
+    // The welcome terms are read as for an order with no code: the derivation drops them
+    // while a code applies, and the commit needs them to quote the order without its code.
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
       consultantProfileId: plan.consultantProfile?.id ?? null,
       consultantUserId: plan.consultantProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,
-      hasDiscountCode: appliedDiscount !== null,
+      hasDiscountCode: false,
     });
-    const derived = await deriveCheckoutAmount({
+    const quoteTerms: CheckoutQuoteTerms = {
       basePaise: amount,
       buyerCountry,
       gstRegime,
       serviceType: appointmentTypeToServiceType(validatedData.appointmentType),
-      discount: appliedDiscount,
       welcomeDiscount: attribution.welcomeDiscount,
       creditCapBps: attribution.creditCapBps,
       promoFeeBps: attribution.promoFeeBps,
       useReferralCredits: validatedData.useReferralCredits === true,
+    };
+    const derived = await deriveCheckoutAmount({
+      ...quoteTerms,
+      discount: appliedDiscount,
       resolveAvailableCreditsPaise: async () =>
         (await getUserCredits(userId, tx)).totalAvailable +
         (await readOwnHolds()).creditsPaise,
@@ -528,16 +535,8 @@ export async function calculateAmountAndValidate(
       derived;
     amount = derived.amount;
 
-    // Guard: reject amounts in the 1-99 paise range (> ₹0 but < ₹1).
-    // Razorpay requires a minimum order value of ₹1 (100 paise). An amount of exactly 0
-    // is allowed — it triggers the mock/zero-amount payment path (free tier, full-credit cover).
-    const MINIMUM_CHECKOUT_AMOUNT_PAISE = 100;
-    if (amount > 0 && amount < MINIMUM_CHECKOUT_AMOUNT_PAISE) {
-      throw new Error(
-        `Final checkout amount (${amount} paise) is below the ₹1 minimum after discounts and credits. ` +
-          `Please adjust the discount or use a free-session mechanism for zero-price bookings.`,
-      );
-    }
+    // A total of 1 to 99 paise is refused; exactly 0 goes on to the zero-amount path.
+    assertChargeableTotal(amount);
 
     return {
       amount,
@@ -559,6 +558,9 @@ export async function calculateAmountAndValidate(
       platformFeeBps: attribution.platformFeeBps,
       welcomeDiscountPaise: derived.welcomeDiscountPaise,
       gstRegime,
+      // What this order was derived from apart from its code and the credit balance, so
+      // the commit can quote it again with the same derivation.
+      quoteTerms,
     };
   }, txOptions);
 }

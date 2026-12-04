@@ -68,6 +68,8 @@ export interface CheckoutPaymentError {
   errorType?: string;
   reason?: string;
   message?: string;
+  /** The checkout's own refusal body, for a typed refusal that carries more than a message. */
+  body?: unknown;
 }
 
 /** An unknown outcome may have been paid, so it is never shown as a failure or offered a retry. */
