@@ -104,12 +104,16 @@ export async function mintPreMintedSeatOrder(args: {
     throw fillError;
   }
   if (!filled) {
-    await cancelGatewayOrders(
-      [{ paymentIntent: order.id, gateway: args.gateway }],
-      {
-        op: "checkout.seat-pre-mint-lapsed",
-        appointmentId: args.preMintIntent,
-      },
+    await scheduleAfter(
+      () =>
+        cancelGatewayOrders(
+          [{ paymentIntent: order.id, gateway: args.gateway }],
+          {
+            op: "checkout.seat-pre-mint-lapsed",
+            appointmentId: args.preMintIntent,
+          },
+        ),
+      "checkout.seat-pre-mint-lapsed",
     );
     throw new SeatHoldLapsedError();
   }
