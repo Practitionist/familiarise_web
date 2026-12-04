@@ -86,17 +86,6 @@ function doorFor(item: NeedsHuman) {
           : undefined,
     };
   }
-  // An incident paid nothing on a seat with no recorded release: the session's unit, if a person finds it owed.
-  if (item.kind === "incident-undated-seat") {
-    return {
-      door: "issue" as const,
-      paymentId,
-      amountRupees:
-        typeof item.unitPaise === "number"
-          ? (item.unitPaise / 100).toFixed(2)
-          : undefined,
-    };
-  }
   if (item.kind !== "held-paid-seat") {
     return { door: "credits" as const, paymentId };
   }
@@ -213,6 +202,8 @@ export function RefundDoorsPanel() {
                   {item.kind !== "support-recommendation" &&
                     // The refund already went; ops review the strike and the earnings by hand.
                     item.kind !== "incident-no-show-claim" &&
+                    // A person decides from the seat's history whether the session is owed.
+                    item.kind !== "incident-undated-seat" &&
                     // The difference is posted through the money doors after checking both numbers.
                     item.kind !== "dispute-figure-mismatch" &&
                     // The figure, not a hand refund, settles a dispute waiting for it.
@@ -230,8 +221,7 @@ export function RefundDoorsPanel() {
                       >
                         {item.kind === "held-paid-seat" ||
                         item.kind === "stuck-owed-refund" ||
-                        item.kind === "owed-already-held" ||
-                        item.kind === "incident-undated-seat"
+                        item.kind === "owed-already-held"
                           ? "Issue refund"
                           : "Return credits"}
                       </Button>
