@@ -5637,6 +5637,11 @@ model AppointmentOccurrence {
   hostCancelledAt DateTime? @db.Timestamptz // #1780 row 4 — the host cancelled this one session (a miss; no deletedAt)
   seatsSettledAt  DateTime? @db.Timestamptz // #1780 row 4 — its make-up happened or every seat got its unit back
 
+  // Stored on the missed session (voided or host-cancelled), never on its make-up;
+  // occurrence_replacement_stamps_on_miss in prisma/sql/check-constraints.sql holds that.
+  replacementRefundChosenAt DateTime? @db.Timestamptz // the host side chose a refund for this missed session instead of a make-up
+  replacementMovedAt        DateTime? @db.Timestamptz // this missed session's make-up was moved; set once from null, so at most once
+
   // #1569 — the end + 1 h sweep is the one writer of these. A void is a miss like a
   // host cancel: the row keeps its ordinal history and the make-up machine owes it.
   voidedAt           DateTime?          @db.Timestamptz
