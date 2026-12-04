@@ -50,7 +50,8 @@ import {
 import { liveLearnerSeat } from "./participants";
 import { occurrenceRefundKey } from "./class-sessions";
 import {
-  seatJoinedAt,
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
   seatSessionClaim,
   sessionRefundSpent,
 } from "./seat-session";
@@ -109,8 +110,8 @@ const PARTIES_SELECT = {
       userId: true,
       organizationId: true,
       status: true,
-      createdAt: true,
       paymentId: true,
+      ...SEAT_HELD_SESSION_SELECT,
     },
   },
   payment: {
@@ -170,9 +171,6 @@ export function refundDestinationOf(
 }
 
 type Seat = OutcomePartiesRow["participants"][number];
-
-/** A seat held the session when it existed before the session started (`seatJoinedAt`). */
-const seatHeld = (seat: Seat, startsAt: Date) => startsAt > seatJoinedAt(seat);
 
 /**
  * One learner's refund for this session: the captured payments settlement
@@ -252,7 +250,7 @@ async function readParties(
   if (!row || !shape) return null;
   const hosts = sessionHostUserIds(row, session);
   const heldSeats = row.participants.filter(
-    (p) => !hosts.includes(p.userId) && seatHeld(p, startsAt),
+    (p) => !hosts.includes(p.userId) && seatHeldSession(p, { startsAt }),
   );
   const learners = heldSeats.map((p) => p.userId);
   const ids = [...new Set([...hosts, ...learners])];

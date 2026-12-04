@@ -60,12 +60,16 @@ export async function recordParticipants(
     status?: ParticipantStatus;
     /** Set by the event checkouts only: a 1:1 booking writes no seat history. */
     seatRegistration?: SeatRegistration;
+    /** The instant the checkout decided the sale on; the hold this write opens starts there. */
+    holdStartedAt?: Date;
   } = {},
 ): Promise<void> {
   if (entries.length === 0) return;
   // Dedupe on userId: a consultant booking their own slot as consultee is
   // rejected upstream, but the join accepts one user once and so must we.
   const seen = new Set<string>();
+  // The hold this write starts: a new seat, a staff row taken over, or a released seat bought again.
+  const holdStartedAt = opts.holdStartedAt ?? new Date();
   const data = entries
     .filter((e) => (seen.has(e.userId) ? false : (seen.add(e.userId), true)))
     .map((e) => ({
@@ -75,6 +79,7 @@ export async function recordParticipants(
       status: e.status ?? opts.status ?? "HELD",
       paymentId: e.paymentId ?? null,
       organizationId: opts.organizationId ?? null,
+      holdStartedAt,
     }));
   // A HELD seat is a checkout, not a registration: its capture records it.
   const registration = data.some((row) => row.status !== "HELD")
@@ -105,7 +110,6 @@ export async function recordParticipants(
   }
   // A staff row is not a seat. A seat or host entry written for its user takes
   // the row over in any status and starts it again as a new row would be.
-  const takenOverAt = new Date();
   for (const row of data) {
     if (row.role === "COLLABORATOR" || inserted?.has(row.userId)) continue;
     const takenOver = await transitionParticipant(
@@ -123,7 +127,8 @@ export async function recordParticipants(
           organizationId: row.organizationId,
           refundWindowHours: null,
           sessionsPurchased: null,
-          createdAt: takenOverAt,
+          createdAt: holdStartedAt,
+          holdStartedAt,
         },
       },
     );
@@ -147,10 +152,12 @@ export async function recordParticipants(
       row.status,
       {
         fromIn: registration?.reviveFromIn ?? RELEASED_PARTICIPANT_STATUSES,
+        // The first attempt's createdAt stays for audit; the paid hold dates the seat from here.
         data: {
           role: row.role,
           paymentId: row.paymentId,
           organizationId: row.organizationId,
+          holdStartedAt,
         },
         ...(registration && row.status !== "HELD"
           ? {

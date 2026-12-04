@@ -189,9 +189,13 @@ describe("Consultant payout freeze (#1132)", () => {
   // payouts. The freeze gate must not short-circuit that.
   it("keeps the Redis fail-closed prechecks ahead of the freeze gate", () => {
     const fnStart = src.indexOf("export async function processApprovedPayouts");
-    const redisAt = src.indexOf("checkRedisHealth()", fnStart);
+    // The precheck is the bounded ping: a Redis that stalls counts as down.
+    const redisAt = src.indexOf("redisAnswersInTime()", fnStart);
     const gateAt = src.indexOf("!ENABLE_LIVE_PAYOUTS", fnStart);
     expect(redisAt).toBeGreaterThan(-1);
     expect(redisAt).toBeLessThan(gateAt);
+    expect(src).toMatch(
+      /async function redisAnswersInTime\(\)[\s\S]{0,400}?checkRedisHealth\(\)/,
+    );
   });
 });

@@ -16,6 +16,7 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { verifyPlanExistsInsideLock } from "@/lib/payments/checkout/locks";
+import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 import {
   assertConsulteeHasNoOverlappingSession,
   validateSlotAvailability,
@@ -65,6 +66,11 @@ export async function revalidateInsideLock(
   // PERSONAL/marketplace checkouts. Drives the curated-panel check.
   programId: string | null = null,
   orgContext: OrgFundingContext | null = null,
+  /** This transaction's limits, shrunk by checkout to the request's time left. */
+  txOptions: {
+    maxWait: number;
+    timeout: number;
+  } = CHECKOUT_PRE_COMMIT_TX_OPTIONS,
 ): Promise<OrgFundingRead | null> {
   // Re-run the same validation as calculateAmountAndValidate
   // but this time we're inside the lock, so it's safe
@@ -542,5 +548,5 @@ export async function revalidateInsideLock(
     // wallet, the PaymentLeg source, whose cancellation ladder binds) reads
     // the value this transaction saw rather than the one it hoped for.
     return freshOrgFunding;
-  });
+  }, txOptions);
 }

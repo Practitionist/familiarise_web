@@ -149,6 +149,19 @@ it("refuses a learner who still holds a class or webinar seat, with nothing eras
   expect(mockUserDelete).not.toHaveBeenCalled();
 });
 
+it("tells a learner with a seat checkout still awaiting payment to finish it or let it lapse", async () => {
+  mockBookingBlock.mockResolvedValueOnce({
+    kind: "held",
+    held: { openSeatOrders: 1 },
+  });
+  const res = await del();
+  expect(res.status).toBe(409);
+  const body = await res.json();
+  expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
+  expect(body.error).toContain("still awaiting payment");
+  expect(mockUserDelete).not.toHaveBeenCalled();
+});
+
 it("a booking that lands after the check stops the hard delete before anything is written", async () => {
   // The door's check sees nothing; the delete's own transaction sees the booking.
   mockBookingBlock.mockResolvedValueOnce(null).mockResolvedValueOnce({

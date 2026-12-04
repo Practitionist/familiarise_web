@@ -10,6 +10,7 @@ import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRequestBody } from "@/lib/api/parse";
 import { reportSentryError } from "@/lib/observability/report";
+import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import { adminOrgPayoutsQuerySchema } from "@/schemas/payouts";
 
 export async function GET(req: NextRequest) {
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
       {
         status: searchParams.get("status"),
         orgId: searchParams.get("orgId"),
+        needsReconciliation: searchParams.get("needsReconciliation"),
         limit: searchParams.get("limit") ?? undefined,
         offset: searchParams.get("offset") ?? undefined,
       },
@@ -33,6 +35,7 @@ export async function GET(req: NextRequest) {
     const where = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.orgId ? { organizationId: query.orgId } : {}),
+      ...(query.needsReconciliation ? PARKED_PAYOUT_WHERE : {}),
     };
     const [rows, total] = await Promise.all([
       prisma.organizationPayout.findMany({

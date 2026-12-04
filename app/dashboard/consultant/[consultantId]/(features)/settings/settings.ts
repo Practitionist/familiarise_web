@@ -5,6 +5,8 @@ import { hasWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
 import { isValidTimeRange } from "@/utils/scheduling-engine/interval-validation";
 import type { SlotsType } from "@/utils/schedule/types";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
+import type { ConsultantSettingsSave } from "@/schemas/consultant-settings";
+import type { formatSlotsForApi } from "@/utils/schedule/formatting";
 import {
   BookingMode,
   DayOfWeek,
@@ -80,6 +82,45 @@ export const getInitialFormData = (
   toolsAndTechnologies: consultant?.toolsAndTechnologies ?? [],
   mentoringStyle: consultant?.mentoringStyle ?? "",
   offeringFormats: consultant?.offeringFormats ?? [],
+});
+
+/** The hours an Availability save sends, as the slot formatter builds them. */
+export interface HoursOnTheWire {
+  digest: string;
+  scheduleType: ScheduleType;
+  weeklyTimezone?: string;
+  availabilityWindowsWeekly?: ReturnType<typeof formatSlotsForApi>;
+  availabilityWindowsCustom?: ReturnType<typeof formatSlotsForApi>;
+}
+
+export type SettingsSaveBody = Omit<ConsultantSettingsSave, "availability"> & {
+  availability?: HoursOnTheWire;
+};
+
+/**
+ * The settings PUT body. The Profile page sends no `hours`, so its save never
+ * touches the schedule; the Availability page sends them with their digest.
+ */
+export const settingsSavePayload = (
+  formData: FormData,
+  hours?: HoursOnTheWire,
+): SettingsSaveBody => ({
+  description: formData.description,
+  experience: formData.experience,
+  domainId: formData.domainId,
+  subDomainIds: formData.subDomainIds,
+  tagIds: formData.tagIds,
+  headline: formData.headline || null,
+  websiteUrl: formData.websiteUrl || null,
+  twitterUrl: formData.twitterUrl || null,
+  githubUrl: formData.githubUrl || null,
+  linkedinUrl: formData.linkedinUrl || null,
+  videoIntroUrl: formData.videoIntroUrl || null,
+  languages: formData.languages || [],
+  toolsAndTechnologies: formData.toolsAndTechnologies || [],
+  mentoringStyle: formData.mentoringStyle || null,
+  offeringFormats: formData.offeringFormats || [],
+  ...(hours ? { availability: hours } : {}),
 });
 
 /**
