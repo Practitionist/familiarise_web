@@ -456,6 +456,8 @@ export async function applyDisputeVerdictToBooking(
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
+    // Seat row before payment row, the order every seat release takes, so a ban on this seat cannot deadlock with the verdict.
+    await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE "appointmentId" = ${booking.id} AND "userId" = ${payment.userId} AND role = 'CONSULTEE' FOR UPDATE`;
     // A refund the payment already owes comes off by the bank's return first, once, unless it is an
     // incident's; the seat's share then takes off the figure less what another obligation's marker absorbed.
     const owedBefore = await tx.payment.findUnique({
