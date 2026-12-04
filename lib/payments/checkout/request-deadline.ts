@@ -29,6 +29,9 @@ export const CHECKOUT_PRE_COMMIT_TX_OPTIONS = {
 // A stage left less than this (~15 statements at ~130 ms each) is refused rather than started.
 export const CHECKOUT_STAGE_FLOOR_MS = 2_000;
 
+// A write's connection wait never drops below this: enough for a pool that answers at once.
+const WRITE_CONNECTION_WAIT_MIN_MS = 500;
+
 /**
  * True once the whole request is out of time. `checksUntil` ends the checks
  * and `until` the request (ms epoch); the stages' limits are cut from them.
@@ -149,7 +152,12 @@ export function gatewayOrderTimeout(deadline: CheckoutDeadline): number {
   return wait;
 }
 
-/** A write's limits after the checks, ending by the request deadline; refused with under `floor` left. */
+/**
+ * A write's limits after the checks, ending by the request deadline; refused
+ * with under `floor` left. The run keeps up to the 4 s a gateway order leaves
+ * it, since its timeout starts only once it has a connection; the connection
+ * wait gets the rest, between 500 ms and 2 s.
+ */
 export function requestTxOptions(
   deadline: CheckoutDeadline,
   stage: string,
@@ -157,7 +165,10 @@ export function requestTxOptions(
 ): { maxWait: number; timeout: number } {
   const left = requestLeft(deadline);
   if (left < floor) throw new CheckoutDeadlineError(stage);
-  const maxWait = connectionWait(left);
+  const maxWait = Math.min(
+    CHECKOUT_PRE_COMMIT_TX_OPTIONS.maxWait,
+    Math.max(WRITE_CONNECTION_WAIT_MIN_MS, left - CHECKOUT_COMMIT_FLOOR_MS),
+  );
   return { maxWait, timeout: left - maxWait };
 }
 

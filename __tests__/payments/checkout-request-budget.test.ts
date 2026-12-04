@@ -97,12 +97,12 @@ describe("the commit gets what is left; a retry only with 3 s", () => {
     });
   });
 
-  it("a first attempt after a 6 s order at 18 s still gets its 4 s", () => {
+  it("a first attempt after a 6 s order at 18 s runs 3.5 s of its 4 s, behind a 500 ms connection wait", () => {
     const deadline = checkoutDeadline(T0);
     at(18_000);
     expect(commitTxOptions(deadline, 0)).toEqual({
-      maxWait: 2_000,
-      timeout: 2_000,
+      maxWait: 500,
+      timeout: 3_500,
     });
   });
 
@@ -110,8 +110,8 @@ describe("the commit gets what is left; a retry only with 3 s", () => {
     const deadline = checkoutDeadline(T0);
     at(19_000);
     expect(commitTxOptions(deadline, 1)).toEqual({
-      maxWait: 1_500,
-      timeout: 1_500,
+      maxWait: 500,
+      timeout: 2_500,
     });
     at(19_001);
     expect(() => commitTxOptions(deadline, 1)).toThrow(CheckoutDeadlineError);

@@ -145,8 +145,8 @@ it("a write conflict with 3 s left is retried on what remains", async () => {
   expect($transaction).toHaveBeenCalledTimes(2);
   // 18 s + 900 ms of the first attempt + its 50 ms backoff.
   expect($transaction.mock.calls[1][1] as TxOptions).toEqual({
-    maxWait: 1_525,
-    timeout: 1_525,
+    maxWait: 500,
+    timeout: 2_550,
     isolationLevel: "Serializable",
   });
 });
