@@ -146,8 +146,8 @@ import {
 import {
   readOwedAlreadyHeld,
   readRefundNeedsHuman,
-  TOP_UP_SETTLED_PREFIX,
 } from "@/lib/backoffice/needs-human";
+import { TOP_UP_SETTLED_PREFIX } from "@/lib/payments/operations/top-up-attribution";
 import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
 import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import type { Tx } from "@/lib/prisma";

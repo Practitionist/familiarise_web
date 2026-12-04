@@ -117,8 +117,11 @@ async function voidOwed(occurrenceId: string, paymentId: string, daysAgo: number
 /** The held top-up rows Back Office offers on the payment, with their presets. */
 const offered = async (paymentId: string) =>
   (await readOwedAlreadyHeld())
-    .filter((row) => row.paymentId === paymentId && row.amountPaise !== null)
-    .map((row) => ({ ref: row.holdRef, amountPaise: row.amountPaise }));
+    .flatMap((row) =>
+      row.paymentId === paymentId && row.amountPaise !== null && row.holdRef
+        ? [{ ref: row.holdRef, amountPaise: row.amountPaise }]
+        : [],
+    );
 
 /** The operator issues a held top-up row's preset through the issue door. */
 const issuePreset = (
