@@ -3,6 +3,7 @@
  * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
  */
 import {
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
 } from "@/lib/booking/class-series";
@@ -29,7 +30,7 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "conduct-removal:",
   "cancel:",
   "event-cancel:",
-  "admin-event-refund:",
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
   // A support remedy: separate money by rule.
   "case-recommendation:",
   // The capture, expiry and no-show doors, each priced by its own rule.

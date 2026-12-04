@@ -57,6 +57,7 @@ import {
   unsentSessionsOwedPaiseFrom,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
   type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
@@ -299,6 +300,7 @@ async function planEventSeats(
         payment: p,
         releasedAt,
         cause: prefix,
+        ownKey: `${prefix}:${args.eventId}:pay:${p.id}`,
       });
       // Decided below with the other released seats; the entry keeps the seat's place.
       plans.set(p.id, { kind: "settled" });
@@ -357,7 +359,7 @@ async function planEventSeats(
   return { plans, currency: payments[0]?.currency ?? "INR" };
 }
 
-/** Class-end refunds already sent or in flight on the class, by payment. */
+/** What the class already paid back for sessions a seat was not delivered, by payment: class-end refunds and admin whole-event refunds, sent or in flight. */
 async function classEndRefundedPaise(
   db: PrismaLike,
   classId: string,
@@ -365,7 +367,9 @@ async function classEndRefundedPaise(
   const rows = await db.refund.findMany({
     where: {
       status: { in: ["SUCCEEDED", "PENDING"] },
-      dedupeKey: { startsWith: `${CLASS_END_REFUND_KEY_PREFIX}${classId}:` },
+      OR: [CLASS_END_REFUND_KEY_PREFIX, ADMIN_EVENT_REFUND_KEY_PREFIX].map(
+        (prefix) => ({ dedupeKey: { startsWith: `${prefix}${classId}:` } }),
+      ),
     },
     select: { paymentId: true, amountPaise: true },
   });
@@ -792,6 +796,8 @@ type ReleasedSeatArgs = {
   cause: string;
   /** What a lost dispute's return already took off another obligation's owed marker in the caller's transaction. */
   returnAbsorbedPaise?: number;
+  /** The door's own refund key: a re-run replays its own refund instead of counting it against itself. */
+  ownKey?: string;
 };
 
 /** A released seat's answer: a marker to stamp (null amount: a whole credit restoration), parked for a person, or nothing owed. */
@@ -1068,12 +1074,23 @@ function sizeReleasedSeatFrom(
       balancePaise,
     };
   }
+  // A re-run of the door replays its own refund under its key, so only other doors' money counts against the share.
+  const ofOtherDoors = (key: string | null) =>
+    !args.ownKey || key?.split(":restored:")[0] !== args.ownKey;
+  const sessionRefunds = refunds.filter((r) => ofOtherDoors(r.dedupeKey));
+  const sessionMarker = ofOtherDoors(own.marker.refundOwedKey)
+    ? own.marker
+    : null;
   // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
   return {
     kind: "money",
     amountPaise: releasedSeatOwedPaise({
       undeliveredPaise: Number(refundPaise),
-      sessionsOwedPaise: sessionsOwedPaiseFrom(payment.id, refunds, own.marker),
+      sessionsOwedPaise: sessionsOwedPaiseFrom(
+        payment.id,
+        sessionRefunds,
+        sessionMarker,
+      ),
       payment,
       // The bank's figure nets the share once, whichever door releases the seat.
       lessReturnedPaise: Math.max(
@@ -1084,8 +1101,8 @@ function sizeReleasedSeatFrom(
         ? {
             unsentOwedPaise: unsentSessionsOwedPaiseFrom(
               payment.id,
-              refunds,
-              own.marker,
+              sessionRefunds,
+              sessionMarker,
             ),
           }
         : {}),

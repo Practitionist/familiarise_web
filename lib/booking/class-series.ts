@@ -503,12 +503,16 @@ export async function seriesLedgerAfterMiss(
 /** The key prefix of the refund a seat a lost payment dispute ended is still owed. */
 export const DISPUTE_LOST_KEY_PREFIX = "dispute-lost:";
 
-/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement and a seat a lost payment dispute ended. */
+/** The admin whole-event refund's key prefix; each seat's key is `admin-event-refund:<eventId>:pay:<paymentId>`. */
+export const ADMIN_EVENT_REFUND_KEY_PREFIX = "admin-event-refund:";
+
+/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement, a seat a lost payment dispute ended, and the admin whole-event refund, which pays every session not yet delivered. */
 const SEAT_REFUND_KEY_PREFIXES = [
   "seat-leave:",
   "seat-exit:",
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
 ] as const;
 
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */
