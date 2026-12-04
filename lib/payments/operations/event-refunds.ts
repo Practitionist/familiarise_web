@@ -1,4 +1,5 @@
 import { RefundStatus } from "@prisma/client";
+import { z } from "zod";
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
@@ -1110,11 +1111,18 @@ const refundsLine = (refunds: readonly PaymentRefund[]) =>
     )
     .join("; ");
 
+/** What a parked seat's ops item keeps of the first door that parked the payment. */
+const firstParkSchema = z.object({
+  cause: z.string(),
+  firstCause: z.string().optional(),
+  firstParkedAt: z.string().optional(),
+});
+
 /**
  * One ops item per payment for a released seat whose payment carries a refund
  * with no record of what it paid for: the facts a person sizes the refund on.
- * A later door that parks the same payment rewrites the item with its own
- * facts and raises it again; nothing is preset.
+ * A later door that parks the same payment replaces the item with its own
+ * facts, keeping the first door's cause and time; nothing is preset.
  */
 async function reportUnrecordedSeatSharesTx(
   tx: Tx,
@@ -1128,38 +1136,48 @@ async function reportUnrecordedSeatSharesTx(
       correlationId: { in: shares.map((s) => correlationIdOf(s.paymentId)) },
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, correlationId: true },
+    select: { id: true, correlationId: true, context: true, createdAt: true },
   });
   for (const share of shares) {
     const correlationId = correlationIdOf(share.paymentId);
+    const prior = seen.filter((e) => e.correlationId === correlationId);
+    const firstRow = prior[0];
+    const first = firstRow ? firstParkSchema.safeParse(firstRow.context) : null;
+    const firstPark =
+      firstRow && first?.success
+        ? {
+            firstCause: first.data.firstCause ?? first.data.cause,
+            firstParkedAt:
+              first.data.firstParkedAt ?? firstRow.createdAt.toISOString(),
+          }
+        : null;
     const figure =
       share.bankFigurePaise > 0
         ? ` The bank took ${rupees(share.bankFigurePaise)} on a dispute.`
         : "";
-    const message = `Payment ${share.paymentId}: the seat was released (${share.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. Refunded so far: ${refundsLine(share.refunds)}. Undelivered when released: ${rupees(share.undeliveredPaise)}.${figure} Refundable balance: ${rupees(share.balancePaise)}. Work out what is still owed and refund it by hand.`;
-    const context = {
-      paymentId: share.paymentId,
-      appointmentId: share.appointmentId,
-      cause: share.cause,
-      undeliveredPaise: share.undeliveredPaise,
-      bankFigurePaise: share.bankFigurePaise,
-      balancePaise: share.balancePaise,
-    };
-    const prior = seen.find((e) => e.correlationId === correlationId);
-    if (prior) {
-      await tx.systemEvent.update({
-        where: { id: prior.id },
-        data: { message, context, createdAt: new Date() },
+    const earlier = firstPark
+      ? ` First parked by ${firstPark.firstCause} at ${firstPark.firstParkedAt}.`
+      : "";
+    if (prior.length > 0) {
+      await tx.systemEvent.deleteMany({
+        where: { id: { in: prior.map((e) => e.id) } },
       });
-      continue;
     }
     await recordSystemEvent({
       db: tx,
       strict: true,
       category: "PAYMENT",
       severity: "WARN",
-      message,
-      context,
+      message: `Payment ${share.paymentId}: the seat was released (${share.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. Refunded so far: ${refundsLine(share.refunds)}. Undelivered when released: ${rupees(share.undeliveredPaise)}.${figure} Refundable balance: ${rupees(share.balancePaise)}.${earlier} Work out what is still owed and refund it by hand.`,
+      context: {
+        paymentId: share.paymentId,
+        appointmentId: share.appointmentId,
+        cause: share.cause,
+        undeliveredPaise: share.undeliveredPaise,
+        bankFigurePaise: share.bankFigurePaise,
+        balancePaise: share.balancePaise,
+        ...firstPark,
+      },
       correlationId,
     });
   }

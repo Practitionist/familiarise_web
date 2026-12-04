@@ -446,11 +446,17 @@ describe("a seat parked by two doors", () => {
       where: {
         correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${seat.paymentId}`,
       },
-      select: { message: true },
+      select: { message: true, context: true },
     });
     expect(rows).toHaveLength(1);
     expect(rows[0].message).toContain("(event-cancel)");
     expect(rows[0].message).toContain("Undelivered when released: ₹4000.00.");
+    expect(rows[0].message).toContain("First parked by admin-event-refund");
+    expect(rows[0].context).toMatchObject({
+      cause: "event-cancel",
+      firstCause: "admin-event-refund",
+      firstParkedAt: expect.any(String),
+    });
     expect(await refundedPaise(seat.paymentId)).toBe(50_000);
   });
 });
