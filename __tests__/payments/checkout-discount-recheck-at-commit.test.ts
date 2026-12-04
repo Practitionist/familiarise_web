@@ -6,35 +6,15 @@
 // pricing read: active, unexpired and worth the same on this order. An order
 // already minted is resumed without reading the code again.
 
-const tx = {
-  user: {
-    findUnique: jest.fn(async () => ({
-      id: "buyer",
-      consulteeProfile: { id: "ce-1", billingStateCode: null },
-    })),
-  },
-  subscriptionPlan: { findUnique: jest.fn() },
-  discountCode: { findUnique: jest.fn(), update: jest.fn() },
-  payment: { findMany: jest.fn() },
-  paymentLeg: { create: jest.fn() },
-  referralCredit: { findMany: jest.fn() },
-  referralCreditUsage: { aggregate: jest.fn() },
-  platformFeeSchedule: { findFirst: jest.fn() },
-  referralProgramConfig: { findUnique: jest.fn() },
-  expertCustomerRelationship: { findUnique: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
-  membership: { findFirst: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
-}));
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  validateSlotAvailability: jest.fn(async () => undefined),
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/checkout-pricing-world").prismaOnPricingTx(),
+);
+jest.mock("../../lib/profiles/ensure-consultee-profile", () =>
+  jest.requireActual("../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../lib/payments/checkout/occupancy-validate", () =>
+  jest.requireActual("../fixtures/noop-module").noopModule(),
+);
 const applyCredits: jest.Mock = jest.fn(async () => undefined);
 jest.mock("../../lib/referrals/service", () => ({
   ...jest.requireActual("../../lib/referrals/service"),
@@ -50,6 +30,10 @@ import {
   openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
 import type { CheckoutInput } from "@/schemas/checkout";
+import {
+  arrangeMarketplaceSubscription,
+  pricingTx as tx,
+} from "../fixtures/checkout-pricing-world";
 
 const LIST_PAISE = 299_047;
 const checkout: CheckoutInput = {
@@ -103,37 +87,7 @@ const codeDiscountOf = (priced: Priced) =>
 beforeEach(() => {
   stored = tenPercent;
   tx.discountCode.findUnique.mockImplementation(async () => stored);
-  tx.subscriptionPlan.findUnique.mockResolvedValue({
-    id: "plan-1",
-    price: LIST_PAISE,
-    priceCurrency: "INR",
-    archivedAt: null,
-    visibility: "PUBLIC",
-    organizationId: null,
-    status: "PUBLISHED",
-    consultantProfile: {
-      id: "cp-1",
-      userId: "u-host",
-      deletedAt: null,
-      verificationStatus: "VERIFIED",
-      acceptingRequests: true,
-      user: { id: "u-host" },
-    },
-  });
-  tx.payment.findMany.mockResolvedValue([]);
-  tx.referralCredit.findMany.mockResolvedValue([]);
-  tx.referralCreditUsage.aggregate.mockResolvedValue({
-    _sum: { amount: null },
-  });
-  tx.platformFeeSchedule.findFirst.mockResolvedValue({
-    id: "fs-1",
-    marketplaceBps: 2000,
-    ownLinkBps: 1000,
-  });
-  tx.referralProgramConfig.findUnique.mockResolvedValue(null);
-  tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
-  tx.membership.findFirst.mockResolvedValue(null);
+  arrangeMarketplaceSubscription(LIST_PAISE);
 });
 
 describe("a code that changed between the pricing read and the commit", () => {
