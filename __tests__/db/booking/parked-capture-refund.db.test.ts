@@ -143,6 +143,28 @@ it("a dashboard refund whose event never arrives is found by refund discovery an
   await expectFindingKept(payment.id, "NO_MATCHING_ORDER");
 });
 
+it("a refund the bank fails whose event never arrives is found by refund discovery, which reopens the row", async () => {
+  const { payment, held } = await parkedRupeeCapture();
+  const refund = gatewayRefund(payment, SEAT_PRICE, "pending");
+  await deliverSigned(refundEventOf(payment, refund));
+  expect(await listedFor(payment.id)).toEqual([
+    expect.objectContaining({
+      action: expect.objectContaining({ pending: true }),
+    }),
+  ]);
+  gatewayReads.listRefunds.mockResolvedValue([{ ...refund, status: "failed" }]);
+
+  await discoverGatewayRefunds(() => false);
+
+  expect(await listedFor(payment.id)).toEqual([
+    expect.objectContaining({
+      state: "No order matches this capture",
+      action: expect.objectContaining({ pending: false }),
+    }),
+  ]);
+  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
+});
+
 it.each(["PENDING", "EXPIRED"] as const)(
   "a USD capture parked on an order left %s: its dashboard refund in USD closes the row, books no Refund row and touches no rupee entry",
   async (orderStatus) => {
