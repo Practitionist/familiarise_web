@@ -99,16 +99,32 @@ Four preconditions decide whether real money may move. Each is a gate, not a ste
 
 ### Gate 3: the RazorpayX debit account never changes while a payout is in flight
 
-- **Precondition.** `RAZORPAYX_ACCOUNT_NUMBER` is not changed while any payout is in flight, unless the payouts have been reconciled first.
+- **Precondition.** `RAZORPAYX_ACCOUNT_NUMBER` and the RazorpayX key are not changed while any payout is in flight, unless the payouts have been reconciled first.
 - **In flight means** a `ConsultantPayout` or `OrganizationPayout` whose status is `PROCESSING`: the payout has been claimed for sending (`APPROVED` to `PROCESSING`), and the gateway may or may not hold a transfer for it. It stays there until a webhook or reconciliation moves it to `COMPLETED`, `FAILED` or `CANCELLED`. A `COMPLETED` payout can still turn `REVERSED` if the bank returns the money, so keep the old account open until then. `APPROVED` rows are not in flight; they are sent from whichever account is configured when they are claimed.
-- **Why.** Every RazorpayX call that creates or lists payouts sends the configured account number (`createPayout` and `listPayouts` in `lib/payments/payouts/razorpay-payouts.ts`). The reconciler decides whether a `PROCESSING` row with no gateway id ever left the bank by listing payouts under its own row id as `reference_id` (`findRazorpayPayoutByReference`). After an account change that list searches the new account and answers "none" for a transfer that left the old one. On "none" the reconcilers (`handle-stuck-payouts`, `redriveStaleProcessingOrgPayouts`) put the row back to `APPROVED`, and the next run sends it again, so the same earnings are paid twice. A consultant row that has used up its retries is failed instead and its earnings are released, which pays them again in a later batch. Whether RazorpayX also stops answering a lookup by payout id once the account or key pair changes was not checked against the gateway.
+- **Why.** Every RazorpayX call that creates or lists payouts sends the configured account number (`createPayout` and `listPayouts` in `lib/payments/payouts/razorpay-payouts.ts`), so a lookup under a new account answers "none" for a transfer that left the old one. The code never acts on that answer for a payout that may have been sent. Each payout records the account and key of its first send as a hash (`debitAccountHash`), with the fund account it went to (`sentFundAccountId`): the consultant rail writes them when it stages the send, the organisation rail when it claims the payout. What a job does with a `PROCESSING` payout depends on that record:
+  - **Recorded, and equal to the account and key configured now.** `handle-stuck-payouts` asks RazorpayX by reference (`findRazorpayPayoutByReference`). On "none" it sends the payout again in place: the row stays `PROCESSING`, the amount and the idempotency key are the ones of the first send, and after three sends or six days it is parked. Nothing is sent while `ENABLE_LIVE_PAYOUTS` is off. The row never goes back to `APPROVED`.
+  - **Recorded under another account or key, or not recorded on a payout that may have been sent.** RazorpayX is not asked. `handle-stuck-payouts` and the organisation re-drive park the payout: it stays `PROCESSING` with its earnings linked, `needsReconciliationAt` is set, and the cause is `DEBIT_ACCOUNT_CHANGED` or `DEBIT_ACCOUNT_UNVERIFIED`. No job sends a parked payout again, fails it or puts it back to `APPROVED`. A payout that already has a gateway id is parked the same way, because a read by that id also requires the recorded account.
+  - **Claimed but never staged (consultant rail only; `netAmount` is null).** This is the one row that still returns to `APPROVED`: on "none" it goes back to `APPROVED`, and at its third attempt it is failed and its earnings are released. That is safe because staging commits before any send, so a row with nothing staged sent nothing. The organisation rail has no such row, because it records the account at the claim.
+
+  So changing the account or key with payouts in flight does not pay twice. It strands them. A parked payout ends in only two ways. RazorpayX's own final webhook for it (processed, failed, cancelled or reversed; matched by gateway id, or by `reference_id` when the row has none) settles it and clears the mark, and after a change that webhook has to come from the old account. Or an administrator settles it through the door (`resolve-not-paid` or `resolve-paid` on `app/api/admin/payouts/[id]/route.ts`, and `app/api/admin/org-payouts/[id]/resolve/route.ts`), and the door asks RazorpayX only under the recorded account: while another is configured it refuses with `PAYOUT_SENT_UNDER_ANOTHER_DEBIT_ACCOUNT`, or with `PAYOUT_PREDATES_SEND_EVIDENCE` when none was recorded. No Back Office page lists or settles parked payouts. The list is an API call, `GET /api/admin/payouts?needsReconciliation=1` and `GET /api/admin/org-payouts?needsReconciliation=1`. Each parked payout also writes a `PAYOUT` `SystemEvent` (`PAYOUT_NEEDS_RECONCILIATION`), and `handle-stuck-payouts` names the ones it parks in the `parked` list of its result. The full rules are in [consultant payouts](../40-payouts/03-consultant-payouts.md).
+
+  For example, a ₹2,500 consultant payout is staged and sent from the old account on Monday and its reply is lost, so the row is `PROCESSING` with no gateway id. The account is changed on Tuesday without a drain. The next `handle-stuck-payouts` run that takes the row sees that it recorded the old account, asks RazorpayX nothing and parks it (`DEBIT_ACCOUNT_CHANGED`). The ₹2,500 is not sent from the new account and its earnings are not released; the expert is told once that the payout is delayed. It then waits for the old account's webhook, and the door refuses it while the new account is configured. Drained first (step 2), the same row is looked up under the old account and settled before the change.
+
+  Whether RazorpayX also stops answering a lookup by payout id once the account or key pair changes was not checked against the gateway.
+
 - **Who.** The owner, in the cutover window, with an administrator available.
-- **Steps.** (1) Set `ENABLE_LIVE_PAYOUTS` to `false` and redeploy so no new run claims a row. (2) Wait until no `process-payouts` run that started before the redeploy is still running on the System Jobs page: such a run keeps the flag value it loaded, and its `APPROVED` to `PROCESSING` claim filters on status only (`processApprovedPayouts` in `lib/payments/payouts/payout-service.ts`), so it can still claim a row after the redeploy. Then wait until the query below returns `0` for both rails. Webhooks settle most rows within minutes; `handle-stuck-payouts` picks up a row on either rail only after it has been `PROCESSING` for 24 hours, so run it from the System Jobs page once that age has passed. A row that stays `PROCESSING` is settled by hand against the RazorpayX dashboard before going on. (3) Change `RAZORPAYX_ACCOUNT_NUMBER`, allowlist and fund the new account, redeploy. (4) Make the canary payout in 2.3, at least ₹250 (`PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT`) on the consultant rail, before releasing anything else.
+- **Steps.** (1) Set `ENABLE_LIVE_PAYOUTS` to `false` and redeploy so no new run claims a row. (2) Wait until no `process-payouts` run that started before the redeploy is still running on the System Jobs page: such a run keeps the flag value it loaded, and its `APPROVED` to `PROCESSING` claim filters on status only (`processApprovedPayouts` in `lib/payments/payouts/payout-service.ts`), so it can still claim a row after the redeploy. Then wait until the query below returns `0` in all four columns: nothing in flight and nothing parked, on both rails. A parked payout is still `PROCESSING`, so it is counted in both of its rail's columns. Webhooks settle most rows within minutes; `handle-stuck-payouts` picks up a row on either rail only after it has been `PROCESSING` for 24 hours, so run it from the System Jobs page once that age has passed. A row that stays `PROCESSING` is settled before going on, and never by editing the row. A parked one is settled by an administrator through the door, checked against the RazorpayX dashboard, while the old account and key are still configured, because the door refuses it afterwards. One that is not parked blocks the change until it settles or is parked. (3) Change `RAZORPAYX_ACCOUNT_NUMBER` or the key, allowlist and fund the new account, redeploy. (4) Make the canary payout in 2.3, at least ₹250 (`PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT`) on the consultant rail, before releasing anything else.
 
   ```sql
   SELECT (SELECT count(*) FROM "ConsultantPayout" WHERE status = 'PROCESSING') AS consultant_in_flight,
-         (SELECT count(*) FROM "OrganizationPayout" WHERE status = 'PROCESSING') AS organisation_in_flight;
+         (SELECT count(*) FROM "ConsultantPayout"
+           WHERE status = 'PROCESSING' AND "needsReconciliationAt" IS NOT NULL) AS consultant_parked,
+         (SELECT count(*) FROM "OrganizationPayout" WHERE status = 'PROCESSING') AS organisation_in_flight,
+         (SELECT count(*) FROM "OrganizationPayout"
+           WHERE status = 'PROCESSING' AND "needsReconciliationAt" IS NOT NULL) AS organisation_parked;
   ```
+
+- **If a payout is found parked after the change.** Do not edit the row, and do not release its earnings by hand. Wait for the old account's webhook. That webhook is signed by the account that sent the payout, so the old account's dashboard must still post to the endpoint in 1.3 and the route must still accept its secret (`RAZORPAYX_WEBHOOK_SECRET`, or the `_PREVIOUS` slot in 1.4). If no webhook settles the payout, stop and take its id to the owner: nothing in the application settles it while the new account is configured.
 
 ### Gate 4: end-to-end verification, before the payout flag
 
@@ -149,7 +165,21 @@ Each secret has a grace slot. To rotate the payment secret: set `RAZORPAY_WEBHOO
 
 ### 1.5 Clear sandbox identities from the database
 
-Razorpay rejects every test-mode identifier under a live key (`The id provided does not exist`). The deployment shares one Postgres database between preview and production, so any customer, contact or fund-account id minted under a test key is still stored. Before the first live traffic, the owner runs this once in the cutover window. It has no test-mode predicate and clears every stored Razorpay identity, so never run it again once a live key has minted any: a rerun would orphan live customers and reset verified payout accounts.
+Razorpay rejects every test-mode identifier under a live key (`The id provided does not exist`). Production is a new project that starts empty ([Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys)), so it inherits no customer, contact or fund-account id. The normal step here is a check, not a reset. Immediately before the live keys go in (1.2), the owner runs this read-only query on the production database:
+
+```sql
+SELECT (SELECT count(*) FROM users WHERE "razorpayCustomerId" IS NOT NULL) AS customer_ids,
+       (SELECT count(*) FROM "PayoutAccount"
+         WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccId" IS NOT NULL) AS consultant_payout_accounts,
+       (SELECT count(*) FROM "OrganizationPayoutAccount"
+         WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccountId" IS NOT NULL) AS organisation_payout_accounts;
+```
+
+All three counts must be `0`. When they are, nothing else in this section is run.
+
+A count above `0` means ids were minted on this database under a test key, for example by a checkout or a payout account added on the production site while it still held test keys. The reset below applies only then, and only if no live key (`rzp_live_...`, Razorpay or RazorpayX) has ever been set in an environment that points at this database. The owner confirms that key history, records it against the cutover issue, and runs the reset once, in the cutover window, before the live keys go in.
+
+**Never run the reset once a live key has been set on this database.** It has no test-mode predicate, because nothing stored tells a test id from a live one, so it clears every stored gateway id. After a live key has minted any, it would drop the link to live customers and reset every verified payout account, and payouts to those accounts stop until each is verified again. In that case do not run it: stop, record the three counts against the cutover issue, and decide with the owner before any id is cleared.
 
 ```sql
 BEGIN;
@@ -164,7 +194,7 @@ UPDATE "OrganizationPayoutAccount"
 COMMIT;
 ```
 
-`createRazorpayOrder` also clears a stale `users.razorpayCustomerId` and retries when Razorpay rejects a cross-mode customer id, so a missed row heals itself at the next checkout; the payout accounts do not, which is why the purge matters.
+`createRazorpayOrder` also clears a stale `users.razorpayCustomerId` and retries when Razorpay rejects a cross-mode customer id, so a missed row heals itself at the next checkout; the payout accounts do not, which is why the reset matters when the check finds rows.
 
 ### 1.6 Proof for collection: two live ₹1 tests
 
