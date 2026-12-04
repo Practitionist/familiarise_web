@@ -401,7 +401,8 @@ export default function RazorpayCheckout({
               razorpay_signature: response.razorpay_signature,
             }),
           });
-          if (!verifyRes.ok) {
+          // A 5xx leaves a capture the gateway already reported; the webhook confirms it, as after a network failure.
+          if (!verifyRes.ok && verifyRes.status < 500) {
             const err = await verifyRes.json();
             console.error("Payment signature verification failed:", err);
             setIsProcessing(false);
