@@ -258,8 +258,9 @@ describe("PayExistingOrder after a captured payment", () => {
       expect(mockPush).toHaveBeenCalledWith(
         "/checkout/checkout-success?payment_intent=order_Nx1",
       );
+      // The browser's word is not a capture: nothing here may say the payment arrived.
       expect(JSON.stringify(mockToast.mock.calls)).not.toMatch(
-        /failed|not completed|try again|contact your bank/i,
+        /failed|not completed|try again|contact your bank|payment received/i,
       );
       act(() => root.unmount());
     },
