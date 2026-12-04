@@ -85,6 +85,7 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import {
   BOOKING_CAPTURE_CURRENCY,
+  captureCurrencyOf,
   parkUnappliedCapture,
 } from "@/lib/payments/webhooks/unapplied-capture";
 import {
@@ -406,9 +407,8 @@ export async function handlePaymentSuccess(
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
-  const notInr =
-    options?.currency !== undefined &&
-    options.currency !== BOOKING_CAPTURE_CURRENCY;
+  const captureCurrency = captureCurrencyOf(options?.currency);
+  const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
   const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
 
@@ -561,7 +561,7 @@ export async function handlePaymentSuccess(
                 gatewayPaymentId,
                 orderId: paymentIntentId,
                 amount: gatewayAmountPaise,
-                currency: options?.currency ?? BOOKING_CAPTURE_CURRENCY,
+                currency: captureCurrency,
                 order: payment
                   ? { id: payment.id, description: payment.description }
                   : null,
