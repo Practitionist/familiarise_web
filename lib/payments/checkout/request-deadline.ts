@@ -1,6 +1,6 @@
 // One deadline per checkout request, shared by every stage from route entry:
 // the checks end by 12 s, the gateway order waits at most 6 s, the commit gets the rest.
-// The confirm routes answer by 18 s, each gateway read waiting at most 8 s.
+// The confirm routes wait at most 18 s on the gateway and the pipeline, each gateway read at most 8 s.
 
 import type { RunDeadline } from "@/lib/cron/run-deadline";
 import type { LockRetryConfig } from "@/utils/appointmentlock";
@@ -206,7 +206,7 @@ export function assertTimeForCommit(deadline: CheckoutDeadline): void {
   if (deadline()) throw new CheckoutDeadlineError("the booking commit");
 }
 
-/** A confirm request (verify-signature, verify ?sync=true) answers by then, under the ~26 s edge 504. */
+/** How long a confirm request (verify-signature, verify ?sync=true) waits on the gateway and the pipeline. */
 export const CONFIRM_REQUEST_DEADLINE_MS = 18_000;
 
 /** One gateway read's longest wait on a confirm route. */
