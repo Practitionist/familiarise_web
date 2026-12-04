@@ -266,11 +266,29 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
            WHERE status = 'APPROVED' AND "platformHeldAt" IS NULL) AS organisation_payouts_in_the_run;
    ```
 
-3. **Keep the two other doors shut until the canary settles.** The query counts payouts that exist; it cannot see one made after it. Two doors make one outside the scheduled runs:
+3. **Freeze every door that can make or approve a payout until the canary settles.** The query counts payouts that exist; it cannot see one made after it. No hold or switch in the application stops these doors, so the window is a freeze that people keep:
+   - **Who announces it.** The operator running the canary (the owner) names the window's start in the operations channel before step 4 and writes the time down as `<window start>` in UTC; step 5 reads from it. The window ends when step 6 is done.
+   - **Who is in Back Office payouts.** Only an `ADMIN` account can act there (`payouts.manage` is `ADMIN_ONLY` in `lib/auth/backoffice-permissions.ts`). List them with `SELECT id, name FROM users WHERE role = 'ADMIN' AND banned = false;` and have each one other than the operator confirm in the channel that they will not create or approve a payout until the window ends. Nothing in the application shows who has the page open, so this confirmation is the control and step 5 is the check on it.
+   - **Manual batch creation.** `POST /api/admin/payouts` (the action `payout.batchCreate`) mints a batch for any consultants an admin names, and creates every payout below `PAYOUT_CONSTANTS.AUTO_APPROVE_THRESHOLD` (₹5,000) as `APPROVED`, which the next `process-payouts` run sends. Nobody creates a batch after the canary's own until the window ends.
+   - **A manual approval.** `approve` on `app/api/admin/payouts/[id]/route.ts` moves a `PENDING` consultant payout to `APPROVED`, and `app/api/admin/org-payouts/[id]/approve/route.ts` does the same for an organisation payout. Nobody approves a payout, instant or batch, on either rail until step 6.
    - **Get paid now.** `createInstantPayout` (`POST /api/consultant/payouts/instant`) is refused while the flag is off. Once it is on, any consultant with `READY` earnings can ask for an instant payout, and one at or below `INSTANT_PAYOUT_AUTO_APPROVE_PAISE` (₹5,000 unless set) is created `APPROVED` and sent in the same request, without waiting for `process-payouts`. To keep that door shut, set `INSTANT_PAYOUT_AUTO_APPROVE_PAISE=1` in the same redeploy as the flag: every instant request is then created `PENDING` and waits for an admin, so nothing is sent. The value is read when the server starts, so it changes only with a redeploy.
-   - **A manual approval.** `approve` on `app/api/admin/payouts/[id]/route.ts` moves a `PENDING` consultant payout to `APPROVED`, which puts it in the next run. Nobody approves a payout, instant or batch, until step 5.
+   - **An organisation's own request.** An organisation's finance role can create a payout for its organisation (`POST /api/organizations/[orgId]/payouts`). It is created `PENDING` and goes nowhere without the admin approval frozen above; it will appear in step 5's list as `PENDING`.
 4. Set `ENABLE_LIVE_PAYOUTS=true` and `INSTANT_PAYOUT_AUTO_APPROVE_PAISE=1` in the production environment and redeploy.
-5. Watch the canary go `PROCESSING` then `COMPLETED`, and confirm the live `payout.processed` webhook arrived, the bank reference is stored, the ledger imbalance is `0`, and no other payout on either rail left `APPROVED`: run the query of step 2 again and expect `0` and `0`.
+5. Watch the canary go `PROCESSING` then `COMPLETED`, and confirm the live `payout.processed` webhook arrived, the bank reference is stored and the ledger imbalance is `0`. Then prove nothing else moved. Counting rows still `APPROVED` is not enough: an unintended payout that already reached `PROCESSING` or `COMPLETED` leaves that count at zero. List every payout created or changed since `<window start>` on both rails, whatever its status:
+
+   ```sql
+   SELECT 'consultant' AS rail, id, status::text AS status, kind, "createdAt", "approvedAt", "processedAt", "updatedAt"
+     FROM "ConsultantPayout"
+    WHERE "createdAt" >= '<window start>' OR "updatedAt" >= '<window start>'
+   UNION ALL
+   SELECT 'organisation', id, status::text, NULL, "createdAt", "approvedAt", "processedAt", "updatedAt"
+     FROM "OrganizationPayout"
+    WHERE "createdAt" >= '<window start>' OR "updatedAt" >= '<window start>'
+    ORDER BY "createdAt";
+   ```
+
+   Tick the canary's id against the list. The only row that may have left `PENDING` or `APPROVED` is the canary. Any other row that is `PROCESSING`, `COMPLETED`, `FAILED` or `REVERSED`, or that was `APPROVED` inside the window, is a payout the window did not intend: stop, roll back as below, and take every such id to the owner before anything else is released. A `PENDING` row created in the window (an instant request, an organisation's own request) is expected and waits for step 6. Then read who acted: `SELECT "createdAt", "actorUserId", action, "targetKind", "targetId" FROM ops_action_logs WHERE surface = 'payouts.manage' AND "createdAt" >= '<window start>' ORDER BY "createdAt";` must show the canary's `payout.batchCreate` and nothing else that creates or approves.
+
 6. Run `reconcile-ledgers` and expect no unbaselined findings, then release the rest: remove `INSTANT_PAYOUT_AUTO_APPROVE_PAISE` (or set it back to its value) and redeploy, lift each organisation platform hold (`app/api/admin/org-payouts/[id]/release/route.ts`) and approve the waiting payouts, including any instant request made during the window.
 
 **Rollback:** set the flag to `false` and redeploy. New runs stop submitting, and a payout already `PROCESSING` is not sent again while the flag is off (the retry in place passes the same send gate); payouts already submitted keep settling through their webhooks, because a transfer cannot be un-sent. A wrong disbursement is recovered by the clawback path, which nets the amount against the payee's future payouts; see [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md). A row stuck in `PROCESSING` with no terminal webhook is polled by `handle-stuck-payouts`.
