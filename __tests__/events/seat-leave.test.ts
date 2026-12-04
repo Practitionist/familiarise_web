@@ -35,6 +35,8 @@ jest.mock("@/lib/booking/seat-removed-notice", () => ({
 }));
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: (...a: unknown[]) => refundSeat(...(a as [])),
+  // The paid ₹1,000 webinar seat's share: nothing delivered, so the balance.
+  releasedSeatShareTx: async () => ({ kind: "owe", amountPaise: 100_000 }),
 }));
 
 const stampRefundOwed = jest.fn(async () => true);
@@ -150,12 +152,15 @@ it("refuses 20 h before a 24 h window and never releases the seat", async () => 
   expect(stageSeatOpenedNotices).not.toHaveBeenCalled();
 });
 
-it("releases and refunds in full 30 h before, keyed on the seat", async () => {
+it("releases and refunds the balance 30 h before, keyed on the seat", async () => {
   slot.startsAt = inHours(30);
   await leave();
   expect(release).toHaveBeenCalledTimes(1);
   expect(refundSeat).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: "full", dedupeKey: "seat-leave:part-1" }),
+    expect.objectContaining({
+      amountPaise: 100_000,
+      dedupeKey: "seat-leave:part-1",
+    }),
   );
 });
 
@@ -218,7 +223,7 @@ it("stamps the refund owed in the release commit, so a crash after it is re-driv
     expect.anything(),
     expect.objectContaining({
       paymentId: "pay-1",
-      amountPaise: null,
+      amountPaise: 100_000,
       key: "seat-leave:part-1:pay:pay-1",
     }),
   );
@@ -278,15 +283,18 @@ it("waives the window for a session the host moved after the purchase", async ()
   slot.movedAt = new Date();
   await leave();
   expect(refundSeat).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: "full" }),
+    expect.objectContaining({ amountPaise: 100_000 }),
   );
 });
 
-it("leaves an organiser removal untouched (full, organiser-initiated)", async () => {
+it("an organiser removal from a webinar refunds the balance, organiser-initiated", async () => {
   slot.startsAt = inHours(1);
   await leave(false);
   expect(refundSeat).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: "full", initiatedBy: "organiser" }),
+    expect.objectContaining({
+      amountPaise: 100_000,
+      initiatedBy: "organiser",
+    }),
   );
 });
 
