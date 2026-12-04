@@ -5,29 +5,19 @@
  * and two never scheduled, is owed ₹2,000 at class end. Real Postgres, the real
  * completing sweep.
  */
+import "./harness-class-end";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedHost } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
 jest.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
   flushNotificationsAfter: jest.fn(async () => undefined),
 }));
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
-}));
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { CLASS_END_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
-import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
+import { paidClassSeat, plainRefund } from "./harness-release-doors";
 
 refundOnRowsEachTest();
 
@@ -35,30 +25,19 @@ refundOnRowsEachTest();
 const SHAPE = { price: 800_000, sessions: 8, delivered: 6 };
 
 async function seatOnShortClass() {
-  const host = await seedHost();
-  const cls = await seedClassUnderWay(host, SHAPE);
+  const { cls, seat } = await paidClassSeat(SHAPE);
   await prisma.appointmentOccurrence.deleteMany({
     where: { appointmentId: cls.appointmentId, completionStatus: "SCHEDULED" },
   });
-  const seat = await seatClassBuyer(cls, SHAPE);
   return { cls, seat };
 }
 
+/** A refund an operator already sent, under `dedupeKey`. */
 const handRefund = (
   paymentId: string,
   amountPaise: number,
   dedupeKey: string,
-) =>
-  prisma.refund.create({
-    data: {
-      paymentId,
-      amountPaise: BigInt(amountPaise),
-      status: "SUCCEEDED",
-      refundId: `rfnd_hand_${randomUUID()}`,
-      dedupeKey,
-      paymentGateway: "RAZORPAY",
-    },
-  });
+) => plainRefund(paymentId, amountPaise, { dedupeKey });
 
 const owedOf = (paymentId: string) =>
   prisma.payment.findUniqueOrThrow({
