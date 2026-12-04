@@ -28,7 +28,8 @@ type PaymentDetails = z.infer<typeof verifyResponseSchema>;
  * finished, and saying "failed" there sends a charged buyer to support. Only
  * an explicit FAILED/EXPIRED answer earns the failure card (#1591 J1-P1-02).
  */
-type VerifyPhase = "loading" | "confirmed" | "confirming" | "failed";
+type VerifyPhase =
+  "loading" | "confirmed" | "confirming" | "failed" | "signedOut";
 
 // #1591 J1-P1-02 — six 1.5 s tries was nine seconds, and a cold instance can
 // spend longer than that on the pipeline; back off to roughly a minute. The
@@ -125,6 +126,12 @@ function CheckoutSuccessContent() {
           const response = await fetch(
             `/api/checkout/verify?payment_intent=${encodeURIComponent(paymentIntent)}&sync=true`,
           );
+          // An ended session can read nothing about the payment; it is not a verdict on it.
+          if (response.status === 401) {
+            if (cancelled) return;
+            setPhase("signedOut");
+            return;
+          }
           const data = await response.json();
           if (response.status === 429 || response.status === 503) {
             // Honour the verify route's own pause (#1591 J1-P1-02). A 503 is
@@ -292,6 +299,40 @@ function CheckoutSuccessContent() {
 
   if (phase === "loading") {
     return <CheckoutResultSkeleton />;
+  }
+
+  if (phase === "signedOut") {
+    const backHere = `/checkout/checkout-success?payment_intent=${encodeURIComponent(paymentIntent ?? "")}`;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
+        <Card className="w-full max-w-md border-border shadow-lg">
+          <CardContent className="pt-6">
+            <div className="text-center">
+              <h2 className="text-lg font-semibold text-foreground mb-2">
+                Sign in to see this payment
+              </h2>
+              <p className="text-muted-foreground mb-4">
+                Your session ended before we could show this payment. Sign in
+                again to see where it stands. If your bank took the money, it is
+                either booked or refunded automatically.
+              </p>
+              {paymentIntent && (
+                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
+                  Payment ID: {paymentIntent}
+                </p>
+              )}
+              <Button asChild>
+                <Link
+                  href={`/auth/signin?callbackUrl=${encodeURIComponent(backHere)}`}
+                >
+                  Sign in
+                </Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   if (phase === "failed") {

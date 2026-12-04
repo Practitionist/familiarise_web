@@ -264,4 +264,54 @@ describe("checkout-success terminal states", () => {
       container.querySelector('[data-testid="checkout-still-confirming"]'),
     ).not.toBeNull();
   });
+  it("an ended session asks the buyer to sign in back to this payment, never the failure page", async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(
+        verifyAnswer(401, { code: "UNAUTHORIZED", error: "Unauthorized" }),
+      );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(<CheckoutSuccessPage />);
+    });
+    for (let i = 0; i < 3; i++) await step(20_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Sign in to see this payment");
+    expect(container.textContent).not.toMatch(
+      /failed|not completed|try again|contact your bank|payment received/i,
+    );
+    const signIn = container.querySelector<HTMLAnchorElement>(
+      'a[href^="/auth/signin"]',
+    );
+    expect(
+      new URL(signIn!.href, "https://x.test").searchParams.get("callbackUrl"),
+    ).toBe("/checkout/checkout-success?payment_intent=order_1");
+  });
+
+  // The page reads the order's server state, never the browser's word that it paid.
+  it("never says a payment was received while the server has no capture", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(
+        verifyAnswer(400, {
+          error: "Payment not completed",
+          status: "PENDING",
+        }),
+      ) as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(<CheckoutSuccessPage />);
+    });
+    for (let i = 0; i < 10; i++) await step(20_000);
+
+    expect(
+      container.querySelector('[data-testid="checkout-still-confirming"]'),
+    ).not.toBeNull();
+    expect(container.textContent).not.toMatch(
+      /payment received|we have your payment/i,
+    );
+  });
 });
