@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { startDeadline } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import {
@@ -25,22 +26,32 @@ export interface CreatePayoutBatchesRun {
 /**
  * The scheduled consultant and org batch, `limit` units per rail. The org
  * period ends at `windowStart` so every slice of one window reuses the same
- * idempotency key; a manual run without it ends the period now.
+ * idempotency key; a manual run without it ends the period now. Both rails
+ * stop starting payees at one deadline counted from `startedAt`, and report
+ * the payees they did not reach as `remaining`.
  */
 export async function runCreatePayoutBatches(opts: {
   limit: number;
   windowStart?: Date;
   createdBy?: string;
+  startedAt?: number;
 }): Promise<CreatePayoutBatchesRun> {
+  const pastDeadline = startDeadline(opts.startedAt);
   return withCronLock(
     "create-payout-batch",
     { failMode: "closed" },
     async () => {
-      const consultant = await createPayoutBatchSlice(opts);
+      const consultant = await createPayoutBatchSlice({
+        limit: opts.limit,
+        windowStart: opts.windowStart,
+        createdBy: opts.createdBy,
+        pastDeadline,
+      });
       const org = await createOrgPayoutBatches({
         periodEnd: opts.windowStart ?? new Date(),
         limit: opts.limit,
         createdBy: opts.createdBy,
+        pastDeadline,
       });
       return {
         success: true,

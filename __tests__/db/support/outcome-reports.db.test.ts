@@ -9,7 +9,18 @@ import {
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
+import {
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "../booking/harness-class-series";
 import { intakeFor } from "../seed";
+import {
+  closedLearnerAbsence,
+  confirmedAt,
+  fileReport,
+  openHostVoid,
+} from "../booking/harness-verdicts";
+import { buildSupportContext } from "../../../lib/support/context";
 import { runSupportTurn } from "../../../lib/support/service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { failOnQueuedPgQueries } from "../pg-queue-guard";
@@ -192,5 +203,110 @@ it("holds a closed verdict the expert disputed inside its window and lists it fo
     reports: [
       { caseId: supportCase.id, side: "HOST", reason: "provider_attended" },
     ],
+  });
+});
+
+describe("a seat taken after a class session started", () => {
+  const SHAPE = { price: 10_000, sessions: 10, delivered: 3 };
+  const DAY_MS = 24 * HOUR_MS;
+
+  /** A class whose first sessions ran ten, nine and eight days ago: one seat was bought before them, one five days ago. */
+  async function seedClassWithLateSeat() {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, SHAPE);
+    const original = await seatClassBuyer(cls, SHAPE);
+    const late = await seatClassBuyer(cls, SHAPE);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: cls.appointmentId, userId: late.userId },
+      data: { createdAt: new Date(Date.now() - 5 * DAY_MS) },
+    });
+    return { host, cls, original, late };
+  }
+
+  /** "I attended", answered inside the session's report window. */
+  const disputes = (
+    userId: string,
+    appointmentId: string,
+    occurrenceId: string,
+  ) =>
+    fileReport(
+      userId,
+      { appointmentId, occurrenceId },
+      "attendee_attended",
+      new Date(Date.now() - 2 * HOUR_MS),
+    );
+
+  /** One window-close pass over the shared database, with no error on these rows. */
+  const pass = async (...occurrenceIds: string[]) => {
+    const run = await confirmClosedOutcomes(new Date(), () => false);
+    expect(
+      run.errors.filter((e) => occurrenceIds.some((id) => e.includes(id))),
+    ).toEqual([]);
+  };
+
+  it("cannot hold that session's verdict with a dispute, while the seat that held the session can", async () => {
+    const { host, cls, original, late } = await seedClassWithLateSeat();
+    const [first, second] = cls.occurrenceIds;
+    await closedLearnerAbsence(first, host.userId);
+    await closedLearnerAbsence(second, host.userId);
+    // Both sessions ran before the late seat existed; only the second is disputed by a seat that held it.
+    await disputes(late.userId, cls.appointmentId, first);
+    await disputes(original.userId, cls.appointmentId, second);
+
+    await pass(first, second);
+
+    expect(await confirmedAt(first)).not.toBeNull();
+    expect(await confirmedAt(second)).toBeNull();
+  });
+
+  it("cannot apply that session's unconfirmed host absence early by agreeing, while the seat that held it can", async () => {
+    const { cls, original, late } = await seedClassWithLateSeat();
+    const [first] = cls.occurrenceIds;
+    // The original learner waited the hour out and the host never came: a strong host absence, its window open.
+    await openHostVoid(first, original.userId);
+    const agrees = (userId: string) =>
+      fileReport(
+        userId,
+        { appointmentId: cls.appointmentId, occurrenceId: first },
+        "provider_no_show",
+        new Date(Date.now() - HOUR_MS),
+      );
+
+    await agrees(late.userId);
+    await pass(first);
+    expect(await confirmedAt(first)).toBeNull();
+
+    await agrees(original.userId);
+    await pass(first);
+    expect(await confirmedAt(first)).not.toBeNull();
+  });
+
+  it("is offered no report on that session and cannot open one, while the seat that held it is offered it", async () => {
+    const { cls, original, late } = await seedClassWithLateSeat();
+    const [first] = cls.occurrenceIds;
+    const offered = async (userId: string) =>
+      (
+        await buildSupportContext(
+          "db-tier",
+          cls.appointmentId,
+          userId,
+          "NO_SHOW",
+          first,
+        )
+      )?.reportOccurrenceId;
+
+    expect(await offered(original.userId)).toBe(first);
+    expect(await offered(late.userId)).toBeNull();
+    await expect(
+      runSupportTurn(cls.appointmentId, late.userId, {
+        category: "NO_SHOW",
+        appointmentOccurrenceId: first,
+      }),
+    ).rejects.toMatchObject({ body: { code: "SESSION_REQUIRED" } });
+    expect(
+      await prisma.supportCase.count({
+        where: { requesterUserId: late.userId, category: "NO_SHOW" },
+      }),
+    ).toBe(0);
   });
 });

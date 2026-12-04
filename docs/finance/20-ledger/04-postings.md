@@ -14,7 +14,7 @@ All amounts are integer paise. In every example the debits equal the credits, be
 
 ## 1. The journal vocabulary
 
-`LedgerTransactionKind` has sixteen values. Each posting carries one, plus a structured `idempotencyKey` so a repeat call is a no-op.
+`LedgerTransactionKind` has sixteen values. Each posting carries one, plus a structured `idempotencyKey` so an identical repeat call is a no-op.
 
 | Kind                 | Idempotency keys                                                                                                                                                                      | Posted by                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,7 +43,7 @@ There is no `OVERAGE` kind. A charge-the-organisation overage rides the invoice 
 
 1. Rejects an empty set, and any posting whose amount is not a positive integer.
 2. Sums debits and credits and throws `LedgerImbalanceError` unless they match, writing nothing.
-3. Returns `{ created: false }` if the key is already posted. The unique index is the hard guard under the fast-path read: two racing callers both pass the read, one insert wins, and the loser's transaction aborts and its retry finds the winner.
+3. Returns `{ created: false }` if the key is already posted with the same kind, links and per-account totals, and throws `LedgerReplayConflictError` if it was posted with anything else (see [replay equality](06-integrity-and-reconciliation.md#journal-balance-and-replay-equality)). The unique index is the hard guard under the fast-path read: two racing callers both pass the read, one insert wins, and the loser's transaction aborts; on the base client the loser re-reads the winner and compares it the same way.
 4. Resolves each account by upserting its deterministic id, sequentially, because concurrent writes on the single pooled connection (`PG_POOL_MAX=1`) would deadlock.
 5. Composes with the caller's transaction when given a `tx`, so the money lines and the business write commit together or not at all.
 
@@ -140,7 +140,7 @@ The consultant and the fee are computed on the ₹1,000 list price, so the platf
 
 **Parked capture** (`unapplied:<paymentId>`): `Dr GATEWAY_CLEARING / Cr UNAPPLIED_RECEIPTS` for the captured paise, in the capture's own transaction, for a capture that funds no booking. Recovering it into a booking first posts `unapplied-released:<paymentId>` (`Dr UNAPPLIED_RECEIPTS / Cr GATEWAY_CLEARING` for what is still parked) so the booking journal debits the clearing account once. Its refund posts `refund:<refundId>` as `Dr UNAPPLIED_RECEIPTS / Cr GATEWAY_CLEARING`. An organisation invoice capture no invoice can claim parks under `unapplied:<gatewayPaymentId>`.
 
-**Gateway fee** (`gatewayfee:<pay_id>`, posted when the capture webhook carries the fee, or by the settlement job under the same key): `Dr GATEWAY_FEE (fee − GST)`, `Dr GST_INPUT_CREDIT (GST)`, `Cr GATEWAY_CLEARING (fee)`. For a ₹1,180 capture with an illustrative fee of 2,785 paise including 425 paise of GST: `Dr GATEWAY_FEE 2,360`, `Dr GST_INPUT_CREDIT 425`, `Cr GATEWAY_CLEARING 2,785`.
+**Gateway fee** (`gatewayfee:<pay_id>`, posted when the capture webhook carries the fee, or by the settlement job under the same key; the first booking stands and a later writer with other figures posts nothing, see [the fee journal](05-gateway-clearing-and-settlement.md#the-fee-journal)): `Dr GATEWAY_FEE (fee − GST)`, `Dr GST_INPUT_CREDIT (GST)`, `Cr GATEWAY_CLEARING (fee)`. For a ₹1,180 capture with an illustrative fee of 2,785 paise including 425 paise of GST: `Dr GATEWAY_FEE 2,360`, `Dr GST_INPUT_CREDIT 425`, `Cr GATEWAY_CLEARING 2,785`.
 
 **Settlement** (`settlement:<settlementId>`, one per settlement on a fully read day): the net of Razorpay's settlement lines, `Dr CASH net / Cr GATEWAY_CLEARING net`, reversed in direction if the net is negative. Continuing the example, a settlement of just that capture nets 115,215 paise. See [gateway clearing](05-gateway-clearing-and-settlement.md).
 
@@ -214,7 +214,7 @@ Completion of a payout posts `Dr <CONSULTANT_PAYABLE or ORG_PAYABLE> gross`, `Cr
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Every transaction balances                                 | `postLedgerTxn` and `ledger_txn_balanced` at `COMMIT`                                    | `__tests__/payments/multi-party-booking-journal.test.ts` | None; uncommittable                                                                            |
 | Entries are positive and immutable                         | `ledger_entry_amount_positive`, `ledger_entry_immutable`, `ledger_transaction_immutable` | none (database)                                          | A counter-transaction                                                                          |
-| One event posts once                                       | Unique `idempotencyKey` plus the fast-path read                                          | none (unique index)                                      | None                                                                                           |
+| One event posts once, with one set of lines                | Unique `idempotencyKey`; `LedgerReplayConflictError` for a different replay              | `__tests__/payments/ledger-post-replay.test.ts`          | A compensating journal under its own key                                                       |
 | A refund reverses its booking exactly when it completes it | `completesFullRefund` and `refundReversalBasis` in `applyRefundCascade`                  | `__tests__/payments/refund-discount-reversal.test.ts`    | `reconcile-refunds` re-drives an uncascaded refund                                             |
 | A failed reversal posting never half-applies a refund      | The cascade rethrows; the Serializable transaction rolls back                            | `__tests__/payments/refund-operation.test.ts`            | Gateway redelivery or `reconcile-refunds`                                                      |
 | Earnings agree with the booking journal                    | Detected by `reconcile-ledgers` as `EARNINGS_LEDGER_DRIFT`                               | none                                                     | A correcting transaction ([ledger drift runbook](../70-operations/06-ledger-drift-runbook.md)) |

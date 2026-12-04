@@ -137,19 +137,23 @@ export async function handleClassCheckout(
     throw new Error("No class sessions found");
   }
 
+  // Read before the revive, which would make a left seat look held again.
+  const priorSeat = await findPriorSeatPayment(tx, userId, wrapper.id);
   // #1819 — re-derived at commit over the quote's rows (cancelled ones too): a
-  // session that started since the quote re-prices the order.
-  const now = new Date();
+  // session that started since the quote re-prices the order. The enrolment and
+  // the hold share one instant, taken at the seat write.
+  const sessionRows = await tx.appointmentOccurrence.findMany({
+    where: { appointmentId: wrapper.id, deletedAt: null },
+    select: { ordinal: true, startsAt: true, completionStatus: true },
+  });
+  const heldAt = new Date();
   const enrolment = assertClassEnrolmentOpen(
     classEnrolmentFrom({
       pricePaise: plan.price,
       N: plan.totalSessions,
       lateJoinUntilSession: plan.lateJoinUntilSession,
-      sessions: await tx.appointmentOccurrence.findMany({
-        where: { appointmentId: wrapper.id, deletedAt: null },
-        select: { ordinal: true, startsAt: true, completionStatus: true },
-      }),
-      now,
+      sessions: sessionRows,
+      now: heldAt,
     }),
   );
   if (quotedSessions !== null && enrolment.remaining !== quotedSessions) {
@@ -162,9 +166,8 @@ export async function handleClassCheckout(
   // Class participants attend every session on the consultant's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.
   // #1852 — the seat carries its own payer org (see handleWebinarCheckout).
-  // Read before the revive, which would make a left seat look held again.
-  const priorSeat = await findPriorSeatPayment(tx, userId, wrapper.id);
   await recordParticipants(tx, wrapper.id, [{ userId, role: "CONSULTEE" }], {
+    holdStartedAt: heldAt,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     organizationId: payerOrganizationId,
     seatRegistration: seatRegistrationFor(priorSeat, userId, "CLASS"),
@@ -182,7 +185,7 @@ export async function handleClassCheckout(
     },
   });
 
-  const boughtSessions = sessionsBought(sessions, enrolment.remaining, now);
+  const boughtSessions = sessionsBought(sessions, enrolment.remaining, heldAt);
 
   return {
     appointment: wrapper,
@@ -193,5 +196,6 @@ export async function handleClassCheckout(
     engagementsConsumed: boughtSessions.length,
     engagementIds: boughtSessions.map((session) => session.id),
     priorSeat,
+    heldAt,
   };
 }

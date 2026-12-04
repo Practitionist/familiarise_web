@@ -3,6 +3,7 @@
  * goes through `refundBookingPayment`; this only prices a ladder override.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
@@ -160,7 +161,7 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
             status: { in: LIVE_PARTICIPANT_STATUSES },
             OR: [{ paymentId }, { paymentId: null }],
           },
-          select: { createdAt: true },
+          select: { createdAt: true, holdStartedAt: true },
         })
       : null;
   if (!seat || !payment || !occurrence) {
@@ -169,12 +170,8 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
       "That session is not part of this payment's booking, or the payment holds no live seat for it.",
     );
   }
-  // The ledger's join time: the later of the seat row and its payment.
-  const joinedAt = Math.max(
-    seat.createdAt.getTime(),
-    payment.createdAt.getTime(),
-  );
-  if (occurrence.startsAt.getTime() <= joinedAt) {
+  // The ledger's join time: the paid hold, or the later of the seat and payment rows on an unstamped seat.
+  if (occurrence.startsAt <= seatJoinedAt(seat, payment)) {
     throw new OpsRefusal(
       "SESSION_BEFORE_SEAT",
       "That session started before this seat was bought, so the seat was never owed it.",

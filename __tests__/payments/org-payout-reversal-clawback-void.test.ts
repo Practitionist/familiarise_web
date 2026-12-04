@@ -51,12 +51,36 @@ const entriesWhere = (w: EntryWhere) =>
       : [],
   );
 
+/** The one payout account of org_1, as the returned payout snapshotted it. */
+let account: { id: string; status: string } & Record<string, unknown>;
+
 const db = {
+  organizationPayoutAccount: {
+    findUnique: jest.fn(async () => account),
+    updateMany: jest.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string; status: { in: string[] } };
+        data: { status: string };
+      }) => {
+        if (
+          where.id !== account.id ||
+          !where.status.in.includes(account.status)
+        )
+          return { count: 0 };
+        Object.assign(account, data);
+        return { count: 1 };
+      },
+    ),
+  },
   organizationPayout: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     findUniqueOrThrow: jest.fn(async () => ({
       id: "op_0",
       organizationId: "org_1",
+      orgPayoutAccountId: "opa_1",
       netPayoutPaise: 100_000,
       amountPaise: 99_900,
       tdsAmountPaise: 100,
@@ -156,7 +180,11 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: jest.fn(),
 }));
 
-import { markOrgPayoutReversed } from "@/lib/payments/payouts/org-payout-service";
+import {
+  getOrgPayoutEligibility,
+  markOrgPayoutReversed,
+} from "@/lib/payments/payouts/org-payout-service";
+import { PAYOUT_ACCOUNT_PAUSED_NOTICE } from "@/lib/dashboard/earnings-state";
 import {
   outstandingClawbackPaise,
   recoverClawbackOnPayout,
@@ -186,6 +214,12 @@ const journal = (
 beforeEach(() => {
   jest.clearAllMocks();
   ledger.length = 0;
+  account = {
+    id: "opa_1",
+    status: "VERIFIED",
+    payoutsAllowedAfter: null,
+    payoutsFrozenAt: null,
+  };
   // op_0 completed; a ₹400 refund on one of its earnings raised a clawback on it.
   journal("clawback:rf_1:op_0", "op_0", ORG_RECEIVABLE, ORG_PAYABLE, 40_000);
 });
@@ -238,4 +272,26 @@ it("voids only the remainder once a later payout recovered part of it, and alert
       }),
     }),
   );
+});
+
+it("suspends the account the returned payout was sent to, tells the organisation how to resume, and the next batch refuses it", async () => {
+  const { notifyOrgPayoutFailed } = jest.requireMock(
+    "../../lib/novu/org-workflows",
+  ) as { notifyOrgPayoutFailed: jest.Mock };
+
+  await markOrgPayoutReversed("op_0", "bank returned funds");
+
+  expect(account.status).toBe("SUSPENDED");
+  expect(notifyOrgPayoutFailed).toHaveBeenCalledWith(
+    "org_1",
+    expect.objectContaining({
+      kind: "REVERSED",
+      reason: PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG,
+    }),
+    expect.anything(),
+  );
+  await expect(getOrgPayoutEligibility("org_1")).resolves.toMatchObject({
+    eligible: false,
+    payoutAccountStatus: "SUSPENDED",
+  });
 });

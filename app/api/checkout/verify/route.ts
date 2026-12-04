@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -268,7 +268,11 @@ export async function GET(req: NextRequest) {
                 ? Number(captured.amount)
                 : undefined,
             gatewayPaymentId: captured?.id,
-            gatewayCapturedAt: gatewayPaymentTime(captured?.created_at),
+            // The fetched payment carries only when it started, not when it was captured.
+            captureTime: {
+              kind: "payment_started",
+              at: gatewayPaymentTime(captured?.created_at),
+            },
           });
 
           // Re-read the whole graph: bookingState below reads the request
@@ -279,9 +283,10 @@ export async function GET(req: NextRequest) {
       } catch (syncError) {
         // Non-fatal: the webhook and the stuck-event sweeper remain the durable
         // path. Report so a systematically failing sync is visible rather than
-        // silently leaving buyers on a spinner. Another door holding the
-        // order's capture lock is not a failure: the poll answers PENDING.
-        if (!(syncError instanceof CaptureLockBusyError)) {
+        // silently leaving buyers on a spinner. A capture another door holds,
+        // or whose capture time is unproven, is not a failure: the poll
+        // answers PENDING.
+        if (!isCaptureDeferred(syncError)) {
           Sentry.captureException(
             syncError instanceof Error
               ? syncError

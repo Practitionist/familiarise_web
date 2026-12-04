@@ -591,6 +591,8 @@ const BUSINESS_ERROR_ENTRIES = [
       // #1819 — class batch enrolment closed, or re-priced mid-checkout.
       "ENROLMENT_CLOSED",
       "CLASS_PRICE_CHANGED",
+      // A webinar whose session has started is no longer sold.
+      "WEBINAR_STARTED",
       // #1743 — subscription renewal already linked to an active successor.
       "ALREADY_RENEWED",
       // A refunded seat cannot be bought again yet; a paused or unverified expert takes no new booking.
