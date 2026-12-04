@@ -35,6 +35,7 @@ import {
   arrangeMarketplaceSubscription,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
+import { freezeDateAt } from "../fixtures/frozen-date";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 /** A ₹2,000 plan at a 20% fee on an unregistered platform: no GST on the order. */
@@ -206,6 +207,62 @@ describe("a code edited so the buyer's total changes", () => {
   });
 });
 
+describe("a commit that waits for the code's row lock", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("takes the lock the use increment takes before it reads the code", async () => {
+    const priced = await pricedThenChanged({}, {});
+    const steps: string[] = [];
+    tx.$executeRaw.mockImplementation(async () => steps.push("lock"));
+    tx.discountCode.findUnique.mockImplementation(async () => {
+      steps.push("read");
+      return stored;
+    });
+
+    await commit(priced);
+
+    expect(steps).toEqual(["lock", "read"]);
+    const [sql, id] = tx.$executeRaw.mock.calls[0] as [string[], string];
+    expect(sql.join("$1")).toBe(
+      'SELECT 1 FROM "DiscountCode" WHERE id = $1 FOR NO KEY UPDATE',
+    );
+    expect(id).toBe("dc-1");
+  });
+
+  it("is refused with the ₹2,000 full price when the wait ends after the code's expiry, and no use is spent", async () => {
+    freezeDateAt(new Date().toISOString());
+    const expiresAt = new Date(Date.now() + 60_000);
+    const priced = await pricedThenChanged({ expiresAt }, {});
+    expect(priced.amount).toBe(QUOTED_PAISE);
+    // Another writer holds the row and lets go without changing it, a second after the expiry.
+    tx.$executeRaw.mockImplementation(async () => {
+      jest.setSystemTime(expiresAt.getTime() + 1_000);
+      return 1;
+    });
+
+    await expectPriceChanged(commit(priced), {
+      newTotalPaise: LIST_PAISE,
+      discountRemoved: true,
+    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("commits when the wait ends a second before the code's expiry", async () => {
+    freezeDateAt(new Date().toISOString());
+    const expiresAt = new Date(Date.now() + 60_000);
+    const priced = await pricedThenChanged({ expiresAt }, {});
+    tx.$executeRaw.mockImplementation(async () => {
+      jest.setSystemTime(expiresAt.getTime() - 1_000);
+      return 1;
+    });
+
+    await expect(commit(priced)).resolves.toMatchObject({
+      actualCreditsApplied: 0,
+    });
+    expect(tx.discountCode.update).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("on a GST-registered platform", () => {
   runAsRegisteredPlatform();
 
@@ -344,4 +401,5 @@ it("resumes an order already minted with the code without reading the code again
   expect(reusable).toMatchObject({ id: "pay-open", amount: priced.amount });
   expect(supersede).toEqual([]);
   expect(tx.discountCode.findUnique).not.toHaveBeenCalled();
+  expect(tx.$executeRaw).not.toHaveBeenCalled();
 });

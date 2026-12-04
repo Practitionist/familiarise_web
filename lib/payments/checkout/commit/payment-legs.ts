@@ -10,15 +10,20 @@ import { validateDiscountCurrency } from "@/lib/payments/validation/currency-gua
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 
 /**
- * Re-reads the priced code on the checkout tx and refuses it, with the order's new total,
- * unless it is still usable and still gives the buyer the priced total; returns its use counts.
+ * Locks the priced code's row on the checkout tx, then judges it at one instant read after
+ * that wait: refused, with the order's new total, unless the code is still usable and still
+ * gives the buyer the priced total. Returns its use counts.
  */
-async function readCodeStillPricingOrder(
+async function lockCodeStillPricingOrder(
   tx: Tx,
   discountCodeId: string,
   input: CheckoutCommitInput,
 ): Promise<{ maxUses: number | null; currentUses: number }> {
   const { priced } = input;
+  // The use increment's own row lock, taken before the code is judged. A holder that commits
+  // a change aborts this Serializable transaction and the commit's retry reads the new row;
+  // one that rolls back or only locks lets the wait through later, so the clock is read here.
+  await tx.$executeRaw`SELECT 1 FROM "DiscountCode" WHERE id = ${discountCodeId} FOR NO KEY UPDATE`;
   const judgedAt = new Date();
   const liveCode = await tx.discountCode.findUnique({
     where: { id: discountCodeId },
@@ -107,7 +112,7 @@ export async function settleCheckoutLegs(
   // A code's use is spent only while the code still gives the buyer the quoted total; the
   // cap is re-read with it because two checkouts can both pass the pricing read.
   if (discountCodeId) {
-    const uses = await readCodeStillPricingOrder(tx, discountCodeId, input);
+    const uses = await lockCodeStillPricingOrder(tx, discountCodeId, input);
     if (uses.maxUses !== null && uses.currentUses >= uses.maxUses) {
       throw new DiscountExhaustedError(uses.currentUses, uses.maxUses);
     }

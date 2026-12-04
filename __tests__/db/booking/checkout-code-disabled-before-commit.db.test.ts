@@ -4,7 +4,9 @@
  * payable order or booking is left, and the code's use is not spent.
  */
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import prisma from "../../../lib/prisma";
+import { freezeDateAt } from "../../fixtures/frozen-date";
 import { currentGstRegime } from "../../../lib/payments/tax/gst-regime";
 import { futureAt, seedHost } from "./harness";
 import {
@@ -32,13 +34,14 @@ const gateway = () =>
   };
 
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => jest.useRealTimers());
 
 /** What the ₹1,000 consultation costs with no code: 18% GST is added only while registered. */
 const noCodeTotalPaise = () =>
   100_000 + (currentGstRegime() === "REGISTERED" ? 18_000 : 0);
 
 /** A published ₹1,000 consultation, a buyer, and a 10% code with all ten uses left. */
-async function seedCodedCheckout(expiresAt: Date | null = null) {
+async function seedCodedCheckout() {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "Coded consultation");
@@ -50,7 +53,6 @@ async function seedCodedCheckout(expiresAt: Date | null = null) {
       discountType: "PERCENTAGE",
       discountValue: 10,
       maxUses: 10,
-      expiresAt,
     },
   });
   const checkout = () =>
@@ -127,3 +129,89 @@ it("a code disabled by another transaction after pricing is refused at the commi
   expect(tombstone.paymentStatus).toBe("EXPIRED");
   expect(tombstone.discountCodeId).toBeNull();
 });
+
+const PRICE_CHANGED_WITHOUT_CODE = {
+  httpStatus: 409,
+  code: "DISCOUNT_PRICE_CHANGED",
+  discountRemoved: true,
+};
+
+/**
+ * Runs the checkout while a second connection holds the code's row with `hold`
+ * in an open transaction; once the commit is seen waiting behind it, `letGo`
+ * ends that transaction. Answers what the checkout threw, or "booked".
+ */
+async function checkoutBehindCodeRow(
+  seeded: Awaited<ReturnType<typeof seedCodedCheckout>>,
+  hold: string,
+  letGo: (holder: Client) => Promise<unknown>,
+): Promise<unknown> {
+  const holder = new Client({ connectionString: process.env.DATABASE_URL });
+  await holder.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(hold, [seeded.code.id]);
+    const outcome = seeded.checkout().then(
+      () => "booked",
+      (refusal: unknown) => refusal,
+    );
+    let commitWaits = false;
+    for (let polls = 0; polls < 1_500 && !commitWaits; polls += 1) {
+      const blocked = await holder.query<{ pid: number }>(
+        `SELECT pid FROM pg_locks
+         WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid))
+         LIMIT 1`,
+      );
+      commitWaits = blocked.rows.length === 1;
+      if (!commitWaits) await new Promise((wake) => setTimeout(wake, 10));
+    }
+    expect(commitWaits).toBe(true);
+    await letGo(holder);
+    return await outcome;
+  } finally {
+    await holder.end();
+  }
+}
+
+it("a commit that waits for the code's row lock until after the code's expiry is refused, and its use is not spent", async () => {
+  const seeded = await seedCodedCheckout();
+  // Only the application clock is frozen; the code expires one second from it.
+  freezeDateAt(new Date().toISOString());
+  const expiresAt = new Date(Date.now() + 1_000);
+  await prisma.discountCode.update({
+    where: { id: seeded.code.id },
+    data: { expiresAt },
+  });
+
+  // The holder changes nothing, so the commit's wait simply ends: two seconds on, past the expiry.
+  const refusal = await checkoutBehindCodeRow(
+    seeded,
+    'SELECT 1 FROM "DiscountCode" WHERE id = $1 FOR NO KEY UPDATE',
+    async (holder) => {
+      jest.setSystemTime(expiresAt.getTime() + 1_000);
+      await holder.query("ROLLBACK");
+    },
+  );
+
+  expect(refusal).toMatchObject(PRICE_CHANGED_WITHOUT_CODE);
+  expect(refusal).toMatchObject({ newTotalPaise: noCodeTotalPaise() });
+  // Pricing read the code before its expiry, so an order was minted before the refusal.
+  expect(gateway().createPaymentIntent).toHaveBeenCalledTimes(1);
+  await expectNothingWritten(seeded);
+}, 30_000);
+
+it("a commit that waits behind a disable of the code is refused once the disable commits, and its use is not spent", async () => {
+  const seeded = await seedCodedCheckout();
+
+  // The committed change aborts the waiting commit; its retry reads the disabled code.
+  const refusal = await checkoutBehindCodeRow(
+    seeded,
+    'UPDATE "DiscountCode" SET "isActive" = false WHERE id = $1',
+    (holder) => holder.query("COMMIT"),
+  );
+
+  expect(refusal).toMatchObject(PRICE_CHANGED_WITHOUT_CODE);
+  expect(refusal).toMatchObject({ newTotalPaise: noCodeTotalPaise() });
+  expect(gateway().createPaymentIntent).toHaveBeenCalledTimes(1);
+  await expectNothingWritten(seeded);
+}, 30_000);
