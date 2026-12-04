@@ -234,6 +234,87 @@ export async function redriveStored(paymentId: string) {
 const MIN = 60_000;
 export const SEAT_PRICE = 50_000;
 
+export const gatewayId = (prefix: string) =>
+  `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 14)}`;
+
+/** A signed `payment.captured` for a ₹500 payment on `orderId`, which the gateway also answers for. */
+export function capturedOn(orderId: string, currency = "INR") {
+  const payment = {
+    ...capturedPayment({
+      orderId,
+      paymentId: gatewayId("pay"),
+      amountPaise: SEAT_PRICE,
+      notes: {},
+      startedAt: new Date(Date.now() - MIN),
+    }),
+    currency,
+  };
+  gatewayOrders.set(orderId, payment);
+  return { payment, event: capturedEvent(payment, new Date()) };
+}
+
+type GatewayRefundStatus = "pending" | "processed" | "failed";
+const REFUND_EVENT_OF: Record<GatewayRefundStatus, string> = {
+  pending: "refund.created",
+  processed: "refund.processed",
+  failed: "refund.failed",
+};
+
+/** A refund of `payment` at the gateway, in the payment's own currency. */
+export const gatewayRefund = (
+  payment: CapturedPayment,
+  amount: number,
+  status: GatewayRefundStatus,
+  id: string = gatewayId("rfnd"),
+) => ({
+  id,
+  entity: "refund",
+  amount,
+  currency: payment.currency,
+  payment_id: payment.id,
+  notes: {},
+  receipt: null,
+  status,
+  speed_requested: "normal",
+  speed_processed: status === "processed" ? "normal" : null,
+  created_at: unixSeconds(new Date()),
+});
+export type GatewayRefund = ReturnType<typeof gatewayRefund>;
+
+/** The event the gateway signs for `refund` at its status, with the refunded payment embedded. */
+export const refundEventOf = (
+  payment: CapturedPayment,
+  refund: GatewayRefund,
+) => ({
+  entity: "event",
+  account_id: "acc_dbtier",
+  event: REFUND_EVENT_OF[refund.status],
+  contains: ["refund", "payment"],
+  created_at: unixSeconds(new Date()),
+  payload: {
+    refund: { entity: refund },
+    payment: { entity: { ...payment, captured: true } },
+  },
+});
+
+/** Every row Stuck work lists under "Captures no booking can take". */
+export async function unappliedQueueItems() {
+  const { readNeedsAttention } =
+    await import("../../../lib/backoffice/needs-attention");
+  const queue = (await readNeedsAttention()).find(
+    (q) => q.key === "unappliedCaptures",
+  );
+  if (!queue?.items) throw new Error("unappliedCaptures read failed");
+  return [...queue.items.oldest, ...queue.items.newest];
+}
+
+/** The stored rows of one gateway refund's events. */
+export const storedRefundRows = (gatewayRefundId: string) =>
+  prisma.webhookEvent.findMany({
+    where: { eventId: { contains: `:${gatewayRefundId}:` } },
+    select: { eventId: true, processed: true, error: true },
+  });
+
 /**
  * A buyer's ₹500 webinar seat bought through the real checkout, then moved in time: the webinar starts at
  * `startsAt`, the hold ended at `expiresAt` and the gateway payment started at `paymentStartedAt`.
