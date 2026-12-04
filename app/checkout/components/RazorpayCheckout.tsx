@@ -391,7 +391,8 @@ export default function RazorpayCheckout({
       // #1861 L1 — the sheet closes before the slot hold lapses.
       holdExpiresAt: order.holdExpiresAt,
       handler: async function (response: RazorpayPaymentResponse) {
-        // H2 FIX: Verify Razorpay signature server-side before signaling success
+        // The gateway reported a payment, so every confirm answer goes on to the success page,
+        // which reads the order's state from the server; the webhook confirms what this call did not.
         try {
           const verifyRes = await fetch("/api/checkout/verify-signature", {
             method: "POST",
@@ -402,17 +403,11 @@ export default function RazorpayCheckout({
               razorpay_signature: response.razorpay_signature,
             }),
           });
-          // A 5xx leaves a capture the gateway already reported; the webhook confirms it, as after a network failure.
-          if (!verifyRes.ok && verifyRes.status < 500) {
-            const err = await verifyRes.json();
-            console.error("Payment signature verification failed:", err);
-            setIsProcessing(false);
-            onPaymentError({
-              description:
-                "Payment verification failed. Our team will review this transaction.",
-              code: "VERIFICATION_FAILED",
-            });
-            return;
+          if (!verifyRes.ok) {
+            console.error(
+              "Payment signature verification answered",
+              verifyRes.status,
+            );
           }
         } catch (verifyErr) {
           // Network failure — don't block; webhook is the ultimate authority

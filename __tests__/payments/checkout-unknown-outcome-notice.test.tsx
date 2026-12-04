@@ -157,47 +157,59 @@ it("a real gateway decline still says Payment Failed", async () => {
   });
 });
 
-it("a 5xx from the signature check after the gateway's success goes to the confirming page, not the error handler", async () => {
-  const captured = {
-    razorpay_order_id: "order_1",
-    razorpay_payment_id: "pay_1",
-    razorpay_signature: "a".repeat(64),
-  };
-  const verifyCrashed = {
-    ok: false,
-    status: 500,
-    headers: { get: () => "application/json" },
-    json: async () => ({ verified: false, error: "Verification failed" }),
-  };
-  global.fetch = jest
-    .fn()
-    .mockResolvedValueOnce(orderMinted)
-    .mockResolvedValueOnce(verifyCrashed) as unknown as typeof fetch;
-  process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-  let gatewaySucceeded: (r: typeof captured) => Promise<void> = async () => {};
-  Object.assign(window, {
-    Razorpay: jest.fn((options: { handler: typeof gatewaySucceeded }) => {
-      gatewaySucceeded = options.handler;
-      return { on: jest.fn(), open: jest.fn() };
-    }),
-  });
-  const onPaymentSuccess = jest.fn();
-  const onPaymentError = jest.fn();
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <RazorpayCheckout
-        checkoutData={checkoutData}
-        onPaymentSuccess={onPaymentSuccess}
-        onPaymentError={onPaymentError}
-      />,
-    ),
-  );
-  await act(async () => container.querySelector("button")?.click());
-  await act(async () => gatewaySucceeded(captured));
-  act(() => root.unmount());
+it.each([
+  [500, { verified: false, error: "Verification failed" }],
+  [429, { error: "Too many requests", code: "RATE_LIMITED" }],
+  [401, { code: "UNAUTHORIZED", error: "Unauthorized" }],
+  [409, { verified: false, error: "ORDER_EXPIRED", paymentStatus: "EXPIRED" }],
+  [400, { verified: false, error: "Invalid payment signature" }],
+])(
+  "a %i from the confirm call after the gateway's success goes to the confirming page, never an error",
+  async (status, body) => {
+    const captured = {
+      razorpay_order_id: "order_1",
+      razorpay_payment_id: "pay_1",
+      razorpay_signature: "a".repeat(64),
+    };
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(orderMinted)
+      .mockResolvedValueOnce({
+        ok: false,
+        status,
+        headers: { get: () => "application/json" },
+        json: async () => body,
+      }) as unknown as typeof fetch;
+    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
+    let gatewaySucceeded: (
+      r: typeof captured,
+    ) => Promise<void> = async () => {};
+    Object.assign(window, {
+      Razorpay: jest.fn((options: { handler: typeof gatewaySucceeded }) => {
+        gatewaySucceeded = options.handler;
+        return { on: jest.fn(), open: jest.fn() };
+      }),
+    });
+    const navigate = jest.fn();
+    const handlers = createRazorpayCheckoutHandlers(toast, navigate);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <RazorpayCheckout
+          checkoutData={checkoutData}
+          onPaymentSuccess={handlers.onPaymentSuccess}
+          onPaymentError={handlers.onPaymentError}
+        />,
+      ),
+    );
+    await act(async () => container.querySelector("button")?.click());
+    await act(async () => gatewaySucceeded(captured));
+    act(() => root.unmount());
 
-  expect(onPaymentError).not.toHaveBeenCalled();
-  expect(onPaymentSuccess).toHaveBeenCalledWith(captured);
-});
+    expect(shown).toEqual([]);
+    expect(navigate).toHaveBeenCalledWith(
+      "/checkout/checkout-success?payment_intent=order_1",
+    );
+  },
+);
