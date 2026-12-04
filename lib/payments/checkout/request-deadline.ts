@@ -112,15 +112,15 @@ export function stageLockBudget(
 }
 
 /**
- * A fail-soft call bounded by what is left of the checks: past it the caller
- * gets `fallback` and the call's late answer is ignored.
+ * A fail-soft call bounded so the lock stage after it keeps its 2 s floor:
+ * past that the caller gets `fallback` and the call's late answer is ignored.
  */
 export async function withinChecks<T>(
   deadline: CheckoutDeadline,
   call: () => Promise<T>,
   fallback: T,
 ): Promise<T> {
-  const left = deadline.checksUntil - Date.now();
+  const left = deadline.checksUntil - CHECKOUT_STAGE_FLOOR_MS - Date.now();
   if (left <= 0 || deadline()) return fallback;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cut = new Promise<T>((resolve) => {

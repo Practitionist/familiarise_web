@@ -150,13 +150,13 @@ describe("a seat commits first, so its commit leaves the mint 2 s and the fill 4
 });
 
 describe("an optional call between pricing and the locks", () => {
-  it("is cut at 12 s and answers its fallback", async () => {
+  it("is cut at 10 s, leaving the lock stage its 2 s, and answers its fallback", async () => {
     const deadline = checkoutDeadline(T0);
     at(9_000);
     const never = jest.fn(() => new Promise<string>(() => {}));
 
     const answer = withinChecks(deadline, never, "fallback");
-    jest.advanceTimersByTime(2_999);
+    jest.advanceTimersByTime(999);
     await Promise.resolve();
     let settled = false;
     void answer.then(() => (settled = true));
@@ -178,9 +178,9 @@ describe("an optional call between pricing and the locks", () => {
     ).resolves.toBeNull();
   });
 
-  it("is not called at all once the checks are out of time", async () => {
+  it("is not called at all once it would eat into the lock stage's 2 s", async () => {
     const deadline = checkoutDeadline(T0);
-    at(12_000);
+    at(10_000);
     const call = jest.fn(async () => "late");
     await expect(withinChecks(deadline, call, null)).resolves.toBeNull();
     expect(call).not.toHaveBeenCalled();
