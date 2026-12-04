@@ -291,6 +291,10 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "This discount code isn't valid here",
     description: null,
   },
+  [ErrorTypes.DISCOUNT_PRICE_CHANGED]: {
+    title: "The price changed",
+    description: null,
+  },
   [ErrorTypes.GST_REGISTRATION_REQUIRED]: {
     title: "Organisation booking isn't available yet",
     description: null,

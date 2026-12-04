@@ -52,6 +52,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   createRazorpayRefund: jest.fn(),
 }));
 jest.mock("../../lib/payments/ledger/post", () => ({
+  ...jest.requireActual("../../lib/payments/ledger/post"),
   postLedgerTxn: jest.fn(),
 }));
 
@@ -69,7 +70,10 @@ import {
   createRazorpayRefund,
   listRazorpayRefunds,
 } from "../../lib/payments/core/razorpay";
-import { postLedgerTxn } from "../../lib/payments/ledger/post";
+import {
+  LedgerReplayConflictError,
+  postLedgerTxn,
+} from "../../lib/payments/ledger/post";
 
 type MockDb = {
   billingAccount: {
@@ -253,13 +257,18 @@ describe("wallet-adjustment", () => {
   });
 
   it("answers 409 IDEMPOTENCY_KEY_REUSED for a key already used for another amount", async () => {
+    const content = {
+      kind: "WALLET_ADJUSTMENT" as const,
+      paymentId: null,
+      invoiceId: null,
+      payoutId: null,
+      lines: [],
+    };
     jest
       .mocked(postLedgerTxn)
-      .mockResolvedValue({ transactionId: "txn", created: false });
-    db.ledgerEntry.findFirst.mockResolvedValue({
-      direction: "CREDIT",
-      amountPaise: 700,
-    });
+      .mockRejectedValue(
+        new LedgerReplayConflictError("walletadj:ba_1:k", content, content),
+      );
 
     const res = await call(adjust, body(-500));
 

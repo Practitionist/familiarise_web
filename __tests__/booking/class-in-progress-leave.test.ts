@@ -76,6 +76,7 @@ const seat = {
   id: "part-1",
   appointmentId: "appt-class",
   createdAt: JOINED,
+  holdStartedAt: null,
   refundWindowHours: null,
   sessionsPurchased: 8,
 };

@@ -5,7 +5,9 @@
 // Invariant: stamping an owed-refund marker cancels every PENDING or APPROVED
 // payout that batched one of the payment's earnings and returns that payout's
 // earnings to READY; the next batch pays the rest and leaves the owed one out.
-// A PROCESSING payout is left alone.
+// A PROCESSING payout is left alone, and so is an open one that was claimed
+// before or carries a gateway id: it may have reached the gateway, so it keeps
+// its earnings and is reported.
 
 import {
   payoutsTable,
@@ -34,6 +36,11 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   outstandingClawbackPaise: jest.fn().mockResolvedValue(0),
   recoverClawbackOnPayout: jest.fn().mockResolvedValue(0),
   releaseClawbackRecovery: jest.fn().mockResolvedValue(undefined),
+}));
+const recordSystemEventSafe = jest.fn(async (_e: unknown) => undefined);
+jest.mock("../../lib/enterprise/system-events", () => ({
+  ...jest.requireActual("../../lib/enterprise/system-events"),
+  recordSystemEventSafe: (e: unknown) => recordSystemEventSafe(e),
 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: jest.fn(),
@@ -98,9 +105,15 @@ it.each([
 
     expect(state.payments[0].refundOwedKey).toBe(marker("pay-1").key);
     expect(payoutsTable.updateMany).toHaveBeenCalledWith({
-      where: { id: "po-1", status: { in: ["PENDING", "APPROVED"] } },
+      where: {
+        id: "po-1",
+        status: { in: ["PENDING", "APPROVED"] },
+        retryCount: 0,
+        providerPayoutId: null,
+      },
       data: expect.objectContaining({ status: "CANCELLED" }),
     });
+    expect(recordSystemEventSafe).not.toHaveBeenCalled();
     expect(state.payouts[0].status).toBe("CANCELLED");
     for (const earning of state.earnings) {
       expect(earning).toMatchObject({ status: "READY", payoutId: null });
@@ -130,3 +143,28 @@ it("a payout already being sent is left alone", async () => {
   expect(state.payouts[0].status).toBe("PROCESSING");
   expect(state.earnings.map((e) => e.status)).toEqual(["BATCHED", "BATCHED"]);
 });
+
+it.each([
+  ["was claimed before", { retryCount: 1 }],
+  ["carries a gateway payout id", { providerPayoutId: "pout_1" }],
+])(
+  "an open payout that %s is left alone with its earnings and reported once",
+  async (_label, sign) => {
+    await batchTwoEarnings();
+    const before = state.payouts[0].status;
+    Object.assign(state.payouts[0], sign);
+
+    await stampRefundOwed(tx, marker("pay-1"));
+
+    expect(state.payments[0].refundOwedKey).toBe(marker("pay-1").key);
+    expect(state.payouts[0].status).toBe(before);
+    expect(state.earnings.map((e) => e.status)).toEqual(["BATCHED", "BATCHED"]);
+    expect(recordSystemEventSafe).toHaveBeenCalledTimes(1);
+    expect(recordSystemEventSafe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: "PAYOUT",
+        context: expect.objectContaining({ consultantPayoutIds: ["po-1"] }),
+      }),
+    );
+  },
+);

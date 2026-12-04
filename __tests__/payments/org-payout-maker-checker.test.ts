@@ -77,6 +77,7 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   getRazorpayPayoutsService: jest.fn(() => ({})),
+  debitAccountFingerprint: () => "debit-account:test",
 }));
 jest.mock("../../lib/redis", () => ({
   acquireLock: jest.fn(async () => "tok"),
@@ -160,13 +161,14 @@ it("skips disbursing a payout its triggering admin approved, on either approval"
   expect(recordEvent).not.toHaveBeenCalled();
 });
 
-// The pass that later sends a re-armed payout applies maker-checker, as pinned above.
-it("re-arms a stale payout the gateway never saw without submitting it, whoever triggered the run", async () => {
+// The stuck-payout job retries it in place, under the key its first send used.
+it("leaves a stale payout the gateway never saw PROCESSING and unsent, whoever triggered the run", async () => {
   const OLD_UPDATE = new Date(Date.now() - 2 * 60 * 60 * 1000);
   stale = [
     {
       id: "op-mine",
       gatewayPayoutId: null,
+      debitAccountHash: "debit-account:test",
       approvedBy: "admin_1",
       orgApprovedBy: "member_1",
       updatedAt: OLD_UPDATE,
@@ -174,6 +176,7 @@ it("re-arms a stale payout the gateway never saw without submitting it, whoever 
     {
       id: "op-theirs",
       gatewayPayoutId: null,
+      debitAccountHash: "debit-account:test",
       approvedBy: "admin_2",
       orgApprovedBy: "member_1",
       updatedAt: OLD_UPDATE,
@@ -184,19 +187,7 @@ it("re-arms a stale payout the gateway never saw without submitting it, whoever 
     triggeredByUserId: "admin_1",
   });
 
-  const reArmed = payouts.updateMany.mock.calls.map(([args]) => args);
-  expect(reArmed).toHaveLength(2);
-  for (const id of ["op-mine", "op-theirs"]) {
-    expect(reArmed).toContainEqual({
-      where: {
-        id,
-        status: "PROCESSING",
-        gatewayPayoutId: null,
-        updatedAt: OLD_UPDATE,
-      },
-      data: { status: "APPROVED" },
-    });
-  }
+  expect(payouts.updateMany).not.toHaveBeenCalled();
   expect(payouts.findUnique).not.toHaveBeenCalled();
   expect(recordEvent).not.toHaveBeenCalled();
   expect(run.errors).toEqual([]);

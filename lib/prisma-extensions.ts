@@ -137,7 +137,10 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     exchangeRateAtRefund: dn("exchangeRateAtRefund"),
   },
-  dispute: { amountPaise: f("amountPaise") },
+  dispute: {
+    amountPaise: f("amountPaise"),
+    deductedAmountPaise: fn("deductedAmountPaise"),
+  },
   consultantEarnings: {
     grossAmount: f("grossAmount"),
     platformFeePaise: f("platformFeePaise"),

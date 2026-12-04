@@ -53,6 +53,78 @@ the _live_ database, so a branch whose schema declares a column the database
 does not have deploys a preview that 500s on every read of that model. Nothing
 in the build sees it, because the build only generates the Prisma client.
 
+## The database time zone is UTC
+
+Every database session must run in UTC. The Prisma driver adapter
+(`@prisma/adapter-pg`) rewrites the offset of every `timestamptz` it reads to
+`+00:00` (its `normalize_timestamptz`) and writes instants without an offset,
+so on a session in another zone each instant moves by that zone's offset. On an
+`Asia/Kolkata` session a webinar starting at 10:00 UTC is read as 15:30 UTC and
+its sales cutoff and refund clock run 5.5 hours late, while a time the
+application writes is stored 5.5 hours early.
+
+The sidecar `prisma/sql/database-settings.sql` sets it once per database:
+`ALTER DATABASE <current database> SET timezone TO 'UTC'`, written as a `DO`
+block that names the current database, so the same file serves CI's `ci`, a
+local database and Supabase's `postgres`. `npm run db:sidecars` applies it with
+the other sidecars (`scripts/db/apply-sidecars.ts --database-settings` applies
+it alone). It reaches new backend sessions only. A backend that was open before the
+statement keeps the zone it started with, and the transaction pooler keeps
+backends open and hands them to later clients, so reconnecting or restarting
+the application does not retire them: restart the pooler (or the project) from
+the Supabase dashboard, or wait for its backends to recycle.
+
+A pass of the check through the pooled URL is a sample: it reads the one
+backend that query landed on, so it does not show that every backend has
+recycled. Verify recycling separately. Take the cutoff after the sidecar's
+transaction has committed (`SELECT now()` on a new connection once
+`db:sidecars` has returned): a backend opened between the statement and the
+commit started before the setting was visible, and a cutoff taken at the start
+would miss it. Then confirm that no client backend on the database is older:
+`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND backend_start < '<cutoff>'`
+returns 0. Run it as a role that sees every backend's details, such as a
+superuser or a member of `pg_read_all_stats`, or the role those backends log in
+as (owning the database is not enough). Another
+role still sees the rows of other roles' backends but with `backend_start` and
+`backend_type` hidden, so the count reads 0 whatever is open. Only then does
+the sampled pass stand for every pooled session. On a
+new project, apply the sidecar before any traffic so no older backend exists. Where every session already ran
+in UTC, as on today's shared database, an older backend is already correct and
+the statement only pins that. The
+check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's
+zone and the database's own setting are both UTC and the connecting role sets
+no other zone of its own, and names the fix for each.
+
+`lib/prisma.ts` also asks for UTC in the connection's start-up options, which a
+direct connection (local Postgres, CI) honours. The driver lets a URL's own
+`options` replace the configured one, and where a key repeats it takes the last
+value. So `utcPoolConfig` (`lib/db/utc-session.ts`) parses `DATABASE_URL` with
+the driver's own parser and hands the pool a fixed allowlist of its fields,
+never the URL: `host`, `port`, `user`, `password`, `database`, the SSL fields
+(`ssl`, which the parser derives from `sslmode`, and `sslcert`, `sslkey`,
+`sslrootcert`), `application_name` and `options`, with UTC put last in the
+options. Every other key is dropped. Supabase's `pgbouncer=true` and
+`connection_limit=1` were never read by the driver and still are not; a URL's
+`statement_timeout`, `query_timeout` and the driver's other client settings,
+which the driver used to take from the URL, now come from `lib/prisma.ts` only;
+and a nested `connectionString`, `connection` or `stream` can no longer reach
+the driver. It refuses to start when the options name another zone, or when
+any of those fields holds a NUL byte, which the driver would treat as the end
+of that start-up field and send the rest as another setting.
+
+The threat model: `DATABASE_URL` is the owner's own configuration, like an API
+key. A finding that needs a deliberately malformed value is a follow-up; a
+documented Supabase URL that opens a non-UTC session is a blocking bug. The
+primary guard is the database-level setting above (Supabase documents
+`alter database postgres set timezone to …`), and the start-up option protects
+direct connections. Supabase's transaction pooler
+drops it, as read from Supavisor's source (not yet observed on a deploy), so the
+database setting is what covers production. Code never runs
+`SET TIME ZONE`: through the transaction pooler a session-level setting stays on
+the shared server connection and leaks to other clients. The mechanism in full
+is in `.claude/skills/schema/references/this-repo.md`, section "Session time
+zone".
+
 ## Pushing schema to the shared database: lessons from the catch-up push
 
 The live database once fell several changes behind `prisma/schema.prisma` and stayed there for days: a whole earlier schema change (new columns, foreign-key `Restrict` swaps, partial uniques, a CHECK) was merged but never pushed, and production readers that selected a missing column returned 500. The catch-up push of 2026-10-09 closed it, and its lessons now bind every push.

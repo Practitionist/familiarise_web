@@ -10,6 +10,7 @@
  * calendar.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 import { allocationTx } from "../fixtures/allocation-tx";

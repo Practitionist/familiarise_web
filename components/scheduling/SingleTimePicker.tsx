@@ -41,6 +41,7 @@ import { DISPLAY_LOCALE, formatClockTime } from "@/lib/time/display";
 import { calendarDateKey, calendarDayOf } from "@/lib/time/grid-zone";
 import { canonicalZone } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
+import { noLengthFreeInMonths } from "@/lib/scheduling/no-free-time";
 import { MonthGrid } from "./MonthGrid";
 import { PICKER_TOKENS, type PickerTheme } from "./single-time-theme";
 
@@ -116,6 +117,7 @@ const DAY_HEADING = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   day: "numeric",
   month: "long",
 });
+const MONTH_NAME = new Intl.DateTimeFormat(DISPLAY_LOCALE, { month: "long" });
 const SHORT_DAY = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   weekday: "short",
   day: "numeric",
@@ -412,11 +414,8 @@ export function SingleTimePicker({
     event,
     lead,
   });
-  const nextFreeKey = useMemo(() => {
-    if (!summary || !selectedKey) return null;
-    for (const [key, free] of summary) {
-      if (key > selectedKey && free) return key;
-    }
+  /** The following month's first free day once it is read, whatever day is selected. */
+  const followingFreeKey = useMemo(() => {
     if (!nextQuery.data) return null;
     const following = monthSummary(daysOfMonth(nextMonthStart), {
       ...input,
@@ -426,14 +425,14 @@ export function SingleTimePicker({
       if (free && (lastOpenKey === null || key <= lastOpenKey)) return key;
     }
     return null;
-  }, [
-    summary,
-    selectedKey,
-    nextQuery.data,
-    input,
-    lastOpenKey,
-    nextMonthStart,
-  ]);
+  }, [nextQuery.data, input, lastOpenKey, nextMonthStart]);
+  const nextFreeKey = useMemo(() => {
+    if (!summary || !selectedKey) return null;
+    for (const [key, free] of summary) {
+      if (key > selectedKey && free) return key;
+    }
+    return followingFreeKey;
+  }, [summary, selectedKey, followingFreeKey]);
 
   const shown = options.filter((option) => {
     if (audience === "buyer") return option.state === "free";
@@ -457,6 +456,16 @@ export function SingleTimePicker({
   const outsideCount = options.filter(
     (option) => option.state === "outside-hours",
   ).length;
+  // A buyer whose whole search found no time of this length is told so, once both months are read.
+  const searchedNothing =
+    audience === "buyer" &&
+    summary !== null &&
+    ![...summary.values()].some(Boolean) &&
+    (!canGoForward ||
+      (nextQuery.data !== undefined && followingFreeKey === null));
+  const searchedMonths = canGoForward
+    ? `${MONTH_NAME.format(month)} or ${MONTH_NAME.format(nextMonthStart)}`
+    : MONTH_NAME.format(month);
 
   const pick = (option: SingleSessionOption) => {
     if (!option.selectable) return;
@@ -607,6 +616,11 @@ export function SingleTimePicker({
                     ? SLOT_STATUS_TOKENS.beyondHorizon.hint
                     : "No free times on this day"}
                 </p>
+                {searchedNothing && !beyondHorizon && (
+                  <p className={cn("text-sm", tokens.muted)}>
+                    {noLengthFreeInMonths(sessionMinutes, searchedMonths)}
+                  </p>
+                )}
                 {nextFreeKey && (
                   <button
                     type="button"

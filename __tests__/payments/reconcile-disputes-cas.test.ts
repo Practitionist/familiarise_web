@@ -19,6 +19,10 @@ const mockDiscover = jest.fn();
 jest.mock("../../lib/payments/discovery/dispute-discovery", () => ({
   discoverGatewayDisputes: (...a: unknown[]) => mockDiscover(...a),
 }));
+// The freeze a live dispute gets from the poll has its own suites.
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  ensurePlanFrozenForDispute: jest.fn(async () => undefined),
+}));
 const mockGetRazorpayDispute = jest.fn();
 jest.mock("../../lib/payments/core/razorpay-disputes", () => ({
   ...jest.requireActual("../../lib/payments/core/razorpay-disputes"),

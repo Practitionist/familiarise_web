@@ -8,6 +8,7 @@
  * the owner-scoped validators can see the clash.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 

@@ -193,8 +193,12 @@ describe("verify-signature drives the canonical pipeline", () => {
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION" },
       amountPaise: 250000,
+      currency: "INR",
       gatewayPaymentId: PAY_ID,
-      gatewayCapturedAt: new Date(1_764_000_000 * 1000),
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
     });
   });
 
@@ -457,8 +461,11 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
       notes: { appointmentType: "CONSULTATION", userId: USER_ID },
       amountPaise: 50000,
       gatewayPaymentId: PAY_ID,
-      // The gateway's own time for the payment, for the hold-deadline rule.
-      gatewayCapturedAt: new Date(1_764_000_000 * 1000),
+      // The fetched payment carries only when it started.
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
     });
   });
 });

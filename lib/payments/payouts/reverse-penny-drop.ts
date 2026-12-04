@@ -306,21 +306,20 @@ function resolveValidationSummary(
 async function applyVerifiedFundAccountUpdate(params: {
   fundAccountId: string;
   referenceId: string | null;
-  registeredName: string | null;
   vpaAddress?: string;
 }): Promise<void> {
-  const { fundAccountId, referenceId, registeredName, vpaAddress } = params;
+  const { fundAccountId, referenceId, vpaAddress } = params;
   const consultantWhere: Prisma.PayoutAccountWhereInput = {
     isVerified: false,
     razorpayFundAccId: fundAccountId,
     ...(referenceId ? { consultantProfileId: referenceId } : {}),
   };
 
+  // Verification keeps the holder name the payee typed; the bank's registered name is never written over it.
   await prisma.payoutAccount.updateMany({
     where: consultantWhere,
     data: {
       isVerified: true,
-      ...(registeredName ? { accountHolderName: registeredName } : {}),
       ...(vpaAddress ? { upiId: vpaAddress } : {}),
     },
   });
@@ -392,7 +391,6 @@ export async function handleFundAccountValidationWebhook(
       await applyVerifiedFundAccountUpdate({
         fundAccountId,
         referenceId,
-        registeredName: summary.registeredName,
         vpaAddress,
       });
     } else if (

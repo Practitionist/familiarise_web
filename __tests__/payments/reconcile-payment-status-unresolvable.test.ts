@@ -398,6 +398,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
       gatewayPaymentId: "pay_1905",
       notes: { appointmentId: "appt-1905", consultantProfileId: "cp-1" },
       amountPaise: 50000,
+      captureTime: { kind: "payment_started", decidesLate: true },
     });
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
@@ -517,7 +518,11 @@ describe("reconcile-payment-status — rows decide, and a bare 400 is not an unk
       gatewayPaymentId: "pay_side_1",
       notes: { type: "overage_member" },
       amountPaise: 12950,
-      gatewayCapturedAt: new Date(1_764_000_000 * 1000),
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+        decidesLate: true,
+      },
     });
   });
 });
@@ -818,8 +823,18 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     razorpayCaptured({ id: "pay_held", amount: 50000, notes: {} });
   }
 
-  /** A closed (EXPIRED) booking order the gateway holds a capture for. */
-  function closedOrderCapture() {
+  /** A closed (EXPIRED) booking order the gateway holds a capture for, listed with `items`. */
+  function closedOrderCapture(
+    items: Record<string, unknown>[] = [
+      {
+        id: "pay_closed",
+        status: "captured",
+        amount: 50000,
+        currency: "INR",
+        notes: {},
+      },
+    ],
+  ) {
     (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
       { id: "pay-closed" },
     ]);
@@ -839,13 +854,23 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
       ]);
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({
-        items: [
-          { id: "pay_closed", status: "captured", amount: 50000, notes: {} },
-        ],
-      }),
+      json: async () => ({ items }),
     });
   }
+
+  it("still re-reads a closed order whose listed attempts do not all carry a currency, an absent one read as INR", async () => {
+    closedOrderCapture([
+      { id: "pay_failed", status: "failed", amount: 50000, notes: {} },
+      { id: "pay_closed", status: "captured", amount: 50000, notes: {} },
+    ]);
+
+    await reconcilePaymentStatus();
+
+    expect(closedCaptureSuccess).toHaveBeenCalledTimes(1);
+    expect(closedCaptureSuccess.mock.calls[0][4]).toMatchObject({
+      currency: undefined,
+    });
+  });
 
   it("skips a routed capture held by another door, with no error and no Sentry event", async () => {
     routedCapture();
@@ -859,6 +884,19 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     expect(result).toMatchObject({ skippedCount: 1, reconciledCount: 0 });
     expect(result.errors).toEqual([]);
     expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("counts a capture the pipeline parks as skipped, not as a payment found succeeded", async () => {
+    routedCapture();
+    routeCapturedPayment.mockResolvedValueOnce("parked_not_inr");
+
+    const result = await reconcilePaymentStatus();
+
+    expect(result).toMatchObject({
+      skippedCount: 1,
+      reconciledCount: 0,
+      succeededCount: 0,
+    });
   });
 
   it("counts a routed capture's lock timeout from a later statement as a pipeline failure", async () => {
