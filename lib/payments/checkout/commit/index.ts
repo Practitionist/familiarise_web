@@ -34,12 +34,13 @@ import {
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
 import {
   assertTimeForCommit,
-  commitConnectionWait,
+  commitTxOptions,
 } from "@/lib/payments/checkout/request-deadline";
 
 /**
  * The booking transaction: Serializable, retried on P2034, with the slot grant
- * renewed at the top of every attempt. Nothing non-idempotent runs inside it.
+ * renewed at the top of every attempt. Each attempt ends by the request
+ * deadline. Nothing non-idempotent runs inside it.
  */
 export async function commitCheckout(input: CheckoutCommitInput) {
   const {
@@ -47,11 +48,10 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     userId,
     isMockPayment,
     renewOrAbort,
-    commitDeadline,
+    deadline,
     hostTimeEntries,
     learnerTimes,
     perAttemptTtl,
-    checkoutTxTimeoutMs,
     organizationId,
     fundingSource,
     creditEffectiveLimit,
@@ -67,12 +67,15 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     subscriptionSchedulingPeriod,
   } = input.priced;
 
+  let attempts = 0;
   return withSerializableRetry(async () => {
     await renewOrAbort(perAttemptTtl);
+    const attempt = attempts++;
+    const limits = commitTxOptions(deadline, attempt);
     return prisma.$transaction(
       async (tx) => {
-        // Without an order, an attempt whose connection arrived past the deadline writes nothing.
-        if (commitDeadline) assertTimeForCommit(commitDeadline);
+        // An attempt whose connection arrived past the deadline writes nothing.
+        assertTimeForCommit(deadline);
         // The database arbitrates the held times before any row is read or locked.
         await lockHostTimeInTx(
           tx,
@@ -364,10 +367,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         };
       },
       {
-        ...(commitDeadline
-          ? { maxWait: commitConnectionWait(commitDeadline) }
-          : {}),
-        timeout: checkoutTxTimeoutMs,
+        ...limits,
         // H6 FIX: Use Serializable isolation for booking transactions to prevent
         // phantom reads on capacity-limited events (webinars, classes). The
         // distributed lock serializes per-event, but Serializable adds DB-level

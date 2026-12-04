@@ -42,6 +42,7 @@ it("a free seat whose retried commit meets the deadline keeps nothing its rolled
   // The first attempt writes its payment row, then loses a write conflict; the deadline passes during its backoff.
   commitWrites.conflictFirst = true;
   const deadline = Object.assign(() => commitWrites.written.length > 0, {
+    checksUntil: Date.now() + 60_000,
     until: Date.now() + 60_000,
   });
 

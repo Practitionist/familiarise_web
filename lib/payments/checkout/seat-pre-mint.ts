@@ -7,9 +7,14 @@ import { randomUUID } from "node:crypto";
 import { PaymentStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { scheduleAfter } from "@/lib/api/after-safe";
 import { PRE_MINT_INTENT_PREFIX } from "@/lib/payments/pre-mint-intent";
 import { cancelGatewayOrders } from "@/lib/booking/pending-payment-expiry";
 import { releaseSupersededHolds } from "@/lib/payments/checkout/order-reuse";
+import {
+  requestTxOptions,
+  type CheckoutDeadline,
+} from "@/lib/payments/checkout/request-deadline";
 import type { PaymentGateway } from "@prisma/client";
 
 export type GatewayOrder = { id: string; client_secret: string | null };
@@ -43,15 +48,17 @@ export class SeatOrderMintFailure extends Error {
 
 /**
  * Mint the gateway order for a committed seat and fill it into the PENDING
- * row (and its CARD leg). A failed mint releases the seat and expires the
- * row; a fill that throws cancels the fresh order and does the same; a row
- * that lapsed meanwhile cancels the fresh order and refuses.
+ * row (and its CARD leg), both by the request deadline. A failed or late mint
+ * releases the seat and expires the row; a fill that throws or is out of time
+ * does the same and cancels the fresh order after the answer; a row that
+ * lapsed meanwhile cancels the fresh order and refuses.
  */
 export async function mintPreMintedSeatOrder(args: {
   preMintIntent: string;
   userId: string;
   gateway: PaymentGateway;
   mint: () => Promise<GatewayOrder>;
+  deadline: CheckoutDeadline;
 }): Promise<GatewayOrder> {
   let order: GatewayOrder;
   try {
@@ -62,6 +69,7 @@ export async function mintPreMintedSeatOrder(args: {
   }
   let filled: boolean;
   try {
+    const limits = requestTxOptions(args.deadline, "the seat order fill");
     filled = await prisma.$transaction(async (tx) => {
       const moved = await tx.payment.updateMany({
         where: {
@@ -76,27 +84,36 @@ export async function mintPreMintedSeatOrder(args: {
         data: { sourceRef: order.id },
       });
       return true;
-    });
+    }, limits);
   } catch (fillError) {
     // Nobody can pay an order whose row may not carry it; the row is released
     // under whichever intent it holds, in case the fill committed after all.
-    await cancelGatewayOrders(
-      [{ paymentIntent: order.id, gateway: args.gateway }],
-      {
-        op: "checkout.seat-pre-mint-fill-failed",
-        appointmentId: args.preMintIntent,
-      },
-    );
     await releasePreMintedSeat([args.preMintIntent, order.id], args.userId);
+    // The cancel is a gateway read; it waits for no answer the buyer needs.
+    await scheduleAfter(
+      () =>
+        cancelGatewayOrders(
+          [{ paymentIntent: order.id, gateway: args.gateway }],
+          {
+            op: "checkout.seat-pre-mint-fill-failed",
+            appointmentId: args.preMintIntent,
+          },
+        ),
+      "checkout.seat-pre-mint-fill-failed",
+    );
     throw fillError;
   }
   if (!filled) {
-    await cancelGatewayOrders(
-      [{ paymentIntent: order.id, gateway: args.gateway }],
-      {
-        op: "checkout.seat-pre-mint-lapsed",
-        appointmentId: args.preMintIntent,
-      },
+    await scheduleAfter(
+      () =>
+        cancelGatewayOrders(
+          [{ paymentIntent: order.id, gateway: args.gateway }],
+          {
+            op: "checkout.seat-pre-mint-lapsed",
+            appointmentId: args.preMintIntent,
+          },
+        ),
+      "checkout.seat-pre-mint-lapsed",
     );
     throw new SeatHoldLapsedError();
   }

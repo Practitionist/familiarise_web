@@ -33,6 +33,7 @@ import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import { isParkedOutcome } from "@/lib/payments/webhooks/unapplied-capture";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
@@ -262,6 +263,8 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
+      /** The captured payment's currency; the booking writer parks anything but INR. */
+      currency?: string;
       /** When the captured payment started; the gateway's payment record has no capture time. */
       paymentStartedAt?: Date;
     }
@@ -350,6 +353,11 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
+            currency: z
+              .string()
+              .optional()
+              .catch(undefined)
+              .parse(capturedPayment.currency),
             paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
@@ -379,6 +387,8 @@ const orderPaymentsSchema = z.object({
         id: z.string(),
         status: z.string(),
         amount: z.number().int().positive(),
+        // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
+        currency: z.string().optional(),
         amount_refunded: z.number().int().nonnegative().optional(),
         notes: razorpayNotesSchema,
       })
@@ -393,6 +403,7 @@ type ClosedOrderLookup =
       paymentId: string;
       notes: Record<string, string>;
       amountPaise: number;
+      currency: string | undefined;
       /** Refunded at the gateway already, for example from the Razorpay dashboard. */
       refundedPaise: number;
     }
@@ -419,6 +430,7 @@ async function readClosedOrder(
         paymentId: captured.id,
         notes: captured.notes,
         amountPaise: captured.amount,
+        currency: captured.currency,
         refundedPaise: captured.amount_refunded ?? 0,
       };
     }
@@ -458,7 +470,7 @@ async function refundClosedOrderCapture(
     held.notes,
     held.amountPaise,
     held.paymentId,
-    { deferLateCaptureRefund: true },
+    { deferLateCaptureRefund: true, currency: held.currency },
   );
   if (outcome !== "captured_after_release") return false;
   if (held.refundedPaise > 0) {
@@ -899,10 +911,11 @@ async function reconcilePaymentStatusUnlocked(
             continue;
           }
           try {
-            await routeCapturedPayment({
+            const disposition = await routeCapturedPayment({
               orderId: payment.paymentIntent,
               notes,
               amountPaise: gatewayStatus.amountPaise,
+              currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
               captureTime: {
                 kind: "payment_started",
@@ -910,6 +923,14 @@ async function reconcilePaymentStatusUnlocked(
                 decidesLate: true,
               },
             });
+            // A parked capture leaves the row unconfirmed and out of later passes.
+            if (isParkedOutcome(disposition)) {
+              console.log(
+                `   Parked: ${payment.id}'s capture is held for an operator, not confirmed`,
+              );
+              skippedCount++;
+              continue;
+            }
             console.log(`   Confirmed via pipeline: ${payment.id}`);
             reconciledCount++;
             succeededCount++;
