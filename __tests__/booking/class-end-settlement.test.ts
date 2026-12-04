@@ -294,16 +294,14 @@ function fakeTx(opts: {
       ),
     },
     refund: {
-      // The class's paid-back read asks for its class-end and admin whole-event refunds together.
-      findMany: jest.fn(
-        async (args: {
-          where: { OR?: { dedupeKey?: { startsWith?: string } }[] };
-        }) =>
-          args.where.OR?.some(
-            (o) => o.dedupeKey?.startsWith === "class-end:cls-1:",
-          )
-            ? (opts.classEndRefunds ?? [])
-            : [],
+      // The class-end snapshot reads every refund of the seats' payments under the lock.
+      findMany: jest.fn(async () =>
+        (opts.classEndRefunds ?? []).map((r) => ({
+          ...r,
+          dedupeKey: `class-end:cls-1:pay:${r.paymentId}`,
+          status: "SUCCEEDED",
+          metadata: null,
+        })),
       ),
     },
     referralCreditUsage: {
