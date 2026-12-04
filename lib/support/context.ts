@@ -12,7 +12,14 @@ import {
 } from "@/lib/payments/operations/cancellation-policy-store";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
-import { seatOrganizationId } from "@/lib/booking/participants";
+import {
+  liveLearnerSeat,
+  seatOrganizationId,
+} from "@/lib/booking/participants";
+import {
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
+} from "@/lib/booking/seat-session";
 import {
   currentSessionHostUserIds,
   SESSION_HOSTS_SELECT,
@@ -101,6 +108,11 @@ export async function buildSupportContext(
         select: { id: true, amount: true },
         take: 1,
       },
+      // The caller's own live learner seat: it decides which ended sessions they may report on.
+      participants: {
+        where: { ...liveLearnerSeat(), userId },
+        select: SEAT_HELD_SESSION_SELECT,
+      },
       consultation: {
         select: {
           consultationPlan: {
@@ -167,9 +179,19 @@ export async function buildSupportContext(
   const namedEnded = occurrenceId
     ? (endedRuns.find((run) => run.id === occurrenceId) ?? null)
     : null;
-  // A named session is reportable only once it has ended; otherwise every ended one is.
-  let reportSessions = endedRuns;
-  if (occurrenceId) reportSessions = namedEnded ? [namedEnded] : [];
+  // A learner reports only on a session their seat held, as the verdict's judgement counts it
+  // (`reportParties`); a host of the session, and anyone with no live learner seat, on any ended one.
+  const learnerSeat = appt.participants[0] ?? null;
+  const reportable = endedRuns.filter(
+    (run) =>
+      !learnerSeat ||
+      sessionHostUserIds(appt, run).includes(userId) ||
+      seatHeldSession(learnerSeat, run),
+  );
+  // A named session is reportable only once it has ended; otherwise every reportable one is.
+  const reportSessions = occurrenceId
+    ? reportable.filter((run) => run.id === occurrenceId)
+    : reportable;
 
   // A retrospective intent is ABOUT the finished call, so that is the session
   // the whole context describes. Everything else keeps the current-or-next

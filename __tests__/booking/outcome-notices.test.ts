@@ -87,7 +87,9 @@ function seat(
     organizationId,
     status: "CONFIRMED" as const,
     createdAt,
+    holdStartedAt: null,
     paymentId: `pay-${userId}`,
+    payment: { createdAt },
   };
 }
 

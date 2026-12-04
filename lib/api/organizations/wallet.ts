@@ -32,7 +32,11 @@ import type { Prisma, WalletReason } from "@prisma/client";
 import prisma, { type Db, type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
-import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
+import {
+  LedgerReplayConflictError,
+  postLedgerTxn,
+  type Posting,
+} from "@/lib/payments/ledger/post";
 import {
   TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
   walletEntryReason,
@@ -262,6 +266,7 @@ export async function adjustWallet(
   const magnitude = Math.abs(amountPaise);
   const wallet = { kind: "WALLET" as const, organizationId: ownerOrgId };
   const idempotencyKey = `walletadj:${billingAccountId}:${params.idempotencyKey}`;
+  // A key replayed with any other signed amount moves different lines: a reused key.
   const posted = await postLedgerTxn(tx, {
     idempotencyKey,
     kind: "WALLET_ADJUSTMENT",
@@ -283,20 +288,14 @@ export async function adjustWallet(
             amountPaise: magnitude,
           },
         ],
+  }).catch((err: unknown) => {
+    if (err instanceof LedgerReplayConflictError) {
+      throw new WalletAdjustmentKeyReusedError(params.idempotencyKey);
+    }
+    throw err;
   });
 
   if (!posted.created) {
-    const prior = await tx.ledgerEntry.findFirst({
-      where: {
-        transactionId: posted.transactionId,
-        account: { kind: "WALLET", organizationId: ownerOrgId },
-      },
-      select: { direction: true, amountPaise: true },
-    });
-    const priorSign = prior?.direction === "CREDIT" ? 1 : -1;
-    if (!prior || priorSign * Number(prior.amountPaise) !== amountPaise) {
-      throw new WalletAdjustmentKeyReusedError(params.idempotencyKey);
-    }
     const acct = await tx.billingAccount.findUniqueOrThrow({
       where: { id: billingAccountId },
       select: { walletBalance: true },

@@ -19,12 +19,12 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   EarningsHoldRaceError,
-  OWED_ALREADY_HELD_PREFIX,
   placeEarningsHolds,
   releaseEarningsHolds,
   type EarningsHoldDb,
   type EarningsSide,
 } from "./earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 
 const HOLDABLE_FROM = new Set<EarningStatus>([
   EarningStatus.PENDING,

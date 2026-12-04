@@ -9,7 +9,10 @@ import {
   refundablePaymentPaise,
   refundInFlightOr,
 } from "@/lib/backoffice/refund-doors";
-import { assertRefundDoorOpen } from "@/lib/backoffice/refund-eligibility";
+import {
+  assertRefundDoorOpen,
+  assertTopUpOfPayment,
+} from "@/lib/backoffice/refund-eligibility";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
@@ -65,6 +68,8 @@ export const POST = withOpsAction(
     tierOverridePct: z.number().min(0).max(100).optional(),
     /** #1834 — a held-seat queue item: the refund carries that session's own key. */
     occurrenceId: z.string().min(1).optional(),
+    /** A held top-up's row: the refund records that it pays this top-up (its event key). */
+    paysTopUp: z.string().min(1).optional(),
   },
   {
     mode: "gateway",
@@ -80,6 +85,7 @@ export const POST = withOpsAction(
           400,
         );
       }
+      assertTopUpOfPayment(body);
       await assertMoneyOpsBudget(actor.userId);
       const dedupeKey = issueDedupeKey(body);
       const replay = await assertRefundDoorOpen(
@@ -118,6 +124,7 @@ export const POST = withOpsAction(
         // A partial ops refund is not a cancellation; one that returns the rest ends the seat.
         keepSeatIfPartial: true,
         settlesOwedByHand: true,
+        paysTopUp: body.paysTopUp,
         // Priced unheld as a replay, so the writer may only answer the stored refund.
         replayOnly: priced?.replay === true,
       }).catch((err: unknown) =>

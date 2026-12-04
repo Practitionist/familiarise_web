@@ -651,7 +651,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "create-payout-batch",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { runCreatePayoutBatches } =
             await import("@/lib/payments/payouts/scheduled-runs");
           // An admin-started batch names its maker, so maker-checker keeps that admin off its approval.
@@ -659,6 +659,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             limit: parseLimitParamOrDefault(req, MAX_PAYOUT_BATCH_UNITS),
             windowStart: parseWindowStartParam(req),
             createdBy: adminActorId(),
+            startedAt,
           });
         },
         summarize: (r) => ({

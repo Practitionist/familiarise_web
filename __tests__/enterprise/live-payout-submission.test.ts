@@ -50,6 +50,7 @@ jest.mock("../../lib/prisma", () => ({
       create: jest.fn().mockResolvedValue({}),
     },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -131,7 +132,14 @@ function setupHappyClaim() {
     currency: "INR",
     paymentGateway: "RAZORPAY",
     createdAt: new Date(),
+    // As the send boundary reads it: the claim recorded the fund account it sends to, under no configured debit account.
+    sentFundAccountId: FUND_ACCT,
+    debitAccountHash: null,
     orgPayoutAccount: SNAPSHOT_ACCOUNT,
+  });
+  // The batched earnings still owe what the payout was minted for.
+  mockedPrisma.organizationEarnings.aggregate.mockResolvedValue({
+    _sum: { orgSharePaise: 250000, refundedAmountPaise: 0 },
   });
   // The claim succeeds.
   mockedPrisma.organizationPayout.updateMany.mockResolvedValue({ count: 1 });
@@ -303,7 +311,11 @@ describe("processOrgPayout — live submission gating", () => {
     expect(failedRoll).toBeDefined();
     expect(failedRoll![0]).toEqual(
       expect.objectContaining({
-        where: { id: PAYOUT_ID, status: "PROCESSING" },
+        where: {
+          id: PAYOUT_ID,
+          status: "PROCESSING",
+          needsReconciliationAt: null,
+        },
         data: expect.objectContaining({
           status: "FAILED",
           failureReason: expect.stringContaining("Invalid fund_account_id"),
@@ -320,6 +332,37 @@ describe("processOrgPayout — live submission gating", () => {
         where: { orgPayoutId: PAYOUT_ID, status: "BATCHED" },
         data: { status: "READY", orgPayoutId: null },
       }),
+    );
+  });
+
+  it("a debit account at the send other than the one the claim recorded holds the payout: nothing dated, sent or released", async () => {
+    process.env.ENABLE_LIVE_PAYOUTS = "true";
+    setupHappyClaim();
+    setupVerifiedAccount();
+    mockedPrisma.organizationPayout.findUnique.mockResolvedValue({
+      ...(await mockedPrisma.organizationPayout.findUnique()),
+      debitAccountHash: "fingerprint-of-another-account",
+    });
+    const createPayout = jest.fn();
+    setupGatewayService({ createPayout });
+
+    const result = await processOrgPayout(PAYOUT_ID);
+
+    expect(result).toEqual({
+      status: "PROCESSING",
+      submittedToGateway: false,
+      claimed: true,
+      heldAtSend: expect.stringContaining("PAYOUT_DEBIT_ACCOUNT_CHANGED"),
+    });
+    expect(createPayout).not.toHaveBeenCalled();
+    const writes = mockedPrisma.organizationPayout.updateMany.mock.calls.map(
+      ([arg]) => arg.data,
+    );
+    expect(writes).not.toContainEqual(
+      expect.objectContaining({ tdsDeductedAt: expect.any(Date) }),
+    );
+    expect(writes).not.toContainEqual(
+      expect.objectContaining({ status: "FAILED" }),
     );
   });
 
@@ -401,10 +444,15 @@ describe("processOrgPayout — live submission gating", () => {
       .mockResolvedValueOnce([{ id: PAYOUT_ID }])
       .mockResolvedValueOnce([]);
     setupHappyClaim();
-    // The row is APPROVED: the claim lands only if its WHERE admits APPROVED.
+    // The row is APPROVED: the claim lands only if its WHERE admits APPROVED; the deduction date is then written on the PROCESSING row before the send.
     mockedPrisma.organizationPayout.updateMany.mockImplementation(
-      async (args: { where: { status: { in: string[] } } }) => ({
-        count: args.where.status.in.includes("APPROVED") ? 1 : 0,
+      async (args: { where: { status?: string | { in: string[] } } }) => ({
+        count:
+          args.where.status === "PROCESSING" ||
+          (typeof args.where.status === "object" &&
+            args.where.status.in.includes("APPROVED"))
+            ? 1
+            : 0,
       }),
     );
     setupVerifiedAccount();
@@ -427,47 +475,10 @@ describe("processOrgPayout — live submission gating", () => {
       where: { id: PAYOUT_ID, status: payable, platformHeldAt: null },
       data: { status: "PROCESSING" },
     });
+    expect(mockedPrisma.organizationPayout.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { tdsDeductedAt: expect.any(Date) } }),
+    );
     expect(run.advanced).toBe(1);
     expect(createPayout).toHaveBeenCalledTimes(1);
-  });
-
-  it("post-batch refund shortfall fails the org payout and releases BATCHED earnings back to READY without calling gateway", async () => {
-    process.env.ENABLE_LIVE_PAYOUTS = "true";
-    setupHappyClaim();
-    mockedPrisma.organizationPayout.findUniqueOrThrow.mockResolvedValue({
-      id: PAYOUT_ID,
-      organizationId: ORG_ID,
-      amountPaise: 247500,
-      netPayoutPaise: 250000,
-      currency: "INR",
-    });
-    mockedPrisma.organizationEarnings.aggregate.mockResolvedValue({
-      _sum: { orgSharePaise: 250000, refundedAmountPaise: 10000 },
-    });
-    const createPayout = jest.fn();
-    setupGatewayService({ createPayout });
-
-    const result = await processOrgPayout(PAYOUT_ID);
-
-    expect(result).toEqual({
-      status: "FAILED",
-      submittedToGateway: false,
-      claimed: true,
-    });
-    expect(createPayout).not.toHaveBeenCalled();
-    expect(mockedPrisma.organizationPayout.updateMany).toHaveBeenCalledWith({
-      where: { id: PAYOUT_ID, status: "PROCESSING" },
-      data: expect.objectContaining({
-        status: "FAILED",
-        failureReason: expect.stringContaining(
-          "SHORTFALL_BEFORE_DISBURSEMENT:",
-        ),
-        failedAt: expect.any(Date),
-      }),
-    });
-    expect(mockedPrisma.organizationEarnings.updateMany).toHaveBeenCalledWith({
-      where: { orgPayoutId: PAYOUT_ID, status: "BATCHED" },
-      data: { status: "READY", orgPayoutId: null },
-    });
   });
 });

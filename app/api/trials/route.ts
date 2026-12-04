@@ -1,6 +1,6 @@
 import { readJsonBody } from "@/lib/api/parse";
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   blockingTrialWhere,
   TRIAL_PAIR_BLOCKING_INDEX,
@@ -48,7 +48,11 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { assertWindowMatchesPlanDuration } from "@/lib/booking/slot-validation";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
-import { capacityRefusal } from "@/lib/booking/request-caps";
+import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
+import {
+  capacityRefusal,
+  lockRequestCapInTx,
+} from "@/lib/booking/request-caps";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -351,6 +355,22 @@ const expertPausedError = () =>
     "This expert is not taking new 1:1 bookings or trials right now. Pick another expert, or try again later.",
   );
 
+const ORG_LEARNER_REQUIRED_MESSAGE =
+  "Only learners in an organisation can link a trial to it. Request the trial without the organisation.";
+
+/** Whether `userId` is an ACTIVE learner of the organisation: the only membership that tags a trial with it. */
+async function isActiveOrgLearner(
+  db: Pick<Tx, "membership">,
+  organizationId: string,
+  userId: string,
+): Promise<boolean> {
+  const membership = await db.membership.findFirst({
+    where: { organizationId, userId, status: "ACTIVE", role: "LEARNER" },
+    select: { id: true },
+  });
+  return Boolean(membership);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireApiAuth();
@@ -532,22 +552,11 @@ export async function POST(request: NextRequest) {
     // resolves against the BetterAuth User id on the session.
     let resolvedOrgId: string | null = null;
     if (organizationId) {
-      const membership = await prisma.membership.findFirst({
-        where: {
-          organizationId,
-          userId: session.user.id,
-          status: "ACTIVE",
-          role: "LEARNER",
-        },
-        select: { id: true },
-      });
-      if (!membership) {
+      if (
+        !(await isActiveOrgLearner(prisma, organizationId, session.user.id))
+      ) {
         return NextResponse.json(
-          {
-            error:
-              "Only learners in an organisation can link a trial to it. Request the trial without the organisation.",
-            code: "ORG_LEARNER_REQUIRED",
-          },
+          { error: ORG_LEARNER_REQUIRED_MESSAGE, code: "ORG_LEARNER_REQUIRED" },
           { status: 403 },
         );
       }
@@ -630,6 +639,15 @@ export async function POST(request: NextRequest) {
                 startsAt,
                 endsAt,
               });
+              // Waits for any other request to this expert to commit its count.
+              await lockRequestCapInTx(tx, consultantProfileId);
+              // The rows the inserts reference, so no foreign-key wait comes after the decision time.
+              await lockRequestParentsInTx(tx, {
+                userIds: [consulteeUserId, consultantUserId],
+                consulteeProfileId,
+                organizationId: resolvedOrgId,
+                plan: { kind: "SUBSCRIPTION", id: subscriptionPlanId },
+              });
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
                 tx,
@@ -642,10 +660,32 @@ export async function POST(request: NextRequest) {
               if (settings.acceptingRequests === false) {
                 throw expertPausedError();
               }
-              const atCapacity = await capacityRefusal(tx, {
-                id: consultantProfileId,
-                maxOpenRequests: settings.maxOpenRequests,
-              });
+              // The membership as it stands with the organisation's row held and every lock wait over.
+              if (
+                resolvedOrgId &&
+                !(await isActiveOrgLearner(tx, resolvedOrgId, session.user.id))
+              ) {
+                throw new Refusal({
+                  code: "ORG_LEARNER_REQUIRED",
+                  httpStatus: 403,
+                  userMessage: ORG_LEARNER_REQUIRED_MESSAGE,
+                });
+              }
+              // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
+              const decidedAt = new Date();
+              assertRequestLeadFits(
+                subscriptionPlan.trialPriceInPaise ?? 0,
+                startsAt,
+                decidedAt,
+              );
+              const atCapacity = await capacityRefusal(
+                tx,
+                {
+                  id: consultantProfileId,
+                  maxOpenRequests: settings.maxOpenRequests,
+                },
+                decidedAt,
+              );
               if (atCapacity) {
                 throw new Refusal({
                   code: atCapacity.code,
@@ -664,6 +704,7 @@ export async function POST(request: NextRequest) {
                 agreedPricePaise: subscriptionPlan.trialPriceInPaise,
                 startsAt,
                 endsAt,
+                now: decidedAt,
               });
               // The confirmation notices commit with the booking.
               const notices = prepared

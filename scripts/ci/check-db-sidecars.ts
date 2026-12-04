@@ -11,7 +11,8 @@
  *
  * This asserts that every named object declared in the sidecars is present in
  * the live catalog. It parses the SQL rather than hard-coding a list, so adding
- * a constraint to the sidecar automatically extends the guard.
+ * a constraint to the sidecar automatically extends the guard. It also asserts
+ * the session and database time zone are UTC (scripts/db/session-time-zone.ts).
  *
  * Skips cleanly (exit 0) when DATABASE_URL is absent, so forks and PRs without
  * secrets are not punished.
@@ -33,6 +34,10 @@ import {
   stripSqlComments,
   type SidecarObject,
 } from "../db/sidecar-objects";
+import {
+  readSessionTimeZone,
+  sessionTimeZoneProblems,
+} from "../db/session-time-zone";
 
 // Re-exported so the existing comment-stripping test keeps its import path;
 // the implementation lives in scripts/db/sidecar-objects.ts (#1319).
@@ -103,6 +108,12 @@ async function main(): Promise<void> {
     view: views,
   };
   const missing = expected.filter((e) => !catalog[e.kind].has(e.name));
+  // Through the pooled DATABASE_URL the session zone is the database's own setting;
+  // on a direct URL lib/prisma.ts sets UTC itself, so only databaseZone proves the sidecar.
+  const timeZone = await readSessionTimeZone((sql) =>
+    prisma.$queryRawUnsafe(sql),
+  );
+  const timeZoneProblems = sessionTimeZoneProblems(timeZone);
 
   if (missing.length > 0) {
     console.error(
@@ -119,15 +130,20 @@ async function main(): Promise<void> {
         "the former does not reapply the trigger or the CHECK constraints.",
     );
     process.exitCode = 1;
-    return;
   }
+  for (const problem of timeZoneProblems) {
+    console.error(`check-db-sidecars: FAILED — ${problem}`);
+    process.exitCode = 1;
+  }
+  if (missing.length > 0 || timeZoneProblems.length > 0) return;
 
   console.log(
     `check-db-sidecars: ok (${expected.length} sidecar objects present — ` +
       `${expected.filter((e) => e.kind === "constraint").length} constraints, ` +
       `${expected.filter((e) => e.kind === "index").length} indexes, ` +
       `${expected.filter((e) => e.kind === "trigger").length} triggers, ` +
-      `${expected.filter((e) => e.kind === "view").length} views)`,
+      `${expected.filter((e) => e.kind === "view").length} views; ` +
+      `session and database time zone ${timeZone.sessionZone})`,
   );
 }
 

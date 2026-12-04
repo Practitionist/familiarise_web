@@ -76,6 +76,7 @@ export function RefundDoorDialog({
   presetPaymentId,
   presetOccurrenceId,
   presetAmountRupees,
+  presetTopUpRef,
   onClose,
 }: Readonly<{
   door: RefundDoor | null;
@@ -83,6 +84,8 @@ export function RefundDoorDialog({
   /** #1834 — a held-seat item: the refund is keyed to this session. */
   presetOccurrenceId?: string;
   presetAmountRupees?: string;
+  /** A held top-up's row: the refund records that it pays this top-up. */
+  presetTopUpRef?: string;
   onClose: () => void;
 }>) {
   const { toast } = useToast();
@@ -164,10 +167,11 @@ export function RefundDoorDialog({
     const session = presetOccurrenceId
       ? { occurrenceId: presetOccurrenceId }
       : {};
+    const topUp = presetTopUpRef ? { paysTopUp: presetTopUpRef } : {};
     if (door === "issue")
       return full
-        ? { paymentId: id, ...session }
-        : { paymentId: id, amountPaise: paise, ...session };
+        ? { paymentId: id, ...session, ...topUp }
+        : { paymentId: id, amountPaise: paise, ...session, ...topUp };
     if (door === "override") return { paymentId: id, tierOverridePct: num };
     return { paymentId: id, sessions: Math.round(num) };
   };

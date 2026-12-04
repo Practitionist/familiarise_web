@@ -4,6 +4,7 @@
  *   - `ledger-triggers.sql`       (--ledger-triggers)
  *   - `payment-legs-triggers.sql` (--payment-legs-triggers)
  *   - `analytics-views.sql`       (--analytics-views)
+ *   - `database-settings.sql`     (--database-settings)
  *
  * `prisma db push` / `prisma migrate` do NOT manage CHECK constraints,
  * partial unique indexes, or constraint triggers, so this must run after every
@@ -18,6 +19,7 @@
  *   --ledger-triggers
  *   --payment-legs-triggers
  *   --analytics-views
+ *   --database-settings
  *   --dry-run
  */
 import { readFileSync } from "fs";
@@ -53,6 +55,11 @@ const SIDECAR_TARGETS: SidecarTarget[] = [
     flag: "--analytics-views",
     label: "analytics views",
     file: "analytics-views.sql",
+  },
+  {
+    flag: "--database-settings",
+    label: "database settings (time zone UTC)",
+    file: "database-settings.sql",
   },
 ];
 

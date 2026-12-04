@@ -45,6 +45,8 @@ export * from "./core/types";
  */
 export async function createPaymentIntent(
   params: PaymentIntentParams,
+  /** The gateway call's whole wait; the gateway module's own bound when omitted. */
+  timeoutMs?: number,
 ): Promise<PaymentIntent> {
   const { paymentGateway, isMockPayment } = params;
 
@@ -68,7 +70,7 @@ export async function createPaymentIntent(
       "UNSUPPORTED_GATEWAY",
     );
   }
-  return createRazorpayOrder(params);
+  return createRazorpayOrder(params, timeoutMs);
 }
 
 /**

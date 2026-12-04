@@ -122,6 +122,16 @@ ALTER TABLE "AppointmentOccurrence"
   VALIDATE CONSTRAINT "occurrence_confirmed_requires_consultant_chk";
 
 -- SPLIT
+-- The refund choice and the one move of a make-up are recorded on the missed
+-- session: a row that was neither voided nor host-cancelled carries neither.
+ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_replacement_stamps_on_miss";
+-- SPLIT
+ALTER TABLE "AppointmentOccurrence" ADD CONSTRAINT "occurrence_replacement_stamps_on_miss"
+  CHECK (("replacementRefundChosenAt" IS NULL AND "replacementMovedAt" IS NULL)
+    OR "voidedAt" IS NOT NULL
+    OR "hostCancelledAt" IS NOT NULL);
+
+-- SPLIT
 -- #747 / #685 — DB-enforced "at most one pending invite per (org, email)".
 -- Prisma's `partialIndexes` is still preview at 7.7.0 (drift bugs
 -- prisma/prisma#29263 / #29415), so the partial unique index ships via this

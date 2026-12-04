@@ -1,7 +1,7 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { createElement, useCallback, useRef, type ReactElement } from "react";
+import { createElement, useMemo, useRef, type ReactElement } from "react";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { isExpectedRefusal } from "@/lib/errors/client-refusal";
@@ -131,30 +131,42 @@ function mintClientIdempotencyKey(): string {
     : `ck_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
+/** The current attempt's key; `forget` ends the attempt so the next call mints a new one. */
+export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
+  forget: () => void;
+};
+
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
  * priced input (window, coupon, credits, org) mints a fresh one, so the server
  * never replays an order minted at another price.
  */
-export function useCheckoutAttemptKey(): (input: CheckoutInput) => string {
+export function useCheckoutAttemptKey(): CheckoutAttemptKey {
   const last = useRef<{ priced: string; key: string } | null>(null);
-  return useCallback((input: CheckoutInput) => {
-    const priced = JSON.stringify([
-      input.appointmentType,
-      input.planId,
-      input.eventId ?? null,
-      input.startsAt ?? null,
-      input.endsAt ?? null,
-      input.schedulingPeriodStartsAt ?? null,
-      input.discountCode ?? null,
-      input.useReferralCredits === true,
-      input.organizationId ?? null,
-      input.renewsSubscriptionId ?? null,
-    ]);
-    if (last.current?.priced !== priced) {
-      last.current = { priced, key: mintClientIdempotencyKey() };
-    }
-    return last.current.key;
+  return useMemo(() => {
+    const keyFor = (input: CheckoutInput) => {
+      const priced = JSON.stringify([
+        input.appointmentType,
+        input.planId,
+        input.eventId ?? null,
+        input.startsAt ?? null,
+        input.endsAt ?? null,
+        input.schedulingPeriodStartsAt ?? null,
+        input.discountCode ?? null,
+        input.useReferralCredits === true,
+        input.organizationId ?? null,
+        input.renewsSubscriptionId ?? null,
+      ]);
+      if (last.current?.priced !== priced) {
+        last.current = { priced, key: mintClientIdempotencyKey() };
+      }
+      return last.current.key;
+    };
+    return Object.assign(keyFor, {
+      forget: () => {
+        last.current = null;
+      },
+    });
   }, []);
 }
 

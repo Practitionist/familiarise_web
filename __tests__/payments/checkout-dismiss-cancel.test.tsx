@@ -26,6 +26,7 @@ jest.mock("../../lib/auth-client", () => ({
 
 import React, { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import { render } from "@testing-library/react";
 import RazorpayCheckout from "../../app/checkout/components/RazorpayCheckout";
 import type { CheckoutInput } from "../../schemas/checkout";
 
@@ -174,4 +175,42 @@ it("passes a resumed order's amount and currency to the price-change notice, ope
   });
   expect(Razorpay).not.toHaveBeenCalled();
   act(() => root.unmount());
+});
+
+it("hands a refused checkout's whole body to the page, so a typed refusal can carry its figures", async () => {
+  const refusal = {
+    error: "The price changed because your discount code changed.",
+    errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
+    code: "DISCOUNT_PRICE_CHANGED",
+    newTotalPaise: 200_000,
+    currency: "INR",
+    discountRemoved: true,
+    totalUnchanged: false,
+  };
+  const answer = {
+    ok: false,
+    status: 409,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => refusal,
+  };
+  global.fetch = jest.fn().mockResolvedValue(answer);
+  const refused = jest.fn();
+  const page = render(
+    <RazorpayCheckout
+      checkoutData={{} as CheckoutInput}
+      onPaymentSuccess={jest.fn()}
+      onPaymentError={refused}
+    />,
+  );
+
+  await act(async () => page.getByRole("button").click());
+
+  expect(refused).toHaveBeenCalledTimes(1);
+  expect(refused).toHaveBeenCalledWith({
+    description: refusal.error,
+    code: "DISCOUNT_PRICE_CHANGED",
+    errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
+    body: refusal,
+  });
+  page.unmount();
 });

@@ -2,7 +2,9 @@
  * Releases one held top-up's OPERATOR hold, and only that hold: another
  * top-up's hold on the same earnings stays. Refused until the top-up is paid,
  * while another top-up on the payment is still unpaid, and while a refund or a
- * dispute on the payment is still open.
+ * dispute on the payment is still open. A top-up a released seat's share
+ * already counts is settled inside that share, in the share's transaction; a
+ * top-up recorded before a lost dispute's figure comes off by that figure.
  */
 
 import {
@@ -12,18 +14,111 @@ import {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
-import {
-  OWED_ALREADY_HELD_PREFIX,
-  releaseEarningsHolds,
-} from "@/lib/payments/payouts/earnings-holds";
+import { releaseEarningsHolds } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import { OpsRefusal } from "./ops-refusal-error";
+import {
+  TOP_UP_NETTED_PREFIX,
+  TOP_UP_SETTLED_PREFIX,
+} from "@/lib/payments/operations/top-up-attribution";
 import { topUpStatuses } from "./needs-human";
+
+/**
+ * In the transaction that records a released seat's share: every held top-up
+ * on the payment whose door key `counts` (a unit the share already includes)
+ * is settled inside the share, once, so it offers no refund of its own; its
+ * hold is then released wherever its release door would release it. The
+ * decision reads the obligation itself, never the balance, which reads as
+ * nothing while a lost dispute's figure is awaited.
+ */
+export async function settleTopUpsIntoSeatShareTx(
+  tx: Tx,
+  paymentId: string,
+  args: { counts: (doorKey: string) => boolean; cause: string },
+): Promise<void> {
+  const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+  const settled: string[] = [];
+  for (const s of (await topUpStatuses(tx, [paymentId])).values()) {
+    const doorKey = s.ref.slice(prefix.length);
+    if (s.unpaid <= 0 || !args.counts(doorKey)) continue;
+    await recordSystemEvent({
+      db: tx,
+      strict: true,
+      category: "PAYMENT",
+      severity: "INFO",
+      message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${args.cause}), so it is not refunded again`,
+      context: {
+        paymentId,
+        ref: s.ref,
+        settledPaise: s.unpaid,
+        cause: args.cause,
+      },
+      correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
+    });
+    settled.push(s.ref);
+  }
+  for (const ref of settled) {
+    try {
+      await releaseTopUpHold(tx, ref, null);
+    } catch (err) {
+      // Refused as its door would refuse it: the row stays listed until an operator releases it.
+      if (!(err instanceof OpsRefusal)) throw err;
+    }
+  }
+}
+
+/**
+ * In the transaction that records a lost dispute's figure, for a seat another
+ * door already released: what the bank returned and no owed marker absorbed
+ * comes off the payment's held top-ups, oldest first, once per dispute. Every
+ * one was sized before this figure, so the learner ends with the share and no
+ * more, whether it was recorded while the dispute was open or awaiting its
+ * figure. An incident's refund stays whole.
+ */
+export async function netHeldTopUpsOfDisputeReturnTx(
+  tx: Tx,
+  paymentId: string,
+  args: { disputeRowId: string; returnedPaise: number },
+): Promise<void> {
+  let left = args.returnedPaise;
+  if (left <= 0) return;
+  const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+  const oldestFirst = [...(await topUpStatuses(tx, [paymentId])).values()].sort(
+    (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+  for (const s of oldestFirst) {
+    if (left <= 0) break;
+    const doorKey = s.ref.slice(prefix.length);
+    if (s.unpaid <= 0 || doorKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)) {
+      continue;
+    }
+    const nettedPaise = Math.min(left, s.unpaid);
+    await recordSystemEvent({
+      db: tx,
+      strict: true,
+      category: "PAYMENT",
+      severity: "INFO",
+      message: `The bank returned ${rupees(nettedPaise)} of the ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} through a dispute, so ${rupees(s.unpaid - nettedPaise)} of it is left to refund`,
+      context: {
+        paymentId,
+        ref: s.ref,
+        nettedPaise,
+        disputeRowId: args.disputeRowId,
+      },
+      correlationId: `${TOP_UP_NETTED_PREFIX}${s.ref}:${args.disputeRowId}`,
+    });
+    left -= nettedPaise;
+  }
+}
 
 export async function releaseTopUpHold(
   tx: Tx,
   correlationId: string,
-  actorUserId: string,
+  actorUserId: string | null,
 ): Promise<{ paymentId: string; released: number }> {
   const paymentId = correlationId.startsWith(OWED_ALREADY_HELD_PREFIX)
     ? correlationId.slice(OWED_ALREADY_HELD_PREFIX.length).split(":")[0]
@@ -33,6 +128,12 @@ export async function releaseTopUpHold(
     : undefined;
   if (!status) {
     throw new OpsRefusal("TOP_UP_NOT_FOUND", "This top-up was not found.", 404);
+  }
+  if (status.awaitsFigure) {
+    throw new OpsRefusal(
+      "TOP_UP_UNPAID",
+      "This top-up waits for the amount the bank took on a dispute. Its hold stays until that figure is recorded and the top-up is paid.",
+    );
   }
   if (status.owed > 0) {
     throw new OpsRefusal(

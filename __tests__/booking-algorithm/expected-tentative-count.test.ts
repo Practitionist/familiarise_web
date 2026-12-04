@@ -2,6 +2,7 @@
  * #1012 — expectedTentativeSlotCount stale-tab reschedule precondition.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 
