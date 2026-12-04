@@ -3,23 +3,32 @@
  * UNAPPLIED_RECEIPTS and listed on Stuck work; its refund event, or refund discovery when the event is lost,
  * reverses that entry once and closes the row, which keeps its finding. A capture parked for not being in INR is
  * refunded in its own currency and touches no rupee entry. A redelivery adds nothing, and a refund that fails
- * moves nothing.
+ * moves nothing. Two deliveries racing apply one refund once, Postgres refuses an over-refund, and a refund of a
+ * payment that is not parked takes the path it always took.
  */
 import prisma from "../../../lib/prisma";
 import {
   capturedOn,
   deliverSigned,
   gatewayId,
-  gatewayOrders,
   gatewayRefund,
   refundEventOf,
   SEAT_PRICE,
   signWebhooksWithSuiteSecret,
   storedRefundRows,
-  unappliedQueueItems,
-  webinarHold,
 } from "./harness-webhook";
+import {
+  expectFindingKept,
+  expectHandled,
+  findingsOf,
+  listedFor,
+  parkedRupeeCapture,
+  parkedUsdCapture,
+  reversalsSince,
+  unappliedHeldPaise,
+} from "./harness-parked";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
+import { seedConsultee } from "./harness";
 import { gatewayReads } from "./harness-edges";
 
 jest.mock("next/server", () =>
@@ -50,72 +59,10 @@ jest.mock("../../../lib/compliance/dpdp", () =>
 );
 
 import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 
 signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
-
-const MIN = 60_000;
-
-/** What UNAPPLIED_RECEIPTS holds across every capture: credits less debits, in paise. */
-async function unappliedHeldPaise(): Promise<number> {
-  const sums = await prisma.ledgerEntry.groupBy({
-    by: ["direction"],
-    where: { account: { kind: "UNAPPLIED_RECEIPTS" } },
-    _sum: { amountPaise: true },
-  });
-  const of = (direction: "CREDIT" | "DEBIT") =>
-    Number(sums.find((s) => s.direction === direction)?._sum.amountPaise ?? 0);
-  return of("CREDIT") - of("DEBIT");
-}
-
-/** Journals posted since `since` that take money out of UNAPPLIED_RECEIPTS. */
-const reversalsSince = (since: Date) =>
-  prisma.ledgerTransaction.count({
-    where: {
-      postedAt: { gte: since },
-      entries: {
-        some: {
-          direction: "DEBIT",
-          account: { kind: "UNAPPLIED_RECEIPTS" },
-        },
-      },
-    },
-  });
-
-const findingsOf = (gatewayPaymentId: string) =>
-  prisma.systemEvent.findMany({
-    where: { correlationId: `unapplied-capture:${gatewayPaymentId}` },
-    orderBy: { createdAt: "asc" },
-    select: { message: true, context: true },
-  });
-
-const listedFor = async (gatewayPaymentId: string) =>
-  (await unappliedQueueItems()).filter((i) => i.id === gatewayPaymentId);
-
-/** Every stored delivery of the refund was handled: none deferred for a re-drive, none errored. */
-async function expectHandled(gatewayRefundId: string, deliveries: number) {
-  const rows = await storedRefundRows(gatewayRefundId);
-  expect(rows).toHaveLength(deliveries);
-  for (const row of rows) {
-    expect(row).toMatchObject({ processed: true, error: null });
-  }
-}
-
-/** A ₹500 capture on an order no row names, parked and listed; `held` is what UNAPPLIED_RECEIPTS held before it. */
-async function parkedRupeeCapture() {
-  const held = await unappliedHeldPaise();
-  const { payment, event } = capturedOn(gatewayId("order_unmatched"));
-  await deliverSigned(event);
-  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
-  expect(await listedFor(payment.id)).toHaveLength(1);
-  return { payment, held };
-}
-
-/** The finding is kept, still naming the capture it was written for. */
-async function expectFindingKept(gatewayPaymentId: string, reason: string) {
-  const [first] = await findingsOf(gatewayPaymentId);
-  expect(first?.context).toMatchObject({ gatewayPaymentId, reason });
-}
 
 beforeEach(() => {
   gatewayReads.listRefunds.mockReset();
@@ -196,33 +143,10 @@ it("a dashboard refund whose event never arrives is found by refund discovery an
   await expectFindingKept(payment.id, "NO_MATCHING_ORDER");
 });
 
-/** A ₹500 webinar seat whose capture the gateway reports in USD, parked on its order. */
-async function parkedUsdCapture(orderStatus: "PENDING" | "EXPIRED") {
-  const seat = await webinarHold({
-    startsAt: new Date(Date.now() + 120 * MIN),
-    expiresAt: new Date(Date.now() + 5 * MIN),
-    paymentStartedAt: new Date(Date.now() - MIN),
-  });
-  seatedOn.push(seat.appointmentId);
-  const captured = gatewayOrders.get(seat.order.paymentIntent);
-  if (!captured) throw new Error("no gateway payment for the seat");
-  captured.currency = "USD";
-  await deliverSigned(seat.event(new Date()));
-  if (orderStatus === "EXPIRED") {
-    // The abandoned sweep lapses the hold on its own clock.
-    await prisma.payment.update({
-      where: { id: seat.order.id },
-      data: { paymentStatus: "EXPIRED" },
-    });
-  }
-  expect(await listedFor(seat.paymentId)).toHaveLength(1);
-  return { seat, captured };
-}
-
 it.each(["PENDING", "EXPIRED"] as const)(
   "a USD capture parked on an order left %s: its dashboard refund in USD closes the row, books no Refund row and touches no rupee entry",
   async (orderStatus) => {
-    const { seat, captured } = await parkedUsdCapture(orderStatus);
+    const { seat, captured } = await parkedUsdCapture(orderStatus, seatedOn);
     const since = new Date();
     const refund = gatewayRefund(captured, captured.amount, "processed");
 
@@ -248,3 +172,102 @@ it.each(["PENDING", "EXPIRED"] as const)(
     await expectFindingKept(seat.paymentId, "NOT_INR");
   },
 );
+
+it("two deliveries of one processed refund racing each other apply it once", async () => {
+  const { payment, held } = await parkedRupeeCapture();
+  const since = new Date();
+  const refund = gatewayRefund(payment, SEAT_PRICE, "processed");
+  const deliver = () =>
+    handleRefundCreated(
+      refund.id,
+      payment.order_id,
+      SEAT_PRICE,
+      "INR",
+      "processed",
+      payment.id,
+      {},
+      true,
+    );
+
+  // Each delivery runs the webhook's handler in its own Serializable transaction, at the same time.
+  await Promise.all([deliver(), deliver()]);
+  await deliverSigned(refundEventOf(payment, refund));
+
+  expect(await unappliedHeldPaise()).toBe(held);
+  expect(await reversalsSince(since)).toBe(1);
+  expect(
+    await prisma.parkedCaptureRefund.count({
+      where: { gatewayRefundId: refund.id },
+    }),
+  ).toBe(1);
+  expect(await listedFor(payment.id)).toEqual([]);
+});
+
+it("a speed change on a parked capture's refund is handled, not deferred", async () => {
+  const { payment } = await parkedRupeeCapture();
+  const refund = gatewayRefund(payment, SEAT_PRICE, "pending");
+  await deliverSigned(refundEventOf(payment, refund));
+
+  await deliverSigned({
+    ...refundEventOf(payment, { ...refund, speed_processed: "instant" }),
+    event: "refund.speed_changed",
+  });
+
+  const rows = await storedRefundRows(refund.id);
+  expect(rows.map((r) => r.eventId.split(":")[0]).sort()).toEqual([
+    "refund.created",
+    "refund.speed_changed",
+  ]);
+  await expectHandled(refund.id, 2);
+});
+
+describe("a refund of a payment that is not parked takes the path it always took", () => {
+  it("a refund of a gateway payment nothing holds is still deferred", async () => {
+    const { payment } = capturedOn(gatewayId("order_unparked"));
+    const refund = gatewayRefund(payment, SEAT_PRICE, "processed");
+
+    await deliverSigned(refundEventOf(payment, refund));
+
+    const [row] = await storedRefundRows(refund.id);
+    expect(row).toMatchObject({ processed: false, error: null });
+    expect(
+      await prisma.parkedCaptureRefund.count({
+        where: { gatewayRefundId: refund.id },
+      }),
+    ).toBe(0);
+  });
+
+  it("a refund of a booking's captured payment is recorded on its Refund row", async () => {
+    const { payment } = capturedOn(gatewayId("order_booked"));
+    const buyer = await seedConsultee();
+    const row = await prisma.payment.create({
+      data: {
+        amount: BigInt(SEAT_PRICE),
+        originalAmount: BigInt(SEAT_PRICE),
+        paymentMethod: "card",
+        paymentIntent: payment.order_id,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        gatewayPaymentId: payment.id,
+        userId: buyer.userId,
+        legs: { create: { source: "CARD", amountPaise: BigInt(SEAT_PRICE) } },
+      },
+    });
+    const refund = gatewayRefund(payment, 20_000, "pending");
+
+    await deliverSigned(refundEventOf(payment, refund));
+
+    await expectHandled(refund.id, 1);
+    expect(
+      await prisma.refund.findMany({
+        where: { paymentId: row.id },
+        select: { refundId: true, status: true },
+      }),
+    ).toEqual([{ refundId: refund.id, status: "PENDING" }]);
+    expect(
+      await prisma.parkedCaptureRefund.count({
+        where: { gatewayRefundId: refund.id },
+      }),
+    ).toBe(0);
+  });
+});
