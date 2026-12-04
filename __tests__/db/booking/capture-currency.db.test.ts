@@ -170,6 +170,17 @@ async function expectParkedForUsd(
       }),
     },
   ]);
+  expect(
+    await prisma.parkedCapture.findUnique({
+      where: { gatewayPaymentId: seat.paymentId },
+      select: { paymentId: true, reason: true, currency: true, status: true },
+    }),
+  ).toEqual({
+    paymentId: seat.order.id,
+    reason: "NOT_INR",
+    currency: "USD",
+    status: "OPEN",
+  });
   // USD minor units are not paise: nothing, not even the gateway fee, is posted to the INR ledger.
   expect(await journalsOf(seat)).toBe(0);
 }

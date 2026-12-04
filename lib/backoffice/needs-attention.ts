@@ -23,9 +23,8 @@ import {
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
 import {
-  UNAPPLIED_CAPTURE_PREFIX,
+  capturedAmountText,
   UNAPPLIED_CAPTURE_STATE,
-  unappliedCaptureFindingSchema,
 } from "@/lib/payments/webhooks/unapplied-capture";
 
 /** Oldest rows shown per queue, and newest rows when the queue holds more. */
@@ -53,6 +52,16 @@ export interface AttentionLink {
   path: string;
 }
 
+/** The one action a row offers in place: a parked capture's refund to source. */
+export interface ParkedCaptureRefundAction {
+  kind: "parkedCaptureRefund";
+  gatewayPaymentId: string;
+  /** What the capture still holds, in its own currency, e.g. "₹500.00". */
+  heldText: string;
+  /** A refund is pending at the gateway, so the button is disabled. */
+  pending: boolean;
+}
+
 export interface AttentionItem {
   id: string;
   state: string;
@@ -61,6 +70,7 @@ export interface AttentionItem {
   attempts: number | null;
   lastError: string | null;
   links: AttentionLink[];
+  action?: ParkedCaptureRefundAction;
 }
 
 export interface AttentionItems {
@@ -143,6 +153,32 @@ function splitWindow(rows: KeyedItem[], total: number): AttentionItems {
 const before = (now: Date, ms: number) => new Date(now.getTime() - ms);
 const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
+interface ParkedCaptureListed {
+  gatewayPaymentId: string;
+  gatewayOrderId: string;
+  reason: keyof typeof UNAPPLIED_CAPTURE_STATE;
+  currency: string;
+  amountMinor: number;
+  refundedMinor: number;
+  status: string;
+  refunds: { amountMinor: number }[];
+}
+
+/** "Refund of ₹500.00 pending at the gateway" while one is in flight, else why it was parked. */
+function parkedCaptureState(c: ParkedCaptureListed): string {
+  if (c.status !== "REFUND_PENDING") return UNAPPLIED_CAPTURE_STATE[c.reason];
+  const pendingMinor = c.refunds.reduce((sum, r) => sum + r.amountMinor, 0);
+  return `Refund of ${capturedAmountText(pendingMinor, c.currency)} pending at the gateway`;
+}
+
+/** What was captured on which order, and what already went back. */
+function parkedCaptureLine(c: ParkedCaptureListed): string {
+  const captured = `${capturedAmountText(c.amountMinor, c.currency)} captured on order ${c.gatewayOrderId || "(none)"}`;
+  return c.refundedMinor > 0
+    ? `${captured}; ${capturedAmountText(c.refundedMinor, c.currency)} already refunded`
+    : captured;
+}
+
 const tracePayment = (id: string): AttentionLink => ({
   label: "Entity trace",
   path: `trace?kind=payment&id=${encodeURIComponent(id)}`,
@@ -356,51 +392,64 @@ const SOURCES: readonly AttentionSource[] = [
     key: "unappliedCaptures",
     label: "Captures no booking can take",
     money: true,
-    note: "Parked once per gateway payment and never refunded automatically. There is no refund action here yet: refund it at the gateway dashboard; it stays listed.",
+    note: "Parked once per gateway payment and never refunded on their own. Refund to source returns what is still held to the card or UPI it came from; a row leaves when the gateway says its refund is processed.",
     read: async (now) => {
-      const where: Prisma.SystemEventWhereInput = {
-        correlationId: { startsWith: UNAPPLIED_CAPTURE_PREFIX },
+      const where: Prisma.ParkedCaptureWhereInput = {
+        status: { in: ["OPEN", "REFUND_PENDING"] },
       };
       const { rows, total } = await windowOf(
         (order, take) =>
-          prisma.systemEvent.findMany({
+          prisma.parkedCapture.findMany({
             where,
             orderBy: [{ createdAt: order }, { id: order }],
             take,
             select: {
-              correlationId: true,
-              message: true,
-              context: true,
+              gatewayPaymentId: true,
+              gatewayOrderId: true,
+              paymentId: true,
+              reason: true,
+              currency: true,
+              amountMinor: true,
+              refundedMinor: true,
+              status: true,
               createdAt: true,
+              refunds: {
+                where: { status: "PENDING" },
+                select: { amountMinor: true },
+              },
             },
           }),
-        () => prisma.systemEvent.count({ where }),
+        () => prisma.parkedCapture.count({ where }),
       );
       return splitWindow(
-        rows.map((e) => {
-          const finding = unappliedCaptureFindingSchema.parse(e.context);
-          return {
-            key: e.createdAt.getTime(),
-            item: {
-              id: (e.correlationId ?? "").slice(
-                UNAPPLIED_CAPTURE_PREFIX.length,
+        rows.map((c) => ({
+          key: c.createdAt.getTime(),
+          item: {
+            id: c.gatewayPaymentId,
+            state: parkedCaptureState(c),
+            ageMs: now.getTime() - c.createdAt.getTime(),
+            attempts: null,
+            lastError: parkedCaptureLine(c),
+            links: c.paymentId
+              ? [
+                  {
+                    label: "Payment",
+                    path: `payments/${encodeURIComponent(c.paymentId)}`,
+                  },
+                  tracePayment(c.paymentId),
+                ]
+              : [],
+            action: {
+              kind: "parkedCaptureRefund",
+              gatewayPaymentId: c.gatewayPaymentId,
+              heldText: capturedAmountText(
+                c.amountMinor - c.refundedMinor,
+                c.currency,
               ),
-              state: UNAPPLIED_CAPTURE_STATE[finding.reason],
-              ageMs: now.getTime() - e.createdAt.getTime(),
-              attempts: null,
-              lastError: lastError(e.message),
-              links: finding.paymentId
-                ? [
-                    {
-                      label: "Payment",
-                      path: `payments/${encodeURIComponent(finding.paymentId)}`,
-                    },
-                    tracePayment(finding.paymentId),
-                  ]
-                : [],
+              pending: c.status === "REFUND_PENDING",
             },
-          };
-        }),
+          },
+        })),
         total,
       );
     },

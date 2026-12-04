@@ -1,7 +1,8 @@
 /**
  * A capture no booking can take is parked once, on Postgres: a ₹500 capture whose order no row names puts its
- * cash in UNAPPLIED_RECEIPTS under the gateway payment id, writes one operator finding keyed on that id, is
- * listed once on Stuck work, is never refunded, and a redelivery or the sweeper's re-drive writes nothing new.
+ * cash in UNAPPLIED_RECEIPTS under the gateway payment id, holds it in one ParkedCapture row, writes one operator
+ * finding keyed on that id, is listed once on Stuck work, is never refunded by itself, and a redelivery or the
+ * sweeper's re-drive writes nothing new.
  */
 import prisma from "../../../lib/prisma";
 import {
@@ -99,6 +100,31 @@ it("parks a ₹500 capture that matches no order once, lists it once, and never 
   expect(
     await prisma.payment.count({ where: { gatewayPaymentId: payment.id } }),
   ).toBe(0);
+  // One row holds the capture for its refund to source, written with the journal and the finding.
+  const held = await prisma.parkedCapture.findMany({
+    where: { gatewayPaymentId: payment.id },
+    select: {
+      gatewayOrderId: true,
+      paymentId: true,
+      reason: true,
+      currency: true,
+      amountMinor: true,
+      refundedMinor: true,
+      status: true,
+    },
+  });
+  expect(held).toHaveLength(1);
+  expect(held).toMatchObject([
+    {
+      gatewayOrderId: orderId,
+      paymentId: null,
+      reason: "NO_MATCHING_ORDER",
+      currency: "INR",
+      amountMinor: PRICE_PAISE,
+      refundedMinor: 0,
+      status: "OPEN",
+    },
+  ]);
 
   const listed = (await unappliedQueueItems()).filter(
     (i) => i.id === payment.id,
