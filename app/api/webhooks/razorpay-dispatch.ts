@@ -264,7 +264,7 @@ async function dispatchCapturedPayment(params: {
         method,
       );
       return "applied";
-    default:
+    default: {
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
       const outcome = await handlePaymentSuccess(
         orderId,
@@ -277,6 +277,7 @@ async function dispatchCapturedPayment(params: {
         },
       );
       return isParkedOutcome(outcome) ? outcome : "applied";
+    }
   }
 }
 

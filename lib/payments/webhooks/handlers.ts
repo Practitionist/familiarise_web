@@ -89,7 +89,6 @@ import {
   isCaptureParked,
   isParkedNotInrCapture,
   parkUnappliedCapture,
-  type ParkedCaptureOutcome,
 } from "@/lib/payments/webhooks/unapplied-capture";
 import {
   normalizeLegacySlotKeys,
@@ -179,7 +178,8 @@ export {
 };
 
 type PaymentSuccessTxResult =
-  | { outcome: ParkedCaptureOutcome }
+  | { outcome: "parked_unapplied" }
+  | { outcome: "parked_not_inr" }
   | {
       outcome: "amount_mismatch";
       paymentId: string;
