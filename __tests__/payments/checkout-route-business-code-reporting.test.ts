@@ -85,6 +85,7 @@ import {
   BookingRuleError,
   SlotTakenError,
 } from "../../lib/booking/booking-rule-error";
+import { DiscountPriceChangedError } from "../../lib/payments/pricing/discount-price-changed-error";
 
 function checkoutRequest(body: Record<string, unknown> = {}) {
   return new NextRequest("https://x.test/api/checkout", {
@@ -159,6 +160,33 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
     expect(getErrorToast("EVENT_FULL_ERROR").description).toContain(
       "Notify me on the event page",
     );
+  });
+
+  it("answers a code that no longer gives the quoted total with the new total in the body", async () => {
+    handleCheckout.mockRejectedValue(
+      new DiscountPriceChangedError(200_000, "INR", true),
+    );
+
+    const res = await POST(checkoutRequest());
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body).toMatchObject({
+      errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
+      code: "DISCOUNT_PRICE_CHANGED",
+      newTotalPaise: 200_000,
+      currency: "INR",
+      discountRemoved: true,
+      error:
+        "The price changed because your discount code changed. Check the new total before you pay. Your card was not charged.",
+    });
+    const { discountPriceChangedSchema } = jest.requireActual<
+      typeof import("../../schemas/checkout")
+    >("../../schemas/checkout");
+    expect(discountPriceChangedSchema.safeParse(body).success).toBe(true);
+    const context = soleCaptureContext();
+    expect(context.level).toBe("info");
+    expect(context.tags?.expected).toBe("true");
   });
 
   // #1834 — the class batch refusals keep BOOKING_RULE_ERROR and add their own code.

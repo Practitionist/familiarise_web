@@ -2,9 +2,10 @@
  * @jest-environment node
  */
 
-// The checkout commit spends a code's use only while the code is still the one
-// pricing read: active, unexpired and worth the same on this order. An order
-// already minted is resumed without reading the code again.
+// The checkout commit spends a code's use only while the code still gives the buyer the
+// total the order was priced at. A code that is disabled, expired, deleted or worth a
+// different amount is refused with the order's new total, and nothing is written. An
+// order already minted is resumed without reading the code again.
 
 jest.mock("../../lib/prisma", () =>
   jest.requireActual("../fixtures/checkout-pricing-world").prismaOnPricingTx(),
@@ -34,8 +35,17 @@ import {
   arrangeMarketplaceSubscription,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
+import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-const LIST_PAISE = 299_047;
+/** A ₹2,000 plan at a 20% fee on an unregistered platform: no GST on the order. */
+const LIST_PAISE = 200_000;
+/**
+ * The most the platform funds on this order: the ₹400 fee less the ₹70.80 gateway estimate.
+ * A 25% code asks for ₹500 and takes ₹329.20, so the buyer is quoted ₹1,670.80.
+ */
+const FLOOR_PAISE = 32_920;
+const QUOTED_PAISE = LIST_PAISE - FLOOR_PAISE;
+
 const checkout: CheckoutInput = {
   appointmentType: "SUBSCRIPTION",
   planId: "plan-1",
@@ -44,22 +54,26 @@ const checkout: CheckoutInput = {
   discountCode: "SAVE",
 };
 
-/** The stored code as pricing reads it: 10% off, no cap, no expiry, unlimited uses. */
-const tenPercent = {
+/** The stored code as pricing reads it: 25% off, no cap, no expiry, unlimited uses. */
+const quarterOff = {
   id: "dc-1",
   isActive: true,
   expiresAt: null as Date | null,
   maxUses: null as number | null,
   currentUses: 0,
   discountType: "PERCENTAGE",
-  discountValue: 10,
+  discountValue: 25,
   maxDiscount: null as number | null,
   currency: "INR",
 };
-type StoredCode = typeof tenPercent;
+type StoredCode = typeof quarterOff;
+const flat = (paise: number): Partial<StoredCode> => ({
+  discountType: "FIXED_AMOUNT",
+  discountValue: paise,
+});
 
 /** The row every read of the code answers with; null once the code is deleted. */
-let stored: StoredCode | null = tenPercent;
+let stored: StoredCode | null = quarterOff;
 
 type Priced = Awaited<ReturnType<typeof calculateAmountAndValidate>>;
 
@@ -77,60 +91,112 @@ const commit = (priced: Priced, request: CheckoutInput = checkout) =>
     { payment: { id: "pay-new", amount: priced.amount, expiresAt: null } },
   );
 
-/** Paise the priced order took off its list price for the code. */
-const codeDiscountOf = (priced: Priced) =>
-  priced.originalAmount +
-  priced.taxAmount -
-  priced.amount -
-  priced.creditsApplied;
+/** Prices the order with the code as `atPricing`, then stores `change` before the commit. */
+async function pricedThenChanged(
+  atPricing: Partial<StoredCode>,
+  change: Partial<StoredCode> | null,
+  request: CheckoutInput = checkout,
+): Promise<Priced> {
+  stored = { ...quarterOff, ...atPricing };
+  const priced = await calculateAmountAndValidate(request, "buyer");
+  expect(priced.discountCodeId).toBe("dc-1");
+  stored = change ? { ...stored, ...change } : null;
+  return priced;
+}
+
+/** The commit refused with the price-changed 409 carrying `body`, and wrote nothing for the code. */
+async function expectPriceChanged(
+  committing: Promise<unknown>,
+  body: { newTotalPaise: number; discountRemoved: boolean },
+) {
+  await expect(committing).rejects.toMatchObject({
+    httpStatus: 409,
+    code: "DISCOUNT_PRICE_CHANGED",
+    currency: "INR",
+    ...body,
+  });
+  expect(tx.discountCode.update).not.toHaveBeenCalled();
+  expect(applyCredits).not.toHaveBeenCalled();
+}
 
 beforeEach(() => {
-  stored = tenPercent;
+  stored = quarterOff;
   tx.discountCode.findUnique.mockImplementation(async () => stored);
   arrangeMarketplaceSubscription(LIST_PAISE);
 });
 
-describe("a code that changed between the pricing read and the commit", () => {
+describe("a code that can no longer be used at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode> | null]>([
     ["disabled", {}, { isActive: false }],
     ["past its expiry", {}, { expiresAt: new Date(Date.now() - 1_000) }],
-    ["re-valued to 15%", {}, { discountValue: 15 }],
-    ["given a lower cap", {}, { maxDiscount: 5_000 }],
     [
-      "changed to a fixed amount",
-      {},
-      { discountType: "FIXED_AMOUNT", discountValue: 10_000 },
-    ],
-    [
-      "moved to another currency",
-      { discountType: "FIXED_AMOUNT", discountValue: 10_000 },
+      "a fixed amount moved to another currency",
+      flat(30_000),
       { currency: "USD" },
     ],
     ["deleted", {}, null],
   ])(
-    "is refused with 409 DISCOUNT_NOT_APPLICABLE when %s, and its use is not spent",
+    "is refused when %s, with the ₹2,000 the order costs without it, and its use is not spent",
     async (_label, atPricing, change) => {
-      stored = { ...tenPercent, ...atPricing };
-      const priced = await calculateAmountAndValidate(checkout, "buyer");
-      expect(priced.discountCodeId).toBe("dc-1");
-      expect(codeDiscountOf(priced)).toBeGreaterThan(0);
+      const priced = await pricedThenChanged(atPricing, change);
+      expect(priced.amount).toBeLessThan(LIST_PAISE);
 
-      stored = change ? { ...stored, ...change } : null;
-
-      await expect(commit(priced)).rejects.toMatchObject({
-        httpStatus: 409,
-        code: "DISCOUNT_NOT_APPLICABLE",
+      await expectPriceChanged(commit(priced), {
+        newTotalPaise: LIST_PAISE,
+        discountRemoved: true,
       });
-      expect(tx.discountCode.update).not.toHaveBeenCalled();
-      expect(applyCredits).not.toHaveBeenCalled();
     },
   );
 
-  it("is still refused as exhausted when another buyer took its last use", async () => {
-    stored = { ...tenPercent, maxUses: 1 };
-    const priced = await calculateAmountAndValidate(checkout, "buyer");
+  it("is refused when disabled even if it took nothing off the order", async () => {
+    const priced = await pricedThenChanged(flat(0), { isActive: false });
+    expect(priced.amount).toBe(LIST_PAISE);
 
-    stored = { ...stored, currentUses: 1 };
+    await expectPriceChanged(commit(priced), {
+      newTotalPaise: LIST_PAISE,
+      discountRemoved: true,
+    });
+  });
+});
+
+describe("a code edited so the buyer's total changes", () => {
+  it.each<[string, Partial<StoredCode>, number]>([
+    ["a flat ₹300, so ₹1,700", flat(30_000), 170_000],
+    ["10%, so ₹1,800", { discountValue: 10 }, 180_000],
+    ["a ₹50 cap, so ₹1,950", { maxDiscount: 5_000 }, 195_000],
+  ])(
+    "is refused when 25%% becomes %s, and its use is not spent",
+    async (_label, change, newTotalPaise) => {
+      const priced = await pricedThenChanged({}, change);
+      expect(priced.amount).toBe(QUOTED_PAISE);
+
+      await expectPriceChanged(commit(priced), {
+        newTotalPaise,
+        discountRemoved: false,
+      });
+    },
+  );
+
+  it("carries the new total net of the referral credit the order was priced with", async () => {
+    const withCredits = { ...checkout, useReferralCredits: true };
+    tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
+    // 10% takes ₹200; ₹129.20 of credit fills the rest of the floor: ₹1,670.80 to pay.
+    const priced = await pricedThenChanged(
+      { discountValue: 10 },
+      { isActive: false },
+      withCredits,
+    );
+    expect(priced.creditsApplied).toBe(12_920);
+    expect(priced.amount).toBe(QUOTED_PAISE);
+
+    await expectPriceChanged(commit(priced, withCredits), {
+      newTotalPaise: LIST_PAISE - 12_920,
+      discountRemoved: true,
+    });
+  });
+
+  it("is still refused as exhausted when another buyer took its last use", async () => {
+    const priced = await pricedThenChanged({ maxUses: 1 }, { currentUses: 1 });
 
     await expect(commit(priced)).rejects.toMatchObject({
       httpStatus: 409,
@@ -140,20 +206,37 @@ describe("a code that changed between the pricing read and the commit", () => {
   });
 });
 
-describe("a code that prices the order the same at the commit", () => {
+describe("on a GST-registered platform", () => {
+  runAsRegisteredPlatform();
+
+  // 18% GST on the discounted price; the floor is the ₹400 fee less ₹83.55 on ₹2,360.
+  it("quotes ₹1,986.59 and refuses a flat ₹300 with ₹2,006.00, GST included", async () => {
+    const priced = await pricedThenChanged({}, flat(30_000));
+    expect(priced.amount).toBe(198_659);
+    expect(priced.taxAmount).toBe(30_304);
+
+    await expectPriceChanged(commit(priced), {
+      newTotalPaise: 200_600,
+      discountRemoved: false,
+    });
+  });
+
+  it("refuses a disabled code with the ₹2,360.00 the order costs without it", async () => {
+    const priced = await pricedThenChanged({}, { isActive: false });
+    expect(priced.amount).toBe(198_659);
+
+    await expectPriceChanged(commit(priced), {
+      newTotalPaise: 236_000,
+      discountRemoved: true,
+    });
+  });
+});
+
+describe("a code that gives the buyer the same total at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode>]>([
-    ["an unchanged 10% code", {}, {}],
-    [
-      "an unchanged code the profitability floor caps",
-      { discountValue: 100 },
-      {},
-    ],
+    ["an unchanged 25% code", {}, {}],
     ["an unchanged code its own cap limits", { maxDiscount: 5_000 }, {}],
-    [
-      "an unchanged fixed-amount code",
-      { discountType: "FIXED_AMOUNT", discountValue: 10_000 },
-      {},
-    ],
+    ["an unchanged fixed-amount code", flat(10_000), {}],
     [
       "a code whose expiry is still ahead",
       { expiresAt: new Date(Date.now() + 3_600_000) },
@@ -164,21 +247,13 @@ describe("a code that prices the order the same at the commit", () => {
       { maxUses: 5 },
       { currentUses: 1 },
     ],
-    [
-      "a code re-valued above the same floor",
-      { discountValue: 100 },
-      { discountValue: 50 },
-    ],
+    ["25% edited to a flat ₹500, both held to ₹329.20", {}, flat(50_000)],
+    ["25% edited to 50%, both held to ₹329.20", {}, { discountValue: 50 }],
   ])(
     "commits %s and spends exactly one use",
     async (_label, atPricing, change) => {
-      stored = { ...tenPercent, ...atPricing };
-      const priced = await calculateAmountAndValidate(checkout, "buyer");
-      const discount = codeDiscountOf(priced);
-      expect(discount).toBeGreaterThan(0);
-      expect(discount).toBeLessThan(LIST_PAISE);
-
-      stored = { ...stored, ...change };
+      const priced = await pricedThenChanged(atPricing, change);
+      expect(priced.amount).toBeLessThan(LIST_PAISE);
 
       await expect(commit(priced)).resolves.toEqual({
         actualCreditsApplied: 0,
@@ -192,15 +267,31 @@ describe("a code that prices the order the same at the commit", () => {
     },
   );
 
+  it("commits at the quoted total when the expert is granted a fee waiver after pricing, without reading it", async () => {
+    const priced = await pricedThenChanged({}, {});
+    tx.consultantFeeWaiver.findFirst.mockClear();
+    tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+
+    await expect(commit(priced)).resolves.toMatchObject({
+      actualCreditsApplied: 0,
+    });
+    expect(priced.amount).toBe(QUOTED_PAISE);
+    expect(tx.discountCode.update).toHaveBeenCalledTimes(1);
+    expect(tx.consultantFeeWaiver.findFirst).not.toHaveBeenCalled();
+  });
+
   it("commits an unchanged code on an order that also spends referral credit", async () => {
     const withCredits = { ...checkout, useReferralCredits: true };
     tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
-    const priced = await calculateAmountAndValidate(withCredits, "buyer");
-    expect(priced.creditsApplied).toBeGreaterThan(0);
-    expect(codeDiscountOf(priced)).toBe(29_905);
+    const priced = await pricedThenChanged(
+      { discountValue: 10 },
+      {},
+      withCredits,
+    );
+    expect(priced.creditsApplied).toBe(12_920);
 
     await expect(commit(priced, withCredits)).resolves.toMatchObject({
-      actualCreditsApplied: priced.creditsApplied,
+      actualCreditsApplied: 12_920,
     });
     expect(tx.discountCode.update).toHaveBeenCalledTimes(1);
     expect(applyCredits).toHaveBeenCalledTimes(1);
@@ -233,7 +324,7 @@ it("resumes an order already minted with the code without reading the code again
   ]);
 
   // The code is disabled after the order was minted.
-  stored = { ...tenPercent, isActive: false };
+  stored = { ...quarterOff, isActive: false };
   tx.discountCode.findUnique.mockClear();
 
   const { reusable, supersede } = await findReusablePendingOrderPayment(

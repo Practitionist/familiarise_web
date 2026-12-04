@@ -1,10 +1,11 @@
 /**
- * A code disabled after the pricing read is refused by the booking commit: the
- * checkout answers 409, no payable order or booking is left, and the code's use
- * is not spent.
+ * A code that stops giving the quoted total after the pricing read is refused by
+ * the booking commit: the checkout answers 409 with the order's new total, no
+ * payable order or booking is left, and the code's use is not spent.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { currentGstRegime } from "../../../lib/payments/tax/gst-regime";
 import { futureAt, seedHost } from "./harness";
 import {
   consultationCheckout,
@@ -32,7 +33,12 @@ const gateway = () =>
 
 beforeEach(() => jest.clearAllMocks());
 
-it("a code disabled by another transaction after pricing is refused at the commit and its use is not spent", async () => {
+/** What the ₹1,000 consultation costs with no code: 18% GST is added only while registered. */
+const noCodeTotalPaise = () =>
+  100_000 + (currentGstRegime() === "REGISTERED" ? 18_000 : 0);
+
+/** A published ₹1,000 consultation, a buyer, and a 10% code with all ten uses left. */
+async function seedCodedCheckout(expiresAt: Date | null = null) {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "Coded consultation");
@@ -44,34 +50,29 @@ it("a code disabled by another transaction after pricing is refused at the commi
       discountType: "PERCENTAGE",
       discountValue: 10,
       maxUses: 10,
+      expiresAt,
     },
   });
-  // The gateway order is minted between the pricing read and the commit.
-  const mintedOrderId = `order_${randomUUID()}`;
-  gateway().createPaymentIntent.mockImplementationOnce(async () => {
-    await prisma.discountCode.update({
-      where: { id: code.id },
-      data: { isActive: false },
-    });
-    return { id: mintedOrderId, client_secret: null };
-  });
-
-  await expect(
+  const checkout = () =>
     handleCheckout(
       {
         ...consultationCheckout(
           plan.id,
           futureAt(6, 10),
-          `disabled-${randomUUID()}`,
+          `coded-${randomUUID()}`,
         ),
         discountCode: code.code,
       },
       buyer.userId,
-    ),
-  ).rejects.toMatchObject({ httpStatus: 409, code: "DISCOUNT_NOT_APPLICABLE" });
+    );
+  return { plan, buyer, code, checkout };
+}
 
-  // Pricing accepted the code, so the refusal came after the order was minted.
-  expect(gateway().createPaymentIntent).toHaveBeenCalledTimes(1);
+/** Nothing payable or booked is left for the buyer, and the code kept every use. */
+async function expectNothingWritten(
+  seeded: Awaited<ReturnType<typeof seedCodedCheckout>>,
+) {
+  const { plan, buyer, code } = seeded;
   expect(
     await prisma.payment.count({
       where: {
@@ -88,6 +89,36 @@ it("a code disabled by another transaction after pricing is refused at the commi
       where: { consultationPlanId: plan.id },
     }),
   ).toBe(0);
+  const codeAfter = await prisma.discountCode.findUniqueOrThrow({
+    where: { id: code.id },
+    select: { currentUses: true },
+  });
+  expect(codeAfter.currentUses).toBe(0);
+}
+
+it("a code disabled by another transaction after pricing is refused at the commit with the full price, and its use is not spent", async () => {
+  const seeded = await seedCodedCheckout();
+  const { code } = seeded;
+  // The gateway order is minted between the pricing read and the commit.
+  const mintedOrderId = `order_${randomUUID()}`;
+  gateway().createPaymentIntent.mockImplementationOnce(async () => {
+    await prisma.discountCode.update({
+      where: { id: code.id },
+      data: { isActive: false },
+    });
+    return { id: mintedOrderId, client_secret: null };
+  });
+
+  await expect(seeded.checkout()).rejects.toMatchObject({
+    httpStatus: 409,
+    code: "DISCOUNT_PRICE_CHANGED",
+    newTotalPaise: noCodeTotalPaise(),
+    discountRemoved: true,
+  });
+
+  // Pricing accepted the code, so the refusal came after the order was minted.
+  expect(gateway().createPaymentIntent).toHaveBeenCalledTimes(1);
+  await expectNothingWritten(seeded);
   // The minted order is retired as an EXPIRED tombstone that carries no code.
   const tombstone = await prisma.payment.findFirstOrThrow({
     where: { paymentIntent: mintedOrderId },
@@ -95,10 +126,4 @@ it("a code disabled by another transaction after pricing is refused at the commi
   });
   expect(tombstone.paymentStatus).toBe("EXPIRED");
   expect(tombstone.discountCodeId).toBeNull();
-  const codeAfter = await prisma.discountCode.findUniqueOrThrow({
-    where: { id: code.id },
-    select: { isActive: true, currentUses: true },
-  });
-  expect(codeAfter.isActive).toBe(false);
-  expect(codeAfter.currentUses).toBe(0);
 });

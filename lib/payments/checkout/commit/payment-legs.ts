@@ -3,30 +3,23 @@
 import type { Tx } from "@/lib/prisma";
 import { applyCreditsToPayment, getUserCredits } from "@/lib/referrals/service";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 
-/** The 409 a checkout answers when its code is no longer the one it was priced with. */
-function codeChangedRefusal(what: string): Error {
-  return Object.assign(
-    new Error(
-      `Discount code refused at commit: ${what} after the order was priced`,
-    ),
-    { httpStatus: 409, code: "DISCOUNT_NOT_APPLICABLE" },
-  );
-}
-
 /**
- * Re-reads the priced code on the checkout tx and refuses one that was deleted, disabled,
- * has expired or no longer takes the priced amount off this order; returns its use counts.
+ * Re-reads the priced code on the checkout tx and refuses it, with the order's new total,
+ * unless it is still usable and still gives the buyer the priced total; returns its use counts.
  */
 async function readCodeStillPricingOrder(
   tx: Tx,
   discountCodeId: string,
   input: CheckoutCommitInput,
 ): Promise<{ maxUses: number | null; currentUses: number }> {
+  const { priced } = input;
+  const judgedAt = new Date();
   const liveCode = await tx.discountCode.findUnique({
     where: { id: discountCodeId },
     select: {
@@ -40,16 +33,15 @@ async function readCodeStillPricingOrder(
       currentUses: true,
     },
   });
-  if (!liveCode) throw codeChangedRefusal("the code was deleted");
-  if (!liveCode.isActive) throw codeChangedRefusal("the code was disabled");
-  if (liveCode.expiresAt && new Date() > liveCode.expiresAt) {
-    throw codeChangedRefusal("the code expired");
-  }
-  const { priced } = input;
-  if (!validateDiscountCurrency(liveCode, priced.currency)) {
-    throw codeChangedRefusal("the code's currency changed");
-  }
-  // Pricing lets a code through only when the order's fee funds promo, so that fee is the promo take.
+  const usableCode =
+    liveCode?.isActive &&
+    !(liveCode.expiresAt && judgedAt > liveCode.expiresAt) &&
+    validateDiscountCurrency(liveCode, priced.currency)
+      ? liveCode
+      : null;
+  // Pricing lets a code through only when the order's fee funds promo, so that fee is the
+  // promo take. The credits the order was priced with ride along, held to the room the
+  // live discount leaves under the profitability floor.
   const live = await deriveCheckoutAmount({
     basePaise: priced.originalAmount,
     buyerCountry: priced.buyerCountry,
@@ -57,18 +49,25 @@ async function readCodeStillPricingOrder(
     serviceType: appointmentTypeToServiceType(
       input.validatedData.appointmentType,
     ),
-    discount: liveCode,
+    discount: usableCode,
     promoFeeBps: priced.platformFeeBps,
+    useReferralCredits: priced.creditsApplied > 0,
+    creditCapBps: 10_000,
+    resolveAvailableCreditsPaise: () => priced.creditsApplied,
   });
-  const pricedDiscountPaise =
-    priced.originalAmount +
-    priced.taxAmount -
-    priced.amount -
-    priced.creditsApplied;
-  if (live.discountPaise !== pricedDiscountPaise) {
-    throw codeChangedRefusal("the code's value changed");
+  // The total before referral credits moves one-for-one with the discount, so an edited
+  // code that leaves it equal took the same paise off and the order commits as priced.
+  if (
+    !usableCode ||
+    live.taxedAmount !== priced.amount + priced.creditsApplied
+  ) {
+    throw new DiscountPriceChangedError(
+      live.amount,
+      priced.currency,
+      usableCode === null,
+    );
   }
-  return { maxUses: liveCode.maxUses, currentUses: liveCode.currentUses };
+  return { maxUses: usableCode.maxUses, currentUses: usableCode.currentUses };
 }
 
 export async function settleCheckoutLegs(
@@ -105,7 +104,7 @@ export async function settleCheckoutLegs(
     });
   }
 
-  // A code's use is spent only while the code still prices this order as it was quoted; the
+  // A code's use is spent only while the code still gives the buyer the quoted total; the
   // cap is re-read with it because two checkouts can both pass the pricing read.
   if (discountCodeId) {
     const uses = await readCodeStillPricingOrder(tx, discountCodeId, input);

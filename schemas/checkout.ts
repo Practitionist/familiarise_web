@@ -338,6 +338,17 @@ export const checkoutResponseSchema = z.union([
   checkoutErrorResponseSchema,
 ]);
 
+/** The 409 body of a checkout whose discount code no longer gives the quoted total. */
+export const discountPriceChangedSchema = z.object({
+  code: z.literal("DISCOUNT_PRICE_CHANGED"),
+  /** What the order costs now, in paise. */
+  newTotalPaise: z.number().int().nonnegative(),
+  currency: z.string().min(1),
+  /** True when the code can no longer be used, so the new total carries no code. */
+  discountRemoved: z.boolean(),
+});
+export type DiscountPriceChanged = z.infer<typeof discountPriceChangedSchema>;
+
 // Type exports for use in components
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 export type SearchParams = z.infer<typeof searchParamsSchema>;
