@@ -301,7 +301,8 @@ async function planEventSeats(
       args.releasedAt &&
       p.appointmentId &&
       !unplacedBasis &&
-      (args.kind === "webinar" || ledger)
+      args.kind === "class" &&
+      ledger
     ) {
       released.push({
         appointmentId: p.appointmentId,

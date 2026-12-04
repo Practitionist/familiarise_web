@@ -162,3 +162,80 @@ describe("statements a whole-event door sends do not grow with the roster", () =
     expect(b - a).toBeLessThanOrEqual(2);
   });
 });
+
+describe("a webinar seat on a whole-event door keeps its refundable balance", () => {
+  /** The buyer joined, and paid, five days ago: before every session of the webinar. */
+  const joinedEarly = async (appointmentId: string, paymentId: string) => {
+    const at = new Date(Date.now() - 5 * 24 * HOUR_MS);
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { createdAt: at },
+    });
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId, paymentId },
+      data: { createdAt: at },
+    });
+  };
+
+  it("a ₹500 webinar held 10:00–11:00 and not yet judged, its seats sized at 11:30: ₹500 a seat", async () => {
+    const webinar = await seedWebinar({
+      capacity: 10,
+      price: 50_000,
+      startsAt: new Date(Date.now() - 90 * 60_000),
+    });
+    const { payment } = await seedHeldSeat(webinar, {
+      status: "SUCCEEDED",
+      expiresAt: null,
+    });
+    await joinedEarly(webinar.appointmentId, payment.id);
+
+    // The host's own cancel refuses a session already held; every whole-event door sizes a webinar seat the same way.
+    expect(
+      (await hostCancels(webinar.host, webinar.appointmentId)).status,
+    ).toBe(409);
+    await prisma.$transaction((tx) =>
+      stampWholeEventRefundsOwed(tx, {
+        kind: "webinar",
+        eventId: webinar.webinarId,
+        reason: "host cancelled",
+        releasedAt: new Date(),
+      }),
+    );
+
+    const marker = await prisma.payment.findUniqueOrThrow({
+      where: { id: payment.id },
+      select: { refundOwedPaise: true },
+    });
+    expect(Number(marker.refundOwedPaise)).toBe(50_000);
+  });
+
+  it("a two-session ₹500 webinar with one session held, cancelled by the host: the balance, ₹500", async () => {
+    const webinar = await seedWebinar({
+      capacity: 10,
+      price: 50_000,
+      startsAt: new Date(Date.now() - 3 * 24 * HOUR_MS),
+    });
+    const second = new Date(Date.now() + 3 * 24 * HOUR_MS);
+    await prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId: webinar.appointmentId,
+        ordinal: 2,
+        startsAt: second,
+        endsAt: new Date(second.getTime() + HOUR_MS),
+        isTentative: false,
+        consultantProfileId: webinar.host.consultantProfileId,
+      },
+    });
+    const { payment } = await seedHeldSeat(webinar, {
+      status: "SUCCEEDED",
+      expiresAt: null,
+    });
+    await joinedEarly(webinar.appointmentId, payment.id);
+
+    expect(
+      (await hostCancels(webinar.host, webinar.appointmentId)).status,
+    ).toBe(200);
+
+    expect(await refundedPaise(payment.id)).toBe(50_000);
+  });
+});
