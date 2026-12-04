@@ -197,7 +197,7 @@ describe("a sale returned in stages", () => {
         commercialGrossPaise: 0,
         requestedPaise: 14_287,
       }),
-    ).toEqual({ outcome: "FULLY_CREDITED" });
+    ).toEqual({ outcome: "FULLY_CREDITED", headOverCredited: false });
   });
 
   it("never lets a head pass the invoice's over twenty equal notes, and ends each head on it", () => {
@@ -358,6 +358,18 @@ describe("notes issued under the earlier rules", () => {
       amounts: note(59, 45, 14, 0, 0),
       headOverCredited: true,
     });
+  });
+
+  it("says a head is past the invoice's when the earlier notes already credited the invoice in full", () => {
+    // Twenty earlier notes of 0.59 carried CGST 0.04 and SGST 0.05 each: SGST 1.00 on a 0.90 head.
+    expect(
+      derive(
+        SMALL_INTRA_STATE,
+        1_180,
+        { cgstPaise: 80, sgstPaise: 100, igstPaise: 0 },
+        59,
+      ),
+    ).toEqual({ outcome: "FULLY_CREDITED", headOverCredited: true });
   });
 
   it("credits nothing on a head that is ahead of what is due but within the invoice's, without a finding", () => {
@@ -682,5 +694,44 @@ describe("minting the notes of a staged return", () => {
         db: tx,
       }),
     );
+  });
+
+  it("raises the finding once when a further refund finds the invoice credited in full with a head past the invoice's", async () => {
+    // ₹11.80 with CGST 0.90 and SGST 0.90; twenty earlier notes of 0.59 carried CGST 0.04 and SGST 0.05 each.
+    const { tx, notes, create } = invoiceTx({
+      supplyDate: new Date("2026-10-17T06:00:00Z"),
+      taxableValuePaise: 1_000,
+      cgstPaise: 90,
+      sgstPaise: 90,
+      igstPaise: 0,
+      totalPaise: 1_180,
+    });
+    for (let i = 1; i <= 20; i++) {
+      notes.push({
+        id: `old_${i}`,
+        refundId: `rf_old_${i}`,
+        disputeId: null,
+        isCommercial: false,
+        taxableValuePaise: 50,
+        cgstPaise: 4,
+        sgstPaise: 5,
+        igstPaise: 0,
+        totalPaise: 59,
+      });
+    }
+
+    const first = await mint(tx, "rf_a", 59, BEFORE_CUTOFF);
+    const second = await mint(tx, "rf_b", 59, BEFORE_CUTOFF);
+
+    expect([first, second]).toEqual([
+      { consumerCreditNoteId: null },
+      { consumerCreditNoteId: null },
+    ]);
+    expect(create).not.toHaveBeenCalled();
+    expect(
+      jest
+        .mocked(recordSystemEventSafe)
+        .mock.calls.map(([event]) => event.correlationId ?? null),
+    ).toEqual(["credit-note-head-over:ci_1", null, null]);
   });
 });

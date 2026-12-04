@@ -448,7 +448,11 @@ export type ConsumerCreditNoteDerivation =
       /** A head the earlier notes already credited past the invoice's; it gets nothing here. */
       headOverCredited: boolean;
     }
-  | { outcome: "FULLY_CREDITED" }
+  | {
+      outcome: "FULLY_CREDITED";
+      /** A head the notes already issued credited past the invoice's. */
+      headOverCredited: boolean;
+    }
   | { outcome: "NOTHING_TO_CREDIT" };
 
 const TAX_HEADS = ["cgstPaise", "sgstPaise", "igstPaise"] as const;
@@ -488,9 +492,19 @@ export function deriveConsumerCreditNoteAmounts(params: {
   commercialGrossPaise: number;
   requestedPaise: number;
 }): ConsumerCreditNoteDerivation {
+  const invoiceTax: TaxHeads = {
+    cgstPaise: params.invoiceCgstPaise,
+    sgstPaise: params.invoiceSgstPaise,
+    igstPaise: params.invoiceIgstPaise,
+  };
+  const headOverCredited = TAX_HEADS.some(
+    (head) => params.alreadyCreditedTax[head] > invoiceTax[head],
+  );
   const creditablePaise =
     params.invoiceTotalPaise - params.alreadyCreditedPaise;
-  if (creditablePaise <= 0) return { outcome: "FULLY_CREDITED" };
+  if (creditablePaise <= 0) {
+    return { outcome: "FULLY_CREDITED", headOverCredited };
+  }
 
   const creditedTotalPaise = Math.min(
     Math.max(params.requestedPaise, 0),
@@ -498,18 +512,11 @@ export function deriveConsumerCreditNoteAmounts(params: {
   );
   if (creditedTotalPaise <= 0) return { outcome: "NOTHING_TO_CREDIT" };
 
-  const invoiceTax: TaxHeads = {
-    cgstPaise: params.invoiceCgstPaise,
-    sgstPaise: params.invoiceSgstPaise,
-    igstPaise: params.invoiceIgstPaise,
-  };
   const returnedSoFarPaise = params.alreadyCreditedPaise + creditedTotalPaise;
   const tax: TaxHeads = { cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
   let roomPaise = creditedTotalPaise;
-  let headOverCredited = false;
   for (const head of TAX_HEADS) {
     const credited = params.alreadyCreditedTax[head];
-    if (credited > invoiceTax[head]) headOverCredited = true;
     const duePaise = prorate(
       invoiceTax[head],
       returnedSoFarPaise,
@@ -634,6 +641,34 @@ export async function mintConsumerCreditNote(
     commercialGrossPaise: commercialGross,
     requestedPaise: params.amountPaise,
   });
+  if (derived.outcome !== "NOTHING_TO_CREDIT" && derived.headOverCredited) {
+    // One finding per invoice, under the invoice's row lock: the notes cannot put it right, a person must.
+    const correlationId = `${CREDIT_NOTE_HEAD_OVER_PREFIX}${invoice.id}`;
+    const standing = await tx.systemEvent.findFirst({
+      where: { correlationId },
+      select: { id: true },
+    });
+    if (!standing) {
+      await recordSystemEventSafe({
+        organizationId: null,
+        category: "PAYMENT",
+        severity: "ERROR",
+        message: `Consumer invoice ${invoice.id}: earlier credit notes credited a tax head past the invoice's; later notes credit nothing on that head and the difference needs reconciling`,
+        context: {
+          paymentId: params.paymentId,
+          consumerInvoiceId: invoice.id,
+          invoiceCgstPaise: invoice.cgstPaise,
+          invoiceSgstPaise: invoice.sgstPaise,
+          invoiceIgstPaise: invoice.igstPaise,
+          creditedCgstPaise: sumPaise(taxNotes._sum.cgstPaise),
+          creditedSgstPaise: sumPaise(taxNotes._sum.sgstPaise),
+          creditedIgstPaise: sumPaise(taxNotes._sum.igstPaise),
+        },
+        correlationId,
+        db: tx,
+      });
+    }
+  }
   if (derived.outcome === "FULLY_CREDITED") {
     // Not a silent no-op: the caller believes it reversed money, and an
     // over-credit attempt means a refund and a chargeback both landed on one
@@ -678,34 +713,6 @@ export async function mintConsumerCreditNote(
   }
   if (derived.outcome === "NOTHING_TO_CREDIT") {
     return { consumerCreditNoteId: null };
-  }
-  if (derived.headOverCredited) {
-    // One finding per invoice, under the invoice's row lock: the notes cannot put it right, a person must.
-    const correlationId = `${CREDIT_NOTE_HEAD_OVER_PREFIX}${invoice.id}`;
-    const standing = await tx.systemEvent.findFirst({
-      where: { correlationId },
-      select: { id: true },
-    });
-    if (!standing) {
-      await recordSystemEventSafe({
-        organizationId: null,
-        category: "PAYMENT",
-        severity: "ERROR",
-        message: `Consumer invoice ${invoice.id}: earlier credit notes credited a tax head past the invoice's; later notes credit nothing on that head and the difference needs reconciling`,
-        context: {
-          paymentId: params.paymentId,
-          consumerInvoiceId: invoice.id,
-          invoiceCgstPaise: invoice.cgstPaise,
-          invoiceSgstPaise: invoice.sgstPaise,
-          invoiceIgstPaise: invoice.igstPaise,
-          creditedCgstPaise: sumPaise(taxNotes._sum.cgstPaise),
-          creditedSgstPaise: sumPaise(taxNotes._sum.sgstPaise),
-          creditedIgstPaise: sumPaise(taxNotes._sum.igstPaise),
-        },
-        correlationId,
-        db: tx,
-      });
-    }
   }
   const commercial = isPastGstCreditNoteCutoff(invoice.supplyDate, params.now);
   const amounts = commercial
