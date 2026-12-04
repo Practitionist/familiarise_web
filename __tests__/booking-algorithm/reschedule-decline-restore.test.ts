@@ -30,6 +30,7 @@
  * the restore itself.
  */
 
+import "../fixtures/no-open-dispute";
 import "./setup";
 
 interface SlotRow {

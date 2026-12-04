@@ -121,6 +121,7 @@ jest.mock("../../lib/email/senders/booking", () => ({
     stageEmail(...(a as [])),
 }));
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import prisma from "../../lib/prisma";
 import {
@@ -283,6 +284,41 @@ describe("the rebook door", () => {
       code: "INCIDENT_REMEDY_CLOSED",
     });
     expect(db.appointmentOccurrence.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("a rebook racing a payment dispute", () => {
+  const frozen = () =>
+    jest.requireMock("../../lib/payments/dispute-guard")
+      .bookingIsFrozen as jest.Mock;
+  afterEach(() => frozen().mockResolvedValue(false));
+
+  it("is refused while the booking's payment is disputed, and places nothing", async () => {
+    seed("consultation");
+    frozen().mockResolvedValue(true);
+
+    await expect(rebook()).rejects.toMatchObject({ code: "DISPUTE_ACTIVE" });
+    expect(db.appointmentOccurrence.create).not.toHaveBeenCalled();
+  });
+
+  it("checks at Serializable and runs again when the dispute commits under it", async () => {
+    seed("consultation");
+    const transaction = prisma.$transaction as jest.Mock;
+    const run = transaction.getMockImplementation()!;
+    // The dispute's transaction commits first: this attempt fails to serialise.
+    transaction.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("could not serialize"), { code: "P2034" });
+    });
+    frozen().mockResolvedValue(true);
+
+    await expect(rebook()).rejects.toMatchObject({ code: "DISPUTE_ACTIVE" });
+
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(transaction.mock.calls[1][1]).toMatchObject({
+      isolationLevel: "Serializable",
+    });
+    expect(db.appointmentOccurrence.create).not.toHaveBeenCalled();
+    transaction.mockImplementation(run);
   });
 });
 

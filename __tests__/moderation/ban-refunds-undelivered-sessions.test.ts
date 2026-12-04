@@ -54,6 +54,8 @@ const mockSeat = {
   occurrences: [] as Record<string, unknown>[],
 };
 const mockTx = {
+  // The share's lock on the payment row.
+  $queryRaw: jest.fn(async () => []),
   appointmentOccurrence: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findMany: jest.fn(async () => mockSeat.occurrences),
@@ -91,12 +93,21 @@ const mockTx = {
               disputes: [],
             },
     ),
+    // No owed refund on the payment for the seat's sessions.
+    findUnique: jest.fn(async () => ({
+      refundOwedKey: null,
+      refundOwedPaise: null,
+    })),
+    // The balance the share reads under the payment row's lock: nothing returned yet.
+    findUniqueOrThrow: jest.fn(async () => ({ refunds: [], disputes: [] })),
   },
   refund: { findMany: jest.fn(async () => []) },
   subscription: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
   referralCreditUsage: {
     aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
   },
+  // No held top-up on the payment for the seat's share to settle.
+  systemEvent: { findMany: jest.fn(async () => []) },
 };
 
 const ENGAGEMENT = {

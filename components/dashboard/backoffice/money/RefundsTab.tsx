@@ -12,7 +12,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { targetRefSchema } from "@/lib/backoffice/money-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { callOpsDoor } from "./ops-door";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
+import { callOpsDoor, isProposed, PROPOSED_TOAST } from "./ops-door";
 import { TargetCell } from "./TargetCell";
 import { RefundDoorDialog, type RefundDoor } from "./RefundDoorDialog";
 
@@ -29,6 +32,10 @@ const NeedsHumanList = z.object({
           "credit",
           "held-paid-seat",
           "incident-no-show-claim",
+          "incident-undated-seat",
+          "seat-share-unrecorded",
+          "dispute-figure-mismatch",
+          "dispute-awaiting-figure",
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
@@ -42,6 +49,8 @@ const NeedsHumanList = z.object({
       holdRef: z.string().nullish(),
       releasable: z.boolean().optional(),
       caseId: z.string().nullish(),
+      /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
+      disputeRowId: z.string().nullish(),
       /** Record refs (plan, refund) kept out of the message. */
       details: z.string().nullish(),
       /** An ended credit plan: ops may answer that no credit is owed. */
@@ -71,11 +80,16 @@ function doorFor(item: NeedsHuman) {
     return {
       door: "issue" as const,
       paymentId,
+      topUpRef: item.holdRef ?? undefined,
       amountRupees:
         typeof item.amountPaise === "number"
           ? (item.amountPaise / 100).toFixed(2)
           : undefined,
     };
+  }
+  // A released seat's refund a person sizes: the plain refund door, nothing preset.
+  if (item.kind === "seat-share-unrecorded") {
+    return { door: "issue" as const, paymentId };
   }
   if (item.kind !== "held-paid-seat") {
     return { door: "credits" as const, paymentId };
@@ -106,6 +120,7 @@ export function RefundDoorsPanel() {
     paymentId?: string;
     occurrenceId?: string;
     amountRupees?: string;
+    topUpRef?: string;
   } | null>(
     params.get("door") === "issue" && linkedPayment
       ? { door: "issue", paymentId: linkedPayment }
@@ -115,6 +130,10 @@ export function RefundDoorsPanel() {
   const [closing, setClosing] = useState<string | null>(null);
   // The paid top-up whose hold an operator is releasing.
   const [releasing, setReleasing] = useState<string | null>(null);
+  // The dispute whose deducted figure an operator is recording, and what they typed.
+  const [recording, setRecording] = useState<string | null>(null);
+  const [takenRupees, setTakenRupees] = useState("");
+  const [takenEvidence, setTakenEvidence] = useState("");
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { data } = useQuery({
@@ -188,6 +207,12 @@ export function RefundDoorsPanel() {
                   {item.kind !== "support-recommendation" &&
                     // The refund already went; ops review the strike and the earnings by hand.
                     item.kind !== "incident-no-show-claim" &&
+                    // A person decides from the seat's history whether the session is owed.
+                    item.kind !== "incident-undated-seat" &&
+                    // The difference is posted through the money doors after checking both numbers.
+                    item.kind !== "dispute-figure-mismatch" &&
+                    // The figure, not a hand refund, settles a dispute waiting for it.
+                    item.kind !== "dispute-awaiting-figure" &&
                     item.paymentId &&
                     // A settled top-up only waits for its hold release, on the earning.
                     !(
@@ -201,11 +226,25 @@ export function RefundDoorsPanel() {
                       >
                         {item.kind === "held-paid-seat" ||
                         item.kind === "stuck-owed-refund" ||
-                        item.kind === "owed-already-held"
+                        item.kind === "owed-already-held" ||
+                        item.kind === "seat-share-unrecorded"
                           ? "Issue refund"
                           : "Return credits"}
                       </Button>
                     )}
+                  {item.disputeRowId && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setTakenRupees("");
+                        setTakenEvidence("");
+                        setRecording(item.disputeRowId ?? null);
+                      }}
+                    >
+                      Record the amount taken
+                    </Button>
+                  )}
                   {item.releasable && item.holdRef && (
                     <Button
                       size="sm"
@@ -231,11 +270,12 @@ export function RefundDoorsPanel() {
         )}
       </CardContent>
       <RefundDoorDialog
-        key={`${open?.door}-${open?.paymentId ?? ""}-${open?.occurrenceId ?? ""}`}
+        key={`${open?.door}-${open?.paymentId ?? ""}-${open?.occurrenceId ?? ""}-${open?.topUpRef ?? ""}`}
         door={open?.door ?? null}
         presetPaymentId={open?.paymentId}
         presetOccurrenceId={open?.occurrenceId}
         presetAmountRupees={open?.amountRupees}
+        presetTopUpRef={open?.topUpRef}
         onClose={() => setOpen(null)}
       />
       {releasing !== null && (
@@ -258,6 +298,56 @@ export function RefundDoorsPanel() {
             setReleasing(null);
           }}
         />
+      )}
+      {recording !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRecording(null)}
+          title="Record the amount the bank took"
+          description="Copy the amount deducted from the gateway's dispute page. The dispute is then settled on it once, and the refund owed goes out less that amount."
+          confirmLabel="Record amount"
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            const body = recordDeductionBody({
+              rupees: takenRupees,
+              evidence: takenEvidence,
+              reason: reason ?? "",
+            });
+            if ("error" in body) throw new Error(body.error);
+            const res = await callOpsDoor(
+              `/api/admin/disputes/${recording}/deduction`,
+              body,
+            );
+            toast({
+              title: isProposed(res) ? PROPOSED_TOAST : "Amount recorded",
+            });
+            void queryClient.invalidateQueries({
+              queryKey: ["money-refund-needs"],
+            });
+            setRecording(null);
+          }}
+        >
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="taken-rupees">Amount taken (₹)</Label>
+              <Input
+                id="taken-rupees"
+                inputMode="decimal"
+                value={takenRupees}
+                onChange={(e) => setTakenRupees(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="taken-evidence">Where you read it</Label>
+              <Input
+                id="taken-evidence"
+                value={takenEvidence}
+                onChange={(e) => setTakenEvidence(e.target.value)}
+                placeholder="Razorpay dashboard, dispute page, amount deducted"
+              />
+            </div>
+          </div>
+        </ConfirmDialog>
       )}
       {closing !== null && (
         <ConfirmDialog

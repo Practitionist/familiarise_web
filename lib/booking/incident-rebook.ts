@@ -8,6 +8,11 @@
  * and the refund step re-reads doneAt under that lock.
  */
 
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  bookingIsFrozen,
+  DISPUTE_FREEZE_REFUSAL,
+} from "@/lib/payments/dispute-guard";
 import type { Prisma } from "@prisma/client";
 import type { z } from "zod";
 
@@ -518,27 +523,38 @@ export async function rebookIncidentRemedy(args: {
           lockBudget,
         );
         try {
-          return await prisma.$transaction(
-            async (tx) => {
-              await lockHostTimeInTx(
-                tx,
-                slotEntries,
-                () =>
-                  slotUnavailable(
-                    "That time is no longer free for both of you. Pick another time.",
-                  ),
-                // The learner's own time, whoever the expert is.
-                [
-                  {
-                    userId: ctx.userId,
-                    startsAt: ctx.startsAt,
-                    endsAt: ctx.endsAt,
-                  },
-                ],
-              );
-              return commitRebook(tx, ctx);
-            },
-            { timeout: 15_000 },
+          // Serializable, so a payment dispute opened underneath fails this
+          // attempt and the rerun reads the freeze.
+          return await withSerializableRetry(() =>
+            prisma.$transaction(
+              async (tx) => {
+                await lockHostTimeInTx(
+                  tx,
+                  slotEntries,
+                  () =>
+                    slotUnavailable(
+                      "That time is no longer free for both of you. Pick another time.",
+                    ),
+                  // The learner's own time, whoever the expert is.
+                  [
+                    {
+                      userId: ctx.userId,
+                      startsAt: ctx.startsAt,
+                      endsAt: ctx.endsAt,
+                    },
+                  ],
+                );
+                if (
+                  await bookingIsFrozen(tx, {
+                    appointmentId: voided.appointmentId,
+                  })
+                ) {
+                  throw refuse("DISPUTE_ACTIVE", DISPUTE_FREEZE_REFUSAL);
+                }
+                return commitRebook(tx, ctx);
+              },
+              { timeout: 15_000, isolationLevel: "Serializable" },
+            ),
           );
         } finally {
           await unlockSlotInterval(slotLocks);

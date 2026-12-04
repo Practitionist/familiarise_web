@@ -62,7 +62,11 @@ jest.mock("../../lib/prisma", () => {
       })),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    dispute: { findMany: jest.fn(async () => []) },
+    // No dispute on these payments is live or waits for its figure.
+    dispute: {
+      findMany: jest.fn(async () => []),
+      findFirst: jest.fn(async () => null),
+    },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
     consultantEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },

@@ -244,6 +244,7 @@ export type AllocationErrorCode =
   | "PROPOSE_TIMES_REQUIRED" // the expert's bare release of a paid session is answered by proposed times only — 409
   | "NEEDS_ACCEPTANCE" // a re-placed time under 24 hours away needs the other side's acceptance — 409
   | "SESSION_HAS_REMEDY" // a session to be re-planned carries an incident remedy — 409
+  | "DISPUTE_ACTIVE" // the booking's payment is under a dispute, so nothing is placed — 409
   | "USE_RETIME" // a webinar or class with a live seat is re-timed, never re-planned — 409
   | "BOOKING_LOCK_UNAVAILABLE" // the locking service is down; retry shortly — 503
   | "SEARCH_TIMEOUT" // the auto search ran out of time before placing every session — 503

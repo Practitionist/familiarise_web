@@ -674,7 +674,7 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Do not charge back first",
         paragraphs: [
-          "Report a problem before asking your bank to reverse a charge. A chargeback (payment dispute) freezes the amount on both sides, blocks cancelling or rescheduling a one-to-one booking while the chargeback is open, holds back any refund on that payment until the bank decides, and may lead to account suspension. We usually fix billing problems faster than banks do.",
+          "Report a problem before asking your bank to reverse a charge. A chargeback (payment dispute) freezes the amount on both sides, blocks cancelling or rescheduling a one-to-one booking while the chargeback is open, holds back any refund on that payment until the bank decides, and may lead to account suspension. On a plan, the sessions already booked go back to the plan and none can be booked until the bank decides: if the bank decides for us the plan resumes and its end date moves out by the time it was paused, and if it decides for you the plan ends. On a class or webinar, your seat is paused and you can't join sessions until the bank decides; if it decides for you, the seat ends. When a plan or a seat ends this way, we refund any sessions not yet delivered that the bank has not already returned to you. We usually fix billing problems faster than banks do.",
         ],
       },
     ],
@@ -1521,7 +1521,7 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Service complaints vs chargebacks",
         paragraphs: [
-          "Reporting a problem with a booking is a service complaint. A payment dispute (chargeback) is when you ask your bank to reverse a charge. Report a problem first: it's usually faster, and a chargeback freezes the amount and pauses changes to a one-to-one booking.",
+          "Reporting a problem with a booking is a service complaint. A payment dispute (chargeback) is when you ask your bank to reverse a charge. Report a problem first: it's usually faster, and a chargeback freezes the amount, pauses a plan or a class seat, and pauses changes to a one-to-one booking.",
         ],
       },
     ],

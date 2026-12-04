@@ -20,13 +20,6 @@ import { assertEarningStatusTransitionLegal } from "./earning-status";
 
 export type EarningsSide = "consultant" | "org";
 
-/**
- * A held top-up: the correlation id of the event a refund door records when
- * another door's owed refund held its own, and the source of the OPERATOR hold
- * it places (`owed-already-held:<payment>:<door key>`).
- */
-export const OWED_ALREADY_HELD_PREFIX = "owed-already-held:";
-
 export type EarningsHoldDb = Pick<
   Tx,
   "consultantEarnings" | "organizationEarnings" | "earningsHold"

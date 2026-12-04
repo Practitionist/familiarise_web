@@ -471,6 +471,16 @@ function oe(
 const rowOf = (id: string) =>
   [...store.consultantEarnings, ...store.orgEarnings].find((e) => e.id === id);
 
+/** A loss whose gateway figure is the whole disputed amount: a figure-less loss settles nothing until its figure arrives. */
+const loseWithFigure = () =>
+  handleDisputeUpdated(
+    "disp_1",
+    "lost",
+    null,
+    null,
+    Number(store.disputes.find((d) => d.disputeId === "disp_1")?.amountPaise),
+  );
+
 describe("#1020-1 — a dispute hold records the prior status", () => {
   test("tags PENDING and READY rows with their own prior status", async () => {
     seedPayment(10_000);
@@ -597,7 +607,7 @@ describe("FIN-15 — a partial loss leaves the remainder payable", () => {
     store.consultantEarnings.push(ce({ id: "ce_1", refundedShareAmount: 500 }));
     await openDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "REFUNDED",
@@ -710,7 +720,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
     );
     await seedOpenDispute(10_000); // full dispute → factor 1
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(store.consultantEarnings.map((e) => e.status)).toEqual([
       "REFUNDED",
@@ -745,9 +755,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
       throw new Error("P2034 serialization failure");
     });
 
-    await expect(handleDisputeUpdated("disp_1", "lost", null)).rejects.toThrow(
-      /serialization failure/,
-    );
+    await expect(loseWithFigure()).rejects.toThrow(/serialization failure/);
 
     const clawbackPages = recordSystemError.mock.calls
       .map(([payload]) => payload.summary)
@@ -769,7 +777,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
     });
     await seedOpenDispute(5_000); // 50%
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     // Half reversed: the paid share stays PAID with the reversal recorded.
     expect(store.orgEarnings[0]).toMatchObject({

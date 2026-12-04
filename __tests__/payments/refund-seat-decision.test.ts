@@ -20,6 +20,12 @@ type RefundRow = {
 const mockState = {
   refunds: [] as RefundRow[],
   chargedBackPaise: 0,
+  /** The payment's one dispute, when a test sets more than a lost amount. */
+  dispute: null as null | {
+    status: string;
+    amountPaise: number;
+    deductedAmountPaise: number | null;
+  },
   /** What happens while this refund is at the gateway, before its answer. */
   atGateway: null as null | (() => void),
   /** The gateway's answer: its refund id and settlement status. */
@@ -44,7 +50,12 @@ const paymentRow = () => ({
     amountPaise: r.amountPaise,
     status: r.status,
   })),
-  disputes: [{ amountPaise: mockState.chargedBackPaise, status: "LOST" }],
+  disputes: [
+    mockState.dispute ?? {
+      amountPaise: mockState.chargedBackPaise,
+      status: "LOST",
+    },
+  ],
 });
 
 jest.mock("../../lib/db/serializable-retry", () => ({
@@ -184,6 +195,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockState.refunds = [];
   mockState.chargedBackPaise = 0;
+  mockState.dispute = null;
   mockState.atGateway = null;
   mockState.gatewayAnswer = { refundId: "", status: "PENDING" };
 });
@@ -298,6 +310,32 @@ it("counts a lost chargeback toward the returned total", async () => {
 
   expect((await settle("r-100")).seat?.endsSeat).toBe(true);
 });
+
+it.each([
+  [
+    "closed with 400 rupees taken leaves nothing, so the seat ends",
+    { status: "CLOSED", amountPaise: 50_000, deductedAmountPaise: 40_000 },
+    true,
+  ],
+  [
+    "lost for 100 of the 500 rupees disputed leaves 300, so the seat stays",
+    { status: "LOST", amountPaise: 50_000, deductedAmountPaise: 10_000 },
+    false,
+  ],
+  [
+    "closed with no figure recorded counts in full, so the seat ends",
+    { status: "CLOSED", amountPaise: 50_000, deductedAmountPaise: null },
+    true,
+  ],
+])(
+  "counts what the bank took on a dispute: %s",
+  async (_label, dispute, ends) => {
+    mockState.dispute = dispute;
+    reserved("r-100", 10_000, { keepSeatIfPartial: true });
+
+    expect((await settle("r-100")).seat?.endsSeat).toBe(ends);
+  },
+);
 
 it("a keepSeat refund of the whole payment keeps the seat when it settles", async () => {
   reserved("r-500", 50_000, { keepSeat: true });

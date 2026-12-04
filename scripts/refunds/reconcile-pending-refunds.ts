@@ -16,9 +16,7 @@ import {
 } from "@/lib/payments/payouts/reconcile-cursor";
 import prisma, { type Tx } from "../../lib/prisma";
 import {
-  countOwedDriveFailure,
   failRefund,
-  restoreOwedOnFailedRefund,
   resettleOwedOnLateSuccess,
 } from "@/lib/payments/operations/refund-owed";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
@@ -59,7 +57,10 @@ import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
-import { retireSupersededPlaceholderTx } from "../../lib/payments/operations/refund-placeholder";
+import {
+  retireSupersededPlaceholderTx,
+  settleAdoptedLateSuccess,
+} from "../../lib/payments/operations/refund-placeholder";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import {
   discoverGatewayRefunds,
@@ -857,45 +858,21 @@ async function bindGatewayRefundToPlaceholder(
       `Refund id collision across payments while reconciling ${placeholderRowId} -> ${gatewayRefund.refundId}`,
     );
   }
-  const revived = await withSerializableRetry(() =>
+  const gatewaySays =
+    gatewayRefund.status === "SUCCEEDED"
+      ? "processed"
+      : gatewayRefund.status === "FAILED"
+        ? "failed"
+        : "pending";
+  const retired = await withSerializableRetry(() =>
     prisma.$transaction(
-      async (tx) => {
-        const merged = await retireSupersededPlaceholderTx(
-          tx,
-          placeholder,
-          winner.id,
-        );
-        if (merged?.status !== RefundStatus.FAILED) return false;
-        // The gateway's answer in hand, not the winner's stored FAILED, decides.
-        if (nextStatus === RefundStatus.FAILED) {
-          // It inherited its obligation after its failure ran: run those effects now, once.
-          await restoreOwedOnFailedRefund(tx, winner.id);
-          await countOwedDriveFailure(tx, winner.id);
-          return false;
-        }
-        // Still live at the gateway: back to PENDING, where the real-id pass re-checks it.
-        const { count } = await tx.refund.updateMany({
-          where: { id: winner.id, status: RefundStatus.FAILED },
-          data: { status: RefundStatus.PENDING },
-        });
-        return count === 1;
-      },
+      (tx) =>
+        retireSupersededPlaceholderTx(tx, placeholder, winner.id, gatewaySays),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
-  if (revived && nextStatus === RefundStatus.SUCCEEDED) {
-    // Settled at the gateway: the refund webhook's own settle applies it now.
-    const { handleRefundCreated } = await import("@/app/api/webhooks/utils");
-    await handleRefundCreated(
-      gatewayRefund.refundId,
-      cascade.paymentIntent,
-      gatewayRefund.amount,
-      gatewayRefund.currency || "INR",
-      gatewayRefund.status,
-      cascade.gatewayPaymentId ?? undefined,
-      undefined,
-      true,
-    );
+  if (retired?.settlesLate) {
+    await settleAdoptedLateSuccess(winner.id, gatewayRefund.refundId);
   }
   return "superseded";
 }

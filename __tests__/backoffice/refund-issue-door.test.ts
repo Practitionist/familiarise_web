@@ -66,6 +66,7 @@ jest.mock("../../lib/payments/operations/refund", () => {
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/refunds/issue/route";
 import { RefundGatewayError } from "../../lib/payments/operations/refund";
+import { TOP_UP_PRESET_BODY } from "../fixtures/top-up-preset";
 
 it("answers the reserved PENDING refund when the gateway call throws", async () => {
   refundBookingPayment.mockRejectedValueOnce(
@@ -97,4 +98,43 @@ it("answers the reserved PENDING refund when the gateway call throws", async () 
     dedupeKey: "ops:11111111-2222-4333-8444-555555555555",
     settlesOwedByHand: true,
   });
+});
+
+const issue = (body: Record<string, unknown>) =>
+  POST(
+    new NextRequest("https://x.test/api/admin/refunds/issue", {
+      method: "POST",
+      body: JSON.stringify({
+        ...body,
+        idempotencyKey: "21111111-2222-4333-8444-555555555555",
+        reason: "the held session's top-up",
+      }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+
+it("forwards the held top-up the preset names to the writer, which records what it pays", async () => {
+  refundBookingPayment.mockResolvedValueOnce({
+    refundId: "ref_2",
+    amountRefundedPaise: TOP_UP_PRESET_BODY.amountPaise,
+    status: "SUCCEEDED",
+  });
+  const res = await issue({ ...TOP_UP_PRESET_BODY });
+  expect(res.status).toBe(200);
+  expect(refundBookingPayment.mock.calls.at(-1)?.[0]).toMatchObject({
+    paymentId: TOP_UP_PRESET_BODY.paymentId,
+    amountPaise: TOP_UP_PRESET_BODY.amountPaise,
+    settlesOwedByHand: true,
+    paysTopUp: TOP_UP_PRESET_BODY.paysTopUp,
+  });
+});
+
+it("refuses a held top-up of another payment, before any refund", async () => {
+  const calls = refundBookingPayment.mock.calls.length;
+  const res = await issue({
+    ...TOP_UP_PRESET_BODY,
+    paysTopUp: "owed-already-held:pay_2:occ:occ_4:pay:pay_2",
+  });
+  expect(res.status).toBe(400);
+  expect(refundBookingPayment.mock.calls.length).toBe(calls);
 });
