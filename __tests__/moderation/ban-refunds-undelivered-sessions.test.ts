@@ -60,12 +60,26 @@ const mockTx = {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findMany: jest.fn(async () => mockSeat.occurrences),
   },
+  // The released seat's row, read with every seat the share sizes.
   appointmentParticipant: {
-    findUnique: jest.fn(async () => ({
-      createdAt: new Date(0),
-      sessionsPurchased: mockSeat.sessionsPurchased,
-    })),
+    findMany: jest.fn(
+      async ({
+        where,
+      }: {
+        where: { appointmentId: { in: string[] }; userId: { in: string[] } };
+      }) => [
+        {
+          appointmentId: where.appointmentId.in[0],
+          userId: where.userId.in[0],
+          createdAt: new Date(0),
+          holdStartedAt: null,
+          sessionsPurchased: mockSeat.sessionsPurchased,
+        },
+      ],
+    ),
   },
+  // No dispute on the payment.
+  dispute: { findMany: jest.fn(async () => []) },
   appointment: {
     findMany: jest.fn(async () => [
       {
@@ -94,12 +108,9 @@ const mockTx = {
             },
     ),
     // No owed refund on the payment for the seat's sessions.
-    findUnique: jest.fn(async () => ({
-      refundOwedKey: null,
-      refundOwedPaise: null,
-    })),
-    // The balance the share reads under the payment row's lock: nothing returned yet.
-    findUniqueOrThrow: jest.fn(async () => ({ refunds: [], disputes: [] })),
+    findMany: jest.fn(async () => [
+      { id: "pay-seat", refundOwedKey: null, refundOwedPaise: null },
+    ]),
   },
   refund: { findMany: jest.fn(async () => []) },
   subscription: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },

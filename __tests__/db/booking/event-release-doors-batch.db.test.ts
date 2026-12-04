@@ -108,7 +108,9 @@ describe("statements a whole-event door sends do not grow with the roster", () =
     const thirty = await classWithSeats(30);
     const a = await cancelStamp("class", one.cls.classId);
     const b = await cancelStamp("class", thirty.cls.classId);
-    console.log(`class cancel stamp statements: 1 seat ${a}, 30 seats ${b}`);
+    process.stderr.write(
+      `class cancel stamp statements: 1 seat ${a}, 30 seats ${b}\n`,
+    );
     expect(b - a).toBeLessThanOrEqual(2);
   });
 
@@ -117,7 +119,9 @@ describe("statements a whole-event door sends do not grow with the roster", () =
     const thirty = await webinarWithSeats(30);
     const a = await cancelStamp("webinar", one.webinarId);
     const b = await cancelStamp("webinar", thirty.webinarId);
-    console.log(`webinar cancel stamp statements: 1 seat ${a}, 30 seats ${b}`);
+    process.stderr.write(
+      `webinar cancel stamp statements: 1 seat ${a}, 30 seats ${b}\n`,
+    );
     expect(b - a).toBeLessThanOrEqual(2);
   });
 
@@ -134,7 +138,9 @@ describe("statements a whole-event door sends do not grow with the roster", () =
       );
     const a = await quote(one.cls.classId);
     const b = await quote(thirty.cls.classId);
-    console.log(`class preview statements: 1 seat ${a}, 30 seats ${b}`);
+    process.stderr.write(
+      `class preview statements: 1 seat ${a}, 30 seats ${b}\n`,
+    );
     expect(b - a).toBeLessThanOrEqual(2);
   });
 
@@ -158,7 +164,7 @@ describe("statements a whole-event door sends do not grow with the roster", () =
       );
     const a = await end(one);
     const b = await end(thirty);
-    console.log(`class end statements: 1 seat ${a}, 30 seats ${b}`);
+    process.stderr.write(`class end statements: 1 seat ${a}, 30 seats ${b}\n`);
     expect(b - a).toBeLessThanOrEqual(2);
   });
 });
