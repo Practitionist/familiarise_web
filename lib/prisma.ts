@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 
+import { utcPoolConfig } from "./db/utc-session";
 import { moneyResultExtensions } from "./prisma-extensions";
 import { ssoSecretDecryptExtension } from "./prisma-sso-secret-extension";
 import { onNetlify } from "./runtime-host";
@@ -61,7 +62,9 @@ if (onNetlify() && !IS_NEXT_BUILD && !PG_POOL_MAX.success) {
   );
 }
 
-const adapter = new PrismaPg({
+// The adapter rewrites every timestamptz offset to +00:00 (normalize_timestamptz), so it is
+// right only on a UTC session; prisma/sql/database-settings.sql covers the pooler, which drops this.
+const poolConfig = utcPoolConfig({
   // Use pooled connection (DATABASE_URL) for runtime queries to avoid connection exhaustion
   // DIRECT_URL is only for migrations (handled by prisma.config.ts)
   connectionString: process.env.DATABASE_URL,
@@ -80,6 +83,8 @@ const adapter = new PrismaPg({
   // long-lived local dev/jobs.
   ...(PG_POOL_MAX.success ? { max: PG_POOL_MAX.data } : {}),
 });
+
+const adapter = new PrismaPg(poolConfig);
 
 // Slow-query threshold (ms). A query exceeding this is logged via the
 // query-event hook below so hot-path regressions surface in any environment.

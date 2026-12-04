@@ -9,8 +9,8 @@ import { z } from "zod";
 import type { Tx } from "@/lib/prisma";
 import { transitionParticipant } from "@/lib/booking/participants";
 import {
+  disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
-  RETURNED_DISPUTE_STATUSES,
 } from "@/lib/payments/refundable-balance";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
@@ -89,7 +89,7 @@ const KEEP_SEAT: SeatDecision = { endsSeat: false, revocationGeneration: null };
 
 /**
  * Decides a SUCCEEDED refund's seat once, in the Serializable transaction that settled it, counting only SUCCEEDED
- * refunds and lost chargebacks; ending it stamps the seat REFUNDED and writes the payer's revocation intent there too.
+ * refunds and what the bank took through disputes; ending it stamps the seat REFUNDED and writes the payer's revocation intent there too.
  */
 export async function settleRefundSeatTx(
   tx: Tx,
@@ -122,9 +122,7 @@ export async function settleRefundSeatTx(
     payment.refunds
       .filter((r) => r.status === RefundStatus.SUCCEEDED)
       .reduce((sum, r) => sum + r.amountPaise, 0) +
-    payment.disputes
-      .filter((d) => RETURNED_DISPUTE_STATUSES.has(d.status))
-      .reduce((sum, d) => sum + d.amountPaise, 0);
+    payment.disputes.reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
   const endsSeat = seatEndsLeaving(intent, payment.amount - returnedPaise);
   const stamped = await tx.refund.updateMany({
     where: { id: refundRowId, status: RefundStatus.SUCCEEDED },

@@ -52,6 +52,7 @@ beforeAll(() => {
     "ledger-triggers",
     "payment-legs-triggers",
     "analytics-views",
+    "database-settings",
   ]) {
     fs.writeFileSync(path.join(repo, `prisma/sql/${f}.sql`), "");
   }

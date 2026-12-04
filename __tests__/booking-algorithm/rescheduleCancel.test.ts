@@ -401,8 +401,9 @@ function makeMockTx() {
     },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // An event cancel reads the seats it records history for, then reads back what its sweep released.
+      findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // An event cancel reads back the seats its sweep released.
       updateManyAndReturn: jest.fn().mockResolvedValue([]),
     },
     bookingStatusHistory: {
@@ -1739,6 +1740,9 @@ describe("Cancel Route Handler - POST", () => {
           ? [{ userId: "attendee-9" }, { userId: "attendee-left" }]
           : [{ userId: "attendee-9" }],
     );
+    mockTx.appointmentParticipant.findMany.mockResolvedValueOnce([
+      { id: "seat-9", status: "CONFIRMED" },
+    ]);
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
       { userId: "attendee-9", role: "CONSULTEE" },
       { userId: "attendee-late", role: "CONSULTEE" },

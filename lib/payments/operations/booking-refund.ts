@@ -122,9 +122,10 @@ import {
   claimOwedMarker,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
-  type HandSettledOwed,
   type OwedMarkerInput,
 } from "./refund-owed";
+import { type HandSettledOwed } from "./owed-refund-failure";
+import { paysTopUpsTx } from "./top-up-attribution";
 
 import {
   applyCappedEarningReversal,
@@ -1455,6 +1456,10 @@ async function refundInternalFundedPayment(
           handPaise: requested,
           refundableBeforePaise: refundable,
         });
+        const paysTopUps = await paysTopUpsTx(tx, payment.id, input, {
+          handPaise: requested,
+          settled: settledOwed,
+        });
         const refundRow = await tx.refund.create({
           data: {
             paymentId: payment.id,
@@ -1480,6 +1485,7 @@ async function refundInternalFundedPayment(
               source: "internal-funded",
               seatIntent: seatIntentOf(input),
               ...(settledOwed ? { settledOwed } : {}),
+              ...(paysTopUps ? { paysTopUps } : {}),
             } as Prisma.InputJsonValue,
           },
         });

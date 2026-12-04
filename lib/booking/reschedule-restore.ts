@@ -1,3 +1,5 @@
+import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import type { Tx } from "@/lib/prisma";
 import { AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
@@ -127,7 +129,7 @@ function restoreTargetFor(
  * answered a reschedule would otherwise be refunded for a decision a human
  * made. See {@link parkParentForUnrestoredEnding}.
  */
-async function settleParentAfterReschedule(
+export async function settleParentAfterReschedule(
   tx: RestoreTx,
   request: RestorableRequest,
   meta: RestoreMeta,
@@ -269,6 +271,24 @@ export async function restoreRescheduledBooking(
   // actually sits on, not to the one the proposal was opened against.
   // Each row goes back as the release found it: firm, or an unpaid hold.
   const held = await heldAtRelease(tx, request);
+  // A frozen booking takes no session back: the released rows return to the
+  // plan, and the ending costs neither side a reschedule.
+  if (await bookingIsFrozen(tx, { appointmentId: request.appointmentId })) {
+    await transitionOccurrenceCompletion(tx, {
+      actorUserId: meta.actorUserId,
+      reason: meta.reason,
+      where: { id: { in: request.releasedOccurrenceIds } },
+      to: "CANCELLED",
+      fromIn: ["RESCHEDULED"],
+      allowZero: true,
+    });
+    await settleParentAfterReschedule(tx, request, meta);
+    await tx.rescheduleRequest.updateMany({
+      where: { id: request.id, resolutionNote: null },
+      data: { resolutionNote: DISPUTE_FREEZE_REASON },
+    });
+    return 0;
+  }
   let restored = 0;
   for (const isTentative of [false, true]) {
     const ids = request.releasedOccurrenceIds.filter(

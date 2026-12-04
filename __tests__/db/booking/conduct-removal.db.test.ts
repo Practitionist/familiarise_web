@@ -114,6 +114,7 @@ import {
 } from "../../../lib/support/conduct-removal-case";
 import { redriveAccessRevocation } from "../../../lib/stream/access-revocation";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
+import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
 const refundDoor = refundBookingPayment as jest.Mock;
@@ -1057,7 +1058,7 @@ describe("the 72-hour deadline", () => {
     expect(again.lapsed).toBe(0);
   });
 
-  it("refunds exactly the unrefunded remainder: ₹1,000 less ₹250 sent, a failed ₹100 not counted", async () => {
+  it("a ₹1,000 seat with ₹250 refunded at the gateway under no key: nothing is sent, and one item gives a person the facts, a failed ₹100 left out", async () => {
     const { webinar, userId, payment } = await paidSeat();
     await prisma.refund.createMany({
       data: [
@@ -1083,13 +1084,22 @@ describe("the 72-hour deadline", () => {
       now: new Date(Date.now() + 73 * HOUR_MS),
       errors: [],
     });
-    const sent = await prisma.refund.findMany({
+    expect(caseId).toBeTruthy();
+    const sent = await prisma.refund.count({
       where: { paymentId: payment.id, dedupeKey: { not: null } },
-      select: { amountPaise: true, dedupeKey: true },
     });
-    expect(sent.map((r) => [Number(r.amountPaise), r.dedupeKey])).toEqual([
-      [75_000, `conduct-removal:${caseId}:pay:${payment.id}`],
-    ]);
+    expect(sent).toBe(0);
+    const items = await prisma.systemEvent.findMany({
+      where: {
+        correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${payment.id}`,
+      },
+      select: { message: true },
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].message).toContain(
+      "Refunded so far: ₹250.00 under no key.",
+    );
+    expect(items[0].message).toContain("Refundable balance: ₹750.00.");
   });
 
   it("restores a credit-funded seat on the credits rail, under the removal's key", async () => {

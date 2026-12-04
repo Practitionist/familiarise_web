@@ -7,6 +7,7 @@
  * with 409 `USE_RETIME`; a 1:1 booking and an unsold event pass through.
  */
 
+import "../fixtures/no-open-dispute";
 import "./setup";
 
 jest.mock("../../lib/prisma", () => ({

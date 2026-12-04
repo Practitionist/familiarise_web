@@ -33,11 +33,11 @@ import {
   driveRefundOwed,
   failRefund,
   markerFromRow,
-  MAX_REFUND_OWED_ATTEMPTS,
   REFUND_OWED_SELECT,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
 } from "../../../lib/payments/operations/refund-owed";
+import { MAX_REFUND_OWED_ATTEMPTS } from "../../../lib/payments/operations/owed-refund-failure";
 import {
   planEndRefundKey,
   settleCancelledSessions,

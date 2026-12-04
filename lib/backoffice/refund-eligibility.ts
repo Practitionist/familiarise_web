@@ -13,6 +13,7 @@ import {
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
 import { assertRefundReplayMatches } from "@/lib/payments/operations/refund";
+import { topUpDoorKey } from "@/lib/payments/operations/top-up-record";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -163,4 +164,18 @@ export async function assertRefundDoorOpen(
   const refusal = refundDoorRefusal(payment);
   if (refusal) throw new OpsRefusal(refusal.code, refusal.message);
   return null;
+}
+
+/** Refuses a held top-up named on another payment's refund: the writer records it only on its own payment. */
+export function assertTopUpOfPayment(body: {
+  paymentId: string;
+  paysTopUp?: string;
+}): void {
+  if (body.paysTopUp && topUpDoorKey(body.paysTopUp, body.paymentId) === null) {
+    throw new OpsRefusal(
+      "INVALID_BODY",
+      "That held top-up belongs to another payment. Open the refund again from its row.",
+      400,
+    );
+  }
 }

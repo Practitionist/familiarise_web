@@ -26,6 +26,7 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "double-booking:",
   "double-booking-blocked:",
   "capture-unseated-seat:",
+  "unapplied-capture:",
 ] as const;
 
 function likePattern(prefix: string): string {

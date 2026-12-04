@@ -7,6 +7,9 @@ import {
 } from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  disputeAwaitsFigure,
+  disputeReturnedPaise,
+  owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { getAppUrl } from "@/lib/url";
@@ -45,13 +48,23 @@ import {
   seatLedgerFrom,
   seatSessionsByAppointment,
   occurrenceRefundsByPayment,
-  occurrenceRefundsPaise,
+  releasedSeatOwedPaise,
   releasedSeatRefundPaise,
+  returnsUndeliveredSessionsOf,
+  undeliveredSessionsOwedPaise,
   seriesCancelRefundPaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   type SeriesSeat,
 } from "@/lib/booking/class-series";
+import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
+import { rupees } from "./owed-refund-failure";
+import {
+  liveRefundsOf,
+  purposeRecorded,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+  type PaymentRefund,
+} from "./refund-purpose";
 
 /**
  * Whole-event refund: every attendee of a cancelled class or
@@ -70,7 +83,8 @@ export type WholeEventRefundSummary = {
   refundsIssued: number;
   refundedPaise: number;
   childRefundIds: string[];
-  failures: { paymentId: string; error: string }[];
+  /** `waitsForDispute`: the seat's refund is owed and waits for its payment dispute. */
+  failures: { paymentId: string; error: string; waitsForDispute?: true }[];
   /** Seats whose balance was already fully refunded — a re-run, not an error. */
   skippedAlreadyRefunded: number;
   /** Seats stamped owed but left for the retry sweep once the inline bite was spent. */
@@ -219,7 +233,7 @@ async function planEventSeats(
       }
       continue;
     }
-    const balance = refundableBalancePaise(Number(p.amount), p);
+    const balance = owedBalancePaise(Number(p.amount), p);
     const owed = Math.min(
       seatOwedPaise(ledger, p, balance, classEndPaid, unplacedBasis),
       balance,
@@ -482,6 +496,7 @@ export async function refundWholeEventPayments(
       summary.failures.push({
         paymentId: marker.paymentId,
         error: `Payment ${marker.paymentId} has an open dispute (${dispute}); resolve it before refunding`,
+        waitsForDispute: true,
       });
       continue;
     }
@@ -502,10 +517,24 @@ export async function refundWholeEventPayments(
         summary.skippedAlreadyRefunded += 1;
         break;
       case "blocked":
-        summary.failures.push({
-          paymentId: marker.paymentId,
-          error: `Payment ${marker.paymentId} has an open dispute; resolve it before refunding`,
-        });
+        summary.failures.push(
+          outcome.by === "dispute"
+            ? {
+                paymentId: marker.paymentId,
+                error: `Payment ${marker.paymentId} has an open dispute; resolve it before refunding`,
+                waitsForDispute: true,
+              }
+            : outcome.by === "dispute-figure"
+              ? {
+                  paymentId: marker.paymentId,
+                  error: `Payment ${marker.paymentId}: a closed dispute has not reported what the bank took; the refund sweep sends what is left once it does`,
+                  waitsForDispute: true,
+                }
+              : {
+                  paymentId: marker.paymentId,
+                  error: `Payment ${marker.paymentId}: the owed refund changed while it was being sent; the refund sweep sends what is left`,
+                },
+        );
         break;
       case "failed":
         firstError ??= outcome.error;
@@ -544,6 +573,7 @@ export async function refundWholeEventPayments(
 export async function classSeriesLedgers(
   classId: string,
   db: PrismaLike = prisma,
+  now: Date = new Date(),
 ): Promise<Map<string, SeriesSeat>> {
   const payments = await db.payment.findMany({
     where: {
@@ -584,7 +614,6 @@ export async function classSeriesLedgers(
     db,
     placed.map((p) => p.id),
   );
-  const now = new Date();
   for (const p of placed) {
     const seat = seats.find((s) => s.userId === p.userId);
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {
@@ -609,7 +638,9 @@ export async function classSeriesLedgers(
 /**
  * What a seat released at `releasedAt` with nothing refunded is owed for what
  * it was not delivered: every session it holds that had not ended by then,
- * less any refunded on its own, capped at the balance. A null amount is a
+ * less what is owed or paid for any of them under its own key or recorded as
+ * paying a top-up held for one, capped at the balance; a held top-up still owed for one
+ * of those sessions is settled inside it. A null amount is a
  * whole credit restoration. A credit seat delivered part of its sessions is
  * queued for a person in the caller's commit, because the credits rail cannot
  * split, and owes no marker; so does a seat with nothing left to return.
@@ -625,14 +656,28 @@ export async function releasedSeatOwedTx(
       paymentIntent: string;
       createdAt: Date;
       refunds: { amountPaise: number; status: string }[];
-      disputes: { amountPaise: number; status: string }[];
+      disputes: {
+        amountPaise: number;
+        status: string;
+        deductedAmountPaise: number | null;
+      }[];
     };
     releasedAt: Date;
     /** Why the seat was released, for the operator's queue row. */
     cause: string;
+    /** What a lost dispute's return already took off another obligation's owed marker in the caller's transaction. */
+    returnAbsorbedPaise?: number;
   },
 ): Promise<{ amountPaise: number | null } | null> {
-  const { payment } = args;
+  // One share at a time per payment: a refund or marker change on it commits before these reads or waits for this commit.
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${args.payment.id} FOR UPDATE`;
+  const payment = {
+    ...args.payment,
+    ...(await tx.payment.findUniqueOrThrow({
+      where: { id: args.payment.id },
+      select: REFUNDABLE_BALANCE_SELECT,
+    })),
+  };
   const seat = await tx.appointmentParticipant.findUnique({
     where: {
       appointmentId_userId: {
@@ -670,11 +715,94 @@ export async function releasedSeatOwedTx(
     });
     return null;
   }
-  const amountPaise = Math.min(
-    Number(refundPaise) - (await occurrenceRefundsPaise(tx, payment.id)),
-    refundableBalancePaise(Number(payment.amount), payment),
-  );
+  const bankFigurePaise = payment.disputes
+    .filter((d) => !disputeAwaitsFigure(d))
+    .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
+  // A refund on the payment that does not say what it paid for leaves the share to a person: nothing is stamped or held.
+  const refunds = await liveRefundsOf(tx, payment.id);
+  const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
+  if (balancePaise > 0 && !refunds.every(purposeRecorded)) {
+    await reportUnrecordedSeatShareTx(tx, {
+      paymentId: payment.id,
+      appointmentId: args.appointmentId,
+      cause: args.cause,
+      refunds,
+      undeliveredPaise: Number(refundPaise),
+      bankFigurePaise,
+      balancePaise,
+    });
+    return null;
+  }
+  // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
+  const ofSessions = (doorKey: string) =>
+    returnsUndeliveredSessionsOf(doorKey, payment.id);
+  const amountPaise = releasedSeatOwedPaise({
+    undeliveredPaise: Number(refundPaise),
+    sessionsOwedPaise: await undeliveredSessionsOwedPaise(tx, payment.id),
+    payment,
+    // The bank's figure nets the share once, whichever door releases the seat.
+    lessReturnedPaise: Math.max(
+      0,
+      bankFigurePaise - (args.returnAbsorbedPaise ?? 0),
+    ),
+  });
+  // One unit, one obligation: an unpaid held top-up for this seat's own undelivered sessions is inside the share.
+  await settleTopUpsIntoSeatShareTx(tx, payment.id, {
+    counts: ofSessions,
+    cause: args.cause,
+  });
   return amountPaise > 0 ? { amountPaise } : null;
+}
+
+/**
+ * One ops item for a released seat whose payment carries a refund with no
+ * record of what it paid for: the facts a person sizes the seat's refund on.
+ * Written once per payment; nothing is preset.
+ */
+async function reportUnrecordedSeatShareTx(
+  tx: Tx,
+  args: {
+    paymentId: string;
+    appointmentId: string;
+    cause: string;
+    refunds: PaymentRefund[];
+    undeliveredPaise: number;
+    bankFigurePaise: number;
+    balancePaise: number;
+  },
+): Promise<void> {
+  const correlationId = `${SEAT_SHARE_UNRECORDED_PREFIX}${args.paymentId}`;
+  const seen = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (seen) return;
+  const paid = args.refunds
+    .map(
+      (r) =>
+        `${rupees(Number(r.amountPaise))} under ${r.dedupeKey ?? "no key"}`,
+    )
+    .join("; ");
+  const figure =
+    args.bankFigurePaise > 0
+      ? ` The bank took ${rupees(args.bankFigurePaise)} on a dispute.`
+      : "";
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "PAYMENT",
+    severity: "WARN",
+    message: `Payment ${args.paymentId}: the seat was released (${args.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. Refunded so far: ${paid}. Undelivered when released: ${rupees(args.undeliveredPaise)}.${figure} Refundable balance: ${rupees(args.balancePaise)}. Work out what is still owed and refund it by hand.`,
+    context: {
+      paymentId: args.paymentId,
+      appointmentId: args.appointmentId,
+      cause: args.cause,
+      undeliveredPaise: args.undeliveredPaise,
+      bankFigurePaise: args.bankFigurePaise,
+      balancePaise: args.balancePaise,
+    },
+    correlationId,
+  });
 }
 
 /** The dedupe prefix of class-end settlement; each seat's key is `class-end:<classId>:pay:<paymentId>`. */

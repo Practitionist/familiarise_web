@@ -1,8 +1,9 @@
 /**
  * Dispute discovery: pages the gateway's dispute list and hands each dispute
- * the database does not hold, or holds in another status, to the dispute
- * webhook's own handlers. It crosses the vendor boundary: only the gateway
- * knows of a dispute whose webhook never arrived.
+ * the database does not hold, holds in another status, or holds decided with
+ * no deduction recorded, to the dispute webhook's own handlers. It crosses the
+ * vendor boundary: only the gateway knows of a dispute whose webhook never
+ * arrived.
  */
 
 import type { DisputeStatus } from "@prisma/client";
@@ -14,6 +15,7 @@ import { listRazorpayDisputes } from "@/lib/payments/core/razorpay-disputes";
 import {
   isTerminalDisputeChange,
   mapDisputeStatus,
+  recordedDeductionPaise,
 } from "@/lib/payments/dispute-status";
 import {
   errorMessageOf,
@@ -151,17 +153,20 @@ async function updateDispute(
 }
 
 /**
- * The stored status of the page's disputes, and the listed capture ids a
- * payment row holds: the handler reads the gateway only for the others.
+ * The stored status of the page's disputes, the ones holding no recorded
+ * deduction, and the listed capture ids a payment row holds: the handler
+ * reads the gateway only for the others.
  */
 async function readPageRows(page: RazorpayListedDispute[]) {
-  const stored = new Map(
-    (
-      await prisma.dispute.findMany({
-        where: { disputeId: { in: page.map((dispute) => dispute.id) } },
-        select: { disputeId: true, status: true },
-      })
-    ).map((row) => [row.disputeId, row.status]),
+  const rows = await prisma.dispute.findMany({
+    where: { disputeId: { in: page.map((dispute) => dispute.id) } },
+    select: { disputeId: true, status: true, deductedAmountPaise: true },
+  });
+  const stored = new Map(rows.map((row) => [row.disputeId, row.status]));
+  const unrecorded = new Set(
+    rows
+      .filter((row) => row.deductedAmountPaise === null)
+      .map((row) => row.disputeId),
   );
   const unseen = page.filter((dispute) => !stored.has(dispute.id));
   const heldCaptures = new Set(
@@ -176,7 +181,7 @@ async function readPageRows(page: RazorpayListedDispute[]) {
           })
         ).map((row) => row.gatewayPaymentId),
   );
-  return { stored, heldCaptures };
+  return { stored, unrecorded, heldCaptures };
 }
 
 type RememberedDispute = Omit<DiscoveryState["deferred"][number], "id">;
@@ -201,6 +206,8 @@ interface ListedDispute {
   mapped: DisputeStatus | null;
   /** True when the handler would read the gateway for its payment. */
   needsGatewayRead: boolean;
+  /** True when the row holds the listed decided status with no deduction recorded, and the listing carries one to record. */
+  fillsDeduction: boolean;
 }
 
 /** True when the dispute needs no hand-over in this run; counts and remembers why. */
@@ -217,9 +224,12 @@ function passOverDispute(pass: DisputePass, item: ListedDispute): boolean {
     status === mapped &&
     !isTerminalDisputeChange(status, mapped, listed.phase)
   ) {
-    remembered.delete(listed.id);
     run.alreadyKnown++;
-    return true;
+    if (!item.fillsDeduction) {
+      remembered.delete(listed.id);
+      return true;
+    }
+    // Handed over below: the handler's replay path fills the missing figure and changes nothing else.
   }
   // A re-open is adopted from its webhook or the poll of stored disputes, which reads that dispute fresh.
   if (status === "UNDER_REVIEW" && mapped === "NEEDS_RESPONSE") {
@@ -256,8 +266,9 @@ async function handOverDispute(
   const { listed, status, mapped } = item;
   try {
     if (status !== undefined) {
-      if (await updateDispute(listed, status, mapped)) run.updated++;
-      else run.notAdopted++;
+      const moved = await updateDispute(listed, status, mapped);
+      if (moved) run.updated++;
+      else if (!item.fillsDeduction) run.notAdopted++;
     } else if ((await importDispute(listed)) === "imported") {
       run.imported++;
     } else {
@@ -299,15 +310,25 @@ async function handleDisputePage(
     pass.run.errors.push(`Dispute lookup: ${errorMessageOf(error)}`);
     return "unread";
   }
-  const { stored, heldCaptures } = rows;
+  const { stored, unrecorded, heldCaptures } = rows;
   for (const listed of page) {
     const status = stored.get(listed.id);
+    const mapped = mapDisputeStatus(listed.status);
     const item: ListedDispute = {
       listed,
       status,
-      mapped: mapDisputeStatus(listed.status),
+      mapped,
       needsGatewayRead:
         status === undefined && !heldCaptures.has(listed.payment_id),
+      fillsDeduction:
+        mapped !== null &&
+        status === mapped &&
+        unrecorded.has(listed.id) &&
+        recordedDeductionPaise(
+          mapped,
+          listed.amount,
+          listed.amount_deducted ?? null,
+        ) !== null,
     };
     if (passOverDispute(pass, item)) continue;
     if (outOfTime()) return "cut";
