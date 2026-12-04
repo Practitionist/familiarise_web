@@ -1,10 +1,12 @@
 /** 1:1 seeds for the database tier: published hosts, plans, buyers and requests. */
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
   seedConsultee,
+  seedHost,
   type SeededConsultee,
   type SeededHost,
 } from "./harness";
@@ -102,6 +104,71 @@ export async function seedPaidTrialHold(
     },
   });
   return { buyer, trial, payment, startsAt };
+}
+
+/** The first whole hour at least `hours` from now. */
+export const hoursAhead = (hours: number) =>
+  new Date(Math.ceil((Date.now() + hours * HOUR_MS) / HOUR_MS) * HOUR_MS);
+
+/** POST a JSON body to one of an appointment's doors. */
+export function postToAppointment<R>(
+  handler: (
+    request: NextRequest,
+    context: { params: Promise<{ appointmentId: string }> },
+  ) => R,
+  path: string,
+  appointmentId: string,
+  body: unknown,
+): R {
+  return handler(
+    new NextRequest(
+      `http://localhost/api/appointments/${appointmentId}${path}`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+    ),
+    { params: Promise.resolve({ appointmentId }) },
+  );
+}
+
+/** A free trial scheduled five days out, on a host who publishes every hour. */
+export async function seedScheduledFreeTrial(planTitle: string) {
+  // Lazy: the trial booking graph loads only for suites that seed one.
+  const { bookTrialInTx } = await import("../../../lib/trials/book-trial");
+  const host = await seedHost();
+  await publishEveryHour(host);
+  const buyer = await seedBuyer();
+  const plan = await prisma.subscriptionPlan.create({
+    data: {
+      title: planTitle,
+      price: BigInt(400_000),
+      consultantProfileId: host.consultantProfileId,
+      sessionsPerWeek: 1,
+      durationInMonths: 1,
+      sessionDurationInHours: 1,
+      totalSessions: 4,
+      trialEnabled: true,
+      trialDurationMinutes: 30,
+    },
+  });
+  const startsAt = hoursAhead(24 * 5);
+  const trial = await prisma.$transaction((tx) =>
+    bookTrialInTx(tx, {
+      consulteeProfileId: buyer.consulteeProfileId,
+      consultantProfileId: host.consultantProfileId,
+      subscriptionPlanId: plan.id,
+      organizationId: null,
+      consulteeUserId: buyer.userId,
+      consultantUserId: host.userId,
+      paid: false,
+      agreedPricePaise: 0,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 30 * 60_000),
+    }),
+  );
+  return { host, buyer, trial, startsAt };
 }
 
 /** A consultation request awaiting its times (no appointment yet). */

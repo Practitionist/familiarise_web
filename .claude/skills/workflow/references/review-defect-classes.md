@@ -148,7 +148,27 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **How to look for it.** For each fallback in the diff that stands in for a missing value (`?? amountPaise`, a null read as "all" or "none"), list every consumer and mark the ones that clear, net, end or settle something once. For each of those, ask what happens when the real value arrives later: is the step re-run or corrected, or was the stand-in final? `git diff origin/<base>...<head> | grep -nE '^\+.*\?\? |=== null \?'` finds the fallbacks to follow.
 
-## s. A batched path calls a one-item helper per item, and the helper re-reads what the batch already read
+## s. A check made just outside the transaction that authorises the money step
+
+**Pattern.** The last read that says a payout may go runs before, and outside, the transaction whose write authorises the send, so another writer can change what the read saw. Rule: the gating read and the authorising write share one transaction on `tx`, or the write's `WHERE` re-states the read; when the other writer commits at a lower isolation level, take a row lock on what it changes.
+
+**Worked example.** An organisation's payout of ₹8,550.00 (855,000 paise) is eligible at 10:00 IST because the last eligibility read finds no unpaid overage. At 10:01 IST a member retries an unpaid ₹2,000.00 overage (200,000 paise) and it commits. At 10:02 IST the write that stamps the payout's first send runs, because its read was made before 10:01, and ₹8,550.00 goes out, ₹2,000.00 more than the organisation is owed once the overage is netted off.
+
+**Where it bites now.** `processOrgPayoutClaim` (`lib/payments/payouts/org-payout-service.ts`) does it the right way for the destination account, the dispute and refund gates and the `APPROVED` to `PROCESSING` claim: all of them run inside one Serializable `$transaction` on `tx`, and the claim's `updateMany` names the prior status. Its balance read, `holdOrgPayoutOnShortBalance`, runs before that transaction, which is safe only because the balance is advisory: a stale "short" answer leaves the payout `APPROVED`, and a stale "enough" answer lets the claim go on to a send that RazorpayX queues while the balance is low (`queueIfLowBalance: true` on `createPayout`), so neither authorises a send the in-transaction gates refused. A check that can authorise must not be made that way.
+
+**How to look for it.** For each read in the diff that decides whether money may go (an eligibility, a balance, an overage, a hold), find the write that authorises the send and ask whether the read runs on the same `tx`. If it does not, ask whether the write's `WHERE` re-states it, and whether the other writer commits at a lower isolation level than Serializable, in which case look for `SELECT ... FOR UPDATE` on the row it changes. A test that commits the other writer between the read and the write is the proof.
+
+## t. A gateway record's creation time used as its capture time
+
+**Pattern.** A rule that depends on when money was taken reads the gateway record's `created_at`, which is when the payment was started, not when it was captured. Rule: decide time-sensitive money rules on the signed event's own time; a door that only fetches the record treats the capture time as unknown.
+
+**Worked example.** A ₹500.00 (50,000 paise) webinar starts at 10:00 IST. The buyer starts the payment at 09:59 IST and the card is captured at 10:01 IST. Razorpay's payment `created_at` reads 09:59, so a rule written against it sees a sale made before the start. Only the signed `payment.captured` event's own time reads 10:01 and shows the sale was captured after the start.
+
+**Where it bites now.** `captureClock` (`lib/payments/webhooks/capture-time.ts`) takes typed evidence: `signed_event`, the webhook's own event time, which is the capture time, or `payment_started`, which every door that only fetched the payment passes (`app/api/checkout/verify`, `app/api/checkout/verify-signature`, the admin recover door, `scripts/payments/reconcile-payment-status.ts`, each from `gatewayPaymentTime(entity.created_at)` in `schemas/webhooks/razorpay.ts`). A start time puts a capture inside a seat's hold only while the hold is still live; past a lapsed hold and a closed webinar sale it proves a capture late only when the payment started after both, and otherwise the door answers pending until a signed event is stored or 15 minutes pass. A new rule that needs the capture moment reads it through `captureClock`, never from `created_at`. The class enrolment rule still judges a lapsed hold at the door's own time, with no such wait.
+
+**How to look for it.** `git grep -nE 'created_at|gatewayCapturedAt|gatewayPaymentTime' -- lib app` lists where a gateway time enters. For each use in the diff, ask whether the rule is about when the payment was started or when it was captured, and whether the value comes from a signed event or from a fetched record. A test needs a fixture whose start and capture straddle the boundary, as 09:59 and 10:01 do above.
+
+## u. A batched path calls a one-item helper per item, and the helper re-reads what the batch already read
 
 **Pattern.** A batch reads the facts for every item in a fixed number of statements, then on its write branch calls an existing one-item helper per item that begins with its own read of the same facts, so the statement count is fixed only while no item takes the write branch.
 
