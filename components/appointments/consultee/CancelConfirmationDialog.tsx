@@ -34,7 +34,10 @@ import {
   type ShownCancelQuote,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
-import { shownSeatQuote } from "@/lib/appointments/seat-leave-requote";
+import {
+  shownSeatQuote,
+  SUPPORT_DECIDES_SENTENCE,
+} from "@/lib/appointments/seat-leave-requote";
 import { useSeatLeavePreview } from "./useSeatLeavePreview";
 
 interface CancelConfirmationDialogProps {
@@ -180,7 +183,7 @@ export function CancelConfirmationDialog({
     if (seatPreview?.seated) {
       return (
         <>
-          {requoted && (
+          {requoted && !seatPreview.supportDecides && (
             <p className="text-sm font-medium text-amber-700" role="status">
               The refund changed while this was open.{" "}
               {refundNowSentence(
@@ -497,6 +500,13 @@ export function CancelConfirmationDialog({
 export function SeatRefundLine({
   preview,
 }: Readonly<{ preview: Extract<SeatLeavePreview, { seated: true }> }>) {
+  if (preview.supportDecides) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {SUPPORT_DECIDES_SENTENCE}
+      </p>
+    );
+  }
   if (preview.creditRestoresInFull) {
     return (
       <p className="text-muted-foreground text-sm">

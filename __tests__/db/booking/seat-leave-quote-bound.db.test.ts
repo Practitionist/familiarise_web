@@ -153,6 +153,7 @@ describe("a webinar seat", () => {
       expectedRefundPaise: 50_000,
       expectedCreditRestoresInFull: false,
       expectedPaid: true,
+      expectedSupportDecides: false,
     });
     await refundOnRows({ paymentId: payment.id, amountPaise: 10_000 });
 
@@ -208,6 +209,7 @@ describe("a webinar seat", () => {
         refundPct: 100,
         creditRestoresInFull: false,
         paid: true,
+        supportDecides: false,
       },
     });
     expect(
@@ -262,6 +264,7 @@ describe("a webinar seat", () => {
       expectedRefundPaise: 0,
       expectedCreditRestoresInFull: false,
       expectedPaid: false,
+      expectedSupportDecides: false,
     });
     // The capture commits between the preview and the click.
     await prisma.payment.update({
@@ -285,6 +288,7 @@ describe("a webinar seat", () => {
         refundPct: 100,
         creditRestoresInFull: false,
         paid: true,
+        supportDecides: false,
       },
     });
     expect(
@@ -361,6 +365,7 @@ describe("a class seat under way", () => {
       expectedRefundPaise: 700_000,
       expectedCreditRestoresInFull: false,
       expectedPaid: true,
+      expectedSupportDecides: false,
     });
     const next = await prisma.appointmentOccurrence.findUniqueOrThrow({
       where: { id: cls.occurrenceIds[1] },
@@ -434,6 +439,7 @@ describe("a class seat under way", () => {
       expectedRefundPaise: 7_000,
       expectedCreditRestoresInFull: false,
       expectedPaid: true,
+      expectedSupportDecides: false,
     });
     const next = await prisma.appointmentOccurrence.findUniqueOrThrow({
       where: { id: cls.occurrenceIds[6] },

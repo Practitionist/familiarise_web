@@ -73,6 +73,7 @@ const seatQuote = (estimatedRefundPaise: number) => ({
   freeBooking: false,
   paid: true,
   creditRestoresInFull: false,
+  supportDecides: false,
 });
 
 /** The participant DELETE's 409 when the commit would refund another amount. */
@@ -86,6 +87,7 @@ const requoted = (refundPaise: number) => ({
     refundPct: 50,
     creditRestoresInFull: false,
     paid: true,
+    supportDecides: false,
   }),
 });
 const left = { ok: true, status: 200, json: async () => ({ removed: true }) };
@@ -154,7 +156,11 @@ it("a re-quoted leave stays open on the new amount and the second click commits 
     ),
   );
 
-  const shown = { expectedCreditRestoresInFull: false, expectedPaid: true };
+  const shown = {
+    expectedCreditRestoresInFull: false,
+    expectedPaid: true,
+    expectedSupportDecides: false,
+  };
   expect(sent()).toEqual([
     {
       url: "/api/participants/webinar/w-1?userId=u-l",
@@ -216,6 +222,7 @@ it("the class exit shows its refund and sends it on the exit door", async () => 
         expectedRefundPaise: 70_000,
         expectedCreditRestoresInFull: false,
         expectedPaid: true,
+        expectedSupportDecides: false,
       },
     },
   ]);

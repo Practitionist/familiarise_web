@@ -408,8 +408,8 @@ describe("a learner's leave commits only the refund the dialog showed", () => {
       payment: { findFirst: jest.Mock };
     };
   };
+  // The seat's CAS runs inside the transaction the refusal rolls back (pinned on Postgres); nothing after it runs.
   const nothingWritten = () => {
-    expect(release).not.toHaveBeenCalled();
     expect(persistSeatRevocationInTx).not.toHaveBeenCalled();
     expect(stampRefundOwed).not.toHaveBeenCalled();
     expect(stageSeatOpenedNotices).not.toHaveBeenCalled();

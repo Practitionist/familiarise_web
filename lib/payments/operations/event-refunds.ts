@@ -647,30 +647,54 @@ export async function classSeriesLedgers(
  */
 export async function releasedSeatOwedTx(
   tx: Tx,
-  args: {
-    appointmentId: string;
-    userId: string;
-    payment: {
-      id: string;
-      amount: bigint | number;
-      paymentIntent: string;
-      createdAt: Date;
-      refunds: { amountPaise: number; status: string }[];
-      disputes: {
-        amountPaise: number;
-        status: string;
-        deductedAmountPaise: number | null;
-      }[];
-    };
-    releasedAt: Date;
-    /** Why the seat was released, for the operator's queue row. */
-    cause: string;
-    /** What a lost dispute's return already took off another obligation's owed marker in the caller's transaction. */
-    returnAbsorbedPaise?: number;
-  },
+  args: ReleasedSeatArgs,
 ): Promise<{ amountPaise: number | null } | null> {
+  const share = await sizeReleasedSeatShareTx(tx, { ...args, write: true });
+  return share.kind === "owed" ? { amountPaise: share.amountPaise } : null;
+}
+
+/** How a released seat's share comes out: owed (null is a whole credit return), nothing, or left to a person. */
+export type ReleasedSeatShare =
+  | { kind: "owed"; amountPaise: number | null }
+  | { kind: "nothing" }
+  | { kind: "person" };
+
+type ReleasedSeatArgs = {
+  appointmentId: string;
+  userId: string;
+  payment: {
+    id: string;
+    amount: bigint | number;
+    paymentIntent: string;
+    createdAt: Date;
+    refunds: { amountPaise: number; status: string }[];
+    disputes: {
+      amountPaise: number;
+      status: string;
+      deductedAmountPaise: number | null;
+    }[];
+  };
+  releasedAt: Date;
+  /** Why the seat was released, for the operator's queue row. */
+  cause: string;
+  /** What a lost dispute's return already took off another obligation's owed marker in the caller's transaction. */
+  returnAbsorbedPaise?: number;
+  /** The door's own price of the sessions not delivered (a learner's leave prices them at notice); absent, each session not ended by `releasedAt` at its unit. */
+  undeliveredPaise?: number;
+};
+
+/**
+ * {@link releasedSeatOwedTx}'s sizing. With `write`, it takes the payment row
+ * and records what a person must decide; without, it only reads, for a quote.
+ */
+export async function sizeReleasedSeatShareTx(
+  tx: Tx,
+  args: ReleasedSeatArgs & { write: boolean },
+): Promise<ReleasedSeatShare> {
   // One share at a time per payment: a refund or marker change on it commits before these reads or waits for this commit.
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${args.payment.id} FOR UPDATE`;
+  if (args.write) {
+    await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${args.payment.id} FOR UPDATE`;
+  }
   const payment = {
     ...args.payment,
     ...(await tx.payment.findUniqueOrThrow({
@@ -697,8 +721,10 @@ export async function releasedSeatOwedTx(
     sessionsPurchased: seat?.sessionsPurchased,
     releasedAt: args.releasedAt,
   });
+  const undeliveredPaise = args.undeliveredPaise ?? Number(refundPaise);
   if (isFreeCreditIntent(payment.paymentIntent)) {
-    if (deliveredHeld === 0) return { amountPaise: null };
+    if (deliveredHeld === 0) return { kind: "owed", amountPaise: null };
+    if (!args.write) return { kind: "person" };
     await recordSystemEvent({
       db: tx,
       strict: true,
@@ -713,7 +739,7 @@ export async function releasedSeatOwedTx(
       },
       correlationId: `partial-credit:${payment.id}`,
     });
-    return null;
+    return { kind: "person" };
   }
   const bankFigurePaise = payment.disputes
     .filter((d) => !disputeAwaitsFigure(d))
@@ -722,22 +748,23 @@ export async function releasedSeatOwedTx(
   const refunds = await liveRefundsOf(tx, payment.id);
   const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
   if (balancePaise > 0 && !refunds.every(purposeRecorded)) {
+    if (!args.write) return { kind: "person" };
     await reportUnrecordedSeatShareTx(tx, {
       paymentId: payment.id,
       appointmentId: args.appointmentId,
       cause: args.cause,
       refunds,
-      undeliveredPaise: Number(refundPaise),
+      undeliveredPaise,
       bankFigurePaise,
       balancePaise,
     });
-    return null;
+    return { kind: "person" };
   }
   // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
   const ofSessions = (doorKey: string) =>
     returnsUndeliveredSessionsOf(doorKey, payment.id);
   const amountPaise = releasedSeatOwedPaise({
-    undeliveredPaise: Number(refundPaise),
+    undeliveredPaise,
     sessionsOwedPaise: await undeliveredSessionsOwedPaise(tx, payment.id),
     payment,
     // The bank's figure nets the share once, whichever door releases the seat.
@@ -747,11 +774,13 @@ export async function releasedSeatOwedTx(
     ),
   });
   // One unit, one obligation: an unpaid held top-up for this seat's own undelivered sessions is inside the share.
-  await settleTopUpsIntoSeatShareTx(tx, payment.id, {
-    counts: ofSessions,
-    cause: args.cause,
-  });
-  return amountPaise > 0 ? { amountPaise } : null;
+  if (args.write) {
+    await settleTopUpsIntoSeatShareTx(tx, payment.id, {
+      counts: ofSessions,
+      cause: args.cause,
+    });
+  }
+  return amountPaise > 0 ? { kind: "owed", amountPaise } : { kind: "nothing" };
 }
 
 /**

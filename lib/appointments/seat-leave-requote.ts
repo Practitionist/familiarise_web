@@ -1,14 +1,20 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { RefundQuoteChangedSchema } from "@/schemas/appointments";
-import { seatLeaveRequest, type SeatLeavePreview } from "@/schemas/seat-leave";
+import {
+  RefundQuoteChangedSchema,
+  type RefundQuoteChanged,
+} from "@/schemas/appointments";
+import {
+  seatLeaveRequest,
+  type SeatLeavePreview,
+  type ShownSeatQuote,
+} from "@/schemas/seat-leave";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import {
   paymentLandedUnderClick,
   readRefundQuoteChanged,
   refundChangedToast,
-  type ShownCancelQuote,
 } from "./cancel-requote";
 
 export const seatLeavePreviewUrl = (appointmentId: string, exit = false) =>
@@ -23,19 +29,21 @@ export const seatLeavePreviewQueryKey = (
 /** What a leave click binds to: the seat quote shown, or nothing while none can be confirmed. */
 export function shownSeatQuote(
   preview: SeatLeavePreview | undefined,
-): ShownCancelQuote | undefined {
+): ShownSeatQuote | undefined {
   if (!preview?.seated || preview.refused) return undefined;
   return {
     estimatedRefundPaise: preview.estimatedRefundPaise,
     creditRestoresInFull: preview.creditRestoresInFull,
     expectedPaid: preview.paid,
     freeBooking: preview.freeBooking,
+    supportDecides: preview.supportDecides,
   };
 }
 
 /** The seat door's 409 also says whether the seat is paid now. */
 const SeatQuoteChangedSchema = RefundQuoteChangedSchema.extend({
   paid: z.boolean(),
+  supportDecides: z.boolean().default(false),
 });
 
 /** Re-renders an open seat dialog on the server's new terms, so the next click confirms them. */
@@ -54,11 +62,32 @@ function applySeatRefundRequote(
             estimatedRefundPaise: requote.data.refundPaise,
             creditRestoresInFull: requote.data.creditRestoresInFull,
             paid: requote.data.paid,
+            supportDecides: requote.data.supportDecides,
           }
         : prior,
   );
   return updated?.seated ? updated.currency : "INR";
 }
+
+/** The toast for a seat re-quote: the new amount, or that a person now sizes it. */
+function seatRequoteToast(
+  requote: RefundQuoteChanged,
+  body: unknown,
+  currency: string,
+): { title: string; description: string } {
+  const seat = SeatQuoteChangedSchema.safeParse(body);
+  if (seat.success && seat.data.supportDecides) {
+    return {
+      title: "The refund has changed",
+      description: `${SUPPORT_DECIDES_SENTENCE} Check the dialog and confirm again.`,
+    };
+  }
+  return refundChangedToast(requote, currency);
+}
+
+/** What the dialog says when a person sizes the refund for the sessions given up. */
+export const SUPPORT_DECIDES_SENTENCE =
+  "Our support team will work out the refund for the sessions you have not had, and contact you.";
 
 /** `left` released the seat; `requoted` keeps the dialog open on new terms; `closed` ends it without leaving. */
 export type SeatLeaveOutcome = "left" | "requoted" | "closed";
@@ -80,7 +109,7 @@ export async function sendSeatLeave(args: {
   userId: string;
   appointmentId: string | null | undefined;
   exit?: boolean;
-  quote: ShownCancelQuote | undefined;
+  quote: ShownSeatQuote | undefined;
   queryClient: QueryClient;
   toast: Toast;
 }): Promise<SeatLeaveOutcome> {
@@ -103,7 +132,7 @@ export async function sendSeatLeave(args: {
   }
   if (requote) {
     const currency = applySeatRefundRequote(args.queryClient, queryKey, data);
-    args.toast(refundChangedToast(requote, currency));
+    args.toast(seatRequoteToast(requote, data, currency));
     return "requoted";
   }
   if (response.status === 409) {

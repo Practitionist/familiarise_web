@@ -130,6 +130,7 @@ describe("leaving a seat binds the click to the seat quote", () => {
     freeBooking: false,
     paid: true,
     creditRestoresInFull: false,
+    supportDecides: false,
   };
 
   it("confirms with the amount, credit answer and paid state it showed", async () => {
@@ -160,6 +161,7 @@ describe("leaving a seat binds the click to the seat quote", () => {
       creditRestoresInFull: false,
       expectedPaid: true,
       freeBooking: false,
+      supportDecides: false,
     });
   });
 });

@@ -176,6 +176,7 @@ it("a webinar that starts while the leave waits on the lock refuses the full ref
     expectedRefundPaise: 50_000,
     expectedCreditRestoresInFull: false,
     expectedPaid: true,
+    expectedSupportDecides: false,
   });
 
   const answer = await leaveWaitingAcross(
@@ -219,6 +220,7 @@ it("a class whose last session starts while the leave waits refuses the leave", 
     expectedRefundPaise: 0,
     expectedCreditRestoresInFull: false,
     expectedPaid: true,
+    expectedSupportDecides: false,
   });
 
   const answer = await leaveWaitingAcross(

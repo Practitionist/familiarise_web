@@ -13,6 +13,9 @@ export const SeatLeaveBodySchema = CancelAppointmentSchema.pick({
   expectedRefundPaise: true,
   expectedCreditRestoresInFull: true,
   expectedPaid: true,
+}).extend({
+  /** The dialog said a person sizes this refund. */
+  expectedSupportDecides: z.boolean().optional(),
 });
 export type SeatLeaveClick = z.infer<typeof SeatLeaveBodySchema>;
 
@@ -32,6 +35,8 @@ export const SeatLeavePreviewSchema = z.union([
     paid: z.boolean(),
     /** A credit-funded seat gets its credits back whole. */
     creditRestoresInFull: z.boolean(),
+    /** A refund on the payment does not record what it paid for: a person sizes this one. */
+    supportDecides: z.boolean(),
   }),
 ]);
 export type SeatLeavePreview = z.infer<typeof SeatLeavePreviewSchema>;
@@ -42,11 +47,18 @@ export function seatLeaveRequest(args: {
   eventId: string;
   userId: string;
   exit?: boolean;
-  quote?: ShownCancelQuote;
+  quote?: ShownSeatQuote;
 }): { url: string; body: SeatLeaveClick } {
   const query = `userId=${encodeURIComponent(args.userId)}${args.exit ? "&mode=exit" : ""}`;
+  const decider = args.quote?.supportDecides;
   return {
     url: `/api/participants/${args.kind}/${args.eventId}?${query}`,
-    body: shownQuoteBody(args.quote),
+    body: {
+      ...shownQuoteBody(args.quote),
+      ...(decider === undefined ? {} : { expectedSupportDecides: decider }),
+    },
   };
 }
+
+/** The seat quote a leave click binds to: the cancel quote's fields, and whether a person sizes it. */
+export type ShownSeatQuote = ShownCancelQuote & { supportDecides?: boolean };

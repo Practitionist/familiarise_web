@@ -35,6 +35,8 @@ import {
   quoteSeatLeave,
 } from "../../../lib/booking/seat-leave";
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
+import { shownSeatQuote } from "../../../lib/appointments/seat-leave-requote";
+import { seatLeaveRequest } from "../../../schemas/seat-leave";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
 import {
@@ -525,6 +527,13 @@ describe("a verdict with no figure, then the seat ends: an 8,000-rupee seat, 2 o
         userId: seat.userId,
         actorUserId: seat.userId,
         isSelfLeave: true,
+        // The learner confirms the quote shown before the verdict.
+        expected: seatLeaveRequest({
+          kind: "class",
+          eventId: cls.classId,
+          userId: seat.userId,
+          quote: shownSeatQuote(quote),
+        }).body,
       });
       expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(
         quote.estimatedRefundPaise,

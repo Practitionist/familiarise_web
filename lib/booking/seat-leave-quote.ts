@@ -1,17 +1,23 @@
 /**
- * The terms a learner's own seat leave or class exit commits, shared by the
- * preview and the locked commit, and the check that binds the commit to the
- * terms the dialog showed.
+ * The terms a learner's own seat leave or class exit commits, sized by one
+ * function for the preview and the locked commit, and the check that binds the
+ * commit to the terms the dialog showed.
  */
+import type { Tx } from "@/lib/prisma";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { sizeReleasedSeatShareTx } from "@/lib/payments/operations/event-refunds";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
 import { seatCarriesMoney } from "./pending-void-gate";
 import type { SeatRefundPlan } from "./seat-leave";
 
-/** The seat payment fields the terms read: `seatPayment`'s select. */
-type SeatMoney = NonNullable<Parameters<typeof seatCarriesMoney>[0]> &
-  Parameters<typeof owedBalancePaise>[1];
+/** The seat payment fields the sizing reads: `seatPayment`'s select. */
+type SeatLeavePayment = Parameters<
+  typeof sizeReleasedSeatShareTx
+>[1]["payment"] &
+  NonNullable<Parameters<typeof seatCarriesMoney>[0]> & {
+    amount: number;
+  };
 
 export type SeatQuoteTerms = {
   refundPaise: number;
@@ -19,33 +25,90 @@ export type SeatQuoteTerms = {
   creditRestoresInFull: boolean;
   /** A payment carrying money or credit funds the seat. */
   paid: boolean;
+  /** A refund on the payment does not record what it paid for: a person sizes this one. */
+  supportDecides: boolean;
 };
 
-/** What leaving pays back under this plan: the balance on a full leave, else the class quote, never past the balance. */
-export function seatQuoteTerms(
-  payment: SeatMoney | null,
-  plan: SeatRefundPlan,
-): SeatQuoteTerms {
+const NOTHING_PAID: SeatQuoteTerms = {
+  refundPaise: 0,
+  refundPct: 0,
+  creditRestoresInFull: false,
+  paid: false,
+  supportDecides: false,
+};
+
+/**
+ * What leaving pays back at `at`, and the plan the commit refunds. A full
+ * leave refunds the balance, which already counts every earlier refund once.
+ * A partial one (a class under way, the exit right) is sized by the
+ * released-seat share: the leave's price of the sessions it gives up, less what
+ * is owed or paid for them, capped at the balance, or left to a person when a
+ * refund on the payment does not record what it paid for. With `write` the
+ * share takes the payment row and records what a person must decide.
+ */
+export async function sizeSeatLeaveTx(
+  tx: Tx,
+  args: {
+    appointmentId: string;
+    userId: string;
+    payment: SeatLeavePayment | null;
+    plan: SeatRefundPlan;
+    at: Date;
+    cause: string;
+    write: boolean;
+  },
+): Promise<{ plan: SeatRefundPlan; terms: SeatQuoteTerms }> {
+  const { payment, plan } = args;
   if (!payment || !seatCarriesMoney(payment)) {
-    return {
-      refundPaise: 0,
-      refundPct: 0,
-      creditRestoresInFull: false,
-      paid: false,
-    };
+    return { plan, terms: NOTHING_PAID };
   }
   const grossPaise = Number(payment.amount);
-  const balance = owedBalancePaise(grossPaise, payment);
-  const refundPaise =
-    "mode" in plan ? balance : Math.min(plan.amountPaise, balance);
-  // The credits rail restores whole only on a full leave; a part needs a human.
-  const creditRestoresInFull =
-    isFreeCreditIntent(payment.paymentIntent) && "mode" in plan;
+  if ("mode" in plan) {
+    const refundPaise = owedBalancePaise(grossPaise, payment);
+    const creditRestoresInFull = isFreeCreditIntent(payment.paymentIntent);
+    return {
+      plan,
+      terms: {
+        refundPaise,
+        refundPct: refundPctOf(refundPaise, grossPaise, creditRestoresInFull),
+        creditRestoresInFull,
+        paid: true,
+        supportDecides: false,
+      },
+    };
+  }
+  const share = await sizeReleasedSeatShareTx(tx, {
+    appointmentId: args.appointmentId,
+    userId: args.userId,
+    payment,
+    releasedAt: args.at,
+    cause: args.cause,
+    undeliveredPaise: plan.amountPaise,
+    write: args.write,
+  });
+  const sessions = plan.sessions;
+  if (share.kind === "owed" && share.amountPaise === null) {
+    return {
+      plan: { mode: "full", sessions },
+      terms: {
+        refundPaise: 0,
+        refundPct: 100,
+        creditRestoresInFull: true,
+        paid: true,
+        supportDecides: false,
+      },
+    };
+  }
+  const refundPaise = share.kind === "owed" ? (share.amountPaise ?? 0) : 0;
   return {
-    refundPaise,
-    refundPct: refundPctOf(refundPaise, grossPaise, creditRestoresInFull),
-    creditRestoresInFull,
-    paid: true,
+    plan: { amountPaise: refundPaise, sessions },
+    terms: {
+      refundPaise,
+      refundPct: refundPctOf(refundPaise, grossPaise, false),
+      creditRestoresInFull: false,
+      paid: true,
+      supportDecides: share.kind === "person",
+    },
   };
 }
 
@@ -73,7 +136,7 @@ export class SeatRefundQuoteError extends Error {
     this.name = "SeatRefundQuoteError";
   }
 
-  /** The 409 body, in the shape `readRefundQuoteChanged` reads, plus the seat's paid state. */
+  /** The 409 body, in the shape `readRefundQuoteChanged` reads, plus the seat's paid state and who sizes it. */
   toBody() {
     return {
       error: this.message,
@@ -82,6 +145,7 @@ export class SeatRefundQuoteError extends Error {
       refundPct: this.terms.refundPct,
       creditRestoresInFull: this.terms.creditRestoresInFull,
       paid: this.terms.paid,
+      supportDecides: this.terms.supportDecides,
     };
   }
 }
@@ -120,10 +184,13 @@ export function assertSeatQuoteConfirmed(
     click.expectedCreditRestoresInFull !== terms.creditRestoresInFull;
   const paidChanged =
     click.expectedPaid !== undefined && click.expectedPaid !== terms.paid;
+  const deciderChanged =
+    (click.expectedSupportDecides ?? false) !== terms.supportDecides;
   if (
     click.expectedRefundPaise !== terms.refundPaise ||
     creditChanged ||
-    paidChanged
+    paidChanged ||
+    deciderChanged
   ) {
     throw new SeatRefundQuoteError("REFUND_QUOTE_CHANGED", terms);
   }
