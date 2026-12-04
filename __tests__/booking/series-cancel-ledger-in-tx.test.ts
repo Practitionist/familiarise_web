@@ -73,8 +73,8 @@ it("the cancel route reads the ledgers on its transaction, inside the locks", ()
   const src = fs.readFileSync(ROUTE, "utf8");
   const read = src.indexOf("classSeriesLedgers(");
   expect(read).toBeGreaterThan(src.indexOf("withEventCheckoutLock("));
-  expect(src.slice(read, read + 80)).toMatch(
-    /classSeriesLedgers\(appointment\.class\.id, tx\)/,
+  expect(src.slice(read, read + 160)).toMatch(
+    /classSeriesLedgers\(\s*appointment\.class\.id,\s*tx,/,
   );
   expect(src.match(/classSeriesLedgers\(/g)).toHaveLength(1);
 });

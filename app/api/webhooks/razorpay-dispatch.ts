@@ -54,6 +54,10 @@ import {
 import prisma from "@/lib/prisma";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
+  isParkedOutcome,
+  type ParkedCaptureOutcome,
+} from "@/lib/payments/webhooks/unapplied-capture";
+import {
   recordPayerInstruments,
   type PayerInstrumentFields,
 } from "@/lib/payments/payer-instruments";
@@ -160,6 +164,9 @@ async function captureRailFor(
   return byRows;
 }
 
+/** What became of a capture: applied by its rail, or parked for an operator. */
+export type CaptureDisposition = "applied" | ParkedCaptureOutcome;
+
 /**
  * Route a captured payment to the handler of the rail its order belongs to.
  * Every door calls this (both capture webhooks, the two client-return routes,
@@ -174,6 +181,8 @@ export async function routeCapturedPayment(params: {
   notes: Record<string, string>;
   /** Captured amount in paise, for the parity check. */
   amountPaise?: number;
+  /** The captured payment's currency as the gateway reported it; the booking rail parks anything but INR. */
+  currency: string | undefined;
   /**
    * Razorpay `pay_*` id. Present on `payment.captured`, on the client return
    * and on `order.paid` when its payment entity is shipped (#1582 F-P0-01);
@@ -188,10 +197,15 @@ export async function routeCapturedPayment(params: {
   fee?: { feePaise: number; taxPaise: number };
   /** The webhook payment entity's payer fields, hashed onto the Payment for the referral vest. */
   payer?: PayerInstrumentFields;
-}): Promise<void> {
-  await dispatchCapturedPayment(params);
+}): Promise<CaptureDisposition> {
+  const disposition = await dispatchCapturedPayment(params);
   // Outside the capture transaction; the settlement job books it under the same key when absent.
-  if (params.gatewayPaymentId && params.fee) {
+  // A capture parked off the INR ledger books no fee either.
+  if (
+    params.gatewayPaymentId &&
+    params.fee &&
+    disposition !== "parked_not_inr"
+  ) {
     await postGatewayFee(prisma, {
       gatewayPaymentId: params.gatewayPaymentId,
       ...params.fee,
@@ -200,18 +214,21 @@ export async function routeCapturedPayment(params: {
   if (params.gatewayPaymentId && params.payer) {
     await recordPayerInstruments(prisma, params.gatewayPaymentId, params.payer);
   }
+  return disposition;
 }
 
+/** Runs the capture's rail; only the booking rail parks a capture. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
   amountPaise?: number;
+  currency: string | undefined;
   gatewayPaymentId?: string;
   method?: string;
   captureTime?: CaptureTimeEvidence;
-}): Promise<void> {
+}): Promise<CaptureDisposition> {
   const { orderId, notes, amountPaise, gatewayPaymentId, method } = params;
-  const { captureTime } = params;
+  const { captureTime, currency } = params;
 
   // #1861 P4b — IDs only. `orderId` is what Payment.paymentIntent stores;
   // an internal Payment.id or appointmentId is not yet resolved at this
@@ -230,14 +247,14 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
         capturedPaise,
       );
-      return;
+      return "applied";
     case "overage":
       await handleOverageMemberSuccess(
         orderId,
         capturedPaise,
         gatewayPaymentId,
       );
-      return;
+      return "applied";
     case "digital_product_purchase":
       await handleDigitalProductPurchaseSuccess(
         orderId,
@@ -246,14 +263,21 @@ async function dispatchCapturedPayment(params: {
         capturedPaise,
         method,
       );
-      return;
-    default:
+      return "applied";
+    default: {
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
-      await (captureTime
-        ? handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId, {
-            captureTime,
-          })
-        : handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId));
+      const outcome = await handlePaymentSuccess(
+        orderId,
+        notes,
+        amountPaise,
+        gatewayPaymentId,
+        {
+          ...(captureTime ? { captureTime } : {}),
+          currency,
+        },
+      );
+      return isParkedOutcome(outcome) ? outcome : "applied";
+    }
   }
 }
 
@@ -327,6 +351,7 @@ export async function processRazorpayWebhookEvent(
           orderId: capturedEntity.order_id ?? "",
           notes: capturedEntity.notes,
           amountPaise: capturedEntity.amount,
+          currency: capturedEntity.currency,
           gatewayPaymentId: capturedEntity.id,
           method: capturedEntity.method,
           captureTime: eventCaptureTime(
@@ -346,6 +371,8 @@ export async function processRazorpayWebhookEvent(
           orderId: paidEvent.payload.order.entity.id,
           notes: paidEvent.payload.order.entity.notes,
           amountPaise: paidEntity?.amount,
+          currency:
+            paidEntity?.currency ?? paidEvent.payload.order.entity.currency,
           gatewayPaymentId: paidEntity?.id,
           method: paidEntity?.method,
           captureTime: eventCaptureTime(

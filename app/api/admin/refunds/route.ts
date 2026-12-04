@@ -21,7 +21,10 @@ import {
   refundablePaymentPaise,
   refundInFlightOr,
 } from "@/lib/backoffice/refund-doors";
-import { assertRefundDoorOpen } from "@/lib/backoffice/refund-eligibility";
+import {
+  assertRefundDoorOpen,
+  assertTopUpOfPayment,
+} from "@/lib/backoffice/refund-eligibility";
 
 /** One refund per dialog: a replay collapses on `Refund.dedupeKey @unique`, scoped to the admin and the payment. */
 function paymentRefundKey(
@@ -162,6 +165,8 @@ const refundDoor = withOpsAction(
     classId: z.string().min(1).optional(),
     webinarId: z.string().min(1).optional(),
     amountPaise: z.number().int().positive().optional(),
+    /** The held top-up (its event key) this single-payment refund pays. */
+    paysTopUp: z.string().min(1).optional(),
   },
   {
     mode: "gateway",
@@ -185,7 +190,15 @@ const refundDoor = withOpsAction(
       await assertMoneyOpsBudget(actor.userId);
 
       const { paymentId } = body;
+      if (body.paysTopUp && !paymentId) {
+        throw new OpsRefusal(
+          "INVALID_BODY",
+          "paysTopUp applies only to a single paymentId refund",
+          400,
+        );
+      }
       if (paymentId) {
+        assertTopUpOfPayment({ paymentId, paysTopUp: body.paysTopUp });
         const dedupeKey = paymentRefundKey(
           actor.userId,
           paymentId,
@@ -207,6 +220,7 @@ const refundDoor = withOpsAction(
           // A partial admin refund is not a cancellation; one that returns the rest ends the seat.
           keepSeatIfPartial: true,
           settlesOwedByHand: true,
+          paysTopUp: body.paysTopUp,
           // Priced unheld as a replay, so the writer may only answer the stored refund.
           replayOnly: priced?.replay === true,
         }).catch((err: unknown) =>

@@ -112,7 +112,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A reconciler reads the vendor's current status for an object and then runs a status-specific money effect from the local row's stored status instead, so a stale local row (a FAILED row whose money later left) drives an effect the vendor's answer contradicts.
 
-**Where it bites now.** The collision branch of `bindGatewayRefundToPlaceholder` in `scripts/refunds/reconcile-pending-refunds.ts` merges a placeholder onto the webhook's own row; when that row is stored FAILED, the gateway status in hand decides: failed runs the failure effects, processed or pending returns the row to PENDING, and processed is then settled through `handleRefundCreated`.
+**Where it bites now.** The collision branch of `bindGatewayRefundToPlaceholder` in `scripts/refunds/reconcile-pending-refunds.ts` merges a placeholder onto the webhook's own row through `retireSupersededPlaceholderTx` (`lib/payments/operations/refund-placeholder.ts`); when that row is stored FAILED, the gateway status in hand decides: failed runs the failure effects, processed or pending returns the row to PENDING, and processed is then settled through `settleAdoptedLateSuccess`.
 
 **How to look for it.** For each effect a reconcile or webhook handler runs, note which status decides it. If the handler holds a vendor status (`nextStatus`, a fetched object's `status`) and the branch reads a stored column (`winner.status`, `row.status`), write a test where the two disagree.
 
@@ -139,3 +139,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** "When did this seat join" is `seatJoinedAt` (`lib/booking/seat-session.ts`), with its query form `seatHeldSessionWhere`. Every seat-time reader calls it: settlement, the class ledgers, leave quotes, the make-up skip, incident remedies, the series-cancel and release ledgers in `lib/payments/operations/event-refunds.ts`, the operator's per-session refund guard in `lib/backoffice/refund-doors.ts` and the recording floor in `lib/stream/recording-slots.ts`.
 
 **How to look for it.** When a diff adds a canonical helper, grep for the old expression's shape across the whole tree, not only the files the diff touches (`git grep -nE 'createdAt (>|<) [a-z.]*createdAt|Math.max\(\s*[a-z.]*createdAt' -- lib scripts app`, and every importer of the module the old rule lived in). Each hit either calls the helper or states why it does not.
+
+## r. A safe-side stand-in for an unknown figure drives a step that cannot be undone
+
+**Pattern.** While a figure is not known yet, a reader substitutes a stand-in that is safe for a cap (count the whole amount), and a one-way step (clearing a marker, netting it, settling a plan) acts on that stand-in, so when the real figure arrives there is nothing left for it to correct.
+
+**Where it bites now.** `disputeReturnedPaise` and `RETURNED_DISPUTE_WHERE` in `lib/payments/refundable-balance.ts` count a decided dispute with no `deductedAmountPaise` at its whole disputed amount, which keeps a refund from being too large. The owed-refund drive (`driveRefundOwed` in `lib/payments/operations/refund-owed.ts`) reads the condition itself (`awaitsDisputeFigure`) before refunding, inside the refund's transaction and before a zero balance clears the marker, and every door that stamps a marker stamps it on `owedBalancePaise`, which leaves a figure-less dispute out, so the marker waits whole; the fill that records the figure nets the marker once (`netOwedOfDisputeReturn`, through `applyDisputeVerdictToBooking`).
+
+**How to look for it.** For each fallback in the diff that stands in for a missing value (`?? amountPaise`, a null read as "all" or "none"), list every consumer and mark the ones that clear, net, end or settle something once. For each of those, ask what happens when the real value arrives later: is the step re-run or corrected, or was the stand-in final? `git diff origin/<base>...<head> | grep -nE '^\+.*\?\? |=== null \?'` finds the fallbacks to follow.

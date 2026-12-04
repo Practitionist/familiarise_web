@@ -193,6 +193,7 @@ describe("verify-signature drives the canonical pipeline", () => {
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION" },
       amountPaise: 250000,
+      currency: "INR",
       gatewayPaymentId: PAY_ID,
       captureTime: {
         kind: "payment_started",

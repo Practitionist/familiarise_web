@@ -1,3 +1,4 @@
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { Prisma } from "@prisma/client";
 
 import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
@@ -480,6 +481,24 @@ export async function resolveMeetingAccess(
   }
 
   if (isParticipant) {
+    // A class or webinar seat whose own payment is under a bank dispute is
+    // suspended until the verdict; the event runs on for every other seat.
+    if (
+      isGroupEvent &&
+      (await bookingIsFrozen(prisma, { appointmentId: appointment.id, userId }))
+    ) {
+      return {
+        hasAccess: false,
+        role: null,
+        message:
+          "Your payment for this seat is under a bank dispute, so you can't join until the bank decides.",
+        reason: "unauthorized",
+        streamCallId,
+        meetingId,
+        appointment,
+        occurrence: meeting.occurrence,
+      };
+    }
     return grant("participant", "Access granted as participant");
   }
 

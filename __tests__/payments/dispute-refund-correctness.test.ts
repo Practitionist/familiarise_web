@@ -37,6 +37,22 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
+const freezePlanForDispute = jest.fn(async (..._a: unknown[]) => ({
+  bells: [],
+  emails: [],
+  waiters: { bells: [], emails: [] },
+}));
+const flushFreezeNotices = jest.fn(async (..._a: unknown[]) => undefined);
+const applyDisputeVerdictToBooking = jest.fn(
+  async (..._a: unknown[]) => undefined,
+);
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  freezePlanForDispute: (...a: unknown[]) => freezePlanForDispute(...a),
+  flushFreezeNotices: (...a: unknown[]) => flushFreezeNotices(...a),
+  applyDisputeVerdictToBooking: (...a: unknown[]) =>
+    applyDisputeVerdictToBooking(...a),
+}));
+
 jest.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   razorpayClient: {
@@ -182,11 +198,17 @@ function txStub() {
 }
 
 const stub = txStub();
+/** Called when a transaction's callback has returned: its commit point. */
+const mockCommitted = jest.fn();
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: async (fn: (tx: unknown) => unknown) => fn(stub),
+    $transaction: async (fn: (tx: unknown) => unknown) => {
+      const result = await fn(stub);
+      mockCommitted();
+      return result;
+    },
   },
 }));
 
@@ -274,6 +296,94 @@ describe("PM-4 — handleDisputeCreated pages when it can't link the dispute", (
 
     expect(recordSystemError).not.toHaveBeenCalled();
     expect(store.disputes).toHaveLength(1);
+  });
+});
+
+describe("a dispute freezes the booking its payment bought", () => {
+  const open = (disputeId: string, status = "open") =>
+    handleDisputeCreated(
+      disputeId,
+      "pay_charge_f",
+      5000,
+      "INR",
+      "fraudulent",
+      status,
+      null,
+      true,
+    );
+  beforeEach(() => {
+    razorpayPaymentsFetch.mockResolvedValue({ order_id: "order_f" });
+    store.payments.set("pay_db_f", {
+      id: "pay_db_f",
+      paymentIntent: "order_f",
+      userId: "user_1",
+    });
+  });
+
+  it("freezes inside the transaction that records it, tells both sides after the commit, and a replayed webhook does nothing more", async () => {
+    await open("disp_f");
+
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(1);
+    expect(freezePlanForDispute.mock.calls[0][1]).toMatchObject({
+      paymentId: "pay_db_f",
+    });
+    expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+    // The freeze runs inside the transaction; the notices go out after it commits.
+    expect(freezePlanForDispute.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCommitted.mock.invocationCallOrder[0],
+    );
+    expect(flushFreezeNotices.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockCommitted.mock.invocationCallOrder[0],
+    );
+
+    // A redelivery meets the live dispute and applies the freeze again; the
+    // freeze finds its own mark and has nothing to send.
+    freezePlanForDispute.mockResolvedValueOnce(null as never);
+    await open("disp_f");
+
+    expect(store.disputes).toHaveLength(1);
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(2);
+    expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+  });
+
+  it("a redelivery for a live dispute that was recorded without a freeze applies it then", async () => {
+    store.disputes.push({
+      id: "disp_row_old",
+      disputeId: "disp_old",
+      status: "UNDER_REVIEW",
+      paymentId: "pay_db_f",
+    });
+
+    await open("disp_old");
+
+    expect(store.disputes).toHaveLength(1);
+    expect(freezePlanForDispute).toHaveBeenCalledTimes(1);
+    expect(freezePlanForDispute.mock.calls[0][1]).toMatchObject({
+      paymentId: "pay_db_f",
+      disputeRowId: "disp_row_old",
+    });
+    expect(flushFreezeNotices).toHaveBeenCalledTimes(1);
+  });
+
+  it("a redelivery for a dispute already decided applies nothing", async () => {
+    store.disputes.push({
+      id: "disp_row_old",
+      disputeId: "disp_old",
+      status: "WON",
+      paymentId: "pay_db_f",
+    });
+
+    await open("disp_old");
+
+    expect(freezePlanForDispute).not.toHaveBeenCalled();
+  });
+
+  it("a dispute that arrives already won freezes nothing and ends nothing", async () => {
+    await open("disp_won", "won");
+
+    expect(store.disputes).toHaveLength(1);
+    expect(freezePlanForDispute).not.toHaveBeenCalled();
+    expect(applyDisputeVerdictToBooking).not.toHaveBeenCalled();
   });
 });
 

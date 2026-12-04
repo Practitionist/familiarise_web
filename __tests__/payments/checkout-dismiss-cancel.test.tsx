@@ -187,7 +187,12 @@ it("hands a refused checkout's whole body to the page, so a typed refusal can ca
     discountRemoved: true,
     totalUnchanged: false,
   };
-  const answer = { ok: false, status: 409, json: async () => refusal };
+  const answer = {
+    ok: false,
+    status: 409,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => refusal,
+  };
   global.fetch = jest.fn().mockResolvedValue(answer);
   const refused = jest.fn();
   const page = render(

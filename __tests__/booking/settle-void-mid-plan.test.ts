@@ -247,8 +247,10 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
+import "../fixtures/no-open-dispute";
 import {
   parsePlanCursor,
+  planEndMarker,
   settleCancelledSessions,
 } from "@/scripts/appointments/settle-cancelled-sessions";
 
@@ -280,6 +282,22 @@ it("a mid-plan void with nothing scheduled is not paid back while the plan runs"
   expect(stampRefundOwed).not.toHaveBeenCalled();
   expect(driveRefundOwed).not.toHaveBeenCalled();
   expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+});
+
+it("a plan past its end waits while its payment is under a dispute: nothing is completed or stamped", async () => {
+  const guard = jest.requireMock("../../lib/payments/dispute-guard") as {
+    bookingIsFrozen: jest.Mock;
+  };
+  guard.bookingIsFrozen.mockResolvedValueOnce(true);
+  state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
+
+  await settleCancelledSessions();
+
+  expect(guard.bookingIsFrozen).toHaveBeenCalledWith(expect.anything(), {
+    appointmentId: expect.any(String),
+  });
+  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(stageBell).not.toHaveBeenCalled();
 });
 
 it("at plan end, every undelivered session settles pro rata through one plan-end marker", async () => {
@@ -530,5 +548,74 @@ describe("the plan-end pass resumes where the last run stopped", () => {
     const start = { stored: null, derived: null };
     expect(parsePlanCursor("not json")).toEqual(start);
     expect(parsePlanCursor('{"stored":{"at":"soon","id":"x"}}')).toEqual(start);
+  });
+});
+
+describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 delivered", () => {
+  const owed = (dispute: {
+    status: string;
+    amountPaise: number;
+    deductedAmountPaise: number | null;
+  }) =>
+    planEndMarker(
+      "sub-1",
+      { id: "pay-1", amount: 2_400_000, refunds: [], disputes: [dispute] },
+      19,
+      24,
+    )?.amountPaise ?? 0;
+
+  it.each([
+    [
+      "won: the whole undelivered share is still owed",
+      "WON",
+      2_400_000,
+      null,
+      1_900_000,
+    ],
+    ["lost in full: nothing more", "LOST", 2_400_000, 2_400_000, 0],
+    [
+      "closed with the whole payment deducted: nothing more",
+      "CLOSED",
+      2_400_000,
+      2_400_000,
+      0,
+    ],
+    [
+      "1,000,000 disputed and lost: the other 900,000 undelivered",
+      "LOST",
+      1_000_000,
+      1_000_000,
+      900_000,
+    ],
+    [
+      "2,400,000 disputed, 1,000,000 taken: the other 900,000 undelivered",
+      "LOST",
+      2_400_000,
+      1_000_000,
+      900_000,
+    ],
+    [
+      "closed with no figure recorded: the whole undelivered share is stamped, for the figure to net when it arrives",
+      "CLOSED",
+      2_400_000,
+      null,
+      1_900_000,
+    ],
+    [
+      "1,000,000 disputed and lost with no figure: the whole undelivered share is stamped, for the figure to net",
+      "LOST",
+      1_000_000,
+      null,
+      1_900_000,
+    ],
+    [
+      "closed with nothing taken, recorded as 0: the whole undelivered share",
+      "CLOSED",
+      2_400_000,
+      0,
+      1_900_000,
+    ],
+  ])("%s", (_label, status, amountPaise, deductedAmountPaise, expected) => {
+    expect(owed({ status, amountPaise, deductedAmountPaise })).toBe(expected);
   });
 });

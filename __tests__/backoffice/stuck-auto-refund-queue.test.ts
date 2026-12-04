@@ -55,6 +55,7 @@ const mockDb = strict("prisma", {
   webhookEvent: mockEmpty("webhookEvent"),
   failedEmail: mockEmpty("failedEmail"),
   notificationOutbox: mockEmpty("notificationOutbox"),
+  systemEvent: mockEmpty("systemEvent"),
   $queryRaw: jest.fn(async () => []),
 });
 jest.mock("@/lib/prisma", () => ({

@@ -5,6 +5,7 @@
  * ALLOCATION_RACE. The consultee lock is held only from the batch to the
  * write, never across a search, and the batch is released after the write.
  */
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 

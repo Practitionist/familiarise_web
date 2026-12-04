@@ -9,6 +9,7 @@
  * debited by a session booked months later.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "../booking-algorithm/setup";
 

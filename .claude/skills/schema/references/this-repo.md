@@ -47,6 +47,7 @@ objects live in checked-in SQL and are applied and asserted by scripts.
 | `prisma/sql/ledger-triggers.sql`       | The double-entry ledger constraint triggers.                                                                                                                                                                                                                                          |
 | `prisma/sql/payment-legs-triggers.sql` | The trigger asserting that payment legs sum to the payment amount.                                                                                                                                                                                                                    |
 | `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                |
+| `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                    |
 
 The push command chains all of this together, so the schema and the sidecars can
 no longer separate:
@@ -56,7 +57,7 @@ npm run db:push
 # = preflight, prisma db push, npm run db:sidecars, then scripts/ci/check-db-sidecars.ts
 ```
 
-`npm run db:sidecars` applies the three SQL files. `scripts/ci/check-db-sidecars.ts`
+`npm run db:sidecars` applies the SQL files above. `scripts/ci/check-db-sidecars.ts`
 reads the object names out of those files with the shared parser in
 `scripts/db/sidecar-objects.ts` and asserts each one exists in the database, so
 the assertion cannot drift from the files it checks. The script that pushed
@@ -91,6 +92,90 @@ whole-column `\copy` is exactly what it is worst at. Use
 The runtime also runs with `PG_POOL_MAX=1` in the deployed environment, which
 serialises Prisma queries. That has no bearing on DDL, but it does mean a
 migration-adjacent script that assumes concurrency will not get it.
+
+## Session time zone
+
+Every session must run in UTC, because `@prisma/adapter-pg` carries no offset in
+either direction. It writes a `Date` as its UTC wall-clock time with no offset,
+which Postgres reads in the session's zone, and it reads a `timestamptz` by
+replacing the offset Postgres prints with `+00:00`. On a UTC session both are
+exact. On an `Asia/Kolkata` session a webinar stored as 10:00 UTC prints as
+`15:30+05:30` and comes back as 15:30 UTC, so its sales cutoff and refund clock
+run 5.5 hours late; a `Date` the application writes, including a
+`@default(now())` that Prisma fills in, is stored 5.5 hours early; and
+`SELECT now()` reads 5.5 hours late. The application reads its own writes back
+unchanged, so nothing looks wrong until a value meets the database's own clock
+or a row another session wrote. Plain `timestamp(3)` columns survive the round
+trip but compare wrongly with `now()`, a `timestamptz`, because Postgres
+converts between the two in the session zone: a plain timestamp an hour ahead
+reads as already past. Join loading
+(`relationLoadStrategy: "join"`) reads nested rows from JSON that keeps the
+offset, so on a non-UTC session it disagrees with query loading for the same
+column. `__tests__/db/session-time-zone.db.test.ts` asserts each of these on a
+private connection to the disposable database.
+
+Three pieces set and check it.
+
+1. **The database default.** `prisma/sql/database-settings.sql` runs
+   `ALTER DATABASE <current database> SET timezone TO 'UTC'` from a `DO` block,
+   so the file names no database and serves the CI database `ci`, a local one
+   and Supabase's `postgres` alike. `npm run db:sidecars` applies it inside the
+   applier's transaction, which Postgres allows for `ALTER DATABASE … SET`, and
+   applying it again changes nothing. It takes effect for new sessions only: a
+   backend that is already open, including a pooler's server connection, keeps
+   its zone until the pooler recycles it; restarting the application does not
+   retire it, so restart the pooler or apply the sidecar before any traffic on a
+   new database. A check that passes through the pooler samples one backend and
+   does not prove the others recycled; that is verified apart from it, by
+   finding no client backend in `pg_stat_activity` whose `backend_start` is
+   older than a cutoff taken after the sidecar committed, read by a role that
+   sees every backend's details (`docs/prisma/README.md`). It is the one setting every new backend sees,
+   whatever the pooler does with the client's start-up packet.
+2. **The start-up option.** `lib/prisma.ts` asks for `-c timezone=UTC` in the
+   pool's start-up options, and `PrismaPg` hands its config to `pg.Pool`
+   unchanged. Postgres honours it on a direct connection: local Postgres and CI.
+   `pg` lets a URL's own `options` replace the configured one, and a repeated
+   key resolves to its last value. So `utcPoolConfig` (`lib/db/utc-session.ts`)
+   parses `DATABASE_URL` with `pg-connection-string`, the parser `pg` itself
+   uses, and merges it as `pg` does. It then puts UTC last in the resulting
+   options and gives the pool a fixed allowlist of the parsed fields (host,
+   port, user, password, database, the SSL fields, `application_name`,
+   `options`), never the raw URL, so a nested `connectionString` or a
+   client-only key cannot reach `pg`. It throws at start-up when the options
+   name another zone or any of those fields holds a NUL byte. `DATABASE_URL` is
+   the owner's configuration: a deliberately malformed value is a follow-up,
+   while a documented Supabase URL that opens a non-UTC session is blocking.
+   Supabase's transaction pooler (Supavisor, port 6543) drops start-up options
+   other than `search_path`: that is read from Supavisor's source and matches
+   this repository's note that it ignores `statement_timeout`, and it is not yet
+   observed for `options` on a deploy. Either way the database default is what
+   production relies on. A session-level `SET TIME ZONE` is
+   never the answer: through the transaction pooler it stays on the shared
+   server connection and changes the zone of the next client to get it. No
+   code issues one; tests do so only on a private connection to the disposable
+   database.
+3. **The check.** `scripts/ci/check-db-sidecars.ts` reads
+   `scripts/db/session-time-zone.ts` and fails unless the session's zone is
+   `UTC` or `Etc/UTC`, the database's own setting in `pg_db_role_setting` is
+   UTC, and the connecting role sets no other zone of its own, for every
+   database or for this one (`ALTER ROLE … SET timezone`). Either overrides the
+   database's setting; the role's setting for this database also overrides its
+   every-database one here, but the check reports both, since the every-database
+   one still reaches the role's other databases. Each failure names its
+   fix: `npm run db:sidecars` for the database, and for a role
+   `ALTER ROLE … RESET timezone`, which the sidecars cannot clear. A non-UTC
+   session is blamed on where `pg_settings.source` says its zone came from (a
+   start-up option, a `SET`, a role or the database), never on a default the
+   live value did not come from. On a direct
+   connection the start-up option makes the session UTC whatever the database
+   and the role say, so the catalog halves are what prove the setting there
+   (CI's `db-guards`). Through the pooled `DATABASE_URL` (the owner's
+   `db:push` and the daily `db-live-drift.yml`) the session half sees what
+   production sees.
+
+A new database or Supabase project gets the setting from `npm run db:push`,
+which runs `db:sidecars` and then the check. See the check pass before any
+traffic reaches it.
 
 ## Making a schema change today
 

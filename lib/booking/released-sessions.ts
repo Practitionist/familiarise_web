@@ -33,6 +33,12 @@ export function releasedSessionsOf(
   }));
 }
 
+/**
+ * The history reason of a session or proposal a payment dispute's freeze
+ * released, and the `resolutionNote` of a proposal it closed.
+ */
+export const DISPUTE_FREEZE_REASON = "PAYMENT_DISPUTE_OPENED";
+
 /** A request whose sessions really moved: not withdrawn, not restored. */
 export type CountedRelease = {
   id: string;
@@ -44,15 +50,28 @@ export type CountedRelease = {
 /**
  * The reschedule requests on a booking that moved its sessions, with what each
  * released. A withdrawn request, or one whose ending put the booking back
- * (`restoredAt`), moved nothing; a row with no release record (opened before
- * releases were recorded) is not counted.
+ * (`restoredAt`), moved nothing, and one a payment dispute's freeze closed was
+ * nobody's move; a row with no release record (opened before releases were
+ * recorded) is not counted.
  */
 export async function countedReleases(
   db: Pick<Db | Tx, "rescheduleRequest">,
   where: Prisma.RescheduleRequestWhereInput,
 ): Promise<CountedRelease[]> {
   const requests = await db.rescheduleRequest.findMany({
-    where: { ...where, status: { not: "WITHDRAWN" }, restoredAt: null },
+    where: {
+      ...where,
+      status: { not: "WITHDRAWN" },
+      restoredAt: null,
+      AND: [
+        {
+          OR: [
+            { resolutionNote: null },
+            { resolutionNote: { not: DISPUTE_FREEZE_REASON } },
+          ],
+        },
+      ],
+    },
     select: {
       id: true,
       status: true,

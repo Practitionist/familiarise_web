@@ -62,6 +62,8 @@ const appointmentRow = {
 jest.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     appointment: { findUnique: async () => appointmentRow },
     membership: { findUnique: async () => null },
     payment: { updateMany: async () => ({ count: 1 }) },

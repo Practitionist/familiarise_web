@@ -31,7 +31,7 @@ import {
 } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
+  owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { refundRemovedAttendeeSeat } from "@/lib/payments/operations/event-refunds";
 import { isPriceFreePayment } from "@/lib/payments/funding-rail";
@@ -194,7 +194,7 @@ export async function classSeatQuote(
         ? [next.startsAt.getTime()]
         : [],
     alreadyRefundedPaise: await occurrenceRefundsPaise(tx, payment.id),
-    refundablePaise: refundableBalancePaise(Number(payment.amount), payment),
+    refundablePaise: owedBalancePaise(Number(payment.amount), payment),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -360,7 +360,7 @@ async function fullUndeliveredQuote(
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
     neverScheduled: ledger.neverScheduled,
     alreadyRefundedPaise: await occurrenceRefundsPaise(tx, payment.id),
-    refundablePaise: refundableBalancePaise(Number(payment.amount), payment),
+    refundablePaise: owedBalancePaise(Number(payment.amount), payment),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -409,7 +409,7 @@ export async function quoteSeatLeave(
     if (!seat) return { seated: false } as const;
     const payment = await seatPayment(tx, kind, eventId, userId);
     const balance = payment
-      ? refundableBalancePaise(Number(payment.amount), payment)
+      ? owedBalancePaise(Number(payment.amount), payment)
       : 0;
     const base = {
       seated: true as const,
@@ -504,9 +504,17 @@ export async function leaveEventSeat(args: {
             args.eventId,
             args.userId,
           );
+          // The instant the refund is priced at, and the release is recorded at.
+          const pricedAt = new Date();
           let plan: SeatRefundPlan = { mode: "full" };
           if (args.exit) {
-            plan = await planSeriesExit(tx, seat, payment, args.userId);
+            plan = await planSeriesExit(
+              tx,
+              seat,
+              payment,
+              args.userId,
+              pricedAt,
+            );
           } else if (args.isSelfLeave) {
             plan = await planSelfLeave(
               tx,
@@ -515,6 +523,7 @@ export async function leaveEventSeat(args: {
               seat,
               payment,
               args.userId,
+              pricedAt,
             );
           }
           // The status read above pins the CAS, so the history needs no second read.
@@ -530,6 +539,7 @@ export async function leaveEventSeat(args: {
               history: {
                 reason: args.isSelfLeave ? "self_leave" : "organiser_removal",
                 actorUserId: args.actorUserId,
+                at: pricedAt,
               },
             },
           );
@@ -643,7 +653,7 @@ function seatRefundOwed(
     })
   )
     return null;
-  const balance = refundableBalancePaise(Number(payment.amount), payment);
+  const balance = owedBalancePaise(Number(payment.amount), payment);
   const amountPaise =
     "mode" in plan ? null : Math.min(plan.amountPaise, balance);
   if (amountPaise !== null && amountPaise <= 0) return null;

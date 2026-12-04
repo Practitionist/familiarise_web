@@ -84,6 +84,13 @@ import {
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
 import {
+  BOOKING_CAPTURE_CURRENCY,
+  captureCurrencyOf,
+  isCaptureParked,
+  isParkedNotInrCapture,
+  parkUnappliedCapture,
+} from "@/lib/payments/webhooks/unapplied-capture";
+import {
   normalizeLegacySlotKeys,
   validateWebhookMetadata,
 } from "@/schemas/webhooks/metadata";
@@ -171,6 +178,8 @@ export {
 };
 
 type PaymentSuccessTxResult =
+  | { outcome: "parked_unapplied" }
+  | { outcome: "parked_not_inr" }
   | {
       outcome: "amount_mismatch";
       paymentId: string;
@@ -397,9 +406,13 @@ export async function handlePaymentSuccess(
     deferLateCaptureRefund?: boolean;
     /** What the door knows of when the gateway took the money; absent, the processing time decides. */
     captureTime?: CaptureTimeEvidence;
+    /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
+    currency?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
+  const captureCurrency = captureCurrencyOf(options?.currency);
+  const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
   const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
 
@@ -424,6 +437,7 @@ export async function handlePaymentSuccess(
     }
     if (
       existing?.paymentStatus === PaymentStatus.SUCCEEDED &&
+      !notInr &&
       (gatewayAmountPaise === undefined ||
         gatewayAmountPaise === existing.amount) &&
       (!gatewayPaymentId ||
@@ -544,6 +558,33 @@ export async function handlePaymentSuccess(
               ? await readPayment()
               : null);
 
+          // A row parked for a capture not in INR stays parked, whatever currency a later delivery of it names.
+          if (
+            payment &&
+            !recovering &&
+            isParkedNotInrCapture(payment.description) &&
+            (!gatewayPaymentId || (await isCaptureParked(tx, gatewayPaymentId)))
+          ) {
+            return { outcome: "parked_not_inr" };
+          }
+          // A capture on an order no row names, or not in INR, is parked once and left; it never books.
+          if ((!payment || notInr) && !recovering) {
+            if (gatewayPaymentId && gatewayAmountPaise !== undefined) {
+              return {
+                outcome: await parkUnappliedCapture(tx, {
+                  gatewayPaymentId,
+                  orderId: paymentIntentId,
+                  amount: gatewayAmountPaise,
+                  currency: captureCurrency,
+                  order: payment
+                    ? { id: payment.id, description: payment.description }
+                    : null,
+                }),
+              };
+            }
+            // Not keyed yet: the delivery that names the gateway payment parks it.
+            if (notInr) return null;
+          }
           if (!payment) {
             const err = new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
@@ -1348,6 +1389,12 @@ export async function handlePaymentSuccess(
   }
 
   if (!txResult) return null;
+  if (
+    txResult.outcome === "parked_unapplied" ||
+    txResult.outcome === "parked_not_inr"
+  ) {
+    return txResult.outcome;
+  }
 
   if (txResult.outcome === "amount_mismatch") {
     const refundablePaise = Math.min(
