@@ -878,9 +878,9 @@ export async function releasedSeatSharesTx(
   return shares;
 }
 
-/** Locks the payments' rows in one statement, in id order. */
+/** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
 async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
-  const ids = [...new Set(paymentIds)].sort();
+  const ids = [...new Set(paymentIds)];
   await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
 }
 
