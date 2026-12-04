@@ -1,20 +1,9 @@
 /**
- * Tentative Slot Cleanup - Core Logic
- *
- * Releases slots marked as isTentative=true that are associated with
- * abandoned booking flows (no successful payment after 24 hours, #833).
- *
- * This happens when:
- * - User started booking but never completed payment
- * - Payment failed and user abandoned checkout
- * - System error prevented slot release after payment failure
- *
- * This module exports the core cleanup function.
- * It is imported by:
- * - jobs/cleanup-tentative-occurrences.ts (GitHub Actions)
- * - app/api/cleanup/tentative-occurrences/route.ts (API endpoint)
- *
- * Schedule: Every 2 hours
+ * Releases abandoned tentative holds: a tentative slot with no successful
+ * payment, last written over 24 hours ago, whose booking is not under review,
+ * live or being moved, is cancelled with a tombstone (`CANCELLED` plus
+ * `deletedAt`); the row is never deleted. Runs every 15 minutes, started only
+ * from the `tentative-occurrences` entry of `lib/cron/cleanup-registry.ts`.
  */
 
 import prisma from "../../lib/prisma";
