@@ -45,11 +45,16 @@ export const unappliedCaptureFindingSchema = z.object({
   paymentId: z.string().nullable().catch(null),
 });
 
-/** The captured amount in its own currency, e.g. "₹500.00" or "USD 6.00". */
+/** The captured amount in its own currency, e.g. "₹500.00" or "USD 6.00"; a code no formatter accepts reads as minor units. */
 function capturedAmountText(amount: number, currency: string): string {
-  return currency === BOOKING_CAPTURE_CURRENCY
-    ? formatCurrencyAmount(amount, currency)
-    : `${currency.toUpperCase()} ${formatCurrencyAmountBare(amount, currency)}`;
+  if (currency === BOOKING_CAPTURE_CURRENCY) {
+    return formatCurrencyAmount(amount, currency);
+  }
+  try {
+    return `${currency.toUpperCase()} ${formatCurrencyAmountBare(amount, currency)}`;
+  } catch {
+    return `${amount} minor units of ${JSON.stringify(currency)}`;
+  }
 }
 
 /**
