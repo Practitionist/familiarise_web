@@ -5,15 +5,16 @@
  * the reconcile pass) leaves the seat held and unpaid, refunds nothing, writes one finding keyed on the gateway
  * payment id, and takes the order out of the reconcile pass so it is not read again.
  */
-import crypto from "node:crypto";
-import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   afterWork,
   deliverSigned,
   gatewayOrders,
+  gatewayKeysForSuite,
   gatewayRest,
   seatOutcome,
+  signedReturnRequest,
+  syncPollRequest,
   signWebhooksWithSuiteSecret,
   UNDECIDED,
   webinarHold,
@@ -70,20 +71,8 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 const MIN = 60_000;
-const KEY_SECRET = "dbtier_razorpay_key_secret";
-const priorEnv = { ...process.env };
-const realFetch = global.fetch;
 const gatewayReads = jest.fn(gatewayRest);
-beforeAll(() => {
-  process.env.RAZORPAY_KEY_ID = "rzp_test_dbtier";
-  process.env.RAZORPAY_SECRET = KEY_SECRET;
-  global.fetch = gatewayReads as typeof fetch;
-});
-afterAll(() => {
-  process.env.RAZORPAY_KEY_ID = priorEnv.RAZORPAY_KEY_ID;
-  process.env.RAZORPAY_SECRET = priorEnv.RAZORPAY_SECRET;
-  global.fetch = realFetch;
-});
+gatewayKeysForSuite(gatewayReads as typeof fetch);
 
 /**
  * A ₹500 webinar seat two hours ahead, its hold live for five more minutes, captured at the gateway in
@@ -123,30 +112,11 @@ const journalsOf = (seat: SeatHold) =>
 const webhookDoor = (seat: SeatHold) => deliverSigned(seat.event(new Date()));
 
 async function verifySignatureDoor(seat: SeatHold) {
-  const signature = crypto
-    .createHmac("sha256", KEY_SECRET)
-    .update(`${seat.order.paymentIntent}|${seat.paymentId}`)
-    .digest("hex");
-  await verifySignature(
-    new NextRequest("http://localhost/api/checkout/verify-signature", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        razorpay_order_id: seat.order.paymentIntent,
-        razorpay_payment_id: seat.paymentId,
-        razorpay_signature: signature,
-      }),
-    }),
-  );
+  await verifySignature(signedReturnRequest(seat));
   for (const work of afterWork.splice(0)) await work();
 }
 
-const verifyPollDoor = (seat: SeatHold) =>
-  verifyPoll(
-    new NextRequest(
-      `http://localhost/api/checkout/verify?payment_intent=${seat.order.paymentIntent}&sync=true`,
-    ),
-  );
+const verifyPollDoor = (seat: SeatHold) => verifyPoll(syncPollRequest(seat));
 
 const reconcileDoor = () => reconcilePaymentStatus();
 
@@ -170,6 +140,40 @@ const readsOf = (seat: SeatHold) =>
     String(url).includes(seat.order.paymentIntent),
   ).length;
 
+/** The order parked for its USD capture: seat held, row unconfirmed and marked, one finding, no journal. */
+async function expectParkedForUsd(
+  seat: SeatHold,
+  status: "PENDING" | "EXPIRED",
+) {
+  expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+  const row = await orderRow(seat);
+  expect(row).toMatchObject({ paymentStatus: status, capturedAt: null });
+  expect(row.description).toMatch(
+    /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED; capture pay_\w+ was taken in USD/,
+  );
+  const findings = await prisma.systemEvent.findMany({
+    where: { correlationId: `unapplied-capture:${seat.paymentId}` },
+    select: { context: true, message: true },
+  });
+  expect(findings).toEqual([
+    {
+      // The operator reads the amount in the capture's own currency.
+      message: expect.stringContaining(
+        `USD 500.00 captured as ${seat.paymentId}`,
+      ),
+      context: expect.objectContaining({
+        gatewayPaymentId: seat.paymentId,
+        paymentId: seat.order.id,
+        amount: 50_000,
+        currency: "USD",
+        reason: "NOT_INR",
+      }),
+    },
+  ]);
+  // USD minor units are not paise: nothing, not even the gateway fee, is posted to the INR ledger.
+  expect(await journalsOf(seat)).toBe(0);
+}
+
 it.each([
   ["the webhook", "PENDING", webhookDoor],
   ["verify-signature", "PENDING", verifySignatureDoor],
@@ -186,35 +190,11 @@ it.each([
     const seat = await heldSeatPaidInUsd();
 
     await door(seat);
-    await webhookDoor(seat);
+    await expectParkedForUsd(seat, status);
 
-    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
-    const row = await orderRow(seat);
-    expect(row).toMatchObject({ paymentStatus: status, capturedAt: null });
-    expect(row.description).toMatch(
-      /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED; capture pay_\w+ was taken in USD/,
-    );
-    const findings = await prisma.systemEvent.findMany({
-      where: { correlationId: `unapplied-capture:${seat.paymentId}` },
-      select: { context: true, message: true },
-    });
-    expect(findings).toEqual([
-      {
-        // The operator reads the amount in the capture's own currency.
-        message: expect.stringContaining(
-          `USD 500.00 captured as ${seat.paymentId}`,
-        ),
-        context: expect.objectContaining({
-          gatewayPaymentId: seat.paymentId,
-          paymentId: seat.order.id,
-          amount: 50_000,
-          currency: "USD",
-          reason: "NOT_INR",
-        }),
-      },
-    ]);
-    // USD minor units are not paise: nothing, not even the gateway fee, is posted to the INR ledger.
-    expect(await journalsOf(seat)).toBe(0);
+    // The webhook's own delivery of the same capture changes nothing.
+    await webhookDoor(seat);
+    await expectParkedForUsd(seat, status);
 
     const readsBefore = readsOf(seat);
     await reconcilePaymentStatus();
