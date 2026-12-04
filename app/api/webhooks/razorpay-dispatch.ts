@@ -54,6 +54,10 @@ import {
 import prisma from "@/lib/prisma";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
+  BOOKING_CAPTURE_CURRENCY,
+  captureCurrencyOf,
+} from "@/lib/payments/webhooks/unapplied-capture";
+import {
   recordPayerInstruments,
   type PayerInstrumentFields,
 } from "@/lib/payments/payer-instruments";
@@ -191,9 +195,9 @@ export async function routeCapturedPayment(params: {
   /** The webhook payment entity's payer fields, hashed onto the Payment for the referral vest. */
   payer?: PayerInstrumentFields;
 }): Promise<void> {
-  await dispatchCapturedPayment(params);
+  const onInrLedger = await dispatchCapturedPayment(params);
   // Outside the capture transaction; the settlement job books it under the same key when absent.
-  if (params.gatewayPaymentId && params.fee) {
+  if (params.gatewayPaymentId && params.fee && onInrLedger) {
     await postGatewayFee(prisma, {
       gatewayPaymentId: params.gatewayPaymentId,
       ...params.fee,
@@ -204,6 +208,7 @@ export async function routeCapturedPayment(params: {
   }
 }
 
+/** Runs the capture's rail; resolves to whether the capture is booked on the INR ledger. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
@@ -212,7 +217,7 @@ async function dispatchCapturedPayment(params: {
   gatewayPaymentId?: string;
   method?: string;
   captureTime?: CaptureTimeEvidence;
-}): Promise<void> {
+}): Promise<boolean> {
   const { orderId, notes, amountPaise, gatewayPaymentId, method } = params;
   const { captureTime, currency } = params;
 
@@ -233,14 +238,14 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
         capturedPaise,
       );
-      return;
+      return true;
     case "overage":
       await handleOverageMemberSuccess(
         orderId,
         capturedPaise,
         gatewayPaymentId,
       );
-      return;
+      return true;
     case "digital_product_purchase":
       await handleDigitalProductPurchaseSuccess(
         orderId,
@@ -249,7 +254,7 @@ async function dispatchCapturedPayment(params: {
         capturedPaise,
         method,
       );
-      return;
+      return true;
     default:
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
       await handlePaymentSuccess(
@@ -262,6 +267,8 @@ async function dispatchCapturedPayment(params: {
           currency,
         },
       );
+      // A booking capture not in INR is parked off the ledger, so its gateway fee is not booked either.
+      return captureCurrencyOf(currency) === BOOKING_CAPTURE_CURRENCY;
   }
 }
 

@@ -17,6 +17,7 @@ import {
   signWebhooksWithSuiteSecret,
   UNDECIDED,
   webinarHold,
+  CONFIRMED,
   type SeatHold,
 } from "./harness-webhook";
 import {
@@ -84,8 +85,11 @@ afterAll(() => {
   global.fetch = realFetch;
 });
 
-/** A ₹500 webinar seat two hours ahead, its hold live for five more minutes, captured at the gateway in USD. */
-async function heldSeatPaidInUsd() {
+/**
+ * A ₹500 webinar seat two hours ahead, its hold live for five more minutes, captured at the gateway in
+ * `currency` with a fee of 1,180 (180 of it tax) on the payment entity.
+ */
+async function heldSeatCapturedIn(currency: string) {
   const startsAt = new Date(Date.now() + 120 * MIN);
   const seat = await webinarHold({
     startsAt,
@@ -96,9 +100,25 @@ async function heldSeatPaidInUsd() {
   sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
   const captured = gatewayOrders.get(seat.order.paymentIntent);
   if (!captured) throw new Error("no gateway payment for the seat");
-  captured.currency = "USD";
+  Object.assign(captured, { currency, fee: 1180, tax: 180 });
   return seat;
 }
+
+const heldSeatPaidInUsd = () => heldSeatCapturedIn("USD");
+
+/** Every journal a capture could post: its parked cash and its gateway fee. */
+const journalsOf = (seat: SeatHold) =>
+  prisma.ledgerTransaction.count({
+    where: {
+      idempotencyKey: {
+        in: [
+          `unapplied:${seat.paymentId}`,
+          `unapplied:${seat.order.id}`,
+          `gatewayfee:${seat.paymentId}`,
+        ],
+      },
+    },
+  });
 
 const webhookDoor = (seat: SeatHold) => deliverSigned(seat.event(new Date()));
 
@@ -193,16 +213,8 @@ it.each([
         }),
       },
     ]);
-    // USD minor units are not paise: nothing is posted to the INR ledger.
-    expect(
-      await prisma.ledgerTransaction.count({
-        where: {
-          idempotencyKey: {
-            in: [`unapplied:${seat.paymentId}`, `unapplied:${seat.order.id}`],
-          },
-        },
-      }),
-    ).toBe(0);
+    // USD minor units are not paise: nothing, not even the gateway fee, is posted to the INR ledger.
+    expect(await journalsOf(seat)).toBe(0);
 
     const readsBefore = readsOf(seat);
     await reconcilePaymentStatus();
@@ -241,15 +253,7 @@ it("a hold paid in USD still lapses on its own clock: the seat goes back on sale
       where: { correlationId: `unapplied-capture:${seat.paymentId}` },
     }),
   ).toBe(1);
-  expect(
-    await prisma.ledgerTransaction.count({
-      where: {
-        idempotencyKey: {
-          in: [`unapplied:${seat.paymentId}`, `unapplied:${seat.order.id}`],
-        },
-      },
-    }),
-  ).toBe(0);
+  expect(await journalsOf(seat)).toBe(0);
 
   // The webinar's one seat sells to the next buyer.
   const nextBuyer = await seedSeatBuyer();
@@ -263,4 +267,17 @@ it("a hold paid in USD still lapses on its own clock: the seat goes back on sale
       select: { status: true },
     }),
   ).toEqual([{ status: "HELD" }]);
+});
+
+it("a capture reported in lower-case inr is an INR capture and confirms the seat", async () => {
+  const seat = await heldSeatCapturedIn("inr");
+
+  await webhookDoor(seat);
+
+  expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+  expect(
+    await prisma.systemEvent.count({
+      where: { correlationId: `unapplied-capture:${seat.paymentId}` },
+    }),
+  ).toBe(0);
 });
