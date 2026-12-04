@@ -105,6 +105,7 @@ export async function parkUnappliedCapture(
     });
   }
   if (order) {
+    const was = order.description ? ` Was: ${order.description}` : "";
     // Reconcile's cohorts exclude the marker; the abandoned sweep still lapses the hold on its clock.
     await tx.payment.updateMany({
       where: {
@@ -116,7 +117,7 @@ export async function parkUnappliedCapture(
         ],
       },
       data: {
-        description: `${NOT_INR_CAPTURE_MARKER}; capture ${gatewayPaymentId} was taken in ${currency}, not INR; parked for an operator, booking not confirmed.${order.description ? ` Was: ${order.description}` : ""}`,
+        description: `${NOT_INR_CAPTURE_MARKER}; capture ${gatewayPaymentId} was taken in ${currency}, not INR; parked for an operator, booking not confirmed.${was}`,
       },
     });
   }
