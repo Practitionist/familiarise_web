@@ -6,6 +6,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
   recordSystemEvent,
+  recordSystemEventsTx,
   recordSystemErrorSafe,
 } from "@/lib/enterprise/system-events";
 import {
@@ -1156,6 +1157,7 @@ async function reportUnrecordedSeatSharesTx(
     orderBy: { createdAt: "asc" },
     select: { id: true, correlationId: true, context: true, createdAt: true },
   });
+  const events: Parameters<typeof recordSystemEventsTx>[1][number][] = [];
   for (const share of shares) {
     const correlationId = correlationIdOf(share.paymentId);
     const prior = seen.filter((e) => e.correlationId === correlationId);
@@ -1176,14 +1178,7 @@ async function reportUnrecordedSeatSharesTx(
     const earlier = firstPark
       ? ` First parked by ${firstPark.firstCause} at ${firstPark.firstParkedAt}.`
       : "";
-    if (prior.length > 0) {
-      await tx.systemEvent.deleteMany({
-        where: { id: { in: prior.map((e) => e.id) } },
-      });
-    }
-    await recordSystemEvent({
-      db: tx,
-      strict: true,
+    events.push({
       category: "PAYMENT",
       severity: "WARN",
       message: `Payment ${share.paymentId}: the seat was released (${share.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. Refunded so far: ${refundsLine(share.refunds)}. Undelivered when released: ${rupees(share.undeliveredPaise)}.${figure} Refundable balance: ${rupees(share.balancePaise)}.${earlier} Work out what is still owed and refund it by hand.`,
@@ -1199,6 +1194,13 @@ async function reportUnrecordedSeatSharesTx(
       correlationId,
     });
   }
+  // One item per payment: the rows a door replaces go in one statement, the new ones in another.
+  if (seen.length > 0) {
+    await tx.systemEvent.deleteMany({
+      where: { id: { in: seen.map((e) => e.id) } },
+    });
+  }
+  await recordSystemEventsTx(tx, events);
 }
 
 /**
@@ -1243,6 +1245,7 @@ async function parkClassEndSharesTx(
     },
     select: { correlationId: true },
   });
+  const events: Parameters<typeof recordSystemEventsTx>[1][number][] = [];
   for (const { payment, owedPaise, ledger } of unrecorded) {
     parked.add(payment.id);
     const correlationId = correlationIdOf(payment.id);
@@ -1256,9 +1259,7 @@ async function parkClassEndSharesTx(
       disputes: payment.disputes,
     });
     const { heldCount, unplaced } = ledger;
-    await recordSystemEvent({
-      db: tx,
-      strict: true,
+    events.push({
       category: "PAYMENT",
       severity: "WARN",
       message: `Payment ${payment.id}: class ${classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${heldCount}; scheduled: ${heldCount - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(owedPaise)}. Refunded so far: ${refundsLine(own.filter((r) => LIVE_REFUND_STATUSES.has(r.status)))}. Refundable balance: ${rupees(balancePaise)}. Work out what is still owed and refund it by hand.`,
@@ -1273,6 +1274,7 @@ async function parkClassEndSharesTx(
       correlationId,
     });
   }
+  await recordSystemEventsTx(tx, events);
   return parked;
 }
 

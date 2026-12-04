@@ -265,6 +265,47 @@ describe("statements a whole-event door sends do not grow with the roster", () =
 });
 
 describe("seats left to a person", () => {
+  it("a class series cancel with every seat parked: 30 seats cost what 1 does", async () => {
+    const parked = async (seats: number) => {
+      const { cls, paid } = await classWithSeats(seats);
+      for (const seat of paid) await plainRefund(seat.paymentId, UNIT);
+      return cls.classId;
+    };
+    const one = await parked(1);
+    const thirty = await parked(30);
+    const a = await cancelStamp("class", one);
+    const b = await cancelStamp("class", thirty);
+    const counts = flatness("class cancel with every seat parked", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
+  });
+
+  it("class end with every seat parked: 30 seats cost what 1 does", async () => {
+    const shortShape = { price: 800_000, sessions: 8, delivered: 6 };
+    const parked = async (seats: number) => {
+      const { cls, paid } = await classWithSeats(seats, shortShape);
+      await prisma.appointmentOccurrence.deleteMany({
+        where: {
+          appointmentId: cls.appointmentId,
+          completionStatus: "SCHEDULED",
+        },
+      });
+      for (const seat of paid) await plainRefund(seat.paymentId, UNIT);
+      return cls.classId;
+    };
+    const one = await parked(1);
+    const thirty = await parked(30);
+    const end = (classId: string) =>
+      statementsOf(() =>
+        prisma.$transaction((tx) => stampClassEndRefundsOwed(tx, classId)),
+      );
+    const a = await end(one);
+    const b = await end(thirty);
+    const counts = flatness("class end with every seat parked", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
+  });
+
   it("an item left to a person 120 days ago is still listed on the Refunds queue, for a released seat and for class end", async () => {
     const at = new Date(Date.now() - 120 * 24 * HOUR_MS);
     const seatPayment = `pay-${randomUUID()}`;
