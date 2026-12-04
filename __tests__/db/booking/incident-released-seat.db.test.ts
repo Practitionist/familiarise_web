@@ -271,7 +271,9 @@ describe("an incident on a cancelled class pays a released seat only for a sessi
     expect(await incidentRefundsOn(seat.paymentId)).toEqual([]);
     expect(await refundedPaise(seat.paymentId)).toBe(before);
     const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${s3}:${seat.paymentId}`;
-    expect(await prisma.systemEvent.count({ where: { correlationId } })).toBe(1);
+    expect(await prisma.systemEvent.count({ where: { correlationId } })).toBe(
+      1,
+    );
     expect(
       (await readRefundNeedsHuman())
         .filter((item) => item.paymentId === seat.paymentId)

@@ -65,12 +65,14 @@ it("a lost verdict waits on a held seat row before it writes the payment row", a
   await new Promise((resolve) => setTimeout(resolve, 2_000));
 
   // While the verdict waits on the seat, it holds nothing on the payment.
-  const paymentFree = prisma.$transaction((tx) =>
-    tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${seat.paymentId} FOR UPDATE NOWAIT`,
+  const paymentFree = prisma.$transaction(
+    (tx) =>
+      tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${seat.paymentId} FOR UPDATE NOWAIT`,
   );
   const outcome = await paymentFree.then(
     () => "payment row free",
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    (error: unknown) =>
+      error instanceof Error ? error.message : String(error),
   );
   release();
   await holder;

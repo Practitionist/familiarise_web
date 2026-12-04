@@ -358,7 +358,10 @@ async function stampSettledParentRefunds(
       .filter((s) => !LIVE_PARTICIPANT_STATUSES.includes(s.status))
       .map((s) => s.id),
   );
-  type Held = { payment: (typeof payments)[number]; seat: (typeof seats)[number] };
+  type Held = {
+    payment: (typeof payments)[number];
+    seat: (typeof seats)[number];
+  };
   const held: Held[] = [];
   const undated: Held[] = [];
   for (const payment of payments) {
