@@ -61,7 +61,7 @@ it("a class's make-up window is the 14 days after the confirmation, for the seat
   );
 });
 
-it("a webinar has no make-up to promise: its seat is refunded 14 days after the confirmation", () => {
+it("a webinar has no make-up to promise: its seat is refunded 14 days after the confirmation, and the host is told which seats and when not", () => {
   expect(
     silence({
       booking: "webinar",
@@ -74,7 +74,7 @@ it("a webinar has no make-up to promise: its seat is refunded 14 days after the 
   expect(
     silence({ booking: "webinar", outcome: "HOST_ABSENT", side: "host" }),
   ).toBe(
-    `If nobody tells us otherwise by ${CLOSE}, it counts as a missed session, and each seat is refunded automatically 14 days later.`,
+    `If nobody tells us otherwise by ${CLOSE}, it counts as a missed session, and each seat booked before the session started is refunded automatically 14 days later. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead.`,
   );
 });
 

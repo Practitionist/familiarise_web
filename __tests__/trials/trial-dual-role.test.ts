@@ -101,6 +101,8 @@ const membershipFindFirst = jest.fn(
 jest.mock("../../lib/prisma", () => {
   const count = jest.fn(async () => state.openRequests);
   const tx = {
+    // The expert's request-cap advisory lock.
+    $executeRaw: jest.fn(async () => 0),
     // The expert-standing read under a share lock; no row reads as standing.
     $queryRaw: jest.fn(async () =>
       state.lockedSettings

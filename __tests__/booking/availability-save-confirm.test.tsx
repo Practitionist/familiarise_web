@@ -21,6 +21,11 @@ import {
   outsideHoursLinks,
 } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/AvailabilitySaveConfirm";
 import {
+  HOURS_CHANGED_TITLE,
+  HOURS_RELOAD_ACTION,
+  HOURS_RELOAD_FAILED_MESSAGE,
+} from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
+import {
   availabilitySavePreviewSchema,
   type AvailabilitySavePreview,
 } from "@/schemas/availability-preview";
@@ -194,6 +199,35 @@ describe("AvailabilitySaveConfirm", () => {
     render(<Harness preview={preview} save={async () => undefined} />);
     expect(screen.getByRole("listitem").textContent).toMatch(
       /^[^·]+ · A booking · awaiting payment or approval$/,
+    );
+  });
+
+  it("after the latest hours failed to load, its confirm loads them again instead of saving", async () => {
+    const onConfirm = jest.fn(async () => {
+      throw new Error(HOURS_RELOAD_FAILED_MESSAGE);
+    });
+    render(
+      <AvailabilitySaveConfirm
+        consultantId="cp-1"
+        preview={{ sessions: [session("a-1")], customDatesRemoved: 0 }}
+        saved={false}
+        reloadFailed
+        onConfirm={onConfirm}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByText(HOURS_CHANGED_TITLE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save anyway" })).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: HOURS_RELOAD_ACTION }),
+      );
+    });
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe(
+      HOURS_RELOAD_FAILED_MESSAGE,
     );
   });
 

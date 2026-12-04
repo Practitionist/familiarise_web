@@ -99,6 +99,9 @@ const PRIOR_REFUND: Record<PriorRefund, string> = {
 /** A void's 14 days run from its verdict's confirmation, which no notice can date in advance. */
 const LATER = `${MAKEUP_WINDOW_DAYS} days later`;
 
+/** The host's webinar promise, under the conditions each seat's own notice is computed from (`seatSessionClaim`, `sessionRefundSpent`) and the dispute that sends the verdict to ops. */
+const WEBINAR_SEATS_REFUNDED = `each seat booked before the session started is refunded automatically ${LATER}. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead`;
+
 /** What a void does once its verdict is confirmed, by the kind of booking; only a class has a make-up. */
 function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   switch (input.booking) {
@@ -113,7 +116,7 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
       if (side === "host") {
         return input.booking === "consultation"
           ? `it counts as a missed session, and the booking is refunded in full automatically ${LATER}`
-          : `it counts as a missed session, and each seat is refunded automatically ${LATER}`;
+          : `it counts as a missed session, and ${WEBINAR_SEATS_REFUNDED}`;
       }
       if (input.refund) {
         return `it counts as a missed session, and we'll ${refundClause(input.refund, `automatically ${LATER}`)}`;

@@ -17,10 +17,14 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     consultantPayout: {
       findMany: jest.fn(),
+      // The send boundary reads the payout and its account again.
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
     },
+    $transaction: jest.fn(),
+    overageEvent: { updateMany: jest.fn() },
     consultantEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn(),
@@ -69,9 +73,11 @@ import { processApprovedPayouts } from "../../lib/payments/payouts/payout-servic
 interface PayoutPrismaMock {
   consultantPayout: {
     findMany: jest.Mock;
+    findUnique: jest.Mock;
     updateMany: jest.Mock;
     update: jest.Mock;
   };
+  $transaction: jest.Mock;
   consultantEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
   consultantTaxInfo: { findUnique: jest.Mock };
 }
@@ -124,6 +130,10 @@ beforeEach(() => {
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
   stubGlobalFetch(gatewayFetch);
   mocks.consultantTaxInfo.findUnique.mockResolvedValue(null);
+  mocks.consultantPayout.findUnique.mockResolvedValue(APPROVED);
+  mocks.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn(mocks),
+  );
   mocks.consultantPayout.updateMany.mockResolvedValue({ count: 1 });
   mocks.consultantEarnings.updateMany.mockResolvedValue({ count: 0 });
 });
@@ -159,6 +169,59 @@ describe("consultant rail — live-dispute disbursement block (#1020)", () => {
     // Reached the claim (gateway call happens past it).
     expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
+  });
+});
+
+describe("consultant rail: the sends of a run stay within what the balance preflight summed", () => {
+  const { assertPayoutBalance } = jest.requireMock(
+    "../../lib/payments/payouts/balance-preflight",
+  ) as { assertPayoutBalance: jest.Mock };
+  /** Approved payouts, oldest first; the ones named in `held` sit on a disputed payment. */
+  const queue = (rows: [id: string, amount: number][], held: string[]) => {
+    const payouts = rows.map(([id, amount]) => ({ ...APPROVED, id, amount }));
+    mocks.consultantPayout.findMany.mockResolvedValue(payouts);
+    mocks.consultantPayout.findUnique.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        payouts.find((p) => p.id === where.id) ?? null,
+    );
+    mocks.consultantEarnings.findFirst.mockImplementation(
+      async ({ where }: { where: { payoutId: string } }) =>
+        held.includes(where.payoutId) ? { id: "ce_disputed" } : null,
+    );
+  };
+  const started = async (limit: number) =>
+    (await processApprovedPayouts({ limit }))
+      .filter((r) => !r.skipped)
+      .map((r) => r.payoutId);
+
+  it("a held payout at the head is passed, and no payout starts that would take the run past the total the preflight summed", async () => {
+    queue(
+      [
+        ["po_held", 100_000],
+        ["po_b", 100_000],
+        ["po_big", 900_000],
+        ["po_d", 100_000],
+      ],
+      ["po_held"],
+    );
+
+    // The preflight summed the oldest two: ₹2,000. ₹9,000 does not fit beside ₹1,000; the next ₹1,000 does.
+    expect(await started(2)).toEqual(["po_b", "po_d"]);
+    expect(assertPayoutBalance).toHaveBeenCalledWith(200_000);
+  });
+
+  it("never starts more than the limit, and five held payouts at the head do not stop the ones behind them", async () => {
+    const held = ["po_h1", "po_h2", "po_h3", "po_h4", "po_h5"];
+    queue(
+      [
+        ...held.map((id): [string, number] => [id, 100_000]),
+        ["po_f", 100_000],
+        ["po_g", 100_000],
+      ],
+      held,
+    );
+
+    expect(await started(1)).toEqual(["po_f"]);
   });
 });
 

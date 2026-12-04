@@ -14,9 +14,11 @@ import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import prisma from "../../lib/prisma";
+import prisma, { type Tx } from "../../lib/prisma";
 import {
+  countOwedDriveFailure,
   failRefund,
+  restoreOwedOnFailedRefund,
   resettleOwedOnLateSuccess,
 } from "@/lib/payments/operations/refund-owed";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
@@ -367,6 +369,8 @@ async function reconcilePendingRefundsUnlocked(
             userId: refund.payment.userId,
             organizationId: refund.payment.organizationId,
             currency: refund.currency,
+            paymentIntent: refund.payment.paymentIntent,
+            gatewayPaymentId: refund.payment.gatewayPaymentId,
           },
         );
         if (bound === "bound") {
@@ -744,6 +748,8 @@ async function bindGatewayRefundToPlaceholder(
     userId: string;
     organizationId: string | null;
     currency: string;
+    paymentIntent: string;
+    gatewayPaymentId: string | null;
   },
 ): Promise<"bound" | "superseded"> {
   const nextStatus = mapGatewayRefundStatus(gatewayRefund.status);
@@ -767,20 +773,28 @@ async function bindGatewayRefundToPlaceholder(
       ? await prepareRefundProcessedEmail(receiptArgs).catch(() => null)
       : null;
 
+  const bind = (tx: Pick<Tx, "refund">) =>
+    tx.refund.updateMany({
+      where: { id: placeholderRowId, status: RefundStatus.PENDING },
+      data: {
+        refundId: gatewayRefund.refundId,
+        status: nextStatus,
+        metadata: mergedMetadata,
+      },
+    });
+
   try {
+    if (nextStatus === RefundStatus.FAILED) {
+      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does.
+      await failRefund(placeholderRowId, bind);
+      return "bound";
+    }
     await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
           bell = null;
           emails = [];
-          const claim = await tx.refund.updateMany({
-            where: { id: placeholderRowId, status: RefundStatus.PENDING },
-            data: {
-              refundId: gatewayRefund.refundId,
-              status: nextStatus,
-              metadata: mergedMetadata,
-            },
-          });
+          const claim = await bind(tx);
           if (claim.count === 0) return;
           if (nextStatus !== RefundStatus.SUCCEEDED) return;
           await applyRefundCascade(tx, {
@@ -843,12 +857,46 @@ async function bindGatewayRefundToPlaceholder(
       `Refund id collision across payments while reconciling ${placeholderRowId} -> ${gatewayRefund.refundId}`,
     );
   }
-  await withSerializableRetry(() =>
+  const revived = await withSerializableRetry(() =>
     prisma.$transaction(
-      (tx) => retireSupersededPlaceholderTx(tx, placeholder, winner.id),
+      async (tx) => {
+        const merged = await retireSupersededPlaceholderTx(
+          tx,
+          placeholder,
+          winner.id,
+        );
+        if (merged?.status !== RefundStatus.FAILED) return false;
+        // The gateway's answer in hand, not the winner's stored FAILED, decides.
+        if (nextStatus === RefundStatus.FAILED) {
+          // It inherited its obligation after its failure ran: run those effects now, once.
+          await restoreOwedOnFailedRefund(tx, winner.id);
+          await countOwedDriveFailure(tx, winner.id);
+          return false;
+        }
+        // Still live at the gateway: back to PENDING, where the real-id pass re-checks it.
+        const { count } = await tx.refund.updateMany({
+          where: { id: winner.id, status: RefundStatus.FAILED },
+          data: { status: RefundStatus.PENDING },
+        });
+        return count === 1;
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
+  if (revived && nextStatus === RefundStatus.SUCCEEDED) {
+    // Settled at the gateway: the refund webhook's own settle applies it now.
+    const { handleRefundCreated } = await import("@/app/api/webhooks/utils");
+    await handleRefundCreated(
+      gatewayRefund.refundId,
+      cascade.paymentIntent,
+      gatewayRefund.amount,
+      gatewayRefund.currency || "INR",
+      gatewayRefund.status,
+      cascade.gatewayPaymentId ?? undefined,
+      undefined,
+      true,
+    );
+  }
   return "superseded";
 }
 

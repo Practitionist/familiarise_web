@@ -143,6 +143,11 @@ export async function seedOneToOne(
   });
   const seat =
     shape.participantStatus ?? (shape.isTentative ? "HELD" : "CONFIRMED");
+  // A 1:1 booking seats both parties before its session starts, as checkout does;
+  // a day ahead, so a fixture that later moves the session back by hours keeps it so.
+  const bookedAt = new Date(
+    Math.min(Date.now(), window.startsAt.getTime() - 24 * HOUR_MS),
+  );
   await prisma.appointmentParticipant.createMany({
     data: [
       {
@@ -150,12 +155,14 @@ export async function seedOneToOne(
         userId: host.userId,
         role: "CONSULTANT",
         status: seat,
+        createdAt: bookedAt,
       },
       {
         appointmentId: appointment.id,
         userId: consultee.userId,
         role: "CONSULTEE",
         status: seat,
+        createdAt: bookedAt,
       },
     ],
   });

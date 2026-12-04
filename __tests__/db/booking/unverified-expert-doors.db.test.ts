@@ -4,6 +4,7 @@
  * re-read each refuse with EXPERT_NOT_VERIFIED and write nothing, while a
  * verified expert's still go through and a rejected expert's paid booking stays.
  */
+import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { ConsultantVerificationStatus } from "@prisma/client";
@@ -32,45 +33,6 @@ jest.mock("../../../lib/payments/index", () => ({
   }),
   cancelPaymentIntent: jest.fn(async () => undefined),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
-}));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
-);
-jest.mock("../../../lib/auth-server", () => ({
-  getSession: async () => ({
-    user: jest.requireActual("./harness-edges").sessionUser.current,
-  }),
-}));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("./harness-edges").rateLimitMock(),
-  trialRequestRefusal: async () => null,
-  spendTrialRequest: async () => undefined,
-}));
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule({
-    success: true,
-  }),
-);
-jest.mock("../../../lib/email/render", () => ({
-  __esModule: true,
-  renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
-}));
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
-);
 /** Set to a host's profile id to reject that expert between pricing and the lock. */
 /** Where a test rejects the expert from another connection, mid-way through a sale. */
 const mockReject = {

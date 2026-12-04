@@ -8,6 +8,11 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  WEBINAR_STARTED_MESSAGE,
+  webinarSaleClosed,
+} from "@/lib/booking/webinar-sale";
 import {
   alreadyHeldSeatError,
   findPriorSeatPayment,
@@ -89,14 +94,6 @@ export async function handleWebinarCheckout(
     );
   }
 
-  // A webinar stays SCHEDULED while it runs: a late joiner may buy until its end time.
-  const masterSlot = webinar.appointment.occurrences[0];
-  if (masterSlot.endsAt < new Date()) {
-    throw new Error(
-      "This webinar has already ended. It can no longer accept registrations.",
-    );
-  }
-
   // Check if user is already registered for this webinar
   const isAlreadyRegistered = isUserRegisteredForWebinar([webinar], userId);
   if (isAlreadyRegistered) {
@@ -107,6 +104,9 @@ export async function handleWebinarCheckout(
   let appointment = webinar.appointment;
   // Read before the revive below, which would make a left seat look held again.
   let priorSeat: PriorSeatPayment | null = null;
+  /** The instant the sale was decided on, and the hold it opened starts at. */
+  let heldAt: Date | null = null;
+  let sessionStartsAt: Date | null = null;
   if (!appointment) {
     // Webinar appointments are SHARED across registrants — multiple
     // attendees from different orgs can join the same webinar. So we
@@ -143,11 +143,19 @@ export async function handleWebinarCheckout(
     // webinar can seat B2C attendees and members of several orgs, and each
     // org sees, pays for and reports on only its own seats.
     priorSeat = await findPriorSeatPayment(tx, userId, appointment.id);
+    // Sales close when the session starts. The cutoff and the hold share one instant, taken at the
+    // seat write; a seat held before the start and paid inside its hold is honoured at capture.
+    sessionStartsAt = await webinarSessionStartsAt(tx, appointment.id);
+    heldAt = new Date();
+    if (!sessionStartsAt || webinarSaleClosed(sessionStartsAt, heldAt)) {
+      throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
+    }
     await recordParticipants(
       tx,
       appointment.id,
       [{ userId, role: "CONSULTEE" }],
       {
+        holdStartedAt: heldAt,
         status: _skipPayment ? "CONFIRMED" : "HELD",
         organizationId: payerOrganizationId,
         seatRegistration: seatRegistrationFor(priorSeat, userId, "WEBINAR"),
@@ -163,5 +171,28 @@ export async function handleWebinarCheckout(
     });
   }
 
-  return { appointment, plan, amount: plan.price, priorSeat };
+  return {
+    appointment,
+    plan,
+    amount: plan.price,
+    priorSeat,
+    heldAt,
+    sessionStartsAt,
+  };
+}
+
+/**
+ * The start of the webinar's first live session, from a direct occurrence read inside the caller's
+ * transaction: a `join`-nested read can return it shifted on a session whose time zone is not UTC.
+ */
+export async function webinarSessionStartsAt(
+  tx: Tx,
+  appointmentId: string,
+): Promise<Date | null> {
+  const first = await tx.appointmentOccurrence.findFirst({
+    where: { appointmentId, ...liveOccurrenceWhere },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true },
+  });
+  return first?.startsAt ?? null;
 }

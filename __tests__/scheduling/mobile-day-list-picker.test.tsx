@@ -90,8 +90,10 @@ function Harness({
   focusAt,
   lead,
   movingSessions,
+  sessionMinutes = 60,
 }: Readonly<{
   client: QueryClient;
+  sessionMinutes?: number;
   initial?: DayListPick[];
   timesNeeded?: number;
   onChange?: (next: DayListPick[]) => void;
@@ -111,7 +113,7 @@ function Harness({
         consultantId="cp-1"
         consulteeUserId="buyer-1"
         zone="UTC"
-        sessionMinutes={60}
+        sessionMinutes={sessionMinutes}
         timesNeeded={timesNeeded}
         subscriptionId={subscriptionId}
         releasingIds={releasingIds}
@@ -502,7 +504,7 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
       screen.getAllByText(/Week 3 of 26 is set · next opens Mon,? 9 Nov/)
         .length,
     ).toBeGreaterThan(0);
-    expect(screen.queryByText(/No free times in these two weeks/)).toBeNull();
+    expect(screen.queryByText(/time is free in these two weeks/)).toBeNull();
   });
 
   it("uses the desktop's words when a pick slides inside the lead time", async () => {
@@ -574,8 +576,24 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
     expect(
       screen.getByText("Bookings open up to 90 days ahead."),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/No free times in these two weeks/)).toBeNull();
+    expect(screen.queryByText(/time is free in these two weeks/)).toBeNull();
   });
+
+  it.each([
+    [undefined, "Try the next two weeks."],
+    [new Date("2026-11-10T00:00:00.000Z"), "Check back later."],
+  ])(
+    "says no time of the session's length is free when only shorter windows are open",
+    async (allowedEnd, next) => {
+      fetchMock.mockResolvedValue(
+        answer([atom("2026-11-04T10:00:00Z"), atom("2026-11-04T10:30:00Z")]),
+      );
+      await mount({ sessionMinutes: 120, allowedEnd });
+      expect(
+        screen.getByText(`No 2-hour time is free in these two weeks. ${next}`),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("keeps another booking's busy time closed", async () => {
     fetchMock.mockResolvedValue(

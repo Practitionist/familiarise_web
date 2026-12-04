@@ -35,6 +35,7 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
 }));
 
 import { runReconcileGatewaySettlements } from "../../../jobs/reconcile/reconcile-gateway-settlements";
+import { postGatewayFee } from "../../../lib/payments/ledger/gateway-fee";
 
 // 2026-10-20 08:00 IST; the report day under test is 2026-10-19 IST.
 const NOW = new Date("2026-10-20T02:30:00Z");
@@ -175,5 +176,123 @@ it("matches an unresolved refund line again, in place, once the refund is on the
     status: "MATCHED",
     matchedKind: "REFUND",
     matchedId: refund.id,
+  });
+});
+
+describe("the capture fee: the first booking stands and the report line flags a difference", () => {
+  const CAPTURED_PAISE = 100_000;
+
+  /** A captured payment the report's payment line matches by gateway id and amount. */
+  async function capturedPayment(): Promise<string> {
+    const buyer = await seedConsultee();
+    const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+    await prisma.payment.create({
+      data: {
+        amount: BigInt(CAPTURED_PAISE),
+        originalAmount: BigInt(CAPTURED_PAISE),
+        paymentMethod: "card",
+        paymentIntent: `order_dbtier_${randomUUID()}`,
+        clientIdempotencyKey: randomUUID(),
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        gatewayPaymentId,
+        userId: buyer.userId,
+        legs: {
+          create: { source: "CARD", amountPaise: BigInt(CAPTURED_PAISE) },
+        },
+      },
+    });
+    return gatewayPaymentId;
+  }
+
+  const paymentLine = (gatewayPaymentId: string, fee: number, tax: number) => ({
+    entity_id: gatewayPaymentId,
+    type: "payment",
+    amount: CAPTURED_PAISE,
+    fee,
+    tax,
+    credit: CAPTURED_PAISE - fee,
+    debit: 0,
+    settlement_id: `setl_dbtier_${randomUUID()}`,
+    settled_at: SETTLED_AT,
+  });
+
+  async function feeJournals(gatewayPaymentId: string) {
+    const rows = await prisma.ledgerTransaction.findMany({
+      where: { idempotencyKey: `gatewayfee:${gatewayPaymentId}` },
+      select: {
+        entries: {
+          select: {
+            direction: true,
+            amountPaise: true,
+            account: { select: { kind: true } },
+          },
+        },
+      },
+    });
+    return rows.map((row) =>
+      row.entries
+        .map((e) => `${e.direction} ${e.account.kind} ${Number(e.amountPaise)}`)
+        .sort(),
+    );
+  }
+
+  const lineStatus = async (gatewayPaymentId: string) =>
+    (
+      await prisma.gatewaySettlementLine.findFirstOrThrow({
+        where: { entityId: gatewayPaymentId, type: "payment" },
+        select: { status: true },
+      })
+    ).status;
+
+  it("webhook first, report differs: the webhook's booking stands and the line is FEE_MISMATCH", async () => {
+    const pay = await capturedPayment();
+    await postGatewayFee(prisma, {
+      gatewayPaymentId: pay,
+      feePaise: 2_360,
+      taxPaise: 360,
+    });
+    mockPagesByDay.set(DAY, [paymentLine(pay, 4_720, 720)]);
+
+    const result = await run();
+
+    expect(result.feesPosted).toBe(0);
+    expect(await lineStatus(pay)).toBe("FEE_MISMATCH");
+    expect(await feeJournals(pay)).toEqual([
+      [
+        "CREDIT GATEWAY_CLEARING 2360",
+        "DEBIT GATEWAY_FEE 2000",
+        "DEBIT GST_INPUT_CREDIT 360",
+      ],
+    ]);
+  });
+
+  it("report first, webhook differs: the report's booking stands and the webhook posts nothing", async () => {
+    const pay = await capturedPayment();
+    mockPagesByDay.set(DAY, [paymentLine(pay, 2_360, 360)]);
+    const result = await run();
+    expect(result.feesPosted).toBe(1);
+
+    const differing = await postGatewayFee(prisma, {
+      gatewayPaymentId: pay,
+      feePaise: 4_720,
+      taxPaise: 720,
+    });
+    const identical = await postGatewayFee(prisma, {
+      gatewayPaymentId: pay,
+      feePaise: 2_360,
+      taxPaise: 360,
+    });
+
+    expect(differing.created).toBe(false);
+    expect(identical.created).toBe(false);
+    expect(await lineStatus(pay)).toBe("MATCHED");
+    expect(await feeJournals(pay)).toEqual([
+      [
+        "CREDIT GATEWAY_CLEARING 2360",
+        "DEBIT GATEWAY_FEE 2000",
+        "DEBIT GST_INPUT_CREDIT 360",
+      ],
+    ]);
   });
 });
