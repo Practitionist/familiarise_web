@@ -24,8 +24,9 @@ import {
   listedFor,
   parkedRupeeCapture,
   parkedUsdCapture,
-  reversalsSince,
-  unappliedHeldPaise,
+  heldFor,
+  reversalsOf,
+  rupeeJournalsOf,
 } from "./harness-parked";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 import { seedConsultee } from "./harness";
@@ -69,8 +70,7 @@ beforeEach(() => {
 });
 
 it("a full ₹500 refund made at the gateway dashboard reverses the parked entry once and closes the row; redeliveries and a late created event add nothing", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
   const refund = gatewayRefund(payment, SEAT_PRICE, "processed");
   const processed = refundEventOf(payment, refund);
 
@@ -81,8 +81,8 @@ it("a full ₹500 refund made at the gateway dashboard reverses the parked entry
   await deliverSigned(refundEventOf(payment, { ...refund, status: "pending" }));
 
   await expectHandled(refund.id, 3);
-  expect(await unappliedHeldPaise()).toBe(held);
-  expect(await reversalsSince(since)).toBe(1);
+  expect(await heldFor(payment.id)).toBe(0);
+  expect(await reversalsOf(payment.id)).toBe(1);
   expect(await listedFor(payment.id)).toEqual([]);
   await expectFindingKept(payment.id, "NO_MATCHING_ORDER");
   // The closed finding names the gateway refund that returned the money.
@@ -92,27 +92,25 @@ it("a full ₹500 refund made at the gateway dashboard reverses the parked entry
 });
 
 it("a refund that fails at the bank moves nothing: the ₹500 stays parked and the row stays listed", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
   const created = gatewayRefund(payment, SEAT_PRICE, "pending");
 
   await deliverSigned(refundEventOf(payment, created));
   await deliverSigned(refundEventOf(payment, { ...created, status: "failed" }));
 
   await expectHandled(created.id, 2);
-  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
-  expect(await reversalsSince(since)).toBe(0);
+  expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
+  expect(await reversalsOf(payment.id)).toBe(0);
   expect(await listedFor(payment.id)).toHaveLength(1);
 });
 
 it("a partial ₹200 refund at the dashboard reverses ₹200 and keeps the row listed; the ₹300 refund that follows reverses the rest and closes it", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
   const partial = gatewayRefund(payment, 20_000, "processed");
   const rest = gatewayRefund(payment, 30_000, "processed");
 
   await deliverSigned(refundEventOf(payment, partial));
-  expect(await unappliedHeldPaise()).toBe(held + 30_000);
+  expect(await heldFor(payment.id)).toBe(30_000);
   expect(await listedFor(payment.id)).toHaveLength(1);
 
   await deliverSigned(refundEventOf(payment, rest));
@@ -120,31 +118,30 @@ it("a partial ₹200 refund at the dashboard reverses ₹200 and keeps the row l
 
   await expectHandled(partial.id, 1);
   await expectHandled(rest.id, 2);
-  expect(await unappliedHeldPaise()).toBe(held);
-  expect(await reversalsSince(since)).toBe(2);
+  expect(await heldFor(payment.id)).toBe(0);
+  expect(await reversalsOf(payment.id)).toBe(2);
   expect(await listedFor(payment.id)).toEqual([]);
   await expectFindingKept(payment.id, "NO_MATCHING_ORDER");
 });
 
 it("a dashboard refund whose event never arrives is found by refund discovery and closes the row the same way; the late event adds nothing", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
   const refund = gatewayRefund(payment, SEAT_PRICE, "processed");
   gatewayReads.listRefunds.mockResolvedValue([refund]);
 
   await discoverGatewayRefunds(() => false);
-  expect(await unappliedHeldPaise()).toBe(held);
+  expect(await heldFor(payment.id)).toBe(0);
   expect(await listedFor(payment.id)).toEqual([]);
 
   await deliverSigned(refundEventOf(payment, refund));
   await expectHandled(refund.id, 1);
-  expect(await unappliedHeldPaise()).toBe(held);
-  expect(await reversalsSince(since)).toBe(1);
+  expect(await heldFor(payment.id)).toBe(0);
+  expect(await reversalsOf(payment.id)).toBe(1);
   await expectFindingKept(payment.id, "NO_MATCHING_ORDER");
 });
 
 it("a refund the bank fails whose event never arrives is found by refund discovery, which reopens the row", async () => {
-  const { payment, held } = await parkedRupeeCapture();
+  const { payment } = await parkedRupeeCapture();
   const refund = gatewayRefund(payment, SEAT_PRICE, "pending");
   await deliverSigned(refundEventOf(payment, refund));
   expect(await listedFor(payment.id)).toEqual([
@@ -162,25 +159,20 @@ it("a refund the bank fails whose event never arrives is found by refund discove
       action: expect.objectContaining({ pending: false }),
     }),
   ]);
-  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
+  expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
 });
 
 it.each(["PENDING", "EXPIRED"] as const)(
   "a USD capture parked on an order left %s: its dashboard refund in USD closes the row, books no Refund row and touches no rupee entry",
   async (orderStatus) => {
     const { seat, captured } = await parkedUsdCapture(orderStatus, seatedOn);
-    const since = new Date();
     const refund = gatewayRefund(captured, captured.amount, "processed");
 
     await deliverSigned(refundEventOf(captured, refund));
     await deliverSigned(refundEventOf(captured, refund));
 
     await expectHandled(refund.id, 2);
-    expect(
-      await prisma.ledgerTransaction.count({
-        where: { postedAt: { gte: since } },
-      }),
-    ).toBe(0);
+    expect(await rupeeJournalsOf(seat.paymentId)).toBe(0);
     expect(
       await prisma.refund.count({ where: { paymentId: seat.order.id } }),
     ).toBe(0);
@@ -196,8 +188,7 @@ it.each(["PENDING", "EXPIRED"] as const)(
 );
 
 it("two deliveries of one processed refund racing each other apply it once", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
   const refund = gatewayRefund(payment, SEAT_PRICE, "processed");
   const deliver = () =>
     handleRefundCreated(
@@ -215,8 +206,8 @@ it("two deliveries of one processed refund racing each other apply it once", asy
   await Promise.all([deliver(), deliver()]);
   await deliverSigned(refundEventOf(payment, refund));
 
-  expect(await unappliedHeldPaise()).toBe(held);
-  expect(await reversalsSince(since)).toBe(1);
+  expect(await heldFor(payment.id)).toBe(0);
+  expect(await reversalsOf(payment.id)).toBe(1);
   expect(
     await prisma.parkedCaptureRefund.count({
       where: { gatewayRefundId: refund.id },

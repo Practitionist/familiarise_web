@@ -25,8 +25,9 @@ import {
   listedFor,
   parkedRupeeCapture,
   parkedUsdCapture,
-  reversalsSince,
-  unappliedHeldPaise,
+  heldFor,
+  reversalsOf,
+  rupeeJournalsOf,
 } from "./harness-parked";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 
@@ -209,8 +210,7 @@ beforeEach(() => {
 });
 
 it("one click refunds the ₹500, the processed webhook closes the row in the admin's name, and a second click asks the gateway nothing", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
 
   const first = await click(payment.id);
   expect(first.status).toBe(200);
@@ -231,13 +231,13 @@ it("one click refunds the ₹500, the processed webhook closes the row in the ad
       action: expect.objectContaining({ pending: true }),
     }),
   ]);
-  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
+  expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
 
   const [sent] = refundsAt.get(payment.id) ?? [];
   await deliverSigned(refundEventOf(payment, atGateway(sent, "processed")));
 
-  expect(await unappliedHeldPaise()).toBe(held);
-  expect(await reversalsSince(since)).toBe(1);
+  expect(await heldFor(payment.id)).toBe(0);
+  expect(await reversalsOf(payment.id)).toBe(1);
   expect(await listedFor(payment.id)).toEqual([]);
   expect(await parkedRow(payment.id)).toMatchObject({
     status: "REFUNDED",
@@ -267,12 +267,11 @@ it("one click refunds the ₹500, the processed webhook closes the row in the ad
   const again = await click(payment.id);
   expect(again.status).toBe(200);
   expect(requestsFor(payment.id)).toHaveLength(1);
-  expect(await reversalsSince(since)).toBe(1);
+  expect(await reversalsOf(payment.id)).toBe(1);
 });
 
 it("a processed webhook that lands before the click records its answer gives one reversal, one closure and the admin's name", async () => {
-  const { payment, held } = await parkedRupeeCapture();
-  const since = new Date();
+  const { payment } = await parkedRupeeCapture();
   gateway.beforeAnswer = async (refund, refunded) => {
     await deliverSigned(
       refundEventOf(refunded, { ...refund, status: "processed" }),
@@ -283,8 +282,8 @@ it("a processed webhook that lands before the click records its answer gives one
 
   expect(res.status).toBe(200);
   const { opsActionId } = (await res.json()) as { opsActionId: string };
-  expect(await unappliedHeldPaise()).toBe(held);
-  expect(await reversalsSince(since)).toBe(1);
+  expect(await heldFor(payment.id)).toBe(0);
+  expect(await reversalsOf(payment.id)).toBe(1);
   expect(await parkedRow(payment.id)).toMatchObject({
     status: "REFUNDED",
     refunds: [expect.objectContaining({ status: "SUCCEEDED", opsActionId })],
@@ -313,7 +312,7 @@ it("two clicks at once make one gateway refund", async () => {
 });
 
 it("a refund the bank fails reopens the row, and the next click asks under a fresh key", async () => {
-  const { payment, held } = await parkedRupeeCapture();
+  const { payment } = await parkedRupeeCapture();
   await click(payment.id);
   const [failed] = refundsAt.get(payment.id) ?? [];
 
@@ -325,7 +324,7 @@ it("a refund the bank fails reopens the row, and the next click asks under a fre
       action: expect.objectContaining({ pending: false }),
     }),
   ]);
-  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
+  expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
 
   const retry = await click(payment.id);
 
@@ -341,7 +340,7 @@ it("a refund the bank fails reopens the row, and the next click asks under a fre
 });
 
 it("after a ₹200 refund made at the dashboard, one click refunds the remaining ₹300 and the processed webhook closes the row", async () => {
-  const { payment, held } = await parkedRupeeCapture();
+  const { payment } = await parkedRupeeCapture();
   const dashboard = gatewayRefund(payment, 20_000, "processed");
   refundsAt.set(payment.id, [dashboard]);
   gateway.answers = "processed";
@@ -354,7 +353,7 @@ it("after a ₹200 refund made at the dashboard, one click refunds the remaining
       body: expect.objectContaining({ amount: 30_000 }),
     }),
   ]);
-  expect(await unappliedHeldPaise()).toBe(held);
+  expect(await heldFor(payment.id)).toBe(0);
   expect(await parkedRow(payment.id)).toMatchObject({
     status: "REFUNDED",
     refundedMinor: SEAT_PRICE,
@@ -380,7 +379,6 @@ it("while a dashboard refund is pending at the gateway the click is refused and 
 it("a USD capture waits for a second admin, then goes back as USD 500.00 in its own minor units and touches no rupee entry", async () => {
   const { seat, captured } = await parkedUsdCapture("EXPIRED", seatedOn);
   const second = (await seedUser("ADMIN")).userId;
-  const since = new Date();
 
   const proposed = await click(seat.paymentId);
   expect(proposed.status).toBe(202);
@@ -407,11 +405,7 @@ it("a USD capture waits for a second admin, then goes back as USD 500.00 in its 
   await deliverSigned(refundEventOf(captured, atGateway(sent, "processed")));
 
   expect(await listedFor(seat.paymentId)).toEqual([]);
-  expect(
-    await prisma.ledgerTransaction.count({
-      where: { postedAt: { gte: since } },
-    }),
-  ).toBe(0);
+  expect(await rupeeJournalsOf(seat.paymentId)).toBe(0);
   expect(
     await prisma.refund.count({ where: { paymentId: seat.order.id } }),
   ).toBe(0);

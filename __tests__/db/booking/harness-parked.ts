@@ -1,5 +1,5 @@
 /**
- * Parked captures on the database tier: what UNAPPLIED_RECEIPTS holds, the reversals since a moment, the Stuck work
+ * Parked captures on the database tier: what UNAPPLIED_RECEIPTS holds of one capture, its reversals, the Stuck work
  * rows and findings of one gateway payment, and a ₹500 or USD capture parked through the real webhook route.
  */
 import prisma from "../../../lib/prisma";
@@ -16,31 +16,59 @@ import {
 
 const MIN = 60_000;
 
-/** What UNAPPLIED_RECEIPTS holds across every capture: credits less debits, in paise. */
-export async function unappliedHeldPaise(): Promise<number> {
-  const sums = await prisma.ledgerEntry.groupBy({
-    by: ["direction"],
-    where: { account: { kind: "UNAPPLIED_RECEIPTS" } },
-    _sum: { amountPaise: true },
+/** The ledger keys of a capture's parked cash and of each reversal its gateway refunds posted. */
+async function parkedKeysOf(gatewayPaymentId: string) {
+  const refunds = await prisma.parkedCaptureRefund.findMany({
+    where: { parkedCapture: { gatewayPaymentId } },
+    select: { gatewayRefundId: true },
   });
-  const of = (direction: "CREDIT" | "DEBIT") =>
-    Number(sums.find((s) => s.direction === direction)?._sum.amountPaise ?? 0);
-  return of("CREDIT") - of("DEBIT");
+  return {
+    parked: `unapplied:${gatewayPaymentId}`,
+    reversals: refunds.map((r) => `unapplied-refund:${r.gatewayRefundId}`),
+  };
 }
 
-/** Journals posted since `since` that take money out of UNAPPLIED_RECEIPTS. */
-export const reversalsSince = (since: Date) =>
-  prisma.ledgerTransaction.count({
+/** What UNAPPLIED_RECEIPTS still holds of one capture: its parked cash less its reversals, in paise. */
+export async function heldFor(gatewayPaymentId: string): Promise<number> {
+  const { parked, reversals } = await parkedKeysOf(gatewayPaymentId);
+  const entries = await prisma.ledgerEntry.findMany({
     where: {
-      postedAt: { gte: since },
-      entries: {
-        some: {
-          direction: "DEBIT",
-          account: { kind: "UNAPPLIED_RECEIPTS" },
-        },
+      account: { kind: "UNAPPLIED_RECEIPTS" },
+      transaction: { idempotencyKey: { in: [parked, ...reversals] } },
+    },
+    select: { direction: true, amountPaise: true },
+  });
+  return entries.reduce(
+    (sum, e) =>
+      sum +
+      (e.direction === "CREDIT"
+        ? Number(e.amountPaise)
+        : -Number(e.amountPaise)),
+    0,
+  );
+}
+
+/** The reversals one capture's refunds posted. */
+export async function reversalsOf(gatewayPaymentId: string): Promise<number> {
+  const { reversals } = await parkedKeysOf(gatewayPaymentId);
+  return prisma.ledgerTransaction.count({
+    where: { idempotencyKey: { in: reversals } },
+  });
+}
+
+/** Every rupee journal a capture or its refunds could post: parked cash, the gateway fee, the reversals. */
+export async function rupeeJournalsOf(
+  gatewayPaymentId: string,
+): Promise<number> {
+  const { parked, reversals } = await parkedKeysOf(gatewayPaymentId);
+  return prisma.ledgerTransaction.count({
+    where: {
+      idempotencyKey: {
+        in: [parked, `gatewayfee:${gatewayPaymentId}`, ...reversals],
       },
     },
   });
+}
 
 export const findingsOf = (gatewayPaymentId: string) =>
   prisma.systemEvent.findMany({
@@ -64,14 +92,13 @@ export async function expectHandled(
   }
 }
 
-/** A ₹500 capture on an order no row names, parked and listed; `held` is what UNAPPLIED_RECEIPTS held before it. */
+/** A ₹500 capture on an order no row names, parked and listed. */
 export async function parkedRupeeCapture() {
-  const held = await unappliedHeldPaise();
   const { payment, event } = capturedOn(gatewayId("order_unmatched"));
   await deliverSigned(event);
-  expect(await unappliedHeldPaise()).toBe(held + SEAT_PRICE);
+  expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
   expect(await listedFor(payment.id)).toHaveLength(1);
-  return { payment, held };
+  return { payment };
 }
 
 /** The finding is kept, still naming the capture it was written for. */
