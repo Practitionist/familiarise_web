@@ -19,6 +19,7 @@ import {
   payerSentence,
   FREE_BOOKING_REFUND_LINE,
   refundRailLine,
+  supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
 import {
   CancelRefundPreviewSchema,
@@ -307,10 +308,7 @@ export function CancelConfirmationDialog({
     if (preview.wholeEvent) {
       const attendees = preview.attendeeCount ?? 0;
       const bySupport = preview.supportSeatCount ?? 0;
-      const supportLine =
-        bySupport > 0
-          ? ` Our support team decides the refund for ${bySupport} more ${bySupport === 1 ? "attendee" : "attendees"}, because an earlier refund on their payment does not say what it was for.`
-          : "";
+      const supportLine = supportDecidedSeatsLine(bySupport, attendees);
       if (attendees === 0 && bySupport === 0) {
         return (
           <p className="text-muted-foreground text-sm">
@@ -319,9 +317,7 @@ export function CancelConfirmationDialog({
         );
       }
       if (attendees === 0) {
-        return (
-          <p className="text-muted-foreground text-sm">{supportLine.trim()}</p>
-        );
+        return <p className="text-muted-foreground text-sm">{supportLine}</p>;
       }
       return (
         <p className="text-muted-foreground text-sm">
@@ -337,7 +333,7 @@ export function CancelConfirmationDialog({
               preview.currency,
             )}
           </strong>{" "}
-          in total.{supportLine}
+          in total.{supportLine ? ` ${supportLine}` : ""}
         </p>
       );
     }
