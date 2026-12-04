@@ -98,6 +98,9 @@ export function razorpayClientMock(): object {
   return {
     ...jest.requireActual("../../../lib/payments/core/razorpay"),
     fetchRazorpayOrder: orderOf,
+    // The abandoned sweep's gateway check: an order with a captured payment is live.
+    cancelRazorpayOrder: async (orderId: string) =>
+      gatewayOrders.has(orderId) ? "has_live_payment" : "no_live_payment",
     getRazorpayClient: () => ({
       payments: {
         fetch: async (paymentId: string) =>

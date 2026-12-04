@@ -14,6 +14,13 @@ export const UNAPPLIED_CAPTURE_PREFIX = "unapplied-capture:";
 export const unappliedCaptureKey = (gatewayPaymentId: string): string =>
   `${UNAPPLIED_CAPTURE_PREFIX}${gatewayPaymentId}`;
 
+/** A booking order whose capture was not in INR; its money stays parked while its hold lapses on its own clock. */
+export const NOT_INR_CAPTURE_MARKER = `${MANUAL_RECOVERY_PREFIX} NOT_INR_CAPTURE_PARKED`;
+
+export const isParkedNotInrCapture = (
+  description: string | null | undefined,
+): boolean => description?.startsWith(NOT_INR_CAPTURE_MARKER) ?? false;
+
 const UNAPPLIED_CAPTURE_REASONS = ["NO_MATCHING_ORDER", "NOT_INR"] as const;
 export type UnappliedCaptureReason = (typeof UNAPPLIED_CAPTURE_REASONS)[number];
 
@@ -66,7 +73,7 @@ export async function parkUnappliedCapture(
     });
   }
   if (order) {
-    // The marker the reconcile pass's cohorts exclude; the status is left as it is.
+    // Reconcile's cohorts exclude the marker; the abandoned sweep still lapses the hold on its clock.
     await tx.payment.updateMany({
       where: {
         id: order.id,
@@ -77,7 +84,7 @@ export async function parkUnappliedCapture(
         ],
       },
       data: {
-        description: `${MANUAL_RECOVERY_PREFIX} capture ${gatewayPaymentId} was taken in ${currency}, not INR; parked for an operator, booking not confirmed.${order.description ? ` Was: ${order.description}` : ""}`,
+        description: `${NOT_INR_CAPTURE_MARKER}; capture ${gatewayPaymentId} was taken in ${currency}, not INR; parked for an operator, booking not confirmed.${order.description ? ` Was: ${order.description}` : ""}`,
       },
     });
   }

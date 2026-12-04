@@ -19,7 +19,11 @@ import {
   webinarHold,
   type SeatHold,
 } from "./harness-webhook";
-import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
+import {
+  closeUnpaidSeatOrdersAfterAll,
+  seatCheckoutInput,
+  seedSeatBuyer,
+} from "./harness-seats";
 import { refundOnRowsEachTest } from "./harness-refunds";
 import { sessionUser } from "./harness-edges";
 
@@ -57,6 +61,8 @@ jest.mock("../../../lib/cron/with-cron-lock", () =>
 import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
 import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
+import { cleanupAbandonedPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
+import { handleCheckout } from "../../../lib/payments/checkout";
 
 refundOnRowsEachTest();
 signWebhooksWithSuiteSecret();
@@ -166,7 +172,7 @@ it.each([
     const row = await orderRow(seat);
     expect(row).toMatchObject({ paymentStatus: status, capturedAt: null });
     expect(row.description).toMatch(
-      /^REQUIRES_MANUAL_RECOVERY: capture pay_\w+ was taken in USD/,
+      /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED; capture pay_\w+ was taken in USD/,
     );
     const findings = await prisma.systemEvent.findMany({
       where: { correlationId: `unapplied-capture:${seat.paymentId}` },
@@ -199,3 +205,58 @@ it.each([
     expect(readsOf(seat)).toBe(readsBefore);
   },
 );
+
+it("a hold paid in USD still lapses on its own clock: the seat goes back on sale, nothing is refunded, and the capture stays parked", async () => {
+  const seat = await heldSeatPaidInUsd();
+  await prisma.webinar.update({
+    where: { id: seat.webinar.webinarId },
+    data: { maxParticipants: 1 },
+  });
+  await webhookDoor(seat);
+  // The hold's clock runs out.
+  await prisma.payment.update({
+    where: { id: seat.order.id },
+    data: { expiresAt: new Date(Date.now() - MIN) },
+  });
+
+  await cleanupAbandonedPayments();
+  await webhookDoor(seat);
+  await reconcilePaymentStatus();
+
+  expect(await seatOutcome(seat)).toEqual({
+    seats: ["CANCELLED"],
+    refundedPaise: 0,
+  });
+  const row = await orderRow(seat);
+  expect(row).toMatchObject({ paymentStatus: "EXPIRED", capturedAt: null });
+  expect(row.description).toMatch(
+    /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED;/,
+  );
+  expect(
+    await prisma.systemEvent.count({
+      where: { correlationId: `unapplied-capture:${seat.paymentId}` },
+    }),
+  ).toBe(1);
+  expect(
+    await prisma.ledgerTransaction.count({
+      where: {
+        idempotencyKey: {
+          in: [`unapplied:${seat.paymentId}`, `unapplied:${seat.order.id}`],
+        },
+      },
+    }),
+  ).toBe(0);
+
+  // The webinar's one seat sells to the next buyer.
+  const nextBuyer = await seedSeatBuyer();
+  await handleCheckout(
+    seatCheckoutInput(seat.webinar, `capture-currency-${seat.paymentId}`),
+    nextBuyer.userId,
+  );
+  expect(
+    await prisma.appointmentParticipant.findMany({
+      where: { appointmentId: seat.appointmentId, userId: nextBuyer.userId },
+      select: { status: true },
+    }),
+  ).toEqual([{ status: "HELD" }]);
+});
