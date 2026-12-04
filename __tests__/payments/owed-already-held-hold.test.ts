@@ -16,6 +16,16 @@ const mockPlaceEarningsHolds = jest.fn(async () => ["placed"]);
 
 jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
+  // Several events in one insert on the transaction: each reaches the same recorder, strict on `tx`.
+  recordSystemEventsTx: async (tx: unknown, events: object[]) => {
+    for (const e of events) {
+      await (mockRecordSystemEvent as jest.Mock)({
+        db: tx,
+        strict: true,
+        ...e,
+      });
+    }
+  },
   recordSystemError: jest.fn(async () => undefined),
   recordSystemErrorSafe: jest.fn(async () => undefined),
 }));

@@ -14,7 +14,10 @@ import {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import {
+  recordSystemEvent,
+  recordSystemEventsTx,
+} from "@/lib/enterprise/system-events";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { releaseEarningsHolds } from "@/lib/payments/payouts/earnings-holds";
@@ -50,6 +53,7 @@ export async function settleTopUpsIntoSeatSharesTx(
       )
     ).values(),
   ];
+  const events: Parameters<typeof recordSystemEventsTx>[1][number][] = [];
   const settled: string[] = [];
   for (const { paymentId, cause } of seats) {
     const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
@@ -57,9 +61,7 @@ export async function settleTopUpsIntoSeatSharesTx(
       if (!s.ref.startsWith(prefix)) continue;
       const doorKey = s.ref.slice(prefix.length);
       if (s.unpaid <= 0 || !counts(doorKey, paymentId)) continue;
-      await recordSystemEvent({
-        db: tx,
-        strict: true,
+      events.push({
         category: "PAYMENT",
         severity: "INFO",
         message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${cause}), so it is not refunded again`,
@@ -74,6 +76,8 @@ export async function settleTopUpsIntoSeatSharesTx(
       settled.push(s.ref);
     }
   }
+  if (events.length === 0) return;
+  await recordSystemEventsTx(tx, events);
   await releaseSettledTopUpHoldsTx(tx, settled);
 }
 
