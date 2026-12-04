@@ -34,6 +34,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import CheckoutSuccessPage from "../../app/checkout/checkout-success/page";
+import { LATE_CAPTURE_ANSWERS } from "../fixtures/late-capture-status-answers";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -324,34 +325,19 @@ describe("checkout-success terminal states", () => {
       /payment received|we have your payment/i,
     );
   });
+  // Each answer is what the status route returns on Postgres (late-capture-status-answer.db.test.ts).
   describe("a payment that lands after its hold expired", () => {
     const HOLD_EXPIRED_COPY =
       "Your reserved time ran out before the payment arrived. If your bank took ₹1,500.00, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.";
-    const lateCapture = (extra: Record<string, unknown>) =>
-      verifyAnswer(200, {
-        paymentId: "pay-1",
-        status: "SUCCEEDED",
-        refundReason: "HOLD_EXPIRED",
-        amount: 150_000,
-        currency: "INR",
-        ...extra,
-      });
 
     it("keeps polling past the expired row until the capture lands, then says the refund is coming", async () => {
       const fetchMock = jest
         .fn()
         .mockResolvedValueOnce(
-          verifyAnswer(400, {
-            error: "Payment not completed",
-            status: "EXPIRED",
-          }),
+          verifyAnswer(400, LATE_CAPTURE_ANSWERS.expiredNotCaptured),
         )
         .mockResolvedValue(
-          lateCapture({
-            appointmentType: "CONSULTATION",
-            bookingState: "CANCELLED",
-            moneyState: "REFUND_PENDING",
-          }),
+          verifyAnswer(200, LATE_CAPTURE_ANSWERS.onBookingRefundPending),
         );
       global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -373,29 +359,21 @@ describe("checkout-success terminal states", () => {
     it.each([
       [
         "a replaced-order tombstone that names no booking",
-        { appointmentType: "UNKNOWN", moneyState: "REFUND_PENDING" },
+        LATE_CAPTURE_ANSWERS.onTombstoneRefundPending,
         "Refund pending",
       ],
       [
-        "a cancelled booking with its refund on its way",
-        {
-          appointmentType: "CONSULTATION",
-          bookingState: "CANCELLED",
-          moneyState: "REFUND_PENDING",
-        },
+        "a booking whose refund the gateway still holds",
+        LATE_CAPTURE_ANSWERS.onBookingRefundPending,
         "Refund pending",
       ],
       [
-        "a refund already settled",
-        {
-          appointmentType: "CONSULTATION",
-          bookingState: "CANCELLED",
-          moneyState: "REFUNDED",
-        },
+        "a refund the gateway settled",
+        LATE_CAPTURE_ANSWERS.onBookingRefunded,
         "Refunded",
       ],
     ])("%s reads the hold-expired card", async (_case, answer, statusText) => {
-      const fetchMock = jest.fn().mockResolvedValue(lateCapture(answer));
+      const fetchMock = jest.fn().mockResolvedValue(verifyAnswer(200, answer));
       global.fetch = fetchMock as unknown as typeof fetch;
 
       await act(async () => {

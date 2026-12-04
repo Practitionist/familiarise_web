@@ -1,9 +1,10 @@
 /**
  * What the success page's status poll answers, on Postgres, for a payment that
  * lands after its hold ended: nothing yet while the capture has not landed,
- * then a refund on its way or done, with the reason "the hold expired", whether
- * the order still names a booking or is a replaced-order tombstone. Another
- * buyer's order id is refused.
+ * then a refund on its way or done, with the reason "the hold expired" in every
+ * state, whether the order still names a booking or is a replaced-order
+ * tombstone. Another buyer's order id is refused. The refund door is stubbed
+ * suite-wide, so each case gives it the answer the gateway would.
  */
 import { NextRequest } from "next/server";
 
@@ -15,7 +16,8 @@ import {
   seedHost,
   seedOneToOne,
 } from "./harness";
-import { sessionUser } from "./harness-edges";
+import { refundDoor, sessionUser } from "./harness-edges";
+import { LATE_CAPTURE_ANSWERS } from "../../fixtures/late-capture-status-answers";
 
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -35,10 +37,7 @@ jest.mock("../../../lib/auth-helpers", () =>
 
 import { GET as statusPoll } from "../../../app/api/checkout/verify/route";
 import { tombstoneAbortedGatewayOrder } from "../../../lib/payments/checkout/gateway-intent";
-import {
-  handlePaymentSuccess,
-  settleAutoRefundMarker,
-} from "../../../lib/payments/webhooks/handlers";
+import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 
 /** A ₹1,500 approved request whose pay window closed five minutes ago. */
@@ -65,6 +64,60 @@ async function lapsedRequest() {
   return request;
 }
 
+/** The gateway took the ₹1,500 after the expiry sweep closed the order. */
+async function captureLate(orderId: string, metadata: Record<string, string>) {
+  await handlePaymentSuccess(
+    orderId,
+    metadata,
+    150_000,
+    `pay_late_${orderId.slice(-12)}`,
+  );
+}
+
+/** The refund door's answer and the Refund row it writes, as the gateway settles it. */
+function refundAnswers(paymentId: string, status: "PENDING" | "SUCCEEDED") {
+  refundDoor.refundBookingPayment.mockImplementationOnce(async () => {
+    const refund = await prisma.refund.create({
+      data: {
+        paymentId,
+        amountPaise: 150_000,
+        status,
+        refundId: `rfnd_${paymentId.slice(0, 12)}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    return {
+      refundId: refund.id,
+      amountRefundedPaise: 150_000,
+      rail: "CARD",
+      status,
+    };
+  });
+}
+
+/** The gateway is down when the capture lands, so no refund is made yet. */
+function refundDoorDown() {
+  refundDoor.refundBookingPayment.mockRejectedValueOnce(
+    new Error("gateway unavailable"),
+  );
+}
+
+/** The fields of the poll's answer the success page reads. */
+function pageFields(body: Record<string, unknown>) {
+  const read = [
+    "appointmentType",
+    "status",
+    "bookingState",
+    "moneyState",
+    "refundReason",
+    "amount",
+    "currency",
+  ] as const;
+  return Object.fromEntries(
+    read.filter((key) => key in body).map((key) => [key, body[key]]),
+  );
+}
+
 async function poll(orderId: string) {
   const response = await statusPoll(
     new NextRequest(
@@ -75,6 +128,8 @@ async function poll(orderId: string) {
 }
 
 describe("the status poll after a payment lands past its hold", () => {
+  beforeEach(() => refundDoor.refundBookingPayment.mockReset());
+
   it("answers the expired row as not completed while the capture has not landed", async () => {
     const request = await lapsedRequest();
     expect((await cleanupExpiredApprovalPendingPayments()).errors).toEqual([]);
@@ -82,27 +137,21 @@ describe("the status poll after a payment lands past its hold", () => {
     const { status, body } = await poll(request.payment!.paymentIntent);
 
     expect(status).toBe(400);
-    expect(body.status).toBe("EXPIRED");
+    expect(body).toMatchObject(LATE_CAPTURE_ANSWERS.expiredNotCaptured);
   }, 30_000);
 
   it("answers a refund on its way, because the hold expired, once the capture lands on the booking", async () => {
     const request = await lapsedRequest();
     expect((await cleanupExpiredApprovalPendingPayments()).errors).toEqual([]);
-    await handlePaymentSuccess(
-      request.payment!.paymentIntent,
-      request.captureMetadata,
-      150_000,
-    );
+    refundDoorDown();
+    await captureLate(request.payment!.paymentIntent, request.captureMetadata);
 
     const { status, body } = await poll(request.payment!.paymentIntent);
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({
-      moneyState: "REFUND_PENDING",
-      refundReason: "HOLD_EXPIRED",
-      amount: 150_000,
-      currency: "INR",
-    });
+    expect(pageFields(body)).toEqual(
+      LATE_CAPTURE_ANSWERS.onBookingRefundPending,
+    );
   }, 30_000);
 
   it("answers the same on a replaced-order tombstone that names no booking", async () => {
@@ -120,59 +169,39 @@ describe("the status poll after a payment lands past its hold", () => {
         reason: "replaced by a re-mint",
       }),
     ).toBe(true);
-    await handlePaymentSuccess(orderId, request.captureMetadata, 150_000);
+    refundDoorDown();
+    await captureLate(orderId, request.captureMetadata);
 
     const { status, body } = await poll(orderId);
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({
-      moneyState: "REFUND_PENDING",
-      refundReason: "HOLD_EXPIRED",
-    });
+    expect(pageFields(body)).toEqual(
+      LATE_CAPTURE_ANSWERS.onTombstoneRefundPending,
+    );
   }, 30_000);
 
-  it("answers a refund on its way while its refund row is pending", async () => {
+  it("answers a refund on its way while the gateway still holds the refund", async () => {
     const request = await lapsedRequest();
     expect((await cleanupExpiredApprovalPendingPayments()).errors).toEqual([]);
-    await handlePaymentSuccess(
-      request.payment!.paymentIntent,
-      request.captureMetadata,
-      150_000,
-    );
-    await prisma.refund.create({
-      data: {
-        paymentId: request.payment!.id,
-        amountPaise: 150_000,
-        status: "PENDING",
-        refundId: `rfnd_${request.payment!.id.slice(0, 8)}`,
-        paymentGateway: "RAZORPAY",
-      },
-    });
+    refundAnswers(request.payment!.id, "PENDING");
+    await captureLate(request.payment!.paymentIntent, request.captureMetadata);
 
     const { body } = await poll(request.payment!.paymentIntent);
 
-    expect(body).toMatchObject({
-      moneyState: "REFUND_PENDING",
-      refundReason: "HOLD_EXPIRED",
-    });
+    expect(pageFields(body)).toEqual(
+      LATE_CAPTURE_ANSWERS.onBookingRefundPending,
+    );
   }, 30_000);
 
-  it("answers refunded once the refund settles", async () => {
+  it("answers refunded, still because the hold expired, once the gateway settles the refund", async () => {
     const request = await lapsedRequest();
     expect((await cleanupExpiredApprovalPendingPayments()).errors).toEqual([]);
-    await handlePaymentSuccess(
-      request.payment!.paymentIntent,
-      request.captureMetadata,
-      150_000,
-    );
-    await settleAutoRefundMarker(request.payment!.id);
+    refundAnswers(request.payment!.id, "SUCCEEDED");
+    await captureLate(request.payment!.paymentIntent, request.captureMetadata);
 
     const { body } = await poll(request.payment!.paymentIntent);
 
-    expect(body).toMatchObject({
-      moneyState: "REFUNDED",
-      refundReason: "HOLD_EXPIRED",
-    });
+    expect(pageFields(body)).toEqual(LATE_CAPTURE_ANSWERS.onBookingRefunded);
   }, 30_000);
 
   it("refuses another buyer's order id", async () => {

@@ -363,9 +363,9 @@ export function lateCaptureRefundKeys(gatewayPaymentId: string): {
 }
 
 /**
- * Refunds a capture that landed after its hold was released, keyed on the gateway payment, and marks the
- * payment Auto-refunded unless the gateway still holds the refund. Throws when the refund fails; the
- * `Auto-refund pending:` marker then stays for `retry-auto-refunds`.
+ * Refunds a capture that landed after its hold was released, keyed on the gateway payment, and settles the
+ * marker to Auto-refunded, keeping its reason, unless the gateway still holds the refund. Throws when the
+ * refund fails; the `Auto-refund pending:` marker then stays for `retry-auto-refunds`.
  */
 export async function refundLateCapture(input: {
   paymentId: string;
@@ -389,11 +389,7 @@ export async function refundLateCapture(input: {
       : {}),
   });
   if (outcome?.status !== "PENDING") {
-    await replacePendingAutoRefundMarker(
-      input.paymentId,
-      () =>
-        `Auto-refunded: capture landed after the hold was released (${input.releasedBy}). Booking NOT confirmed.`,
-    );
+    await settleAutoRefundMarker(input.paymentId);
   }
 }
 
