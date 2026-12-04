@@ -336,6 +336,34 @@ describe("on a GST-registered platform", () => {
   });
 });
 
+describe("a new total under the ₹1 gateway minimum", () => {
+  // A ₹1.10 plan: the 22 paise fee less the 4 paise gateway estimate funds 18 paise of promo.
+  beforeEach(() => arrangeMarketplaceSubscription(110));
+
+  it("is refused the way the pricing read refuses it, not shown as 99 paise, when a flat 10 paise becomes 11", async () => {
+    const priced = await pricedThenChanged(flat(10), flat(11));
+    expect(priced.amount).toBe(100);
+    const belowMinimum =
+      "Final checkout amount (99 paise) is below the ₹1 minimum";
+
+    await expect(commit(priced)).rejects.toThrow(belowMinimum);
+    expect(tx.discountCode.update).not.toHaveBeenCalled();
+    await expect(calculateAmountAndValidate(checkout, "buyer")).rejects.toThrow(
+      belowMinimum,
+    );
+  });
+
+  it("still carries a new total of ₹1.01 when the flat 10 paise becomes 9", async () => {
+    const priced = await pricedThenChanged(flat(10), flat(9));
+    expect(priced.amount).toBe(100);
+
+    await expectPriceChanged(priced, {
+      newTotalPaise: 101,
+      discountRemoved: false,
+    });
+  });
+});
+
 describe("a code that gives the buyer the same total at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode>]>([
     ["an unchanged 25% code", {}, {}],

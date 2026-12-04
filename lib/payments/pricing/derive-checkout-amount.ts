@@ -148,6 +148,22 @@ export function isCreditRedemptionEligible(taxedAmount: number): boolean {
   return taxedAmount >= MIN_CREDIT_REDEMPTION_PAISE;
 }
 
+/** No gateway order can carry less than ₹1. */
+const MINIMUM_CHARGE_PAISE = 100;
+
+/**
+ * Refuses a total of 1 to 99 paise, which cannot be charged. Exactly 0 passes: it takes
+ * the no-gateway rail.
+ */
+export function assertChargeableTotal(amountPaise: number): void {
+  if (amountPaise > 0 && amountPaise < MINIMUM_CHARGE_PAISE) {
+    throw new Error(
+      `Final checkout amount (${amountPaise} paise) is below the ₹1 minimum after discounts and credits. ` +
+        `Please adjust the discount or use a free-session mechanism for zero-price bookings.`,
+    );
+  }
+}
+
 /**
  * The full derivation. Async only because the credit balance is resolved by a
  * caller-supplied callback; with a plain number (or nothing) it settles

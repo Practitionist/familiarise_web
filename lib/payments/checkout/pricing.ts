@@ -17,6 +17,7 @@ import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { getUserCredits } from "@/lib/referrals/service";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import {
+  assertChargeableTotal,
   deriveCheckoutAmount,
   type CheckoutDiscountInput,
   type CheckoutQuoteTerms,
@@ -534,16 +535,8 @@ export async function calculateAmountAndValidate(
       derived;
     amount = derived.amount;
 
-    // Guard: reject amounts in the 1-99 paise range (> ₹0 but < ₹1).
-    // Razorpay requires a minimum order value of ₹1 (100 paise). An amount of exactly 0
-    // is allowed — it triggers the mock/zero-amount payment path (free tier, full-credit cover).
-    const MINIMUM_CHECKOUT_AMOUNT_PAISE = 100;
-    if (amount > 0 && amount < MINIMUM_CHECKOUT_AMOUNT_PAISE) {
-      throw new Error(
-        `Final checkout amount (${amount} paise) is below the ₹1 minimum after discounts and credits. ` +
-          `Please adjust the discount or use a free-session mechanism for zero-price bookings.`,
-      );
-    }
+    // A total of 1 to 99 paise is refused; exactly 0 goes on to the zero-amount path.
+    assertChargeableTotal(amount);
 
     return {
       amount,

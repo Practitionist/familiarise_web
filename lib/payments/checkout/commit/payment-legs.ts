@@ -4,7 +4,10 @@ import type { Tx } from "@/lib/prisma";
 import { applyCreditsToPayment, getUserCredits } from "@/lib/referrals/service";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
-import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
+import {
+  assertChargeableTotal,
+  deriveCheckoutAmount,
+} from "@/lib/payments/pricing/derive-checkout-amount";
 import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 
@@ -65,6 +68,8 @@ async function lockCodeStillPricingOrder(
     resolveAvailableCreditsPaise: async () =>
       (await getUserCredits(input.userId, tx)).totalAvailable,
   });
+  // A total the pricing read refuses is refused the same way here, never offered as a new total.
+  assertChargeableTotal(requote.amount);
   throw new DiscountPriceChangedError(
     requote.amount,
     priced.currency,
