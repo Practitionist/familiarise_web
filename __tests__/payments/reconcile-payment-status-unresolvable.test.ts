@@ -886,6 +886,19 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
+  it("counts a capture the pipeline parks as skipped, not as a payment found succeeded", async () => {
+    routedCapture();
+    routeCapturedPayment.mockResolvedValueOnce("parked_not_inr");
+
+    const result = await reconcilePaymentStatus();
+
+    expect(result).toMatchObject({
+      skippedCount: 1,
+      reconciledCount: 0,
+      succeededCount: 0,
+    });
+  });
+
   it("counts a routed capture's lock timeout from a later statement as a pipeline failure", async () => {
     routedCapture();
     routeCapturedPayment.mockRejectedValueOnce(lockTimeout());

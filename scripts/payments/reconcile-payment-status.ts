@@ -33,6 +33,7 @@ import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import { isParkedOutcome } from "@/lib/payments/webhooks/unapplied-capture";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
@@ -910,7 +911,7 @@ async function reconcilePaymentStatusUnlocked(
             continue;
           }
           try {
-            await routeCapturedPayment({
+            const disposition = await routeCapturedPayment({
               orderId: payment.paymentIntent,
               notes,
               amountPaise: gatewayStatus.amountPaise,
@@ -922,6 +923,14 @@ async function reconcilePaymentStatusUnlocked(
                 decidesLate: true,
               },
             });
+            // A parked capture leaves the row unconfirmed and out of later passes.
+            if (isParkedOutcome(disposition)) {
+              console.log(
+                `   Parked: ${payment.id}'s capture is held for an operator, not confirmed`,
+              );
+              skippedCount++;
+              continue;
+            }
             console.log(`   Confirmed via pipeline: ${payment.id}`);
             reconciledCount++;
             succeededCount++;
