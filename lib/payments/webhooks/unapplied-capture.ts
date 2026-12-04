@@ -108,7 +108,7 @@ export async function parkUnappliedCapture(
     db: tx,
     category: "PAYMENT",
     severity: "ERROR",
-    message: `GATEWAY_CAPTURE_UNAPPLIED: ${capturedAmountText(amount, currency)} captured as ${gatewayPaymentId} on order ${capture.orderId || "(none)"} ${why}; ${parked} for an operator to apply or refund`,
+    message: `GATEWAY_CAPTURE_UNAPPLIED: ${capturedAmountText(amount, currency)} captured as ${gatewayPaymentId} on order ${capture.orderId || "(none)"} ${why}; ${parked}. Refund it at the gateway dashboard; this stays listed.`,
     correlationId,
     context: {
       gatewayPaymentId,

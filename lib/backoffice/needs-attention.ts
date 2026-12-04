@@ -356,7 +356,7 @@ const SOURCES: readonly AttentionSource[] = [
     key: "unappliedCaptures",
     label: "Captures no booking can take",
     money: true,
-    note: "Parked once per gateway payment and never refunded automatically; an operator applies or refunds it.",
+    note: "Parked once per gateway payment and never refunded automatically. There is no refund action here yet: refund it at the gateway dashboard; it stays listed.",
     read: async (now) => {
       const where: Prisma.SystemEventWhereInput = {
         correlationId: { startsWith: UNAPPLIED_CAPTURE_PREFIX },
