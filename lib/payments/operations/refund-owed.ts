@@ -36,6 +36,7 @@ import {
 } from "@/lib/payments/payouts/cancel-open-payouts";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
+import { isSessionRefundKey } from "@/lib/booking/class-series";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   bumpOwedAttempt,
@@ -1139,6 +1140,8 @@ async function refundUpToBalance(
       owedMarker: { key: marker.key, amountPaise: marker.amountPaise },
       reason: marker.reason,
       initiatedByUserId: opts.initiatedByUserId ?? null,
+      // One session's refund never ends the seat, however it is sent.
+      ...(isSessionRefundKey(marker.key) ? { keepSeat: true } : {}),
     });
   try {
     return await refundOnce(marker.amountPaise);

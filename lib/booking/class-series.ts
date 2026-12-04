@@ -527,6 +527,10 @@ const SEAT_REFUND_KEY_PREFIXES = [
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */
 const PAYMENT_KEYED_PREFIXES = ["occ:", ...SEAT_REFUND_KEY_PREFIXES] as const;
 
+/** Whether a key is one session's own refund (`occ:<occ>:pay:<pay>`), its `:restored:` form included. */
+export const isSessionRefundKey = (dedupeKey: string): boolean =>
+  dedupeKey.split(":restored:")[0].startsWith("occ:");
+
 /** Whether a key returns this payment's undelivered sessions, by one session or the seat, its `:restored:` form included: never an incident's. */
 export function returnsUndeliveredSessionsOf(
   dedupeKey: string,
