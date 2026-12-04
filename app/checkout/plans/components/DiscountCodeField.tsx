@@ -228,6 +228,7 @@ export function DiscountCodeField({
             size="sm"
             className="shrink-0 text-green-700 hover:text-green-800"
             onClick={discount.remove}
+            disabled={discount.isApplying}
           >
             Remove
           </Button>
