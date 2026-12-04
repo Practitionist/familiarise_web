@@ -2,15 +2,16 @@
  * @jest-environment node
  */
 
-// One request deadline bounds every checkout stage before the booking commit,
-// so a slow database ends in the typed 503 inside the edge budget, not a 504.
+// One 22 s request deadline bounds every checkout stage: the checks end by
+// 12 s, the gateway order waits at most 6 s, and the commit gets the rest, so a
+// slow database or gateway ends in the typed 503 inside the edge budget, not a 504.
 
 type TxOptions = { maxWait: number; timeout: number };
 
 const T0 = Date.UTC(2026, 11, 1, 9);
 const clock = { now: T0 };
 /** Controlled-clock cost of each awaited step after the early stages. */
-const delays = { renew: 0, policy: 0, notice: 0, admission: 0 };
+const delays = { renew: 0, policy: 0, notice: 0, admission: 0, commit: 0 };
 /** The ~26 s edge 504 measured on this host. */
 const EDGE_504_MS = 26_000;
 /** Each stage's own limit before the request deadline existed. */
@@ -22,6 +23,9 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
     consultantProfile: { findUnique: jest.fn(async () => null) },
+    payment: {
+      findMany: jest.fn(async () => [{ id: "pay-seat" }]),
+    },
   },
 }));
 const PRICED = {
@@ -94,16 +98,25 @@ jest.mock("../../lib/payments/tax/gst-regime", () => ({
   ...jest.requireActual("../../lib/payments/tax/gst-regime"),
   assertOrgBillingAvailable: jest.fn(),
 }));
-const createPaymentIntent = jest.fn(async () => ({
-  id: "order_new",
-  client_secret: null,
-}));
+const createPaymentIntent = jest.fn(
+  async (_order: unknown, _timeoutMs?: number) => ({
+    id: "order_new",
+    client_secret: null,
+  }),
+);
+const cancelPaymentIntent = jest.fn();
 jest.mock("../../lib/payments/index", () => ({
-  createPaymentIntent: () => createPaymentIntent(),
-  cancelPaymentIntent: jest.fn(),
+  createPaymentIntent: (order: unknown, timeoutMs?: number) =>
+    createPaymentIntent(order, timeoutMs),
+  cancelPaymentIntent: (id: string) => cancelPaymentIntent(id),
 }));
+const tombstoneAbortedGatewayOrder = jest.fn();
 jest.mock("../../lib/payments/checkout/gateway-intent", () => ({
-  tombstoneAbortedGatewayOrder: jest.fn(),
+  tombstoneAbortedGatewayOrder: (...a: unknown[]) =>
+    tombstoneAbortedGatewayOrder(...a),
+}));
+jest.mock("../../lib/booking/pending-payment-expiry", () => ({
+  cancelGatewayOrders: jest.fn(),
 }));
 /** Booking transactions started: the commit renews its locks, then writes. */
 const writes = { count: 0 };
@@ -113,6 +126,7 @@ const commitCheckout = jest.fn(
     perAttemptTtl: number;
   }) => {
     await input.renewOrAbort(input.perAttemptTtl);
+    clock.now += delays.commit;
     writes.count += 1;
     return {
       paymentId: "pay-new",
@@ -141,10 +155,15 @@ import {
 } from "../../utils/appointmentlock";
 import {
   checkoutDeadline,
-  CHECKOUT_PRE_COMMIT_DEADLINE_MS,
+  CheckoutDeadlineError,
+  CHECKOUT_CHECKS_DEADLINE_MS,
   CHECKOUT_PRE_COMMIT_TX_OPTIONS,
   stageTxOptions,
 } from "../../lib/payments/checkout/request-deadline";
+import {
+  GatewayCallTimeoutError,
+  PaymentError,
+} from "../../lib/payments/core/types";
 
 function expiredTransaction(timeout: number, timeTaken: number) {
   return new Prisma.PrismaClientKnownRequestError(
@@ -223,7 +242,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   clock.now = T0;
   writes.count = 0;
-  Object.assign(delays, { renew: 0, policy: 0, notice: 0, admission: 0 });
+  Object.assign(delays, {
+    renew: 0,
+    policy: 0,
+    notice: 0,
+    admission: 0,
+    commit: 0,
+  });
   jest.spyOn(Date, "now").mockImplementation(() => clock.now);
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -262,10 +287,12 @@ it("fast stages with a superseded order still commit, each stage on its full lim
     }),
   );
   expect(createPaymentIntent).toHaveBeenCalledTimes(1);
+  // The order waits its full 6 s: the checks ended well before 12 s.
+  expect(createPaymentIntent.mock.calls[0][1]).toBe(6_000);
   expect(commitCheckout).toHaveBeenCalledTimes(1);
 });
 
-it("a slow pricing stage alone keeps its full limits, and the lock wait ends at the deadline", async () => {
+it("a slow pricing stage alone keeps its full limits, and the lock wait ends at the checks' deadline", async () => {
   findReusablePendingOrderPayment.mockResolvedValue({
     reusable: null,
     supersede: [],
@@ -281,12 +308,12 @@ it("a slow pricing stage alone keeps its full limits, and the lock wait ends at 
   const lockBudget = (acquireCheckoutLock.mock.calls[0] as unknown[])[3] as {
     deadlineAt: number;
   };
-  expect(lockBudget.deadlineAt).toBe(T0 + CHECKOUT_PRE_COMMIT_DEADLINE_MS);
+  expect(lockBudget.deadlineAt).toBe(T0 + CHECKOUT_CHECKS_DEADLINE_MS);
   expect(commitCheckout).toHaveBeenCalledTimes(1);
 });
 
-it("a deadline spent by the release stops before the gateway order; the retry mints afresh", async () => {
-  stages({ pricing: 7_000, revalidate: 7_000, release: 2_000 });
+it("checks that end at 12 s stop before the gateway order; the retry mints afresh", async () => {
+  stages({ pricing: 5_000, revalidate: 5_000, release: 2_000 });
 
   const stopped = await POST(consultationCheckout());
 
@@ -311,9 +338,9 @@ it("a deadline spent by the release stops before the gateway order; the retry mi
   expect(commitCheckout).toHaveBeenCalledTimes(1);
 });
 
-describe("nothing irreversible starts once the deadline has passed", () => {
-  // 15.8 s of early stages passes the first check; what follows crosses 16 s.
-  const EARLY = { pricing: 7_000, revalidate: 6_000, release: 2_800 };
+describe("nothing irreversible starts once the checks' 12 s have passed", () => {
+  // 11.8 s of early stages; what follows crosses 12 s.
+  const EARLY = { pricing: 5_000, revalidate: 4_500, release: 2_300 };
 
   /** What one request did: its answer, orders minted, bookings written, reports filed. */
   async function outcome(req: NextRequest) {
@@ -378,7 +405,7 @@ describe("nothing irreversible starts once the deadline has passed", () => {
   });
 
   it("the same slow path that still fits mints once and commits once", async () => {
-    stages({ pricing: 7_000, revalidate: 6_000, release: 1_500 });
+    stages({ pricing: 5_000, revalidate: 4_500, release: 1_500 });
     delays.renew = 400;
 
     const res = await POST(consultationCheckout());
@@ -398,7 +425,7 @@ describe("a stage's connection wait as the deadline nears", () => {
     "with %i ms left the wait keeps what it can and the stage ends by the deadline",
     (left, limits) => {
       const deadline = checkoutDeadline(
-        clock.now + left - CHECKOUT_PRE_COMMIT_DEADLINE_MS,
+        clock.now + left - CHECKOUT_CHECKS_DEADLINE_MS,
       );
       expect(stageTxOptions(deadline, "a stage")).toEqual(limits);
     },
@@ -448,7 +475,7 @@ describe("a lock wait the deadline cuts short", () => {
       });
   }
 
-  it("at the request deadline answers the busy retry, not another device's checkout", async () => {
+  it("at the checks' deadline answers the busy retry, not another device's checkout", async () => {
     stages({ pricing: 9_000 });
     consulteeTierRefusedAt((budget) => budget.deadlineAt);
 
@@ -461,7 +488,7 @@ describe("a lock wait the deadline cuts short", () => {
     expect(createPaymentIntent).not.toHaveBeenCalled();
   });
 
-  it("before the request deadline is still the account's busy answer", async () => {
+  it("before the checks' deadline is still the account's busy answer", async () => {
     stages({ pricing: 9_000 });
     consulteeTierRefusedAt((budget) => budget.deadlineAt - 300);
 
@@ -472,5 +499,108 @@ describe("a lock wait the deadline cuts short", () => {
       errorType: "CONSULTEE_BOOKING_BUSY",
     });
     expect(conflictsCounted()).toBe(1);
+  });
+});
+
+/** 11.8 s of checks with no superseded order to release. */
+const EARLY_SEAT = { pricing: 5_000, revalidate: 6_800 };
+
+describe("after the checks: the gateway order and the commit share the 22 s", () => {
+  // Checks done at 11.9 s, the latest a gateway order may start.
+  const LATE_CHECKS = { pricing: 6_000, revalidate: 5_900 };
+
+  beforeEach(() => {
+    findReusablePendingOrderPayment.mockResolvedValue({
+      reusable: null,
+      supersede: [],
+    });
+  });
+
+  it("a gateway silent for its 6 s wait is refused at 17.9 s as not charged, and nothing commits", async () => {
+    stages(LATE_CHECKS);
+    createPaymentIntent.mockImplementationOnce(async (_order, timeoutMs) => {
+      clock.now += timeoutMs!;
+      throw new PaymentError(
+        "Failed to create payment order",
+        "UNKNOWN_ERROR",
+        "RAZORPAY",
+        new GatewayCallTimeoutError("orders.create", timeoutMs!),
+      );
+    });
+
+    const res = await POST(consultationCheckout());
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
+    expect(createPaymentIntent.mock.calls[0][1]).toBe(6_000);
+    expect(clock.now - T0).toBe(17_900);
+    expect(commitCheckout).not.toHaveBeenCalled();
+    expect(tombstoneAbortedGatewayOrder).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it("a commit the deadline refuses after the order exists retires the order and answers not charged", async () => {
+    stages({});
+    commitCheckout.mockRejectedValueOnce(
+      new CheckoutDeadlineError("the booking commit"),
+    );
+
+    const res = await POST(consultationCheckout());
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
+    expect(cancelPaymentIntent).toHaveBeenCalledWith("order_new");
+    expect(tombstoneAbortedGatewayOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentIntent: "order_new" }),
+    );
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  /** When the booking commit handed this checkout must end, from route entry. */
+  const commitEndsAt = () =>
+    (
+      commitCheckout.mock.calls[0][0] as unknown as {
+        deadline: { until: number };
+      }
+    ).deadline.until - T0;
+
+  it("a paid seat, minted after its commit, commits by 16 s to leave its mint 2 s and its fill 4 s", async () => {
+    stages(EARLY_SEAT);
+
+    await POST(webinarCheckout());
+
+    expect(commitEndsAt()).toBe(16_000);
+  });
+
+  it("a consultation, whose order is minted before its commit, commits by 22 s", async () => {
+    stages(EARLY_SEAT);
+
+    await POST(consultationCheckout());
+
+    expect(commitEndsAt()).toBe(22_000);
+  });
+
+  it("a paid seat committed at 14 s mints on min(6 s, 22 - 14 - 4) and releases its seat when that runs out", async () => {
+    stages(EARLY_SEAT);
+    delays.commit = 2_200;
+    createPaymentIntent.mockImplementationOnce(async (_order, timeoutMs) => {
+      clock.now += timeoutMs!;
+      throw new PaymentError(
+        "Failed to create payment order",
+        "UNKNOWN_ERROR",
+        "RAZORPAY",
+        new GatewayCallTimeoutError("orders.create", timeoutMs!),
+      );
+    });
+
+    const res = await POST(webinarCheckout());
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
+    expect(createPaymentIntent.mock.calls[0][1]).toBe(4_000);
+    expect(releaseSupersededHolds).toHaveBeenLastCalledWith(
+      expect.objectContaining({ paymentIds: ["pay-seat"] }),
+    );
+    expect(clock.now - T0).toBeLessThan(22_000);
   });
 });

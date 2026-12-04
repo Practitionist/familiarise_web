@@ -95,6 +95,7 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
   expect(payment.paymentStatus).toBe("PENDING");
   expect(gateway().createPaymentIntent).toHaveBeenCalledWith(
     expect.objectContaining({ amount: charged }),
+    expect.any(Number),
   );
   expect(
     (await prisma.discountCode.findUniqueOrThrow({ where: { id: code.id } }))
