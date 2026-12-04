@@ -2,6 +2,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import {
+  autoRefundMoneyState,
+  HOLD_RELEASED_NOTE,
+} from "@/lib/payments/webhooks/auto-refund-marker";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -354,6 +358,17 @@ export async function GET(req: NextRequest) {
       derived,
       session.user.id,
     );
+    // A capture the pipeline gives back reads as that refund, whether or not the order names a booking.
+    const markerRefund = autoRefundMoneyState(payment.description);
+    const refundAnswer = markerRefund
+      ? {
+          moneyState:
+            derived?.moneyState === "REFUNDED" ? "REFUNDED" : markerRefund,
+          ...(payment.description?.includes(HOLD_RELEASED_NOTE)
+            ? { refundReason: "HOLD_EXPIRED" as const }
+            : {}),
+        }
+      : null;
 
     // Return success response with appointment details
     return NextResponse.json({
@@ -362,6 +377,7 @@ export async function GET(req: NextRequest) {
       appointmentType,
       status: "SUCCEEDED",
       ...(derived ?? {}),
+      ...(refundAnswer ?? {}),
       ...(calendar ? { calendar } : {}),
       message: "Payment verified successfully",
       appointment: payment.appointment

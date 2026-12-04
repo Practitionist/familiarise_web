@@ -73,6 +73,7 @@ import { refundPayment } from "@/lib/payments/operations/refund";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import {
   AUTO_REFUND_PENDING_PREFIX,
+  HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
   settledAutoRefundDescription,
@@ -640,7 +641,7 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: new Date(),
-                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment whose hold was already released. Booking NOT confirmed.`,
+                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
               },
             });
             if (claimed.count === 0) {

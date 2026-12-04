@@ -100,20 +100,32 @@ describe("checkout-success terminal states", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("renders the failure card only for an explicit FAILED answer", async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        verifyAnswer(400, { error: "Payment not completed", status: "FAILED" }),
-      ) as unknown as typeof fetch;
+  // The page is reached only after the gateway reported a payment, so no status answer reads as failed.
+  it.each(["FAILED", "EXPIRED"])(
+    "keeps polling on a %s answer and ends on still confirming, never the failure card",
+    async (status) => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValue(
+          verifyAnswer(400, { error: "Payment not completed", status }),
+        );
+      global.fetch = fetchMock as unknown as typeof fetch;
 
-    await act(async () => {
-      root.render(<CheckoutSuccessPage />);
-    });
-    await step(0);
+      await act(async () => {
+        root.render(<CheckoutSuccessPage />);
+      });
+      for (let i = 0; i < 10; i++) await step(20_000);
 
-    expect(container.textContent).toContain("Payment Verification Failed");
-  });
+      expect(fetchMock).toHaveBeenCalledTimes(10);
+      expect(
+        container.querySelector('[data-testid="checkout-still-confirming"]'),
+      ).not.toBeNull();
+      expect(container.textContent).not.toMatch(
+        /failed|not completed|payment received|we have your payment/i,
+      );
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
 
   // #1586 P1-J08 — the SUBSCRIPTION card headlined "Activated!" over a
   // request the consultant had not approved.
@@ -311,5 +323,92 @@ describe("checkout-success terminal states", () => {
     expect(container.textContent).not.toMatch(
       /payment received|we have your payment/i,
     );
+  });
+  describe("a payment that lands after its hold expired", () => {
+    const HOLD_EXPIRED_COPY =
+      "Your reserved time ran out before the payment arrived. If your bank took ₹1,500.00, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.";
+    const lateCapture = (extra: Record<string, unknown>) =>
+      verifyAnswer(200, {
+        paymentId: "pay-1",
+        status: "SUCCEEDED",
+        refundReason: "HOLD_EXPIRED",
+        amount: 150_000,
+        currency: "INR",
+        ...extra,
+      });
+
+    it("keeps polling past the expired row until the capture lands, then says the refund is coming", async () => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce(
+          verifyAnswer(400, {
+            error: "Payment not completed",
+            status: "EXPIRED",
+          }),
+        )
+        .mockResolvedValue(
+          lateCapture({
+            appointmentType: "CONSULTATION",
+            bookingState: "CANCELLED",
+            moneyState: "REFUND_PENDING",
+          }),
+        );
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      await act(async () => {
+        root.render(<CheckoutSuccessPage />);
+      });
+      await step(0);
+      expect(container.textContent).not.toMatch(/failed|payment received/i);
+      await step(1500);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain(HOLD_EXPIRED_COPY);
+      expect(container.textContent).toContain("Refund pending");
+      expect(container.textContent).not.toMatch(
+        /slot was taken|someone else|being confirmed|failed/i,
+      );
+    });
+
+    it.each([
+      [
+        "a replaced-order tombstone that names no booking",
+        { appointmentType: "UNKNOWN", moneyState: "REFUND_PENDING" },
+        "Refund pending",
+      ],
+      [
+        "a cancelled booking with its refund on its way",
+        {
+          appointmentType: "CONSULTATION",
+          bookingState: "CANCELLED",
+          moneyState: "REFUND_PENDING",
+        },
+        "Refund pending",
+      ],
+      [
+        "a refund already settled",
+        {
+          appointmentType: "CONSULTATION",
+          bookingState: "CANCELLED",
+          moneyState: "REFUNDED",
+        },
+        "Refunded",
+      ],
+    ])("%s reads the hold-expired card", async (_case, answer, statusText) => {
+      const fetchMock = jest.fn().mockResolvedValue(lateCapture(answer));
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      await act(async () => {
+        root.render(<CheckoutSuccessPage />);
+      });
+      await step(0);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain(HOLD_EXPIRED_COPY);
+      expect(container.textContent).toContain(statusText);
+      expect(container.textContent).not.toMatch(
+        /slot was taken|being confirmed|failed/i,
+      );
+    });
   });
 });

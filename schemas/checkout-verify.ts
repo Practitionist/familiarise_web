@@ -13,6 +13,11 @@ export const verifyResponseSchema = z.object({
   bookingState: z.enum(BOOKING_STATE_KINDS).optional(),
   /** A full refund on its way or done outranks the booking state. */
   moneyState: z.enum(MONEY_STATE_KINDS).optional(),
+  /** Why a full refund is owed, when the page words it apart from a taken slot. */
+  refundReason: z.enum(["HOLD_EXPIRED"]).optional(),
+  /** The order's amount in paise and its currency. */
+  amount: z.number().optional(),
+  currency: z.string().optional(),
   /** Add-to-calendar links, sent only for a confirmed booking with a session ahead. */
   calendar: z
     .object({ googleUrl: z.string().url(), icsUrl: z.string().url() })

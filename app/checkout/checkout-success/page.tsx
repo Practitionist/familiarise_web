@@ -18,18 +18,17 @@ import type { BookingState, MoneyState } from "@/app/api/checkout/verify/route";
 import { useSession } from "@/lib/auth-client";
 import { supportRequestsHref } from "@/lib/dashboard/account-href";
 import { verifyResponseSchema } from "@/schemas/checkout-verify";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import type { z, ZodError } from "zod";
 
 type PaymentDetails = z.infer<typeof verifyResponseSchema>;
 
 /**
- * What the verify poll settled on. `confirming` is the normal terminal state
- * on a slow capture: the money may be captured while the pipeline has not
- * finished, and saying "failed" there sends a charged buyer to support. Only
- * an explicit FAILED/EXPIRED answer earns the failure card (#1591 J1-P1-02).
+ * What the verify poll settled on. The page is reached only after the gateway
+ * reported a payment, so no answer is a failure: `confirming` is the ending
+ * while the server has seen no capture.
  */
-type VerifyPhase =
-  "loading" | "confirmed" | "confirming" | "failed" | "signedOut";
+type VerifyPhase = "loading" | "confirmed" | "confirming" | "signedOut";
 
 // #1591 J1-P1-02 — six 1.5 s tries was nine seconds, and a cold instance can
 // spend longer than that on the pipeline; back off to roughly a minute. The
@@ -38,7 +37,7 @@ const RETRY_DELAYS_MS = [
   1500, 1500, 3000, 3000, 5000, 5000, 10000, 10000, 20000,
 ];
 const RETRY_NOW_DELAYS_MS = [2000, 2000, 3000];
-const FAILED_PAYMENT_STATUSES = new Set(["FAILED", "EXPIRED"]);
+const REFUND_MONEY_STATES = new Set<MoneyState>(["REFUND_PENDING", "REFUNDED"]);
 
 /** The headline copy for a confirmed booking, by appointment type. */
 const CONFIRMED_COPY: Partial<
@@ -157,7 +156,11 @@ function CheckoutSuccessContent() {
               // #1586 P1-J07 — SUCCEEDED alone is not "confirmed" (the #827
               // loser and the amount-mismatch case are SUCCEEDED with no
               // booking). Stop polling only once the route names the state.
-              if (parsed.data.bookingState) {
+              if (
+                parsed.data.bookingState ||
+                (parsed.data.moneyState &&
+                  REFUND_MONEY_STATES.has(parsed.data.moneyState))
+              ) {
                 setPhase("confirmed");
                 return;
               }
@@ -174,13 +177,7 @@ function CheckoutSuccessContent() {
             // charged buyer must not be told the payment failed. Keep polling.
             console.error(data.error ?? "Payment verification failed");
           } else if (response.status === 400) {
-            // 400 is "payment not completed": PENDING keeps waiting, while an
-            // explicit FAILED/EXPIRED is the one answer that earns "failed".
-            if (FAILED_PAYMENT_STATUSES.has(String(data?.status))) {
-              if (cancelled) return;
-              setPhase("failed");
-              return;
-            }
+            // Not captured yet, whatever the row says: a capture after an expired hold lands later.
           } else {
             // Anything else is a real verification error.
             console.error(data.message || "Payment verification failed");
@@ -222,7 +219,30 @@ function CheckoutSuccessContent() {
   const getBookingStateMessage = (
     state: BookingState | undefined,
     money: MoneyState | undefined,
+    late?: {
+      refundReason?: "HOLD_EXPIRED";
+      amount?: number;
+      currency?: string;
+    },
   ) => {
+    // A capture after its hold expired is refunded and never booked.
+    if (
+      late?.refundReason === "HOLD_EXPIRED" &&
+      money &&
+      REFUND_MONEY_STATES.has(money)
+    ) {
+      const paid =
+        late.amount !== undefined && late.currency
+          ? formatCurrencyAmount(late.amount, late.currency)
+          : "the money";
+      return {
+        title: "Your reserved time ran out",
+        description: `Your reserved time ran out before the payment arrived. If your bank took ${paid}, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.`,
+        nextSteps: "",
+        statusIcon: pendingIcon,
+        statusText: money === "REFUNDED" ? "Refunded" : "Refund pending",
+      };
+    }
     // The whole charge coming back means the booking is gone, whatever the
     // request row still says (the #827 loser, the amount mismatch).
     switch (
@@ -335,28 +355,6 @@ function CheckoutSuccessContent() {
     );
   }
 
-  if (phase === "failed") {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
-        <Card className="w-full max-w-md border-border shadow-lg">
-          <CardContent className="pt-6">
-            <div className="text-center">
-              <h2 className="text-lg font-semibold text-foreground mb-2">
-                Payment Verification Failed
-              </h2>
-              <p className="text-muted-foreground mb-4">
-                We couldn&apos;t verify your payment. Please contact support.
-              </p>
-              <Button onClick={() => router.push("/dashboard")}>
-                Go to Dashboard
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   if (!paymentDetails) {
     // The poll ran out while the payment was still PENDING. Nothing has gone
     // wrong: the bank confirms, the webhook lands, the receipt is emailed.
@@ -405,6 +403,7 @@ function CheckoutSuccessContent() {
     getBookingStateMessage(
       paymentDetails.bookingState,
       paymentDetails.moneyState,
+      paymentDetails,
     ) ??
     getStatusMessage(
       paymentDetails.bookingState === "CONFIRMED"
@@ -460,9 +459,11 @@ function CheckoutSuccessContent() {
               <p className="text-muted-foreground mb-3">
                 {statusInfo.description}
               </p>
-              <p className="text-sm text-muted-foreground/70">
-                {statusInfo.nextSteps}
-              </p>
+              {statusInfo.nextSteps && (
+                <p className="text-sm text-muted-foreground/70">
+                  {statusInfo.nextSteps}
+                </p>
+              )}
             </div>
 
             {paymentDetails.calendar && (
