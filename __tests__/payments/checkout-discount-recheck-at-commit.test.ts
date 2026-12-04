@@ -119,6 +119,7 @@ async function expectPriceChanged(
     httpStatus: 409,
     code: "DISCOUNT_PRICE_CHANGED",
     currency: "INR",
+    totalUnchanged: body.newTotalPaise === priced.amount,
     ...body,
   });
   expect(tx.discountCode.update).not.toHaveBeenCalled();
@@ -240,6 +241,9 @@ describe("a code edited so the buyer's total changes", () => {
         { newTotalPaise: QUOTED_PAISE, discountRemoved: false },
         withCredits,
       );
+      await expect(commit(priced, withCredits)).rejects.toMatchObject({
+        totalUnchanged: true,
+      });
     });
   });
 

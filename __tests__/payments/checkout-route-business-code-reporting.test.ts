@@ -164,7 +164,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
 
   it("answers a code that no longer gives the quoted total with the new total in the body", async () => {
     handleCheckout.mockRejectedValue(
-      new DiscountPriceChangedError(200_000, "INR", true),
+      new DiscountPriceChangedError(200_000, "INR", true, false),
     );
 
     const res = await POST(checkoutRequest());
@@ -177,6 +177,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
       newTotalPaise: 200_000,
       currency: "INR",
       discountRemoved: true,
+      totalUnchanged: false,
       error:
         "The price changed because your discount code changed. Check the new total before you pay. Your card was not charged.",
     });

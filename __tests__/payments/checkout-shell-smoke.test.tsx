@@ -478,7 +478,11 @@ describe("a discount code that changed before the order was created", () => {
     (global.fetch as jest.Mock).mock.calls.filter(
       ([url]) => String(url) === VALIDATE,
     ).length;
-  const priceChanged = (newTotalPaise: number, discountRemoved: boolean) => ({
+  const priceChanged = (
+    newTotalPaise: number,
+    discountRemoved: boolean,
+    totalUnchanged = false,
+  ) => ({
     description: "The price changed because your discount code changed.",
     code: "DISCOUNT_PRICE_CHANGED",
     errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
@@ -487,6 +491,7 @@ describe("a discount code that changed before the order was created", () => {
       newTotalPaise,
       currency: "INR",
       discountRemoved,
+      totalUnchanged,
     },
   });
   const button = (name: string) => screen.getByRole("button", { name });
@@ -604,5 +609,24 @@ describe("a discount code that changed before the order was created", () => {
       screen.queryByRole("button", { name: "Confirm and pay" }),
     ).toBeNull();
     expect(button("Pay with Razorpay")).toBeEnabled();
+  });
+
+  it("says the total is still the same when only the split between discount and credit moved", async () => {
+    await renderWithCodeApplied();
+    mockPay.refusals.push(priceChanged(167_080, false, true));
+
+    fireEvent.click(button("Pay with Razorpay"));
+
+    expect(
+      await screen.findByText(
+        "Your discount changed. Your total is still ₹1,670.80.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/The price changed/)).toBeNull();
+    expect(button("Pay with Razorpay")).toBeDisabled();
+    await waitFor(() => expect(button("Confirm and pay")).toBeEnabled());
+    fireEvent.click(button("Confirm and pay"));
+    expect(mockPay.presses).toHaveLength(2);
+    expect(mockPay.presses[1].discountCode).toBe("SAVE10");
   });
 });

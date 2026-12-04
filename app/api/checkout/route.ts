@@ -488,6 +488,7 @@ export async function POST(req: NextRequest) {
               newTotalPaise: error.newTotalPaise,
               currency: error.currency,
               discountRemoved: error.discountRemoved,
+              totalUnchanged: error.totalUnchanged,
             }
           : {}),
         ...(typeof retryAfter === "number" ? { retryAfter } : {}),

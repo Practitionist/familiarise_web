@@ -74,6 +74,7 @@ async function lockCodeStillPricingOrder(
     requote.amount,
     priced.currency,
     usableCode === null,
+    requote.amount === priced.amount,
   );
 }
 

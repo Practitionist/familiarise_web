@@ -900,7 +900,9 @@ export function PlanCheckoutShell({
                   className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900"
                 >
                   <p className="font-medium">
-                    The price changed. New total{" "}
+                    {awaitingConfirm.totalUnchanged
+                      ? "Your discount changed. Your total is still"
+                      : "The price changed. New total"}{" "}
                     {formatCurrencyAmount(
                       awaitingConfirm.newTotalPaise,
                       awaitingConfirm.currency,

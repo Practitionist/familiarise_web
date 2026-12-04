@@ -12,6 +12,8 @@ export class DiscountPriceChangedError extends Error {
     readonly currency: string,
     /** True when the code can no longer be used at all, so the new total carries no code. */
     readonly discountRemoved: boolean,
+    /** True when the buyer still pays the priced total: only what the discount and credits each cover moved. */
+    readonly totalUnchanged: boolean,
   ) {
     super(
       `Discount code no longer gives the priced total: the order now costs ${newTotalPaise} paise ${

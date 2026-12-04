@@ -346,6 +346,8 @@ export const discountPriceChangedSchema = z.object({
   currency: z.string().min(1),
   /** True when the code can no longer be used, so the new total carries no code. */
   discountRemoved: z.boolean(),
+  /** True when the buyer's total is the one the page showed; only the discount behind it moved. */
+  totalUnchanged: z.boolean(),
 });
 export type DiscountPriceChanged = z.infer<typeof discountPriceChangedSchema>;
 
