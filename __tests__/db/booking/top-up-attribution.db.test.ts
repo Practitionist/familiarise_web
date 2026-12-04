@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
-import { seedHost } from "./harness";
+import { HOUR_MS, seedHost } from "./harness";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { refundedPaise, refundOnRows } from "./harness-refunds";
 import { opsAdmin, refundDoor } from "./harness-edges";
@@ -47,11 +47,23 @@ jest.mock("../../../lib/rate-limit", () =>
 jest.mock("../../../lib/stream/access-revocation", () => ({
   revokeRefundedSeatAccess: async () => undefined,
 }));
+jest.mock("../../../lib/stream-client", () => ({
+  ...jest.requireActual("../../../lib/stream-client"),
+  isStreamConfigured: () => false,
+}));
+jest.mock("../../../lib/stream/event-channel-service", () => ({
+  ...jest.requireActual("../../../lib/stream/event-channel-service"),
+  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+}));
 
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
+import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
+import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
+import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
+import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 
 const writer = jest.requireActual(
   "../../../lib/payments/operations/booking-refund",
@@ -149,6 +161,28 @@ const issuePreset = (
     { params: Promise.resolve({}) },
   );
 
+/** An operator's refund through the plain issue door: an amount, no top-up named. */
+const plainRefund = (paymentId: string, amountPaise: number) =>
+  issueRefund(
+    new NextRequest("https://x.test/api/admin/refunds/issue", {
+      method: "POST",
+      body: JSON.stringify({
+        paymentId,
+        amountPaise,
+        idempotencyKey: randomUUID(),
+        reason: "the stuck refund and the top-up",
+      }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+
+/** The ops items left for a person to size the released seat's refund. */
+const unrecordedShareItems = (paymentId: string) =>
+  prisma.systemEvent.findMany({
+    where: { correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${paymentId}` },
+    select: { message: true },
+  });
+
 const refundsOf = async (paymentId: string) =>
   (
     await prisma.refund.findMany({
@@ -188,6 +222,7 @@ describe("a released seat's share counts only the top-up payments its refunds re
       [expect.stringMatching(/^moderation:/), 500_000],
     ]);
     expect(await refundedPaise(paymentId)).toBe(650_000);
+    expect(await unrecordedShareItems(paymentId)).toEqual([]);
     expect(await offered(paymentId)).toEqual([]);
   });
 
@@ -219,5 +254,140 @@ describe("a released seat's share counts only the top-up payments its refunds re
       200_000, 400_000,
     ]);
     expect(await refundedPaise(paymentId)).toBe(600_000);
+    expect(await unrecordedShareItems(paymentId)).toEqual([]);
+  });
+});
+
+describe("a released seat whose payment carries a refund that records no purpose is left to a person", () => {
+  /** Session 3's ₹1,000 owed and stuck, session 4's held behind it. */
+  async function stuckAndHeld() {
+    const bought = await seat();
+    await voidOwed(bought.cls.occurrenceIds[2], bought.paymentId, 16);
+    await voidOwed(bought.cls.occurrenceIds[3], bought.paymentId, 15);
+    return bought;
+  }
+
+  it("sessions 3 to 5 voided, B's ₹2,000 preset and then B's row again for ₹1,000, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
+    const { cls, userId, paymentId } = await seat();
+    await voidOwed(cls.occurrenceIds[2], paymentId, 16);
+    await voidOwed(cls.occurrenceIds[3], paymentId, 15);
+    await voidOwed(cls.occurrenceIds[4], paymentId, 14);
+    const b = (await offered(paymentId)).find((row) =>
+      row.ref.includes(cls.occurrenceIds[4]),
+    );
+    expect(b?.amountPaise).toBe(200_000);
+    expect((await issuePreset(paymentId, b!)).status).toBe(200);
+    // The queue books the preset's top-up part to the older A, so B's row offers ₹1,000 again.
+    const again = (await offered(paymentId)).find((row) => row.ref === b!.ref);
+    expect(again?.amountPaise).toBe(100_000);
+    expect((await issuePreset(paymentId, again!)).status).toBe(200);
+    expect(await refundedPaise(paymentId)).toBe(300_000);
+
+    expect((await banLearner(userId)).failures).toEqual([]);
+    await sweepOwed(paymentId);
+    await sweepOwed(paymentId);
+    await banLearner(userId);
+    await sweepOwed(paymentId);
+
+    expect(await refundedPaise(paymentId)).toBe(300_000);
+    const items = await unrecordedShareItems(paymentId);
+    expect(items).toHaveLength(1);
+    expect(items[0].message).toContain("₹2000.00 under ops:");
+    expect(items[0].message).toContain("₹1000.00 under ops:");
+    expect(items[0].message).toContain("Undelivered when released: ₹6000.00.");
+    expect(items[0].message).toContain("Refundable balance: ₹5000.00.");
+  });
+
+  it("session 3 stuck and session 4 held, ₹2,000 through the plain refund door, then a ban: nothing more is sent, one item", async () => {
+    const { userId, paymentId } = await stuckAndHeld();
+    expect((await plainRefund(paymentId, 200_000)).status).toBe(200);
+
+    expect((await banLearner(userId)).failures).toEqual([]);
+    await sweepOwed(paymentId);
+    await sweepOwed(paymentId);
+
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+    expect(await unrecordedShareItems(paymentId)).toHaveLength(1);
+  });
+
+  it("the same payment, then a conduct removal that lapses: nothing more is sent, one item", async () => {
+    const { cls, userId, paymentId } = await stuckAndHeld();
+    expect((await plainRefund(paymentId, 200_000)).status).toBe(200);
+    const host = await prisma.appointmentParticipant.findFirstOrThrow({
+      where: { appointmentId: cls.appointmentId, role: "CONSULTANT" },
+      select: { userId: true },
+    });
+
+    await removeAttendeeForConduct({
+      appointmentId: cls.appointmentId,
+      targetUserId: userId,
+      actorUserId: host.userId,
+      reason: "HARASSMENT",
+      authorizeTx: async () => true,
+      note: "Abusive messages in chat",
+    });
+    const errors: string[] = [];
+    await sweepConductRemovalDeadlines({
+      limit: 50,
+      now: new Date(Date.now() + 73 * HOUR_MS),
+      errors,
+    });
+    expect(errors).toEqual([]);
+    await sweepOwed(paymentId);
+
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+    expect(await unrecordedShareItems(paymentId)).toHaveLength(1);
+  });
+
+  it("the same payment, then a dispute lost with ₹1,000 taken: the verdict ends the seat, sends nothing more, one item with the bank's figure", async () => {
+    const { paymentId } = await stuckAndHeld();
+    expect((await plainRefund(paymentId, 200_000)).status).toBe(200);
+    const dispute = await prisma.dispute.create({
+      data: {
+        paymentId,
+        amountPaise: BigInt(CLASS.price),
+        reason: "fraud",
+        status: "NEEDS_RESPONSE",
+        disputeId: `disp_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, 100_000);
+    await handleDisputeUpdated(dispute.disputeId, "lost", null, null, 100_000);
+    await sweepOwed(paymentId);
+
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+    expect(
+      await prisma.appointmentParticipant.findFirstOrThrow({
+        where: { paymentId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "CANCELLED" });
+    const items = await unrecordedShareItems(paymentId);
+    expect(items).toHaveLength(1);
+    expect(items[0].message).toContain("The bank took ₹1000.00 on a dispute.");
+  });
+
+  it("a ban with nothing else on the payment stays automatic: ₹6,000", async () => {
+    const { userId, paymentId } = await seat();
+    expect((await banLearner(userId)).failures).toEqual([]);
+    await sweepOwed(paymentId);
+
+    expect(await refundedPaise(paymentId)).toBe(600_000);
+    expect(await unrecordedShareItems(paymentId)).toEqual([]);
+  });
+
+  it("session 3's ₹1,000 owed and not yet sent, then a ban, stays automatic: ₹1,000 and ₹5,000", async () => {
+    const { cls, userId, paymentId } = await seat();
+    await voidOwed(cls.occurrenceIds[2], paymentId, 16);
+    expect((await banLearner(userId)).failures).toEqual([]);
+    await sweepOwed(paymentId);
+    await sweepOwed(paymentId);
+
+    expect((await refundsOf(paymentId)).map((r) => r.amountPaise)).toEqual([
+      100_000, 500_000,
+    ]);
+    expect(await unrecordedShareItems(paymentId)).toEqual([]);
   });
 });

@@ -33,6 +33,7 @@ const NeedsHumanList = z.object({
           "held-paid-seat",
           "incident-no-show-claim",
           "incident-undated-seat",
+          "seat-share-unrecorded",
           "dispute-figure-mismatch",
           "dispute-awaiting-figure",
           "stuck-owed-refund",
@@ -85,6 +86,10 @@ function doorFor(item: NeedsHuman) {
           ? (item.amountPaise / 100).toFixed(2)
           : undefined,
     };
+  }
+  // A released seat's refund a person sizes: the plain refund door, nothing preset.
+  if (item.kind === "seat-share-unrecorded") {
+    return { door: "issue" as const, paymentId };
   }
   if (item.kind !== "held-paid-seat") {
     return { door: "credits" as const, paymentId };
@@ -221,7 +226,8 @@ export function RefundDoorsPanel() {
                       >
                         {item.kind === "held-paid-seat" ||
                         item.kind === "stuck-owed-refund" ||
-                        item.kind === "owed-already-held"
+                        item.kind === "owed-already-held" ||
+                        item.kind === "seat-share-unrecorded"
                           ? "Issue refund"
                           : "Return credits"}
                       </Button>

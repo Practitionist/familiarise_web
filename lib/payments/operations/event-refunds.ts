@@ -58,6 +58,13 @@ import {
   type SeriesSeat,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
+import { rupees } from "./owed-refund-failure";
+import {
+  liveRefundsOf,
+  purposeRecorded,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+  type PaymentRefund,
+} from "./refund-purpose";
 
 /**
  * Whole-event refund: every attendee of a cancelled class or
@@ -708,6 +715,24 @@ export async function releasedSeatOwedTx(
     });
     return null;
   }
+  const bankFigurePaise = payment.disputes
+    .filter((d) => !disputeAwaitsFigure(d))
+    .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
+  // A refund on the payment that does not say what it paid for leaves the share to a person: nothing is stamped or held.
+  const refunds = await liveRefundsOf(tx, payment.id);
+  const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
+  if (balancePaise > 0 && !refunds.every(purposeRecorded)) {
+    await reportUnrecordedSeatShareTx(tx, {
+      paymentId: payment.id,
+      appointmentId: args.appointmentId,
+      cause: args.cause,
+      refunds,
+      undeliveredPaise: Number(refundPaise),
+      bankFigurePaise,
+      balancePaise,
+    });
+    return null;
+  }
   // Every door that releases a seat computes its share here; an incident's refund is a separate obligation.
   const ofSessions = (doorKey: string) =>
     returnsUndeliveredSessionsOf(doorKey, payment.id);
@@ -718,10 +743,7 @@ export async function releasedSeatOwedTx(
     // The bank's figure nets the share once, whichever door releases the seat.
     lessReturnedPaise: Math.max(
       0,
-      payment.disputes
-        .filter((d) => !disputeAwaitsFigure(d))
-        .reduce((sum, d) => sum + disputeReturnedPaise(d), 0) -
-        (args.returnAbsorbedPaise ?? 0),
+      bankFigurePaise - (args.returnAbsorbedPaise ?? 0),
     ),
   });
   // One unit, one obligation: an unpaid held top-up for this seat's own undelivered sessions is inside the share.
@@ -730,6 +752,57 @@ export async function releasedSeatOwedTx(
     cause: args.cause,
   });
   return amountPaise > 0 ? { amountPaise } : null;
+}
+
+/**
+ * One ops item for a released seat whose payment carries a refund with no
+ * record of what it paid for: the facts a person sizes the seat's refund on.
+ * Written once per payment; nothing is preset.
+ */
+async function reportUnrecordedSeatShareTx(
+  tx: Tx,
+  args: {
+    paymentId: string;
+    appointmentId: string;
+    cause: string;
+    refunds: PaymentRefund[];
+    undeliveredPaise: number;
+    bankFigurePaise: number;
+    balancePaise: number;
+  },
+): Promise<void> {
+  const correlationId = `${SEAT_SHARE_UNRECORDED_PREFIX}${args.paymentId}`;
+  const seen = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (seen) return;
+  const paid = args.refunds
+    .map(
+      (r) =>
+        `${rupees(Number(r.amountPaise))} under ${r.dedupeKey ?? "no key"}`,
+    )
+    .join("; ");
+  const figure =
+    args.bankFigurePaise > 0
+      ? ` The bank took ${rupees(args.bankFigurePaise)} on a dispute.`
+      : "";
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "PAYMENT",
+    severity: "WARN",
+    message: `Payment ${args.paymentId}: the seat was released (${args.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. Refunded so far: ${paid}. Undelivered when released: ${rupees(args.undeliveredPaise)}.${figure} Refundable balance: ${rupees(args.balancePaise)}. Work out what is still owed and refund it by hand.`,
+    context: {
+      paymentId: args.paymentId,
+      appointmentId: args.appointmentId,
+      cause: args.cause,
+      undeliveredPaise: args.undeliveredPaise,
+      bankFigurePaise: args.bankFigurePaise,
+      balancePaise: args.balancePaise,
+    },
+    correlationId,
+  });
 }
 
 /** The dedupe prefix of class-end settlement; each seat's key is `class-end:<classId>:pay:<paymentId>`. */
