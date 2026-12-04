@@ -169,4 +169,20 @@ describe("the admin whole-event refund of a webinar", () => {
 
     expect(await refundedPaise(payment.id)).toBe(50_000);
   });
+
+  it("refunds a webinar already held its whole ₹500: the operator's decision, not sized by delivery", async () => {
+    const webinar = await seedWebinar({
+      capacity: 10,
+      price: 50_000,
+      startsAt: new Date(Date.now() - 3 * 86_400_000),
+    });
+    const { payment } = await seedHeldSeat(webinar, {
+      status: "SUCCEEDED",
+      expiresAt: null,
+    });
+
+    await refundEvent({ webinarId: webinar.webinarId });
+
+    expect(await refundedPaise(payment.id)).toBe(50_000);
+  });
 });
