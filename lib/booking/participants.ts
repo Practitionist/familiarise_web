@@ -358,7 +358,7 @@ export async function transitionParticipant(
       opts.data,
       opts.history,
     )
-  ).length;
+  ).count;
 }
 
 const EVENT_LEARNER_SEAT = {
@@ -378,7 +378,7 @@ async function moveSeatsWithHistory(
   fromIn: ParticipantStatus[],
   data: TransitionOptions["data"],
   note: SeatHistoryNote,
-): Promise<{ userId: string; role: string }[]> {
+): Promise<{ count: number; seats: { userId: string; role: string }[] }> {
   const pinnedFrom = fromIn.length === 1 ? fromIn[0] : null;
   const before =
     fromIn.length === 1
@@ -392,11 +392,11 @@ async function moveSeatsWithHistory(
           ).map((row) => [row.id, row.status as string]),
         );
   if (before?.size === 0) {
-    return tx.appointmentParticipant.updateManyAndReturn({
+    const res = await tx.appointmentParticipant.updateMany({
       where: casWhere,
       data: { status: to, ...data },
-      select: { userId: true, role: true },
     });
+    return { count: res.count, seats: [] };
   }
   const moved = await tx.appointmentParticipant.updateManyAndReturn({
     where: casWhere,
@@ -417,7 +417,7 @@ async function moveSeatsWithHistory(
     note,
     note.at,
   );
-  return moved;
+  return { count: moved.length, seats: moved };
 }
 
 /** `transitionParticipant` that returns the client seats it moved, for a caller that acts on exactly those. */
@@ -431,14 +431,16 @@ export async function transitionParticipantSeats(
     AND: [where, { status: { in: PARTICIPANT_ALLOWED_FROM[to] } }],
   };
   const moved = history
-    ? await moveSeatsWithHistory(
-        tx,
-        casWhere,
-        to,
-        PARTICIPANT_ALLOWED_FROM[to],
-        undefined,
-        history,
-      )
+    ? (
+        await moveSeatsWithHistory(
+          tx,
+          casWhere,
+          to,
+          PARTICIPANT_ALLOWED_FROM[to],
+          undefined,
+          history,
+        )
+      ).seats
     : await tx.appointmentParticipant.updateManyAndReturn({
         where: casWhere,
         data: { status: to },

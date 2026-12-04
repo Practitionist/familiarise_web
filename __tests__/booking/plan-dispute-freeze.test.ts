@@ -385,6 +385,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         })),
       },
       appointmentParticipant: { findFirst: jest.fn(async () => seat) },
+      $queryRaw: jest.fn(async () => []),
     } as unknown as Tx;
   }
 
@@ -395,7 +396,11 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
       { id: "seat-1", role: "CONSULTEE" },
       {
         fromIn: ["CONFIRMED"],
-        history: { reason: "payment_dispute_lost", actorUserId: null },
+        history: {
+          reason: "payment_dispute_lost",
+          actorUserId: null,
+          at: expect.any(Date),
+        },
       },
     );
     expect(persistSeatRevocationInTx).toHaveBeenCalledWith(

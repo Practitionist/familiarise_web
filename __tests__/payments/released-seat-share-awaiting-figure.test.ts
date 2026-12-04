@@ -237,6 +237,7 @@ const mockDb = {
   },
   // The seat was released by the ban before the figure arrived.
   appointmentParticipant: { findFirst: async () => null },
+  $queryRaw: async () => [],
   consultantEarnings: { findMany: async () => [{ id: "ce-1" }] },
   organizationEarnings: { findMany: async () => [] },
 };

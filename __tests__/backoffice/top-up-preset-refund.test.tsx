@@ -27,6 +27,21 @@ jest.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
 
 import { RefundDoorsPanel } from "../../components/dashboard/backoffice/money/RefundsTab";
 
+// jsdom has neither; the dialog reads a media query and its checkbox measures itself.
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
+
 const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
@@ -67,7 +82,11 @@ it("the held top-up's Issue refund sends its preset and names the top-up it pays
       <RefundDoorsPanel />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Issue refund" }));
+  await screen.findByText(/refund the top-up by hand/);
+  // The panel's own Issue refund comes first; the row's is the last.
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Issue refund" }).at(-1)!,
+  );
   fireEvent.change(screen.getByLabelText("Reason"), {
     target: { value: "the held session's top-up" },
   });
