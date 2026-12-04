@@ -24,6 +24,26 @@ export const unappliedCaptureKey = (gatewayPaymentId: string): string =>
 /** A booking order whose capture was not in INR; its money stays parked while its hold lapses on its own clock. */
 export const NOT_INR_CAPTURE_MARKER = `${MANUAL_RECOVERY_PREFIX} NOT_INR_CAPTURE_PARKED`;
 
+/** What parking did with a capture: its INR cash posted to UNAPPLIED_RECEIPTS, or kept off the INR ledger. */
+export type ParkedCaptureOutcome = "parked_unapplied" | "parked_not_inr";
+
+export const isParkedOutcome = (
+  outcome: unknown,
+): outcome is ParkedCaptureOutcome =>
+  outcome === "parked_unapplied" || outcome === "parked_not_inr";
+
+/** True once this gateway payment's capture has been parked and its finding written. */
+export async function isCaptureParked(
+  tx: Tx,
+  gatewayPaymentId: string,
+): Promise<boolean> {
+  const found = await tx.systemEvent.findFirst({
+    where: { correlationId: unappliedCaptureKey(gatewayPaymentId) },
+    select: { id: true },
+  });
+  return found !== null;
+}
+
 export const isParkedNotInrCapture = (
   description: string | null | undefined,
 ): boolean => description?.startsWith(NOT_INR_CAPTURE_MARKER) ?? false;
@@ -72,7 +92,7 @@ export async function parkUnappliedCapture(
     /** The booking order the capture names; null when no row names it. */
     order: { id: string; description: string | null } | null;
   },
-): Promise<void> {
+): Promise<ParkedCaptureOutcome> {
   const { gatewayPaymentId, amount, currency, order } = capture;
   const reason: UnappliedCaptureReason = order
     ? "NOT_INR"
@@ -100,12 +120,11 @@ export async function parkUnappliedCapture(
       },
     });
   }
-  const correlationId = unappliedCaptureKey(gatewayPaymentId);
-  const found = await tx.systemEvent.findFirst({
-    where: { correlationId },
-    select: { id: true },
-  });
-  if (found) return;
+  const outcome: ParkedCaptureOutcome =
+    currency === BOOKING_CAPTURE_CURRENCY
+      ? "parked_unapplied"
+      : "parked_not_inr";
+  if (await isCaptureParked(tx, gatewayPaymentId)) return outcome;
   const why = order
     ? `was taken in ${currency}, not INR, on booking payment ${order.id}`
     : "matches no booking order";
@@ -118,7 +137,7 @@ export async function parkUnappliedCapture(
     category: "PAYMENT",
     severity: "ERROR",
     message: `GATEWAY_CAPTURE_UNAPPLIED: ${capturedAmountText(amount, currency)} captured as ${gatewayPaymentId} on order ${capture.orderId || "(none)"} ${why}; ${parked}. Refund it at the gateway dashboard; this stays listed.`,
-    correlationId,
+    correlationId: unappliedCaptureKey(gatewayPaymentId),
     context: {
       gatewayPaymentId,
       orderId: capture.orderId,
@@ -128,4 +147,5 @@ export async function parkUnappliedCapture(
       reason,
     },
   });
+  return outcome;
 }

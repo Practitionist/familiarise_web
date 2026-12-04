@@ -281,3 +281,39 @@ it("a capture reported in lower-case inr is an INR capture and confirms the seat
     }),
   ).toBe(0);
 });
+
+it("a later order.paid that does not say the payment's currency leaves an order parked for USD parked", async () => {
+  const seat = await heldSeatPaidInUsd();
+  await webhookDoor(seat);
+  const captured = gatewayOrders.get(seat.order.paymentIntent);
+  if (!captured) throw new Error("no gateway payment for the seat");
+
+  // JSON drops the undefined currency, so the dispatcher falls back to the order's INR.
+  await deliverSigned({
+    entity: "event",
+    account_id: "acc_dbtier",
+    event: "order.paid",
+    contains: ["payment", "order"],
+    created_at: Math.floor(Date.now() / 1000),
+    payload: {
+      payment: { entity: { ...captured, currency: undefined } },
+      order: {
+        entity: {
+          id: seat.order.paymentIntent,
+          amount: captured.amount,
+          currency: "INR",
+          status: "paid",
+          notes: captured.notes,
+        },
+      },
+    },
+  });
+
+  expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+  const row = await orderRow(seat);
+  expect(row).toMatchObject({ paymentStatus: "PENDING", capturedAt: null });
+  expect(row.description).toMatch(
+    /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED;/,
+  );
+  expect(await journalsOf(seat)).toBe(0);
+});
