@@ -3,7 +3,10 @@ import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
-import { SEAT_SHARE_UNRECORDED_PREFIX } from "@/lib/payments/operations/refund-purpose";
+import {
+  CLASS_END_UNRECORDED_PREFIX,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+} from "@/lib/payments/operations/refund-purpose";
 import {
   owedHeldContextSchema,
   TOP_UP_NETTED_PREFIX,
@@ -903,10 +906,12 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  // A released seat's refund left to a person, because a refund on its payment records no purpose; listed for 90 days.
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed for 90 days.
   const unrecordedShares = await prisma.systemEvent.findMany({
     where: {
-      correlationId: { startsWith: SEAT_SHARE_UNRECORDED_PREFIX },
+      OR: [SEAT_SHARE_UNRECORDED_PREFIX, CLASS_END_UNRECORDED_PREFIX].map(
+        (prefix) => ({ correlationId: { startsWith: prefix } }),
+      ),
       createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
     },
     orderBy: { createdAt: "desc" },

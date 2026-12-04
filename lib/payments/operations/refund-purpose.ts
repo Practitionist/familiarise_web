@@ -15,6 +15,9 @@ import { handRefundPaidSchema } from "./top-up-record";
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
 export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 
+/** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
+export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
+
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
 export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // One session, or the seat, of this payment.
