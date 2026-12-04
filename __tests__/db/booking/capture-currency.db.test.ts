@@ -176,10 +176,14 @@ it.each([
     );
     const findings = await prisma.systemEvent.findMany({
       where: { correlationId: `unapplied-capture:${seat.paymentId}` },
-      select: { context: true },
+      select: { context: true, message: true },
     });
     expect(findings).toEqual([
       {
+        // The operator reads the amount in the capture's own currency.
+        message: expect.stringContaining(
+          `USD 500.00 captured as ${seat.paymentId}`,
+        ),
         context: expect.objectContaining({
           gatewayPaymentId: seat.paymentId,
           paymentId: seat.order.id,

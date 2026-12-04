@@ -3,7 +3,10 @@ import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { postUnappliedCaptureReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import { MANUAL_RECOVERY_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  formatCurrencyAmount,
+  formatCurrencyAmountBare,
+} from "@/utils/formatting";
 
 /** Every booking order is minted in INR, so only an INR capture can pay for one. */
 export const BOOKING_CAPTURE_CURRENCY = "INR";
@@ -38,11 +41,11 @@ export const unappliedCaptureFindingSchema = z.object({
   paymentId: z.string().nullable().catch(null),
 });
 
-/** The captured amount as the operator reads it; only INR minor units are paise. */
+/** The captured amount in its own currency, e.g. "₹500.00" or "USD 6.00". */
 function capturedAmountText(amount: number, currency: string): string {
   return currency === BOOKING_CAPTURE_CURRENCY
     ? formatCurrencyAmount(amount, currency)
-    : `${amount} ${currency} minor units`;
+    : `${currency.toUpperCase()} ${formatCurrencyAmountBare(amount, currency)}`;
 }
 
 /**
