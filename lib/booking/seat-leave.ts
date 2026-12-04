@@ -5,7 +5,9 @@
  * The rule runs inside the Serializable transaction and BEFORE the seat is
  * released, on the transaction client, so a refusal rolls back and the seat
  * stays:
- *   - an organiser removal refunds in full, as it always has;
+ *   - an organiser removal refunds the balance of a webinar, or of a class
+ *     nothing has been delivered of; from a class under way it refunds the
+ *     undelivered share (every session not ended, in full);
  *   - a webinar, or a class nobody has been delivered a session of yet, is
  *     refused inside the host's window (REFUND_WINDOW_CLOSED) and refunded in
  *     full outside it; a next session the host moved after the purchase
@@ -336,6 +338,28 @@ async function planSeriesExit(
   };
 }
 
+/** An organiser's removal from a class a session of which has ended is owed the undelivered share; otherwise the balance. */
+async function removalOwesShare(
+  tx: Tx,
+  kind: EventKind,
+  seat: Seat,
+  payment: SeatPayment | null,
+  now: Date,
+): Promise<boolean> {
+  if (kind !== "class" || !payment || !seatCarriesMoney(payment)) return false;
+  const ledger = await seatLedger(
+    tx,
+    {
+      appointmentId: seat.appointmentId,
+      createdAt: seatJoinedAt(seat, payment),
+      sessionsPurchased: seat.sessionsPurchased,
+    },
+    payment.amount,
+    now,
+  );
+  return ledger.deliveredHeld > 0;
+}
+
 /** Every undelivered session at its full unit. */
 function fullUndeliveredQuote(
   ledger: SeatLedger,
@@ -541,6 +565,10 @@ export async function leaveEventSeat(args: {
               pricedAt,
             );
           }
+          const removalShare =
+            !args.isSelfLeave &&
+            !args.exit &&
+            (await removalOwesShare(tx, args.kind, seat, payment, pricedAt));
           // The status read above pins the CAS, so the history needs no second read.
           const count = await releaseParticipant(
             tx,
@@ -568,6 +596,7 @@ export async function leaveEventSeat(args: {
             plan,
             at: pricedAt,
             cause: keyPrefix,
+            undeliveredAtRelease: removalShare,
             write: true,
           });
           if (args.isSelfLeave) {
@@ -674,7 +703,7 @@ export async function leaveEventSeat(args: {
       "seat-leave.removed-notice",
     );
   }
-  return { refund };
+  return { refund, supportDecides: released.supportDecides };
 }
 
 /**

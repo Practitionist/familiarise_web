@@ -39,7 +39,7 @@ export interface RemoveParticipantDialogProps {
   onOpenChange: (open: boolean) => void;
   attendeeName: string | null;
   eventTitle: string;
-  /** The roster also offers a no-fault removal (full refund now, nothing held). */
+  /** The roster also offers a no-fault removal (refunded now, nothing held). */
   allowNoFault: boolean;
   /** The seat was never paid for, so a no-fault removal refunds nothing. */
   freeSeat?: boolean;
@@ -53,7 +53,8 @@ const GENERIC_FAILURE = "That didn't go through. Please try again.";
 
 /**
  * Removing an attendee from a group event. A conduct removal records why and
- * is reviewed by support; a no-fault removal (the roster only) refunds in full.
+ * is reviewed by support; a no-fault removal (the roster only) refunds every
+ * session the attendee has not had.
  */
 export function RemoveParticipantDialog({
   open,
@@ -154,7 +155,7 @@ export function RemoveParticipantDialog({
                 />
                 <Label htmlFor="remove-no-fault" className="space-y-0.5">
                   <span className="block font-medium">
-                    Remove with a full refund
+                    Remove with a refund
                   </span>
                   <span className="block text-xs font-normal text-muted-foreground">
                     For a mistaken enrolment. Refunded now; nothing is held.
@@ -228,7 +229,7 @@ export function RemoveParticipantDialog({
             <p className="text-xs text-muted-foreground">
               {freeSeat
                 ? "Their seat was free, so there is nothing to refund."
-                : "Their seat is refunded in full at any notice, including after the session has started."}
+                : "Every session they have not had is refunded in full at any notice, a session under way included; a seat with nothing delivered yet is refunded in full. If an earlier refund on this seat does not record what it paid for, our support team works out the refund instead."}
             </p>
           )}
 

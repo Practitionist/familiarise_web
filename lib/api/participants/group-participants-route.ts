@@ -710,7 +710,12 @@ export async function handleGroupParticipantDelete(
       return NextResponse.json({ removed: false, refund: null });
     }
 
-    return NextResponse.json({ removed: true, refund: left.refund });
+    return NextResponse.json({
+      removed: true,
+      refund: left.refund,
+      // A person sizes this seat's refund: nothing was sent automatically.
+      ...(left.supportDecides ? { supportDecides: true } : {}),
+    });
   } catch (error) {
     reportSentryError(error, {
       subsystem: "bookings",

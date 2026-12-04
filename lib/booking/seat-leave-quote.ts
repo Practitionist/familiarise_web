@@ -56,6 +56,8 @@ export async function sizeSeatLeaveTx(
     plan: SeatRefundPlan;
     at: Date;
     cause: string;
+    /** An organiser's removal from a class under way: every session not ended at `at`, in full, through the share. */
+    undeliveredAtRelease?: boolean;
     write: boolean;
   },
 ): Promise<{ plan: SeatRefundPlan; terms: SeatQuoteTerms }> {
@@ -64,7 +66,7 @@ export async function sizeSeatLeaveTx(
     return { plan, terms: NOTHING_PAID };
   }
   const grossPaise = Number(payment.amount);
-  if ("mode" in plan) {
+  if ("mode" in plan && !args.undeliveredAtRelease) {
     const refundPaise = owedBalancePaise(grossPaise, payment);
     const creditRestoresInFull = isFreeCreditIntent(payment.paymentIntent);
     return {

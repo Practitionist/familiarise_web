@@ -114,6 +114,8 @@ type ParticipantsResponse = (
  */
 type RemoveParticipantResult = {
   removed: boolean;
+  /** A person sizes this seat's refund: nothing was sent automatically. */
+  supportDecides?: boolean;
   refund: {
     amountRefundedPaise: number;
     refundPct: number;
@@ -287,6 +289,9 @@ export default function EventParticipantsPage() {
       let description: string;
       if (!result.removed) {
         description = "They were already off the roster — nothing changed.";
+      } else if (result.supportDecides) {
+        description =
+          "An earlier refund on this seat does not record what it paid for, so our support team will work out what is still owed and refund it.";
       } else if (!result.refund) {
         description =
           "No payment was found for this seat, so nothing was refunded.";
