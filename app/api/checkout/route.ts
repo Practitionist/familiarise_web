@@ -412,7 +412,7 @@ export async function POST(req: NextRequest) {
 
     // Only a timeout after the replay lookup and before the booking commits arrives bare:
     // the lookup's and the booking transaction's (whose COMMIT may have landed) are wrapped.
-    // A checkout out of time stopped before its gateway order and commit.
+    // A checkout out of time holds nothing: no commit landed, and a minted order has no PENDING row.
     if (
       isTransactionExpired(error) ||
       isTransactionStartTimeout(error) ||

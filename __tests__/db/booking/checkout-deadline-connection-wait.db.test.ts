@@ -1,7 +1,7 @@
 /**
- * On a rail with no gateway order, a commit whose connection wait outlasts the
- * request deadline writes nothing: its callback re-checks the clock before the
- * first statement, on every attempt. A minted order still commits.
+ * A commit whose connection wait outlasts the request deadline writes nothing:
+ * its callback re-checks the clock before the first statement, on every
+ * attempt. A minted card order is left on an EXPIRED tombstone.
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
@@ -60,7 +60,8 @@ jest.mock("../../../lib/payments/checkout/request-deadline", () => {
     ...actual,
     checkoutDeadline: () =>
       Object.assign(() => mockClock.passed, {
-        until: Date.now() + actual.CHECKOUT_PRE_COMMIT_DEADLINE_MS,
+        checksUntil: Date.now() + actual.CHECKOUT_CHECKS_DEADLINE_MS,
+        until: Date.now() + actual.CHECKOUT_REQUEST_DEADLINE_MS,
       }),
   };
 });
@@ -241,29 +242,34 @@ it("a retried free-seat attempt whose connection arrives past the deadline keeps
   expect(await liveSeatCount(webinar.appointmentId)).toBe(0);
 });
 
-it("a card order minted before the deadline is still committed when its connection arrives after it", async () => {
+it("a card commit whose connection arrives past the deadline holds nothing; its minted order is left on an EXPIRED tombstone", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "Card consultation");
   const buyer = await seedBuyer();
 
   mockClock.passAt = 1;
-  const result = await handleCheckout(
-    consultationCheckout(plan.id, futureAt(5, 11), `card-${randomUUID()}`),
-    buyer.userId,
-    false,
-    "IN",
-    {},
-    checkoutDeadline(),
-  );
+  await expect(
+    handleCheckout(
+      consultationCheckout(plan.id, futureAt(5, 11), `card-${randomUUID()}`),
+      buyer.userId,
+      false,
+      "IN",
+      {},
+      checkoutDeadline(),
+    ),
+  ).rejects.toBeInstanceOf(CheckoutDeadlineError);
 
-  expect(mockClock.passed).toBe(true);
-  const [committed] = await prisma.payment.findMany({
-    where: { userId: buyer.userId },
-    select: { paymentIntent: true, paymentStatus: true },
-  });
-  expect(committed).toEqual({
-    paymentIntent: result.paymentIntent?.id,
-    paymentStatus: "PENDING",
-  });
+  expect(commitWrites.written).toEqual([]);
+  expect(
+    await prisma.payment.findMany({
+      where: { userId: buyer.userId },
+      select: { paymentStatus: true, clientIdempotencyKey: true },
+    }),
+  ).toEqual([{ paymentStatus: "EXPIRED", clientIdempotencyKey: null }]);
+  expect(
+    await prisma.consultation.count({
+      where: { requestedById: buyer.consulteeProfileId },
+    }),
+  ).toBe(0);
 });

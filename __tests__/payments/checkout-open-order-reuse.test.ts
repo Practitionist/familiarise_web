@@ -534,6 +534,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
         currency: "INR",
         paymentGateway: "RAZORPAY",
       }),
+      expect.any(Number),
     );
     expect(res.paymentIntent?.id).toBe("order_NEW");
   });

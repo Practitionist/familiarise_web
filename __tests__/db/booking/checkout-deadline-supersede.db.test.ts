@@ -33,7 +33,10 @@ const { createPaymentIntent } = jest.requireMock<{
 
 /** A deadline already past when the commit would start; every stage before it keeps its full limits. */
 const spentBeforeCommit = () =>
-  Object.assign(() => true, { until: Date.now() + 60_000 });
+  Object.assign(() => true, {
+    checksUntil: Date.now() + 60_000,
+    until: Date.now() + 60_000,
+  });
 
 it("a deadline that stops the checkout after the supersede leaves the old hold released and the retry mints afresh", async () => {
   const host = await seedHost();
