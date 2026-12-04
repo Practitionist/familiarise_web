@@ -111,6 +111,7 @@ const capture = (notes: Record<string, string> = {}) =>
     orderId: ORDER,
     notes,
     amountPaise: 50_000,
+    currency: "INR",
     gatewayPaymentId: PAY,
   });
 
@@ -196,7 +197,9 @@ describe("a capture whose payment carries no notes", () => {
 
     await capture();
 
-    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY);
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      currency: "INR",
+    });
   });
 });
 
@@ -214,12 +217,14 @@ describe("when the gateway took the money", () => {
       orderId: ORDER,
       notes: {},
       amountPaise: 50_000,
+      currency: "INR",
       gatewayPaymentId: PAY,
       captureTime,
     });
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       captureTime,
+      currency: "INR",
     });
   });
 
@@ -256,6 +261,7 @@ describe("when the gateway took the money", () => {
         kind: "signed_event",
         at: new Date((PAID_AT_SECONDS + 500) * 1000),
       },
+      currency: "INR",
     });
   });
 });
@@ -299,6 +305,7 @@ describe("a stored capture re-driven without its envelope time", () => {
         kind: "payment_started",
         at: new Date(1_764_000_000 * 1000),
       },
+      currency: "INR",
     });
     expect(markWebhookEventProcessed).not.toHaveBeenCalled();
     expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
@@ -348,6 +355,7 @@ describe("a capture event whose envelope time is unreadable", () => {
             kind: "payment_started",
             at: new Date(1_764_000_000 * 1000),
           },
+          currency: "INR",
         },
       );
     },
@@ -416,7 +424,9 @@ describe("an order no row names", () => {
   it("otherwise goes to the booking writer, which adopts or refuses it", async () => {
     await capture();
 
-    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY);
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      currency: "INR",
+    });
   });
 });
 
@@ -441,6 +451,7 @@ describe("a capture whose notes name a recording purchase", () => {
       notes,
       50_000,
       PAY,
+      { currency: "INR" },
     );
     expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
       2,
@@ -448,6 +459,7 @@ describe("a capture whose notes name a recording purchase", () => {
       { type: "not_a_rail" },
       50_000,
       PAY,
+      { currency: "INR" },
     );
     expect(handleDigitalProductPurchaseSuccess).not.toHaveBeenCalled();
     expect(handleOrgPaymentSuccess).not.toHaveBeenCalled();
@@ -465,6 +477,7 @@ describe("a capture whose notes name a recording purchase", () => {
       notes,
       50_000,
       PAY,
+      { currency: "INR" },
     );
     expect(reportSentryMessage).not.toHaveBeenCalled();
   });
