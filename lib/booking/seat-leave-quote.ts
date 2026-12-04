@@ -5,6 +5,7 @@
  */
 import type { Tx } from "@/lib/prisma";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { sizeReleasedSeatShareTx } from "@/lib/payments/operations/event-refunds";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
@@ -83,7 +84,14 @@ export async function sizeSeatLeaveTx(
     payment,
     releasedAt: args.at,
     cause: args.cause,
-    undeliveredPaise: plan.amountPaise,
+    ...("amountPaise" in plan
+      ? {
+          undeliveredPaise: Math.max(
+            0,
+            plan.amountPaise - (await incidentRefundsPaise(tx, payment.id)),
+          ),
+        }
+      : {}),
     write: args.write,
   });
   const sessions = plan.sessions;
@@ -110,6 +118,26 @@ export async function sizeSeatLeaveTx(
       supportDecides: share.kind === "person",
     },
   };
+}
+
+/**
+ * What an incident already paid back on this payment. The leave prices a
+ * voided session among the ones it gives up, so the incident's refund for it
+ * comes off that price; the share leaves incident refunds alone.
+ */
+async function incidentRefundsPaise(
+  tx: Pick<Tx, "refund">,
+  paymentId: string,
+): Promise<number> {
+  const paid = await tx.refund.aggregate({
+    where: {
+      paymentId,
+      status: { in: ["SUCCEEDED", "PENDING"] },
+      dedupeKey: { startsWith: INCIDENT_REFUND_KEY_PREFIX },
+    },
+    _sum: { amountPaise: true },
+  });
+  return Number(paid._sum.amountPaise ?? 0);
 }
 
 /** The share of the price returned; a ₹0 credit seat restored whole is 100 %. */

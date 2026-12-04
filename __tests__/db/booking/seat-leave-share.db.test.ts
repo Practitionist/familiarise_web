@@ -11,6 +11,8 @@
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { incidentRefundKey } from "../../../lib/booking/incident-keys";
+import { freezeDateAt } from "../../fixtures/frozen-date";
 import { seedHost } from "./harness";
 import {
   seatClassBuyer,
@@ -41,6 +43,7 @@ jest.mock("../../../lib/stream/access-revocation", () =>
 import { DELETE as leaveClass } from "../../../app/api/participants/class/[classId]/route";
 
 refundOnRowsEachTest();
+afterEach(() => jest.useRealTimers());
 
 const EIGHT: ClassShape = { price: 800_000, sessions: 8, delivered: 2 };
 
@@ -204,4 +207,59 @@ it("B, confirming an amount instead: the leave is refused with support's terms a
   expect(await seatStatus(cls.appointmentId, buyer.userId)).toBe("CONFIRMED");
   expect(await refundedPaise(buyer.paymentId)).toBe(200_000);
   expect(await operatorItems(buyer.paymentId)).toBe(0);
+});
+
+it("an incident refund for a past voided session is a separate obligation: the leave still refunds ₹6,000, ₹7,000 in all", async () => {
+  const { cls, buyer } = await seatUnderWay();
+  const session2 = cls.occurrenceIds[1];
+  const voidedAt = new Date(Date.now() - 8 * 24 * 3_600_000);
+  await prisma.appointmentOccurrence.update({
+    where: { id: session2 },
+    data: {
+      completionStatus: "VOIDED",
+      outcome: "PLATFORM_OUTAGE",
+      outcomeAt: voidedAt,
+      outcomeConfirmedAt: voidedAt,
+      voidedAt,
+      seatsSettledAt: voidedAt,
+    },
+  });
+  await refundOnRows({
+    paymentId: buyer.paymentId,
+    amountPaise: 100_000,
+    dedupeKey: incidentRefundKey(randomUUID(), session2, buyer.userId),
+  });
+  const seat = {
+    kind: "class" as const,
+    eventId: cls.classId,
+    userId: buyer.userId,
+  };
+  const shown = await shownSeatTerms(seat);
+  expect(shown.expectedRefundPaise).toBe(600_000);
+
+  expect(await leave(cls.classId, buyer.userId, shown)).toBe(200);
+
+  expect(await refundedPaise(buyer.paymentId)).toBe(700_000);
+});
+
+it("the learner's own leave keeps its notice tiers: the next session 12 hours away at 50 %, ₹5,500", async () => {
+  const { cls, buyer, session3 } = await seatUnderWay();
+  const next = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: session3 },
+    select: { startsAt: true },
+  });
+  freezeDateAt(
+    new Date(next.startsAt.getTime() - 12 * 3_600_000).toISOString(),
+  );
+  const seat = {
+    kind: "class" as const,
+    eventId: cls.classId,
+    userId: buyer.userId,
+  };
+  const shown = await shownSeatTerms(seat);
+  expect(shown.expectedRefundPaise).toBe(550_000);
+
+  expect(await leave(cls.classId, buyer.userId, shown)).toBe(200);
+
+  expect(await refundedPaise(buyer.paymentId)).toBe(550_000);
 });
