@@ -34,6 +34,11 @@ jest.mock("../../../lib/stream/event-channel-service", () => ({
 }));
 
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
+import { settleOwedByHand } from "../../../lib/payments/operations/refund-owed";
+import {
+  REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
+} from "../../../lib/payments/refundable-balance";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
@@ -172,6 +177,63 @@ describe("on a cancelled class the incident pays the session under its own key, 
     expect(await refundsOn(seat.paymentId, INCIDENT_REFUND_KEY_PREFIX)).toEqual(
       [UNIT],
     );
+
+    const errors: string[] = [];
+    await sweepConductRemovalDeadlines({
+      limit: 50,
+      now: new Date(Date.now() + 73 * HOUR_MS),
+      errors,
+    });
+    expect(errors).toEqual([]);
+    await sweepOwed(seat.paymentId);
+
+    expect(await refundedPaise(seat.paymentId)).toBe(7 * UNIT);
+  }, 60_000);
+
+  it("the same, with the incident's ₹1,000 owed refund settled by an operator by hand, then the removal lapses: ₹6,000 more, ₹7,000 in all", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, CLASS);
+    const seat = await seatClassBuyer(cls, CLASS);
+    const startsAt = await heldDaysAgo(cls.occurrenceIds[1], 1);
+
+    await removeAttendeeForConduct({
+      appointmentId: cls.appointmentId,
+      targetUserId: seat.userId,
+      actorUserId: host.userId,
+      reason: "HARASSMENT",
+      authorizeTx: async () => true,
+      note: "Abusive messages in chat",
+    });
+    expect((await hostCancels(host, cls.appointmentId)).status).toBe(200);
+    await incidentOver(startsAt, host.userId);
+    const settled = await prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUniqueOrThrow({
+        where: { id: seat.paymentId },
+        select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      });
+      const owed = await settleOwedByHand(tx, seat.paymentId, {
+        kind: "amount",
+        handPaise: UNIT,
+        refundableBeforePaise: refundableBalancePaise(
+          Number(payment.amount),
+          payment,
+        ),
+      });
+      await tx.refund.create({
+        data: {
+          paymentId: seat.paymentId,
+          amountPaise: BigInt(UNIT),
+          status: "SUCCEEDED",
+          cascadedAt: new Date(),
+          refundId: `rfnd_hand_${randomUUID()}`,
+          dedupeKey: `admin-refund:ops:${seat.paymentId}:${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+          metadata: owed ? { settledOwed: owed } : {},
+        },
+      });
+      return owed;
+    });
+    expect(settled?.key.startsWith(INCIDENT_REFUND_KEY_PREFIX)).toBe(true);
 
     const errors: string[] = [];
     await sweepConductRemovalDeadlines({

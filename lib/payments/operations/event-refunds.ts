@@ -1086,6 +1086,7 @@ function sizeReleasedSeatFrom(
     : null;
   // An incident's refund is a separate obligation, but a session it already returned is not returned again.
   const incident = incidentReturnsUndeliveredPaise({
+    paymentId: payment.id,
     refunds: sessionRefunds,
     marker: sessionMarker,
     occurrences: sessions.occurrences,
