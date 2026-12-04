@@ -25,11 +25,104 @@ import {
   stampWholeEventRefundsOwed,
 } from "../../../lib/payments/operations/event-refunds";
 import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
+import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
+import {
+  settleOwedByHand,
+  stampOwedOrHeld,
+} from "../../../lib/payments/operations/refund-owed";
+import {
+  REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
+} from "../../../lib/payments/refundable-balance";
+import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
 
 const SHAPE = { price: 800_000, sessions: 8, delivered: 2 };
 const UNIT = SHAPE.price / SHAPE.sessions;
 
 refundOnRowsEachTest();
+
+/** The fewest statements a one-seat door is known to send (dev's webinar stamp sends 9), so a counter that sees nothing fails. */
+const ONE_SEAT_FLOOR = 8;
+
+/** Logs both counts and returns the 1-seat count and the growth to 30 seats. */
+function flatness(name: string, one: number, thirty: number) {
+  process.stderr.write(
+    `${name} statements: 1 seat ${one}, 30 seats ${thirty}\n`,
+  );
+  return { one, growth: thirty - one };
+}
+
+/** The host's unpaid earning on the payment, so a held top-up places its hold. */
+const hostEarning = (consultantProfileId: string, paymentId: string) =>
+  prisma.consultantEarnings.create({
+    data: {
+      consultantProfileId,
+      paymentId,
+      grossAmount: BigInt(SHAPE.price),
+      platformFeePaise: BigInt(160_000),
+      consultantSharePaise: BigInt(640_000),
+      cycleOrdinal: 0,
+      status: "PENDING",
+      holdUntil: null,
+    },
+  });
+
+/**
+ * Session 3's ₹1,000 owed under its key, session 4's ₹1,000 held behind it as a
+ * top-up with its hold on the host's earning, then session 3 paid by a recorded
+ * hand refund: the top-up is left unpaid and held.
+ */
+async function heldTopUp(
+  cls: { occurrenceIds: string[] },
+  host: { consultantProfileId: string },
+  paymentId: string,
+) {
+  await hostEarning(host.consultantProfileId, paymentId);
+  for (const occurrenceId of cls.occurrenceIds.slice(2, 4)) {
+    await prisma.$transaction((tx) =>
+      stampOwedOrHeld(tx, {
+        paymentId,
+        amountPaise: UNIT,
+        key: occurrenceRefundKey(occurrenceId, paymentId),
+        reason: "session cancelled by the host",
+      }),
+    );
+  }
+  await prisma.$transaction(async (tx) => {
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    });
+    const settled = await settleOwedByHand(tx, paymentId, {
+      kind: "amount",
+      handPaise: UNIT,
+      refundableBeforePaise: refundableBalancePaise(
+        Number(payment.amount),
+        payment,
+      ),
+    });
+    await tx.refund.create({
+      data: {
+        paymentId,
+        amountPaise: BigInt(UNIT),
+        status: "SUCCEEDED",
+        refundId: `rfnd_hand_${randomUUID()}`,
+        dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        metadata: settled ? { settledOwed: settled } : {},
+      },
+    });
+  });
+}
+
+/** Active operator holds placed for the payment's held top-ups. */
+const activeTopUpHolds = (paymentId: string) =>
+  prisma.earningsHold.count({
+    where: {
+      sourceRef: { startsWith: `${OWED_ALREADY_HELD_PREFIX}${paymentId}:` },
+      releasedAt: null,
+    },
+  });
 
 /** Statements sent to Postgres while `run` runs. */
 async function statementsOf(run: () => Promise<unknown>): Promise<number> {
@@ -108,10 +201,9 @@ describe("statements a whole-event door sends do not grow with the roster", () =
     const thirty = await classWithSeats(30);
     const a = await cancelStamp("class", one.cls.classId);
     const b = await cancelStamp("class", thirty.cls.classId);
-    process.stderr.write(
-      `class cancel stamp statements: 1 seat ${a}, 30 seats ${b}\n`,
-    );
-    expect(b - a).toBeLessThanOrEqual(2);
+    const counts = flatness("class cancel stamp", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
   });
 
   it("a webinar cancel: 30 paid seats cost what 1 does", async () => {
@@ -119,10 +211,9 @@ describe("statements a whole-event door sends do not grow with the roster", () =
     const thirty = await webinarWithSeats(30);
     const a = await cancelStamp("webinar", one.webinarId);
     const b = await cancelStamp("webinar", thirty.webinarId);
-    process.stderr.write(
-      `webinar cancel stamp statements: 1 seat ${a}, 30 seats ${b}\n`,
-    );
-    expect(b - a).toBeLessThanOrEqual(2);
+    const counts = flatness("webinar cancel stamp", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
   });
 
   it("the cancel preview of a class: 30 paid seats cost what 1 does", async () => {
@@ -138,10 +229,9 @@ describe("statements a whole-event door sends do not grow with the roster", () =
       );
     const a = await quote(one.cls.classId);
     const b = await quote(thirty.cls.classId);
-    process.stderr.write(
-      `class preview statements: 1 seat ${a}, 30 seats ${b}\n`,
-    );
-    expect(b - a).toBeLessThanOrEqual(2);
+    const counts = flatness("class preview", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
   });
 
   it("class end: 30 owed seats cost what 1 does", async () => {
@@ -164,8 +254,55 @@ describe("statements a whole-event door sends do not grow with the roster", () =
       );
     const a = await end(one);
     const b = await end(thirty);
-    process.stderr.write(`class end statements: 1 seat ${a}, 30 seats ${b}\n`);
-    expect(b - a).toBeLessThanOrEqual(2);
+    const counts = flatness("class end", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("held top-ups settled inside the seats' shares", () => {
+  it("a class series cancel with a held top-up on every seat: 30 seats cost what 1 does", async () => {
+    const withTopUps = async (seats: number) => {
+      const { host, cls, paid } = await classWithSeats(seats);
+      for (const seat of paid) await heldTopUp(cls, host, seat.paymentId);
+      return cls.classId;
+    };
+    const one = await withTopUps(1);
+    const thirty = await withTopUps(30);
+    const a = await cancelStamp("class", one);
+    const b = await cancelStamp("class", thirty);
+    const counts = flatness("class cancel with held top-ups", a, b);
+    expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(counts.growth).toBeLessThanOrEqual(2);
+  });
+
+  it("two seats, each with a held top-up, cancelled by the host: ₹6,000 each in all, each top-up settled once and its hold released", async () => {
+    const { host, cls, paid } = await classWithSeats(2);
+    for (const seat of paid) await heldTopUp(cls, host, seat.paymentId);
+    for (const seat of paid) {
+      expect(await activeTopUpHolds(seat.paymentId)).toBe(1);
+    }
+
+    expect((await hostCancels(host, cls.appointmentId)).status).toBe(200);
+
+    for (const seat of paid) {
+      expect(await refundedPaise(seat.paymentId)).toBe(6 * UNIT);
+      expect(await activeTopUpHolds(seat.paymentId)).toBe(0);
+      expect(
+        await prisma.systemEvent.count({
+          where: {
+            correlationId: {
+              startsWith: `top-up-settled:${OWED_ALREADY_HELD_PREFIX}${seat.paymentId}:`,
+            },
+          },
+        }),
+      ).toBe(1);
+      const earning = await prisma.consultantEarnings.findFirstOrThrow({
+        where: { paymentId: seat.paymentId },
+        select: { status: true },
+      });
+      expect(earning.status).not.toBe("HELD");
+    }
   });
 });
 
