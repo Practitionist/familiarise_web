@@ -1181,7 +1181,14 @@ async function reportUnrecordedSeatSharesTx(
       bankFigurePaise: share.bankFigurePaise,
       balancePaise: share.balancePaise,
     };
-    if (seen.some((e) => e.correlationId === correlationId)) continue;
+    const prior = seen.find((e) => e.correlationId === correlationId);
+    if (prior) {
+      await tx.systemEvent.update({
+        where: { id: prior.id },
+        data: { message, context, createdAt: new Date() },
+      });
+      continue;
+    }
     await recordSystemEvent({
       db: tx,
       strict: true,

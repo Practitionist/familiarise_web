@@ -258,3 +258,56 @@ describe("the cancel preview with a seat a person decides", () => {
     });
   });
 });
+
+describe("a seat parked by two doors", () => {
+  async function deliverNextTwo(appointmentId: string) {
+    const next = await prisma.appointmentOccurrence.findMany({
+      where: { appointmentId, completionStatus: "SCHEDULED" },
+      orderBy: { startsAt: "asc" },
+      take: 2,
+    });
+    for (const [i, o] of next.entries()) {
+      const startsAt = new Date(Date.now() - (3 - i) * 24 * HOUR_MS);
+      await prisma.appointmentOccurrence.update({
+        where: { id: o.id },
+        data: {
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + HOUR_MS),
+          completionStatus: "COMPLETED",
+        },
+      });
+    }
+  }
+
+  it("the admin class refund parks it at 2 delivered, the host cancels at 4 delivered: the operator sees the 4-delivered facts", async () => {
+    const { host, cls, paid } = await classWithSeats(1);
+    const [seat] = paid;
+    await plainRefund(seat.paymentId, 50_000);
+    const admin: SeededHost = await seedHost();
+
+    await refundWholeEventPayments(
+      "class",
+      cls.classId,
+      "admin whole-event refund: test",
+      admin.userId,
+      {
+        ledgers: await classSeriesLedgers(cls.classId),
+        dedupeKeyPrefix: "admin-event-refund",
+        releasedAt: new Date(),
+      },
+    );
+    await deliverNextTwo(cls.appointmentId);
+    expect((await hostCancels(host, cls.appointmentId)).status).toBe(200);
+
+    const rows = await prisma.systemEvent.findMany({
+      where: {
+        correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${seat.paymentId}`,
+      },
+      select: { message: true },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].message).toContain("(event-cancel)");
+    expect(rows[0].message).toContain("Undelivered when released: ₹4000.00.");
+    expect(await refundedPaise(seat.paymentId)).toBe(50_000);
+  });
+});
