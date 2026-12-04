@@ -308,6 +308,8 @@ function fakeTx(opts: {
     },
     systemEvent: { create: systemEvent, findFirst: jest.fn(async () => null) },
     $executeRaw: executeRaw,
+    // Class end locks a payment row before it reads the refunds its guard asks about.
+    $queryRaw: jest.fn(async () => []),
   };
   return { tx: tx as unknown as Tx, executeRaw, systemEvent };
 }

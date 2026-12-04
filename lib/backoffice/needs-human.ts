@@ -907,16 +907,22 @@ export async function readRefundNeedsHuman() {
     select: EVENT_SELECT,
   });
   // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed for 90 days.
-  const unrecordedShares = await prisma.systemEvent.findMany({
-    where: {
-      OR: [SEAT_SHARE_UNRECORDED_PREFIX, CLASS_END_UNRECORDED_PREFIX].map(
-        (prefix) => ({ correlationId: { startsWith: prefix } }),
-      ),
-      createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
-    },
-    orderBy: { createdAt: "desc" },
-    select: EVENT_SELECT,
-  });
+  const unrecordedShares: EventRow[] = [];
+  for (const prefix of [
+    SEAT_SHARE_UNRECORDED_PREFIX,
+    CLASS_END_UNRECORDED_PREFIX,
+  ]) {
+    unrecordedShares.push(
+      ...(await prisma.systemEvent.findMany({
+        where: {
+          correlationId: { startsWith: prefix },
+          createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+        },
+        orderBy: { createdAt: "desc" },
+        select: EVENT_SELECT,
+      })),
+    );
+  }
   const stuck = await readStuckOwedRefunds();
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
