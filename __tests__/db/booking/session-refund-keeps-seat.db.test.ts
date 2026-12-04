@@ -42,9 +42,9 @@ jest.mock("../../../lib/email/render", () => ({
 jest.mock("../../../lib/rate-limit", () =>
   jest.requireActual("./harness-edges").rateLimitMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeRefundedSeatAccess: async () => undefined,
-}));
+jest.mock("../../../lib/stream/access-revocation", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
@@ -100,7 +100,7 @@ it("session 3's ₹1,000 waits on its marker through a dispute, then the sweep s
       where: { id: seat.paymentId },
       select: { refundOwedKey: true, refundOwedPaise: true },
     }),
-  ).toEqual({ refundOwedKey: key, refundOwedPaise: 100_000 });
+  ).toMatchObject({ refundOwedKey: key, refundOwedPaise: 100_000 });
 
   await handleDisputeUpdated(dispute.disputeId, "closed", null, null, 0);
   await sweepOwed(seat.paymentId);

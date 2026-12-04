@@ -44,9 +44,9 @@ jest.mock("../../../lib/email/render", () => ({
 jest.mock("../../../lib/rate-limit", () =>
   jest.requireActual("./harness-edges").rateLimitMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeRefundedSeatAccess: async () => undefined,
-}));
+jest.mock("../../../lib/stream/access-revocation", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
 jest.mock("../../../lib/stream-client", () => ({
   ...jest.requireActual("../../../lib/stream-client"),
   isStreamConfigured: () => false,
@@ -378,11 +378,14 @@ describe("a released seat whose payment carries a refund that records no purpose
     expect(await unrecordedShareItems(paymentId)).toEqual([]);
   });
 
-  it("session 3's ₹1,000 owed and not yet sent, then a ban, stays automatic: ₹1,000 and ₹5,000", async () => {
+  it("session 3's ₹1,000 owed and not yet sent, then a ban, stays automatic: ₹1,000 sent, the ₹5,000 share held behind it and offered whole", async () => {
     const { cls, userId, paymentId } = await seat();
     await voidOwed(cls.occurrenceIds[2], paymentId, 16);
     expect((await banLearner(userId)).failures).toEqual([]);
     await sweepOwed(paymentId);
+    const [share] = await offered(paymentId);
+    expect(share.amountPaise).toBe(500_000);
+    expect((await issuePreset(paymentId, share)).status).toBe(200);
     await sweepOwed(paymentId);
 
     expect((await refundsOf(paymentId)).map((r) => r.amountPaise)).toEqual([
