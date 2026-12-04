@@ -180,6 +180,16 @@ describe("the admin whole-event refund of a webinar", () => {
       status: "SUCCEEDED",
       expiresAt: null,
     });
+    // The buyer joined before the webinar was held, so delivery-based sizing would owe nothing.
+    const joined = new Date(Date.now() - 5 * 86_400_000);
+    await prisma.payment.update({
+      where: { id: payment.id },
+      data: { createdAt: joined },
+    });
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: webinar.appointmentId, paymentId: payment.id },
+      data: { createdAt: joined },
+    });
 
     await refundEvent({ webinarId: webinar.webinarId });
 
