@@ -349,14 +349,16 @@ export async function transitionParticipant(
     });
     return res.count;
   }
-  return moveSeatsWithHistory(
-    tx,
-    casWhere,
-    to,
-    fromIn,
-    opts.data,
-    opts.history,
-  );
+  return (
+    await moveSeatsWithHistory(
+      tx,
+      casWhere,
+      to,
+      fromIn,
+      opts.data,
+      opts.history,
+    )
+  ).length;
 }
 
 const EVENT_LEARNER_SEAT = {
@@ -376,7 +378,7 @@ async function moveSeatsWithHistory(
   fromIn: ParticipantStatus[],
   data: TransitionOptions["data"],
   note: SeatHistoryNote,
-): Promise<number> {
+): Promise<{ userId: string; role: string }[]> {
   const pinnedFrom = fromIn.length === 1 ? fromIn[0] : null;
   const before =
     fromIn.length === 1
@@ -390,11 +392,11 @@ async function moveSeatsWithHistory(
           ).map((row) => [row.id, row.status as string]),
         );
   if (before?.size === 0) {
-    const res = await tx.appointmentParticipant.updateMany({
+    return tx.appointmentParticipant.updateManyAndReturn({
       where: casWhere,
       data: { status: to, ...data },
+      select: { userId: true, role: true },
     });
-    return res.count;
   }
   const moved = await tx.appointmentParticipant.updateManyAndReturn({
     where: casWhere,
@@ -413,21 +415,35 @@ async function moveSeatsWithHistory(
         toStatus: to,
       })),
     note,
+    note.at,
   );
-  return moved.length;
+  return moved;
 }
 
 /** `transitionParticipant` that returns the client seats it moved, for a caller that acts on exactly those. */
 export async function transitionParticipantSeats(
-  tx: ParticipantTx,
+  tx: SeatTx,
   where: Prisma.AppointmentParticipantWhereInput,
   to: ParticipantStatus,
+  history?: SeatHistoryNote,
 ): Promise<string[]> {
-  const moved = await tx.appointmentParticipant.updateManyAndReturn({
-    where: { AND: [where, { status: { in: PARTICIPANT_ALLOWED_FROM[to] } }] },
-    data: { status: to },
-    select: { userId: true, role: true },
-  });
+  const casWhere = {
+    AND: [where, { status: { in: PARTICIPANT_ALLOWED_FROM[to] } }],
+  };
+  const moved = history
+    ? await moveSeatsWithHistory(
+        tx,
+        casWhere,
+        to,
+        PARTICIPANT_ALLOWED_FROM[to],
+        undefined,
+        history,
+      )
+    : await tx.appointmentParticipant.updateManyAndReturn({
+        where: casWhere,
+        data: { status: to },
+        select: { userId: true, role: true },
+      });
   return moved.filter((p) => p.role === "CONSULTEE").map((p) => p.userId);
 }
 

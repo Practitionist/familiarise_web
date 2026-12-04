@@ -566,6 +566,7 @@ export async function refundWholeEventPayments(
 export async function classSeriesLedgers(
   classId: string,
   db: PrismaLike = prisma,
+  now: Date = new Date(),
 ): Promise<Map<string, SeriesSeat>> {
   const payments = await db.payment.findMany({
     where: {
@@ -606,7 +607,6 @@ export async function classSeriesLedgers(
     db,
     placed.map((p) => p.id),
   );
-  const now = new Date();
   for (const p of placed) {
     const seat = seats.find((s) => s.userId === p.userId);
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {

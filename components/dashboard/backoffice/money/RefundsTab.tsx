@@ -32,6 +32,7 @@ const NeedsHumanList = z.object({
           "credit",
           "held-paid-seat",
           "incident-no-show-claim",
+          "incident-undated-seat",
           "dispute-figure-mismatch",
           "dispute-awaiting-figure",
           "stuck-owed-refund",
@@ -78,10 +79,21 @@ function doorFor(item: NeedsHuman) {
     return {
       door: "issue" as const,
       paymentId,
-      amountRupees:
       topUpRef: item.holdRef ?? undefined,
+      amountRupees:
         typeof item.amountPaise === "number"
           ? (item.amountPaise / 100).toFixed(2)
+          : undefined,
+    };
+  }
+  // An incident paid nothing on a seat with no recorded release: the session's unit, if a person finds it owed.
+  if (item.kind === "incident-undated-seat") {
+    return {
+      door: "issue" as const,
+      paymentId,
+      amountRupees:
+        typeof item.unitPaise === "number"
+          ? (item.unitPaise / 100).toFixed(2)
           : undefined,
     };
   }
@@ -114,6 +126,7 @@ export function RefundDoorsPanel() {
     paymentId?: string;
     occurrenceId?: string;
     amountRupees?: string;
+    topUpRef?: string;
   } | null>(
     params.get("door") === "issue" && linkedPayment
       ? { door: "issue", paymentId: linkedPayment }
@@ -126,7 +139,6 @@ export function RefundDoorsPanel() {
   // The dispute whose deducted figure an operator is recording, and what they typed.
   const [recording, setRecording] = useState<string | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
-    topUpRef?: string;
   const [takenEvidence, setTakenEvidence] = useState("");
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -218,7 +230,8 @@ export function RefundDoorsPanel() {
                       >
                         {item.kind === "held-paid-seat" ||
                         item.kind === "stuck-owed-refund" ||
-                        item.kind === "owed-already-held"
+                        item.kind === "owed-already-held" ||
+                        item.kind === "incident-undated-seat"
                           ? "Issue refund"
                           : "Return credits"}
                       </Button>
@@ -266,6 +279,7 @@ export function RefundDoorsPanel() {
         presetPaymentId={open?.paymentId}
         presetOccurrenceId={open?.occurrenceId}
         presetAmountRupees={open?.amountRupees}
+        presetTopUpRef={open?.topUpRef}
         onClose={() => setOpen(null)}
       />
       {releasing !== null && (
@@ -279,7 +293,6 @@ export function RefundDoorsPanel() {
           onConfirm={async ({ reason }) => {
             await callOpsDoor("/api/admin/earnings/top-up-hold", {
               correlationId: releasing,
-        presetTopUpRef={open?.topUpRef}
               reason,
             });
             toast({ title: "Hold released" });

@@ -603,7 +603,11 @@ async function endDisputedSeat(
     { id: seat.id, role: "CONSULTEE" },
     {
       fromIn: [seat.status],
-      history: { reason: "payment_dispute_lost", actorUserId: null },
+      history: {
+        reason: "payment_dispute_lost",
+        actorUserId: null,
+        at: args.now,
+      },
     },
   );
   if (released === 0) return false;

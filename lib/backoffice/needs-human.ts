@@ -33,6 +33,7 @@ import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-p
 import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
+  INCIDENT_UNDATED_SEAT_PREFIX,
   INCIDENT_REFUND_KEY_PREFIX,
 } from "@/lib/booking/incident-keys";
 import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
@@ -288,6 +289,7 @@ function toItem(
     | "credit"
     | "held-paid-seat"
     | "incident-no-show-claim"
+    | "incident-undated-seat"
     | "dispute-figure-mismatch",
 ) {
   const unit = (e.context as { unitPaise?: unknown } | null)?.unitPaise;
@@ -890,6 +892,15 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
+  // A class seat released before release times were recorded: an incident paid nothing on it; listed for 90 days.
+  const undatedSeats = await prisma.systemEvent.findMany({
+    where: {
+      correlationId: { startsWith: INCIDENT_UNDATED_SEAT_PREFIX },
+      createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: EVENT_SELECT,
+  });
   const stuck = await readStuckOwedRefunds();
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
@@ -898,6 +909,7 @@ export async function readRefundNeedsHuman() {
     ...credit,
     ...held,
     ...incidentClaims.map((e) => toItem(e, "incident-no-show-claim")),
+    ...undatedSeats.map((e) => toItem(e, "incident-undated-seat")),
     ...figureMismatches.map((e) => ({
       ...toItem(e, "dispute-figure-mismatch"),
       id: e.correlationId ?? e.id,

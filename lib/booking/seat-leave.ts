@@ -504,9 +504,17 @@ export async function leaveEventSeat(args: {
             args.eventId,
             args.userId,
           );
+          // The instant the refund is priced at, and the release is recorded at.
+          const pricedAt = new Date();
           let plan: SeatRefundPlan = { mode: "full" };
           if (args.exit) {
-            plan = await planSeriesExit(tx, seat, payment, args.userId);
+            plan = await planSeriesExit(
+              tx,
+              seat,
+              payment,
+              args.userId,
+              pricedAt,
+            );
           } else if (args.isSelfLeave) {
             plan = await planSelfLeave(
               tx,
@@ -515,6 +523,7 @@ export async function leaveEventSeat(args: {
               seat,
               payment,
               args.userId,
+              pricedAt,
             );
           }
           // The status read above pins the CAS, so the history needs no second read.
@@ -530,6 +539,7 @@ export async function leaveEventSeat(args: {
               history: {
                 reason: args.isSelfLeave ? "self_leave" : "organiser_removal",
                 actorUserId: args.actorUserId,
+                at: pricedAt,
               },
             },
           );

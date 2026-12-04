@@ -30,3 +30,6 @@ export function isRebookableParent(
 
 /** Ops items for consultations a confirmed no-show claim cancelled inside an incident. */
 export const INCIDENT_NO_SHOW_CLAIM_PREFIX = "incident-no-show-claim:";
+
+/** Ops items for a released class seat with no recorded release time, keyed `<prefix><occurrence>:<payment>`. */
+export const INCIDENT_UNDATED_SEAT_PREFIX = "incident-undated-seat:";

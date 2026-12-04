@@ -1240,7 +1240,11 @@ export async function POST(
               // transaction and before it tombstones the sessions below, so the
               // series refunds exactly what was not delivered as of this commit.
               const seriesLedgers = appointment.class
-                ? await classSeriesLedgers(appointment.class.id, tx)
+                ? await classSeriesLedgers(
+                    appointment.class.id,
+                    tx,
+                    cancellationData.cancelledAt,
+                  )
                 : undefined;
               const eventPlans =
                 eventKind && eventId
@@ -1295,6 +1299,11 @@ export async function POST(
                   tx,
                   sweepScope,
                   "CANCELLED",
+                  {
+                    reason: "event_cancelled",
+                    actorUserId: session.user.id,
+                    at: cancellationData.cancelledAt,
+                  },
                 );
               } else {
                 await transitionParticipant(tx, sweepScope, "CANCELLED");

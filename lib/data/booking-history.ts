@@ -346,6 +346,8 @@ const SEAT_REASON_COPY: Record<SeatHistoryReason, string> = {
   rejoined: "Rejoined",
   refunded: "Seat refunded",
   payment_dispute_lost: "Seat ended: payment dispute lost",
+  banned: "Seat ended: account suspended",
+  event_cancelled: "Seat ended: the event was cancelled",
 };
 
 function seatReasonCopy(reason: string | null): string | null {

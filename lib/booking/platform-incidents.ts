@@ -23,6 +23,7 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
+import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
@@ -31,8 +32,11 @@ import {
 } from "./entitlement";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
+  INCIDENT_UNDATED_SEAT_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
+import { isDelivered } from "./class-series";
+import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
@@ -255,15 +259,56 @@ function settledParentSessions(
   return sessionsPurchased || cls?.classPlan?.totalSessions || 1;
 }
 
+/**
+ * One ops item for a released class seat whose release time was never
+ * recorded: whether the share it was released with kept this session cannot
+ * be told, so nothing is paid and a person decides. Written once per seat and session.
+ */
+async function reportUndatedSeat(
+  tx: Tx,
+  occ: RetroOccurrence,
+  incidentId: string,
+  paymentId: string,
+  owed: number,
+): Promise<void> {
+  const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${occ.id}:${paymentId}`;
+  if (
+    owed <= 0 ||
+    (await tx.systemEvent.findFirst({
+      where: { correlationId },
+      select: { id: true },
+    }))
+  ) {
+    return;
+  }
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "BOOKING",
+    severity: "WARN",
+    message: `Incident ${incidentId} voided a session of a class seat released before release times were recorded; nothing was refunded. Refund its ${rupees(owed)} by hand only if the seat's refund at its release kept this session`,
+    context: {
+      incidentId,
+      occurrenceId: occ.id,
+      appointmentId: occ.appointmentId,
+      paymentId,
+      unitPaise: owed,
+    },
+    correlationId,
+  });
+}
+
 /** The void's compare-and-set lost; thrown so the transaction rolls back every refund marker it stamped. */
 class IncidentVoidLost extends Error {}
 
 /**
  * The learners a settled plan billed for this session, each owed its unit in
- * cash under the incident key, stamped on `tx`. A released seat held the
- * session only when it was released after the session started. Null when a
- * seat cannot be repaid in cash (credits restore whole or not at all), so the
- * session is kept for a human instead of voided, and nothing is stamped.
+ * cash under the incident key, stamped on `tx`. A released class seat is owed
+ * it only when the session was delivered by its release, so the share it was
+ * released with kept it; one with no recorded release is left to an operator.
+ * A released plan seat held the session when it was released after it started.
+ * Null when a seat cannot be repaid in cash (credits restore whole or not at
+ * all), so the session is kept for a human instead of voided, and nothing is stamped.
  */
 async function stampSettledParentRefunds(
   tx: Tx,
@@ -297,6 +342,7 @@ async function stampSettledParentRefunds(
       ],
     },
     select: {
+      id: true,
       userId: true,
       paymentId: true,
       status: true,
@@ -306,30 +352,55 @@ async function stampSettledParentRefunds(
       sessionsPurchased: true,
     },
   });
-  const held = payments.flatMap((payment) => {
+  const releasedAt = await seatReleasedAt(
+    tx,
+    seats
+      .filter((s) => !LIVE_PARTICIPANT_STATUSES.includes(s.status))
+      .map((s) => s.id),
+  );
+  type Held = { payment: (typeof payments)[number]; seat: (typeof seats)[number] };
+  const held: Held[] = [];
+  const undated: Held[] = [];
+  for (const payment of payments) {
     const seat = seats.find(
       (s) =>
         s.paymentId === payment.id ||
         (s.paymentId === null && s.userId === payment.userId),
     );
-    if (!seat) return [];
-    const joinedAt = seatJoinedAt(seat, payment).getTime();
-    const heldIt =
-      joinedAt < occ.startsAt.getTime() &&
-      (LIVE_PARTICIPANT_STATUSES.includes(seat.status) ||
-        seat.updatedAt >= occ.startsAt);
-    return heldIt ? [{ payment, seat }] : [];
-  });
+    if (!seat || seatJoinedAt(seat, payment) >= occ.startsAt) continue;
+    if (LIVE_PARTICIPANT_STATUSES.includes(seat.status)) {
+      held.push({ payment, seat });
+    } else if (!occ.appointment.classId) {
+      if (seat.updatedAt >= occ.startsAt) held.push({ payment, seat });
+    } else {
+      const at = releasedAt.get(seat.id);
+      if (!at) undated.push({ payment, seat });
+      else if (isDelivered(occ, at)) held.push({ payment, seat });
+    }
+  }
   // Every seat is checked before the first stamp, so a kept session carries no cash refund marker.
   if (held.some(({ payment }) => isFreeCreditIntent(payment.paymentIntent))) {
     return null;
   }
+  const owedOf = ({ payment, seat }: Held) =>
+    Math.min(
+      Math.floor(
+        payment.amount / settledParentSessions(occ, seat.sessionsPurchased),
+      ),
+      owedBalancePaise(payment.amount, payment),
+    );
+  for (const undatedSeat of undated) {
+    await reportUndatedSeat(
+      tx,
+      occ,
+      incidentId,
+      undatedSeat.payment.id,
+      owedOf(undatedSeat),
+    );
+  }
   const rows: Prisma.IncidentRemedyCreateManyInput[] = [];
   for (const { payment, seat } of held) {
-    const unit = Math.floor(
-      payment.amount / settledParentSessions(occ, seat.sessionsPurchased),
-    );
-    const owed = Math.min(unit, owedBalancePaise(payment.amount, payment));
+    const owed = owedOf({ payment, seat });
     if (owed > 0) {
       const stamped = await stampRefundOwed(tx, {
         paymentId: payment.id,

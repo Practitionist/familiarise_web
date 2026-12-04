@@ -91,8 +91,11 @@ const DEAD = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-const isDelivered = (o: LedgerOccurrence, now: Date) =>
-  o.endsAt <= now && !DEAD.has(o.completionStatus);
+/** Whether a seat had the session by `now`: it ended by then and was not cancelled, moved or voided. */
+export const isDelivered = (
+  o: Pick<LedgerOccurrence, "endsAt" | "completionStatus">,
+  now: Date,
+) => o.endsAt <= now && !DEAD.has(o.completionStatus);
 
 const isLiveAhead = (o: LedgerOccurrence, now: Date) =>
   o.completionStatus === "SCHEDULED" && o.startsAt > now;

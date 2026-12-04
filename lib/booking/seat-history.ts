@@ -13,15 +13,18 @@ export const SEAT_HISTORY_REASONS = [
   "rejoined",
   "refunded",
   "payment_dispute_lost",
+  "banned",
+  "event_cancelled",
 ] as const;
 
 export const SeatHistoryReasonSchema = z.enum(SEAT_HISTORY_REASONS);
 export type SeatHistoryReason = z.infer<typeof SeatHistoryReasonSchema>;
 
-/** What a seat move records beside its status: the reason and who acted (null for a sweep). */
+/** What a seat move records beside its status: the reason, who acted (null for a sweep), and the instant its door priced the move at. */
 export interface SeatHistoryNote {
   reason: SeatHistoryReason;
   actorUserId: string | null;
+  at?: Date;
 }
 
 export interface SeatHistoryRow {
@@ -109,4 +112,32 @@ export async function latestSeatReasons(
     }
   }
   return latest;
+}
+
+const RELEASED_SEAT_STATUSES: readonly string[] = ["CANCELLED", "REFUNDED"];
+
+/**
+ * When each seat was last released: its latest SEAT row that moved it from a
+ * live status to a released one. A seat with no such row is absent.
+ */
+export async function seatReleasedAt(
+  db: Pick<Tx, "bookingStatusHistory">,
+  participantIds: readonly string[],
+): Promise<Map<string, Date>> {
+  const released = new Map<string, Date>();
+  if (participantIds.length === 0) return released;
+  const rows = await db.bookingStatusHistory.findMany({
+    where: {
+      entity: "SEAT",
+      entityId: { in: [...participantIds] },
+      toStatus: { in: [...RELEASED_SEAT_STATUSES] },
+      fromStatus: { notIn: [...RELEASED_SEAT_STATUSES] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { entityId: true, createdAt: true },
+  });
+  for (const row of rows) {
+    if (!released.has(row.entityId)) released.set(row.entityId, row.createdAt);
+  }
+  return released;
 }
