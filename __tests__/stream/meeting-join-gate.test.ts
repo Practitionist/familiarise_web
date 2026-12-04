@@ -936,3 +936,34 @@ describe("resolveMeetingAccess still admits a live session", () => {
     expect(db.appointmentOccurrence.findMany).not.toHaveBeenCalled();
   });
 });
+
+describe("resolveMeetingAccess loads the meeting in one statement", () => {
+  it("passes join loading to each of the three meeting lookups", async () => {
+    db.meeting.findUnique.mockResolvedValue(null);
+
+    await resolveMeetingAccess("occurrence-slot-1", "user_1");
+
+    expect(db.meeting.findUnique).toHaveBeenCalledTimes(3);
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: { streamCallId: "occurrence-slot-1" },
+        relationLoadStrategy: "join",
+      }),
+    );
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: { id: "occurrence-slot-1" },
+        relationLoadStrategy: "join",
+      }),
+    );
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: { appointmentOccurrenceId: "slot-1" },
+        relationLoadStrategy: "join",
+      }),
+    );
+  });
+});

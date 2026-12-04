@@ -137,6 +137,7 @@ export async function ensureChannelsForAppointment(
 ): Promise<EnsureChannelsResult> {
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
+    relationLoadStrategy: "join",
     select: {
       id: true,
       appointmentType: true,

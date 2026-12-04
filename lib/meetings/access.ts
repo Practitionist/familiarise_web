@@ -163,12 +163,14 @@ const MEETING_SESSION_INCLUDE = {
 async function loadMeeting(callId: string) {
   const direct = await prisma.meeting.findUnique({
     where: { streamCallId: callId },
+    relationLoadStrategy: "join",
     include: MEETING_SESSION_INCLUDE,
   });
   if (direct) return direct;
 
   const byId = await prisma.meeting.findUnique({
     where: { id: callId },
+    relationLoadStrategy: "join",
     include: MEETING_SESSION_INCLUDE,
   });
   if (byId) return byId;
@@ -178,6 +180,7 @@ async function loadMeeting(callId: string) {
 
   return prisma.meeting.findUnique({
     where: { appointmentOccurrenceId: occurrenceId },
+    relationLoadStrategy: "join",
     include: MEETING_SESSION_INCLUDE,
   });
 }
