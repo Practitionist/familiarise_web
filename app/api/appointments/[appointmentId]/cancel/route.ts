@@ -1253,6 +1253,8 @@ export async function POST(
                       eventId,
                       reason: eventRefundReason,
                       ledgers: seriesLedgers,
+                      // Each seat is released below at this instant.
+                      releasedAt: cancellationData.cancelledAt,
                     })
                   : null;
 
