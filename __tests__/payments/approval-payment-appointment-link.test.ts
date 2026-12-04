@@ -51,6 +51,8 @@ interface State {
   /** What findExistingLivePayment's trial arm reads off Trial.payment. */
   trialPayment?: Record<string, unknown> | null;
   trialStatus?: string;
+  /** The pay deadline the trial's booking stamped; null on a row with none. */
+  trialDueAt?: Date | null;
   /** What the re-mint CAS matches (1 = the row was still ours). */
   remintCasCount: number;
   /** What the lost-CAS re-read returns. */
@@ -142,6 +144,7 @@ jest.mock("../../lib/prisma", () => ({
         id: "trial-1",
         status: state.trialStatus,
         payment: state.trialPayment,
+        paymentDueAt: state.trialDueAt ?? null,
         // A row from before the column: the price falls back to the parent plan's.
         agreedPricePaise: null,
         subscriptionPlan: {
@@ -234,6 +237,7 @@ import {
   ApprovalAlreadyPaidError,
   ApprovalPaymentExistsError,
   ApprovalWindowLapsedError,
+  ApprovalTooCloseToStartError,
   createApprovalPaymentIntent,
 } from "../../lib/payments/operations/approval-payment";
 import { deriveCheckoutAmount } from "../../lib/payments/pricing/derive-checkout-amount";
@@ -348,6 +352,57 @@ it("an approved request's pay link mints without direct checkout's review-first 
     createApprovalPaymentIntent(mintParams()),
   ).resolves.toMatchObject({ paymentIntentId: "order_new" });
   expect(mockCreatePaymentIntent).toHaveBeenCalledTimes(1);
+});
+
+describe("a trial's pay link runs to the trial's own deadline", () => {
+  const HOUR = 3_600_000;
+  const trialMint = () =>
+    createApprovalPaymentIntent({
+      ...mintParams(),
+      appointmentType: "TRIAL" as never,
+      consultationId: undefined,
+      trialId: "trial-1",
+    } as never);
+
+  it("an order minted after the booking ends at the booking's deadline, on the row and in the answer", async () => {
+    // Booked two hours ago with 24 hours to pay: 22 hours are left, not a fresh 24.
+    const dueAt = new Date(Date.now() + 22 * HOUR);
+    state.trialDueAt = dueAt;
+
+    const result = await trialMint();
+
+    expect(result.expiresAt.toISOString()).toBe(dueAt.toISOString());
+    const created = mockedPaymentCreate.mock.calls[0][0].data;
+    expect(created.expiresAt.toISOString()).toBe(dueAt.toISOString());
+  });
+
+  it("a deadline less than the shortest pay window away mints no order", async () => {
+    state.trialDueAt = new Date(Date.now() + 10 * 60_000);
+
+    await expect(trialMint()).rejects.toBeInstanceOf(
+      ApprovalTooCloseToStartError,
+    );
+    expect(mockCreatePaymentIntent).not.toHaveBeenCalled();
+    expect(mockedPaymentCreate).not.toHaveBeenCalled();
+  });
+
+  it("a trial with no stamped deadline keeps the plain pay window", async () => {
+    state.trialDueAt = null;
+
+    const result = await trialMint();
+
+    const left = result.expiresAt.getTime() - Date.now();
+    expect(left).toBeGreaterThan(23 * HOUR);
+    expect(left).toBeLessThanOrEqual(24 * HOUR);
+  });
+
+  it("a consultation's pay window is not read from any trial", async () => {
+    state.trialDueAt = new Date(Date.now() + 10 * 60_000);
+
+    const result = await createApprovalPaymentIntent(mintParams());
+
+    expect(result.expiresAt.getTime() - Date.now()).toBeGreaterThan(23 * HOUR);
+  });
 });
 
 describe("a request is charged its agreed price", () => {
