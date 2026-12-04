@@ -18,6 +18,7 @@ import {
   fetchCheckoutWithBusyRetry,
   useCheckoutAttemptKey,
   reportPaymentsError,
+  type CheckoutPaymentError,
 } from "@/app/checkout/plans/utils";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
@@ -37,13 +38,11 @@ interface RazorpayPaymentResponse {
   razorpay_signature: string;
 }
 
+/** The gateway's `payment.failed` error. */
 interface RazorpayPaymentError {
   description?: string;
   code?: string;
-  /** The route's coarse bucket when `code` is a rule code with no toast of its own. */
-  errorType?: string;
   reason?: string;
-  message?: string;
 }
 
 interface RazorpayFailedResponse {
@@ -112,7 +111,7 @@ type RazorpayCheckoutProps = RazorpayCheckoutSource & {
   onPaymentSuccess: (
     response: RazorpayPaymentResponse | { message: string },
   ) => void;
-  onPaymentError: (error: RazorpayPaymentError) => void;
+  onPaymentError: (error: CheckoutPaymentError) => void;
   disabled?: boolean;
   userName?: string;
   userEmail?: string;
@@ -238,7 +237,10 @@ export default function RazorpayCheckout({
       if (!(refusal instanceof ApiResponseError)) throw refusal;
       // An edge 504 page may land after the booking committed; the same key's retry resumes it.
       if (isOutcomeUnknown(refusal)) {
-        onPaymentError({ description: OUTCOME_UNKNOWN_MESSAGE });
+        onPaymentError({
+          outcome: "unknown",
+          description: OUTCOME_UNKNOWN_MESSAGE,
+        });
         return null;
       }
       const refused = refusalTypeSchema.safeParse(refusal.body);

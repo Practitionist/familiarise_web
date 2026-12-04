@@ -84,6 +84,7 @@ it("a 504 page answers the unknown outcome, and the next press reuses the key", 
   await press();
 
   expect(onPaymentError).toHaveBeenCalledWith({
+    outcome: "unknown",
     description: OUTCOME_UNKNOWN_MESSAGE,
   });
   expect(mockReportPaymentsError).not.toHaveBeenCalled();
