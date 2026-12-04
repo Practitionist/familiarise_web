@@ -257,6 +257,7 @@ const orderEventPayloadSchema = z.object({
         .object({
           id: z.string(),
           amount: z.number().int().optional(),
+          currency: z.string().optional().catch(undefined),
           notes: razorpayNotesSchema,
           method: z.string().optional().catch(undefined),
           fee: z.number().int().nonnegative().nullable().optional(),

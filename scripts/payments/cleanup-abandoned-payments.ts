@@ -24,6 +24,7 @@ import {
   type Prisma,
 } from "@prisma/client";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { isParkedNotInrCapture } from "@/lib/payments/webhooks/unapplied-capture";
 import {
   flushBackupInterestNotices,
   stageNoticesForAppointmentHolds,
@@ -526,6 +527,7 @@ function gatewayClearsExpiry(
 ): boolean {
   let clear = true;
   for (const payment of appointment.payment) {
+    if (isParkedNotInrCapture(payment.description)) continue;
     const check: GatewayIntentCheck = checks.get(payment.id) ?? {
       outcome: "unknown",
     };
@@ -761,7 +763,10 @@ async function cleanupAbandonedAppointment(
   // #1861 L2 — the gateway round trips run BEFORE the transaction: under
   // PG_POOL_MAX=1 they held the only connection, and a paid order must keep
   // its row PENDING rather than be expired into a refund.
-  const checks = await cancelGatewayIntents(appointment.payment);
+  // A capture parked for not being INR never pays for the booking, so its hold lapses without a gateway check.
+  const checks = await cancelGatewayIntents(
+    appointment.payment.filter((p) => !isParkedNotInrCapture(p.description)),
+  );
   if (!gatewayClearsExpiry(appointment, checks, failures)) {
     return { outcome: "skipped", notice: null };
   }

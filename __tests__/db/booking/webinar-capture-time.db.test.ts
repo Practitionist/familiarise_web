@@ -7,7 +7,6 @@
  * the later of the hold's end and the webinar's start, then decide late. Every other case is decided from the
  * start as before.
  */
-import crypto from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
@@ -15,7 +14,7 @@ import {
   CONFIRMED,
   deliverSigned,
   gatewayOrders,
-  gatewayRest,
+  gatewayKeysForSuite,
   redriveStored,
   RELEASED,
   SEAT_PRICE,
@@ -24,6 +23,8 @@ import {
   signWebhooksWithSuiteSecret,
   classHold,
   webinarHold,
+  signedReturnRequest,
+  syncPollRequest,
   type SeatHold,
 } from "./harness-webhook";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
@@ -78,19 +79,7 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 const MIN = 60_000;
-const KEY_SECRET = "dbtier_razorpay_key_secret";
-const priorEnv = { ...process.env };
-const realFetch = global.fetch;
-beforeAll(() => {
-  process.env.RAZORPAY_KEY_ID = "rzp_test_dbtier";
-  process.env.RAZORPAY_SECRET = KEY_SECRET;
-  global.fetch = gatewayRest as typeof fetch;
-});
-afterAll(() => {
-  process.env.RAZORPAY_KEY_ID = priorEnv.RAZORPAY_KEY_ID;
-  process.env.RAZORPAY_SECRET = priorEnv.RAZORPAY_SECRET;
-  global.fetch = realFetch;
-});
+gatewayKeysForSuite();
 
 /**
  * A webinar that started two minutes ago (10:00, now 10:02). Offsets are from the start: by default the hold
@@ -121,32 +110,13 @@ const paymentStatus = async (seat: SeatHold) =>
 
 /** The client's return through verify-signature, its after() pipeline run to the end. */
 async function returnThroughVerifySignature(seat: SeatHold) {
-  const signature = crypto
-    .createHmac("sha256", KEY_SECRET)
-    .update(`${seat.order.paymentIntent}|${seat.paymentId}`)
-    .digest("hex");
-  const res = await verifySignature(
-    new NextRequest("http://localhost/api/checkout/verify-signature", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        razorpay_order_id: seat.order.paymentIntent,
-        razorpay_payment_id: seat.paymentId,
-        razorpay_signature: signature,
-      }),
-    }),
-  );
+  const res = await verifySignature(signedReturnRequest(seat));
   for (const work of afterWork.splice(0)) await work();
   return res.json();
 }
 
 /** The success page's poll with a gateway sync. */
-const pollWithSync = (seat: SeatHold) =>
-  verifyPoll(
-    new NextRequest(
-      `http://localhost/api/checkout/verify?payment_intent=${seat.order.paymentIntent}&sync=true`,
-    ),
-  );
+const pollWithSync = (seat: SeatHold) => verifyPoll(syncPollRequest(seat));
 
 /** Stores the signed capture event as a delivery that crashed before dispatch. */
 const storeSignedCapture = (
@@ -564,6 +534,7 @@ describe("a door that read no start time for the payment", () => {
         orderId: seat.order.paymentIntent,
         notes: {},
         amountPaise: seat.order.amount,
+        currency: "INR",
         gatewayPaymentId: seat.paymentId,
         captureTime: { kind: "payment_started" },
       });

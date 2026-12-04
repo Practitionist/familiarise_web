@@ -98,6 +98,9 @@ export function razorpayClientMock(): object {
   return {
     ...jest.requireActual("../../../lib/payments/core/razorpay"),
     fetchRazorpayOrder: orderOf,
+    // The abandoned sweep's gateway check: an order with a captured payment is live.
+    cancelRazorpayOrder: async (orderId: string) =>
+      gatewayOrders.has(orderId) ? "has_live_payment" : "no_live_payment",
     getRazorpayClient: () => ({
       payments: {
         fetch: async (paymentId: string) =>
@@ -125,6 +128,52 @@ export async function gatewayRest(url: string | URL | Request) {
     : { id: match[1], status: "paid", notes: payment.notes };
   return new Response(JSON.stringify(body), { status: 200 });
 }
+
+export const GATEWAY_KEY_SECRET = "dbtier_razorpay_key_secret";
+
+/** Razorpay keys for the suite and `fetch` answered by `answer`; both restored when the suite ends. */
+export function gatewayKeysForSuite(
+  answer: typeof fetch = gatewayRest as typeof fetch,
+): void {
+  const prior = {
+    keyId: process.env.RAZORPAY_KEY_ID,
+    secret: process.env.RAZORPAY_SECRET,
+    fetch: global.fetch,
+  };
+  beforeAll(() => {
+    process.env.RAZORPAY_KEY_ID = "rzp_test_dbtier";
+    process.env.RAZORPAY_SECRET = GATEWAY_KEY_SECRET;
+    global.fetch = answer;
+  });
+  afterAll(() => {
+    process.env.RAZORPAY_KEY_ID = prior.keyId;
+    process.env.RAZORPAY_SECRET = prior.secret;
+    global.fetch = prior.fetch;
+  });
+}
+
+/** The client's return for the seat's capture, signed with the suite's key, as verify-signature receives it. */
+export function signedReturnRequest(seat: SeatHold): NextRequest {
+  const signature = crypto
+    .createHmac("sha256", GATEWAY_KEY_SECRET)
+    .update(`${seat.order.paymentIntent}|${seat.paymentId}`)
+    .digest("hex");
+  return new NextRequest("http://localhost/api/checkout/verify-signature", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      razorpay_order_id: seat.order.paymentIntent,
+      razorpay_payment_id: seat.paymentId,
+      razorpay_signature: signature,
+    }),
+  });
+}
+
+/** The success page's poll for the seat's order, with a gateway sync. */
+export const syncPollRequest = (seat: SeatHold): NextRequest =>
+  new NextRequest(
+    `http://localhost/api/checkout/verify?payment_intent=${seat.order.paymentIntent}&sync=true`,
+  );
 
 /** POSTs `event` to the real route, signed; `run` decides whether the route's after() dispatch runs. */
 export async function deliverSigned(
