@@ -386,7 +386,8 @@ const orderPaymentsSchema = z.object({
         id: z.string(),
         status: z.string(),
         amount: z.number().int().positive(),
-        currency: z.string(),
+        // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
+        currency: z.string().optional(),
         amount_refunded: z.number().int().nonnegative().optional(),
         notes: razorpayNotesSchema,
       })
@@ -401,7 +402,7 @@ type ClosedOrderLookup =
       paymentId: string;
       notes: Record<string, string>;
       amountPaise: number;
-      currency: string;
+      currency: string | undefined;
       /** Refunded at the gateway already, for example from the Razorpay dashboard. */
       refundedPaise: number;
     }

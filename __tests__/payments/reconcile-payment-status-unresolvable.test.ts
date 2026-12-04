@@ -823,8 +823,18 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     razorpayCaptured({ id: "pay_held", amount: 50000, notes: {} });
   }
 
-  /** A closed (EXPIRED) booking order the gateway holds a capture for. */
-  function closedOrderCapture() {
+  /** A closed (EXPIRED) booking order the gateway holds a capture for, listed with `items`. */
+  function closedOrderCapture(
+    items: Record<string, unknown>[] = [
+      {
+        id: "pay_closed",
+        status: "captured",
+        amount: 50000,
+        currency: "INR",
+        notes: {},
+      },
+    ],
+  ) {
     (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
       { id: "pay-closed" },
     ]);
@@ -844,19 +854,23 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
       ]);
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({
-        items: [
-          {
-            id: "pay_closed",
-            status: "captured",
-            amount: 50000,
-            currency: "INR",
-            notes: {},
-          },
-        ],
-      }),
+      json: async () => ({ items }),
     });
   }
+
+  it("still re-reads a closed order whose listed attempts do not all carry a currency, an absent one read as INR", async () => {
+    closedOrderCapture([
+      { id: "pay_failed", status: "failed", amount: 50000, notes: {} },
+      { id: "pay_closed", status: "captured", amount: 50000, notes: {} },
+    ]);
+
+    await reconcilePaymentStatus();
+
+    expect(closedCaptureSuccess).toHaveBeenCalledTimes(1);
+    expect(closedCaptureSuccess.mock.calls[0][4]).toMatchObject({
+      currency: undefined,
+    });
+  });
 
   it("skips a routed capture held by another door, with no error and no Sentry event", async () => {
     routedCapture();
