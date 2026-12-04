@@ -906,7 +906,7 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed for 90 days.
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age, since nothing else records that money.
   const unrecordedShares: EventRow[] = [];
   for (const prefix of [
     SEAT_SHARE_UNRECORDED_PREFIX,
@@ -914,10 +914,7 @@ export async function readRefundNeedsHuman() {
   ]) {
     unrecordedShares.push(
       ...(await prisma.systemEvent.findMany({
-        where: {
-          correlationId: { startsWith: prefix },
-          createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
-        },
+        where: { correlationId: { startsWith: prefix } },
         orderBy: { createdAt: "desc" },
         select: EVENT_SELECT,
       })),

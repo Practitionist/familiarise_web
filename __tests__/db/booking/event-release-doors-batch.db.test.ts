@@ -24,7 +24,11 @@ import {
   stampClassEndRefundsOwed,
   stampWholeEventRefundsOwed,
 } from "../../../lib/payments/operations/event-refunds";
-import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
+import {
+  CLASS_END_UNRECORDED_PREFIX,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+} from "../../../lib/payments/operations/refund-purpose";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import {
   settleOwedByHand,
@@ -257,6 +261,38 @@ describe("statements a whole-event door sends do not grow with the roster", () =
     const counts = flatness("class end", a, b);
     expect(counts.one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
     expect(counts.growth).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("seats left to a person", () => {
+  it("an item left to a person 120 days ago is still listed on the Refunds queue, for a released seat and for class end", async () => {
+    const at = new Date(Date.now() - 120 * 24 * HOUR_MS);
+    const seatPayment = `pay-${randomUUID()}`;
+    const endPayment = `pay-${randomUUID()}`;
+    await prisma.systemEvent.createMany({
+      data: [
+        {
+          category: "PAYMENT",
+          severity: "WARN",
+          message: "left to a person",
+          context: { paymentId: seatPayment },
+          correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${seatPayment}`,
+          createdAt: at,
+        },
+        {
+          category: "PAYMENT",
+          severity: "WARN",
+          message: "left to a person",
+          context: { paymentId: endPayment },
+          correlationId: `${CLASS_END_UNRECORDED_PREFIX}cls-x:pay:${endPayment}`,
+          createdAt: at,
+        },
+      ],
+    });
+
+    const listed = (await readRefundNeedsHuman()).map((i) => i.paymentId);
+
+    expect(listed).toEqual(expect.arrayContaining([seatPayment, endPayment]));
   });
 });
 
