@@ -243,6 +243,8 @@ export default function RazorpayCheckout({
       }
       const refused = refusalTypeSchema.safeParse(refusal.body);
       const errorType = refused.success ? refused.data.errorType : undefined;
+      // That attempt is over (its seat or order was released); the next press starts a new one.
+      if (errorType === "IDEMPOTENT_REPLAY_TERMINAL") attemptKey.forget();
       onPaymentError({
         description: refusal.message,
         // #1583 E-P1-03 — the route's TYPED refusal when it sent one

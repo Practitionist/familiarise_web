@@ -2,7 +2,7 @@
  * Past the 22 s request deadline a checkout keeps nothing it wrote, even once
  * its gateway order exists: no PENDING row and no hold stay, the minted order
  * is left on an EXPIRED tombstone for a late capture, and the same key's retry
- * books once.
+ * books once. A seat's commit ends 6 s early, for its mint and fill.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -214,4 +214,42 @@ it("a paid seat whose order does not answer in time releases the seat; the next 
   );
 
   expect(await liveSeatCount(webinar.appointmentId)).toBe(1);
+});
+
+it("a paid seat whose commit the deadline refuses writes nothing, so the same key's retry books the seat", async () => {
+  const webinar = await seedWebinar({ capacity: 20 });
+  seatAppointments.push(webinar.appointmentId);
+  const buyer = await seedSeatBuyer();
+  const key = `seat-late-${randomUUID()}`;
+  // 5.5 s left: under the 6 s the seat's mint and fill keep after its commit.
+  const deadline = movableDeadline();
+  deadline.until = Date.now() + 5_500;
+  const ordersBefore = createPaymentIntent.mock.calls.length;
+
+  await expect(
+    handleCheckout(
+      seatCheckoutInput(webinar, key),
+      buyer.userId,
+      false,
+      "IN",
+      {},
+      deadline,
+    ),
+  ).rejects.toBeInstanceOf(CheckoutDeadlineError);
+
+  expect(await prisma.payment.count({ where: { userId: buyer.userId } })).toBe(
+    0,
+  );
+  expect(await liveSeatCount(webinar.appointmentId)).toBe(0);
+  expect(createPaymentIntent.mock.calls.length).toBe(ordersBefore);
+
+  await handleCheckout(seatCheckoutInput(webinar, key), buyer.userId);
+
+  expect(await liveSeatCount(webinar.appointmentId)).toBe(1);
+  expect(
+    await prisma.payment.findMany({
+      where: { userId: buyer.userId },
+      select: { paymentStatus: true, clientIdempotencyKey: true },
+    }),
+  ).toEqual([{ paymentStatus: "PENDING", clientIdempotencyKey: key }]);
 });

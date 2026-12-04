@@ -1,6 +1,7 @@
 /**
  * An edge 504 with an HTML body is an unknown outcome: the buyer is told to
  * look before retrying, and the next press sends the same idempotency key.
+ * A key whose attempt already ended is dropped, so the next press starts anew.
  */
 
 (
@@ -99,5 +100,61 @@ it("a 504 page answers the unknown outcome, and the next press reuses the key", 
   );
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
+  act(() => root.unmount());
+});
+
+it("a key whose attempt ended (409 IDEMPOTENT_REPLAY_TERMINAL) is dropped, so the next press starts a new attempt", async () => {
+  Object.assign(window, {
+    Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
+  });
+  process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
+  const attemptEnded = {
+    ok: false,
+    status: 409,
+    headers: { get: () => "application/json" },
+    json: async () => ({
+      error:
+        "A previous attempt for this checkout already failed. Refresh and try again.",
+      errorType: "IDEMPOTENT_REPLAY_TERMINAL",
+    }),
+  };
+  const fetchMock = jest
+    .fn()
+    .mockResolvedValueOnce(attemptEnded)
+    .mockResolvedValueOnce(orderMinted);
+  global.fetch = fetchMock as unknown as typeof fetch;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <RazorpayCheckout
+        checkoutData={
+          {
+            appointmentType: "WEBINAR",
+            planId: "wplan-1",
+            eventId: "evt-1",
+          } as CheckoutInput
+        }
+        onPaymentSuccess={jest.fn()}
+        onPaymentError={jest.fn()}
+      />,
+    ),
+  );
+  const press = () =>
+    act(async () => container.querySelector("button")?.click());
+
+  await press();
+  await press();
+
+  const keys = fetchMock.mock.calls.map(
+    ([, init]) =>
+      (
+        JSON.parse((init as RequestInit).body as string) as {
+          clientIdempotencyKey: string;
+        }
+      ).clientIdempotencyKey,
+  );
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
   act(() => root.unmount());
 });
