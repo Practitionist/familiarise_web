@@ -1,7 +1,7 @@
 /**
- * A sale returned in three stages on real Postgres: the credit notes are sized
- * from the notes already stored, and their taxable value and tax heads sum to
- * the invoice's to the paisa.
+ * A sale returned in stages on real Postgres: each credit note carries, on each
+ * tax head, the tax due on everything returned so far less what the stored
+ * notes already carried, so the notes sum to the invoice's to the paisa.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -26,8 +26,8 @@ afterAll(() => {
   else process.env.PLATFORM_GSTIN = OLD_GSTIN;
 });
 
-/** ₹999.99 charged, ₹152.54 of it GST, on a registered supply with no buyer state. */
-async function seedInvoicedSale() {
+/** A registered supply with no buyer state, charged `amount` with `taxAmount` of it GST. */
+async function seedInvoicedSale(amount = 99_999, taxAmount = 15_254) {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const startsAt = futureAt(3, 10);
@@ -39,7 +39,7 @@ async function seedInvoicedSale() {
     {
       status: "APPROVED",
       isTentative: false,
-      payment: { status: "SUCCEEDED", expiresAt: null, amount: 99_999 },
+      payment: { status: "SUCCEEDED", expiresAt: null, amount },
     },
   );
   if (!booking.payment)
@@ -47,7 +47,7 @@ async function seedInvoicedSale() {
   const paymentId = booking.payment.id;
   await prisma.payment.update({
     where: { id: paymentId },
-    data: { taxAmount: BigInt(15_254), gstRegime: "REGISTERED" },
+    data: { taxAmount: BigInt(taxAmount), gstRegime: "REGISTERED" },
   });
   const { consumerInvoiceId } = await prisma.$transaction((tx) =>
     mintConsumerInvoice(tx, { paymentId }),
@@ -115,23 +115,23 @@ it("a return in three stages credits the invoice's taxable value and each tax he
   expect(notes).toEqual([
     {
       totalPaise: 42_856,
-      taxableValuePaise: 36_319,
-      cgstPaise: 3_268,
+      taxableValuePaise: 36_318,
+      cgstPaise: 3_269,
       sgstPaise: 3_269,
       igstPaise: 0,
     },
     {
       totalPaise: 42_856,
-      taxableValuePaise: 36_319,
+      taxableValuePaise: 36_320,
       cgstPaise: 3_268,
-      sgstPaise: 3_269,
+      sgstPaise: 3_268,
       igstPaise: 0,
     },
     {
       totalPaise: 14_287,
       taxableValuePaise: 12_107,
-      cgstPaise: 1_091,
-      sgstPaise: 1_089,
+      cgstPaise: 1_090,
+      sgstPaise: 1_090,
       igstPaise: 0,
     },
   ]);
@@ -151,4 +151,53 @@ it("a return in three stages credits the invoice's taxable value and each tax he
   );
   expect(replay.consumerCreditNoteId).toBe(last.consumerCreditNoteId);
   expect(await storedNotes(sale.consumerInvoiceId)).toHaveLength(3);
+});
+
+it("₹11.80 with ₹1.80 of tax returned as 3.93, 3.93, 3.93 and 0.01 credits 0.60 of tax on each of the first three notes and none on the last", async () => {
+  const sale = await seedInvoicedSale(1_180, 180);
+  const invoice = await prisma.consumerInvoice.findUniqueOrThrow({
+    where: { id: sale.consumerInvoiceId },
+  });
+  expect(Number(invoice.totalPaise)).toBe(1_180);
+  expect(Number(invoice.cgstPaise)).toBe(90);
+  expect(Number(invoice.sgstPaise)).toBe(90);
+
+  for (const amountPaise of [393, 393, 393, 1]) {
+    await returnStage(sale.paymentId, amountPaise);
+  }
+
+  const notes = await storedNotes(sale.consumerInvoiceId);
+  expect(notes).toEqual([
+    {
+      totalPaise: 393,
+      taxableValuePaise: 333,
+      cgstPaise: 30,
+      sgstPaise: 30,
+      igstPaise: 0,
+    },
+    {
+      totalPaise: 393,
+      taxableValuePaise: 333,
+      cgstPaise: 30,
+      sgstPaise: 30,
+      igstPaise: 0,
+    },
+    {
+      totalPaise: 393,
+      taxableValuePaise: 333,
+      cgstPaise: 30,
+      sgstPaise: 30,
+      igstPaise: 0,
+    },
+    {
+      totalPaise: 1,
+      taxableValuePaise: 1,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      igstPaise: 0,
+    },
+  ]);
+  expect(notes.reduce((sum, n) => sum + n.cgstPaise, 0)).toBe(90);
+  expect(notes.reduce((sum, n) => sum + n.sgstPaise, 0)).toBe(90);
+  expect(notes.reduce((sum, n) => sum + n.taxableValuePaise, 0)).toBe(1_000);
 });

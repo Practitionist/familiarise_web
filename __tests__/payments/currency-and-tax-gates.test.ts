@@ -522,6 +522,7 @@ describe("consumer credit notes", () => {
       ...INVOICE,
       alreadyCreditedPaise,
       alreadyCreditedTax,
+      commercialGrossPaise: 0,
       requestedPaise,
     });
   }

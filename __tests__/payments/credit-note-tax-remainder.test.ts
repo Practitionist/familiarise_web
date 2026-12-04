@@ -1,8 +1,9 @@
 /**
  * @jest-environment node
  *
- * A sale returned in stages: the credit note that completes the credit takes
- * what is left of each tax head, so the notes sum to the invoice to the paisa.
+ * A sale returned in stages: each credit note's tax on a head is the tax due on
+ * everything returned so far, less the tax already credited on that head. No
+ * head ever goes past the invoice's, and the notes of a full return sum to it.
  */
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("../../lib/observability/report", () => ({
@@ -74,6 +75,7 @@ function creditInStages(
         sgstPaise: notes.reduce((s, n) => s + n.sgstPaise, 0),
         igstPaise: notes.reduce((s, n) => s + n.igstPaise, 0),
       },
+      commercialGrossPaise: 0,
       requestedPaise,
     });
     if (derived.outcome !== "CREDIT") {
@@ -89,32 +91,55 @@ const sumOf = (
   key: keyof ConsumerCreditNoteAmounts,
 ): number => notes.reduce((s, n) => s + n[key], 0);
 
+const note = (
+  creditedTotalPaise: number,
+  taxableValuePaise: number,
+  cgstPaise: number,
+  sgstPaise: number,
+  igstPaise: number,
+): ConsumerCreditNoteAmounts => ({
+  creditedTotalPaise,
+  taxableValuePaise,
+  cgstPaise,
+  sgstPaise,
+  igstPaise,
+});
+
+/** ₹11.80 charged, ₹1.80 of it tax. */
+const SMALL_INTER_STATE: Invoice = {
+  invoiceTotalPaise: 1_180,
+  invoiceCgstPaise: 0,
+  invoiceSgstPaise: 0,
+  invoiceIgstPaise: 180,
+};
+const SMALL_INTRA_STATE: Invoice = {
+  invoiceTotalPaise: 1_180,
+  invoiceCgstPaise: 90,
+  invoiceSgstPaise: 90,
+  invoiceIgstPaise: 0,
+};
+
 describe("a sale returned in stages", () => {
+  it("credits ₹1.80 of IGST as 0.60, 0.60, 0.60 and 0.00 over notes of 3.93, 3.93, 3.93 and 0.01", () => {
+    const notes = creditInStages(SMALL_INTER_STATE, [393, 393, 393, 1]);
+
+    expect(notes).toEqual([
+      note(393, 333, 0, 0, 60),
+      note(393, 333, 0, 0, 60),
+      note(393, 333, 0, 0, 60),
+      note(1, 1, 0, 0, 0),
+    ]);
+    expect(sumOf(notes, "igstPaise")).toBe(180);
+    expect(sumOf(notes, "taxableValuePaise")).toBe(1_000);
+  });
+
   it("credits an inter-state invoice's IGST to the paisa across three notes", () => {
     const notes = creditInStages(INTER_STATE, INTER_STATE_STAGES);
 
     expect(notes).toEqual([
-      {
-        creditedTotalPaise: 42_856,
-        taxableValuePaise: 36_319,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 6_537,
-      },
-      {
-        creditedTotalPaise: 42_856,
-        taxableValuePaise: 36_319,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 6_537,
-      },
-      {
-        creditedTotalPaise: 14_287,
-        taxableValuePaise: 12_107,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 2_180,
-      },
+      note(42_856, 36_319, 0, 0, 6_537),
+      note(42_856, 36_318, 0, 0, 6_538),
+      note(14_287, 12_108, 0, 0, 2_179),
     ]);
     expect(sumOf(notes, "igstPaise")).toBe(15_254);
     expect(sumOf(notes, "taxableValuePaise")).toBe(84_745);
@@ -125,27 +150,9 @@ describe("a sale returned in stages", () => {
     const notes = creditInStages(INTRA_STATE, INTRA_STATE_STAGES);
 
     expect(notes).toEqual([
-      {
-        creditedTotalPaise: 25_286,
-        taxableValuePaise: 21_429,
-        cgstPaise: 1_928,
-        sgstPaise: 1_929,
-        igstPaise: 0,
-      },
-      {
-        creditedTotalPaise: 25_286,
-        taxableValuePaise: 21_429,
-        cgstPaise: 1_928,
-        sgstPaise: 1_929,
-        igstPaise: 0,
-      },
-      {
-        creditedTotalPaise: 8_429,
-        taxableValuePaise: 7_142,
-        cgstPaise: 644,
-        sgstPaise: 643,
-        igstPaise: 0,
-      },
+      note(25_286, 21_428, 1_929, 1_929, 0),
+      note(25_286, 21_429, 1_928, 1_929, 0),
+      note(8_429, 7_143, 643, 643, 0),
     ]);
     expect(sumOf(notes, "cgstPaise")).toBe(4_500);
     expect(sumOf(notes, "sgstPaise")).toBe(4_501);
@@ -153,52 +160,32 @@ describe("a sale returned in stages", () => {
     expect(sumOf(notes, "creditedTotalPaise")).toBe(59_001);
   });
 
-  it("gives the completing note the remainder when the request overshoots what is left", () => {
+  it("caps a request that overshoots what is left, and that note brings every head to the invoice's", () => {
     const notes = creditInStages(INTRA_STATE, [30_000, 40_000]);
 
-    expect(notes[1]).toEqual({
-      creditedTotalPaise: 29_001,
-      taxableValuePaise: 24_576,
-      cgstPaise: 2_212,
-      sgstPaise: 2_213,
-      igstPaise: 0,
-    });
+    expect(notes).toEqual([
+      note(30_000, 25_423, 2_288, 2_289, 0),
+      note(29_001, 24_577, 2_212, 2_212, 0),
+    ]);
     expect(sumOf(notes, "cgstPaise")).toBe(4_500);
     expect(sumOf(notes, "sgstPaise")).toBe(4_501);
   });
 
   it("credits a single full return exactly as the invoice reads", () => {
     expect(creditInStages(INTRA_STATE, [59_001])).toEqual([
-      {
-        creditedTotalPaise: 59_001,
-        taxableValuePaise: 50_000,
-        cgstPaise: 4_500,
-        sgstPaise: 4_501,
-        igstPaise: 0,
-      },
+      note(59_001, 50_000, 4_500, 4_501, 0),
     ]);
     expect(creditInStages(INTER_STATE, [99_999])).toEqual([
-      {
-        creditedTotalPaise: 99_999,
-        taxableValuePaise: 84_745,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 15_254,
-      },
+      note(99_999, 84_745, 0, 0, 15_254),
     ]);
   });
 
-  it("prorates a note that leaves part of the invoice uncredited", () => {
+  it("credits the tax due on what has been returned so far when part of the invoice is left", () => {
     const notes = creditInStages(INTER_STATE, [42_856, 42_856, 14_286]);
 
-    expect(notes[2]).toEqual({
-      creditedTotalPaise: 14_286,
-      taxableValuePaise: 12_107,
-      cgstPaise: 0,
-      sgstPaise: 0,
-      igstPaise: 2_179,
-    });
-    expect(sumOf(notes, "igstPaise")).toBe(15_253);
+    // 99,998 of 99,999 returned: 15,253.85 of tax is due, which rounds to the whole 15,254.
+    expect(notes[2]).toEqual(note(14_286, 12_107, 0, 0, 2_179));
+    expect(sumOf(notes, "igstPaise")).toBe(15_254);
   });
 
   it("allocates nothing more once the invoice is credited in full", () => {
@@ -207,69 +194,201 @@ describe("a sale returned in stages", () => {
         ...INTER_STATE,
         alreadyCreditedPaise: 99_999,
         alreadyCreditedTax: { cgstPaise: 0, sgstPaise: 0, igstPaise: 15_254 },
+        commercialGrossPaise: 0,
         requestedPaise: 14_287,
       }),
     ).toEqual({ outcome: "FULLY_CREDITED" });
   });
 
-  it("prorates the completing note when a commercial note already took part of the invoice", () => {
-    // 85,712 of the invoice went on notes that carried no tax.
-    const derived = deriveConsumerCreditNoteAmounts({
-      ...INTER_STATE,
-      alreadyCreditedPaise: 85_712,
-      alreadyCreditedTax: null,
-      requestedPaise: 14_287,
-    });
+  it("never lets a head pass the invoice's over twenty equal notes, and ends each head on it", () => {
+    const notes = creditInStages(SMALL_INTRA_STATE, Array<number>(20).fill(59));
 
-    expect(derived).toEqual({
-      outcome: "CREDIT",
-      amounts: {
-        creditedTotalPaise: 14_287,
-        taxableValuePaise: 12_108,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 2_179,
+    let cgst = 0;
+    let sgst = 0;
+    for (const n of notes) {
+      cgst += n.cgstPaise;
+      sgst += n.sgstPaise;
+      expect(cgst).toBeLessThanOrEqual(90);
+      expect(sgst).toBeLessThanOrEqual(90);
+    }
+    expect([cgst, sgst, sumOf(notes, "taxableValuePaise")]).toEqual([
+      90, 90, 1_000,
+    ]);
+  });
+
+  it("keeps a one-paisa note's tax within the note when both heads fall due on it, and the next note carries the other", () => {
+    // Six paise, all of it tax: both heads fall due on the first, third and fifth paisa.
+    const notes = creditInStages(
+      {
+        invoiceTotalPaise: 6,
+        invoiceCgstPaise: 3,
+        invoiceSgstPaise: 3,
+        invoiceIgstPaise: 0,
       },
+      [1, 1, 1, 1, 1, 1],
+    );
+
+    expect(notes).toEqual([
+      note(1, 0, 1, 0, 0),
+      note(1, 0, 0, 1, 0),
+      note(1, 0, 1, 0, 0),
+      note(1, 0, 0, 1, 0),
+      note(1, 0, 1, 0, 0),
+      note(1, 0, 0, 1, 0),
+    ]);
+  });
+
+  it("holds for any split of any invoice: no head over at any step, no negative taxable value, every head exact at the end", () => {
+    // A fixed-seed generator, so a failure names the same case on every run.
+    let state = 20261204;
+    const next = (bound: number) => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % bound;
+    };
+    for (let run = 0; run < 3_000; run++) {
+      const total = 1 + next(3_000);
+      const tax = next(total + 1);
+      const interState = next(2) === 0;
+      const cgst = interState ? 0 : Math.floor(tax / 2);
+      const invoice: Invoice = {
+        invoiceTotalPaise: total,
+        invoiceCgstPaise: cgst,
+        invoiceSgstPaise: interState ? 0 : tax - cgst,
+        invoiceIgstPaise: interState ? tax : 0,
+      };
+      const requests: number[] = [];
+      for (let left = total; left > 0;) {
+        const request = Math.min(left, next(3) === 0 ? 1 : 1 + next(left));
+        requests.push(request);
+        left -= request;
+      }
+
+      const notes = creditInStages(invoice, requests);
+
+      const credited = { cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
+      for (const n of notes) {
+        credited.cgstPaise += n.cgstPaise;
+        credited.sgstPaise += n.sgstPaise;
+        credited.igstPaise += n.igstPaise;
+        const within =
+          n.taxableValuePaise >= 0 &&
+          credited.cgstPaise <= invoice.invoiceCgstPaise &&
+          credited.sgstPaise <= invoice.invoiceSgstPaise &&
+          credited.igstPaise <= invoice.invoiceIgstPaise;
+        if (!within) throw new Error(JSON.stringify({ invoice, requests }));
+      }
+      expect({ invoice, requests, credited }).toEqual({
+        invoice,
+        requests,
+        credited: {
+          cgstPaise: invoice.invoiceCgstPaise,
+          sgstPaise: invoice.invoiceSgstPaise,
+          igstPaise: invoice.invoiceIgstPaise,
+        },
+      });
+    }
+  });
+});
+
+describe("notes issued under the earlier rules", () => {
+  const derive = (
+    invoice: Invoice,
+    alreadyCreditedPaise: number,
+    alreadyCreditedTax: {
+      cgstPaise: number;
+      sgstPaise: number;
+      igstPaise: number;
+    },
+    requestedPaise: number,
+    commercialGrossPaise = 0,
+  ) =>
+    deriveConsumerCreditNoteAmounts({
+      ...invoice,
+      alreadyCreditedPaise,
+      alreadyCreditedTax,
+      commercialGrossPaise,
+      requestedPaise,
+    });
+
+  it("catches up tax an earlier note left short, when the note is large enough to carry it", () => {
+    // Two earlier notes of ₹3.93 carried 0.59 each where 0.60 was due.
+    expect(
+      derive(
+        SMALL_INTER_STATE,
+        786,
+        { cgstPaise: 0, sgstPaise: 0, igstPaise: 118 },
+        393,
+      ),
+    ).toEqual({
+      outcome: "CREDIT",
+      amounts: note(393, 331, 0, 0, 62),
+      headOverCredited: false,
     });
   });
 
-  it("prorates the completing note when the tax left is more than the note itself", () => {
-    // ₹11.80 with ₹1.80 IGST; three notes of ₹3.93 each floor 59.9p of tax to 59p.
-    const invoice: Invoice = {
-      invoiceTotalPaise: 1_180,
-      invoiceCgstPaise: 0,
-      invoiceSgstPaise: 0,
-      invoiceIgstPaise: 180,
-    };
-    const notes = creditInStages(invoice, [393, 393, 393, 1]);
-
-    expect(notes[3]).toEqual({
-      creditedTotalPaise: 1,
-      taxableValuePaise: 1,
-      cgstPaise: 0,
-      sgstPaise: 0,
-      igstPaise: 0,
+  it("carries no more tax than the note's own total, so a shortfall larger than the last note stays short", () => {
+    // ₹1.77 of ₹1.80 credited over ₹11.79; the last paisa can carry one paisa of tax.
+    expect(
+      derive(
+        SMALL_INTER_STATE,
+        1_179,
+        { cgstPaise: 0, sgstPaise: 0, igstPaise: 177 },
+        1,
+      ),
+    ).toEqual({
+      outcome: "CREDIT",
+      amounts: note(1, 0, 0, 0, 1),
+      headOverCredited: false,
     });
-    expect(sumOf(notes, "igstPaise")).toBe(177);
   });
 
-  it("prorates the completing note when earlier notes already credited a head past the invoice", () => {
-    // ₹11.80 with CGST 90p and SGST 90p; nineteen notes of 59p carry CGST 4p, SGST 5p each.
-    const invoice: Invoice = {
-      invoiceTotalPaise: 1_180,
-      invoiceCgstPaise: 90,
-      invoiceSgstPaise: 90,
-      invoiceIgstPaise: 0,
-    };
-    const notes = creditInStages(invoice, Array<number>(20).fill(59));
+  it("credits nothing on a head already past the invoice's, never a negative, and says so", () => {
+    // Nineteen earlier notes of 0.59 carried CGST 0.04 and SGST 0.05 each: SGST 0.95 on a 0.90 head.
+    expect(
+      derive(
+        SMALL_INTRA_STATE,
+        1_121,
+        { cgstPaise: 76, sgstPaise: 95, igstPaise: 0 },
+        59,
+      ),
+    ).toEqual({
+      outcome: "CREDIT",
+      amounts: note(59, 45, 14, 0, 0),
+      headOverCredited: true,
+    });
+  });
 
-    expect(sumOf(notes.slice(0, 19), "sgstPaise")).toBe(95);
-    expect(notes[19]).toEqual({
-      creditedTotalPaise: 59,
-      taxableValuePaise: 50,
-      cgstPaise: 4,
-      sgstPaise: 5,
-      igstPaise: 0,
+  it("credits nothing on a head that is ahead of what is due but within the invoice's, without a finding", () => {
+    expect(
+      derive(
+        SMALL_INTRA_STATE,
+        590,
+        { cgstPaise: 40, sgstPaise: 50, igstPaise: 0 },
+        59,
+      ),
+    ).toEqual({
+      outcome: "CREDIT",
+      amounts: note(59, 49, 10, 0, 0),
+      headOverCredited: false,
+    });
+  });
+
+  it("does not pick up the tax a commercial note could not carry", () => {
+    // 85,712 of the invoice went on commercial notes, which carry no tax.
+    expect(
+      derive(
+        INTER_STATE,
+        85_712,
+        { cgstPaise: 0, sgstPaise: 0, igstPaise: 0 },
+        14_287,
+        85_712,
+      ),
+    ).toEqual({
+      outcome: "CREDIT",
+      amounts: note(14_287, 12_108, 0, 0, 2_179),
+      headOverCredited: false,
     });
   });
 });
@@ -331,6 +450,19 @@ function invoiceTx(invoice: {
     consumerInvoice: {
       findUnique: jest.fn().mockResolvedValue({ id: "ci_1", ...invoice }),
     },
+    systemEvent: {
+      // The finding written earlier in this test, as the table would return it.
+      findFirst: jest.fn(
+        async ({ where }: { where: { correlationId: string } }) =>
+          jest
+            .mocked(recordSystemEventSafe)
+            .mock.calls.some(
+              ([event]) => event.correlationId === where.correlationId,
+            )
+            ? { id: "evt_1" }
+            : null,
+      ),
+    },
     $executeRaw: jest.fn().mockResolvedValue(1),
   });
   return { tx, notes, aggregate, create };
@@ -343,6 +475,10 @@ const figures = (n: NoteRow) => ({
   sgstPaise: n.sgstPaise,
   igstPaise: n.igstPaise,
   totalPaise: n.totalPaise,
+});
+
+beforeEach(() => {
+  jest.mocked(recordSystemEventSafe).mockClear();
 });
 
 describe("minting the notes of a staged return", () => {
@@ -382,25 +518,25 @@ describe("minting the notes of a staged return", () => {
     expect(notes.map(figures)).toEqual([
       {
         isCommercial: false,
-        taxableValuePaise: 36_319,
-        cgstPaise: 3_268,
+        taxableValuePaise: 36_318,
+        cgstPaise: 3_269,
         sgstPaise: 3_269,
         igstPaise: 0,
         totalPaise: 42_856,
       },
       {
         isCommercial: false,
-        taxableValuePaise: 36_319,
+        taxableValuePaise: 36_320,
         cgstPaise: 3_268,
-        sgstPaise: 3_269,
+        sgstPaise: 3_268,
         igstPaise: 0,
         totalPaise: 42_856,
       },
       {
         isCommercial: false,
         taxableValuePaise: 12_107,
-        cgstPaise: 1_091,
-        sgstPaise: 1_089,
+        cgstPaise: 1_090,
+        sgstPaise: 1_090,
         igstPaise: 0,
         totalPaise: 14_287,
       },
@@ -466,7 +602,7 @@ describe("minting the notes of a staged return", () => {
     expect(notes.reduce((s, n) => s + n.taxableValuePaise, 0)).toBe(84_745);
   });
 
-  it("prorates the completing note after an earlier commercial one", async () => {
+  it("keeps the taxable value exact when a commercial note is followed by another", async () => {
     const { tx, notes } = invoiceTx(INVOICE);
     await mint(tx, "rf_1", 42_856, BEFORE_CUTOFF);
     await mint(tx, "rf_2", 42_856, AFTER_CUTOFF);
@@ -476,20 +612,75 @@ describe("minting the notes of a staged return", () => {
     expect(notes.map(figures).slice(1)).toEqual([
       {
         isCommercial: true,
-        taxableValuePaise: 36_319,
+        taxableValuePaise: 36_320,
         cgstPaise: 0,
         sgstPaise: 0,
         igstPaise: 0,
-        totalPaise: 36_319,
+        totalPaise: 36_320,
       },
       {
         isCommercial: true,
-        taxableValuePaise: 12_108,
+        taxableValuePaise: 12_107,
         cgstPaise: 0,
         sgstPaise: 0,
         igstPaise: 0,
-        totalPaise: 12_108,
+        totalPaise: 12_107,
       },
     ]);
+    expect(notes.reduce((s, n) => s + n.taxableValuePaise, 0)).toBe(84_745);
+  });
+
+  it("raises one finding per invoice, not per note, when a head was already credited past the invoice's", async () => {
+    // ₹11.80 with CGST 0.90 and SGST 0.90; nineteen earlier notes of 0.59 carried CGST 0.04 and SGST 0.05 each.
+    const { tx, notes } = invoiceTx({
+      supplyDate: new Date("2026-10-17T06:00:00Z"),
+      taxableValuePaise: 1_000,
+      cgstPaise: 90,
+      sgstPaise: 90,
+      igstPaise: 0,
+      totalPaise: 1_180,
+    });
+    for (let i = 1; i <= 19; i++) {
+      notes.push({
+        id: `old_${i}`,
+        refundId: `rf_old_${i}`,
+        disputeId: null,
+        isCommercial: false,
+        taxableValuePaise: 50,
+        cgstPaise: 4,
+        sgstPaise: 5,
+        igstPaise: 0,
+        totalPaise: 59,
+      });
+    }
+
+    await mint(tx, "rf_a", 30, BEFORE_CUTOFF);
+    await mint(tx, "rf_b", 29, BEFORE_CUTOFF);
+
+    expect(notes.slice(19).map(figures)).toEqual([
+      {
+        isCommercial: false,
+        taxableValuePaise: 18,
+        cgstPaise: 12,
+        sgstPaise: 0,
+        igstPaise: 0,
+        totalPaise: 30,
+      },
+      {
+        isCommercial: false,
+        taxableValuePaise: 27,
+        cgstPaise: 2,
+        sgstPaise: 0,
+        igstPaise: 0,
+        totalPaise: 29,
+      },
+    ]);
+    expect(recordSystemEventSafe).toHaveBeenCalledTimes(1);
+    expect(recordSystemEventSafe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        correlationId: "credit-note-head-over:ci_1",
+        db: tx,
+      }),
+    );
   });
 });
