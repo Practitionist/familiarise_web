@@ -293,14 +293,12 @@ describe("checkout-success terminal states", () => {
 
   // The page reads the order's server state, never the browser's word that it paid.
   it("never says a payment was received while the server has no capture", async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        verifyAnswer(400, {
-          error: "Payment not completed",
-          status: "PENDING",
-        }),
-      ) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue(
+      verifyAnswer(400, {
+        error: "Payment not completed",
+        status: "PENDING",
+      }),
+    ) as unknown as typeof fetch;
 
     await act(async () => {
       root.render(<CheckoutSuccessPage />);
