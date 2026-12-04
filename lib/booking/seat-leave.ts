@@ -15,6 +15,7 @@
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -77,6 +78,7 @@ type Seat = {
   id: string;
   appointmentId: string;
   createdAt: Date;
+  holdStartedAt: Date | null;
   refundWindowHours: number | null;
   /** #1819 — the sessions this seat paid for; null on a legacy seat. */
   sessionsPurchased: number | null;
@@ -231,11 +233,12 @@ export async function planSelfLeave(
     await planWindowHours(tx, kind, eventId),
   );
   if (kind === "webinar") {
-    // An order captured after a move still bought the old time.
+    // An order captured after a move still bought the old time; a seat bought again bought at its paid hold.
     const joinedAt =
-      payment && payment.createdAt < seat.createdAt
+      seat.holdStartedAt ??
+      (payment && payment.createdAt < seat.createdAt
         ? payment.createdAt
-        : seat.createdAt;
+        : seat.createdAt);
     if (await inRetimeFreeLeave(tx, "webinar", eventId, joinedAt, now)) {
       return { mode: "full" };
     }
@@ -255,10 +258,7 @@ export async function planSelfLeave(
   }
   await refuseWhileVoidPending(tx, seat, payment, userId, now);
   if (!payment) return { mode: "full" };
-  // A re-bought seat reuses its row, so the later of the two is the purchase.
-  const joinedAt = new Date(
-    Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
-  );
+  const joinedAt = seatJoinedAt(seat, payment);
   const ledger = await seatLedger(
     tx,
     {
@@ -329,9 +329,7 @@ async function planSeriesExit(
   }
   await refuseWhileVoidPending(tx, seat, payment, userId, now);
   if (!payment) return { mode: "full" };
-  const joinedAt = new Date(
-    Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
-  );
+  const joinedAt = seatJoinedAt(seat, payment);
   const ledger = await seatLedger(
     tx,
     {
@@ -403,6 +401,7 @@ export async function quoteSeatLeave(
         id: true,
         appointmentId: true,
         createdAt: true,
+        holdStartedAt: true,
         refundWindowHours: true,
         sessionsPurchased: true,
       },
@@ -493,6 +492,7 @@ export async function leaveEventSeat(args: {
               status: true,
               appointmentId: true,
               createdAt: true,
+              holdStartedAt: true,
               refundWindowHours: true,
               sessionsPurchased: true,
             },

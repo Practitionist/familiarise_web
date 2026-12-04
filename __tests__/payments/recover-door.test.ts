@@ -57,6 +57,7 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
 
 import { POST } from "@/app/api/payments/[paymentId]/recover/route";
 import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
+import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 
 const PLAN = "cjld2cyuq0000t3rmniod1foy";
 const OTHER_PLAN = "cjld2cyuq0000t3rmniod1zzz";
@@ -151,7 +152,10 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
     CHECKOUT_NOTES,
     undefined,
     undefined,
-    { recover: true },
+    {
+      recover: true,
+      captureTime: { kind: "payment_started", decidesLate: true },
+    },
   );
   expect(opsLogCreate).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -166,10 +170,17 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
   );
 });
 
-it("answers 409 CAPTURE_IN_PROGRESS while another door holds the order's capture lock", async () => {
-  handlePaymentSuccess.mockRejectedValueOnce(
+it.each([
+  [
+    "another door holds the order's capture lock",
     new CaptureLockBusyError("order_abc"),
-  );
+  ],
+  [
+    "the capture time that decides the seat is unproven",
+    new CaptureTimeUnknownError("order_abc"),
+  ],
+])("answers 409 CAPTURE_IN_PROGRESS while %s", async (_label, error) => {
+  handlePaymentSuccess.mockRejectedValueOnce(error);
   const res = await recover(CHECKOUT_NOTES);
   expect(res.status).toBe(409);
   expect((await res.json()).code).toBe("CAPTURE_IN_PROGRESS");

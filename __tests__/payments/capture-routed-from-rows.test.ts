@@ -100,6 +100,7 @@ import {
   resolveCaptureRail,
 } from "../../lib/payments/webhooks/capture-rail";
 import prisma from "../../lib/prisma";
+import { CaptureTimeUnknownError } from "../../lib/payments/webhooks/capture-time";
 
 const ORDER = "order_TestOrder00001";
 const PAY = "pay_TestPay0000001";
@@ -199,27 +200,30 @@ describe("a capture whose payment carries no notes", () => {
   });
 });
 
-describe("the gateway's own time for the payment", () => {
+describe("when the gateway took the money", () => {
   const PAID_AT_SECONDS = 1_764_000_000;
 
   it("rides from the door to the booking writer", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
-    const gatewayCapturedAt = new Date(PAID_AT_SECONDS * 1000);
+    const captureTime = {
+      kind: "payment_started" as const,
+      at: new Date(PAID_AT_SECONDS * 1000),
+    };
 
     await routeCapturedPayment({
       orderId: ORDER,
       notes: {},
       amountPaise: 50_000,
       gatewayPaymentId: PAY,
-      gatewayCapturedAt,
+      captureTime,
     });
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
-      gatewayCapturedAt,
+      captureTime,
     });
   });
 
-  it("is read off the payment entity of a payment.captured event", async () => {
+  it("is the payment.captured event's signed time, not when its payment started", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
 
     await processRazorpayWebhookEvent(
@@ -248,9 +252,106 @@ describe("the gateway's own time for the payment", () => {
     );
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
-      gatewayCapturedAt: new Date(PAID_AT_SECONDS * 1000),
+      captureTime: {
+        kind: "signed_event",
+        at: new Date((PAID_AT_SECONDS + 500) * 1000),
+      },
     });
   });
+});
+
+describe("a stored capture re-driven without its envelope time", () => {
+  it("passes only the payment's start, and defers the event while its capture time is unproven", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+    handlePaymentSuccess.mockRejectedValueOnce(
+      new CaptureTimeUnknownError(ORDER),
+    );
+    const { markWebhookEventProcessed } = jest.requireMock(
+      "../../app/api/webhooks/utils",
+    ) as { markWebhookEventProcessed: jest.Mock };
+
+    await processRazorpayWebhookEvent(
+      {
+        entity: "event",
+        account_id: "swept",
+        event: "payment.captured",
+        contains: ["payment"],
+        payload: {
+          payment: {
+            entity: {
+              id: PAY,
+              amount: 50_000,
+              currency: "INR",
+              status: "captured",
+              order_id: ORDER,
+              notes: [],
+              created_at: 1_764_000_000,
+            },
+          },
+        },
+      },
+      "payment.captured",
+      "evt-legacy",
+    );
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
+    });
+    expect(markWebhookEventProcessed).not.toHaveBeenCalled();
+    expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { deferCount: { increment: 1 } } }),
+    );
+  });
+});
+
+describe("a capture event whose envelope time is unreadable", () => {
+  it.each([0, 1_764_000_060.5])(
+    "is handled with only the payment's start, not rejected (%s)",
+    async (envelopeTime) => {
+      paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+      await processRazorpayWebhookEvent(
+        {
+          entity: "event",
+          account_id: "acc_1",
+          event: "payment.captured",
+          contains: ["payment"],
+          created_at: envelopeTime,
+          payload: {
+            payment: {
+              entity: {
+                id: PAY,
+                amount: 50_000,
+                currency: "INR",
+                status: "captured",
+                order_id: ORDER,
+                notes: [],
+                created_at: 1_764_000_000,
+              },
+            },
+          },
+        },
+        "payment.captured",
+        "evt-bad-time",
+      );
+
+      expect(handlePaymentSuccess).toHaveBeenCalledWith(
+        ORDER,
+        {},
+        50_000,
+        PAY,
+        {
+          captureTime: {
+            kind: "payment_started",
+            at: new Date(1_764_000_000 * 1000),
+          },
+        },
+      );
+    },
+  );
 });
 
 describe("notes that disagree with the order's row", () => {

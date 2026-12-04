@@ -68,12 +68,30 @@ function makePrismaDouble(): unknown {
 
 export const db = makePrismaDouble();
 
+type WebinarRead = {
+  appointment?: { id: string; occurrences?: { startsAt: Date }[] } | null;
+} | null;
+
+/** The webinar cutoff's direct read of its first live session answers what the test's webinar read holds. */
+async function webinarStartRead(args: unknown): Promise<unknown> {
+  const where = (args as { where?: { appointmentId?: string } })?.where;
+  const webinar = (await overrides["webinar.findUnique"]?.()) as WebinarRead;
+  const appointment = webinar?.appointment;
+  if (!appointment || where?.appointmentId !== appointment.id) return null;
+  const first = appointment.occurrences?.[0];
+  return first ? { startsAt: first.startsAt } : null;
+}
+
 export function resetDouble(next: Overrides): void {
   for (const key of Object.keys(overrides)) delete overrides[key];
   // The seat's event is on the plan the checkout names unless a test says not.
   Object.assign(
     overrides,
-    { "webinar.count": () => 1, "class.count": () => 1 },
+    {
+      "webinar.count": () => 1,
+      "class.count": () => 1,
+      "appointmentOccurrence.findFirst": webinarStartRead,
+    },
     next,
   );
   calls.length = 0;

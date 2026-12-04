@@ -52,8 +52,8 @@ capacity change; arbitrarily increasing the cap is not capacity evidence.
 The ticker counts admission separately for background adapters. A core's
 Postgres lease and its domain claims protect different scopes. An expired
 lease, a platform timeout or an HTTP disconnect does not cancel a vendor call.
-On Netlify, job leases are capped at 90 seconds and renewed every third of
-the effective TTL; other hosts retain requested TTLs. A failed renewal does not
+On every host, job leases are capped at 90 seconds and renewed every third of
+the effective TTL, so two hosts on one database agree on when a run is stale. A failed renewal does not
 stop the core, so a replacement can overlap effects from a surviving old worker.
 Different jobs still require compatible row-level CAS and durable obligations.
 Fleet selection may fail open, so it cannot supply exactly-once effects.

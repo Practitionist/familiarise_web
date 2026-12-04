@@ -38,8 +38,8 @@ exactly-once lock. Changing hosting does not change these domain contracts.
 `OrgDataExportJob` retains the existing PENDING, PROCESSING, READY, FAILED and
 EXPIRED lifecycle. A PROCESSING claim becomes eligible after the core
 claim threshold of 35 minutes; younger claims stay ineligible. This is separate
-from the job lease: Netlify caps it at 90 seconds with 30-second renewal, while
-other hosts retain the requested TTL. Renewal loss does not cancel a running
+from the job lease, which every host caps at 90 seconds with 30-second renewal.
+Renewal loss does not cancel a running
 core. Reclaim updates `startedAt` to
 a distinct millisecond value. That timestamp is the attempt identity, and every
 terminal update requires both PROCESSING and that exact identity in its WHERE.

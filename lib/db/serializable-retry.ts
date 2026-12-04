@@ -39,6 +39,16 @@ function reportSerializableRetry(
   }
 }
 
+/** True for a transaction Postgres rolled back as a serialization failure or a deadlock victim: nothing it wrote committed. */
+export function isTransientTransactionAbort(error: unknown): boolean {
+  return (
+    (error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034") ||
+    isWriteConflict(error) ||
+    isDeadlock(error)
+  );
+}
+
 /**
  * Retries a function that may fail because Postgres rolled its transaction
  * back, with jittered exponential backoff. Postgres reports that outcome under

@@ -18,6 +18,8 @@ jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultantPayout: {
       findMany: jest.fn(),
+      // The send boundary reads the payout and its account again.
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
@@ -32,6 +34,7 @@ jest.mock("../../lib/prisma", () => {
     },
     consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: jest.fn() },
   };
   // #1846 — the FAILED write and the earnings release share one transaction.
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db));
@@ -85,6 +88,7 @@ const cp = (
   prisma as unknown as {
     consultantPayout: {
       findMany: jest.Mock;
+      findUnique: jest.Mock;
       updateMany: jest.Mock;
       update: jest.Mock;
     };
@@ -143,6 +147,7 @@ beforeEach(() => {
   (
     prisma as unknown as { consultantTaxInfo: { findUnique: jest.Mock } }
   ).consultantTaxInfo.findUnique.mockResolvedValue(null);
+  cp.findUnique.mockResolvedValue(APPROVED);
   cp.updateMany.mockResolvedValue({ count: 1 }); // CAS claim APPROVED→PROCESSING
   ce.updateMany.mockResolvedValue({ count: 0 });
 });
@@ -150,9 +155,10 @@ beforeEach(() => {
 describe("processApprovedPayouts — #785 false-FAILED guard (service path)", () => {
   it("gateway accepted + post-submit DB write fails → does NOT FAIL or unlink earnings (no double-pay)", async () => {
     cp.findMany.mockResolvedValue([APPROVED]);
-    // claim, TDS stage, then the persist-after-gateway throws; the catch's
-    // re-persist succeeds.
+    // claim, TDS stage, debit-account stamp, then the persist-after-gateway
+    // throws; the catch's re-persist succeeds.
     cp.updateMany
+      .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 })
       .mockRejectedValueOnce(new Error("DB write failed"))
@@ -216,6 +222,17 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
     // batch only collects READY earnings.
     expect(ce.updateMany).not.toHaveBeenCalled();
     expect(cp.update).not.toHaveBeenCalled();
+  });
+
+  it("stamps the TDS deduction date with the staged body, before the request leaves", async () => {
+    cp.findMany.mockResolvedValue([APPROVED]);
+
+    await processApprovedPayouts();
+
+    const staged = cp.updateMany.mock.calls
+      .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
+      .find((data) => "netAmount" in data);
+    expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
   });
 
   it("#776 — CAS claim lost (count 0) → skipped:true and the gateway is NEVER called", async () => {
