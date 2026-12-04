@@ -64,7 +64,7 @@ function capturedPayment(args: {
     created_at: unixSeconds(args.startedAt),
   };
 }
-type CapturedPayment = ReturnType<typeof capturedPayment>;
+export type CapturedPayment = ReturnType<typeof capturedPayment>;
 
 /** A `payment.captured` event for `payment`, signed by the gateway at `capturedAt`. */
 function capturedEvent(payment: CapturedPayment, capturedAt: Date) {
@@ -253,7 +253,7 @@ export function capturedOn(orderId: string, currency = "INR") {
   return { payment, event: capturedEvent(payment, new Date()) };
 }
 
-type GatewayRefundStatus = "pending" | "processed" | "failed";
+export type GatewayRefundStatus = "pending" | "processed" | "failed";
 const REFUND_EVENT_OF: Record<GatewayRefundStatus, string> = {
   pending: "refund.created",
   processed: "refund.processed",
@@ -272,8 +272,8 @@ export const gatewayRefund = (
   amount,
   currency: payment.currency,
   payment_id: payment.id,
-  notes: {},
-  receipt: null,
+  notes: {} as Record<string, string>,
+  receipt: null as string | null,
   status,
   speed_requested: "normal",
   speed_processed: status === "processed" ? "normal" : null,

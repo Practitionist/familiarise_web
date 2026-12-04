@@ -12,6 +12,7 @@ import { sentrySearchHref } from "@/lib/observability/sentry-issues";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
+import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
 import { readableCaseEvent } from "@/lib/support/case-event-copy";
 import {
   TRACE_SOURCES,
@@ -457,6 +458,67 @@ export async function readEntityTrace(args: {
         },
       )
     : [];
+
+  // A capture parked on one of these orders, with its refunds to source.
+  const parkedCaptures = hasPayments
+    ? await t.read(
+        "refund",
+        TRACE_ROW_CAP,
+        () =>
+          prisma.parkedCapture.findMany({
+            where: { paymentId: { in: P } },
+            orderBy: { createdAt: "desc" },
+            take,
+            select: {
+              id: true,
+              gatewayPaymentId: true,
+              currency: true,
+              amountMinor: true,
+              status: true,
+              closedAt: true,
+              createdAt: true,
+              refunds: {
+                orderBy: { createdAt: "asc" },
+                take: TRACE_ROW_CAP,
+                select: {
+                  id: true,
+                  gatewayRefundId: true,
+                  amountMinor: true,
+                  status: true,
+                  opsActionId: true,
+                  createdAt: true,
+                  updatedAt: true,
+                },
+              },
+            },
+          }),
+        (c) => [
+          ...makeRow("refund", c.id, "parked", c.createdAt, {
+            status: "Capture parked: no booking can take it",
+            amountPaise: c.amountMinor,
+            currency: c.currency,
+            detail: `gateway ${c.gatewayPaymentId}`,
+          }),
+          ...c.refunds.flatMap((r) =>
+            makeRow("refund", r.id, "status", r.updatedAt, {
+              status: `Refund to source ${enumWords(r.status)}`,
+              amountPaise: r.amountMinor,
+              currency: c.currency,
+              detail: join([
+                `gateway ${r.gatewayRefundId}`,
+                r.opsActionId
+                  ? `console action ${r.opsActionId}`
+                  : "made at the gateway",
+              ]),
+            }),
+          ),
+          ...makeRow("refund", c.id, "closed", c.closedAt, {
+            status: "Parked capture refunded in full",
+          }),
+        ],
+      )
+    : [];
+  const parkedPaymentIds = parkedCaptures.map((c) => c.gatewayPaymentId);
 
   const disputes = hasPayments
     ? await t.read(
@@ -1120,6 +1182,7 @@ export async function readEntityTrace(args: {
     { targetKind: "OrganizationPayout", ids: orgPayoutIds },
     { targetKind: "SupportCase", ids: caseIds },
     { targetKind: "SupportFinancialRecommendation", ids: recommendationIds },
+    { targetKind: "ParkedCapture", ids: parkedPaymentIds },
   ];
   const opsArms = targets
     .map(({ targetKind, ids }) => ({
@@ -1173,6 +1236,7 @@ export async function readEntityTrace(args: {
           ]
         : []),
       ...caseIds.map((id) => `support-case:${id}`),
+      ...parkedPaymentIds.map(unappliedCaptureKey),
     ];
     if (correlationIds.length > 0) {
       await t.read(
