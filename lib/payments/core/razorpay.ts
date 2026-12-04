@@ -405,6 +405,21 @@ export async function createRazorpayOrder(
     );
   };
 
+  const untilWaitEnds = async <T>(work: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cut = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new GatewayCallTimeoutError("orders.create", timeoutMs)),
+        Math.max(0, waitEndsAt - Date.now()),
+      );
+    });
+    try {
+      return await Promise.race([work, cut]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   try {
     let effectiveCustomerId = customerId;
     let order;
@@ -415,10 +430,13 @@ export async function createRazorpayOrder(
       // clear the stale customer pointer and retry order creation without customer_id.
       if (effectiveCustomerId && isUnknownOrderId(firstErr)) {
         const { default: prisma } = await import("@/lib/prisma");
-        await prisma.user.updateMany({
-          where: { razorpayCustomerId: effectiveCustomerId },
-          data: { razorpayCustomerId: null },
-        });
+        // The cleanup waits only within the order's one wait; a write still running then may finish on its own.
+        await untilWaitEnds(
+          prisma.user.updateMany({
+            where: { razorpayCustomerId: effectiveCustomerId },
+            data: { razorpayCustomerId: null },
+          }),
+        );
         effectiveCustomerId = undefined;
         order = await submitOrder(undefined);
       } else {

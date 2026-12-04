@@ -14,9 +14,11 @@ jest.mock("razorpay", () =>
     orders: { create: (...a: unknown[]) => ordersCreate(...a) },
   })),
 );
+/** The stale customer pointer's cleanup write. */
+const userUpdateMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { user: { updateMany: jest.fn(async () => ({ count: 1 })) } },
+  default: { user: { updateMany: () => userUpdateMany() } },
 }));
 
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
@@ -39,6 +41,7 @@ const staleCustomer = Object.assign(new Error("stale"), {
 beforeEach(() => {
   jest.useFakeTimers();
   ordersCreate.mockReset();
+  userUpdateMany.mockReset().mockResolvedValue({ count: 1 });
 });
 afterEach(() => jest.useRealTimers());
 
@@ -93,6 +96,50 @@ it("a stale customer refused at 4 s leaves its second attempt only the 2 s left 
 
   expect(ordersCreate).toHaveBeenCalledTimes(2);
   expect(ordersCreate.mock.calls[1][0]).not.toHaveProperty("customer_id");
+  expect(after).toBe(6_000);
+  expect((error as PaymentError).originalError).toBeInstanceOf(
+    GatewayCallTimeoutError,
+  );
+});
+
+/** The first attempt is refused for a stale customer after `ms`. */
+const staleCustomerRefusedAfter = (ms: number) =>
+  ordersCreate.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) =>
+        setTimeout(() => reject(staleCustomer), ms),
+      ),
+  );
+
+it("a stale-customer cleanup still writing when the wait ends answers our timeout at 6 s, with no second attempt", async () => {
+  staleCustomerRefusedAfter(4_000);
+  userUpdateMany.mockReturnValue(new Promise(() => {}));
+
+  const { error, after } = await settledAfter(
+    createRazorpayOrder({ ...ORDER, customerId: "cust_stale" }, 6_000),
+    20_000,
+  );
+
+  expect(after).toBe(6_000);
+  expect((error as PaymentError).originalError).toBeInstanceOf(
+    GatewayCallTimeoutError,
+  );
+  expect(ordersCreate).toHaveBeenCalledTimes(1);
+});
+
+it("a cleanup that finishes in time leaves the second attempt only what is left of the 6 s", async () => {
+  staleCustomerRefusedAfter(4_000).mockReturnValueOnce(new Promise(() => {}));
+  userUpdateMany.mockImplementation(
+    () =>
+      new Promise((resolve) => setTimeout(() => resolve({ count: 1 }), 500)),
+  );
+
+  const { error, after } = await settledAfter(
+    createRazorpayOrder({ ...ORDER, customerId: "cust_stale" }, 6_000),
+    20_000,
+  );
+
+  expect(ordersCreate).toHaveBeenCalledTimes(2);
   expect(after).toBe(6_000);
   expect((error as PaymentError).originalError).toBeInstanceOf(
     GatewayCallTimeoutError,
