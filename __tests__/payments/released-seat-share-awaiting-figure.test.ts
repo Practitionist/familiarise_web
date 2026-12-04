@@ -249,11 +249,11 @@ jest.mock("@/lib/prisma", () => ({
 
 import type { Tx } from "@/lib/prisma";
 import { stampOwedOrHeld } from "@/lib/payments/operations/refund-owed";
+import { readOwedAlreadyHeld } from "@/lib/backoffice/needs-human";
 import {
-  readOwedAlreadyHeld,
   TOP_UP_NETTED_PREFIX,
   TOP_UP_SETTLED_PREFIX,
-} from "@/lib/backoffice/needs-human";
+} from "@/lib/payments/operations/top-up-attribution";
 import {
   releaseTopUpHold,
   settleTopUpsIntoSeatShareTx,

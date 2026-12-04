@@ -26,9 +26,12 @@ import type {
   OccurrenceOutcome,
 } from "@prisma/client";
 
-import { z } from "zod";
 import type { Tx } from "@/lib/prisma";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
+import {
+  handRefundPaidSchema,
+  topUpDoorKey,
+} from "@/lib/payments/operations/top-up-attribution";
 import { classEnrolmentFrom } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
@@ -581,28 +584,21 @@ export async function occurrenceRefundsPaise(
   );
 }
 
-/** The part of a hand refund that settled an owed marker first, as its Refund row records it (`settleOwedByHand`). */
-const handSettledMetaSchema = z.object({
-  settledOwed: z.object({ key: z.string(), settledPaise: z.number() }),
-});
-
 /**
  * What one payment already owes or got back for its own undelivered sessions:
- * refunds under those keys, a hand refund's share that settled such a marker
- * or paid a top-up held for such a key (`paidTowardSessionTopUps`, by refund
- * id), and the marker itself while no refund under its key is sent. An
- * incident's refund is a separate obligation.
+ * refunds under those keys, the part of a hand refund recorded as settling such
+ * a marker or paying a top-up held for such a key, and the marker itself while
+ * no refund under its key is sent. An incident's refund is a separate obligation.
  */
 export async function undeliveredSessionsOwedPaise(
   db: Pick<Tx, "refund" | "payment">,
   paymentId: string,
-  paidTowardSessionTopUps: ReadonlyMap<string, number>,
 ): Promise<number> {
   const ofSessions = (key: string | null | undefined): key is string =>
     !!key && returnsUndeliveredSessionsOf(key, paymentId);
   const refunds = await db.refund.findMany({
     where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
-    select: { id: true, dedupeKey: true, amountPaise: true, metadata: true },
+    select: { dedupeKey: true, amountPaise: true, metadata: true },
   });
   let paise = 0;
   for (const r of refunds) {
@@ -610,15 +606,15 @@ export async function undeliveredSessionsOwedPaise(
       paise += Number(r.amountPaise);
       continue;
     }
-    const hand = handSettledMetaSchema.safeParse(r.metadata);
+    const hand = handRefundPaidSchema.safeParse(r.metadata);
+    if (!hand.success) continue;
+    const { settledOwed, paysTopUps = [] } = hand.data;
     const settled =
-      hand.success && ofSessions(hand.data.settledOwed.key)
-        ? hand.data.settledOwed.settledPaise
-        : 0;
-    paise += Math.min(
-      Number(r.amountPaise),
-      settled + (paidTowardSessionTopUps.get(r.id) ?? 0),
-    );
+      settledOwed && ofSessions(settledOwed.key) ? settledOwed.settledPaise : 0;
+    const toppedUp = paysTopUps
+      .filter((t) => ofSessions(topUpDoorKey(t.ref, paymentId)))
+      .reduce((sum, t) => sum + t.paise, 0);
+    paise += Math.min(Number(r.amountPaise), settled + toppedUp);
   }
   const marker = await db.payment.findUnique({
     where: { id: paymentId },

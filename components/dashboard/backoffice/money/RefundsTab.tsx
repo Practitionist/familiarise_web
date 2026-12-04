@@ -79,6 +79,7 @@ function doorFor(item: NeedsHuman) {
       door: "issue" as const,
       paymentId,
       amountRupees:
+      topUpRef: item.holdRef ?? undefined,
         typeof item.amountPaise === "number"
           ? (item.amountPaise / 100).toFixed(2)
           : undefined,
@@ -125,6 +126,7 @@ export function RefundDoorsPanel() {
   // The dispute whose deducted figure an operator is recording, and what they typed.
   const [recording, setRecording] = useState<string | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
+    topUpRef?: string;
   const [takenEvidence, setTakenEvidence] = useState("");
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -259,7 +261,7 @@ export function RefundDoorsPanel() {
         )}
       </CardContent>
       <RefundDoorDialog
-        key={`${open?.door}-${open?.paymentId ?? ""}-${open?.occurrenceId ?? ""}`}
+        key={`${open?.door}-${open?.paymentId ?? ""}-${open?.occurrenceId ?? ""}-${open?.topUpRef ?? ""}`}
         door={open?.door ?? null}
         presetPaymentId={open?.paymentId}
         presetOccurrenceId={open?.occurrenceId}
@@ -277,6 +279,7 @@ export function RefundDoorsPanel() {
           onConfirm={async ({ reason }) => {
             await callOpsDoor("/api/admin/earnings/top-up-hold", {
               correlationId: releasing,
+        presetTopUpRef={open?.topUpRef}
               reason,
             });
             toast({ title: "Hold released" });

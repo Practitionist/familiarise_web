@@ -392,6 +392,8 @@ async function endEmptyDrive(
 export type OwedMarkerInput = {
   /** An operator's refund: it settles the payment's owed refund by hand. */
   settlesOwedByHand?: boolean;
+  /** The held top-up (its event key) an operator's refund pays after any owed refund it settles first. */
+  paysTopUp?: string;
   /** A marker drive: it refunds only while this marker still holds the payment as read. */
   owedMarker?: { key: string; amountPaise: number | null };
 };

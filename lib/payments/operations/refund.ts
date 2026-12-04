@@ -158,6 +158,7 @@ import {
   type RefundOwedMarker,
 } from "./refund-owed";
 import { type HandSettledOwed } from "./owed-refund-failure";
+import { paysTopUpsTx, type PaidTopUp } from "./top-up-attribution";
 
 import {
   applyCappedEarningReversal,
@@ -587,18 +588,21 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // Prisma error instead of being retried into the correct answer (either a
   // successful reservation or a typed AMOUNT_EXCEEDS_REFUNDABLE rejection).
   let settledOwed = null as HandSettledOwed | null;
+  let paysTopUps = null as PaidTopUp[] | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
+    ...(paysTopUps ? { paysTopUps } : {}),
   });
   const reserveRefund = () =>
     withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
           settledOwed = null;
+          paysTopUps = null;
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
           // outer computation EXACTLY (refunds + lost chargebacks): the outer
@@ -655,6 +659,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             kind: "amount",
             handPaise: requested,
             refundableBeforePaise: remainingNow,
+          });
+          paysTopUps = await paysTopUpsTx(tx, input.paymentId, input, {
+            handPaise: requested,
+            settled: settledOwed,
           });
 
           return tx.refund.create({

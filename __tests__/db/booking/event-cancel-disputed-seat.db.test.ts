@@ -47,6 +47,7 @@ import {
   stampRefundOwed,
 } from "../../../lib/payments/operations/refund-owed";
 import { disputeLostRefundKey } from "../../../lib/booking/dispute-freeze";
+import { paysTopUpsTx } from "../../../lib/payments/operations/top-up-attribution";
 import { releasedSeatOwedTx } from "../../../lib/payments/operations/event-refunds";
 import {
   hasDisputeShareToStamp,
@@ -636,8 +637,12 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       .filter((row) => row.paymentId === paymentId && row.amountPaise !== null)
       .map((row) => row.amountPaise);
 
-  /** The operator's refund door: a hand refund within the balance that settles any owed marker first, in one transaction. */
-  const operatorRefunds = (paymentId: string, handPaise: number) =>
+  /** The operator's refund door: a hand refund within the balance that settles any owed marker first and records the top-up it names, in one transaction. */
+  const operatorRefunds = (
+    paymentId: string,
+    handPaise: number,
+    paysTopUp?: string,
+  ) =>
     prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUniqueOrThrow({
         where: { id: paymentId },
@@ -650,6 +655,12 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         handPaise,
         refundableBeforePaise: balance,
       });
+      const paysTopUps = await paysTopUpsTx(
+        tx,
+        paymentId,
+        { settlesOwedByHand: true, paysTopUp },
+        { handPaise, settled },
+      );
       await tx.refund.create({
         data: {
           paymentId,
@@ -659,7 +670,10 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
           refundId: `rfnd_hand_${randomUUID()}`,
           dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
           paymentGateway: "RAZORPAY",
-          metadata: settled ? { settledOwed: settled } : {},
+          metadata: {
+            ...(settled ? { settledOwed: settled } : {}),
+            ...(paysTopUps ? { paysTopUps } : {}),
+          },
         },
       });
     });
@@ -681,8 +695,12 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       await handleDisputeUpdated(disputeId, "lost", null, null, TAKEN);
     }
     await sweepUntilSettled(paymentId);
-    for (const preset of await offeredOn(paymentId)) {
-      if (preset) await operatorRefunds(paymentId, preset);
+    const rows = (await readOwedAlreadyHeld()).filter(
+      (row) => row.paymentId === paymentId && row.amountPaise !== null,
+    );
+    for (const row of rows) {
+      if (row.amountPaise)
+        await operatorRefunds(paymentId, row.amountPaise, row.holdRef);
     }
   };
 
@@ -1129,29 +1147,6 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     expect(await keyedRefundsOf(seat.paymentId)).toEqual([
       [occurrenceRefundKey(voided, seat.paymentId), 100_000],
     ]);
-  });
-
-  it("no dispute: two voided sessions' 2,000, one owed and one held behind it, paid by the operator's offered hand refund before the ban: the ban's share is 4,000, 6,000 in all", async () => {
-    const host = await seedHost();
-    const cls = await seedClassUnderWay(host, OWNER);
-    const seat = await seatClassBuyer(cls, OWNER);
-    await hostEarning(host, seat.paymentId);
-    await voidOwed(cls.occurrenceIds[OWNER.delivered], seat.paymentId);
-    await voidOwed(cls.occurrenceIds[OWNER.delivered + 1], seat.paymentId, 15);
-    expect(await offeredOn(seat.paymentId)).toEqual([200_000]);
-    await operatorRefunds(seat.paymentId, 200_000);
-    expect((await markerOf(seat.paymentId)).refundOwedKey).toBeNull();
-    expect(await offeredOn(seat.paymentId)).toEqual([]);
-
-    const summary = await banSeatHolder(seat.paymentId);
-    expect(summary.failures).toEqual([]);
-    await retryEverything(seat.paymentId);
-    await retryEverything(seat.paymentId);
-
-    expect((await refundsOf(seat.paymentId)).sort((a, b) => a - b)).toEqual([
-      200_000, 400_000,
-    ]);
-    expect(await refundedPaise(seat.paymentId)).toBe(600_000);
   });
 
   it("no dispute: the session's 1,000 is settled by a hand refund that fails and is given back under its restored key before the ban: still 1,000 for the session and 5,000 for the ban's share", async () => {

@@ -26,8 +26,8 @@ import { OpsRefusal } from "./ops-refusal-error";
 import {
   TOP_UP_NETTED_PREFIX,
   TOP_UP_SETTLED_PREFIX,
-  topUpStatuses,
-} from "./needs-human";
+} from "@/lib/payments/operations/top-up-attribution";
+import { topUpStatuses } from "./needs-human";
 
 /**
  * In the transaction that records a released seat's share: every held top-up

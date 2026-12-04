@@ -1,0 +1,213 @@
+/**
+ * A hand refund that pays a held top-up records which top-up it paid, and a
+ * released seat's share counts only what is recorded: an ₹8,000 class seat,
+ * 2 of 8 sessions delivered, so ₹6,000 is undelivered.
+ */
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { seedUser } from "../seed";
+import { seedHost } from "./harness";
+import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
+import { refundedPaise } from "./harness-refunds";
+import { opsAdmin, refundDoor } from "./harness-edges";
+import { banLearner, sweepOwed } from "./harness-ban";
+
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("./harness-edges").opsAdminAuthMock(),
+);
+jest.mock("../../../lib/backoffice/money-limit", () =>
+  jest.requireActual("./harness-edges").moneyBudgetMock(),
+);
+jest.mock("../../../lib/payments/index", () => ({
+  __esModule: true,
+  createRefund: async (params: { amount: number }) => ({
+    refundId: `rfnd_dbtier_${randomUUID()}`,
+    amount: params.amount,
+    currency: "INR",
+    status: "SUCCEEDED" as const,
+  }),
+}));
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/novu/service", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/novu/stage-then-attempt", () =>
+  jest.requireActual("./harness-edges").noFlushMock(),
+);
+jest.mock("../../../lib/email/render", () => ({
+  __esModule: true,
+  renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+}));
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-edges").rateLimitMock(),
+);
+jest.mock("../../../lib/stream/access-revocation", () => ({
+  revokeRefundedSeatAccess: async () => undefined,
+}));
+
+import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
+import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
+import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
+import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
+
+const writer = jest.requireActual(
+  "../../../lib/payments/operations/booking-refund",
+) as typeof import("../../../lib/payments/operations/booking-refund");
+
+const CLASS = { price: 800_000, sessions: 8, delivered: 2 };
+
+beforeAll(async () => {
+  opsAdmin.id = (await seedUser("ADMIN")).userId;
+});
+beforeEach(() => {
+  refundDoor.refundBookingPayment.mockReset();
+  refundDoor.refundBookingPayment.mockImplementation(
+    writer.refundBookingPayment,
+  );
+});
+
+/** A class seat whose host has an earning the top-ups' holds can take. */
+async function seat() {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, CLASS);
+  const bought = await seatClassBuyer(cls, CLASS);
+  await prisma.consultantEarnings.create({
+    data: {
+      consultantProfileId: host.consultantProfileId,
+      paymentId: bought.paymentId,
+      grossAmount: BigInt(CLASS.price),
+      platformFeePaise: BigInt(160_000),
+      consultantSharePaise: BigInt(640_000),
+      cycleOrdinal: 0,
+      status: "PENDING",
+      holdUntil: null,
+    },
+  });
+  return { cls, ...bought };
+}
+
+/** Voids a past session as an outage and stamps its ₹1,000 owed, or holds it behind the refund already owed. */
+async function voidOwed(occurrenceId: string, paymentId: string, daysAgo: number) {
+  const startsAt = new Date(Date.now() - daysAgo * 86_400_000);
+  const voidedAt = new Date(startsAt.getTime() + 86_400_000);
+  await prisma.appointmentOccurrence.update({
+    where: { id: occurrenceId },
+    data: {
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 60 * 60_000),
+      completionStatus: "VOIDED",
+      outcome: "PLATFORM_OUTAGE",
+      outcomeAt: voidedAt,
+      voidedAt,
+    },
+  });
+  await prisma.$transaction((tx) =>
+    stampOwedOrHeld(tx, {
+      paymentId,
+      amountPaise: 100_000,
+      key: occurrenceRefundKey(occurrenceId, paymentId),
+      reason: "session voided by a platform outage",
+    }),
+  );
+}
+
+/** The held top-up rows Back Office offers on the payment, with their presets. */
+const offered = async (paymentId: string) =>
+  (await readOwedAlreadyHeld())
+    .filter((row) => row.paymentId === paymentId && row.amountPaise !== null)
+    .map((row) => ({ ref: row.holdRef, amountPaise: row.amountPaise }));
+
+/** The operator issues a held top-up row's preset through the issue door. */
+const issuePreset = (
+  paymentId: string,
+  row: { ref: string; amountPaise: number | null },
+) =>
+  issueRefund(
+    new NextRequest("https://x.test/api/admin/refunds/issue", {
+      method: "POST",
+      body: JSON.stringify({
+        paymentId,
+        amountPaise: row.amountPaise,
+        paysTopUp: row.ref,
+        idempotencyKey: randomUUID(),
+        reason: "the held session's top-up",
+      }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+
+const refundsOf = async (paymentId: string) =>
+  (
+    await prisma.refund.findMany({
+      where: { paymentId, status: { in: ["SUCCEEDED", "PENDING"] } },
+      orderBy: { createdAt: "asc" },
+      select: { dedupeKey: true, amountPaise: true, metadata: true },
+    })
+  ).map((r) => ({ ...r, amountPaise: Number(r.amountPaise) }));
+
+describe("a released seat's share counts only the top-up payments its refunds recorded", () => {
+  it("session 3's ₹1,000 paid, session 4's held, ₹500 goodwill through the support remedy's door, then a ban: ₹6,500 in all", async () => {
+    const { cls, userId, paymentId } = await seat();
+    await voidOwed(cls.occurrenceIds[2], paymentId, 16);
+    await voidOwed(cls.occurrenceIds[3], paymentId, 15);
+    await sweepOwed(paymentId);
+    // The support remedy's refund, as `executeApprovedRefund` sends it: it names no session.
+    await writer.refundBookingPayment({
+      paymentId,
+      amountPaise: 50_000,
+      reason: "Support remedy SR-1",
+      initiatedByUserId: opsAdmin.id,
+      dedupeKey: `case-recommendation:${randomUUID()}`,
+      keepSeat: true,
+      settlesOwedByHand: true,
+    });
+
+    const summary = await banLearner(userId);
+    expect(summary.failures).toEqual([]);
+    await sweepOwed(paymentId);
+    await sweepOwed(paymentId);
+
+    expect(
+      (await refundsOf(paymentId)).map((r) => [r.dedupeKey, r.amountPaise]),
+    ).toEqual([
+      [occurrenceRefundKey(cls.occurrenceIds[2], paymentId), 100_000],
+      [expect.stringMatching(/^case-recommendation:/), 50_000],
+      [expect.stringMatching(/^moderation:/), 500_000],
+    ]);
+    expect(await refundedPaise(paymentId)).toBe(650_000);
+    expect(await offered(paymentId)).toEqual([]);
+  });
+
+  it("two voided sessions' ₹2,000, one owed and one held behind it, paid by the operator's offered preset before the ban: the preset records the top-up and the share is ₹4,000, ₹6,000 in all", async () => {
+    const { cls, userId, paymentId } = await seat();
+    await voidOwed(cls.occurrenceIds[2], paymentId, 16);
+    await voidOwed(cls.occurrenceIds[3], paymentId, 15);
+    const [row] = await offered(paymentId);
+    expect(row.amountPaise).toBe(200_000);
+
+    const res = await issuePreset(paymentId, row);
+    expect(res.status).toBe(200);
+    const [preset] = await refundsOf(paymentId);
+    expect(preset.metadata).toMatchObject({
+      settledOwed: {
+        key: occurrenceRefundKey(cls.occurrenceIds[2], paymentId),
+        settledPaise: 100_000,
+      },
+      paysTopUps: [{ ref: row.ref, paise: 100_000 }],
+    });
+    expect(await offered(paymentId)).toEqual([]);
+
+    const summary = await banLearner(userId);
+    expect(summary.failures).toEqual([]);
+    await sweepOwed(paymentId);
+    await sweepOwed(paymentId);
+
+    expect((await refundsOf(paymentId)).map((r) => r.amountPaise)).toEqual([
+      200_000, 400_000,
+    ]);
+    expect(await refundedPaise(paymentId)).toBe(600_000);
+  });
+});
