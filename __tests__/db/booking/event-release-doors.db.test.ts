@@ -246,6 +246,31 @@ describe("a seat released before any session was delivered: the balance, whateve
   });
 });
 
+describe("a seat with an unrecorded refund while a lost dispute waits for the bank's figure", () => {
+  it("₹8,000, 2 of 8 delivered, ₹500 refunded with no record, ₹7,500 lost with no figure yet: the host's cancel leaves it to a person and stamps nothing", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, SHAPE);
+    const seat = await seatClassBuyer(cls, SHAPE);
+    await plainRefund(seat.paymentId, 50_000);
+    await prisma.dispute.create({
+      data: {
+        paymentId: seat.paymentId,
+        amountPaise: BigInt(750_000),
+        reason: "fraud",
+        status: "LOST",
+        disputeId: `disp_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+
+    expect((await hostCancels(host, cls.appointmentId)).status).toBe(200);
+
+    expect(await markerOf(seat.paymentId)).toBeNull();
+    expect(await operatorRows(seat.paymentId)).toBe(1);
+    expect(await refundedPaise(seat.paymentId)).toBe(50_000);
+  });
+});
+
 describe("a webinar seat with nothing else on the payment", () => {
   it("the host's cancel refunds it in full, as before", async () => {
     const webinar = await seedWebinar({ capacity: 10, price: 50_000 });

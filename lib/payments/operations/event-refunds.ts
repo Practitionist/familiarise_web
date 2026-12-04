@@ -1054,8 +1054,9 @@ function sizeReleasedSeatFrom(
   const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
   // With nothing delivered the share is the balance, whatever an earlier refund paid for.
   const nothingDelivered = deliveredHeld === 0;
+  // The same balance the share is stamped on, so a dispute still waiting for its figure does not hide the question.
   if (
-    balancePaise > 0 &&
+    owedBalancePaise(Number(payment.amount), payment) > 0 &&
     !nothingDelivered &&
     !refunds.every(purposeRecorded)
   ) {
