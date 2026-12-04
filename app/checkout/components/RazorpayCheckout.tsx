@@ -193,6 +193,8 @@ export default function RazorpayCheckout({
       }
       gatewayOpened = await openGateway(order);
     } catch (error) {
+      // An abort is the page's own doing (a navigation or unmount), so nothing is shown.
+      if (error instanceof Error && error.name === "AbortError") return;
       reportPaymentsError(error);
       onPaymentError({
         description:
@@ -213,18 +215,30 @@ export default function RazorpayCheckout({
     // instead of dead-ending; the stable idempotency key keeps the retry
     // dedupe-safe.
     if (!checkoutData) return null;
-    const response = await fetchCheckoutWithBusyRetry(
-      () =>
-        fetchWithIdentity("/api/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...checkoutData,
-            clientIdempotencyKey: attemptKey(checkoutData),
+    let response: Response;
+    try {
+      response = await fetchCheckoutWithBusyRetry(
+        () =>
+          fetchWithIdentity("/api/checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...checkoutData,
+              clientIdempotencyKey: attemptKey(checkoutData),
+            }),
           }),
-        }),
-      (waitSeconds, errorType) => toast(busyRetryToast(waitSeconds, errorType)),
-    );
+        (waitSeconds, errorType) =>
+          toast(busyRetryToast(waitSeconds, errorType)),
+      );
+    } catch (noAnswer) {
+      // The request may have reached the route and committed; the same key's retry resumes it.
+      if (!isOutcomeUnknown(noAnswer)) throw noAnswer;
+      onPaymentError({
+        outcome: "unknown",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      });
+      return null;
+    }
 
     if (!response.ok) {
       const refusal = await requireJsonResponse(

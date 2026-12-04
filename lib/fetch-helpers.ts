@@ -99,12 +99,15 @@ export const OUTCOME_UNKNOWN_MESSAGE =
   "The server didn't answer in time, so this may still have gone through. Check your dashboard before retrying.";
 
 /**
- * A 5xx with no sentence from the route: an edge 502/504 page or a function
- * crash, either of which can land before or after the commit. A 5xx that
- * carries the route's own sentence is the route's answer and stays as is.
+ * No answer at all (fetch rejects with a TypeError), or a 5xx with no sentence from the route
+ * (an edge 502/504 page, a function crash): any of them can land before or after the commit.
+ * A route's own 5xx sentence is its answer, and an abort is the page's own doing.
  */
-export function isOutcomeUnknown(error: ApiResponseError): boolean {
-  return error.status >= 500 && !error.fromServerBody;
+export function isOutcomeUnknown(error: unknown): boolean {
+  if (error instanceof ApiResponseError) {
+    return error.status >= 500 && !error.fromServerBody;
+  }
+  return error instanceof TypeError;
 }
 
 /** #1716 — 401 is reserved for a session that really ended; say so. */

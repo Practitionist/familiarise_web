@@ -129,6 +129,92 @@ it("class, webinar and subscription checkouts read an edge 504 as still confirmi
   expectStillConfirming(shown[0]);
 });
 
+it("no answer at all on the first checkout call reads as still confirming, and the next press reuses the key", async () => {
+  const fetchMock = jest
+    .fn()
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce(orderMinted);
+  global.fetch = fetchMock as unknown as typeof fetch;
+  process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
+  Object.assign(window, {
+    Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
+  });
+  const handlers = createRazorpayCheckoutHandlers(toast);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <RazorpayCheckout
+        checkoutData={checkoutData}
+        onPaymentSuccess={handlers.onPaymentSuccess}
+        onPaymentError={handlers.onPaymentError}
+      />,
+    ),
+  );
+  const press = () =>
+    act(async () => container.querySelector("button")?.click());
+  await press();
+  expect(shown).toHaveLength(1);
+  expectStillConfirming(shown[0]);
+
+  await press();
+  act(() => root.unmount());
+  const keys = fetchMock.mock.calls.map(
+    ([, init]) =>
+      (
+        JSON.parse((init as RequestInit).body as string) as {
+          clientIdempotencyKey: string;
+        }
+      ).clientIdempotencyKey,
+  );
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+});
+
+it("an abort the page itself caused shows nothing", async () => {
+  global.fetch = jest
+    .fn()
+    .mockRejectedValueOnce(
+      new DOMException("The operation was aborted.", "AbortError"),
+    ) as unknown as typeof fetch;
+  const onPaymentError = jest.fn();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <RazorpayCheckout
+        checkoutData={checkoutData}
+        onPaymentSuccess={jest.fn()}
+        onPaymentError={onPaymentError}
+      />,
+    ),
+  );
+  await act(async () => container.querySelector("button")?.click());
+  act(() => root.unmount());
+  expect(onPaymentError).not.toHaveBeenCalled();
+});
+
+it("a price change is the route's answer, never an unknown outcome", async () => {
+  const error = await pressPay([
+    {
+      ok: false,
+      status: 409,
+      headers: { get: () => "application/json" },
+      json: async () => ({
+        error: "The price changed.",
+        errorType: "DISCOUNT_ERROR",
+        code: "DISCOUNT_PRICE_CHANGED",
+        newTotalPaise: 117_941,
+        currency: "INR",
+        discountRemoved: true,
+        totalUnchanged: false,
+      }),
+    },
+  ]);
+  expect(error.outcome).toBeUndefined();
+  expect(error.body).toMatchObject({ code: "DISCOUNT_PRICE_CHANGED" });
+});
+
 it("the mock-pay checkout reads an edge 504 as still confirming", async () => {
   global.fetch = jest
     .fn()
