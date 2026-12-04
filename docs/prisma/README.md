@@ -83,7 +83,8 @@ commit started before the setting was visible, and a cutoff taken at the start
 would miss it. Then confirm that no client backend on the database is older:
 `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND backend_start < '<cutoff>'`
 returns 0. Run it as a role that sees every backend's details, such as a
-superuser, the database owner or a member of `pg_read_all_stats`. Another
+superuser or a member of `pg_read_all_stats`, or the role those backends log in
+as (owning the database is not enough). Another
 role still sees the rows of other roles' backends but with `backend_start` and
 `backend_type` hidden, so the count reads 0 whatever is open. Only then does
 the sampled pass stand for every pooled session. On a
