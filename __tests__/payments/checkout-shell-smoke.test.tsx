@@ -580,4 +580,29 @@ describe("a discount code that changed before the order was created", () => {
     expect(screen.queryByText("SAVE10")).toBeNull();
     expect(mockPay.presses).toHaveLength(2);
   });
+
+  it("does not bring an old notice back when the buyer removes the code and applies it again", async () => {
+    await renderWithCodeApplied();
+    codeWorth(4_998);
+    mockPay.refusals.push(priceChanged(112_043, false));
+    fireEvent.click(button("Pay with Razorpay"));
+    await screen.findByText("The price changed. New total ₹1,120.43.");
+    await waitFor(() => expect(button("Remove")).toBeEnabled());
+
+    fireEvent.click(button("Remove"));
+    expect(
+      screen.queryByRole("button", { name: "Confirm and pay" }),
+    ).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("Enter discount code"), {
+      target: { value: "save10" },
+    });
+    fireEvent.click(button("Apply"));
+
+    expect(await screen.findByText("SAVE10")).toBeTruthy();
+    expect(await screen.findByText("₹1,120.43")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Confirm and pay" }),
+    ).toBeNull();
+    expect(button("Pay with Razorpay")).toBeEnabled();
+  });
 });

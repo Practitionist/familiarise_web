@@ -816,10 +816,12 @@ export function PlanCheckoutShell({
           </>
         )}
         <Separator className="bg-border" />
+        {/* The buyer changing the code ends a standing quote, so it cannot return for that code later. */}
         <DiscountCodeField
           discount={discount}
           formatPrice={formatPriceExact}
           listPricePaise={adapter.basePricePaise}
+          onBuyerEdit={() => setRequoted(null)}
         />
         {!isFree && (
           <>

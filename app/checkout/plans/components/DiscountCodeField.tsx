@@ -171,11 +171,14 @@ export function DiscountCodeField({
   discount,
   formatPrice,
   listPricePaise,
+  onBuyerEdit,
 }: Readonly<{
   discount: DiscountCodeState;
   formatPrice: (paise: number) => string;
   /** The list price, so a percentage code capped below its face value says so. */
   listPricePaise?: number;
+  /** Runs when the buyer applies or removes a code themselves, before it takes effect. */
+  onBuyerEdit?: () => void;
 }>) {
   const { applied, error } = discount;
   const label = applied
@@ -199,7 +202,10 @@ export function DiscountCodeField({
         />
         <Button
           variant="outline"
-          onClick={() => void discount.apply()}
+          onClick={() => {
+            onBuyerEdit?.();
+            void discount.apply();
+          }}
           disabled={
             discount.isApplying || applied !== null || !discount.input.trim()
           }
@@ -227,7 +233,10 @@ export function DiscountCodeField({
             variant="ghost"
             size="sm"
             className="shrink-0 text-green-700 hover:text-green-800"
-            onClick={discount.remove}
+            onClick={() => {
+              onBuyerEdit?.();
+              discount.remove();
+            }}
             disabled={discount.isApplying}
           >
             Remove
