@@ -17,10 +17,10 @@ import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { transitionSlotsInChunks } from "@/lib/booking/slot-release";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 
-// #833 — hours, not days: gateway orders expire well inside a day, so a
-// 7-day hold locked users out of rebooking for most of a week. 24h keeps
-// margin over Payment.expiresAt and the 2-hourly cron cadence; the parent
-// status guard below still protects requests under consultant review.
+// Hours, not days: gateway orders expire well inside a day, and a longer hold
+// keeps a learner from rebooking the time. 24h keeps margin over
+// Payment.expiresAt and the 15-minute job cadence; the parent status guard
+// below still protects requests under consultant review.
 const TENTATIVE_EXPIRATION_HOURS = 24;
 
 const REVIEWING = ["PENDING", "APPROVED_PENDING_PAYMENT"] as const;
@@ -126,11 +126,11 @@ const MAX_SLOTS_PER_RUN = 5000;
  * per row. The write stamps `deletedAt`, which takes the row out of the cohort
  * the next read collects, so a smaller cap is a budget and not a drop.
  */
-// #476 — locked at the core so every entry (GH Actions / HTTP) shares one
-// mutual exclusion; fail-closed: this releases holds and blocks rebooking, so
-// a silent unlocked double-run under a Redis outage is worse than a missed
-// 2-hourly tick (#1859 M-P0-11). The release itself stays CAS-guarded (#829),
-// the lock is what collapses the double-fire to a single run.
+// Locked at the core so every caller shares one mutual exclusion; fail-closed:
+// this releases holds and blocks rebooking, so a silent unlocked double-run
+// under a Redis outage is worse than a missed 15-minute tick. The release
+// itself stays CAS-guarded; the lock is what collapses a double-fire to a
+// single run.
 export async function cleanupTentativeOccurrences(opts?: {
   maxPerRun?: number;
 }): Promise<TentativeSlotCleanupResult> {
