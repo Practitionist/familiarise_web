@@ -294,13 +294,17 @@ function fakeTx(opts: {
       ),
     },
     refund: {
-      findMany: jest.fn(async (args: { where: { dedupeKey?: unknown } }) => {
-        const key = args.where.dedupeKey as { startsWith?: string } | undefined;
-        if (key?.startsWith?.startsWith("class-end:cls-1:")) {
-          return opts.classEndRefunds ?? [];
-        }
-        return [];
-      }),
+      // The class's paid-back read asks for its class-end and admin whole-event refunds together.
+      findMany: jest.fn(
+        async (args: {
+          where: { OR?: { dedupeKey?: { startsWith?: string } }[] };
+        }) =>
+          args.where.OR?.some(
+            (o) => o.dedupeKey?.startsWith === "class-end:cls-1:",
+          )
+            ? (opts.classEndRefunds ?? [])
+            : [],
+      ),
     },
     referralCreditUsage: {
       findMany: jest.fn(async () => [{ paymentId: "pay-c", amount: 10_000 }]),
