@@ -347,3 +347,25 @@ export async function handRefundRecordedAs(
     },
   });
 }
+
+/** An operator already returned `paise` of the seat's referral credit: the usage drops by it and a ₹0 credit refund row records it. */
+export async function creditPartlyReturned(paymentId: string, paise: number) {
+  await prisma.referralCreditUsage.updateMany({
+    where: { paymentId },
+    data: {
+      amount: { decrement: BigInt(paise) },
+      restoredAmount: BigInt(paise),
+    },
+  });
+  await prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(0),
+      status: "SUCCEEDED",
+      refundId: `credits_${randomUUID()}`,
+      dedupeKey: `ops:credit:${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      metadata: { source: "free-credit" },
+    },
+  });
+}

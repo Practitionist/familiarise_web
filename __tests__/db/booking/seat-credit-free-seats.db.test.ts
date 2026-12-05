@@ -8,16 +8,24 @@
  *  - A `free_` seat that spent no credit (a 100 % discount code) owes nothing
  *    either: no item, the "nothing was paid" answer and preview, and never a
  *    promise of credits back.
+ *  - A credit seat an operator already returned in part cannot be restored
+ *    whole again: the quote says support decides, the leave answers
+ *    `PARTIAL_CREDIT`, and its commit writes the one item.
  */
 import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "./harness";
 import { seedClassUnderWay, type ClassShape } from "./harness-class-series";
+import {
+  SeatReleaseAnswerSchema,
+  seatReleaseSentence,
+} from "../../../lib/events/removal-result";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { shownSeatTerms } from "./harness-seat-leave";
 import {
   asHost,
   asLearner,
+  creditPartlyReturned,
   DAY_MS,
   freeIntentSeat,
   leftForAPerson,
@@ -232,5 +240,50 @@ describe("a `free_` seat that spent no credit (a 100 % discount), ₹8,000 list 
       items: 0,
       refundCalls: 0,
     });
+  });
+});
+
+it("leaving a class seat that spent ₹8,000 of credit, ₹1,000 of it already returned, before anything is delivered: support decides, one item, no refund call", async () => {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, {
+    price: 800_000,
+    sessions: 8,
+    delivered: 0,
+  });
+  const seat = await freeIntentSeat(cls.appointmentId, 800_000, 800_000, 8);
+  await creditPartlyReturned(seat.paymentId, 100_000);
+  const ref = {
+    kind: "class" as const,
+    eventId: cls.classId,
+    userId: seat.userId,
+  };
+  const shown = await shownSeatTerms(ref);
+  expect(shown).toEqual({
+    expectedRefundPaise: 0,
+    expectedCreditRestoresInFull: false,
+    expectedPaid: true,
+    expectedSupportDecides: true,
+  });
+
+  const left = await send(
+    asLearner(seat.userId),
+    "class",
+    cls.classId,
+    seat.userId,
+    shown,
+  );
+
+  expect(left).toEqual({
+    status: 200,
+    body: { removed: true, refund: null, supportReason: "PARTIAL_CREDIT" },
+  });
+  expect(
+    seatReleaseSentence(SeatReleaseAnswerSchema.parse(left.body), "learner"),
+  ).toBe(
+    "You paid with credits, and credits for part of a class can't be returned automatically, so our support team will return the credits for the sessions you haven't had.",
+  );
+  expect(await leftForAPerson(seat.paymentId)).toEqual({
+    items: 1,
+    refundCalls: 0,
   });
 });

@@ -6,12 +6,13 @@
 import type { Tx } from "@/lib/prisma";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
+  creditSeatState,
   previewReleasedSeatShare,
+  recordPartialCreditTx,
   releasedSeatShareTx,
   type ReleasedSeatShare,
 } from "@/lib/payments/operations/event-refunds";
 import type { SeatLeaveClick, SeatSupportReason } from "@/schemas/seat-leave";
-import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { seatLedger } from "./class-series";
 import { seatCarriesMoney } from "./pending-void-gate";
@@ -74,8 +75,8 @@ export async function sizeSeatLeaveTx(
     return { plan, terms: NOTHING_PAID, supportReason: null, settled: null };
   }
   if (isFreeCreditIntent(payment.paymentIntent)) {
-    const settled = await creditSeatOwesNothing(tx, { ...args, payment });
-    if (settled) return settled;
+    const sized = await creditSeatSizing(tx, { ...args, payment });
+    if (sized) return sized;
   }
   const seatArgs = {
     appointmentId: args.appointmentId,
@@ -138,9 +139,11 @@ export type SizedSeatLeave = {
  * The credits rail returns only referral credit the seat spent and has not had
  * back, for sessions it has not had. A `free_` seat that spent none (a 100 %
  * discount) was not paid for; one whose every held session was delivered owes
- * nothing. Either way nothing is refunded and no one is asked.
+ * nothing; neither asks anyone. One already returned in part cannot be
+ * restored whole again, so a person returns the rest and the commit writes
+ * their item. Null leaves the seat to the released-seat share.
  */
-async function creditSeatOwesNothing(
+async function creditSeatSizing(
   tx: Tx,
   args: {
     appointmentId: string;
@@ -152,11 +155,14 @@ async function creditSeatOwesNothing(
       sessionsPurchased: number | null;
     };
     at: Date;
+    cause: string;
+    write: boolean;
   },
 ): Promise<SizedSeatLeave | null> {
   const { payment, plan } = args;
   const zero: SeatRefundPlan = { amountPaise: 0, sessions: plan.sessions };
-  if ((await creditStillUsedPaise(tx, payment.id)) <= 0) {
+  const credit = await creditSeatState(tx, payment.id);
+  if (credit.stillUsedPaise <= 0) {
     return {
       plan: zero,
       terms: NOTHING_PAID,
@@ -175,18 +181,29 @@ async function creditSeatOwesNothing(
     args.at,
   );
   const delivered = plan.deliveredHeld ?? ledger.deliveredHeld;
-  if (ledger.heldCount === 0 || delivered < ledger.heldCount) return null;
+  if (ledger.heldCount > 0 && delivered >= ledger.heldCount) {
+    return {
+      plan: zero,
+      terms: { ...NOTHING_PAID, paid: true },
+      supportReason: null,
+      settled: "DELIVERED",
+    };
+  }
+  if (!credit.claimed) return null;
+  if (args.write) {
+    await recordPartialCreditTx(tx, {
+      paymentId: payment.id,
+      appointmentId: args.appointmentId,
+      delivered,
+      cause: args.cause,
+      partlyReturned: true,
+    });
+  }
   return {
     plan: zero,
-    terms: {
-      refundPaise: 0,
-      refundPct: 0,
-      creditRestoresInFull: false,
-      paid: true,
-      supportDecides: false,
-    },
-    supportReason: null,
-    settled: "DELIVERED",
+    terms: { ...NOTHING_PAID, paid: true, supportDecides: true },
+    supportReason: "PARTIAL_CREDIT",
+    settled: null,
   };
 }
 

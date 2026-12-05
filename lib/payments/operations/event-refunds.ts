@@ -845,19 +845,11 @@ export async function releasedSeatSharesTx(
         shares.set(paymentId, { kind: "owe", amountPaise: null });
         continue;
       }
-      await recordSystemEvent({
-        db: tx,
-        strict: true,
-        category: "BOOKING",
-        severity: "WARN",
-        message: `Credit seat ${paymentId} needs a partial credit return`,
-        context: {
-          paymentId,
-          appointmentId: seat.appointmentId,
-          delivered: sized.deliveredHeld,
-          cause: seat.cause,
-        },
-        correlationId: `partial-credit:${paymentId}`,
+      await recordPartialCreditTx(tx, {
+        paymentId,
+        appointmentId: seat.appointmentId,
+        delivered: sized.deliveredHeld,
+        cause: seat.cause,
       });
       shares.set(paymentId, { kind: "none" });
     } else if (sized.kind === "unrecorded") {
@@ -885,6 +877,29 @@ export async function releasedSeatSharesTx(
   // One unit, one obligation: an unpaid held top-up for a seat's own undelivered sessions is inside its share.
   await settleTopUpsIntoSeatSharesTx(tx, money, returnsUndeliveredSessionsOf);
   return shares;
+}
+
+/** The one operator item for a credit seat a person returns in part, written in the caller's commit. */
+export async function recordPartialCreditTx(
+  tx: Tx,
+  context: {
+    paymentId: string;
+    appointmentId: string;
+    delivered: number;
+    cause: string;
+    /** An operator already returned part of the credit. */
+    partlyReturned?: true;
+  },
+): Promise<void> {
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "BOOKING",
+    severity: "WARN",
+    message: `Credit seat ${context.paymentId} needs a partial credit return`,
+    context,
+    correlationId: `partial-credit:${context.paymentId}`,
+  });
 }
 
 /** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
@@ -1734,8 +1749,14 @@ async function creditSeatStates(
   );
 }
 
-async function creditSeatState(paymentId: string) {
-  const states = await creditSeatStates(prisma, [paymentId]);
+/**
+ * Whether a credit seat already has a live refund (credit returned whole or in
+ * part), and how much credit it still holds: a claimed seat cannot be restored
+ * whole again. The refund door's credit branch and the seat leave's quote and
+ * commit read this one check.
+ */
+export async function creditSeatState(db: PrismaLike, paymentId: string) {
+  const states = await creditSeatStates(db, [paymentId]);
   return states.get(paymentId) ?? { claimed: false, stillUsedPaise: 0 };
 }
 
@@ -1766,7 +1787,7 @@ async function creditSeatRefund(
     (args.initiatedBy ?? "organiser") === "organiser" || args.mode === "full";
   // After an ops partial return the rail would refuse as "already refunded"
   // and the rest would be lost silently; queue it for the credit door instead.
-  const state = await creditSeatState(paymentId);
+  const state = await creditSeatState(prisma, paymentId);
   if (whole && state.claimed) {
     if (state.stillUsedPaise > 0) {
       await escalatePartialCredit(paymentId, {
