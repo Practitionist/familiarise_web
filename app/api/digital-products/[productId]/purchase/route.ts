@@ -4,7 +4,7 @@
  * handleDigitalProductPurchaseSuccess, idempotent per gatewayOrderId.
  */
 import { refusalJson } from "@/lib/errors/refusal-json";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -29,10 +29,15 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { parseRequestBody } from "@/lib/api/parse";
 import { purchaseDigitalProductSchema } from "@/schemas/digital-products";
+import {
+  EXPERT_VIA_COOKIE,
+  parseViaToken,
+} from "@/lib/referrals/attribution-token-shape";
+import { resolveExpertSource } from "@/lib/referrals/attribution";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
-export async function POST(request: Request, { params }: RouteParams) {
+export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const auth = await requireApiAuth();
     if (auth.error) return auth.error;
@@ -74,13 +79,25 @@ export async function POST(request: Request, { params }: RouteParams) {
     const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
-    const [customerId, { buyerCountry, derived }] = await Promise.all([
-      savedCardCustomerId(buyerId),
-      deriveDigitalProductChargeForBuyer({
-        pricePaise: sale.product.pricePaise,
-        buyerId,
-      }),
-    ]);
+    const sellerProfileId = sale.product.consultantProfileId;
+    const [customerId, { buyerCountry, derived }, attributionSource] =
+      await Promise.all([
+        savedCardCustomerId(buyerId),
+        deriveDigitalProductChargeForBuyer({
+          pricePaise: sale.product.pricePaise,
+          buyerId,
+        }),
+        // An expert's product takes the own-link fee for a buyer the expert brought; an organisation's keeps its rate card.
+        sellerProfileId
+          ? resolveExpertSource(prisma, {
+              buyerUserId: buyerId,
+              consultantProfileId: sellerProfileId,
+              viaToken: parseViaToken(
+                request.cookies.get(EXPERT_VIA_COOKIE)?.value,
+              ),
+            }).then((source) => source ?? "MARKETPLACE")
+          : null,
+      ]);
 
     // Read, mint and create under one lock so a second caller resumes, never re-mints.
     const outcome = await lockDigitalProductPurchase(
@@ -178,6 +195,7 @@ export async function POST(request: Request, { params }: RouteParams) {
                 amountPaise: derived.amount,
                 status: "PENDING",
                 refundWindowAcknowledgedAt: acknowledgedAt,
+                attributionSource,
               },
               select: { id: true },
             });
