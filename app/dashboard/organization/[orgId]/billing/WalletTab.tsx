@@ -215,7 +215,11 @@ async function fetchTopUpStatus(
     `/api/organizations/${orgId}/billing-account/wallet/top-ups/${topUpId}`,
   );
   if (!res.ok) return null;
-  return topUpStatusResponseSchema.parse(await res.json()).topUp;
+  // A cut or unreadable answer settles nothing; the caller keeps waiting.
+  const parsed = topUpStatusResponseSchema.safeParse(
+    await res.json().catch(() => null),
+  );
+  return parsed.success ? parsed.data.topUp : null;
 }
 
 /** Drives the server-side confirmation from the Checkout response; the webhook stays the backstop. */
