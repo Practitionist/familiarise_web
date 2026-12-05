@@ -12,7 +12,6 @@
  * bypass that extension and go through `sumPaise`. Dates stay raw `Date`.
  */
 
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import prisma from "@/lib/prisma";
 import { liveParticipant } from "@/lib/booking/participants";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
@@ -31,6 +30,7 @@ import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
 import { getConsultantResponseRate } from "@/lib/booking/response-rate";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { toPlain } from "@/lib/data/serialize";
+import { calendarDayOf, dayStartInstant } from "@/lib/time/grid-zone";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
 import {
   readConsultantNeedsYou,
@@ -379,15 +379,18 @@ type DashboardAppointment = Prisma.Result<
 // Shared Read
 // =============================================================================
 
-/** Midnight today and on the 1st of this month, on the consultant's own clock. */
+/** The first instant of today and of the 1st of this month, on the consultant's own clock. */
 export function homeBoundaries(
   now: Date,
   zone: string,
 ): { startOfToday: Date; startOfMonth: Date } {
-  const day = formatInTimeZone(now, zone, "yyyy-MM-dd");
+  const today = calendarDayOf(now, zone);
   return {
-    startOfToday: fromZonedTime(`${day}T00:00:00`, zone),
-    startOfMonth: fromZonedTime(`${day.slice(0, 7)}-01T00:00:00`, zone),
+    startOfToday: dayStartInstant(today, zone),
+    startOfMonth: dayStartInstant(
+      new Date(today.getFullYear(), today.getMonth(), 1, 12),
+      zone,
+    ),
   };
 }
 
