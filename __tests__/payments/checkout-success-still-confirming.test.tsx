@@ -396,6 +396,27 @@ describe("checkout-success terminal states", () => {
     );
   });
 
+  it("renders the identical card for a 403 and a 404, so the buyer learns nothing about whose order it is", async () => {
+    const cardFor = async (status: number, body: Record<string, unknown>) => {
+      global.fetch = jest.fn(async () =>
+        verifyAnswer(status, body),
+      ) as unknown as typeof fetch;
+      await act(async () => {
+        root.render(<CheckoutSuccessPage key={status} />);
+      });
+      await step(0);
+      return container.innerHTML;
+    };
+
+    const forbidden = await cardFor(403, {
+      error: "Unauthorized access to payment",
+    });
+    const missing = await cardFor(404, { error: "Payment not found" });
+
+    expect(forbidden).toContain("We could not show this payment here");
+    expect(missing).toBe(forbidden);
+  });
+
   // Each answer is what the status route returns on Postgres (late-capture-status-answer.db.test.ts).
   describe("a payment that lands after its hold expired", () => {
     const holdExpiredCopy = (took: string) =>

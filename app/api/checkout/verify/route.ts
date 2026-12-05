@@ -199,12 +199,30 @@ export async function GET(req: NextRequest) {
     // Find payment record with appointment details
     let payment = await loadVerifyPayment(paymentIntent);
 
+    // The buyer reads one card for both refusals; this line tells staff which one it was (ids only).
     if (!payment) {
+      console.warn(
+        JSON.stringify({
+          event: "checkout.verify.refused",
+          reason: "ORDER_NOT_FOUND",
+          orderId: paymentIntent,
+          userId: session.user.id,
+        }),
+      );
       return NextResponse.json({ error: "Payment not found" }, { status: 404 });
     }
 
     // Verify the payment belongs to the authenticated user
     if (payment.userId !== session.user.id) {
+      console.warn(
+        JSON.stringify({
+          event: "checkout.verify.refused",
+          reason: "ORDER_OF_ANOTHER_ACCOUNT",
+          orderId: paymentIntent,
+          paymentId: payment.id,
+          userId: session.user.id,
+        }),
+      );
       return NextResponse.json(
         { error: "Unauthorized access to payment" },
         { status: 403 },
