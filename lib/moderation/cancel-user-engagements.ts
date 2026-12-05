@@ -808,17 +808,19 @@ async function casCancelGroupEvent(
         if (err instanceof IllegalTransitionError) return null;
         throw err;
       }
-      // Every seat the ban refunds is stamped owed in the cancel commit.
+      // Every seat the ban refunds is stamped owed in the cancel commit, sized at the instant its sessions are released.
+      const releasedAt = new Date();
       const plans = await stampWholeEventRefundsOwed(tx, {
         kind: isWebinar ? "webinar" : "class",
         eventId,
         reason: GROUP_EVENT_REFUND_REASON,
         ledgers: ledgers ?? undefined,
+        releasedAt,
       });
       await releaseEngagementOccurrences(
         tx,
         { appointment: eventScope },
-        new Date(),
+        releasedAt,
         audit,
       );
       return plans;
@@ -952,7 +954,7 @@ async function cancelGroupEvent(
     eventId,
     GROUP_EVENT_REFUND_REASON,
     ctx.initiatedByUserId,
-    { ledgers: seriesLedgers ?? undefined, plans },
+    { plans },
   );
   ctx.summary.refundsIssued += eventRefund.refundsIssued;
   ctx.summary.refundedPaise += eventRefund.refundedPaise;

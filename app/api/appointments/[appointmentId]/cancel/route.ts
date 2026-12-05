@@ -1253,6 +1253,8 @@ export async function POST(
                       eventId,
                       reason: eventRefundReason,
                       ledgers: seriesLedgers,
+                      // Each seat is released below at this instant.
+                      releasedAt: cancellationData.cancelledAt,
                     })
                   : null;
 
@@ -1453,13 +1455,13 @@ export async function POST(
     // were stamped owed in the cancel commit, and this drives a bounded bite of
     // them now, leaving the rest to the retry sweep.
     let eventRefund: WholeEventRefundSummary | null = null;
-    if (eventKind && eventId) {
+    if (eventKind && eventId && eventPlans) {
       eventRefund = await refundWholeEventPayments(
         eventKind,
         eventId,
         eventRefundReason,
         session.user.id,
-        { plans: eventPlans ?? undefined },
+        { plans: eventPlans },
       );
     }
 

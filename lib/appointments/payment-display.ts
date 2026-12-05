@@ -306,3 +306,18 @@ export function refundRailLine(
     ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.`
     : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.`;
 }
+
+/**
+ * A whole-event cancel's line for the paid seats support decides, because an
+ * earlier refund on their payment does not say what it was for; "more" only
+ * when other attendees are refunded. Empty when there are none.
+ */
+export function supportDecidedSeatsLine(
+  supportSeats: number,
+  refundedAttendees: number,
+): string {
+  if (supportSeats <= 0) return "";
+  const more = refundedAttendees > 0 ? " more" : "";
+  const who = supportSeats === 1 ? "attendee" : "attendees";
+  return `Our support team decides the refund for ${supportSeats}${more} ${who}, because an earlier refund on their payment does not say what it was for.`;
+}
