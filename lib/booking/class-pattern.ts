@@ -101,9 +101,6 @@ export function projectPattern(
   notBeforeMs = 0,
 ): Date[] {
   const [y, m, d] = pattern.startDate.split("-").map(Number);
-  const rows = [...pattern.rows].sort(
-    (a, b) => a.weekday - b.weekday || a.startMinutes - b.startMinutes,
-  );
   const starts: Date[] = [];
   for (
     let offset = 0;
@@ -112,14 +109,20 @@ export function projectPattern(
   ) {
     // A local-noon date only names the calendar day; its fields are read, never its instant.
     const day = new Date(y, m - 1, d + offset, 12);
-    for (const row of rows) {
-      if (row.weekday !== day.getDay() || starts.length >= count) continue;
-      const start = cellInstant(
-        day,
-        Math.floor(row.startMinutes / 60),
-        row.startMinutes % 60,
-        pattern.zone,
-      );
+    // A skipped time moves forward and can pass a later row, so order the day by instant.
+    const dayStarts = pattern.rows
+      .filter((row) => row.weekday === day.getDay())
+      .map((row) =>
+        cellInstant(
+          day,
+          Math.floor(row.startMinutes / 60),
+          row.startMinutes % 60,
+          pattern.zone,
+        ),
+      )
+      .sort((a, b) => a.getTime() - b.getTime());
+    for (const start of dayStarts) {
+      if (starts.length >= count) break;
       // The allocator holds only whole UTC half-hours.
       if (start.getTime() % ATOM_MS !== 0) continue;
       if (start.getTime() < notBeforeMs) continue;

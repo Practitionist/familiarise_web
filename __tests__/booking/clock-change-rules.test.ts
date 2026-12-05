@@ -22,6 +22,7 @@ import {
   capWeekSpans,
   santiagoWeek,
   searchDaySpans,
+  springReorder,
 } from "../fixtures/clock-change-probe";
 
 const TSX = join(process.cwd(), "node_modules/.bin/tsx");
@@ -33,6 +34,11 @@ const PROBE = `
 `;
 
 const EXPECTED = {
+  // Sun 14 Mar 2027 in New York: 03:00 EDT (07:00Z) comes before the moved 02:30 (07:30Z).
+  springReorder: {
+    one: ["2027-03-14T07:00:00.000Z"],
+    two: ["2027-03-14T07:00:00.000Z", "2027-03-14T07:30:00.000Z"],
+  },
   // A cap's day runs from the first instant of the day to the next day's: Santiago's
   // skipped midnight is 04:00Z (01:00 -03), Havana's repeated one the first (04:00Z).
   capDaySpans: {
@@ -162,4 +168,8 @@ it("spans a cap's week from its Sunday's first instant to the next Sunday's", ()
 
 it("searches a typed date from its first instant to the next day's", () => {
   expect(searchDaySpans()).toEqual(EXPECTED.searchDaySpans);
+});
+
+it("takes a day's sessions in time order before counting them", () => {
+  expect(springReorder()).toEqual(EXPECTED.springReorder);
 });

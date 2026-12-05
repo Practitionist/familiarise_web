@@ -103,8 +103,31 @@ export function searchDaySpans() {
   };
 }
 
+/** Two Sunday rows in New York from Sun 14 Mar 2027, when 02:00–03:00 is skipped. */
+function newYorkSpring(minutes: number[], count: number) {
+  return iso(
+    projectPattern(
+      {
+        startDate: "2027-03-14",
+        rows: minutes.map((startMinutes) => ({ weekday: 0, startMinutes })),
+        zone: "America/New_York",
+      },
+      count,
+    ),
+  );
+}
+
+/** 02:30 moves to 03:30 EDT, after a 03:00 row: the day's starts come in time order. */
+export function springReorder() {
+  return {
+    one: newYorkSpring([150, 180], 1),
+    two: newYorkSpring([150, 180], 2),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    springReorder: springReorder(),
     searchDaySpans: searchDaySpans(),
     capWeekSpans: capWeekSpans(),
     capDaySpans: capDaySpans(),
