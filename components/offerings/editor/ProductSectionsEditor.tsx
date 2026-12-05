@@ -58,6 +58,12 @@ function SectionCard({
         value={title}
         maxLength={TITLE_MAX}
         onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter saves this title and never reaches the offering editor's form.
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          if (changed && !busy) onRename(trimmed);
+        }}
         className="h-8 min-w-0 flex-1"
       />
       {changed && (
@@ -180,6 +186,10 @@ export function ProductSectionsEditor({
     add.isPending || rename.isPending || reorder.isPending || remove.isPending;
   const full = sections.length >= DIGITAL_PRODUCT_MAX_SECTIONS;
   const trimmed = newTitle.trim();
+  const canAdd = !busy && !full && trimmed.length > 0;
+  const addSection = () => {
+    if (canAdd) add.mutate({ title: trimmed });
+  };
   const move = (index: number, delta: -1 | 1) => {
     const ids = sections.map((s) => s.id);
     const target = index + delta;
@@ -215,13 +225,8 @@ export function ProductSectionsEditor({
           ))}
         </ul>
       )}
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (trimmed) add.mutate({ title: trimmed });
-        }}
-      >
+      {/* Not a form: the Files slot already sits inside the offering editor's form. */}
+      <div className="flex items-center gap-2">
         <Input
           aria-label="New section title"
           placeholder={full ? "Section limit reached" : "New section title"}
@@ -229,19 +234,25 @@ export function ProductSectionsEditor({
           maxLength={TITLE_MAX}
           disabled={full}
           onChange={(e) => setNewTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            addSection();
+          }}
           className="h-8 min-w-0 flex-1"
         />
         <Button
-          type="submit"
+          type="button"
           size="sm"
           variant="outline"
           className="h-8"
-          disabled={busy || full || trimmed.length === 0}
+          disabled={!canAdd}
+          onClick={addSection}
         >
           <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           Add section
         </Button>
-      </form>
+      </div>
 
       <AlertDialog
         open={deleting !== null}
