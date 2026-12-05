@@ -6,7 +6,7 @@ import {
   parkedCaptureRefundBody,
   refundParkedCaptureToSource,
 } from "@/lib/payments/operations/parked-capture-refund";
-import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/webhooks/unapplied-capture";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 
 /**
  * Refund to source: returns what a parked capture still holds to the card or UPI it came from, at normal speed.

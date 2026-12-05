@@ -4,12 +4,9 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { postUnappliedCaptureReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import { MANUAL_RECOVERY_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
-  formatCurrencyAmount,
-  formatCurrencyAmountBare,
-} from "@/utils/formatting";
-
-/** Every booking order is minted in INR, so only an INR capture can pay for one. */
-export const BOOKING_CAPTURE_CURRENCY = "INR";
+  BOOKING_CAPTURE_CURRENCY,
+  capturedAmountText,
+} from "@/lib/payments/captured-amount";
 
 /** A capture's currency, upper-cased; a door that could not read one passes none, which counts as INR. */
 export const captureCurrencyOf = (currency: string | undefined): string =>
@@ -55,18 +52,6 @@ export const UNAPPLIED_CAPTURE_STATE: Readonly<
   NO_MATCHING_ORDER: "No order matches this capture",
   NOT_INR: "Captured in a currency other than INR",
 };
-
-/** An amount in its own currency, e.g. "₹500.00" or "USD 6.00"; a code no formatter accepts reads as minor units. */
-export function capturedAmountText(amount: number, currency: string): string {
-  if (currency === BOOKING_CAPTURE_CURRENCY) {
-    return formatCurrencyAmount(amount, currency);
-  }
-  try {
-    return `${currency.toUpperCase()} ${formatCurrencyAmountBare(amount, currency)}`;
-  } catch {
-    return `${amount} minor units of ${JSON.stringify(currency)}`;
-  }
-}
 
 /**
  * Parks a capture no booking can take, once per gateway payment and never refunded by itself: an INR capture's

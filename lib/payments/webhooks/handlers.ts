@@ -83,8 +83,8 @@ import {
   postUnappliedReceipt,
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
-  BOOKING_CAPTURE_CURRENCY,
   captureCurrencyOf,
   isCaptureParked,
   isParkedNotInrCapture,

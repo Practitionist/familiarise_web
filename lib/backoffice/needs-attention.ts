@@ -22,10 +22,8 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
-import {
-  capturedAmountText,
-  UNAPPLIED_CAPTURE_STATE,
-} from "@/lib/payments/webhooks/unapplied-capture";
+import { capturedAmountText } from "@/lib/payments/captured-amount";
+import { UNAPPLIED_CAPTURE_STATE } from "@/lib/payments/webhooks/unapplied-capture";
 
 /** Oldest rows shown per queue, and newest rows when the queue holds more. */
 export const ATTENTION_ROW_CAP = 25;

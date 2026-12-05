@@ -18,8 +18,8 @@ import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-imp
 import {
   BOOKING_CAPTURE_CURRENCY,
   capturedAmountText,
-  unappliedCaptureKey,
-} from "@/lib/payments/webhooks/unapplied-capture";
+} from "@/lib/payments/captured-amount";
+import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
 
 /** What the console's refund-to-source dialog sends, beside the reason every door asks for. */
 export const parkedCaptureRefundBody = {
