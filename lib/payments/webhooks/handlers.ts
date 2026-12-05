@@ -88,6 +88,8 @@ import {
   captureCurrencyOf,
   isCaptureParked,
   isParkedNotInrCapture,
+  materialiseParkedCaptures,
+  notInrMarkerPayment,
   parkUnappliedCapture,
 } from "@/lib/payments/webhooks/unapplied-capture";
 import {
@@ -562,10 +564,21 @@ export async function handlePaymentSuccess(
           if (
             payment &&
             !recovering &&
-            isParkedNotInrCapture(payment.description) &&
-            (!gatewayPaymentId || (await isCaptureParked(tx, gatewayPaymentId)))
+            isParkedNotInrCapture(payment.description)
           ) {
-            return { outcome: "parked_not_inr" };
+            if (!gatewayPaymentId) return { outcome: "parked_not_inr" };
+            const named = notInrMarkerPayment(payment.description);
+            // A capture parked before its table existed has only its finding: its row is written before deciding.
+            await materialiseParkedCaptures(tx, [
+              gatewayPaymentId,
+              ...(named ? [named] : []),
+            ]);
+            if (
+              named === gatewayPaymentId ||
+              (await isCaptureParked(tx, gatewayPaymentId))
+            ) {
+              return { outcome: "parked_not_inr" };
+            }
           }
           // A capture on an order no row names, or not in INR, is parked once and left; it never books.
           if ((!payment || notInr) && !recovering) {

@@ -136,3 +136,36 @@ it("parks a ₹500 capture that matches no order once, lists it once, and never 
     }),
   ]);
 });
+
+it("a capture the old code parked, with only its finding, gets its row on its next delivery and keeps one finding", async () => {
+  const orderId = gatewayId("order_unmatched");
+  const { payment, event } = capturedOn(orderId);
+  await prisma.systemEvent.create({
+    data: {
+      category: "PAYMENT",
+      severity: "ERROR",
+      message: `GATEWAY_CAPTURE_UNAPPLIED: ₹500.00 captured as ${payment.id} on order ${orderId} matches no booking order; parked in UNAPPLIED_RECEIPTS.`,
+      correlationId: `unapplied-capture:${payment.id}`,
+      context: {
+        gatewayPaymentId: payment.id,
+        orderId,
+        paymentId: null,
+        amount: PRICE_PAISE,
+        currency: "INR",
+        reason: "NO_MATCHING_ORDER",
+      },
+    },
+  });
+
+  await deliverSigned(event);
+
+  expect(await findings(payment.id)).toHaveLength(1);
+  expect(
+    await prisma.parkedCapture.count({
+      where: { gatewayPaymentId: payment.id },
+    }),
+  ).toBe(1);
+  expect(
+    await prisma.payment.count({ where: { gatewayPaymentId: payment.id } }),
+  ).toBe(0);
+});

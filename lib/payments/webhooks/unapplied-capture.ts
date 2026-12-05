@@ -1,4 +1,4 @@
-import type { ParkedCaptureReason } from "@prisma/client";
+import { Prisma, type ParkedCaptureReason } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { postUnappliedCaptureReceipt } from "@/lib/payments/ledger/unapplied-receipts";
@@ -44,6 +44,40 @@ export async function isCaptureParked(
 export const isParkedNotInrCapture = (
   description: string | null | undefined,
 ): boolean => description?.startsWith(NOT_INR_CAPTURE_MARKER) ?? false;
+
+/** The gateway payment a non-INR marker names; null when the description carries no such marker. */
+export function notInrMarkerPayment(
+  description: string | null | undefined,
+): string | null {
+  if (!isParkedNotInrCapture(description)) return null;
+  return (
+    /; capture (pay_[A-Za-z0-9]+) was taken in /.exec(description ?? "")?.[1] ??
+    null
+  );
+}
+
+/**
+ * Gives each capture parked before the ParkedCapture table existed its row, from its finding, in the caller's
+ * transaction; a payment that already has a row is left as it is. The go-live backfill is the same insert.
+ */
+export async function materialiseParkedCaptures(
+  tx: Pick<Tx, "$executeRaw">,
+  gatewayPaymentIds: readonly string[],
+): Promise<void> {
+  const keys = [...new Set(gatewayPaymentIds)].map(unappliedCaptureKey);
+  if (keys.length === 0) return;
+  await tx.$executeRaw`
+    INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
+    SELECT DISTINCT ON (e."correlationId") gen_random_uuid()::text,
+      substring(e."correlationId" FROM ${Prisma.raw(String(UNAPPLIED_CAPTURE_PREFIX.length + 1))}),
+      COALESCE(e."context"->>'orderId', ''), e."context"->>'paymentId',
+      (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency',
+      (e."context"->>'amount')::bigint, e."createdAt", now()
+    FROM "system_events" e
+    WHERE e."correlationId" IN (${Prisma.join(keys)}) AND e."context"->>'reason' IS NOT NULL
+    ORDER BY e."correlationId", e."createdAt"
+    ON CONFLICT ("gatewayPaymentId") DO NOTHING`;
+}
 
 /** What Stuck work says of each parked capture. */
 export const UNAPPLIED_CAPTURE_STATE: Readonly<
