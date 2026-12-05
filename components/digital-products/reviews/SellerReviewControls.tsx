@@ -20,6 +20,9 @@ async function failure(res: Response, fallback: string): Promise<string> {
   return errorMessageFromBody(await res.json().catch(() => null), fallback);
 }
 
+/** What a successful seller write changed on the review: its reply text, or that it is reported. */
+export type SellerReviewChange = { reply: string | null } | { reported: true };
+
 /** The product manager's reply and report for one review on the product page. */
 export function SellerReviewControls({
   productId,
@@ -27,12 +30,15 @@ export function SellerReviewControls({
   reply,
   replyRemoved,
   reported,
+  onChanged,
 }: Readonly<{
   productId: string;
   reviewId: string;
   reply: string | null;
   replyRemoved: boolean;
   reported: boolean;
+  /** For a row the page's refresh does not re-render, such as one loaded by "Show more". */
+  onChanged?: (change: SellerReviewChange) => void;
 }>) {
   const router = useRouter();
   const { toast } = useToast();
@@ -59,6 +65,7 @@ export function SellerReviewControls({
         return;
       }
       setEditing(false);
+      onChanged?.({ reply: body.body.trim() });
       toast({ title: "Reply saved" });
       router.refresh();
     } finally {
@@ -74,6 +81,7 @@ export function SellerReviewControls({
       throw new Error(await failure(res, "Couldn't delete the reply."));
     }
     setText("");
+    onChanged?.({ reply: null });
     toast({ title: "Reply deleted" });
     router.refresh();
   };
@@ -88,6 +96,7 @@ export function SellerReviewControls({
     if (!res.ok) {
       throw new Error(await failure(res, "Couldn't send the report."));
     }
+    onChanged?.({ reported: true });
     toast({ title: "Report sent", description: "Our team will look at it." });
     router.refresh();
   };

@@ -1,5 +1,8 @@
 import { StarRating } from "./StarRating";
-import { SellerReviewControls } from "./SellerReviewControls";
+import {
+  SellerReviewControls,
+  type SellerReviewChange,
+} from "./SellerReviewControls";
 
 /** One review as the product page lists it; `seller` is present only for the product's manager. */
 export interface ReviewItemData {
@@ -23,10 +26,12 @@ export function ReviewItem({
   productId,
   review,
   sellerName,
+  onSellerChange,
 }: Readonly<{
   productId: string;
   review: ReviewItemData;
   sellerName: string;
+  onSellerChange?: (change: SellerReviewChange) => void;
 }>) {
   return (
     <li className="space-y-2 p-3">
@@ -54,6 +59,7 @@ export function ReviewItem({
           reply={review.reply?.body ?? null}
           replyRemoved={review.seller.replyRemoved}
           reported={review.seller.reported}
+          onChanged={onSellerChange}
         />
       )}
     </li>

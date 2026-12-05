@@ -7,6 +7,22 @@ import { Button } from "@/components/ui/button";
 import { reviewsPageUrl } from "@/lib/digital-products/review-requests";
 import { productReviewsPageResponseSchema } from "@/schemas/digital-product-reviews";
 import { ReviewItem, type ReviewItemData } from "./ReviewItem";
+import type { SellerReviewChange } from "./SellerReviewControls";
+
+/** A loaded row after its seller's write; the page's refresh re-renders only the first page. */
+function applySellerChange(
+  review: ReviewItemData,
+  change: SellerReviewChange,
+): ReviewItemData {
+  if (!review.seller) return review;
+  if ("reported" in change) {
+    return { ...review, seller: { ...review.seller, reported: true } };
+  }
+  return {
+    ...review,
+    reply: change.reply === null ? null : { body: change.reply },
+  };
+}
 
 /** "Show more" under the first page of reviews: each press appends the next page. */
 export function MoreProductReviews({
@@ -61,6 +77,13 @@ export function MoreProductReviews({
               productId={productId}
               review={review}
               sellerName={sellerName}
+              onSellerChange={(change) =>
+                setMore((rows) =>
+                  rows.map((row) =>
+                    row.id === review.id ? applySellerChange(row, change) : row,
+                  ),
+                )
+              }
             />
           ))}
         </ul>
