@@ -164,9 +164,13 @@ const sessionSelect = {
   meeting: {
     select: {
       endedAt: true,
-      recordings: { select: recordingSelect, orderBy: { recordedAt: "asc" } },
+      recordings: {
+        select: recordingSelect,
+        orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
+      },
       recordingConsents: {
         where: { decision: "DECLINED" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
         take: 1,
       },
@@ -1082,6 +1086,7 @@ async function readCatchUpRows(
   }
   if (byPlan.size === 0) return [];
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [...byPlan.values()].map(({ groupPlan, ordinals }) => ({
         ordinal: { in: [...ordinals] },
@@ -1137,6 +1142,7 @@ async function readSharedRows(
     ["meeting", "select", "recordingConsents"],
   ]);
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: { OR: pins, deletedAt: null },
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
     select: {
@@ -1207,6 +1213,7 @@ async function readPeople(
     return people;
   }
   const users = await prisma.user.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [
         { id: { in: declinerIds } },
@@ -1295,6 +1302,7 @@ export async function loadRecordingViews(
       ).map((k) => k.appointmentType),
     );
   const rows = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
     where: live,
     select: withoutRelations(
       viewerBookingSelect(userId),

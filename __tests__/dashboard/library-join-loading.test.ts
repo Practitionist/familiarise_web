@@ -102,3 +102,47 @@ it("reads the digital product library in one joined statement, newest purchase f
     }),
   );
 });
+
+it("reads the retention labels' recording tree in one joined statement, last live session first", async () => {
+  db.recording.findMany.mockResolvedValue([]);
+  const { recordingRetentionLabels } =
+    await import("../../lib/stream/recording-retention");
+  await recordingRetentionLabels(["rec-1"]);
+  expect(db.recording.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      relationLoadStrategy: "join",
+      select: expect.objectContaining({
+        meeting: expect.objectContaining({
+          select: expect.objectContaining({
+            occurrence: expect.objectContaining({
+              select: expect.objectContaining({
+                appointment: expect.objectContaining({
+                  select: expect.objectContaining({
+                    occurrences: expect.objectContaining({
+                      orderBy: { endsAt: "desc" },
+                      take: 1,
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  );
+});
+
+it("reads the Everyone recording summaries in one joined statement", async () => {
+  db.appointment.findMany.mockResolvedValue([
+    { id: "a1", appointmentType: "CONSULTATION", occurrences: [] },
+  ]);
+  await readRecordingLibrary({
+    userId: "u1",
+    owner: { kind: "org", orgId: "org-1", everyone: true },
+    query,
+  });
+  expect(db.recording.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ relationLoadStrategy: "join" }),
+  );
+});

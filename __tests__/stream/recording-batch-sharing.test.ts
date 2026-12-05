@@ -993,3 +993,54 @@ describe("retention never reads the pin", () => {
     }
   });
 });
+
+describe("a learner's recordings reads are joined, with nested lists ordered", () => {
+  const callsOf = (fn: unknown) =>
+    (fn as jest.Mock).mock.calls.map((c) => c[0]);
+
+  it("reads the bookings, shared rows, catch-up rows and names in one statement each", async () => {
+    world = plan("CLASS", "held_none", "available");
+    (prisma.appointment.findMany as jest.Mock).mockClear();
+    (prisma.appointmentOccurrence.findMany as jest.Mock).mockClear();
+    (prisma.user.findMany as jest.Mock).mockClear();
+    expect((await slotOne("learner_b"))?.state).toBe("shared");
+    expect((await slotOne("learner_c"))?.state).toBe("catch_up");
+
+    const bookingReads = callsOf(prisma.appointment.findMany).filter(
+      (a) => a.where.id?.in && !a.distinct,
+    );
+    const occurrenceReads = callsOf(prisma.appointmentOccurrence.findMany);
+    // Shared rows once for B, catch-up rows once for C.
+    expect(occurrenceReads).toHaveLength(2);
+    for (const read of [
+      ...bookingReads,
+      ...occurrenceReads,
+      ...callsOf(prisma.user.findMany),
+    ]) {
+      expect(read.relationLoadStrategy).toBe("join");
+    }
+
+    // The nested lists a consumer reads by position or part number are ordered.
+    const sessions = bookingReads[0].select.occurrences;
+    expect(sessions.orderBy).toEqual([{ ordinal: "asc" }, { startsAt: "asc" }]);
+    for (const select of [
+      sessions.select,
+      ...occurrenceReads.map((a) => a.select),
+    ]) {
+      expect(select.meeting.select.recordings.orderBy).toEqual([
+        { recordedAt: "asc" },
+        { id: "asc" },
+      ]);
+    }
+    expect(sessions.select.meeting.select.recordingConsents).toMatchObject({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 1,
+    });
+    for (const read of occurrenceReads) {
+      expect(read.select.appointment.select.occurrences).toMatchObject({
+        orderBy: { startsAt: "asc" },
+        take: 1,
+      });
+    }
+  });
+});

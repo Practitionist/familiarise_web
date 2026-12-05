@@ -366,6 +366,7 @@ async function partiesOf(
   const parties = new Map<string, ProfileRow>();
   if (experts.length + learners.length === 0) return parties;
   const users = await prisma.user.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [
         { consultantProfile: { id: { in: experts } } },
