@@ -340,6 +340,7 @@ export async function recordingRetentionLabels(
   const labels = new Map<string, RecordingRetentionLabel>();
   if (recordingIds.length === 0) return labels;
   const rows = await prisma.recording.findMany({
+    relationLoadStrategy: "join",
     where: { id: { in: [...recordingIds] } },
     select: candidateSelect,
   });
