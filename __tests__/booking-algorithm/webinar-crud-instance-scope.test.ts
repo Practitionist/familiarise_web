@@ -20,6 +20,12 @@ const mockTx = {
 const transaction = jest.fn();
 const memberships: Array<Record<string, string>> = [];
 
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -39,20 +45,6 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 // A published webinar's live run is checked against host and co-host time.
-jest.mock("../../lib/booking/host-slot-batch", () => ({
-  acceptedCohostProfileIds: async () => [],
-  assertBatchCoversSessions: async () => {},
-  hostBatchEntries: () => [],
-  lockHostBatchInTx: async () => {},
-  lockPlanForMove: async () => {},
-  withHostSlotBatch: (_entries: unknown, run: (renew: () => void) => unknown) =>
-    run(() => {}),
-}));
-jest.mock("../../lib/collaborators/availability", () => ({
-  ...jest.requireActual("../../lib/collaborators/availability"),
-  assertCollaboratorsAvailableForWindows: async () => {},
-  assertConsultantAvailableForWindows: async () => {},
-}));
 
 jest.mock("../../lib/auth-server", () => ({
   __esModule: true,
@@ -69,6 +61,7 @@ jest.mock("../../lib/topics", () => ({
   transformNestedPlanTopics: jest.fn((row: unknown) => row),
 }));
 
+import "../fixtures/host-slots-free";
 import prisma from "@/lib/prisma";
 import { PATCH } from "@/app/api/bookings/webinars/crud-with-plan/route";
 import { findOrCreateTopics } from "@/lib/topics";

@@ -403,6 +403,7 @@ export const listProductTopics = unstable_cache(
   async (): Promise<ProductTopic[]> => {
     // One row per selling expert with a database count, so no product is left out.
     const experts = await prisma.consultantProfile.findMany({
+      relationLoadStrategy: "join",
       where: {
         deletedAt: null,
         digitalProducts: { some: digitalProductDiscoverableWhere() },

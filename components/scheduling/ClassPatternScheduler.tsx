@@ -13,6 +13,7 @@ import { createSubmissionKeys } from "@/lib/api/submission-key";
 import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 import {
   PATTERN_PROBLEM_COPY,
+  patternCollisionCopy,
   patternProblem,
   projectPattern,
   sessionAtoms,
@@ -124,13 +125,26 @@ export function ClassPatternScheduler({
 
   const pattern = { startDate, rows, zone };
   const problem = patternProblem(pattern, MAX_CLASS_SESSIONS_PER_DAY);
-  const starts = useMemo(
+  const { starts, collisions } = useMemo(
     () =>
       problem
-        ? []
-        : projectPattern({ startDate, rows, zone }, totalSessions, notBeforeMs),
-    [problem, startDate, rows, zone, totalSessions, notBeforeMs],
+        ? { starts: [], collisions: [] }
+        : projectPattern(
+            { startDate, rows, zone },
+            { count: totalSessions, sessionMinutes, notBeforeMs },
+          ),
+    [
+      problem,
+      startDate,
+      rows,
+      zone,
+      totalSessions,
+      sessionMinutes,
+      notBeforeMs,
+    ],
   );
+  // A clock change that runs two rows together blocks Save until the host moves one.
+  const collision = collisions.at(0);
 
   const previewStart = starts[0] ?? new Date(notBeforeMs);
   const previewEnd = new Date(
@@ -381,6 +395,14 @@ export function ClassPatternScheduler({
             </li>
           ))}
         </ol>
+        {collision && (
+          <p
+            role="alert"
+            className="border-t px-3 py-2 text-xs text-destructive"
+          >
+            {patternCollisionCopy(collision, zone)}
+          </p>
+        )}
         {short && (
           <p className="border-t px-3 py-2 text-xs text-destructive">
             This pattern can&apos;t place all {totalSessions} sessions. Pick an
@@ -407,7 +429,13 @@ export function ClassPatternScheduler({
             onClick={() =>
               outsideCount > 0 ? setConfirmOutside(true) : void save()
             }
-            disabled={saving || Boolean(problem) || short || busyCount > 0}
+            disabled={
+              saving ||
+              Boolean(problem) ||
+              Boolean(collision) ||
+              short ||
+              busyCount > 0
+            }
           >
             {saving ? (
               <>

@@ -167,9 +167,9 @@ unproven in production.
 The client contract gained `pendingConfirmation`, which is true when the payment
 is settled but the booking has not materialised. `checkout-success` renders that
 as "Payment received — confirming your booking" rather than either an
-unqualified success or a failure. Before this, that page redirected to
-`/checkout/checkout-failure` on the 400 that means "not completed yet", so a
-buyer whose card had just been charged could be told their payment failed.
+unqualified success or a failure. No answer from its poll ends on a failure:
+there is no failure page, and the 400 that means "not completed yet" keeps it
+polling.
 
 The regression tests live in `__tests__/payments/` and assert the race in both
 directions: verify-signature first then webhook, and webhook first then
