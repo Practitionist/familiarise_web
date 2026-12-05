@@ -165,8 +165,49 @@ export function clockChangeCollisions() {
   };
 }
 
+/** Rows given as [weekday, minutes], projected from `startDate` as `{ starts, collisions }`. */
+function rowsFrom(
+  zone: string,
+  startDate: string,
+  rows: [number, number][],
+  count: number,
+  sessionMinutes = 30,
+) {
+  const { starts, collisions } = projectPattern(
+    {
+      startDate,
+      rows: rows.map(([weekday, startMinutes]) => ({ weekday, startMinutes })),
+      zone,
+    },
+    { count, sessionMinutes },
+  );
+  return {
+    starts: iso(starts),
+    collisions: collisions.map(({ at, ...rest }) => ({
+      ...rest,
+      at: at.toISOString(),
+    })),
+  };
+}
+
+/**
+ * Nuuk skips Sat 27 Mar 2027 23:00–24:00: a Saturday 23:30 row moves to Sunday
+ * 00:30 (01:30Z), after a Sunday 00:00 row (01:00Z).
+ */
+export function midnightReorder() {
+  const rows: [number, number][] = [
+    [6, 23 * 60 + 30],
+    [0, 0],
+  ];
+  return {
+    one: rowsFrom("America/Nuuk", "2027-03-27", rows, 1).starts,
+    two: rowsFrom("America/Nuuk", "2027-03-27", rows, 2).starts,
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    midnightReorder: midnightReorder(),
     clockChangeCollisions: clockChangeCollisions(),
     springReorder: springReorder(),
     searchDaySpans: searchDaySpans(),

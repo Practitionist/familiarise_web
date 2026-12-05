@@ -137,6 +137,44 @@ export function projectPattern(
   const sessionMs = sessionMinutes * 60_000;
   const starts: Date[] = [];
   const collisions: PatternCollision[] = [];
+  type Resolved = { offset: number; entered: number; start: Date };
+  const held: Resolved[] = [];
+
+  const take = (session: Resolved) => {
+    if (starts.length >= count) return;
+    const ms = session.start.getTime();
+    // The allocator holds only whole UTC half-hours.
+    if (ms % ATOM_MS !== 0) return;
+    if (ms < notBeforeMs) return;
+    // Apart on the wall clock, overlapping once resolved: only a clock change does that.
+    const runsInto = held.find(
+      (other) =>
+        other.offset === session.offset &&
+        Math.abs(other.entered - session.entered) >= sessionMinutes &&
+        Math.abs(other.start.getTime() - ms) < sessionMs,
+    );
+    if (runsInto) {
+      const landed = (s: Resolved) =>
+        formatInViewerZone(s.start, pattern.zone, "HH:mm");
+      const moved =
+        landed(session) === timeLabel(session.entered) ? runsInto : session;
+      const other = moved === session ? runsInto : session;
+      collisions.push({
+        date: formatInViewerZone(moved.start, pattern.zone, "yyyy-MM-dd"),
+        movedFrom: timeLabel(moved.entered),
+        movedTo: landed(moved),
+        other: timeLabel(other.entered),
+        at: moved.start,
+      });
+      return;
+    }
+    held.push(session);
+    starts.push(session.start);
+  };
+
+  // A skipped time moves forward, at most into the next day, and can pass a
+  // later row there; a day's sessions are taken once the next day is resolved.
+  let pending: Resolved[] = [];
   for (
     let offset = 0;
     offset < MAX_DAYS_SCANNED && starts.length < count;
@@ -144,10 +182,10 @@ export function projectPattern(
   ) {
     // A local-noon date only names the calendar day; its fields are read, never its instant.
     const day = new Date(y, m - 1, d + offset, 12);
-    // A skipped time moves forward and can pass a later row, so order the day by instant.
-    const resolved = pattern.rows
-      .filter((row) => row.weekday === day.getDay())
-      .map((row) => ({
+    for (const row of pattern.rows) {
+      if (row.weekday !== day.getDay()) continue;
+      pending.push({
+        offset,
         entered: row.startMinutes,
         start: cellInstant(
           day,
@@ -155,43 +193,20 @@ export function projectPattern(
           row.startMinutes % 60,
           pattern.zone,
         ),
-      }))
-      .sort(
-        (a, b) =>
-          a.start.getTime() - b.start.getTime() || a.entered - b.entered,
-      );
-    const held: typeof resolved = [];
-    for (const session of resolved) {
-      if (starts.length >= count) break;
-      const ms = session.start.getTime();
-      // The allocator holds only whole UTC half-hours.
-      if (ms % ATOM_MS !== 0) continue;
-      if (ms < notBeforeMs) continue;
-      // Apart on the wall clock, overlapping once resolved: only a clock change does that.
-      const runsInto = held.find(
-        (other) =>
-          Math.abs(other.entered - session.entered) >= sessionMinutes &&
-          Math.abs(other.start.getTime() - ms) < sessionMs,
-      );
-      if (runsInto) {
-        const landed = (s: typeof session) =>
-          formatInViewerZone(s.start, pattern.zone, "HH:mm");
-        const moved =
-          landed(session) === timeLabel(session.entered) ? runsInto : session;
-        const other = moved === session ? runsInto : session;
-        collisions.push({
-          date: formatInViewerZone(moved.start, pattern.zone, "yyyy-MM-dd"),
-          movedFrom: timeLabel(moved.entered),
-          movedTo: landed(moved),
-          other: timeLabel(other.entered),
-          at: moved.start,
-        });
-        continue;
-      }
-      held.push(session);
-      starts.push(session.start);
+      });
+    }
+    pending.sort(
+      (a, b) =>
+        a.start.getTime() - b.start.getTime() ||
+        a.offset - b.offset ||
+        a.entered - b.entered,
+    );
+    while (pending.length > 0 && pending[0].offset < offset) {
+      take(pending[0]);
+      pending = pending.slice(1);
     }
   }
+  pending.forEach(take);
   return { starts, collisions };
 }
 

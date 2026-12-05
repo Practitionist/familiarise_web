@@ -21,6 +21,7 @@ import {
   capDaySpans,
   capWeekSpans,
   clockChangeCollisions,
+  midnightReorder,
   santiagoWeek,
   searchDaySpans,
   springReorder,
@@ -35,6 +36,11 @@ const PROBE = `
 `;
 
 const EXPECTED = {
+  // Nuuk, Sat 27 Mar 2027: Sunday 00:00 (01:00Z) comes before Saturday 23:30 moved to 00:30 (01:30Z).
+  midnightReorder: {
+    one: ["2027-03-28T01:00:00.000Z"],
+    two: ["2027-03-28T01:00:00.000Z", "2027-03-28T01:30:00.000Z"],
+  },
   clockChangeCollisions: {
     // 02:30 moves to 03:30 EDT (07:30Z), onto the 03:30 row: reported, held once,
     // and the class takes the next Sunday instead.
@@ -220,4 +226,8 @@ it("takes a day's sessions in time order before counting them", () => {
 
 it("reports a moved session that runs into another row, and holds only one", () => {
   expect(clockChangeCollisions()).toEqual(EXPECTED.clockChangeCollisions);
+});
+
+it("orders sessions by instant across midnight before counting them", () => {
+  expect(midnightReorder()).toEqual(EXPECTED.midnightReorder);
 });
