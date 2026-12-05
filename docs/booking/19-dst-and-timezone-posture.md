@@ -152,20 +152,25 @@ repeated time both take the first occurrence.
   entered, where the moved one lands, and the size of the jump from the zone's
   offsets) and holds only one of the two. The scheduler
   (`ClassPatternScheduler`) shows `patternCollisionCopy` and keeps Save off: "On
-  Sun 14 Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that
-  day: the 02:30 session would move to 03:30 and run into the 03:30 session.
-  Change one of the two times." on one date, and "The clock change moves the Sat
-  27 Mar 23:30 session to Sun 28 Mar at 00:30, where it overlaps the Sun 28 Mar
-  00:30 session. Change one of the two times." across midnight. A collision
+  Sun, 14 Mar the clocks go forward an hour, so 2:30 am doesn't exist that day:
+  the 2:30 am session would move to 3:30 am and run into the 3:30 am session.
+  Change one of the two times." on one date, and "The clock change moves the
+  Sat, 27 Mar, 11:30 pm session to Sun, 28 Mar, 12:30 am, where it overlaps the
+  Sun, 28 Mar, 12:30 am session. Change one of the two times." across midnight.
+  Every date and time in the notice comes from the display helpers
+  (`formatDayLabel`, `formatClockTime`, `formatDateTimeLabel` in
+  `lib/time/display.ts`), so it reads like the session list beside it; a wall
+  time is printed at the UTC instant carrying its fields, which gives a time the
+  clocks skip a label too. The zone is not repeated: the scheduler states it. A collision
   can also happen with neither start moving, when the skipped hour lies between
   two sessions: Nuuk's Saturday 22:30 (00:30Z) and Sunday 01:00 (02:00Z) are 150
   minutes apart on the wall clock but 90 apart in time, so two-hour sessions
   overlap; so do New York's 01:30 EST (06:30Z) and 03:00 EDT (07:00Z) on
   2027-03-14 with 90-minute sessions. The collision then records both sessions
   as entered (`kind: "shortened"`) rather than a moved start, and the host reads
-  "The clocks skip an hour between the Sat 27 Mar 22:30 session and the Sun 28
-  Mar 01:00 session, so they are closer together than they look and overlap.
-  Change one of the two times." Rows that already overlap on the wall clock
+  "The clocks skip an hour between the Sat, 27 Mar, 10:30 pm session and the
+  Sun, 28 Mar, 1:00 am session, so they are closer together than they look and
+  overlap. Change one of the two times." Rows that already overlap on the wall clock
   (Saturday 22:30 and Sunday 00:00 with two-hour sessions) are not a clock-change
   collision; the allocator refuses them on Save. If a client sends the same times
   anyway, manual allocation refuses the repeated half-hour with a 400
