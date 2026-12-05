@@ -11,6 +11,7 @@ import {
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
 import { productPriceLabel } from "@/lib/digital-products/price-label";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import { RatingBadge } from "@/components/digital-products/reviews/StarRating";
 
 export async function ProductsGrid({
   query,
@@ -97,8 +98,11 @@ export async function ProductsGrid({
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">
                     {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]}
                   </span>
-                  <span className="font-semibold text-primary">
-                    {productPriceLabel(product.pricePaise, gstRegistered)}
+                  <span className="flex items-center gap-2">
+                    {product.rating && <RatingBadge rating={product.rating} />}
+                    <span className="font-semibold text-primary">
+                      {productPriceLabel(product.pricePaise, gstRegistered)}
+                    </span>
                   </span>
                 </div>
                 <h3 className="line-clamp-2 text-sm font-medium transition-colors group-hover:text-primary">

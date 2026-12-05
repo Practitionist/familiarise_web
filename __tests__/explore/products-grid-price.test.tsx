@@ -55,6 +55,24 @@ describe("ProductsGrid price", () => {
   });
 });
 
+describe("ProductsGrid rating", () => {
+  it("shows a rated product's average and count beside the price, and nothing for an unrated one", async () => {
+    mockList.mockResolvedValue(
+      page([
+        Object.assign(card("a", 50000), {
+          rating: { average: 4.6, count: 12 },
+        }),
+        Object.assign(card("b", 0), { rating: null }),
+      ]),
+    );
+    render(await ProductsGrid({ query: QUERY }));
+    expect(
+      screen.getByLabelText("Rated 4.6 out of 5 from 12 reviews"),
+    ).toBeTruthy();
+    expect(screen.queryAllByLabelText(/^Rated /)).toHaveLength(1);
+  });
+});
+
 describe("ProductsGrid links", () => {
   it("links the title to the product and the expert's name to their profile", async () => {
     mockList.mockResolvedValue(page([card("a", 0)]));

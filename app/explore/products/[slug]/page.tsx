@@ -28,6 +28,13 @@ import {
 } from "@/lib/digital-products/constants";
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
 import {
+  countSellerProductSales,
+  readProductReviews,
+} from "@/lib/data/digital-product-reviews";
+import { readOwnReviewState } from "@/lib/digital-products/reviews";
+import { sellerSalesText } from "@/lib/digital-products/review-display";
+import { ProductReviews } from "@/components/digital-products/reviews/ProductReviews";
+import {
   ProductPurchasePanel,
   type ProductViewer,
 } from "./ProductPurchasePanel";
@@ -155,6 +162,15 @@ export default async function DigitalProductPage({
     }
   }
 
+  // Issued together: the rating, the newest reviews, the seller's sales and a holder's own review.
+  const [reviews, sellerSales, ownReview] = await Promise.all([
+    readProductReviews(product.id),
+    countSellerProductSales(product.creator),
+    viewer.kind === "owned" && user?.id
+      ? readOwnReviewState(prisma, product.id, user.id)
+      : null,
+  ]);
+
   const quote =
     viewer.kind === "owned" || product.pricePaise === 0
       ? null
@@ -236,6 +252,7 @@ export default async function DigitalProductPage({
               <span className="font-medium text-foreground">{sellerName}</span>
             )}
             {seller.headline ? ` · ${seller.headline}` : ""}
+            {sellerSalesText(sellerSales)}
           </p>
         </div>
       </div>
@@ -255,6 +272,7 @@ export default async function DigitalProductPage({
           title={product.title}
           quote={quote}
           viewer={viewer}
+          review={ownReview}
         />
         {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
           <Link
@@ -312,6 +330,13 @@ export default async function DigitalProductPage({
             </ul>
           </section>
         )}
+
+        <ProductReviews
+          productId={product.id}
+          view={reviews}
+          sellerName={sellerName}
+          managesProduct={viewer.kind === "owner"}
+        />
       </div>
     </div>
   );

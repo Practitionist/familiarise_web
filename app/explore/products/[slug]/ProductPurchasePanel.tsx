@@ -20,6 +20,8 @@ import { ErrorTypes } from "@/lib/errors/classification/payment-error-classifica
 import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { useSession } from "@/lib/auth-client";
 import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
+import { RateProductForm } from "@/components/digital-products/reviews/RateProductForm";
+import type { BuyerReviewState } from "@/lib/digital-products/review-display";
 import type {
   BuyerFile,
   RemovedBuyerFile,
@@ -134,6 +136,7 @@ export function ProductPurchasePanel({
   title,
   quote,
   viewer,
+  review = null,
 }: Readonly<{
   productId: string;
   slug: string;
@@ -141,6 +144,8 @@ export function ProductPurchasePanel({
   /** Null for a free product; the server derives it as the purchase route would charge. */
   quote: DigitalProductQuote | null;
   viewer: ProductViewer;
+  /** The holder's own review and whether they may write one; null for anyone else. */
+  review?: BuyerReviewState | null;
 }>) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -327,6 +332,7 @@ export function ProductPurchasePanel({
           free={viewer.free}
           refundable={viewer.refundable}
         />
+        {review && <RateProductForm productId={productId} {...review} />}
       </div>
     );
   }
