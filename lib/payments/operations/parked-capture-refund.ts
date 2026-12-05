@@ -15,6 +15,7 @@ import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
 import { isDefinitiveRefundRefusal } from "@/lib/payments/core/types";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
+import { consoleRefundStep } from "@/lib/payments/parked-capture-retry";
 import {
   BOOKING_CAPTURE_CURRENCY,
   capturedAmountText,
@@ -69,9 +70,6 @@ export function parkedRefundKeys(
     ...(receipt.length <= 40 ? { receipt } : {}),
   };
 }
-
-/** A claim older than this has no gateway call still answering it, so a repeat click may resend its attempt. */
-export const PARKED_CLAIM_STALE_MS = 5 * 60_000;
 
 const PARKED_SELECT = {
   id: true,
@@ -377,9 +375,14 @@ async function reserveConsoleAttempt(
           404,
         );
       }
-      if (capture.status === "REFUNDED") return { capture, reserved: null };
+      const pendingAtGateway = await tx.parkedCaptureRefund.count({
+        where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
+      });
       const now = new Date();
-      if (capture.status === "OPEN") {
+      // The same rule Stuck work shows the action by.
+      const step = consoleRefundStep(capture, pendingAtGateway, now);
+      if (step === "refunded") return { capture, reserved: null };
+      if (step === "first_attempt") {
         const reserved: ReservedAttempt = {
           attempt: capture.consoleAttempts + 1,
           initiatorOpsActionId: opsActionId,
@@ -405,17 +408,13 @@ async function reserveConsoleAttempt(
       }
       const { claimOpsActionId, claimAmountMinor, claimedAt } = capture;
       if (
+        step !== "resend_attempt" ||
         claimOpsActionId === null ||
         claimAmountMinor === null ||
-        claimedAt === null ||
-        now.getTime() - claimedAt.getTime() <= PARKED_CLAIM_STALE_MS
+        claimedAt === null
       ) {
         throw refundInProgress();
       }
-      const pendingAtGateway = await tx.parkedCaptureRefund.count({
-        where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
-      });
-      if (pendingAtGateway > 0) throw refundInProgress();
       const resent = await tx.parkedCapture.updateMany({
         where: {
           id: capture.id,

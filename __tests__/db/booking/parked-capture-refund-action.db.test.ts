@@ -296,7 +296,7 @@ it("one click refunds the ₹500, the processed webhook closes the row in the ad
   expect(await listedFor(payment.id)).toEqual([
     expect.objectContaining({
       state: "Refund of ₹500.00 pending at the gateway",
-      action: expect.objectContaining({ pending: true }),
+      action: expect.objectContaining({ step: "waiting" }),
     }),
   ]);
   expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
@@ -389,7 +389,7 @@ it("a refund the bank fails reopens the row, and the next click asks under a fre
   expect(await listedFor(payment.id)).toEqual([
     expect.objectContaining({
       state: "No order matches this capture",
-      action: expect.objectContaining({ pending: false }),
+      action: expect.objectContaining({ step: "first_attempt" }),
     }),
   ]);
   expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
@@ -522,7 +522,7 @@ describe("one console attempt at a time", () => {
     expect(await listedFor(payment.id)).toEqual([
       expect.objectContaining({
         state: "No order matches this capture",
-        action: expect.objectContaining({ pending: false }),
+        action: expect.objectContaining({ step: "first_attempt" }),
       }),
     ]);
 
@@ -542,7 +542,7 @@ describe("one console attempt at a time", () => {
     const [first] = await attemptsOn(payment.id);
     expect(await listedFor(payment.id)).toEqual([
       expect.objectContaining({
-        action: expect.objectContaining({ pending: true }),
+        action: expect.objectContaining({ step: "waiting" }),
       }),
     ]);
     const again = await click(payment.id);
@@ -557,6 +557,86 @@ describe("one console attempt at a time", () => {
     expect(row).toMatchObject({ status: "REFUND_PENDING" });
     expect(row.refunds).toEqual([
       expect.objectContaining({ status: "PENDING", opsActionId: first.id }),
+    ]);
+  });
+
+  it("the queue offers to send again only once a reservation the gateway never answered is stale, and the resend is the same request", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.loseNext = "before";
+    expect((await click(payment.id)).status).toBe(502);
+
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        state: "Refund of ₹500.00 pending at the gateway",
+        action: expect.objectContaining({ step: "waiting" }),
+      }),
+    ]);
+    await ageClaim(payment.id);
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        state:
+          "Refund of ₹500.00 got no answer from the gateway; sending it again cannot refund twice",
+        action: expect.objectContaining({
+          step: "resend_attempt",
+          heldText: "₹500.00",
+        }),
+      }),
+    ]);
+
+    expect((await click(payment.id)).status).toBe(200);
+    const [sent, resent] = requestsFor(payment.id);
+    expect(resent).toEqual(sent);
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        action: expect.objectContaining({ step: "waiting" }),
+      }),
+    ]);
+  });
+
+  it("a refund pending at the gateway keeps the action waiting however old the reservation, and a click is refused", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.loseNext = "before";
+    await click(payment.id);
+    await deliverSigned(
+      refundEventOf(payment, gatewayRefund(payment, 10_000, "pending")),
+    );
+    await ageClaim(payment.id);
+
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        state: "Refund of ₹100.00 pending at the gateway",
+        action: expect.objectContaining({ step: "waiting" }),
+      }),
+    ]);
+    const res = await click(payment.id);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "REFUND_IN_PROGRESS" });
+    expect(requestsFor(payment.id)).toHaveLength(1);
+  });
+
+  it("a resend the queue offered, for a refund the gateway made but the database had not recorded, ends in a truthful answer and no second refund", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.loseNext = "after";
+    gateway.listLags = true;
+    expect((await click(payment.id)).status).toBe(502);
+    await ageClaim(payment.id);
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        action: expect.objectContaining({ step: "resend_attempt" }),
+      }),
+    ]);
+
+    gateway.listLags = false;
+    const res = await click(payment.id);
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "REFUND_IN_PROGRESS" });
+    expect(requestsFor(payment.id)).toHaveLength(1);
+    expect(refundsAt.get(payment.id)).toHaveLength(1);
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        action: expect.objectContaining({ step: "waiting" }),
+      }),
     ]);
   });
 

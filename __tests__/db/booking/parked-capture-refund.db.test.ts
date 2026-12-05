@@ -173,7 +173,7 @@ it("a refund the bank fails whose event never arrives is found by refund discove
   await deliverSigned(refundEventOf(payment, refund));
   expect(await listedFor(payment.id)).toEqual([
     expect.objectContaining({
-      action: expect.objectContaining({ pending: true }),
+      action: expect.objectContaining({ step: "waiting" }),
     }),
   ]);
   gatewayReads.listRefunds.mockResolvedValue([{ ...refund, status: "failed" }]);
@@ -183,7 +183,7 @@ it("a refund the bank fails whose event never arrives is found by refund discove
   expect(await listedFor(payment.id)).toEqual([
     expect.objectContaining({
       state: "No order matches this capture",
-      action: expect.objectContaining({ pending: false }),
+      action: expect.objectContaining({ step: "first_attempt" }),
     }),
   ]);
   expect(await heldFor(payment.id)).toBe(SEAT_PRICE);

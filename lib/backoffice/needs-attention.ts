@@ -23,6 +23,10 @@ import {
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
+import {
+  consoleRefundStep,
+  type ConsoleRefundStep,
+} from "@/lib/payments/parked-capture-retry";
 import { UNAPPLIED_CAPTURE_STATE } from "@/lib/payments/webhooks/unapplied-capture";
 
 /** Oldest rows shown per queue, and newest rows when the queue holds more. */
@@ -54,10 +58,10 @@ export interface AttentionLink {
 export interface ParkedCaptureRefundAction {
   kind: "parkedCaptureRefund";
   gatewayPaymentId: string;
-  /** What the capture still holds, in its own currency, e.g. "₹500.00". */
+  /** What a click would send, in the capture's own currency, e.g. "₹500.00": the reserved amount for a resend. */
   heldText: string;
-  /** A refund is pending at the gateway, so the button is disabled. */
-  pending: boolean;
+  /** What a click does, by the rule the refund door decides with; "waiting" disables the button. */
+  step: Exclude<ConsoleRefundStep, "refunded">;
 }
 
 export interface AttentionItem {
@@ -158,20 +162,49 @@ interface ParkedCaptureListed {
   currency: string;
   amountMinor: number;
   refundedMinor: number;
-  status: string;
+  status: "OPEN" | "REFUND_PENDING" | "REFUNDED";
+  claimAmountMinor: number | null;
+  claimedAt: Date | null;
+  /** The capture's refunds pending at the gateway. */
   refunds: { amountMinor: number }[];
 }
 
-/**
- * "Refund of ₹500.00 pending at the gateway" while one is in flight, else why it was parked. A console request the
- * gateway has not answered yet is for everything still held.
- */
-function parkedCaptureState(c: ParkedCaptureListed): string {
-  if (c.status !== "REFUND_PENDING") return UNAPPLIED_CAPTURE_STATE[c.reason];
+/** The row's action and what it says, from the rule the refund door decides with; no gateway read. */
+function parkedCaptureAction(
+  c: ParkedCaptureListed,
+  now: Date,
+): { state: string; action: ParkedCaptureRefundAction } {
+  const step = consoleRefundStep(c, c.refunds.length, now);
+  const held = c.amountMinor - c.refundedMinor;
+  const action = (
+    actionStep: ParkedCaptureRefundAction["step"],
+    minor: number,
+  ): ParkedCaptureRefundAction => ({
+    kind: "parkedCaptureRefund",
+    gatewayPaymentId: c.gatewayPaymentId,
+    heldText: capturedAmountText(minor, c.currency),
+    step: actionStep,
+  });
+  if (step === "first_attempt" || step === "refunded") {
+    return {
+      state: UNAPPLIED_CAPTURE_STATE[c.reason],
+      action: action("first_attempt", held),
+    };
+  }
+  const reservedMinor = c.claimAmountMinor ?? held;
+  if (step === "resend_attempt") {
+    return {
+      state: `Refund of ${capturedAmountText(reservedMinor, c.currency)} got no answer from the gateway; sending it again cannot refund twice`,
+      action: action("resend_attempt", reservedMinor),
+    };
+  }
+  // A refund the database holds as pending, else the reservation still waiting for the gateway's answer.
   const pendingMinor =
-    c.refunds.reduce((sum, r) => sum + r.amountMinor, 0) ||
-    c.amountMinor - c.refundedMinor;
-  return `Refund of ${capturedAmountText(pendingMinor, c.currency)} pending at the gateway`;
+    c.refunds.reduce((sum, r) => sum + r.amountMinor, 0) || reservedMinor;
+  return {
+    state: `Refund of ${capturedAmountText(pendingMinor, c.currency)} pending at the gateway`,
+    action: action("waiting", pendingMinor),
+  };
 }
 
 /** What was captured on which order, and what already went back. */
@@ -415,6 +448,8 @@ const SOURCES: readonly AttentionSource[] = [
               amountMinor: true,
               refundedMinor: true,
               status: true,
+              claimAmountMinor: true,
+              claimedAt: true,
               createdAt: true,
               refunds: {
                 where: { status: "PENDING" },
@@ -425,37 +460,32 @@ const SOURCES: readonly AttentionSource[] = [
         () => prisma.parkedCapture.count({ where }),
       );
       return splitWindow(
-        rows.map((c) => ({
-          key: c.createdAt.getTime(),
-          item: {
-            id: c.gatewayPaymentId,
-            state: parkedCaptureState(c),
-            ageMs: now.getTime() - c.createdAt.getTime(),
-            attempts: null,
-            lastError: parkedCaptureLine(c),
-            // The trace opens by the gateway payment id, which every parked capture has.
-            links: [
-              ...(c.paymentId
-                ? [
-                    {
-                      label: "Payment",
-                      path: `payments/${encodeURIComponent(c.paymentId)}`,
-                    },
-                  ]
-                : []),
-              tracePayment(c.gatewayPaymentId),
-            ],
-            action: {
-              kind: "parkedCaptureRefund",
-              gatewayPaymentId: c.gatewayPaymentId,
-              heldText: capturedAmountText(
-                c.amountMinor - c.refundedMinor,
-                c.currency,
-              ),
-              pending: c.status === "REFUND_PENDING",
+        rows.map((c) => {
+          const { state, action } = parkedCaptureAction(c, now);
+          return {
+            key: c.createdAt.getTime(),
+            item: {
+              id: c.gatewayPaymentId,
+              state,
+              ageMs: now.getTime() - c.createdAt.getTime(),
+              attempts: null,
+              lastError: parkedCaptureLine(c),
+              // The trace opens by the gateway payment id, which every parked capture has.
+              links: [
+                ...(c.paymentId
+                  ? [
+                      {
+                        label: "Payment",
+                        path: `payments/${encodeURIComponent(c.paymentId)}`,
+                      },
+                    ]
+                  : []),
+                tracePayment(c.gatewayPaymentId),
+              ],
+              action,
             },
-          },
-        })),
+          };
+        }),
         total,
       );
     },
