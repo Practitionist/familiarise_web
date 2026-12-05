@@ -800,7 +800,8 @@ export async function releasedSeatSharesTx(
 ): Promise<Map<string, ReleasedSeatShare>> {
   const shares = new Map<string, ReleasedSeatShare>();
   if (seats.length === 0) return shares;
-  // One share at a time per payment: a refund or marker change on one commits before these reads or waits for this commit.
+  // A refund row's foreign-key KEY SHARE waits on this FOR UPDATE; a refund reserved before it
+  // retries on this commit (Serializable), so the share and every refund see each other.
   await lockPaymentsTx(
     tx,
     seats.map((s) => s.payment.id),
