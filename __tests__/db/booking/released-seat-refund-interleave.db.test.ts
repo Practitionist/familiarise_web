@@ -6,121 +6,28 @@
  * sessions never scheduled). The door's own refund drive fails once, so its
  * owed refund is still stamped when the hand refund lands.
  */
+import "./harness-guard-mocks";
 import prisma from "../../../lib/prisma";
-import { seedUser } from "../seed";
-import { opsAdmin, refundDoor } from "./harness-edges";
 import { banLearner } from "./harness-ban";
 import { hostCancels } from "./harness-class-series";
 import { holdNextSessions } from "./harness-release-doors";
 import {
   classSeat,
+  failingDrives,
   issue,
+  realWriterEachTest,
   refundsOf,
+  sweepNow,
   UNDELIVERED,
   UNIT,
 } from "./harness-guard-races";
 import { gateHolder } from "./harness-gates";
-
-// The cancel route's signed-in host and the issue door's back-office admin.
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("./harness-session").authAsSessionUser(),
-  requireBackofficeSurface: async () => ({
-    session: {
-      user: {
-        id: jest.requireActual("./harness-edges").opsAdmin.id,
-        role: "ADMIN",
-      },
-      session: { createdAt: new Date() },
-    },
-  }),
-}));
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
-);
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  ...jest.requireActual("./harness-edges").orderGatewayMock(),
-  createRefund: async (params: { amount: number }) => ({
-    refundId: `rfnd_dbtier_${globalThis.crypto.randomUUID()}`,
-    amount: params.amount,
-    currency: "INR",
-    status: "SUCCEEDED" as const,
-  }),
-}));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
-  isStreamConfigured: () => false,
-}));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
-}));
-jest.mock("../../../lib/backoffice/top-up-hold", () =>
-  jest.requireActual("./harness-gates").releaseGateMock(),
-);
-jest.mock("../../../lib/payments/operations/top-up-attribution", () =>
-  jest.requireActual("./harness-gates").refundGateMock(),
-);
-
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
-import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { HOUR_MS } from "./harness";
 
-const writer = jest.requireActual<
-  typeof import("../../../lib/payments/operations/booking-refund")
->("../../../lib/payments/operations/booking-refund");
-
-/** Owed-refund drives that fail before reaching the gateway, so the marker stays stamped. */
-const failingDrives = { left: 0 };
-
-beforeAll(async () => {
-  opsAdmin.id = (await seedUser("ADMIN")).userId;
-});
-beforeEach(() => {
-  failingDrives.left = 0;
-  refundDoor.refundBookingPayment.mockReset();
-  refundDoor.refundBookingPayment.mockImplementation(
-    async (input: Parameters<typeof writer.refundBookingPayment>[0]) => {
-      if (input.owedMarker && failingDrives.left > 0) {
-        failingDrives.left -= 1;
-        throw new Error("gateway unavailable");
-      }
-      return writer.refundBookingPayment(input);
-    },
-  );
-});
-
-/** The sweep's grace and backoff have passed for the payment's marker, and the sweep runs. */
-async function sweepNow(paymentId: string) {
-  await prisma.payment.updateMany({
-    where: { id: paymentId, refundOwedKey: { not: null } },
-    data: {
-      refundOwedAt: new Date(Date.now() - 20 * 60_000),
-      refundOwedNextAt: null,
-    },
-  });
-  await retryAutoRefunds({ limit: 50 });
-}
+realWriterEachTest();
 
 type Seat = Awaited<ReturnType<typeof classSeat>>;
 type Door = {

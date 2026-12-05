@@ -1,7 +1,8 @@
 /**
- * Seeds, doors and pause points for the released-seat guard suites on the
- * database tier: an ₹8,000 class seat of eight ₹1,000 sessions, two delivered,
- * the operator's issue door and the rows the Refunds queue is read from.
+ * Seeds and doors for the released-seat guard suites on the database tier: an
+ * ₹8,000 class seat of eight ₹1,000 sessions, two delivered, the operator's
+ * issue door, the refund sweep and the Refunds queue. Import
+ * `harness-guard-mocks.ts` before it.
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -9,8 +10,14 @@ import prisma from "../../../lib/prisma";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
+import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
+import { seedUser } from "../seed";
 import { seedHost } from "./harness";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
+import { opsAdmin, refundDoor } from "./harness-edges";
+import { mockRefundAnswers } from "./harness-guard-mocks";
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 
 /** ₹8,000 a seat, eight ₹1,000 sessions, two delivered: ₹6,000 undelivered. */
@@ -103,8 +110,157 @@ export const refundedPaise = async (paymentId: string) =>
   (await refundsOf(paymentId)).reduce((sum, r) => sum + r.amountPaise, 0);
 
 /** The rows a released seat left for a person, as stored. */
-export const seatShareRows = (paymentId: string) =>
-  prisma.systemEvent.findMany({
-    where: { correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${paymentId}` },
-    select: { message: true },
+export const seatShareRowKeys = async (paymentId: string) =>
+  (
+    await prisma.systemEvent.findMany({
+      where: { correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${paymentId}` },
+      select: { correlationId: true },
+    })
+  ).map((r) => r.correlationId);
+
+/** Owed-refund drives that fail before reaching the gateway, so the marker stays stamped. */
+export const failingDrives = { left: 0 };
+
+/**
+ * For every test of the suite: the operator is a seeded admin, the gateway
+ * answers each refund processed unless told otherwise, and every refund goes
+ * through the real writer, a marker drive failing while `failingDrives` says so.
+ */
+export function realWriterEachTest(): void {
+  const writer = jest.requireActual<
+    typeof import("../../../lib/payments/operations/booking-refund")
+  >("../../../lib/payments/operations/booking-refund");
+  beforeAll(async () => {
+    opsAdmin.id = (await seedUser("ADMIN")).userId;
   });
+  beforeEach(() => {
+    failingDrives.left = 0;
+    mockRefundAnswers.length = 0;
+    refundDoor.refundBookingPayment.mockReset();
+    refundDoor.refundBookingPayment.mockImplementation(
+      async (input: Parameters<typeof writer.refundBookingPayment>[0]) => {
+        if (input.owedMarker && failingDrives.left > 0) {
+          failingDrives.left -= 1;
+          throw new Error("gateway unavailable");
+        }
+        return writer.refundBookingPayment(input);
+      },
+    );
+  });
+}
+
+/** The sweep's grace and backoff have passed for the payment's marker, and the sweep runs. */
+export async function sweepNow(paymentId: string) {
+  await prisma.payment.updateMany({
+    where: { id: paymentId, refundOwedKey: { not: null } },
+    data: {
+      refundOwedAt: new Date(Date.now() - 20 * 60_000),
+      refundOwedNextAt: null,
+    },
+  });
+  await retryAutoRefunds({ limit: 50 });
+}
+
+/** The payment's owed stamp, or null. */
+export const stampOf = async (paymentId: string) => {
+  const row = await prisma.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  return row.refundOwedKey
+    ? { key: row.refundOwedKey, paise: Number(row.refundOwedPaise) }
+    : null;
+};
+
+/** The Refunds queue's rows on the payment, read through its real reader. */
+export const queueRows = async (paymentId: string) =>
+  (await readRefundNeedsHuman()).filter((row) => row.paymentId === paymentId);
+
+/** A held top-up row the queue lists on the payment, with its preset or none. */
+export const heldRows = async (paymentId: string) =>
+  (await queueRows(paymentId)).flatMap((row) =>
+    row.kind === "owed-already-held" && row.holdRef
+      ? [
+          {
+            ref: row.holdRef,
+            amountPaise: row.amountPaise,
+            message: row.message,
+          },
+        ]
+      : [],
+  );
+
+/** The operator pays a held top-up row's preset through the issue door. */
+export async function payPreset(
+  paymentId: string,
+  row: { ref: string; amountPaise: number | null },
+) {
+  if (row.amountPaise === null) throw new Error("the row offers no preset");
+  const res = await issue({
+    paymentId,
+    amountPaise: row.amountPaise,
+    paysTopUp: row.ref,
+  });
+  if (res.status !== 200) throw new Error(`preset refused: ${res.status}`);
+}
+
+/**
+ * The operator sizes a parked seat from its row as the queue shows it now,
+ * undelivered less what it lists as refunded so far, and sends that through
+ * the issue door; answers what was sent.
+ */
+export async function sizeParkedSeat(paymentId: string): Promise<number> {
+  const row = (await queueRows(paymentId)).find(
+    (r) => r.kind === "seat-share-unrecorded",
+  );
+  if (!row) throw new Error("the parked seat has no row");
+  const paise = (rupees: string) => Math.round(Number(rupees) * 100);
+  const facts =
+    /Refunded so far: (.*?)\. Undelivered when released: ₹([\d.]+)\./.exec(
+      row.message,
+    );
+  if (!facts) throw new Error(`not a parked seat's row: ${row.message}`);
+  const refunded = [...facts[1].matchAll(/₹([\d.]+) under/g)].reduce(
+    (sum, m) => sum + paise(m[1]),
+    0,
+  );
+  const sends = paise(facts[2]) - refunded;
+  if (sends > 0) {
+    const res = await issue({ paymentId, amountPaise: sends });
+    if (res.status !== 200)
+      throw new Error(`seat refund refused: ${res.status}`);
+  }
+  return sends;
+}
+
+/** A ₹1,000 hand refund through the issue door that the gateway declined an hour ago; answers its gateway id. */
+export async function declinedHandRefund(paymentId: string) {
+  const refundId = `rfnd_late_${randomUUID()}`;
+  mockRefundAnswers.push({ status: "FAILED", refundId });
+  const res = await issue({ paymentId, amountPaise: UNIT });
+  if (res.status === 200) throw new Error("the gateway was to decline it");
+  const anHourAgo = new Date(Date.now() - 60 * 60_000);
+  await prisma.refund.update({
+    where: { refundId },
+    data: { createdAt: anHourAgo, failedAt: anHourAgo },
+  });
+  return refundId;
+}
+
+/** The gateway's webhook reports a refund processed. */
+export async function gatewayReportsProcessed(
+  paymentId: string,
+  refundId: string,
+) {
+  const payment = await prisma.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
+  });
+  await handleRefundCreated(
+    refundId,
+    payment.paymentIntent,
+    UNIT,
+    "INR",
+    "processed",
+  );
+}
