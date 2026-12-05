@@ -73,6 +73,7 @@ export async function GET(request: NextRequest) {
         ranked,
         (ids) =>
           prisma.webinarPlan.findMany({
+            relationLoadStrategy: "join",
             where: { ...where, id: { in: ids } },
             include,
           }),
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
 
     const [webinarPlans, total] = await Promise.all([
       prisma.webinarPlan.findMany({
+        relationLoadStrategy: "join",
         where,
         include,
         skip,

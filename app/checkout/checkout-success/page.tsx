@@ -18,17 +18,32 @@ import type { BookingState, MoneyState } from "@/app/api/checkout/verify/route";
 import { useSession } from "@/lib/auth-client";
 import { supportRequestsHref } from "@/lib/dashboard/account-href";
 import { verifyResponseSchema } from "@/schemas/checkout-verify";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import type { z, ZodError } from "zod";
 
 type PaymentDetails = z.infer<typeof verifyResponseSchema>;
 
 /**
- * What the verify poll settled on. `confirming` is the normal terminal state
- * on a slow capture: the money may be captured while the pipeline has not
- * finished, and saying "failed" there sends a charged buyer to support. Only
- * an explicit FAILED/EXPIRED answer earns the failure card (#1591 J1-P1-02).
+ * What the verify poll settled on. The page is reached only after the gateway
+ * reported a payment, so no answer is a failure: `confirming` is the ending
+ * while the server has seen no capture.
  */
-type VerifyPhase = "loading" | "confirmed" | "confirming" | "failed";
+type VerifyPhase =
+  "loading" | "confirmed" | "confirming" | "signedOut" | "cannotShow";
+
+/**
+ * What the page does with one status answer, and the only place that reads its status. A 401 asks
+ * the buyer to sign in, a 403 or 404 means this account cannot read the order, a 2xx is read, and
+ * every other answer (400 not captured yet, 429, 5xx) is waited out; none is a verdict on the charge.
+ */
+function pollStepFor(
+  status: number,
+): "read" | "signIn" | "cannotShow" | "wait" {
+  if (status >= 200 && status < 300) return "read";
+  if (status === 401) return "signIn";
+  if (status === 403 || status === 404) return "cannotShow";
+  return "wait";
+}
 
 // #1591 J1-P1-02 — six 1.5 s tries was nine seconds, and a cold instance can
 // spend longer than that on the pipeline; back off to roughly a minute. The
@@ -37,7 +52,7 @@ const RETRY_DELAYS_MS = [
   1500, 1500, 3000, 3000, 5000, 5000, 10000, 10000, 20000,
 ];
 const RETRY_NOW_DELAYS_MS = [2000, 2000, 3000];
-const FAILED_PAYMENT_STATUSES = new Set(["FAILED", "EXPIRED"]);
+const REFUND_MONEY_STATES = new Set<MoneyState>(["REFUND_PENDING", "REFUNDED"]);
 
 /** The headline copy for a confirmed booking, by appointment type. */
 const CONFIRMED_COPY: Partial<
@@ -101,17 +116,8 @@ function CheckoutSuccessContent() {
         return;
       }
 
-      // Booking confirmation is webhook-driven, so at the moment the buyer
-      // lands here the money may well have been captured while the pipeline
-      // (appointment, earnings, journal) has not finished. This page used to
-      // treat that as a FAILURE and bounce to /checkout-failure — telling
-      // someone their payment failed while their card was in fact charged.
-      //
-      // `sync=true` asks the server to drive the canonical pipeline itself
-      // (safe since ADR 21 — it runs the same idempotent handler the webhook
-      // runs), and a bounded poll covers the case where the webhook wins the
-      // race a moment later. Only after the poll is exhausted do we say
-      // anything, and then it is "still confirming", never "failed".
+      // The money may be captured before the booking lands, so the page polls (`sync=true` drives the
+      // webhook's own idempotent pipeline) and, if the polls run out, says "still confirming", never "failed".
       const delays = pollRun === 0 ? RETRY_DELAYS_MS : RETRY_NOW_DELAYS_MS;
       const maxAttempts = delays.length + 1;
       let shapeError: ZodError | null = null;
@@ -125,32 +131,32 @@ function CheckoutSuccessContent() {
           const response = await fetch(
             `/api/checkout/verify?payment_intent=${encodeURIComponent(paymentIntent)}&sync=true`,
           );
+          const step = pollStepFor(response.status);
+          if (step === "signIn" || step === "cannotShow") {
+            if (cancelled) return;
+            setPhase(step === "signIn" ? "signedOut" : "cannotShow");
+            return;
+          }
           const data = await response.json();
-          if (response.status === 429 || response.status === 503) {
-            // Honour the verify route's own pause (#1591 J1-P1-02). A 503 is
-            // the force-fresh session lookup's replica-lag retry (it carries
-            // Retry-After, qa-1752), never a verdict on the payment.
+          if (step === "wait") {
+            // Honour a pause the answer names (a 429, the session lookup's 503); otherwise the back-off.
             const retryAfter = Number(
               data?.retryAfter ?? response.headers.get("Retry-After"),
             );
             if (Number.isFinite(retryAfter) && retryAfter > 0) {
               waitMs = Math.min(retryAfter * 1000, 30000);
             }
-            if (attempt < maxAttempts - 1) {
-              await new Promise((r) => setTimeout(r, waitMs));
-            }
-            continue;
-          }
-
-          if (response.ok) {
+          } else {
             if (cancelled) return;
             const parsed = verifyResponseSchema.safeParse(data);
             if (parsed.success) {
               setPaymentDetails(parsed.data);
-              // #1586 P1-J07 — SUCCEEDED alone is not "confirmed" (the #827
-              // loser and the amount-mismatch case are SUCCEEDED with no
-              // booking). Stop polling only once the route names the state.
-              if (parsed.data.bookingState) {
+              // SUCCEEDED alone is not "confirmed": stop only once the route names the booking or a refund.
+              if (
+                parsed.data.bookingState ||
+                (parsed.data.moneyState &&
+                  REFUND_MONEY_STATES.has(parsed.data.moneyState))
+              ) {
                 setPhase("confirmed");
                 return;
               }
@@ -159,26 +165,6 @@ function CheckoutSuccessContent() {
               // An unreadable 200 is not a failed payment; keep polling and report once below.
               shapeError = parsed.error;
             }
-          } else if (
-            response.status === 500 &&
-            data?.errorType === "VERIFICATION_FAILED"
-          ) {
-            // #1586 P1-J32 — the route itself failed, not the payment; a
-            // charged buyer must not be told the payment failed. Keep polling.
-            console.error(data.error ?? "Payment verification failed");
-          } else if (response.status === 400) {
-            // 400 is "payment not completed": PENDING keeps waiting, while an
-            // explicit FAILED/EXPIRED is the one answer that earns "failed".
-            if (FAILED_PAYMENT_STATUSES.has(String(data?.status))) {
-              if (cancelled) return;
-              setPhase("failed");
-              return;
-            }
-          } else {
-            // Anything else is a real verification error.
-            console.error(data.message || "Payment verification failed");
-            router.push("/checkout/checkout-failure");
-            return;
           }
         } catch (error) {
           lastFetchError = lastFetchError ?? error;
@@ -215,7 +201,31 @@ function CheckoutSuccessContent() {
   const getBookingStateMessage = (
     state: BookingState | undefined,
     money: MoneyState | undefined,
+    late?: {
+      refundReason?: "HOLD_EXPIRED";
+      refundAmount?: number;
+      currency?: string;
+    },
   ) => {
+    // A capture after its hold expired is refunded and never booked.
+    if (
+      late?.refundReason === "HOLD_EXPIRED" &&
+      money &&
+      REFUND_MONEY_STATES.has(money)
+    ) {
+      // Only an amount the server recorded is named; otherwise the sentence carries no figure.
+      const paid =
+        late.refundAmount !== undefined && late.currency
+          ? formatCurrencyAmount(late.refundAmount, late.currency)
+          : "the money";
+      return {
+        title: "Your reserved time ran out",
+        description: `Your reserved time ran out before the payment arrived. If your bank took ${paid}, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.`,
+        nextSteps: "",
+        statusIcon: pendingIcon,
+        statusText: money === "REFUNDED" ? "Refunded" : "Refund pending",
+      };
+    }
     // The whole charge coming back means the booking is gone, whatever the
     // request row still says (the #827 loser, the amount mismatch).
     switch (
@@ -294,20 +304,61 @@ function CheckoutSuccessContent() {
     return <CheckoutResultSkeleton />;
   }
 
-  if (phase === "failed") {
+  if (phase === "cannotShow") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted px-4">
         <Card className="w-full max-w-md border-border shadow-lg">
           <CardContent className="pt-6">
             <div className="text-center">
               <h2 className="text-lg font-semibold text-foreground mb-2">
-                Payment Verification Failed
+                We could not show this payment here
               </h2>
               <p className="text-muted-foreground mb-4">
-                We couldn&apos;t verify your payment. Please contact support.
+                This payment is not on the account you are signed in with, or we
+                could not find it. If your bank took money for it, it is either
+                booked or refunded automatically; your dashboard shows which.
               </p>
-              <Button onClick={() => router.push("/dashboard")}>
-                Go to Dashboard
+              {paymentIntent && (
+                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
+                  Payment ID: {paymentIntent}
+                </p>
+              )}
+              <Button asChild>
+                <Link href="/dashboard">Go to Dashboard</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (phase === "signedOut") {
+    const backHere = `/checkout/checkout-success?payment_intent=${encodeURIComponent(paymentIntent ?? "")}`;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
+        <Card className="w-full max-w-md border-border shadow-lg">
+          <CardContent className="pt-6">
+            <div className="text-center">
+              <h2 className="text-lg font-semibold text-foreground mb-2">
+                Sign in to see this payment
+              </h2>
+              <p className="text-muted-foreground mb-4">
+                Your session ended before we could show this payment. Sign in
+                again to see where it stands. If your bank took the money, it is
+                either booked or refunded automatically.
+              </p>
+              {paymentIntent && (
+                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
+                  Payment ID: {paymentIntent}
+                </p>
+              )}
+              <Button asChild>
+                <Link
+                  href={`/auth/signin?callbackUrl=${encodeURIComponent(backHere)}`}
+                >
+                  Sign in
+                </Link>
               </Button>
             </div>
           </CardContent>
@@ -364,6 +415,7 @@ function CheckoutSuccessContent() {
     getBookingStateMessage(
       paymentDetails.bookingState,
       paymentDetails.moneyState,
+      paymentDetails,
     ) ??
     getStatusMessage(
       paymentDetails.bookingState === "CONFIRMED"
@@ -419,9 +471,11 @@ function CheckoutSuccessContent() {
               <p className="text-muted-foreground mb-3">
                 {statusInfo.description}
               </p>
-              <p className="text-sm text-muted-foreground/70">
-                {statusInfo.nextSteps}
-              </p>
+              {statusInfo.nextSteps && (
+                <p className="text-sm text-muted-foreground/70">
+                  {statusInfo.nextSteps}
+                </p>
+              )}
             </div>
 
             {paymentDetails.calendar && (
