@@ -28,6 +28,8 @@ These steps decide whether the live accounts can exist. They are owner and compa
 
 Four preconditions decide whether real money may move. Each is a gate, not a step: the work it names must be done, by the person named, and the check shown must pass before the step it blocks. Dates, amounts and names stay in Notion where the company prerequisites section says so.
 
+The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted to experts or learners in clock-changing zones until issue 3179 is closed) lifts with the fix for that issue: class times and plan weeks now resolve a clock-change day the same way on every host ([class patterns and plan weeks](../../booking/19-dst-and-timezone-posture.md#class-patterns-and-plan-weeks)).
+
 ### Gate 1: a separate production database, before the live Razorpay keys
 
 - **Precondition.** The database the production site reads and writes is a separate Postgres from the one that deploy previews, the `dev` branch deploy and local checkouts use, and it holds no test-mode money rows. Owner decision of 2026-12-01: the split is tied to turning on live keys, not to the arrival of customers. Today one Supabase project serves every environment ([the environment split](../../start-here/10-environment-split.md), [the database split plan](../../deployment/db-split-plan.md)).

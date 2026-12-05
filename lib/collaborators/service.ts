@@ -44,6 +44,7 @@ import {
   isUniqueViolation,
   isWriteConflict,
 } from "@/lib/db/pg-errors";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
@@ -770,6 +771,7 @@ async function acceptInvitation(
     throw asTeamConflict(error);
   });
 
+  purgeProgramSurfaces();
   await flushNotificationsAfter(committed.notices, "collaborator.accepted");
   await grantCollaboratorAccess(ref, committed.userId);
   const { learnerEmails } = committed.notices;
