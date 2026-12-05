@@ -1,18 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, FileText, Link2, Pencil } from "lucide-react";
+import { ExternalLink, FileText, Link2, Loader2, Pencil } from "lucide-react";
 import { z } from "zod";
 import { DigitalProductCategory, DigitalProductStatus } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useToast } from "@/hooks/use-toast";
 import {
-  appendExpertShareAttribution,
-  useExpertShareHref,
+  useExpertShareToken,
+  type ExpertShareToken,
 } from "@/hooks/useExpertShareHref";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { PlannerSkeleton } from "@/components/dashboard/DashboardSkeletons";
@@ -50,13 +52,27 @@ function statusChip(row: ProductRow): { label: string; tone: Tone } {
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
+/** The product page carrying the expert's signed own-link token; null until the token is ready. */
+function signedProductUrl(
+  slug: string,
+  share: ExpertShareToken,
+): string | null {
+  if (share.status !== "ready") return null;
+  const query = new URLSearchParams({ via: share.via });
+  return `${window.location.origin}/explore/products/${slug}?${query}`;
+}
+
 /** The consultant's own digital products, newest first. */
 export function DigitalProductList({
   consultantId,
 }: Readonly<{ consultantId: string }>) {
   const { toast } = useToast();
-  // The expert's signed own-link token, carried onto each product page they share.
-  const expertShareHref = useExpertShareHref(consultantId);
+  // The expert's signed own-link token; a link without it would price the buyer at the marketplace rate.
+  const share = useExpertShareToken(consultantId);
+  const [manualLink, setManualLink] = useState<{
+    productId: string;
+    url: string;
+  } | null>(null);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
     queryFn: async () => {
@@ -68,23 +84,50 @@ export function DigitalProductList({
   });
 
   const copyShareLink = async (row: ProductRow) => {
-    const href = appendExpertShareAttribution(
-      `/explore/products/${row.slug}`,
-      expertShareHref,
-    );
+    const url = signedProductUrl(row.slug, share);
+    if (!url) return;
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${href}`);
+      await navigator.clipboard.writeText(url);
+      setManualLink(null);
       toast({
         title: "Link copied",
         description: `${row.title} — buyers who first buy from you through your link stay on your personal-link fee rate.`,
       });
     } catch {
+      setManualLink({ productId: row.id, url });
       toast({
         title: "Couldn't copy the link",
-        description: "Open the public page and copy it from the address bar.",
+        description: "Select your link below the product and copy it.",
         variant: "destructive",
       });
     }
+  };
+
+  const shareControl = (row: ProductRow) => {
+    if (share.status === "loading") {
+      return (
+        <Button size="sm" variant="ghost" disabled>
+          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+          Preparing link…
+        </Button>
+      );
+    }
+    if (share.status === "error") {
+      return (
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+          Couldn&apos;t prepare your link
+          <Button size="sm" variant="ghost" onClick={share.retry}>
+            Retry
+          </Button>
+        </span>
+      );
+    }
+    return (
+      <Button size="sm" variant="ghost" onClick={() => void copyShareLink(row)}>
+        <Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+        Share link
+      </Button>
+    );
   };
 
   if (isPending) return <PlannerSkeleton />;
@@ -162,17 +205,18 @@ export function DigitalProductList({
                           <ExternalLink className="ml-1 h-3 w-3" aria-hidden />
                         </Link>
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void copyShareLink(row)}
-                      >
-                        <Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                        Share link
-                      </Button>
+                      {shareControl(row)}
                     </>
                   )}
                 </div>
+                {manualLink?.productId === row.id && (
+                  <Input
+                    readOnly
+                    aria-label={`Your link to ${row.title}`}
+                    value={manualLink.url}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                )}
               </CardContent>
             </Card>
           </li>
