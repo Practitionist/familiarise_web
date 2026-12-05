@@ -37,6 +37,12 @@ import {
   seedRequest,
 } from "./harness-host";
 
+// The plan routes purge the public cache, which Next only allows inside a request.
+jest.mock("next/cache", () => ({
+  unstable_cache: <T>(fn: T) => fn,
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
 jest.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createPaymentIntent: jest.fn(async () => ({
