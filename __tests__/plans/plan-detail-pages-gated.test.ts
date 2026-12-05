@@ -192,7 +192,16 @@ describe("event detail pages hand down only the viewer's own seat", () => {
   it("webinar page asks about the signed-in viewer and passes the answer down", async () => {
     mockGetWebinarPlanDetail.mockResolvedValue({
       ...hiddenPlan,
-      webinars: [{ id: "w1", appointment: { id: "appt-1", occurrences: [] } }],
+      webinars: [
+        {
+          id: "w1",
+          appointment: {
+            id: "appt-1",
+            occurrences: [],
+            _count: { participants: 0 },
+          },
+        },
+      ],
     });
     mockViewerSeatAppointmentIds.mockResolvedValue(["appt-1"]);
     mockViewerWaitlistAppointmentIds.mockResolvedValue(["appt-1"]);
