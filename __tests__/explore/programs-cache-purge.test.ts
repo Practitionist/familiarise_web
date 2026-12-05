@@ -88,21 +88,6 @@ jest.mock("../../lib/verification", () => ({
     .mockResolvedValue({ isVerified: true, status: "VERIFIED" }),
 }));
 
-jest.mock("../../lib/booking/host-slot-batch", () => ({
-  acceptedCohostProfileIds: async () => [],
-  assertBatchCoversSessions: async () => {},
-  hostBatchEntries: () => [],
-  lockHostBatchInTx: async () => {},
-  lockPlanForMove: async () => {},
-  withHostSlotBatch: (_entries: unknown, run: (renew: () => void) => unknown) =>
-    run(() => {}),
-}));
-jest.mock("../../lib/collaborators/availability", () => ({
-  ...jest.requireActual("../../lib/collaborators/availability"),
-  assertCollaboratorsAvailableForWindows: async () => {},
-  assertConsultantAvailableForWindows: async () => {},
-}));
-
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: jest.fn().mockResolvedValue(undefined),
 }));
@@ -124,22 +109,12 @@ jest.mock("../../lib/data/plan-details", () => ({
   fetchClassPlanDetail: jest.fn(),
 }));
 
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
-);
-jest.mock("../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-  retryErasedUserUploads: jest.fn(async () => []),
-}));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
+import "../fixtures/erasure-side-legs-free";
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
 }));
-
+import "../fixtures/host-slots-free";
 import "../fixtures/host-time-locks-free";
 import { readFileSync } from "fs";
 import { join } from "path";

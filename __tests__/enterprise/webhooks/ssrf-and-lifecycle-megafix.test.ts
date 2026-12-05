@@ -2,6 +2,11 @@
  * @jest-environment node
  */
 
+import "../../fixtures/erasure-side-legs-free";
+jest.mock("../../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: jest.fn(async () => []),
+  purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as Sentry from "@sentry/nextjs";
@@ -16,21 +21,6 @@ jest.mock("next/cache", () => ({
 // Digital product erasure has its own suite; these scrubs own no products.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../../fixtures/profile-files-erasure-stub"),
-);
-jest.mock("../../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-  retryErasedUserUploads: jest.fn(async () => []),
-}));
-jest.mock("../../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
-jest.mock("../../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
-}));
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
