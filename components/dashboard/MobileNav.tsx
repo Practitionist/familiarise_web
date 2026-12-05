@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -29,6 +28,7 @@ import {
   HELP_CENTER_HREF,
   HeaderCta,
 } from "@/components/dashboard/DashboardShellParts";
+import { IntentPrefetchLink } from "@/components/dashboard/IntentPrefetchLink";
 import { isActiveRoute } from "@/components/dashboard/route-active";
 import {
   DelayedLinkPendingIcon,
@@ -108,7 +108,7 @@ export function MobileNav({
           const active = isActiveRoute(nav.shownKey, basePath, item.path);
           const badge = formatNavBadge(item.badge);
           return (
-            <Link
+            <IntentPrefetchLink
               key={item.path}
               href={href}
               onClick={(event) => {
@@ -143,7 +143,7 @@ export function MobileNav({
                 )}
               </span>
               <span className="max-w-full truncate px-1">{item.name}</span>
-            </Link>
+            </IntentPrefetchLink>
           );
         })}
 
@@ -204,34 +204,34 @@ export function MobileNav({
                 <ArrowUpRight className="ml-auto h-4 w-4" aria-hidden />
               </a>
               {support && (
-                <Link
+                <IntentPrefetchLink
                   href={support.requestsHref}
                   onClick={close}
                   className={SHEET_ROW_CLASS}
                 >
                   <Inbox className="h-5 w-5" />
                   {support.label}
-                </Link>
+                </IntentPrefetchLink>
               )}
               {support?.feedbackHref && (
-                <Link
+                <IntentPrefetchLink
                   href={support.feedbackHref}
                   onClick={close}
                   className={SHEET_ROW_CLASS}
                 >
                   <MessageSquareText className="h-5 w-5" />
                   Send feedback
-                </Link>
+                </IntentPrefetchLink>
               )}
               {orgSettings && (
-                <Link
+                <IntentPrefetchLink
                   href={orgSettings.href}
                   onClick={close}
                   className={SHEET_ROW_CLASS}
                 >
                   <Building2 className="h-5 w-5 shrink-0" />
                   <span className="truncate">{orgSettings.label}</span>
-                </Link>
+                </IntentPrefetchLink>
               )}
               <button
                 type="button"
