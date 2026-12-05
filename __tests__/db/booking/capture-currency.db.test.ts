@@ -238,10 +238,12 @@ it("the closed-order arm reaches the order however many older closed orders othe
   }));
   await prisma.payment.createMany({ data: leftBehind });
   // Closed an hour ago: older than an order this case closes now, and inside the arm's 72-hour window.
-  await prisma.payment.updateMany({
+  const aged = await prisma.payment.updateMany({
     where: { id: { in: leftBehind.map((p) => p.id) } },
     data: { updatedAt: new Date(Date.now() - 60 * MIN) },
   });
+  // More than one pass's worth of older closed orders waits ahead of this case's order.
+  expect(aged.count).toBe(60);
   try {
     const seat = await heldSeatPaidInUsd();
 
