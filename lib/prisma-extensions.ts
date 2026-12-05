@@ -140,6 +140,7 @@ export const moneyResultExtensions = {
   parkedCapture: {
     amountMinor: f("amountMinor"),
     refundedMinor: f("refundedMinor"),
+    claimAmountMinor: fn("claimAmountMinor"),
   },
   parkedCaptureRefund: { amountMinor: f("amountMinor") },
   dispute: {

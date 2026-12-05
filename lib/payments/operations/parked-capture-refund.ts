@@ -84,6 +84,7 @@ const PARKED_SELECT = {
   closedAt: true,
   consoleAttempts: true,
   claimOpsActionId: true,
+  claimAmountMinor: true,
   claimedAt: true,
 } as const;
 
@@ -221,7 +222,9 @@ export async function applyParkedCaptureRefund(
       status,
       refundedMinor,
       closedAt: full ? (closes ? new Date() : capture.closedAt) : null,
-      ...(keepsClaim ? {} : { claimOpsActionId: null, claimedAt: null }),
+      ...(keepsClaim
+        ? {}
+        : { claimOpsActionId: null, claimAmountMinor: null, claimedAt: null }),
     },
   });
   if (moved.count !== 1) {
@@ -327,18 +330,42 @@ const refundInProgress = () =>
     "A refund of this capture is pending at the gateway. Wait for it to be processed or to fail.",
   );
 
+/** A console attempt as reserved on the row: everything its gateway request is built from. */
+interface ReservedAttempt {
+  attempt: number;
+  /** The console action that reserved it; every request of the attempt names it in its notes. */
+  initiatorOpsActionId: string;
+  /** What the attempt refunds, in the capture's minor units, fixed when it was reserved. */
+  amountMinor: number;
+}
+
+/** The gateway request of a reserved attempt; every retry of the attempt sends exactly this body under its keys. */
+export function parkedRefundRequest(
+  gatewayPaymentId: string,
+  reserved: ReservedAttempt,
+) {
+  return {
+    paymentIntentId: gatewayPaymentId,
+    amount: reserved.amountMinor,
+    reason: "parked capture refunded to source",
+    metadata: {
+      [PARKED_REFUND_OPS_NOTE]: reserved.initiatorOpsActionId,
+      [PARKED_REFUND_ATTEMPT_NOTE]: String(reserved.attempt),
+    },
+    ...parkedRefundKeys(gatewayPaymentId, reserved.attempt),
+  };
+}
+
 /**
- * Claims the next console attempt before the gateway is asked: one compare-and-set moves an OPEN row to
- * REFUND_PENDING and takes the attempt from the row's counter, so only the request that matched the row sends.
- * A claim whose request can no longer be answering, with no refund pending, is taken over under its own attempt.
+ * Reserves the next console attempt before the gateway is asked: one compare-and-set moves an OPEN row to
+ * REFUND_PENDING, takes the attempt from the row's counter and stores the initiating action and the amount, so
+ * only the request that matched the row sends. A reservation whose request can no longer be answering, with no
+ * refund pending, is resent as it was reserved.
  */
-async function claimConsoleAttempt(
+async function reserveConsoleAttempt(
   gatewayPaymentId: string,
   opsActionId: string,
-): Promise<
-  | { capture: ParkedCaptureRow; attempt: number }
-  | { capture: ParkedCaptureRow; attempt: null }
-> {
+): Promise<{ capture: ParkedCaptureRow; reserved: ReservedAttempt | null }> {
   return withSerializableRetry(() =>
     prisma.$transaction(async (tx) => {
       const capture = await findParkedCapture(tx, gatewayPaymentId);
@@ -349,9 +376,14 @@ async function claimConsoleAttempt(
           404,
         );
       }
-      if (capture.status === "REFUNDED") return { capture, attempt: null };
+      if (capture.status === "REFUNDED") return { capture, reserved: null };
       const now = new Date();
       if (capture.status === "OPEN") {
+        const reserved: ReservedAttempt = {
+          attempt: capture.consoleAttempts + 1,
+          initiatorOpsActionId: opsActionId,
+          amountMinor: capture.amountMinor - capture.refundedMinor,
+        };
         const claimed = await tx.parkedCapture.updateMany({
           where: {
             id: capture.id,
@@ -361,47 +393,65 @@ async function claimConsoleAttempt(
           },
           data: {
             status: "REFUND_PENDING",
-            consoleAttempts: capture.consoleAttempts + 1,
+            consoleAttempts: reserved.attempt,
             claimOpsActionId: opsActionId,
+            claimAmountMinor: reserved.amountMinor,
             claimedAt: now,
           },
         });
         if (claimed.count !== 1) throw refundInProgress();
-        return { capture, attempt: capture.consoleAttempts + 1 };
+        return { capture, reserved };
       }
-      const stale =
-        capture.claimOpsActionId !== null &&
-        capture.claimedAt !== null &&
-        now.getTime() - capture.claimedAt.getTime() > PARKED_CLAIM_STALE_MS;
-      if (!stale) throw refundInProgress();
+      const { claimOpsActionId, claimAmountMinor, claimedAt } = capture;
+      if (
+        claimOpsActionId === null ||
+        claimAmountMinor === null ||
+        claimedAt === null ||
+        now.getTime() - claimedAt.getTime() <= PARKED_CLAIM_STALE_MS
+      ) {
+        throw refundInProgress();
+      }
       const pendingAtGateway = await tx.parkedCaptureRefund.count({
         where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
       });
       if (pendingAtGateway > 0) throw refundInProgress();
-      const taken = await tx.parkedCapture.updateMany({
+      const resent = await tx.parkedCapture.updateMany({
         where: {
           id: capture.id,
           status: "REFUND_PENDING",
-          claimOpsActionId: capture.claimOpsActionId,
-          claimedAt: capture.claimedAt,
+          claimOpsActionId,
+          claimedAt,
         },
-        data: { claimOpsActionId: opsActionId, claimedAt: now },
+        data: { claimedAt: now },
       });
-      if (taken.count !== 1) throw refundInProgress();
-      return { capture, attempt: capture.consoleAttempts };
+      if (resent.count !== 1) throw refundInProgress();
+      return {
+        capture,
+        reserved: {
+          attempt: capture.consoleAttempts,
+          initiatorOpsActionId: claimOpsActionId,
+          amountMinor: claimAmountMinor,
+        },
+      };
     }, SERIALIZABLE_TX),
   );
 }
 
-/** Ends this action's claim after a refusal that proves no gateway refund was created; its attempt stays spent. */
-async function releaseConsoleClaim(
+/** Ends a reservation after a refusal that proves no gateway refund was created; its attempt stays spent. */
+async function releaseConsoleAttempt(
   gatewayPaymentId: string,
-  opsActionId: string,
+  reserved: ReservedAttempt,
 ): Promise<void> {
   await withSerializableRetry(() =>
     prisma.$transaction(async (tx) => {
       const capture = await findParkedCapture(tx, gatewayPaymentId);
-      if (!capture || capture.claimOpsActionId !== opsActionId) return;
+      if (
+        !capture ||
+        capture.claimOpsActionId !== reserved.initiatorOpsActionId ||
+        capture.consoleAttempts !== reserved.attempt
+      ) {
+        return;
+      }
       const pendingAtGateway = await tx.parkedCaptureRefund.count({
         where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
       });
@@ -409,11 +459,13 @@ async function releaseConsoleClaim(
         where: {
           id: capture.id,
           status: "REFUND_PENDING",
-          claimOpsActionId: opsActionId,
+          consoleAttempts: reserved.attempt,
+          claimOpsActionId: reserved.initiatorOpsActionId,
         },
         data: {
           status: pendingAtGateway > 0 ? "REFUND_PENDING" : "OPEN",
           claimOpsActionId: null,
+          claimAmountMinor: null,
           claimedAt: null,
         },
       });
@@ -441,10 +493,10 @@ const answerOf = (capture: ParkedCaptureRow): ParkedRefundAnswer => ({
 });
 
 /**
- * The console's refund to source: records the refunds the gateway already holds for the capture, claims the next
- * attempt (refusing while another is in flight or a refund is pending), writes the audit row REQUESTED, and refunds
- * what is still held at normal speed under the attempt's keys, then applies the gateway's answer as the webhook
- * would. A definite refusal releases the claim; an unanswered call keeps it for discovery or a repeat click.
+ * The console's refund to source: records the refunds the gateway already holds for the capture, reserves the next
+ * attempt (refusing while another is in flight or a refund is pending), writes the audit row REQUESTED, and sends
+ * the reserved request at normal speed, then applies the gateway's answer as the webhook would. A definite refusal
+ * releases the reservation; an unanswered call keeps it for discovery or a repeat click to resend unchanged.
  */
 export async function refundParkedCaptureToSource(input: {
   gatewayPaymentId: string;
@@ -468,58 +520,53 @@ export async function refundParkedCaptureToSource(input: {
     gatewayPaymentId,
     Date.now() + GATEWAY_READ_BUDGET_MS,
   );
-  const claim = await claimConsoleAttempt(gatewayPaymentId, opsActionId);
-  if (claim.attempt === null) return answerOf(claim.capture);
-  const { capture, attempt } = claim;
-  const amountMinor = capture.amountMinor - capture.refundedMinor;
+  const { capture, reserved } = await reserveConsoleAttempt(
+    gatewayPaymentId,
+    opsActionId,
+  );
+  if (reserved === null) return answerOf(capture);
   try {
     await input.recordIntent({
       gatewayPaymentId,
       currency: capture.currency,
-      amountMinor,
-      attempt,
+      amountMinor: reserved.amountMinor,
+      attempt: reserved.attempt,
+      initiatedBy: reserved.initiatorOpsActionId,
     });
   } catch (err) {
-    await releaseConsoleClaim(gatewayPaymentId, opsActionId);
+    await releaseConsoleAttempt(gatewayPaymentId, reserved);
     throw err;
   }
 
   let refunded: Awaited<ReturnType<typeof createRazorpayRefund>>;
   try {
-    refunded = await createRazorpayRefund({
-      paymentIntentId: gatewayPaymentId,
-      amount: amountMinor,
-      reason: "parked capture refunded to source",
-      metadata: {
-        [PARKED_REFUND_OPS_NOTE]: opsActionId,
-        [PARKED_REFUND_ATTEMPT_NOTE]: String(attempt),
-      },
-      ...parkedRefundKeys(gatewayPaymentId, attempt),
-    });
+    refunded = await createRazorpayRefund(
+      parkedRefundRequest(gatewayPaymentId, reserved),
+    );
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     if (isDefinitiveRefundRefusal(err)) {
-      await releaseConsoleClaim(gatewayPaymentId, opsActionId);
+      await releaseConsoleAttempt(gatewayPaymentId, reserved);
       throw new OpsRefusal(
         "GATEWAY_REFUSED",
         `The gateway refused the refund: ${detail}`,
         502,
       );
     }
+    // An unanswered request is an unknown result: the reservation holds until the gateway's record is read.
     throw new OpsRefusal(
       "GATEWAY_UNANSWERED",
       `The gateway did not answer (${detail}). The refund stays pending until its record arrives; if none does, try again in a few minutes.`,
       502,
     );
   }
-  // A repeated attempt is answered with the refund its first request created, named in that request's notes.
   const notes = consoleNotesOf(refunded.metadata);
   const report: ParkedRefundReport = {
     gatewayRefundId: refunded.refundId,
     amountMinor: refunded.amount,
     status: refunded.status,
-    opsActionId: notes.opsActionId ?? opsActionId,
-    attempt: notes.attempt ?? attempt,
+    opsActionId: notes.opsActionId ?? reserved.initiatorOpsActionId,
+    attempt: notes.attempt ?? reserved.attempt,
   };
   await recordParkedCaptureRefund(gatewayPaymentId, report);
   const after = await findParkedCapture(prisma, gatewayPaymentId);

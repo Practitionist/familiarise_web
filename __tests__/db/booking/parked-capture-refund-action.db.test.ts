@@ -6,6 +6,7 @@
  * second admin, goes back in its own currency and touches no rupee entry. Postgres refuses an over-refund.
  */
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
@@ -104,6 +105,7 @@ const refundRequests: Array<{
   body: Record<string, unknown>;
 }> = [];
 const byKey = new Map<string, GatewayRefund>();
+const bodyByKey = new Map<string, Record<string, unknown>>();
 /**
  * How the gateway behaves: what it answers a new refund with, anything it does before it answers, a refusal of
  * the next request, losing the next request before or after it creates the refund, a listing that does not show
@@ -180,6 +182,21 @@ async function fakeGateway(
     const lose = gateway.loseNext;
     gateway.loseNext = null;
     if (lose === "before") throw new TypeError("fetch failed");
+    // Razorpay refuses a key it has seen with any other body.
+    const sentBody = idempotencyKey ? bodyByKey.get(idempotencyKey) : undefined;
+    if (sentBody !== undefined && !isDeepStrictEqual(sentBody, body)) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "BAD_REQUEST_ERROR",
+            description:
+              "Different request with the same idempotency key has already been processed",
+          },
+        }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (idempotencyKey) bodyByKey.set(idempotencyKey, body);
     const replay = idempotencyKey ? byKey.get(idempotencyKey) : undefined;
     if (replay) return json(replay);
     const payment = paymentNamed(created[1]);
@@ -571,6 +588,9 @@ describe("one console attempt at a time", () => {
     const retry = await click(payment.id);
 
     expect(retry.status).toBe(200);
+    const [sent, resent] = requestsFor(payment.id);
+    expect(resent.idempotencyKey).toBe(sent.idempotencyKey);
+    expect(resent.body).toEqual(sent.body);
     const [first, second] = await attemptsOn(payment.id);
     expect(second).toBeDefined();
     expect((await parkedRow(payment.id)).refunds).toEqual([

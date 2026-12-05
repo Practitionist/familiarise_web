@@ -6616,8 +6616,10 @@ model ParkedCapture {
   closedAt         DateTime?           @db.Timestamptz
   /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
   consoleAttempts  Int                 @default(0)
-  /// The console action whose refund request is in flight; set only while REFUND_PENDING.
+  /// The console action that reserved the attempt in flight; its requests name it. Set only while REFUND_PENDING.
   claimOpsActionId String?
+  /// What the reserved attempt refunds, fixed when it was reserved, so every retry sends the same body.
+  claimAmountMinor BigInt?
   claimedAt        DateTime?           @db.Timestamptz
   createdAt        DateTime            @default(now()) @db.Timestamptz
   updatedAt        DateTime            @updatedAt @db.Timestamptz

@@ -1865,9 +1865,11 @@ ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_closed_iff_refunded"
 -- SPLIT
 ALTER TABLE "ParkedCapture" DROP CONSTRAINT IF EXISTS "parked_capture_claim";
 -- SPLIT
--- A console claim names its action and time together, and holds only while a refund is pending.
+-- A console reservation names its action, amount and time together, and holds only while a refund is pending.
 ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_claim"
   CHECK (("claimOpsActionId" IS NULL) = ("claimedAt" IS NULL)
+    AND ("claimOpsActionId" IS NULL) = ("claimAmountMinor" IS NULL)
+    AND ("claimAmountMinor" IS NULL OR "claimAmountMinor" > 0)
     AND ("claimOpsActionId" IS NULL OR "status" = 'REFUND_PENDING')
     AND "consoleAttempts" >= 0);
 -- SPLIT
