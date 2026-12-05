@@ -9,30 +9,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("next/link", () => {
-  const Link = ({
-    href,
-    children,
-    ...rest
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
-    // The real Link navigates on a plain click; the test keeps the page still.
-    <a
-      href={href}
-      {...rest}
-      onClick={(event) => {
-        rest.onClick?.(event);
-        event.preventDefault();
-      }}
-    >
-      {children}
-    </a>
-  );
-  return {
-    __esModule: true,
-    default: Link,
-    useLinkStatus: () => ({ pending: false }),
-  };
-});
+jest.mock("next/link", () => jest.requireActual("../fixtures/still-next-link"));
 
 import { LibraryTabNav } from "@/components/dashboard/library/LibraryTabNav";
 
