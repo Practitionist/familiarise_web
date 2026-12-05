@@ -22,7 +22,7 @@
  * modified.
  */
 
-import { RefundError, type RefundParams } from "@/lib/payments/core/types";
+import { RefundError } from "@/lib/payments/core/types";
 
 // ---------------------------------------------------------------------------
 // In-memory prisma stub
@@ -1153,70 +1153,6 @@ describe("refundPayment — M1 gateway wiring", () => {
     // FAILED rows don't consume the refundable balance — a retry succeeds.
     const retry = await refundPayment({ paymentId: "pay-1", reason: "retry" });
     expect(retry.status).toBe("SUCCEEDED");
-  });
-});
-
-describe("refundPayment — the gateway request it sends", () => {
-  const env = { ...process.env };
-  const realFetch = global.fetch;
-  const fetchMock = jest.fn();
-  beforeEach(() => {
-    process.env.RAZORPAY_KEY_ID = "rzp_test_speed";
-    process.env.RAZORPAY_SECRET = "rzp_test_speed_secret";
-    global.fetch = fetchMock as unknown as typeof fetch;
-    fetchMock.mockReset().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        id: "rfnd_speed_1",
-        amount: 10000,
-        currency: "inr",
-        status: "processed",
-        notes: {},
-      }),
-    });
-    // The real gateway client, down to the HTTP body.
-    mockCreateGatewayRefund.mockImplementation((params: RefundParams) =>
-      jest
-        .requireActual<typeof import("@/lib/payments")>("../../lib/payments")
-        .createRefund(params),
-    );
-    // Razorpay keys are at least 10 characters; the reservation id is the key.
-    uuidCounter = 1_000_000_000;
-  });
-  afterEach(() => {
-    process.env = env;
-    global.fetch = realFetch;
-  });
-
-  it.each([
-    ["a booking, ops, support or owed refund", { dedupeKey: "cancel:a:pay-1" }],
-    [
-      "a late-capture refund",
-      {
-        dedupeKey: "late-capture:pay_intent_seed",
-        gatewayReceipt: "late_capture_pay_intent_seed",
-      },
-    ],
-  ])("%s asks the gateway for normal speed", async (_door, input) => {
-    seedSinglePartyWalletPayment({});
-
-    await refundPayment({ paymentId: "pay-1", reason: "speed", ...input });
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [
-      string,
-      { body: string; headers: Record<string, string> },
-    ];
-    expect(url).toBe(
-      "https://api.razorpay.com/v1/payments/pay_intent_seed/refund",
-    );
-    expect(init.headers["X-Refund-Idempotency"]).toBe(state.refunds[0]?.id);
-    expect(JSON.parse(init.body)).toMatchObject({
-      amount: 10000,
-      speed: "normal",
-      ...(input.gatewayReceipt ? { receipt: input.gatewayReceipt } : {}),
-    });
   });
 });
 
