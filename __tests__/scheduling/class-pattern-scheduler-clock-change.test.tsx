@@ -1,6 +1,6 @@
 /**
- * The class pattern scheduler on New York's spring-forward Sunday, 14 Mar 2027,
- * when 02:00–03:00 does not exist: what the preview lists and what Save sends.
+ * The class pattern scheduler on a spring-forward night (New York's Sun 14 Mar
+ * 2027, Nuuk's Sat 27 Mar 2027): what the preview says and what Save sends.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 
@@ -37,19 +37,29 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 
-/** Rows as [weekday, minutes past local midnight] in `zone`, from `startDate`. */
-function renderRows(
-  zone: string,
-  startDate: string,
-  rows: [number, number][],
-  totalSessions: number,
-) {
+interface Arrange {
+  zone: string;
+  startDate: string;
+  /** [weekday, minutes past local midnight] per row. */
+  rows: [number, number][];
+  totalSessions: number;
+  sessionMinutes?: number;
+}
+
+/** Render the scheduler and enter the start date and rows. */
+function arrange({
+  zone,
+  startDate,
+  rows,
+  totalSessions,
+  sessionMinutes = 30,
+}: Arrange) {
   render(
     <ClassPatternScheduler
       classId="class-1"
       consultantId="cp-1"
       zone={zone}
-      sessionMinutes={30}
+      sessionMinutes={sessionMinutes}
       totalSessions={totalSessions}
       sessionsPerWeek={2}
       hasSessions={false}
@@ -69,24 +79,15 @@ function renderRows(
   });
 }
 
-/** Two Sunday rows at `first` and `second` minutes past local midnight, from 14 Mar 2027. */
-function renderSundays(first: number, second: number, totalSessions: number) {
-  renderRows(
-    "America/New_York",
-    "2027-03-14",
-    [
-      [0, first],
-      [0, second],
-    ],
-    totalSessions,
-  );
-}
+const NEW_YORK_SPRING = { zone: "America/New_York", startDate: "2027-03-14" };
+const NUUK_SPRING = { zone: "America/Nuuk", startDate: "2027-03-27" };
+
+const saveButton = () =>
+  screen.getByRole("button", { name: /^Schedule \d+ sessions$/ });
 
 /** Press Save and confirm the outside-hours question. */
 function save() {
-  fireEvent.click(
-    screen.getByRole("button", { name: /^Schedule \d+ sessions$/ }),
-  );
+  fireEvent.click(saveButton());
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm outside hours" }),
   );
@@ -99,57 +100,64 @@ function sentSlots(): string[] {
   return JSON.parse(init.body).slots;
 }
 
+/** What the host sees and what Save does: the notice, distinct times, Save off, nothing sent. */
+function refusal(notice: string) {
+  const listed = screen
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+  const button = saveButton();
+  const disabled = button.hasAttribute("disabled");
+  fireEvent.click(button);
+  return {
+    shown: screen.queryByText(notice) !== null,
+    distinct: new Set(listed).size === listed.length,
+    disabled,
+    sent: fetchMock.mock.calls.length,
+  };
+}
+
+const REFUSED = { shown: true, distinct: true, disabled: true, sent: 0 };
+
 it("keeps the earlier session when one is left: 03:00 EDT, not the moved 02:30", () => {
   // 02:30 moves to 03:30 EDT (07:30Z); 03:00 is 03:00 EDT (07:00Z) and comes first.
-  renderSundays(150, 180, 1);
+  arrange({
+    ...NEW_YORK_SPRING,
+    rows: [
+      [0, 150],
+      [0, 180],
+    ],
+    totalSessions: 1,
+  });
   save();
   expect(sentSlots()).toEqual(["2027-03-14T07:00:00.000Z"]);
 });
 
 it("names a collision, blocks Save and never sends the same time twice", () => {
   // 02:30 moves to 03:30 EDT, where the 03:30 row already is.
-  renderSundays(150, 210, 2);
-  expect(
-    screen.getByText(
-      "On Sun 14 Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that day: the 02:30 session would move to 03:30 and run into the 03:30 session. Change one of the two times.",
-    ),
-  ).toBeInTheDocument();
-  const listed = screen
-    .getAllByRole("listitem")
-    .map((item) => item.textContent);
-  expect(new Set(listed).size).toBe(listed.length);
-  const button = screen.getByRole("button", {
-    name: /^Schedule \d+ sessions$/,
+  arrange({
+    ...NEW_YORK_SPRING,
+    rows: [
+      [0, 150],
+      [0, 210],
+    ],
+    totalSessions: 2,
   });
-  expect(button).toBeDisabled();
-  fireEvent.click(button);
-  expect(fetchMock).not.toHaveBeenCalled();
+  const notice =
+    "On Sun 14 Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that day: the 02:30 session would move to 03:30 and run into the 03:30 session. Change one of the two times.";
+  expect(refusal(notice)).toEqual(REFUSED);
 });
 
 it("names both dates when the clock moves a session across midnight, and sends nothing", () => {
   // Nuuk skips Sat 27 Mar 2027 23:00–24:00: Saturday 23:30 lands on Sunday 00:30.
-  renderRows(
-    "America/Nuuk",
-    "2027-03-27",
-    [
+  arrange({
+    ...NUUK_SPRING,
+    rows: [
       [6, 23 * 60 + 30],
       [0, 30],
     ],
-    2,
-  );
-  expect(
-    screen.getByText(
-      "The clock change moves the Sat 27 Mar 23:30 session to Sun 28 Mar at 00:30, where it overlaps the Sun 28 Mar 00:30 session. Change one of the two times.",
-    ),
-  ).toBeInTheDocument();
-  const listed = screen
-    .getAllByRole("listitem")
-    .map((item) => item.textContent);
-  expect(new Set(listed).size).toBe(listed.length);
-  const button = screen.getByRole("button", {
-    name: /^Schedule \d+ sessions$/,
+    totalSessions: 2,
   });
-  expect(button).toBeDisabled();
-  fireEvent.click(button);
-  expect(fetchMock).not.toHaveBeenCalled();
+  const notice =
+    "The clock change moves the Sat 27 Mar 23:30 session to Sun 28 Mar at 00:30, where it overlaps the Sun 28 Mar 00:30 session. Change one of the two times.";
+  expect(refusal(notice)).toEqual(REFUSED);
 });
