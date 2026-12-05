@@ -162,3 +162,132 @@ it("moves a file into a section and out of every section", async () => {
     sectionId: null,
   });
 });
+
+describe("while a section write and its read-back are in flight", () => {
+  /** An onChanged whose read-back finishes only when `release` is called. */
+  function heldReadBack() {
+    let release = () => {};
+    const onChanged = jest.fn(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    return { onChanged, release: () => release() };
+  }
+
+  it.each([
+    [
+      "add",
+      () => {
+        fireEvent.change(screen.getByLabelText("New section title"), {
+          target: { value: "Week 3" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Add section" }));
+      },
+    ],
+    [
+      "rename",
+      () => {
+        fireEvent.change(screen.getByLabelText("Title of Week 1"), {
+          target: { value: "Basics" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      },
+    ],
+    [
+      "reorder",
+      () => {
+        fireEvent.click(screen.getByLabelText("Move section Week 1 down"));
+      },
+    ],
+  ])(
+    "keeps the titles and the order arrows locked until the %s is read back",
+    async (_n, act) => {
+      const { onChanged, release } = heldReadBack();
+      mount(
+        <ProductSectionsEditor
+          productId="dp_1"
+          sections={sections}
+          onChanged={onChanged}
+        />,
+      );
+      act();
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+      const locked = () =>
+        [
+          screen.getByLabelText("New section title"),
+          screen.getByLabelText("Title of Week 2"),
+          screen.getByLabelText("Move section Week 2 up"),
+        ].map((el) => (el as HTMLInputElement).disabled);
+      // The request has answered; the refreshed sections have not arrived.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(locked()).toEqual([true, true, true]);
+      release();
+      await waitFor(() => expect(locked()).toEqual([false, false, false]));
+    },
+  );
+});
+
+it("ignores Enter that confirms an IME composition in either title", async () => {
+  mount(
+    <ProductSectionsEditor
+      productId="dp_1"
+      sections={sections}
+      onChanged={async () => undefined}
+    />,
+  );
+  const add = screen.getByLabelText("New section title");
+  fireEvent.change(add, { target: { value: "日本" } });
+  fireEvent.keyDown(add, { key: "Enter", isComposing: true });
+  const rename = screen.getByLabelText("Title of Week 1");
+  fireEvent.change(rename, { target: { value: "基礎" } });
+  fireEvent.keyDown(rename, { key: "Enter", isComposing: true });
+  // A mutation starts its request on a later tick.
+  await new Promise((r) => setTimeout(r, 20));
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect((add as HTMLInputElement).value).toBe("日本");
+});
+
+it("keeps a file's section select locked until its move is read back", async () => {
+  let release = () => {};
+  const onChanged = jest.fn(
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  mount(
+    <ProductFilesManager
+      productId="dp_1"
+      category="DOCUMENT"
+      allowVideoDownload={false}
+      isPublished={false}
+      buyerCount={0}
+      sections={sections}
+      assets={[
+        {
+          id: "as_1",
+          lineageId: "as_1",
+          originalName: "guide.pdf",
+          displayName: "guide.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          durationSeconds: null,
+          order: 0,
+          sectionId: null,
+          version: 1,
+          status: "VERIFIED",
+          rejectReason: null,
+          verifiedAt: "2026-11-02T06:00:00Z",
+          createdAt: "2026-11-02T06:00:00Z",
+          multipartUpload: null,
+        },
+      ]}
+      onChanged={onChanged}
+    />,
+  );
+  const select = screen.getByLabelText("Section of guide.pdf");
+  fireEvent.change(select, { target: { value: "sec_1" } });
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 20));
+  expect((select as HTMLSelectElement).disabled).toBe(true);
+  release();
+  await waitFor(() =>
+    expect((select as HTMLSelectElement).disabled).toBe(false),
+  );
+});

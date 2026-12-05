@@ -57,10 +57,11 @@ function SectionCard({
         aria-label={`Title of ${section.title}`}
         value={title}
         maxLength={TITLE_MAX}
+        disabled={busy}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
           // Enter saves this title and never reaches the offering editor's form.
-          if (e.key !== "Enter") return;
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
           e.preventDefault();
           if (changed && !busy) onRename(trimmed);
         }}
@@ -147,12 +148,13 @@ export function ProductSectionsEditor({
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
 
+  // Each write stays pending through its read-back, so no control acts on stale sections.
   const add = useMutation({
     mutationFn: (body: ProductSectionTitleBody) =>
       send(sectionsPath(productId), "POST", body),
     onSuccess: () => {
       setNewTitle("");
-      void onChanged();
+      return onChanged();
     },
     onError: fail,
   });
@@ -163,13 +165,13 @@ export function ProductSectionsEditor({
         "PATCH",
         body,
       ),
-    onSuccess: () => void onChanged(),
+    onSuccess: () => onChanged(),
     onError: fail,
   });
   const reorder = useMutation({
     mutationFn: (body: ReorderProductSectionsBody) =>
       send(sectionsPath(productId, "/reorder"), "POST", body),
-    onSuccess: () => void onChanged(),
+    onSuccess: () => onChanged(),
     onError: fail,
   });
   const remove = useMutation({
@@ -177,7 +179,7 @@ export function ProductSectionsEditor({
       send(sectionsPath(productId, `/${encodeURIComponent(id)}`), "DELETE"),
     onSuccess: () => {
       toast({ title: "Section deleted" });
-      void onChanged();
+      return onChanged();
     },
     onError: fail,
   });
@@ -232,10 +234,10 @@ export function ProductSectionsEditor({
           placeholder={full ? "Section limit reached" : "New section title"}
           value={newTitle}
           maxLength={TITLE_MAX}
-          disabled={full}
+          disabled={full || busy}
           onChange={(e) => setNewTitle(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             e.preventDefault();
             addSection();
           }}

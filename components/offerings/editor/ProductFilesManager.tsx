@@ -315,7 +315,8 @@ export function ProductFilesManager({
         method: "PUT",
         body: JSON.stringify(body),
       }),
-    onSuccess: () => void onChanged(),
+    // Pending through the read-back, so the select never shows the old section as editable.
+    onSuccess: () => onChanged(),
     onError: fail,
   });
   const download = useMutation({
