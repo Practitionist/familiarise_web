@@ -135,11 +135,33 @@ repeated time both take the first occurrence.
   held.** A New York class on Sundays at 02:30 meets at 03:30 EDT (07:30Z) on
   2026-03-08 and at 02:30 EDT (06:30Z) the Sunday after. The class keeps its
   number of sessions and its dates (`projectPattern` in
-  `lib/booking/class-pattern.ts`).
+  `lib/booking/class-pattern.ts`). A day's sessions are put in time order
+  before the count is taken: with rows at 02:30 and 03:00 on Sun 2027-03-14,
+  03:00 EDT (07:00Z) comes before the moved 02:30 (03:30 EDT, 07:30Z), so a
+  class with one session left takes 03:00.
+- **Two times a skip runs together are shown to the host and never saved.** A
+  collision is two rows of one day that are apart on the wall clock but whose
+  sessions overlap once the skipped one moves, measured with the session length.
+  With 30-minute sessions at 02:30 and 03:30 on Sun 2027-03-14, both would start
+  at 07:30Z. `projectPattern` returns each collision (the date, the time entered,
+  where it lands and the other time) and holds only one of the two. The
+  scheduler (`ClassPatternScheduler`) shows `patternCollisionCopy` ("On Sun 14
+  Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that day: the
+  02:30 session would move to 03:30 and run into the 03:30 session. Change one
+  of the two times.") and keeps Save off. If a client sends the same times
+  anyway, manual allocation refuses the repeated half-hour with a 400
+  `VALIDATION_ERROR` ("The same time was picked twice. Pick each time once.")
+  and the series move refuses overlapping times with `EVENT_TIME_INVALID`
+  ("Two of the new times overlap. Space the sessions apart."). The create route
+  places one row per weekday, so it cannot meet a collision.
 - **A time that happens twice means the first one.** A London class on Sundays
   at 01:30 meets at 00:30Z (01:30 BST) on 2026-10-25, then 01:30Z (GMT) on
   2026-11-01. A months plan whose end lands on a repeated time ends at its first
-  occurrence (`planEndOf` in `lib/booking/entitlement.ts`).
+  occurrence (`planEndOf` in `lib/booking/entitlement.ts`). A repeated time
+  cannot cause a collision: taking the first occurrence only moves a session
+  earlier, so two rows are never closer than on the wall clock (01:00 and 01:30
+  on 2026-10-25 start at 00:00Z and 00:30Z; 01:30 and 02:00 at 00:30Z and
+  02:00Z).
 - **A first session the expert picked is kept exactly as picked.** The class
   create route builds the series with `seriesStartsFrom`, which keeps the picked
   instant as session 1 even when it is the second 01:30 (01:30Z on 2031-10-26),
