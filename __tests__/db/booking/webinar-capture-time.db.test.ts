@@ -21,7 +21,6 @@ import {
   seatOutcome,
   UNDECIDED,
   signWebhooksWithSuiteSecret,
-  classHold,
   webinarHold,
   signedReturnRequest,
   syncPollRequest,
@@ -587,19 +586,6 @@ describe("a payment that started inside a hold that lapsed before a capture afte
       expect(await seatOutcome(seat)).toEqual(RELEASED);
     },
   );
-
-  it("verify-signature first does not seat a class buyer whose enrolment closed after the hold lapsed", async () => {
-    const seat = await classHold({
-      expiresAt: new Date(Date.now() - 30_000),
-      paymentStartedAt: new Date(Date.now() - MIN),
-    });
-    seatedOn.push(seat.appointmentId);
-    sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
-
-    await returnThroughVerifySignature(seat);
-
-    expect(await seatOutcome(seat)).toEqual(RELEASED);
-  });
 });
 
 describe("the recover door on an unlinked capture after the start with no signed event", () => {

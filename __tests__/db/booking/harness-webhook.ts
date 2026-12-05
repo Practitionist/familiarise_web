@@ -1,6 +1,6 @@
 /**
  * Signed Razorpay deliveries through the real webhook route on the database tier, the stuck-event sweeper's
- * re-drive of the row the route stored, and a buyer's lapsed webinar hold to capture. A suite using it mocks
+ * re-drive of the row the route stored, and a buyer's lapsed webinar or class hold to capture. A suite using it mocks
  * `next/server` with {@link afterCollectorMock}, so the route's after() work runs when the case says, and the
  * gateway barrel with `orderGatewayMock`.
  */
@@ -11,7 +11,7 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundedPaise } from "./harness-refunds";
 import { seedHost } from "./harness";
-import { CLASS_UNDER_WAY, seedClassUnderWay } from "./harness-class-series";
+import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 
 const WEBHOOK_SECRET = "dbtier_razorpay_webhook_secret";
 
@@ -288,7 +288,7 @@ function atGateway(
   const payment = capturedPayment({
     orderId: order.paymentIntent,
     paymentId: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
-    amountPaise: SEAT_PRICE,
+    amountPaise: order.amount,
     notes,
     startedAt: at.paymentStartedAt,
   });
@@ -306,44 +306,69 @@ export type SeatHold = ReturnType<typeof atGateway>;
 export type WebinarHold = Awaited<ReturnType<typeof webinarHold>>;
 
 /**
- * A ₹500 seat held on a class whose first three sessions have run and that allows no late join; the hold ended
- * at `expiresAt` and the gateway payment started at `paymentStartedAt`.
+ * A buyer's seat on a verified host's two-session class at `price`, bought through the real checkout while
+ * both sessions were ahead, then moved in time: session 1 starts at `startsAt` and closes enrolment, the hold
+ * ran from `heldFrom` to `expiresAt`, and the gateway payment started at `paymentStartedAt`.
  */
-export async function classHold(at: {
+export async function classSeatHold(at: {
+  price: number;
+  startsAt: Date;
+  heldFrom: Date;
   expiresAt: Date;
   paymentStartedAt: Date;
-}): Promise<SeatHold> {
-  const cls = await seedClassUnderWay(await seedHost(), {
-    ...CLASS_UNDER_WAY,
-    price: SEAT_PRICE,
+}) {
+  const host = await seedHost();
+  await prisma.consultantProfile.update({
+    where: { id: host.consultantProfileId },
+    data: { verificationStatus: "VERIFIED" },
+  });
+  const cls = await seedClassUnderWay(host, {
+    price: at.price,
+    sessions: 2,
+    delivered: 0,
+  });
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: cls.classId },
+    select: { classPlanId: true },
   });
   const buyer = await seedSeatBuyer();
-  const price = BigInt(SEAT_PRICE);
-  const order = await prisma.payment.create({
-    data: {
-      amount: price,
-      originalAmount: price,
-      paymentMethod: "card",
-      paymentIntent: `order_dbtier_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "PENDING",
-      userId: buyer.userId,
-      appointmentId: cls.appointmentId,
-      expiresAt: at.expiresAt,
-      createdAt: new Date(at.expiresAt.getTime() - 15 * MIN),
-      legs: { create: [{ source: "CARD", amountPaise: price }] },
-    },
+  await handleCheckout(
+    classCheckoutInput(
+      { classPlanId, classId: cls.classId },
+      `class-capture-${randomUUID()}`,
+    ),
+    buyer.userId,
+  );
+  const gateway = jest.requireMock("../../../lib/payments/index") as {
+    createPaymentIntent: jest.Mock;
+  };
+  const notes = gateway.createPaymentIntent.mock.calls.at(-1)?.[0]
+    .metadata as Record<string, string>;
+  const [first, second] = cls.occurrenceIds;
+  for (const [id, startsAt] of [
+    [first, at.startsAt],
+    [second, new Date(at.startsAt.getTime() + 7 * 24 * 60 * MIN)],
+  ] as const) {
+    await prisma.appointmentOccurrence.update({
+      where: { id },
+      data: { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
+    });
+  }
+  const order = await prisma.payment.findFirstOrThrow({
+    where: { userId: buyer.userId, appointmentId: cls.appointmentId },
   });
-  await prisma.appointmentParticipant.create({
-    data: {
-      appointmentId: cls.appointmentId,
-      userId: buyer.userId,
-      role: "CONSULTEE",
-      status: "HELD",
-      paymentId: order.id,
-    },
+  await prisma.payment.update({
+    where: { id: order.id },
+    data: { expiresAt: at.expiresAt, createdAt: at.heldFrom },
   });
-  return atGateway(cls.appointmentId, buyer, order, {}, at);
+  await prisma.appointmentParticipant.updateMany({
+    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+    data: { createdAt: at.heldFrom, holdStartedAt: at.heldFrom },
+  });
+  return {
+    cls,
+    ...atGateway(cls.appointmentId, buyer, order, notes, at),
+  };
 }
 
 /** The buyer's seats on the event and the money refunded on the order. */
