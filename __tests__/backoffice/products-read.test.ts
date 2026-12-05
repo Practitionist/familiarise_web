@@ -58,12 +58,14 @@ describe("productFiltersSchema", () => {
         category: "VIDEO",
         reported: "1",
         takenDown: "1",
+        reviewReported: "1",
       }),
     ).toEqual({
       status: "ARCHIVED",
       category: "VIDEO",
       reported: true,
       takenDown: true,
+      reviewReported: true,
     });
     expect(
       productFiltersSchema.parse({
@@ -76,6 +78,7 @@ describe("productFiltersSchema", () => {
       category: undefined,
       reported: false,
       takenDown: false,
+      reviewReported: false,
     });
   });
 });
@@ -89,6 +92,7 @@ describe("productsWhere", () => {
         category: "DOCUMENT",
         reported: true,
         takenDown: true,
+        reviewReported: true,
       }),
     ).toEqual({
       AND: [
@@ -96,6 +100,11 @@ describe("productsWhere", () => {
         { category: "DOCUMENT" },
         { reports: { some: { resolvedAt: null } } },
         { takenDownAt: { not: null } },
+        {
+          reviews: {
+            some: { reportedAt: { not: null }, reportResolvedAt: null },
+          },
+        },
       ],
     });
   });
@@ -217,6 +226,13 @@ describe("readProductDetail", () => {
     expect(args.where).toEqual({ id: "dp-1" });
     expect(args.select.assets.take).toBe(PRODUCT_DETAIL_LIMIT);
     expect(args.select.reports.take).toBe(PRODUCT_DETAIL_LIMIT);
+    // Staff read the 100 newest reviews, removed ones and both reasons included.
+    expect(args.select.reviews).toMatchObject({
+      take: PRODUCT_DETAIL_LIMIT,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { reportReason: true, removalReason: true, removedAt: true },
+    });
+    expect(args.select.reviews).not.toHaveProperty("where");
     expect(args.select.assets.select).not.toHaveProperty("storageKey");
     expect(args.select.assets.select).not.toHaveProperty("sha256");
     expect(detail).toMatchObject({

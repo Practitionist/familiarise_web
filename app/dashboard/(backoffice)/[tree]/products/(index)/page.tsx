@@ -70,6 +70,7 @@ export default async function BackofficeProductsPage({
     category: filters.category,
     reported: filters.reported ? "1" : undefined,
     takenDown: filters.takenDown ? "1" : undefined,
+    reviewReported: filters.reviewReported ? "1" : undefined,
   };
 
   return (
@@ -105,6 +106,11 @@ export default async function BackofficeProductsPage({
               name: "takenDown",
               label: "Taken down",
               checked: filters.takenDown,
+            },
+            {
+              name: "reviewReported",
+              label: "Reported reviews",
+              checked: filters.reviewReported,
             },
           ]}
         />
