@@ -357,6 +357,7 @@ export const getCuratedPrograms = unstable_cache(
 export const getTopicsWithCount = unstable_cache(
   async (planType: ProgramType = "all"): Promise<TopicWithCount[]> => {
     const topics = await prisma.topic.findMany({
+      relationLoadStrategy: "join",
       include: {
         _count: {
           select: {

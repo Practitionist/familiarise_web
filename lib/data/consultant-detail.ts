@@ -27,6 +27,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   // scaffolds). Add new fields here only if the public profile actually
   // renders them. Surfaced during May 2026 enterprise readiness audit.
   const consultant = await prisma.consultantProfile.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: consultantId,
       verificationStatus: "VERIFIED",
@@ -108,9 +109,15 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       // #1527 Q4 — this feeds ExpertPricing, the main buy surface: only plans
       // a buyer can purchase (not DRAFT, archived or ORG_ONLY). The page has
       // no owner preview; authors see drafts in their planner.
-      consultationPlans: { where: oneOnOnePlanDiscoverableWhere() },
+      // The pricing toggle opens on the first option, so both lists are ordered
+      // by the length it sorts on, with the id as the tie-break.
+      consultationPlans: {
+        where: oneOnOnePlanDiscoverableWhere(),
+        orderBy: [{ durationInHours: "asc" }, { id: "asc" }],
+      },
       subscriptionPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
+        orderBy: [{ durationInMonths: "asc" }, { id: "asc" }],
         include: {
           subscriptionContents: {
             orderBy: { order: "asc" as const },
@@ -181,6 +188,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
 export const getConsultantReviews = cache(
   async (consultantProfileId: string) => {
     const reviews = await prisma.consultantReview.findMany({
+      relationLoadStrategy: "join",
       // #693 — moderation-removed reviews stay hidden from the public page
       where: { consultantProfileId, deletedAt: null },
       take: 20,

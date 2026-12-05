@@ -36,6 +36,7 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
 export const getHomeExperts = unstable_cache(
   async () => {
     const consultants = await prisma.consultantProfile.findMany({
+      relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       where: { verificationStatus: "VERIFIED", deletedAt: null },
       // Chosen by the same score the card shows — the raw mean picked ten by a
@@ -58,6 +59,7 @@ export const getHomeExperts = unstable_cache(
         reviews: {
           where: { deletedAt: null },
           select: { rating: true },
+          orderBy: { createdAt: "desc" },
           take: 10,
         },
         // #1527 Q4 — drafts, archived and ORG_ONLY plans are not on the card.
@@ -77,6 +79,8 @@ export const getHomeExperts = unstable_cache(
             trialEnabled: true,
             trialPriceInPaise: true,
           },
+          // Cheapest-first like lib/data/explore-experts.ts, so the take of five is deterministic.
+          orderBy: { price: "asc" },
           take: 5,
         },
       },
@@ -105,6 +109,7 @@ export const getHomeExperts = unstable_cache(
 export const getHomeReviews = unstable_cache(
   async () => {
     const reviews = await prisma.consultantReview.findMany({
+      relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       // #693 — moderation-removed reviews leave public surfaces too
       where: {
@@ -129,6 +134,7 @@ export const getHomeReviews = unstable_cache(
 export const getFeaturedReviews = unstable_cache(
   async () => {
     const reviews = await prisma.consultantReview.findMany({
+      relationLoadStrategy: "join",
       where: {
         rating: { gte: 4 },
         deletedAt: null,
@@ -199,6 +205,7 @@ export const getHomeStats = unstable_cache(
           }),
         () =>
           prisma.domain.findMany({
+            relationLoadStrategy: "join",
             select: {
               name: true,
               _count: {

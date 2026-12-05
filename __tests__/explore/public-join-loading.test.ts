@@ -1,0 +1,290 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The explore and public readers load their relation trees in one statement,
+ * and every list a consumer reads first, or truncates with `take`, is ordered.
+ * Each case runs the real reader against a recording Prisma stub.
+ */
+
+import { NextRequest } from "next/server";
+
+type Call = { model: string; method: string; args: Record<string, unknown> };
+const calls: Call[] = [];
+const rows: Record<string, unknown> = {};
+
+jest.mock("next/cache", () => ({ unstable_cache: <F>(fn: F) => fn }));
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  cache: <T>(fn: T) => fn,
+}));
+jest.mock("@/lib/supabase", () => ({
+  fetchImagesFromSupabaseStorage: jest.fn(),
+}));
+jest.mock("@/lib/auth-server", () => ({
+  getSession: jest.fn(async () => null),
+}));
+jest.mock("@/lib/data/plan-viewable", () => ({
+  canViewPlanById: jest.fn(async () => true),
+}));
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+// schemas/plans loads `bad-words` (ESM-only) through utils/contentValidation.
+jest.mock("../../utils/contentValidation", () =>
+  jest.requireActual("../fixtures/content-validation-stub"),
+);
+jest.mock("@/lib/auth-helpers", () => ({
+  requireApiAuth: jest.fn(),
+  isPrivileged: jest.fn(),
+  forbiddenResponse: jest.fn(),
+}));
+jest.mock("@/lib/prisma", () => {
+  const empty: Record<string, unknown> = {
+    findMany: [],
+    findFirst: null,
+    findUnique: null,
+    count: 0,
+    groupBy: [],
+  };
+  const model = (name: string) =>
+    new Proxy(
+      {},
+      {
+        get:
+          (_target, method: string) =>
+          async (args: Record<string, unknown>) => {
+            calls.push({ model: name, method, args });
+            return rows[`${name}.${method}`] ?? empty[method] ?? null;
+          },
+      },
+    );
+  return {
+    __esModule: true,
+    default: new Proxy({}, { get: (_target, name: string) => model(name) }),
+  };
+});
+
+import { GET as classList } from "@/app/api/plans/classes/route";
+import { GET as webinarList } from "@/app/api/plans/webinars/route";
+import { GET as consultationList } from "@/app/api/plans/consultations/route";
+import { GET as subscriptionList } from "@/app/api/plans/subscriptions/route";
+import { GET as consultationDetail } from "@/app/api/plans/consultations/[consultationPlanId]/route";
+import { GET as subscriptionDetail } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
+import {
+  getConsultantDetail,
+  getConsultantReviews,
+} from "@/lib/data/consultant-detail";
+import {
+  getFeaturedReviews,
+  getHomeExperts,
+  getHomeReviews,
+  getHomeStats,
+} from "@/lib/data/home";
+import { fetchOrgBySlug } from "@/app/explore/enterprise/organisations/[orgSlug]/org-reader";
+import { getTopicsWithCount } from "@/lib/data/explore-programs";
+import {
+  getConsultantDigitalProducts,
+  listProductTopics,
+  listPublicDigitalProducts,
+} from "@/lib/data/digital-products-public";
+import {
+  DEFAULT_ORGANISATION_FILTERS,
+  getOrganisationsPage,
+} from "@/lib/data/explore-organisations";
+import { parseProductsQuery } from "@/lib/explore/products-query";
+
+const req = (path: string) => new NextRequest(`http://localhost${path}`);
+const planParams = <K extends string>(key: K) => ({
+  params: Promise.resolve({ [key]: "p1" } as Record<K, string>),
+});
+const productsQuery = parseProductsQuery({});
+const orgFilters = DEFAULT_ORGANISATION_FILTERS;
+
+const trendingRows = [{ id: "p1", webinars: [], classes: [] }];
+
+const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
+  [
+    [
+      "class list",
+      "classPlan",
+      "findMany",
+      () => classList(req("/api/plans/classes")),
+    ],
+    [
+      "webinar list",
+      "webinarPlan",
+      "findMany",
+      () => webinarList(req("/api/plans/webinars")),
+    ],
+    [
+      "class list, trending page",
+      "classPlan",
+      "findMany",
+      () => classList(req("/api/plans/classes?sort=trending")),
+      () => (rows["classPlan.findMany"] = trendingRows),
+    ],
+    [
+      "webinar list, trending page",
+      "webinarPlan",
+      "findMany",
+      () => webinarList(req("/api/plans/webinars?sort=trending")),
+      () => (rows["webinarPlan.findMany"] = trendingRows),
+    ],
+    [
+      "consultation list",
+      "consultationPlan",
+      "findMany",
+      () => consultationList(req("/api/plans/consultations")),
+    ],
+    [
+      "subscription list",
+      "subscriptionPlan",
+      "findMany",
+      () => subscriptionList(req("/api/plans/subscriptions")),
+    ],
+    [
+      "consultation detail",
+      "consultationPlan",
+      "findUniqueOrThrow",
+      () => consultationDetail(req("/x"), planParams("consultationPlanId")),
+      () =>
+        (rows["consultationPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
+    ],
+    [
+      "subscription detail",
+      "subscriptionPlan",
+      "findUniqueOrThrow",
+      () => subscriptionDetail(req("/x"), planParams("subscriptionPlanId")),
+      () =>
+        (rows["subscriptionPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
+    ],
+    [
+      "consultant detail",
+      "consultantProfile",
+      "findUnique",
+      () => getConsultantDetail("c1"),
+    ],
+    [
+      "consultant reviews",
+      "consultantReview",
+      "findMany",
+      () => getConsultantReviews("c1"),
+    ],
+    ["home experts", "consultantProfile", "findMany", () => getHomeExperts()],
+    ["home reviews", "consultantReview", "findMany", () => getHomeReviews()],
+    [
+      "featured reviews",
+      "consultantReview",
+      "findMany",
+      () => getFeaturedReviews(),
+    ],
+    ["home stats by domain", "domain", "findMany", () => getHomeStats()],
+    [
+      "organisation page",
+      "organization",
+      "findFirst",
+      () => fetchOrgBySlug("acme"),
+    ],
+    ["programs topics", "topic", "findMany", () => getTopicsWithCount("all")],
+    [
+      "products listing",
+      "digitalProduct",
+      "findMany",
+      () => listPublicDigitalProducts(productsQuery),
+    ],
+    [
+      "product cards",
+      "digitalProduct",
+      "findMany",
+      () => getConsultantDigitalProducts("c1"),
+    ],
+    [
+      "product topics",
+      "consultantProfile",
+      "findMany",
+      () => listProductTopics(),
+    ],
+    [
+      "organisations directory",
+      "organization",
+      "findMany",
+      () => getOrganisationsPage(orgFilters),
+    ],
+    [
+      "organisations ranked by experts",
+      "organization",
+      "findMany",
+      () => getOrganisationsPage({ ...orgFilters, sort: "expertsDesc" }),
+      () =>
+        (rows["organization.findMany"] = [
+          { id: "o1", name: "A", _count: { memberships: 1 } },
+        ]),
+    ],
+  ];
+
+beforeEach(() => {
+  calls.length = 0;
+  for (const key of Object.keys(rows)) delete rows[key];
+});
+
+it.each(
+  reads.map(
+    ([name, model, method, run, arrange]) =>
+      [name, model, method, run, arrange ?? (() => undefined)] as const,
+  ),
+)(
+  "%s reads its relation tree in one joined statement",
+  async (_name, model, method, run, arrange) => {
+    arrange();
+    await run();
+    const matching = calls.filter(
+      (c) => c.model === model && c.method === method,
+    );
+    expect(matching.length).toBeGreaterThan(0);
+    for (const call of matching) {
+      expect(call.args).toEqual(
+        expect.objectContaining({ relationLoadStrategy: "join" }),
+      );
+    }
+  },
+);
+
+const tieBreak = { id: "asc" };
+
+it("orders each list a consumer reads first or truncates", async () => {
+  await getConsultantDetail("c1");
+  const detail = calls.find((c) => c.model === "consultantProfile")!.args as {
+    select: Record<string, { orderBy?: unknown }>;
+  };
+  expect(detail.select.consultationPlans.orderBy).toEqual([
+    { durationInHours: "asc" },
+    tieBreak,
+  ]);
+  expect(detail.select.subscriptionPlans.orderBy).toEqual([
+    { durationInMonths: "asc" },
+    tieBreak,
+  ]);
+
+  calls.length = 0;
+  await getHomeExperts();
+  const home = calls[0].args as {
+    select: Record<string, { orderBy?: unknown }>;
+  };
+  expect(home.select.reviews.orderBy).toEqual({ createdAt: "desc" });
+  expect(home.select.subscriptionPlans.orderBy).toEqual({ price: "asc" });
+
+  calls.length = 0;
+  await fetchOrgBySlug("acme");
+  const org = calls[0].args as {
+    select: Record<string, { orderBy?: unknown }>;
+  };
+  for (const list of [
+    "consultationPlans",
+    "subscriptionPlans",
+    "webinarPlans",
+    "classPlans",
+    "memberships",
+  ]) {
+    expect(org.select[list].orderBy).toEqual([{ createdAt: "asc" }, tieBreak]);
+  }
+});
