@@ -14,7 +14,6 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { readRefundQuoteChanged } from "../../../lib/appointments/cancel-requote";
 import { freezeDateAt } from "../../fixtures/frozen-date";
-import { seedUser } from "../seed";
 import { HOUR_MS, seedHost } from "./harness";
 import {
   CLASS_UNDER_WAY,
@@ -29,6 +28,8 @@ import {
   leaveSeat as leave,
   NOTHING_WRITTEN,
   releaseWrites as written,
+  seedWaiter,
+  waiterAfter,
   type SeatRef as Seat,
 } from "./harness-seat-leave-route";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
@@ -36,17 +37,6 @@ import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 refundOnRowsEachTest();
 afterEach(() => jest.useRealTimers());
 
-/** A learner waiting for a seat on the event; a released seat notifies them. */
-async function seedWaiter(
-  appointmentId: string,
-  planKind: "WEBINAR" | "CLASS",
-) {
-  const { userId } = await seedUser("CONSULTEE");
-  return prisma.appointmentWaitlist.create({
-    data: { appointmentId, userId, planKind, planId: "db-tier-plan" },
-    select: { id: true },
-  });
-}
 /** A paid ₹500 webinar seat's terms outside its refund window. */
 const FULL_REFUND_TERMS = {
   refundPaise: 50_000,
@@ -56,9 +46,7 @@ const FULL_REFUND_TERMS = {
   supportDecides: false,
 };
 
-const waiterStatus = async (id: string) =>
-  (await prisma.appointmentWaitlist.findUniqueOrThrow({ where: { id } }))
-    .status;
+const waiterStatus = async (id: string) => (await waiterAfter(id)).status;
 
 describe("a webinar seat", () => {
   async function paidSeat() {

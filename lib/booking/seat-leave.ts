@@ -504,8 +504,6 @@ export async function leaveEventSeat(args: {
   });
   if (!eventAppointment) return null;
   const keyPrefix = args.exit ? "seat-exit" : "seat-leave";
-  // Outside the retry, so a retried transaction re-stages the same notice keys.
-  const now = new Date();
   const released = await withAppointmentLock(eventAppointment.id, (lock) =>
     withSerializableRetry(async () => {
       await renewAppointmentLock(lock);
@@ -536,7 +534,8 @@ export async function leaveEventSeat(args: {
           );
           await lockSeatThenPaymentTx(tx, seat.id, payment?.id ?? null);
           // Read after every lock the leave waits on: the instant the cutoff is
-          // judged at, the refund priced at, and the release recorded at.
+          // judged at, the refund priced at, the release recorded at, and the
+          // waitlist told at.
           const pricedAt = new Date();
           // The learner's own leave is refused once the event has started, at this instant.
           if (args.isSelfLeave) {
@@ -624,7 +623,7 @@ export async function leaveEventSeat(args: {
           const seatOpened = await stageSeatOpenedNotices(
             tx,
             seat.appointmentId,
-            now,
+            pricedAt,
           );
           return {
             seat,

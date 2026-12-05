@@ -43,6 +43,7 @@ import {
 } from "../../../utils/appointmentlock";
 import { DELETE as webinarDelete } from "../../../app/api/participants/webinar/[webinarId]/route";
 import { DELETE as classDelete } from "../../../app/api/participants/class/[classId]/route";
+import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import { freezeDateAt } from "../../fixtures/frozen-date";
 import { HOUR_MS, untilLockWaiter, type SeededHost } from "./harness";
 import { refundedPaise } from "./harness-refunds";
@@ -50,6 +51,7 @@ import { spendReferralCredit } from "./harness-seat-leave";
 import { untilDoorReachesLock } from "./harness-seat-leave-route-hook";
 import { sessionUser } from "./harness-session";
 import { seedSeatBuyer } from "./harness-seats";
+import { seedUser } from "../seed";
 
 export const DAY_MS = 24 * HOUR_MS;
 
@@ -204,12 +206,15 @@ export async function waitOnAppointmentLockAcross(
 
 /**
  * Another connection holds the row `FOR UPDATE` while the door runs; once the
- * door waits on it, the clock moves to `after` and the holder commits.
+ * door waits on it, the clock moves to `after` and the holder commits. With
+ * `touch`, the holder also updates the row, so the waiting door's transaction
+ * is aborted and retried.
  */
 export async function waitOnRowAcross(
   row: { table: "AppointmentParticipant" | "Payment"; id: string },
   after: Date,
   send: () => Promise<{ status: number; body: unknown }>,
+  touch = false,
 ) {
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
@@ -223,6 +228,12 @@ export async function waitOnRowAcross(
       );
       locked();
       await released;
+      if (touch) {
+        await tx.$executeRawUnsafe(
+          `UPDATE "${row.table}" SET "updatedAt" = now() WHERE id = $1`,
+          row.id,
+        );
+      }
     },
     { timeout: 25_000, maxWait: 10_000 },
   );
@@ -369,3 +380,31 @@ export async function creditPartlyReturned(paymentId: string, paise: number) {
     },
   });
 }
+
+/** A learner waiting for a seat on the event; a released seat notifies them. */
+export async function seedWaiter(
+  appointmentId: string,
+  planKind: "WEBINAR" | "CLASS",
+) {
+  const { userId } = await seedUser("CONSULTEE");
+  return prisma.appointmentWaitlist.create({
+    data: { appointmentId, userId, planKind, planId: "db-tier-plan" },
+    select: { id: true },
+  });
+}
+
+/** A waiter's status, and when they were told a seat opened. */
+export const waiterAfter = async (id: string) =>
+  prisma.appointmentWaitlist.findUniqueOrThrow({
+    where: { id },
+    select: { status: true, notifiedAt: true },
+  });
+
+/** The "a seat opened" bells staged for the event. */
+export const seatOpenedNotices = (appointmentId: string) =>
+  prisma.notificationOutbox.count({
+    where: {
+      entityRef: `appointment:${appointmentId}`,
+      workflowId: NOVU_WORKFLOWS.EVENT_SEAT_OPENED,
+    },
+  });
