@@ -11,15 +11,27 @@ import { RateProductForm } from "./RateProductForm";
 type FileAccess = "play" | "download";
 
 /**
- * When to re-read eligibility after a file access: a play's grant is already recorded when it
- * succeeds; a download is a redirect the server records as the browser follows it.
+ * When to re-read eligibility after a file access: a play's grant is recorded before it succeeds,
+ * so its second read only retries a failed one; a download is recorded as the browser follows it.
  */
 const RECHECK_AFTER_MS: Record<FileAccess, readonly number[]> = {
-  play: [0],
+  play: [0, 1_500],
   download: [700, 2_000, 5_000],
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** One eligibility read; a failed request or an unreadable answer counts as not yet, so the next attempt runs. */
+async function mayReview(productId: string): Promise<boolean> {
+  try {
+    const res = await fetch(ownReviewUrl(productId), { cache: "no-store" });
+    if (!res.ok) return false;
+    const parsed = ownReviewStateResponseSchema.safeParse(await res.json());
+    return parsed.success && parsed.data.data.canReview;
+  } catch {
+    return false;
+  }
+}
 
 /** A held product's files and its rating form; the first play or download re-reads whether the buyer may rate it. */
 export function BuyerFilesWithReview({
@@ -46,17 +58,11 @@ export function BuyerFilesWithReview({
     try {
       for (const wait of RECHECK_AFTER_MS[access]) {
         await sleep(wait);
-        const res = await fetch(ownReviewUrl(productId), { cache: "no-store" });
-        if (!res.ok) return;
-        const parsed = ownReviewStateResponseSchema.safeParse(await res.json());
-        if (!parsed.success) return;
-        if (parsed.data.data.canReview) {
+        if (await mayReview(productId)) {
           setUnlocked(true);
           return;
         }
       }
-    } catch {
-      // The form stays as it was; the next visit reads eligibility afresh.
     } finally {
       checking.current = false;
     }
