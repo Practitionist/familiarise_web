@@ -112,6 +112,22 @@ it("refuses overlapping new times", async () => {
   ).rejects.toMatchObject({ code: "EVENT_TIME_INVALID" });
 });
 
+it("refuses two new times at the same instant with the overlap message", async () => {
+  // What a client that skipped the scheduler's collision check would send.
+  const start = onGrid(200);
+  await expect(
+    retimeClassSeries({
+      hosted,
+      starts: [start, new Date(start.getTime())],
+      actorUserId: "host",
+    }),
+  ).rejects.toMatchObject({
+    code: "EVENT_TIME_INVALID",
+    message: "Two of the new times overlap. Space the sessions apart.",
+  });
+  expect(withEventCheckoutLock).not.toHaveBeenCalled();
+});
+
 it("refuses a class that isn't published", async () => {
   db.class.findUnique.mockResolvedValue({ status: "DRAFT" });
   await expect(

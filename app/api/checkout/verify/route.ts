@@ -2,6 +2,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import {
+  autoRefundMoneyState,
+  HOLD_RELEASED_NOTE,
+} from "@/lib/payments/webhooks/auto-refund-marker";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -195,12 +199,30 @@ export async function GET(req: NextRequest) {
     // Find payment record with appointment details
     let payment = await loadVerifyPayment(paymentIntent);
 
+    // The buyer reads one card for both refusals; this line tells staff which one it was (ids only).
     if (!payment) {
+      console.warn(
+        JSON.stringify({
+          event: "checkout.verify.refused",
+          reason: "ORDER_NOT_FOUND",
+          orderId: paymentIntent,
+          userId: session.user.id,
+        }),
+      );
       return NextResponse.json({ error: "Payment not found" }, { status: 404 });
     }
 
     // Verify the payment belongs to the authenticated user
     if (payment.userId !== session.user.id) {
+      console.warn(
+        JSON.stringify({
+          event: "checkout.verify.refused",
+          reason: "ORDER_OF_ANOTHER_ACCOUNT",
+          orderId: paymentIntent,
+          paymentId: payment.id,
+          userId: session.user.id,
+        }),
+      );
       return NextResponse.json(
         { error: "Unauthorized access to payment" },
         { status: 403 },
@@ -354,6 +376,29 @@ export async function GET(req: NextRequest) {
       derived,
       session.user.id,
     );
+    // A capture the pipeline gives back reads as that refund, whether or not the order names a booking.
+    const markerRefund = autoRefundMoneyState(payment.description);
+    // The amount is established once a refund row records what the gateway took; until then none is named.
+    const refunded = markerRefund
+      ? await prisma.refund.aggregate({
+          where: {
+            paymentId: payment.id,
+            status: { in: ["PENDING", "SUCCEEDED"] },
+          },
+          _sum: { amountPaise: true },
+        })
+      : null;
+    const refundAmount = Number(refunded?._sum.amountPaise ?? 0);
+    const refundAnswer = markerRefund
+      ? {
+          moneyState:
+            derived?.moneyState === "REFUNDED" ? "REFUNDED" : markerRefund,
+          ...(payment.description?.includes(HOLD_RELEASED_NOTE)
+            ? { refundReason: "HOLD_EXPIRED" as const }
+            : {}),
+          ...(refundAmount > 0 ? { refundAmount } : {}),
+        }
+      : null;
 
     // Return success response with appointment details
     return NextResponse.json({
@@ -362,6 +407,7 @@ export async function GET(req: NextRequest) {
       appointmentType,
       status: "SUCCEEDED",
       ...(derived ?? {}),
+      ...(refundAnswer ?? {}),
       ...(calendar ? { calendar } : {}),
       message: "Payment verified successfully",
       appointment: payment.appointment

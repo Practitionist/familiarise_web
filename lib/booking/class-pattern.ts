@@ -3,6 +3,8 @@
  * into its N session starts, on the host's wall clock. Every start is a local
  * date plus a local time resolved in the host's zone, so a daylight-saving
  * change between sessions keeps them at 18:00 rather than drifting an hour.
+ * On a change day a skipped time moves forward by the gap and a repeated time
+ * means its first occurrence, whatever zone the code runs in.
  *
  * Pure and Prisma-free: the scheduler previews it in the browser and the
  * allocator re-checks every resulting time when the host saves.
@@ -10,7 +12,7 @@
 
 import { fromZonedTime } from "date-fns-tz";
 
-import { atomPhaseMinutes } from "@/lib/time/grid-zone";
+import { atomPhaseMinutes, cellInstant } from "@/lib/time/grid-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const ATOM_MS = 30 * 60_000;
@@ -88,45 +90,125 @@ export const PATTERN_PROBLEM_COPY: Record<PatternProblem, string> = {
   TOO_MANY_PER_DAY: "A class meets at most twice on one day.",
 };
 
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
+/**
+ * Two rows of one day the wall clock keeps apart but a clock change runs
+ * together: the moved session would overlap the other, so only one is held.
+ */
+export interface PatternCollision {
+  /** The local date both fall on, `yyyy-MM-dd`. */
+  date: string;
+  /** The time entered for the session the clocks moved, and where it lands ("02:30" → "03:30"). */
+  movedFrom: string;
+  movedTo: string;
+  /** The time entered for the session it runs into. */
+  other: string;
+  /** Where the moved session would start. */
+  at: Date;
+}
+
+export interface PatternProjection {
+  starts: Date[];
+  collisions: PatternCollision[];
+}
+
+export interface ProjectOptions {
+  count: number;
+  /** Session length; two sessions of one day collide when their windows overlap. */
+  sessionMinutes?: number;
+  /** Starts before this are skipped rather than counted. */
+  notBeforeMs?: number;
+}
+
+function timeLabel(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
 /**
- * The first `count` starts of the pattern from its start date, in time order.
- * A start in the past or before `notBeforeMs` is skipped rather than counted,
- * so the class still gets `count` sessions.
+ * The first `count` starts of the pattern from its start date, in time order,
+ * with every clock-change collision met on the way. A start in the past or
+ * before `notBeforeMs` is skipped rather than counted, and so is the later
+ * session of a collision, so the class still gets `count` sessions.
  */
 export function projectPattern(
   pattern: ClassPattern,
-  count: number,
-  notBeforeMs = 0,
-): Date[] {
+  { count, sessionMinutes = 30, notBeforeMs = 0 }: ProjectOptions,
+): PatternProjection {
   const [y, m, d] = pattern.startDate.split("-").map(Number);
-  const rows = [...pattern.rows].sort(
-    (a, b) => a.weekday - b.weekday || a.startMinutes - b.startMinutes,
-  );
+  const sessionMs = sessionMinutes * 60_000;
   const starts: Date[] = [];
+  const collisions: PatternCollision[] = [];
   for (
     let offset = 0;
     offset < MAX_DAYS_SCANNED && starts.length < count;
     offset += 1
   ) {
-    // Calendar arithmetic on a UTC date only names the local day.
-    const day = new Date(Date.UTC(y, m - 1, d + offset));
-    const weekday = day.getUTCDay();
-    const dateKey = `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
-    for (const row of rows) {
-      if (row.weekday !== weekday || starts.length >= count) continue;
-      const wall = `${dateKey}T${pad(Math.floor(row.startMinutes / 60))}:${pad(row.startMinutes % 60)}:00`;
-      const start = fromZonedTime(wall, pattern.zone);
-      // Only a wall time inside a DST gap resolves off the lattice.
-      if (start.getTime() % ATOM_MS !== 0) continue;
-      if (start.getTime() < notBeforeMs) continue;
-      starts.push(start);
+    // A local-noon date only names the calendar day; its fields are read, never its instant.
+    const day = new Date(y, m - 1, d + offset, 12);
+    // A skipped time moves forward and can pass a later row, so order the day by instant.
+    const resolved = pattern.rows
+      .filter((row) => row.weekday === day.getDay())
+      .map((row) => ({
+        entered: row.startMinutes,
+        start: cellInstant(
+          day,
+          Math.floor(row.startMinutes / 60),
+          row.startMinutes % 60,
+          pattern.zone,
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          a.start.getTime() - b.start.getTime() || a.entered - b.entered,
+      );
+    const held: typeof resolved = [];
+    for (const session of resolved) {
+      if (starts.length >= count) break;
+      const ms = session.start.getTime();
+      // The allocator holds only whole UTC half-hours.
+      if (ms % ATOM_MS !== 0) continue;
+      if (ms < notBeforeMs) continue;
+      // Apart on the wall clock, overlapping once resolved: only a clock change does that.
+      const runsInto = held.find(
+        (other) =>
+          Math.abs(other.entered - session.entered) >= sessionMinutes &&
+          Math.abs(other.start.getTime() - ms) < sessionMs,
+      );
+      if (runsInto) {
+        const landed = (s: typeof session) =>
+          formatInViewerZone(s.start, pattern.zone, "HH:mm");
+        const moved =
+          landed(session) === timeLabel(session.entered) ? runsInto : session;
+        const other = moved === session ? runsInto : session;
+        collisions.push({
+          date: formatInViewerZone(moved.start, pattern.zone, "yyyy-MM-dd"),
+          movedFrom: timeLabel(moved.entered),
+          movedTo: landed(moved),
+          other: timeLabel(other.entered),
+          at: moved.start,
+        });
+        continue;
+      }
+      held.push(session);
+      starts.push(session.start);
     }
   }
-  return starts;
+  return { starts, collisions };
+}
+
+function minutesOf(label: string): number {
+  const [h, m] = label.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** What the host reads for a collision: the date, both times, and why. */
+export function patternCollisionCopy(
+  collision: PatternCollision,
+  zone: string,
+): string {
+  const shift = minutesOf(collision.movedTo) - minutesOf(collision.movedFrom);
+  const by = shift === 60 ? "an hour" : `${shift} minutes`;
+  const date = formatInViewerZone(collision.at, zone, "EEE d MMM yyyy");
+  return `On ${date} the clocks go forward ${by}, so ${collision.movedFrom} doesn't exist that day: the ${collision.movedFrom} session would move to ${collision.movedTo} and run into the ${collision.other} session. Change one of the two times.`;
 }
 
 /** The 30-minute atom starts the allocator takes for these sessions. */
@@ -146,6 +228,7 @@ export function sessionAtoms(
  * The default series a class gets from just a first session: its weekday and
  * local time, then `sessionsPerWeek` meetings spread across each week (2 → the
  * first day and three days later; 3 → every other day), on the host's clock.
+ * The first session stays the instant picked, even the second of a repeated time.
  */
 export function seriesStartsFrom(
   first: Date,
@@ -159,7 +242,7 @@ export function seriesStartsFrom(
   const [hours, minutes] = formatInViewerZone(first, zone, "HH:mm")
     .split(":")
     .map(Number);
-  return projectPattern(
+  const { starts } = projectPattern(
     {
       startDate: formatInViewerZone(first, zone, "yyyy-MM-dd"),
       rows: Array.from({ length: perWeek }, (_, i) => ({
@@ -168,6 +251,10 @@ export function seriesStartsFrom(
       })),
       zone,
     },
-    count,
+    { count },
   );
+  const wall = (at: Date) => formatInViewerZone(at, zone, "yyyy-MM-dd HH:mm");
+  return starts.length > 0 && wall(starts[0]) === wall(first)
+    ? [first, ...starts.slice(1)]
+    : starts;
 }

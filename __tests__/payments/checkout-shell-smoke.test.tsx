@@ -3,7 +3,8 @@
  *
  * One smoke render per plan type through the shared checkout shell: the plan
  * loads, the details and pricing card render, a non-whole-rupee total shows its
- * paise, and Razorpay is offered.
+ * paise, and Razorpay is offered. An unknown outcome reads "still confirming"
+ * through each shell's own payment-error handler.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -27,6 +28,10 @@ jest.mock("@/hooks/useMaintenanceGuard", () => ({
 }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
+}));
+const mockToast = jest.fn();
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
 }));
 /** Each press of a pay button with the order it would send; a queued refusal answers the next press. */
 const mockPay = {
@@ -101,6 +106,7 @@ import ClassCheckoutPage from "@/app/checkout/plans/class/[planId]/page";
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
 import SubscriptionCheckoutPage from "@/app/checkout/plans/subscription/[planId]/page";
 import { firstCycleLines } from "@/app/checkout/plans/adapters/first-cycle-lines";
+import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 
 const future = (hours: number) =>
   new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -151,6 +157,7 @@ const PLANS: Record<string, unknown> = {
 };
 
 beforeEach(() => {
+  mockToast.mockClear();
   mockPay.presses = [];
   mockPay.refusals = [];
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
@@ -460,6 +467,54 @@ describe("shared plan checkout", () => {
       await screen.findByText((text) => text.startsWith(lines.cycle)),
     ).toBeTruthy();
   });
+  it.each([
+    [
+      "consultation",
+      () => (
+        <ConsultationCheckoutPage
+          params={params}
+          searchParams={search({
+            startsAt: future(48),
+            endsAt: future(49),
+            availabilityWindowWeeklyId: "aw1",
+          })}
+        />
+      ),
+    ],
+    [
+      "webinar",
+      () => (
+        <WebinarCheckoutPage
+          params={params}
+          searchParams={search({ eventId: "w1" })}
+        />
+      ),
+    ],
+  ])(
+    "the %s checkout reads an unknown outcome as still confirming",
+    async (_type, page) => {
+      renderPage(page());
+      const pay = await screen.findByRole(
+        "button",
+        { name: "Pay with Razorpay" },
+        { timeout: 4000 },
+      );
+      mockPay.refusals.push({
+        outcome: "unknown",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      });
+      fireEvent.click(pay);
+      expect(mockToast).toHaveBeenCalledTimes(1);
+      const [notice] = mockToast.mock.calls[0];
+      expect(notice).toEqual({
+        title: "Still confirming your payment",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      });
+      expect(JSON.stringify(notice)).not.toMatch(
+        /failed|try again|contact your bank/i,
+      );
+    },
+  );
 });
 
 describe("a discount code that changed before the order was created", () => {
