@@ -22,6 +22,7 @@ import {
   refundOnRows,
   refundOnRowsEachTest,
 } from "./harness-refunds";
+import { spendReferralCredit } from "./harness-seat-leave";
 import { sessionUser } from "./harness-session";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 
@@ -257,6 +258,7 @@ it("a seat paid with credits removed from a class under way is returned by a per
       createdAt: new Date(Date.now() - 20 * 24 * 3_600_000),
     },
   });
+  await spendReferralCredit(buyer.userId, payment.id, 800_000);
 
   const removed = await remove(host, "class", cls.classId, buyer.userId);
 

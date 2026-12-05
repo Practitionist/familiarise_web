@@ -11,6 +11,9 @@ import {
   type ReleasedSeatShare,
 } from "@/lib/payments/operations/event-refunds";
 import type { SeatLeaveClick, SeatSupportReason } from "@/schemas/seat-leave";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
+import { seatJoinedAt } from "@/lib/booking/seat-session";
+import { seatLedger } from "./class-series";
 import { seatCarriesMoney } from "./pending-void-gate";
 import type { SeatRefundPlan } from "./seat-leave";
 
@@ -54,18 +57,24 @@ export async function sizeSeatLeaveTx(
     userId: string;
     payment: SeatLeavePayment | null;
     plan: SeatRefundPlan;
+    /** The seat's purchase facts, for which sessions it held. */
+    seat: {
+      createdAt: Date;
+      holdStartedAt: Date | null;
+      sessionsPurchased: number | null;
+    };
     at: Date;
     cause: string;
     write: boolean;
   },
-): Promise<{
-  plan: SeatRefundPlan;
-  terms: SeatQuoteTerms;
-  supportReason: SeatSupportReason | null;
-}> {
+): Promise<SizedSeatLeave> {
   const { payment, plan } = args;
   if (!payment || !seatCarriesMoney(payment)) {
-    return { plan, terms: NOTHING_PAID, supportReason: null };
+    return { plan, terms: NOTHING_PAID, supportReason: null, settled: null };
+  }
+  if (isFreeCreditIntent(payment.paymentIntent)) {
+    const settled = await creditSeatOwesNothing(tx, { ...args, payment });
+    if (settled) return settled;
   }
   const seatArgs = {
     appointmentId: args.appointmentId,
@@ -94,6 +103,7 @@ export async function sizeSeatLeaveTx(
         supportDecides: false,
       },
       supportReason: null,
+      settled: null,
     };
   }
   const refundPaise = share.kind === "owe" ? (share.amountPaise ?? 0) : 0;
@@ -101,6 +111,7 @@ export async function sizeSeatLeaveTx(
   const supportDecides = supportReason !== null;
   return {
     supportReason,
+    settled: null,
     plan: { amountPaise: refundPaise, sessions },
     terms: {
       refundPaise,
@@ -109,6 +120,71 @@ export async function sizeSeatLeaveTx(
       paid: true,
       supportDecides,
     },
+  };
+}
+
+/** A seat's sizing: the plan the commit refunds, the terms the click confirms, who decides, and why nothing is refunded when the refund door is not called. */
+export type SizedSeatLeave = {
+  plan: SeatRefundPlan;
+  terms: SeatQuoteTerms;
+  supportReason: SeatSupportReason | null;
+  /** Nothing is owed and the refund door is not called: nothing was paid, or every held session was delivered. */
+  settled: "NOTHING_PAID" | "DELIVERED" | null;
+};
+
+/**
+ * The credits rail returns only referral credit the seat spent and has not had
+ * back, for sessions it has not had. A `free_` seat that spent none (a 100 %
+ * discount) was not paid for; one whose every held session was delivered owes
+ * nothing. Either way nothing is refunded and no one is asked.
+ */
+async function creditSeatOwesNothing(
+  tx: Tx,
+  args: {
+    appointmentId: string;
+    payment: SeatLeavePayment;
+    plan: SeatRefundPlan;
+    seat: {
+      createdAt: Date;
+      holdStartedAt: Date | null;
+      sessionsPurchased: number | null;
+    };
+    at: Date;
+  },
+): Promise<SizedSeatLeave | null> {
+  const { payment, plan } = args;
+  const zero: SeatRefundPlan = { amountPaise: 0, sessions: plan.sessions };
+  if ((await creditStillUsedPaise(tx, payment.id)) <= 0) {
+    return {
+      plan: zero,
+      terms: NOTHING_PAID,
+      supportReason: null,
+      settled: "NOTHING_PAID",
+    };
+  }
+  const ledger = await seatLedger(
+    tx,
+    {
+      appointmentId: args.appointmentId,
+      createdAt: seatJoinedAt(args.seat, payment),
+      sessionsPurchased: args.seat.sessionsPurchased,
+    },
+    payment.amount,
+    args.at,
+  );
+  const delivered = plan.deliveredHeld ?? ledger.deliveredHeld;
+  if (ledger.heldCount === 0 || delivered < ledger.heldCount) return null;
+  return {
+    plan: zero,
+    terms: {
+      refundPaise: 0,
+      refundPct: 0,
+      creditRestoresInFull: false,
+      paid: true,
+      supportDecides: false,
+    },
+    supportReason: null,
+    settled: "DELIVERED",
   };
 }
 

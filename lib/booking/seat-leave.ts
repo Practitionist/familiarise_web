@@ -438,6 +438,7 @@ export async function quoteSeatLeave(
         userId,
         payment,
         plan,
+        seat,
         at: now,
         cause: opts.exit ? "seat-exit" : "seat-leave",
         write: false,
@@ -448,6 +449,7 @@ export async function quoteSeatLeave(
         message: null,
         estimatedRefundPaise: terms.refundPaise,
         creditRestoresInFull: terms.creditRestoresInFull,
+        paid: terms.paid,
         supportDecides: terms.supportDecides,
         remainingSessions: plan.sessions ?? null,
       };
@@ -577,6 +579,7 @@ export async function leaveEventSeat(args: {
             userId: args.userId,
             payment,
             plan,
+            seat,
             at: pricedAt,
             cause: keyPrefix,
             write: true,
@@ -586,6 +589,7 @@ export async function leaveEventSeat(args: {
           }
           plan = sized.plan;
           const supportReason = sized.supportReason;
+          const settled = sized.settled;
           const seatRevocation = await persistSeatRevocationInTx(
             tx,
             eventAppointment.id,
@@ -617,6 +621,7 @@ export async function leaveEventSeat(args: {
             seatOpened,
             seatRevocation,
             supportReason,
+            settled,
           };
         },
         {
@@ -635,9 +640,11 @@ export async function leaveEventSeat(args: {
   );
 
   // A share left to a person sends nothing; the operator item is in the commit.
+  // A seat that owes nothing answers what the refund door would, without calling it.
   const refund = released.supportReason
     ? null
-    : await refundRemovedAttendeeSeat({
+    : (settledRefund(released.settled) ??
+      (await refundRemovedAttendeeSeat({
         kind: args.kind,
         eventId: args.eventId,
         attendeeUserId: args.userId,
@@ -648,7 +655,7 @@ export async function leaveEventSeat(args: {
           : { amountPaise: released.plan.amountPaise }),
         dedupeKey: `${keyPrefix}:${released.seat.id}`,
         ...(released.payment ? { paymentId: released.payment.id } : {}),
-      });
+      })));
   // Clears the marker by replaying the refund just made, or retries it once;
   // a death before this line leaves the marker for retry-auto-refunds.
   if (released.owed) {
@@ -686,6 +693,24 @@ export async function leaveEventSeat(args: {
     );
   }
   return { refund, supportReason: released.supportReason };
+}
+
+/** The refund summary for a seat that owes nothing: nothing was paid, or every held session was delivered. */
+function settledRefund(
+  settled: "NOTHING_PAID" | "DELIVERED" | null,
+): Awaited<ReturnType<typeof refundRemovedAttendeeSeat>> {
+  if (settled === "NOTHING_PAID") {
+    return {
+      amountRefundedPaise: 0,
+      refundPct: 100,
+      rail: null,
+      freeBooking: true,
+    };
+  }
+  if (settled === "DELIVERED") {
+    return { amountRefundedPaise: 0, refundPct: 0, rail: null };
+  }
+  return null;
 }
 
 /**

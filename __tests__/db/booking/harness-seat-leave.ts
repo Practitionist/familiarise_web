@@ -1,4 +1,6 @@
 /** A learner's own seat leave as the dialog sends it: the preview's terms, then the commit bound to them. */
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
 import {
   leaveEventSeat,
   quoteSeatLeave,
@@ -33,5 +35,35 @@ export async function leaveAsShown(seat: SeatRef) {
     actorUserId: seat.userId,
     isSelfLeave: true,
     expected,
+  });
+}
+
+/** The learner spent `paise` of referral credit on this seat's payment (the credits rail's only source). */
+export async function spendReferralCredit(
+  userId: string,
+  paymentId: string,
+  paise: number,
+) {
+  const credit = await prisma.referralCredit.create({
+    data: {
+      userId,
+      amount: BigInt(paise),
+      usedAmount: BigInt(paise),
+      remainingAmount: BigInt(0),
+      source: "REFEREE_BONUS",
+      state: "VESTED",
+      vestedAt: new Date(),
+      usedAt: new Date(),
+      expiresAt: new Date(Date.now() + 90 * 24 * 3_600_000),
+      idempotencyKey: `dbtier-credit:${randomUUID()}`,
+    },
+  });
+  await prisma.referralCreditUsage.create({
+    data: {
+      creditId: credit.id,
+      paymentId,
+      amount: BigInt(paise),
+      originalAmount: BigInt(paise),
+    },
   });
 }

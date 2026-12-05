@@ -19,7 +19,7 @@ import {
   refundOnRows,
   refundOnRowsEachTest,
 } from "./harness-refunds";
-import { shownSeatTerms } from "./harness-seat-leave";
+import { shownSeatTerms, spendReferralCredit } from "./harness-seat-leave";
 import { sessionUser } from "./harness-session";
 import { seedSeatBuyer } from "./harness-seats";
 
@@ -99,6 +99,10 @@ async function classSeat(payment: {
     where: { id: cls.occurrenceIds[0] },
     select: { startsAt: true },
   });
+  // A credit seat spent its whole list price in referral credit.
+  if (payment.amount === 0) {
+    await spendReferralCredit(buyer.userId, row.id, payment.originalAmount);
+  }
   return { cls, userId: buyer.userId, paymentId: row.id, session1 };
 }
 
