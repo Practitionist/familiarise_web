@@ -106,12 +106,47 @@ const uploadDeleteMany = jest.fn(async (args: { where: object }) => {
   events.push(`drop-session:${JSON.stringify(args.where)}`);
   return { count: 1 };
 });
+const mockClosedNotice = jest.fn(async (_tx: unknown, _n: unknown) => {});
+jest.mock("../../lib/storage/upload-closed-notice", () => ({
+  stageUploadClosedNotice: (tx: unknown, n: unknown) => mockClosedNotice(tx, n),
+}));
+/** The product fields the sweep reads to tell an abandoned file's uploader. */
+const withProduct = (rows: unknown) =>
+  Array.isArray(rows)
+    ? rows.map((r: Record<string, unknown>) =>
+        "status" in r
+          ? {
+              originalName: `${String(r.id)}.bin`,
+              product: {
+                id: "p",
+                title: "Course",
+                organizationId: null,
+                consultantProfile: { userId: "expert_1" },
+              },
+              ...r,
+            }
+          : r,
+      )
+    : rows;
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: async () => [],
+    // The PENDING retire and the uploader's notice commit together.
+    $transaction: (fn: (tx: unknown) => unknown) =>
+      fn({
+        digitalProductAsset: {
+          updateManyAndReturn: async (a: {
+            where: { id: { in: string[] } };
+          }) => {
+            const { count } = await assetUpdateMany(a);
+            return count > 0 ? a.where.id.in.map((id) => ({ id })) : [];
+          },
+        },
+      }),
     digitalProductAsset: {
-      findMany: (...a: unknown[]) => assetFindMany(...a),
+      findMany: async (...a: unknown[]) =>
+        withProduct(await assetFindMany(...a)),
       updateMany: (a: { where: object }) => assetUpdateMany(a),
       deleteMany: (a: { where: object }) => assetDeleteMany(a),
     },
@@ -659,6 +694,12 @@ describe("dead uploads R2 cannot settle", () => {
     expect(events).toContainEqual(
       expect.stringMatching(/^retire:.*"in":\["a_behind"\]/),
     );
+    // Only the file the second page retired is told, and once.
+    expect(
+      mockClosedNotice.mock.calls.map(
+        ([, n]) => (n as { entityId: string }).entityId,
+      ),
+    ).toEqual(["a_behind"]);
     expect(result).toMatchObject({ uploadsCleared: 1, failed: 2 });
   });
 

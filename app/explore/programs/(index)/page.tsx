@@ -12,7 +12,7 @@ import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 
 // #664 — the viewer's ACTIVE org memberships, as { orgId: orgName }. Viewer-
@@ -26,7 +26,7 @@ import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 // every error class and would have silently dropped every org badge on a mapper
 // or schema regression, indefinitely and with no signal. (#1125)
 async function getViewerOrgs(): Promise<Record<string, string>> {
-  const session = await getSession();
+  const session = await getOptionalSession();
   const userId = session?.user?.id;
   if (!userId) return {};
   const memberships = await prisma.membership.findMany({

@@ -1,19 +1,13 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import {
   DashboardContent,
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
-import { LinkPendingLabel } from "@/components/ui/NavLink";
-import {
-  sellPageHref,
-  type SellPage,
-  type SellTab,
-} from "@/lib/dashboard/sell-pages";
-import { cn } from "@/utils/tailwind";
+import type { SellPage, SellTab } from "@/lib/dashboard/sell-pages";
 
 import { NewOfferingMenu } from "./NewOfferingMenu";
+import { SellTabLinks } from "./SellTabLinks";
 
 export interface SellTabs<T extends SellTab> {
   page: SellPage;
@@ -46,32 +40,19 @@ export function SellPageShell<T extends SellTab>({
         description={description}
         actions={<NewOfferingMenu consultantId={consultantId} />}
       />
-      {tabs && (
-        <nav
-          aria-label={`${title} sections`}
-          className="mb-6 inline-flex rounded-lg bg-muted p-1"
+      {tabs ? (
+        <SellTabLinks
+          consultantId={consultantId}
+          title={title}
+          page={tabs.page}
+          options={tabs.options}
+          active={tabs.active}
         >
-          {tabs.options.map((tab) => {
-            const active = tab.value === tabs.active;
-            return (
-              <Link
-                key={tab.value}
-                href={sellPageHref(consultantId, tabs.page, tab.value)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <LinkPendingLabel>{tab.label}</LinkPendingLabel>
-              </Link>
-            );
-          })}
-        </nav>
+          {children}
+        </SellTabLinks>
+      ) : (
+        <DashboardContent>{children}</DashboardContent>
       )}
-      <DashboardContent>{children}</DashboardContent>
     </>
   );
 }

@@ -73,6 +73,7 @@ export function DigitalProductLibrary({
                   files={product.files}
                   removed={product.removed}
                   free={product.free}
+                  refundable={product.refundable}
                 />
               )}
               <ReportProductButton productId={product.productId} />

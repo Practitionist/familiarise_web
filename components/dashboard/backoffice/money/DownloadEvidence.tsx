@@ -1,14 +1,15 @@
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import type { PaymentDigitalProductPurchase } from "@/types/payments";
 
-/** How much of a digital product sale the buyer took; shown, never enforced. */
+/** How many file links a digital product buyer was issued (not bytes delivered); shown, never enforced. */
 export function downloadEvidenceText(
   purchase: PaymentDigitalProductPurchase,
 ): string {
   const count = purchase._count.downloads;
-  if (count === 0 || !purchase.firstDownloadedAt) return "Not downloaded yet";
+  if (count === 0 || !purchase.firstDownloadedAt)
+    return "No file link issued yet";
   const first = formatOperatorInstant(purchase.firstDownloadedAt);
-  return `Downloaded ${count} ${count === 1 ? "time" : "times"}, first at ${first}`;
+  return `File link issued ${count} ${count === 1 ? "time" : "times"}, first at ${first}`;
 }
 
 export function DownloadEvidence({

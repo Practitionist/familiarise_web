@@ -487,16 +487,37 @@ export async function completeUpload(
   return markAssembled(session);
 }
 
+/** Stages what closing a session tells its uploader, on the transaction that closes it. */
+export type StageOnClose = (tx: Tx) => Promise<void>;
+
+/** One session's CAS; with `stage`, the CAS and the staging commit together. True when it matched. */
+async function casThenStage(
+  cas: (db: Pick<Tx, "multipartUpload">) => Promise<{ count: number }>,
+  stage: StageOnClose | undefined,
+): Promise<boolean> {
+  if (!stage) return (await cas(prisma)).count === 1;
+  return prisma.$transaction(async (tx) => {
+    if ((await cas(tx)).count !== 1) return false;
+    await stage(tx);
+    return true;
+  });
+}
+
 /** CAS ASSEMBLED → REJECTED, then deletes the object; false when the session had moved on. */
 export async function rejectUpload(
   session: UploadSession,
   reason: UploadRejectReason,
+  stage?: StageOnClose,
 ): Promise<boolean> {
-  const { count } = await prisma.multipartUpload.updateMany({
-    where: { id: session.id, status: MultipartUploadStatus.ASSEMBLED },
-    data: { status: MultipartUploadStatus.REJECTED, rejectReason: reason },
-  });
-  if (count !== 1) return false;
+  const closed = await casThenStage(
+    (db) =>
+      db.multipartUpload.updateMany({
+        where: { id: session.id, status: MultipartUploadStatus.ASSEMBLED },
+        data: { status: MultipartUploadStatus.REJECTED, rejectReason: reason },
+      }),
+    stage,
+  );
+  if (!closed) return false;
   await releaseUploadStorage([session], { bucket: bucketOf(session) });
   return true;
 }
@@ -553,12 +574,17 @@ export async function abortUploadWhere(
   session: Pick<UploadSession, "id" | "purpose" | "storageKey" | "r2UploadId">,
   guard: Prisma.MultipartUploadWhereInput,
   deadline?: number,
+  stage?: StageOnClose,
 ): Promise<{ aborted: boolean; failures: string[] }> {
-  const { count } = await prisma.multipartUpload.updateMany({
-    where: { purpose: session.purpose, ...guard, id: session.id },
-    data: { status: MultipartUploadStatus.ABORTED },
-  });
-  if (count !== 1) return { aborted: false, failures: [] };
+  const closed = await casThenStage(
+    (db) =>
+      db.multipartUpload.updateMany({
+        where: { purpose: session.purpose, ...guard, id: session.id },
+        data: { status: MultipartUploadStatus.ABORTED },
+      }),
+    stage,
+  );
+  if (!closed) return { aborted: false, failures: [] };
   return {
     aborted: true,
     failures: await releaseUploadStorage([session], {
@@ -573,8 +599,14 @@ export function reapExpiredUpload(
   session: Pick<UploadSession, "id" | "purpose" | "storageKey" | "r2UploadId">,
   now: Date,
   deadline?: number,
+  stage?: StageOnClose,
 ) {
-  return abortUploadWhere(session, expiredLiveUploadWhere(now), deadline);
+  return abortUploadWhere(
+    session,
+    expiredLiveUploadWhere(now),
+    deadline,
+    stage,
+  );
 }
 
 /** Runs `call` under a signal that fires at the per-call cap or at `deadline` (epoch ms), whichever comes first. */

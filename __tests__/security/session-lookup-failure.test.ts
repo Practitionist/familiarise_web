@@ -17,9 +17,10 @@ jest.mock("../../lib/auth", () => ({
 }));
 
 const cookieGet = jest.fn();
+const requestHeaders = { current: new Headers() };
 jest.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => cookieGet(name) }),
-  headers: async () => new Headers(),
+  headers: async () => requestHeaders.current,
 }));
 
 const sessionFindUnique = jest.fn();
@@ -38,7 +39,10 @@ jest.mock("../../lib/observability/report", () => ({
 import { APIError } from "better-auth/api";
 import { serializeSignedCookie } from "better-call";
 import { requireApiAuth } from "../../lib/auth-helpers";
-import { getSession as getServerSession } from "../../lib/auth-server";
+import {
+  getOptionalSession,
+  getSession as getServerSession,
+} from "../../lib/auth-server";
 import { lookupSession } from "../../lib/auth-session-lookup";
 import { SessionLookupFailedError } from "../../lib/auth/session-lookup-error";
 import { cookieSigningSecret } from "../../lib/auth/session-cookie";
@@ -60,6 +64,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  requestHeaders.current = new Headers();
   cookieGet.mockImplementation((name: string) =>
     name === "__Secure-better-auth.session_token" ? liveCookie : undefined,
   );
@@ -216,5 +221,25 @@ describe("cookie signing secret", () => {
     } finally {
       delete process.env.BETTER_AUTH_SECRETS;
     }
+  });
+});
+
+describe("getOptionalSession — public pages", () => {
+  it("answers null without asking Better Auth when no session cookie was sent", async () => {
+    requestHeaders.current = new Headers({ cookie: "theme=dark" });
+
+    await expect(getOptionalSession()).resolves.toBeNull();
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("reads the session as getSession does when the session cookie was sent", async () => {
+    requestHeaders.current = new Headers({
+      cookie: `__Secure-better-auth.session_token=${liveCookie.value}`,
+    });
+    const session = { user: { id: "u1", role: "CONSULTEE" }, session: {} };
+    getSession.mockResolvedValue(session);
+
+    await expect(getOptionalSession()).resolves.toEqual(session);
+    expect(getSession).toHaveBeenCalledTimes(1);
   });
 });

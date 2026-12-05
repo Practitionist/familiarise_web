@@ -27,10 +27,12 @@ import {
   lockDigitalProductPurchase,
 } from "@/utils/appointmentlock";
 import { reportSentryError } from "@/lib/observability/report";
+import { parseRequestBody } from "@/lib/api/parse";
+import { purchaseDigitalProductSchema } from "@/schemas/digital-products";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
-export async function POST(_request: Request, { params }: RouteParams) {
+export async function POST(request: Request, { params }: RouteParams) {
   try {
     const auth = await requireApiAuth();
     if (auth.error) return auth.error;
@@ -61,6 +63,15 @@ export async function POST(_request: Request, { params }: RouteParams) {
         { status: 409 },
       );
     }
+    const acknowledged = parseRequestBody(
+      purchaseDigitalProductSchema,
+      await request.json().catch(() => null),
+      "Tick the box to confirm the refund window ends when you first play or download a file.",
+      { code: "REFUND_ACK_REQUIRED" },
+    );
+    if (acknowledged.error) return acknowledged.error;
+    // The buyer's acknowledgement is stored on the purchase this request creates; a resumed order keeps its own.
+    const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
     const [customerId, { buyerCountry, derived }] = await Promise.all([
@@ -166,6 +177,7 @@ export async function POST(_request: Request, { params }: RouteParams) {
                 gatewayOrderId: order.id,
                 amountPaise: derived.amount,
                 status: "PENDING",
+                refundWindowAcknowledgedAt: acknowledgedAt,
               },
               select: { id: true },
             });

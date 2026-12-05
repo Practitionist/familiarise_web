@@ -92,6 +92,7 @@ interface Row {
   gatewayOrderId?: string;
   amountPaise: number;
   status: string;
+  refundWindowAcknowledgedAt?: Date;
 }
 const rows: Row[] = [];
 const stamp = jest.fn(async () => ({ count: 1 }));
@@ -205,7 +206,12 @@ import { quoteDigitalProductForBuyer } from "../../lib/payments/pricing/digital-
 import { attachmentDisposition } from "../../lib/digital-products/storage";
 
 const params = { params: Promise.resolve({ productId: "dp_1" }) };
-const req = () => new Request("http://localhost/x", { method: "POST" });
+const req = () =>
+  new Request("http://localhost/x", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ refundWindowAcknowledged: true }),
+  });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -291,6 +297,51 @@ it("mints one order at the quoted amount for overlapping purchases and refuses a
   expect(rows).toHaveLength(0);
 });
 
+it("records when the buyer acknowledged the refund window on a paid purchase, keeps the first on a resumed order and records none on a free claim", async () => {
+  const before = Date.now();
+  expect((await purchase(req(), params)).status).toBe(201);
+  const acknowledgedAt = rows[0].refundWindowAcknowledgedAt;
+  expect(acknowledgedAt).toBeInstanceOf(Date);
+  expect(acknowledgedAt?.getTime()).toBeGreaterThanOrEqual(before);
+  expect(acknowledgedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+
+  // A resumed order writes nothing, so the first acknowledgement stands.
+  expect((await purchase(req(), params)).status).toBe(200);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].refundWindowAcknowledgedAt).toBe(acknowledgedAt);
+
+  rows.length = 0;
+  product.pricePaise = 0;
+  expect((await claim(req(), params)).status).toBe(201);
+  expect(rows[0].refundWindowAcknowledgedAt).toBeUndefined();
+});
+
+it("refuses a paid purchase whose buyer did not acknowledge the refund window, before any order", async () => {
+  const bare = await purchase(
+    new Request("http://localhost/x", { method: "POST" }),
+    params,
+  );
+  expect(bare.status).toBe(400);
+  expect((await bare.json()).code).toBe("REFUND_ACK_REQUIRED");
+  const unticked = await purchase(
+    new Request("http://localhost/x", {
+      method: "POST",
+      body: JSON.stringify({ refundWindowAcknowledged: false }),
+    }),
+    params,
+  );
+  expect(unticked.status).toBe(400);
+  expect(createRazorpayOrder).not.toHaveBeenCalled();
+  expect(rows).toHaveLength(0);
+  // A free product needs no acknowledgement: it is pointed at the claim instead.
+  product.pricePaise = 0;
+  const free = await purchase(
+    new Request("http://localhost/x", { method: "POST" }),
+    params,
+  );
+  expect((await free.json()).code).toBe("FREE_PRODUCT");
+});
+
 it("answers the owner's own purchase and claim with OWN_PRODUCT and the owner copy", async () => {
   const asOwner = {
     session: {
@@ -317,6 +368,32 @@ const downloadOnce = () =>
   download(new Request("http://localhost/x"), {
     params: Promise.resolve({ productId: "dp_1", assetId: "as_1" }),
   });
+
+it("sends a browser refused a download back with a notice instead of raw JSON", async () => {
+  const browserDownload = () =>
+    download(
+      new Request("http://localhost/x", { headers: { accept: "text/html" } }),
+      { params: Promise.resolve({ productId: "dp_1", assetId: "as_1" }) },
+    );
+  // Refunded: no live purchase to lock.
+  lockPurchase.mockResolvedValueOnce([]);
+  const refunded = await browserDownload();
+  expect(refunded.status).toBe(303);
+  expect(refunded.headers.get("location")).toBe(
+    "http://localhost/explore/products/guide-1?notice=not-entitled",
+  );
+  // Taken down: the product page is gone for buyers, so the Library explains it.
+  assetFindFirst.mockResolvedValueOnce({
+    ...asset(1, "VERIFIED"),
+    product: { consultantProfileId: "cp_owner", takenDownAt: new Date() },
+  });
+  const takenDown = await browserDownload();
+  expect(takenDown.status).toBe(303);
+  expect(takenDown.headers.get("location")).toBe(
+    "http://localhost/dashboard/go/library?tab=purchases",
+  );
+  expect(downloadCreate).not.toHaveBeenCalled();
+});
 
 it("locks the live purchase in the download transaction: revoked first, download first, repeat", async () => {
   // A refund committed first: no SUCCEEDED row to lock, no URL, no download row.

@@ -160,6 +160,27 @@ export function DeleteAccountSection() {
               profile are removed.
             </li>
             <li>
+              <strong>Your files are deleted:</strong> Your profile photos,
+              intro video, certificate files and verification documents are
+              deleted, as are the recordings of your one-to-one sessions and
+              trials, whether you hosted or attended them.
+            </li>
+            <li>
+              <strong>Class and webinar recordings are kept:</strong> Recordings
+              of classes and webinars you hosted or attended are not deleted
+              with your account. People who booked them can still watch them
+              until they are deleted on the usual schedule: 1 year after a
+              webinar or after a class&apos;s last session, or sooner if the
+              organisation running it set a shorter time.
+            </li>
+            <li>
+              <strong>Digital products:</strong> Products you sell yourself are
+              taken off sale and their files deleted, so buyers can no longer
+              download them. Products an organisation sells stay with the
+              organisation. Free products you claimed are removed; a paid
+              purchase is kept only as a payment record.
+            </li>
+            <li>
               <strong>Tax and accounting records are kept:</strong> If you have
               past payments, the law requires us to keep anonymised invoice,
               ledger and tax-deduction records for several years, up to 8.
@@ -175,7 +196,7 @@ export function DeleteAccountSection() {
               </Button>
             }
             title="Withdraw consent and delete your account?"
-            description="Your personal data will be erased, all active consents withdrawn, and your account permanently closed. This cannot be undone."
+            description="Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone."
             requireTyped={user.email}
             confirmLabel="Delete my account"
             tone="destructive"

@@ -11,6 +11,7 @@
  * — otherwise admins must DEACTIVATE via the admin-verify endpoint.
  */
 
+import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -948,11 +949,20 @@ export async function DELETE(
                 "Organization soft-deleted (financial history retained)",
             },
           });
-          const { slug } = await tx.organization.findUniqueOrThrow({
+          const org = await tx.organization.findUniqueOrThrow({
             where: { id: orgId },
-            select: { slug: true },
+            select: { name: true, slug: true },
           });
-          return { kind: "soft" as const, slug };
+          await stageOrgDeactivatedNotices(tx, {
+            organizationId: orgId,
+            orgName: org.name,
+            actorUserId: access.member.userId,
+            actorName:
+              access.session.user.name ??
+              access.session.user.email ??
+              "An owner",
+          });
+          return { kind: "soft" as const, slug: org.slug };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),

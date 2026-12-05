@@ -15,6 +15,7 @@ import type {
   AttentionItems,
   AttentionQueue,
 } from "@/lib/backoffice/needs-attention";
+import { ParkedCaptureRefundButton } from "./ParkedCaptureRefundButton";
 
 const MINUTE_MS = 60_000;
 
@@ -45,7 +46,8 @@ function shownSummary(items: AttentionItems | null): string | null {
 function QueueTable({
   queue,
   basePath,
-}: Readonly<{ queue: AttentionQueue; basePath: string }>) {
+  canRefund,
+}: Readonly<{ queue: AttentionQueue; basePath: string; canRefund: boolean }>) {
   const items = queue.items;
   if (items === null) {
     return (
@@ -67,6 +69,7 @@ function QueueTable({
       item={item}
       deadline={queue.deadline}
       basePath={basePath}
+      canRefund={canRefund}
     />
   );
   return (
@@ -105,7 +108,13 @@ function ItemRow({
   item,
   deadline,
   basePath,
-}: Readonly<{ item: AttentionItem; deadline: boolean; basePath: string }>) {
+  canRefund,
+}: Readonly<{
+  item: AttentionItem;
+  deadline: boolean;
+  basePath: string;
+  canRefund: boolean;
+}>) {
   return (
     <TableRow>
       <TableCell className="font-mono text-xs">{item.id}</TableCell>
@@ -129,16 +138,25 @@ function ItemRow({
             {link.label}
           </Link>
         ))}
+        {item.action && canRefund && (
+          <ParkedCaptureRefundButton action={item.action} />
+        )}
       </TableCell>
     </TableRow>
   );
 }
 
-/** One section per watched queue; read-only, every action lives on the linked page. */
+/** One section per watched queue; a parked capture's refund to source is the one action taken in place. */
 export function NeedsAttentionInbox({
   queues,
   basePath,
-}: Readonly<{ queues: AttentionQueue[]; basePath: string }>) {
+  canRefund,
+}: Readonly<{
+  queues: AttentionQueue[];
+  basePath: string;
+  /** The viewer holds `refunds.manage`. */
+  canRefund: boolean;
+}>) {
   return (
     <div className="space-y-4">
       {queues.map((queue) => (
@@ -159,7 +177,7 @@ export function NeedsAttentionInbox({
             ) : undefined
           }
         >
-          <QueueTable queue={queue} basePath={basePath} />
+          <QueueTable queue={queue} basePath={basePath} canRefund={canRefund} />
         </Section>
       ))}
     </div>

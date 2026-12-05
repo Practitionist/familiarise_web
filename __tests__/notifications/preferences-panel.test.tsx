@@ -165,3 +165,15 @@ it("lists every notice that still arrives as short items for the viewer's role",
   )?.textContent;
   expect(master).not.toContain("account, security");
 });
+
+it("says the bookings switch also covers notices about recording and product file uploads", async () => {
+  mockUser = { id: "u1", role: "CONSULTANT", consultantProfileId: "cp1" };
+  renderPanel();
+  const bookings = await screen.findByRole("switch", {
+    name: "Bookings & sessions",
+  });
+  const described = document.getElementById(
+    bookings.getAttribute("aria-describedby") ?? "",
+  )?.textContent;
+  expect(described).toContain("recording and product file uploads");
+});
