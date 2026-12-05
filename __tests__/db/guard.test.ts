@@ -62,4 +62,22 @@ describe("the database-tier guard checks the target the pg driver will open", ()
       }),
     ).toThrow(/database tier runs only in CI/);
   });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+  ])(
+    "refuses an %s URL even with PG variables naming a target",
+    (_form, url) => {
+      expect(() =>
+        assertDisposableDatabase({
+          ...process.env,
+          CI: "true",
+          DATABASE_URL: url,
+          PGHOST: "localhost",
+          PGDATABASE: "ci",
+        }),
+      ).toThrow(/database tier runs only in CI/);
+    },
+  );
 });

@@ -14,11 +14,11 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
 delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 delete process.env.SUPABASE_ACCESS_TOKEN;
 
-// A database URL that is not this machine's own Postgres is replaced with one
-// nothing listens on, so an unmocked query fails instead of reaching a shared database.
+// A missing, empty or off-machine database URL becomes one nothing listens on, naming every
+// target field so pg inherits none from PG* variables; an unmocked query then fails locally.
 for (const name of ["DATABASE_URL", "DIRECT_URL"]) {
   const value = process.env[name];
-  if (value && localDatabaseName(value) === null) {
+  if (!value || localDatabaseName(value) === null) {
     process.env[name] = "postgresql://jest:jest@127.0.0.1:1/jest";
   }
 }
