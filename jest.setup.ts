@@ -1,5 +1,7 @@
 import "@testing-library/jest-dom";
 
+import { localDatabaseName } from "./__tests__/db/guard";
+
 // No test may reach a vendor with a real credential. Every vendor variable the
 // machine exports is dropped before each suite; a suite that needs one sets a fake.
 const VENDOR_VARIABLE =
@@ -14,16 +16,9 @@ delete process.env.SUPABASE_ACCESS_TOKEN;
 
 // A database URL that is not this machine's own Postgres is replaced with one
 // nothing listens on, so an unmocked query fails instead of reaching a shared database.
-const onThisMachine = (url: string): boolean => {
-  try {
-    return ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-};
 for (const name of ["DATABASE_URL", "DIRECT_URL"]) {
   const value = process.env[name];
-  if (value && !onThisMachine(value)) {
+  if (value && localDatabaseName(value) === null) {
     process.env[name] = "postgresql://jest:jest@127.0.0.1:1/jest";
   }
 }
