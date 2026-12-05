@@ -69,6 +69,11 @@ function offsetMsAt(zone: string, atMs: number): number {
   );
 }
 
+/** Minutes `zone` is ahead of UTC at a whole-minute instant, read through Intl alone. */
+export function zoneOffsetMinutes(zone: string, at: Date): number {
+  return offsetMsAt(zone, at.getTime()) / MINUTE_MS;
+}
+
 /**
  * The instant at `hour:minute` on the calendar date of `day`, read in `zone`
  * through Intl alone, so every host gives the same answer. A time the clocks
