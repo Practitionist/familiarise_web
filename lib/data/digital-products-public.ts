@@ -5,8 +5,15 @@ import { unstable_cache } from "next/cache";
 import type { DigitalProductCategory, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
-import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
+import {
+  PRICE_HISTORY_READ_LIMIT,
+  PUBLIC_PRODUCTS_TAG,
+} from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
+import {
+  struckPricePaise,
+  type RecordedPrice,
+} from "@/lib/digital-products/sale-price";
 import {
   PRODUCTS_PER_PAGE,
   type ProductsQuery,
@@ -26,6 +33,8 @@ export interface PublicProductCard {
   pricePaise: number;
   coverImagePath: string | null;
   fileCount: number;
+  /** The recorded earlier price shown struck through after a reduction (`struckPricePaise`). */
+  struckPricePaise: number | null;
 }
 
 export interface PublicProductFile {
@@ -115,6 +124,28 @@ function sellerOf({ consultantProfile, organization }: SellerRow) {
 
 const VERIFIED = { status: "VERIFIED" } as const;
 
+/** The newest recorded prices, which the struck-through earlier price is read from. */
+const PRICE_HISTORY_SELECT = {
+  priceChanges: {
+    orderBy: { effectiveFrom: "desc" },
+    take: PRICE_HISTORY_READ_LIMIT,
+    select: { pricePaise: true, effectiveFrom: true },
+  },
+} as const satisfies Prisma.DigitalProductSelect;
+
+function struckPriceOf(row: {
+  pricePaise: number;
+  publishedAt: Date | null;
+  priceChanges: RecordedPrice[];
+}): number | null {
+  return struckPricePaise({
+    publishedAt: row.publishedAt,
+    currentPricePaise: row.pricePaise,
+    changes: [...row.priceChanges].reverse(),
+    now: new Date(),
+  });
+}
+
 const CARD_SELECT = {
   id: true,
   slug: true,
@@ -124,20 +155,24 @@ const CARD_SELECT = {
   pricePaise: true,
   coverImagePath: true,
   _count: { select: { assets: { where: VERIFIED } } },
+  publishedAt: true,
+  ...PRICE_HISTORY_SELECT,
 } as const satisfies Prisma.DigitalProductSelect;
 
 async function readProductCards(
   where: Prisma.DigitalProductWhereInput,
 ): Promise<PublicProductCard[]> {
   const rows = await prisma.digitalProduct.findMany({
+    relationLoadStrategy: "join",
     where: { ...where, ...digitalProductDiscoverableWhere() },
     orderBy: { publishedAt: "desc" },
     take: 24,
     select: CARD_SELECT,
   });
-  return rows.map(({ _count, ...row }) => ({
+  return rows.map(({ _count, publishedAt, priceChanges, ...row }) => ({
     ...row,
     fileCount: _count.assets,
+    struckPricePaise: struckPriceOf({ ...row, publishedAt, priceChanges }),
   }));
 }
 
@@ -252,6 +287,7 @@ async function fetchPublicProductsPage(
     query.sort === "popular" ? await popularPageIds(where, query) : null;
   const [fetched, matching] = await Promise.all([
     prisma.digitalProduct.findMany({
+      relationLoadStrategy: "join",
       // The ranked ids still pass the visibility filter: a product can leave sale between the reads.
       where: popularIds ? { ...where, id: { in: popularIds } } : where,
       orderBy: productOrder(query.sort),
@@ -270,12 +306,24 @@ async function fetchPublicProductsPage(
     : fetched;
   return {
     items: rows.flatMap(
-      ({ _count, consultantProfile, organization, ...row }) => {
+      ({
+        _count,
+        consultantProfile,
+        organization,
+        publishedAt,
+        priceChanges,
+        ...row
+      }) => {
         const seller = sellerOf({ consultantProfile, organization });
         return seller
           ? {
               ...row,
               fileCount: _count.assets,
+              struckPricePaise: struckPriceOf({
+                ...row,
+                publishedAt,
+                priceChanges,
+              }),
               creator: {
                 kind: seller.kind,
                 name: seller.name,
@@ -373,6 +421,7 @@ const PRODUCT_PAGE_SELECT = {
       durationSeconds: true,
     },
   },
+  ...PRICE_HISTORY_SELECT,
 } as const satisfies Prisma.DigitalProductSelect;
 
 function findProductPage(where: Prisma.DigitalProductWhereInput) {
@@ -390,13 +439,15 @@ function findProductPage(where: Prisma.DigitalProductWhereInput) {
 async function toPublicProduct(
   row: NonNullable<Awaited<ReturnType<typeof findProductPage>>>,
 ): Promise<PublicProduct | null> {
-  const { consultantProfile, organization, assets, ...product } = row;
+  const { consultantProfile, organization, assets, priceChanges, ...product } =
+    row;
   const creator = sellerOf({ consultantProfile, organization });
   if (!creator) return null;
   const nameOf = await lineageDisplayNames(prisma, assets);
   return {
     ...product,
     fileCount: assets.length,
+    struckPricePaise: struckPriceOf({ ...product, priceChanges }),
     files: assets.map((a) => ({
       id: a.id,
       originalName: nameOf(a),

@@ -204,6 +204,7 @@ import { POST as claim } from "../../app/api/digital-products/[productId]/claim/
 import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
 import { quoteDigitalProductForBuyer } from "../../lib/payments/pricing/digital-product-price";
 import { attachmentDisposition } from "../../lib/digital-products/storage";
+import { struckPricePaise } from "../../lib/digital-products/sale-price";
 
 const params = { params: Promise.resolve({ productId: "dp_1" }) };
 const req = () =>
@@ -521,4 +522,34 @@ it("sells an organisation's product to a member but never to its catalog manager
   expect((await stopped.json()).code).toBe("NOT_FOR_SALE");
   expect(rows).toHaveLength(0);
   expect(stageReceipt).not.toHaveBeenCalled();
+});
+
+it("charges the current price of a product whose page strikes through an earlier one", async () => {
+  // Published at ₹800 on 1 October, cut to ₹500 on 5 November: the page strikes ₹800.
+  const recorded = [
+    { pricePaise: 80_000, effectiveFrom: new Date("2026-10-01T00:00:00Z") },
+    { pricePaise: 50_000, effectiveFrom: new Date("2026-11-05T00:00:00Z") },
+  ];
+  expect(
+    struckPricePaise({
+      publishedAt: recorded[0].effectiveFrom,
+      currentPricePaise: product.pricePaise,
+      changes: recorded,
+      now: new Date("2026-11-10T00:00:00Z"),
+    }),
+  ).toBe(80_000);
+  const history = { findMany: jest.fn(async () => recorded) };
+  Object.assign(jest.requireMock("../../lib/prisma").default, {
+    digitalProductPriceChange: history,
+  });
+  Object.assign(tx, { digitalProductPriceChange: history });
+
+  expect((await purchase(req(), params)).status).toBe(201);
+  expect(createRazorpayOrder).toHaveBeenCalledWith(
+    expect.objectContaining({
+      amount: 59_000,
+      metadata: expect.objectContaining({ originalAmountPaise: "50000" }),
+    }),
+  );
+  expect(history.findMany).not.toHaveBeenCalled();
 });
