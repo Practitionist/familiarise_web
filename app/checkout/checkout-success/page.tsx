@@ -28,7 +28,22 @@ type PaymentDetails = z.infer<typeof verifyResponseSchema>;
  * reported a payment, so no answer is a failure: `confirming` is the ending
  * while the server has seen no capture.
  */
-type VerifyPhase = "loading" | "confirmed" | "confirming" | "signedOut";
+type VerifyPhase =
+  "loading" | "confirmed" | "confirming" | "signedOut" | "cannotShow";
+
+/**
+ * What the page does with one status answer, and the only place that reads its status. A 401 asks
+ * the buyer to sign in, a 403 or 404 means this account cannot read the order, a 2xx is read, and
+ * every other answer (400 not captured yet, 429, 5xx) is waited out; none is a verdict on the charge.
+ */
+function pollStepFor(
+  status: number,
+): "read" | "signIn" | "cannotShow" | "wait" {
+  if (status >= 200 && status < 300) return "read";
+  if (status === 401) return "signIn";
+  if (status === 403 || status === 404) return "cannotShow";
+  return "wait";
+}
 
 // #1591 J1-P1-02 — six 1.5 s tries was nine seconds, and a cold instance can
 // spend longer than that on the pipeline; back off to roughly a minute. The
@@ -125,37 +140,27 @@ function CheckoutSuccessContent() {
           const response = await fetch(
             `/api/checkout/verify?payment_intent=${encodeURIComponent(paymentIntent)}&sync=true`,
           );
-          // An ended session can read nothing about the payment; it is not a verdict on it.
-          if (response.status === 401) {
+          const step = pollStepFor(response.status);
+          if (step === "signIn" || step === "cannotShow") {
             if (cancelled) return;
-            setPhase("signedOut");
+            setPhase(step === "signIn" ? "signedOut" : "cannotShow");
             return;
           }
           const data = await response.json();
-          if (response.status === 429 || response.status === 503) {
-            // Honour the verify route's own pause (#1591 J1-P1-02). A 503 is
-            // the force-fresh session lookup's replica-lag retry (it carries
-            // Retry-After, qa-1752), never a verdict on the payment.
+          if (step === "wait") {
+            // Honour a pause the answer names (a 429, the session lookup's 503); otherwise the back-off.
             const retryAfter = Number(
               data?.retryAfter ?? response.headers.get("Retry-After"),
             );
             if (Number.isFinite(retryAfter) && retryAfter > 0) {
               waitMs = Math.min(retryAfter * 1000, 30000);
             }
-            if (attempt < maxAttempts - 1) {
-              await new Promise((r) => setTimeout(r, waitMs));
-            }
-            continue;
-          }
-
-          if (response.ok) {
+          } else {
             if (cancelled) return;
             const parsed = verifyResponseSchema.safeParse(data);
             if (parsed.success) {
               setPaymentDetails(parsed.data);
-              // #1586 P1-J07 — SUCCEEDED alone is not "confirmed" (the #827
-              // loser and the amount-mismatch case are SUCCEEDED with no
-              // booking). Stop polling only once the route names the state.
+              // SUCCEEDED alone is not "confirmed": stop only once the route names the booking or a refund.
               if (
                 parsed.data.bookingState ||
                 (parsed.data.moneyState &&
@@ -169,20 +174,6 @@ function CheckoutSuccessContent() {
               // An unreadable 200 is not a failed payment; keep polling and report once below.
               shapeError = parsed.error;
             }
-          } else if (
-            response.status === 500 &&
-            data?.errorType === "VERIFICATION_FAILED"
-          ) {
-            // #1586 P1-J32 — the route itself failed, not the payment; a
-            // charged buyer must not be told the payment failed. Keep polling.
-            console.error(data.error ?? "Payment verification failed");
-          } else if (response.status === 400) {
-            // Not captured yet, whatever the row says: a capture after an expired hold lands later.
-          } else {
-            // Anything else is a real verification error.
-            console.error(data.message || "Payment verification failed");
-            router.push("/checkout/checkout-failure");
-            return;
           }
         } catch (error) {
           lastFetchError = lastFetchError ?? error;
@@ -319,6 +310,35 @@ function CheckoutSuccessContent() {
 
   if (phase === "loading") {
     return <CheckoutResultSkeleton />;
+  }
+
+  if (phase === "cannotShow") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
+        <Card className="w-full max-w-md border-border shadow-lg">
+          <CardContent className="pt-6">
+            <div className="text-center">
+              <h2 className="text-lg font-semibold text-foreground mb-2">
+                We could not show this payment here
+              </h2>
+              <p className="text-muted-foreground mb-4">
+                This payment is not on the account you are signed in with, or we
+                could not find it. If your bank took money for it, it is either
+                booked or refunded automatically; your dashboard shows which.
+              </p>
+              {paymentIntent && (
+                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
+                  Payment ID: {paymentIntent}
+                </p>
+              )}
+              <Button asChild>
+                <Link href="/dashboard">Go to Dashboard</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   if (phase === "signedOut") {

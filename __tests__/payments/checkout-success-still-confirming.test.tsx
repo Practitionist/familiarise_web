@@ -325,6 +325,77 @@ describe("checkout-success terminal states", () => {
       /payment received|we have your payment/i,
     );
   });
+  // No status answer sends a buyer the gateway reported paid to the failure page.
+  describe("answers that prove nothing about the charge", () => {
+    const cutAfterHeaders = {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => {
+        throw new TypeError("network error");
+      },
+    };
+
+    it.each([
+      ["a JSON 502", () => verifyAnswer(502, { error: "Bad gateway" })],
+      ["a 429", () => verifyAnswer(429, { code: "RATE_LIMITED" })],
+      ["a 200 cut after its headers", () => cutAfterHeaders],
+      [
+        "no answer at all",
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+      ],
+    ])(
+      "%s keeps polling and ends on still confirming",
+      async (_case, answer) => {
+        const fetchMock = jest.fn(async () => answer());
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        await act(async () => {
+          root.render(<CheckoutSuccessPage />);
+        });
+        for (let i = 0; i < 10; i++) await step(30_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(10);
+        expect(push).not.toHaveBeenCalled();
+        expect(
+          container.querySelector('[data-testid="checkout-still-confirming"]'),
+        ).not.toBeNull();
+        expect(container.textContent).not.toMatch(
+          /failed|not completed|payment received|we have your payment/i,
+        );
+      },
+    );
+
+    it.each([
+      [403, { error: "Unauthorized access to payment" }],
+      [404, { error: "Payment not found" }],
+    ])(
+      "a %i says the payment cannot be shown here, without claiming or failing it",
+      async (status, body) => {
+        const fetchMock = jest.fn(async () => verifyAnswer(status, body));
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        await act(async () => {
+          root.render(<CheckoutSuccessPage />);
+        });
+        for (let i = 0; i < 3; i++) await step(30_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(push).not.toHaveBeenCalled();
+        expect(container.textContent).toContain(
+          "We could not show this payment here",
+        );
+        expect(container.textContent).toContain("Payment ID: order_1");
+        expect(container.querySelector('a[href="/dashboard"]')).not.toBeNull();
+        expect(container.textContent).not.toMatch(
+          /failed|not completed|payment received|we have your payment/i,
+        );
+      },
+    );
+  });
+
   // Each answer is what the status route returns on Postgres (late-capture-status-answer.db.test.ts).
   describe("a payment that lands after its hold expired", () => {
     const HOLD_EXPIRED_COPY =
