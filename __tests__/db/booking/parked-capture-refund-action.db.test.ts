@@ -33,6 +33,8 @@ import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 
 /** The console user each request acts as. */
 const mockActor = { id: "", role: "ADMIN", signedInAt: new Date() };
+/** Every refund the fake gateway holds, as its account listing returns them. */
+const mockListedRefunds = () => [...refundsAt.values()].flat();
 
 jest.mock("next/server", () =>
   jest.requireActual("./harness-webhook").afterCollectorMock(),
@@ -43,9 +45,10 @@ jest.mock("../../../lib/novu", () =>
 jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("./harness-webhook").razorpayClientMock(),
-);
+jest.mock("../../../lib/payments/core/razorpay", () => ({
+  ...jest.requireActual("./harness-webhook").razorpayClientMock(),
+  listRazorpayRefundsCreatedBetween: async () => mockListedRefunds(),
+}));
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
@@ -87,6 +90,7 @@ jest.mock("../../../lib/auth-helpers", () => {
 
 import { POST as refundToSource } from "../../../app/api/admin/refunds/parked-capture/route";
 import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
+import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
 
 signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
@@ -99,12 +103,27 @@ const refundRequests: Array<{
   body: Record<string, unknown>;
 }> = [];
 const byKey = new Map<string, GatewayRefund>();
-/** What the gateway answers a new refund with, and anything it does before it answers. */
+/**
+ * How the gateway behaves: what it answers a new refund with, anything it does before it answers, a refusal of
+ * the next request, losing the next request before or after it creates the refund, a listing that does not show
+ * refunds yet, and anything it does when a payment's refunds are first listed.
+ */
 const gateway: {
   answers: GatewayRefund["status"];
   beforeAnswer:
     ((refund: GatewayRefund, payment: CapturedPayment) => Promise<void>) | null;
-} = { answers: "pending", beforeAnswer: null };
+  refuseNext: boolean;
+  loseNext: "before" | "after" | null;
+  listLags: boolean;
+  onFirstList: ((gatewayPaymentId: string) => Promise<void>) | null;
+} = {
+  answers: "pending",
+  beforeAnswer: null,
+  refuseNext: false,
+  loseNext: null,
+  listLags: false,
+  onFirstList: null,
+};
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -129,7 +148,14 @@ async function fakeGateway(
   const listed = /\/payments\/([^/?]+)\/refunds\?/.exec(href);
   if (listed) {
     const skip = Number(new URL(href).searchParams.get("skip") ?? "0");
-    return json({ items: skip > 0 ? [] : (refundsAt.get(listed[1]) ?? []) });
+    const onFirst = gateway.onFirstList;
+    if (onFirst) {
+      gateway.onFirstList = null;
+      await onFirst(listed[1]);
+    }
+    const items =
+      skip > 0 || gateway.listLags ? [] : (refundsAt.get(listed[1]) ?? []);
+    return json({ items });
   }
   const created = /\/payments\/([^/?]+)\/refund$/.exec(href);
   if (created && init?.method === "POST") {
@@ -138,6 +164,21 @@ async function fakeGateway(
     );
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     refundRequests.push({ gatewayPaymentId: created[1], idempotencyKey, body });
+    if (gateway.refuseNext) {
+      gateway.refuseNext = false;
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "BAD_REQUEST_ERROR",
+            description: "The refund amount is invalid",
+          },
+        }),
+        { status: 400, headers: { "content-type": "application/json" } },
+      );
+    }
+    const lose = gateway.loseNext;
+    gateway.loseNext = null;
+    if (lose === "before") throw new TypeError("fetch failed");
     const replay = idempotencyKey ? byKey.get(idempotencyKey) : undefined;
     if (replay) return json(replay);
     const payment = paymentNamed(created[1]);
@@ -149,6 +190,7 @@ async function fakeGateway(
     if (idempotencyKey) byKey.set(idempotencyKey, refund);
     refundsAt.set(payment.id, [...(refundsAt.get(payment.id) ?? []), refund]);
     if (gateway.beforeAnswer) await gateway.beforeAnswer(refund, payment);
+    if (lose === "after") throw new TypeError("fetch failed");
     return json(refund);
   }
   return gatewayRest(url);
@@ -206,7 +248,14 @@ beforeEach(() => {
     role: "ADMIN",
     signedInAt: new Date(),
   });
-  Object.assign(gateway, { answers: "pending", beforeAnswer: null });
+  Object.assign(gateway, {
+    answers: "pending",
+    beforeAnswer: null,
+    refuseNext: false,
+    loseNext: null,
+    listLags: false,
+    onFirstList: null,
+  });
 });
 
 it("one click refunds the ₹500, the processed webhook closes the row in the admin's name, and a second click asks the gateway nothing", async () => {
@@ -411,6 +460,107 @@ it("a USD capture waits for a second admin, then goes back as USD 500.00 in its 
   ).toBe(0);
 });
 
+describe("one console attempt at a time", () => {
+  /** The audit rows of the console's refund attempts on a capture, oldest first. */
+  const attemptsOn = (gatewayPaymentId: string) =>
+    prisma.opsActionLog.findMany({
+      where: { action: "refund.parked-capture", targetId: gatewayPaymentId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+
+  /** Moves the capture's claim back past the time a gateway call can still be answering. */
+  const ageClaim = (gatewayPaymentId: string) =>
+    prisma.parkedCapture.update({
+      where: { gatewayPaymentId },
+      data: { claimedAt: new Date(Date.now() - 60 * 60_000) },
+    });
+
+  it("two clicks at once, with a dashboard refund's failure recorded between their reads, ask the gateway once", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.onFirstList = async (gatewayPaymentId) => {
+      const failed = gatewayRefund(payment, 10_000, "failed");
+      refundsAt.set(gatewayPaymentId, [failed]);
+      await deliverSigned(refundEventOf(payment, failed));
+    };
+
+    const answers = await Promise.all([click(payment.id), click(payment.id)]);
+
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(requestsFor(payment.id)).toEqual([
+      expect.objectContaining({ idempotencyKey: `parked-${payment.id}-1` }),
+    ]);
+  });
+
+  it("a definite refusal by the gateway releases the claim, and the next click asks under the next key", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.refuseNext = true;
+
+    const refused = await click(payment.id);
+
+    expect(refused.status).toBe(502);
+    expect(await refused.json()).toMatchObject({ code: "GATEWAY_REFUSED" });
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        state: "No order matches this capture",
+        action: expect.objectContaining({ pending: false }),
+      }),
+    ]);
+
+    expect((await click(payment.id)).status).toBe(200);
+    expect(requestsFor(payment.id).map((r) => r.idempotencyKey)).toEqual([
+      `parked-${payment.id}-1`,
+      `parked-${payment.id}-2`,
+    ]);
+  });
+
+  it("a request whose answer is lost holds the claim, a click is refused, and discovery records the refund in the first action's name", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.loseNext = "after";
+    gateway.listLags = true;
+
+    expect((await click(payment.id)).status).toBe(502);
+    const [first] = await attemptsOn(payment.id);
+    expect(await listedFor(payment.id)).toEqual([
+      expect.objectContaining({
+        action: expect.objectContaining({ pending: true }),
+      }),
+    ]);
+    const again = await click(payment.id);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: "REFUND_IN_PROGRESS" });
+    expect(requestsFor(payment.id)).toHaveLength(1);
+
+    gateway.listLags = false;
+    await discoverGatewayRefunds(() => false);
+
+    const row = await parkedRow(payment.id);
+    expect(row).toMatchObject({ status: "REFUND_PENDING" });
+    expect(row.refunds).toEqual([
+      expect.objectContaining({ status: "PENDING", opsActionId: first.id }),
+    ]);
+  });
+
+  it("a request lost before it reached the gateway holds the claim until it is stale; the repeat click asks again under the same key", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.loseNext = "before";
+
+    expect((await click(payment.id)).status).toBe(502);
+    expect((await click(payment.id)).status).toBe(409);
+    await ageClaim(payment.id);
+    const retry = await click(payment.id);
+
+    expect(retry.status).toBe(200);
+    expect(requestsFor(payment.id).map((r) => r.idempotencyKey)).toEqual([
+      `parked-${payment.id}-1`,
+      `parked-${payment.id}-1`,
+    ]);
+    expect((await parkedRow(payment.id)).refunds).toEqual([
+      expect.objectContaining({ status: "PENDING" }),
+    ]);
+  });
+});
+
 describe("the door refuses before asking the gateway", () => {
   it.each([
     [
@@ -524,6 +674,32 @@ describe("Postgres keeps a parked capture whole", () => {
     await expect(
       prisma.parkedCapture.delete({ where: { id: row.id } }),
     ).rejects.toThrow(/cannot be deleted/);
+  });
+
+  it("refuses a console claim on a row that is not pending, a claim without its time, and an attempt count going back", async () => {
+    const row = await parked();
+    await expect(
+      prisma.parkedCapture.update({
+        where: { id: row.id },
+        data: { claimOpsActionId: randomUUID(), claimedAt: new Date() },
+      }),
+    ).rejects.toThrow(/parked_capture_claim/);
+    await expect(
+      prisma.parkedCapture.update({
+        where: { id: row.id },
+        data: { status: "REFUND_PENDING", claimOpsActionId: randomUUID() },
+      }),
+    ).rejects.toThrow(/parked_capture_claim/);
+    await prisma.parkedCapture.update({
+      where: { id: row.id },
+      data: { consoleAttempts: 2 },
+    });
+    await expect(
+      prisma.parkedCapture.update({
+        where: { id: row.id },
+        data: { consoleAttempts: 1 },
+      }),
+    ).rejects.toThrow(/never reuses a console attempt/);
   });
 
   it("keeps one row per gateway payment", async () => {

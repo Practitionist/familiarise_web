@@ -1863,6 +1863,14 @@ ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_closed_iff_refunded"
   CHECK (("status" = 'REFUNDED') = ("refundedMinor" = "amountMinor")
     AND ("status" = 'REFUNDED') = ("closedAt" IS NOT NULL));
 -- SPLIT
+ALTER TABLE "ParkedCapture" DROP CONSTRAINT IF EXISTS "parked_capture_claim";
+-- SPLIT
+-- A console claim names its action and time together, and holds only while a refund is pending.
+ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_claim"
+  CHECK (("claimOpsActionId" IS NULL) = ("claimedAt" IS NULL)
+    AND ("claimOpsActionId" IS NULL OR "status" = 'REFUND_PENDING')
+    AND "consoleAttempts" >= 0);
+-- SPLIT
 ALTER TABLE "ParkedCaptureRefund" DROP CONSTRAINT IF EXISTS "parked_capture_refund_amount_positive";
 -- SPLIT
 ALTER TABLE "ParkedCaptureRefund" ADD CONSTRAINT "parked_capture_refund_amount_positive"
@@ -1870,7 +1878,7 @@ ALTER TABLE "ParkedCaptureRefund" ADD CONSTRAINT "parked_capture_refund_amount_p
 -- SPLIT
 DROP TRIGGER IF EXISTS parked_capture_identity_fixed ON "ParkedCapture";
 -- SPLIT
--- A parked capture keeps the capture it was parked for; only a closed one may be deleted.
+-- A parked capture keeps the capture it was parked for and never reuses a console attempt; only a closed one may be deleted.
 CREATE OR REPLACE FUNCTION assert_parked_capture_identity_fixed() RETURNS trigger AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -1885,6 +1893,9 @@ BEGIN
      (OLD."gatewayPaymentId", OLD."gatewayOrderId", OLD."paymentId", OLD."reason",
       OLD."currency", OLD."amountMinor", OLD."createdAt") THEN
     RAISE EXCEPTION 'ParkedCapture % keeps the capture it was parked for', OLD."id";
+  END IF;
+  IF NEW."consoleAttempts" < OLD."consoleAttempts" THEN
+    RAISE EXCEPTION 'ParkedCapture % never reuses a console attempt', OLD."id";
   END IF;
   RETURN NEW;
 END;

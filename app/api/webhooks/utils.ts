@@ -103,8 +103,8 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import {
   applyParkedCaptureRefund,
+  consoleNotesOf,
   findParkedCapture,
-  opsActionOfNotes,
 } from "@/lib/payments/operations/parked-capture-refund";
 import {
   resettleOwedOnLateSuccess,
@@ -666,7 +666,7 @@ export async function handleRefundCreated(
             gatewayRefundId: refundId,
             amountMinor: amount,
             status: mapGatewayRefundStatus(status),
-            opsActionId: opsActionOfNotes(notes),
+            ...consoleNotesOf(notes),
           });
           return;
         }

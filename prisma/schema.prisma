@@ -6614,6 +6614,11 @@ model ParkedCapture {
   refundedMinor    BigInt              @default(0)
   status           ParkedCaptureStatus @default(OPEN)
   closedAt         DateTime?           @db.Timestamptz
+  /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
+  consoleAttempts  Int                 @default(0)
+  /// The console action whose refund request is in flight; set only while REFUND_PENDING.
+  claimOpsActionId String?
+  claimedAt        DateTime?           @db.Timestamptz
   createdAt        DateTime            @default(now()) @db.Timestamptz
   updatedAt        DateTime            @updatedAt @db.Timestamptz
 

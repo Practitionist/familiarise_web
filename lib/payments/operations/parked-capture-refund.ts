@@ -13,6 +13,7 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
+import { isDefinitiveRefundRefusal } from "@/lib/payments/core/types";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
 import {
   BOOKING_CAPTURE_CURRENCY,
@@ -27,15 +28,27 @@ export const parkedCaptureRefundBody = {
     .regex(/^pay_[A-Za-z0-9]+$/, "Name the gateway payment (pay_…)."),
 };
 
-/** The refund note naming the console action that asked for it. */
+/** The refund notes naming the console action that asked for it and the attempt it was sent under. */
 export const PARKED_REFUND_OPS_NOTE = "parked_capture_ops_action";
+export const PARKED_REFUND_ATTEMPT_NOTE = "parked_capture_attempt";
 
-/** The console action a gateway refund's notes name, when they name a well-formed one. */
-export function opsActionOfNotes(
-  notes: Record<string, string> | undefined,
-): string | null {
-  const parsed = z.string().uuid().safeParse(notes?.[PARKED_REFUND_OPS_NOTE]);
-  return parsed.success ? parsed.data : null;
+const notesRecord = z.record(z.unknown());
+const opsActionNote = z.string().uuid();
+const attemptNote = z.coerce.number().int().positive();
+
+/** The console action and attempt a gateway refund's notes name; null for any the notes do not name well-formed. */
+export function consoleNotesOf(notes: unknown): {
+  opsActionId: string | null;
+  attempt: number | null;
+} {
+  const record = notesRecord.safeParse(notes);
+  const fields = record.success ? record.data : {};
+  const ops = opsActionNote.safeParse(fields[PARKED_REFUND_OPS_NOTE]);
+  const attempt = attemptNote.safeParse(fields[PARKED_REFUND_ATTEMPT_NOTE]);
+  return {
+    opsActionId: ops.success ? ops.data : null,
+    attempt: attempt.success ? attempt.data : null,
+  };
 }
 
 /** The ledger key reversing the parked cash one gateway refund returned. */
@@ -43,8 +56,8 @@ export const parkedRefundReversalKey = (gatewayRefundId: string): string =>
   `unapplied-refund:${gatewayRefundId}`;
 
 /**
- * The gateway keys of attempt `attempt`: the idempotency header collapses repeated clicks onto one refund, and a
- * refund the bank failed moves the next attempt to a fresh key. Receipts are at most 40 characters.
+ * The gateway keys of console attempt `attempt`: repeated requests of one attempt collapse onto one refund, and
+ * the row's attempt counter never goes back, so a key is never reused. Receipts are at most 40 characters.
  */
 export function parkedRefundKeys(
   gatewayPaymentId: string,
@@ -57,6 +70,9 @@ export function parkedRefundKeys(
   };
 }
 
+/** A claim older than this has no gateway call still answering it, so a repeat click may resend its attempt. */
+export const PARKED_CLAIM_STALE_MS = 5 * 60_000;
+
 const PARKED_SELECT = {
   id: true,
   gatewayPaymentId: true,
@@ -66,6 +82,9 @@ const PARKED_SELECT = {
   refundedMinor: true,
   status: true,
   closedAt: true,
+  consoleAttempts: true,
+  claimOpsActionId: true,
+  claimedAt: true,
 } as const;
 
 export function findParkedCapture(
@@ -88,6 +107,8 @@ export interface ParkedRefundReport {
   status: RefundStatus;
   /** The console action that asked for it; null for a refund made at the gateway. */
   opsActionId: string | null;
+  /** The console attempt it was sent under; null for a refund made at the gateway. */
+  attempt: number | null;
 }
 
 /** A refund that would return more than the capture held; Postgres refuses it too. */
@@ -119,9 +140,9 @@ function nextRefundStatus(
 
 /**
  * Records one gateway refund of a parked capture in the caller's Serializable transaction. The single commit point
- * is the row's compare-and-set on the status and refunded total it read; then the refund row, then, for an INR
- * capture whose refund succeeded, the reversal of its parked cash. The row closes once, when its refunds first
- * return all of it.
+ * is the row's compare-and-set on the state it read; then the refund row, then, for an INR capture whose refund
+ * succeeded, the reversal of its parked cash. A report of the console's claimed attempt ends the claim. The row
+ * closes once, when its refunds first return all of it.
  */
 export async function applyParkedCaptureRefund(
   tx: Tx,
@@ -144,13 +165,19 @@ export async function applyParkedCaptureRefund(
     );
   }
   const next = nextRefundStatus(prior?.status ?? null, report.status);
+  const claimed = capture.claimOpsActionId !== null;
+  const endsClaim =
+    claimed &&
+    report.attempt !== null &&
+    report.attempt === capture.consoleAttempts;
   const opsActionId = prior?.opsActionId ?? report.opsActionId;
-  if (next === null) {
-    // The action's own answer, arriving after the webhook recorded the refund, names who asked for it.
-    if (prior && prior.opsActionId === null && report.opsActionId) {
+  // A report naming who asked for a refund recorded without one fills it in.
+  const names = prior !== null && prior.opsActionId === null && opsActionId;
+  if (next === null && !endsClaim) {
+    if (names) {
       await tx.parkedCaptureRefund.updateMany({
         where: { id: prior.id, opsActionId: null },
-        data: { opsActionId: report.opsActionId },
+        data: { opsActionId },
       });
     }
     return "unchanged";
@@ -172,25 +199,29 @@ export async function applyParkedCaptureRefund(
       report.gatewayRefundId,
     );
   }
+  const full = refundedMinor === capture.amountMinor;
+  const keepsClaim = claimed && !endsClaim && !full;
   const pending =
-    next === RefundStatus.PENDING ||
-    others.some((o) => o.status === RefundStatus.PENDING);
+    (next ?? prior?.status) === RefundStatus.PENDING ||
+    others.some((o) => o.status === RefundStatus.PENDING) ||
+    keepsClaim;
   let status: ParkedCaptureRow["status"] = pending ? "REFUND_PENDING" : "OPEN";
-  if (refundedMinor === capture.amountMinor) status = "REFUNDED";
-  // The row closes once, when its refunds first return all of it; a later report keeps the closing facts.
-  const closes = status === "REFUNDED" && capture.status !== "REFUNDED";
+  if (full) status = "REFUNDED";
+  const closes = full && capture.status !== "REFUNDED";
 
   const moved = await tx.parkedCapture.updateMany({
     where: {
       id: capture.id,
       status: capture.status,
       refundedMinor: capture.refundedMinor,
+      consoleAttempts: capture.consoleAttempts,
+      claimOpsActionId: capture.claimOpsActionId,
     },
     data: {
       status,
       refundedMinor,
-      closedAt:
-        status === "REFUNDED" ? (closes ? new Date() : capture.closedAt) : null,
+      closedAt: full ? (closes ? new Date() : capture.closedAt) : null,
+      ...(keepsClaim ? {} : { claimOpsActionId: null, claimedAt: null }),
     },
   });
   if (moved.count !== 1) {
@@ -198,7 +229,7 @@ export async function applyParkedCaptureRefund(
       `Parked capture ${capture.gatewayPaymentId} moved while its refund ${report.gatewayRefundId} was applied`,
     );
   }
-  if (prior) {
+  if (prior && next !== null) {
     const settled = await tx.parkedCaptureRefund.updateMany({
       where: { id: prior.id, status: prior.status },
       data: { status: next, opsActionId },
@@ -208,7 +239,12 @@ export async function applyParkedCaptureRefund(
         `Parked capture refund ${report.gatewayRefundId} moved while it was applied`,
       );
     }
-  } else {
+  } else if (prior && names) {
+    await tx.parkedCaptureRefund.updateMany({
+      where: { id: prior.id, opsActionId: null },
+      data: { opsActionId },
+    });
+  } else if (!prior && next !== null) {
     await tx.parkedCaptureRefund.create({
       data: {
         parkedCaptureId: capture.id,
@@ -285,6 +321,106 @@ export function recordParkedCaptureRefund(
   );
 }
 
+const refundInProgress = () =>
+  new OpsRefusal(
+    "REFUND_IN_PROGRESS",
+    "A refund of this capture is pending at the gateway. Wait for it to be processed or to fail.",
+  );
+
+/**
+ * Claims the next console attempt before the gateway is asked: one compare-and-set moves an OPEN row to
+ * REFUND_PENDING and takes the attempt from the row's counter, so only the request that matched the row sends.
+ * A claim whose request can no longer be answering, with no refund pending, is taken over under its own attempt.
+ */
+async function claimConsoleAttempt(
+  gatewayPaymentId: string,
+  opsActionId: string,
+): Promise<
+  | { capture: ParkedCaptureRow; attempt: number }
+  | { capture: ParkedCaptureRow; attempt: null }
+> {
+  return withSerializableRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const capture = await findParkedCapture(tx, gatewayPaymentId);
+      if (!capture) {
+        throw new OpsRefusal(
+          "NOT_PARKED",
+          "No parked capture has this gateway payment id.",
+          404,
+        );
+      }
+      if (capture.status === "REFUNDED") return { capture, attempt: null };
+      const now = new Date();
+      if (capture.status === "OPEN") {
+        const claimed = await tx.parkedCapture.updateMany({
+          where: {
+            id: capture.id,
+            status: "OPEN",
+            consoleAttempts: capture.consoleAttempts,
+            claimOpsActionId: null,
+          },
+          data: {
+            status: "REFUND_PENDING",
+            consoleAttempts: capture.consoleAttempts + 1,
+            claimOpsActionId: opsActionId,
+            claimedAt: now,
+          },
+        });
+        if (claimed.count !== 1) throw refundInProgress();
+        return { capture, attempt: capture.consoleAttempts + 1 };
+      }
+      const stale =
+        capture.claimOpsActionId !== null &&
+        capture.claimedAt !== null &&
+        now.getTime() - capture.claimedAt.getTime() > PARKED_CLAIM_STALE_MS;
+      if (!stale) throw refundInProgress();
+      const pendingAtGateway = await tx.parkedCaptureRefund.count({
+        where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
+      });
+      if (pendingAtGateway > 0) throw refundInProgress();
+      const taken = await tx.parkedCapture.updateMany({
+        where: {
+          id: capture.id,
+          status: "REFUND_PENDING",
+          claimOpsActionId: capture.claimOpsActionId,
+          claimedAt: capture.claimedAt,
+        },
+        data: { claimOpsActionId: opsActionId, claimedAt: now },
+      });
+      if (taken.count !== 1) throw refundInProgress();
+      return { capture, attempt: capture.consoleAttempts };
+    }, SERIALIZABLE_TX),
+  );
+}
+
+/** Ends this action's claim after a refusal that proves no gateway refund was created; its attempt stays spent. */
+async function releaseConsoleClaim(
+  gatewayPaymentId: string,
+  opsActionId: string,
+): Promise<void> {
+  await withSerializableRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const capture = await findParkedCapture(tx, gatewayPaymentId);
+      if (!capture || capture.claimOpsActionId !== opsActionId) return;
+      const pendingAtGateway = await tx.parkedCaptureRefund.count({
+        where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
+      });
+      await tx.parkedCapture.updateMany({
+        where: {
+          id: capture.id,
+          status: "REFUND_PENDING",
+          claimOpsActionId: opsActionId,
+        },
+        data: {
+          status: pendingAtGateway > 0 ? "REFUND_PENDING" : "OPEN",
+          claimOpsActionId: null,
+          claimedAt: null,
+        },
+      });
+    }, SERIALIZABLE_TX),
+  );
+}
+
 /** How long the action may spend reading the gateway's refunds of the capture. */
 const GATEWAY_READ_BUDGET_MS = 8_000;
 
@@ -305,9 +441,10 @@ const answerOf = (capture: ParkedCaptureRow): ParkedRefundAnswer => ({
 });
 
 /**
- * The console's refund to source: records the refunds the gateway already holds for the capture, refuses while
- * one is pending, and otherwise refunds what is still held at normal speed under the attempt's keys, then applies
- * the gateway's answer as the webhook would. A capture already refunded answers its stored state.
+ * The console's refund to source: records the refunds the gateway already holds for the capture, claims the next
+ * attempt (refusing while another is in flight or a refund is pending), writes the audit row REQUESTED, and refunds
+ * what is still held at normal speed under the attempt's keys, then applies the gateway's answer as the webhook
+ * would. A definite refusal releases the claim; an unanswered call keeps it for discovery or a repeat click.
  */
 export async function refundParkedCaptureToSource(input: {
   gatewayPaymentId: string;
@@ -331,45 +468,56 @@ export async function refundParkedCaptureToSource(input: {
     gatewayPaymentId,
     Date.now() + GATEWAY_READ_BUDGET_MS,
   );
-  const capture = await findParkedCapture(prisma, gatewayPaymentId);
-  if (!capture || capture.status === "REFUNDED")
-    return answerOf(capture ?? parked);
-  if (capture.status === "REFUND_PENDING") {
-    throw new OpsRefusal(
-      "REFUND_IN_PROGRESS",
-      "A refund of this capture is pending at the gateway. Wait for it to be processed or to fail.",
-    );
-  }
+  const claim = await claimConsoleAttempt(gatewayPaymentId, opsActionId);
+  if (claim.attempt === null) return answerOf(claim.capture);
+  const { capture, attempt } = claim;
   const amountMinor = capture.amountMinor - capture.refundedMinor;
-  const failed = await prisma.parkedCaptureRefund.count({
-    where: { parkedCaptureId: capture.id, status: RefundStatus.FAILED },
-  });
-  const attempt = failed + 1;
-  await input.recordIntent({
-    gatewayPaymentId,
-    currency: capture.currency,
-    amountMinor,
-    attempt,
-  });
+  try {
+    await input.recordIntent({
+      gatewayPaymentId,
+      currency: capture.currency,
+      amountMinor,
+      attempt,
+    });
+  } catch (err) {
+    await releaseConsoleClaim(gatewayPaymentId, opsActionId);
+    throw err;
+  }
 
-  const refunded = await createRazorpayRefund({
-    paymentIntentId: gatewayPaymentId,
-    amount: amountMinor,
-    reason: "parked capture refunded to source",
-    metadata: { [PARKED_REFUND_OPS_NOTE]: opsActionId },
-    ...parkedRefundKeys(gatewayPaymentId, attempt),
-  }).catch((err: unknown) => {
+  let refunded: Awaited<ReturnType<typeof createRazorpayRefund>>;
+  try {
+    refunded = await createRazorpayRefund({
+      paymentIntentId: gatewayPaymentId,
+      amount: amountMinor,
+      reason: "parked capture refunded to source",
+      metadata: {
+        [PARKED_REFUND_OPS_NOTE]: opsActionId,
+        [PARKED_REFUND_ATTEMPT_NOTE]: String(attempt),
+      },
+      ...parkedRefundKeys(gatewayPaymentId, attempt),
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    if (isDefinitiveRefundRefusal(err)) {
+      await releaseConsoleClaim(gatewayPaymentId, opsActionId);
+      throw new OpsRefusal(
+        "GATEWAY_REFUSED",
+        `The gateway refused the refund: ${detail}`,
+        502,
+      );
+    }
     throw new OpsRefusal(
-      "GATEWAY_REFUSED",
-      `The gateway did not take the refund: ${err instanceof Error ? err.message : String(err)}`,
+      "GATEWAY_UNANSWERED",
+      `The gateway did not answer (${detail}). The refund stays pending until its record arrives; if none does, try again in a few minutes.`,
       502,
     );
-  });
+  }
   const report: ParkedRefundReport = {
     gatewayRefundId: refunded.refundId,
     amountMinor: refunded.amount,
     status: refunded.status,
     opsActionId,
+    attempt,
   };
   await recordParkedCaptureRefund(gatewayPaymentId, report);
   const after = await findParkedCapture(prisma, gatewayPaymentId);

@@ -164,10 +164,15 @@ interface ParkedCaptureListed {
   refunds: { amountMinor: number }[];
 }
 
-/** "Refund of ₹500.00 pending at the gateway" while one is in flight, else why it was parked. */
+/**
+ * "Refund of ₹500.00 pending at the gateway" while one is in flight, else why it was parked. A console request the
+ * gateway has not answered yet is for everything still held.
+ */
 function parkedCaptureState(c: ParkedCaptureListed): string {
   if (c.status !== "REFUND_PENDING") return UNAPPLIED_CAPTURE_STATE[c.reason];
-  const pendingMinor = c.refunds.reduce((sum, r) => sum + r.amountMinor, 0);
+  const pendingMinor =
+    c.refunds.reduce((sum, r) => sum + r.amountMinor, 0) ||
+    c.amountMinor - c.refundedMinor;
   return `Refund of ${capturedAmountText(pendingMinor, c.currency)} pending at the gateway`;
 }
 
