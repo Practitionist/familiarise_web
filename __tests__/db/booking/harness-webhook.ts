@@ -234,6 +234,17 @@ export async function redriveStored(paymentId: string) {
 const MIN = 60_000;
 export const SEAT_PRICE = 50_000;
 
+/** The notes the last checkout minted its gateway order with, as the gateway returns them. */
+function lastCheckoutNotes() {
+  const gateway = jest.requireMock("../../../lib/payments/index") as {
+    createPaymentIntent: jest.Mock;
+  };
+  return gateway.createPaymentIntent.mock.calls.at(-1)?.[0].metadata as Record<
+    string,
+    string
+  >;
+}
+
 /**
  * A buyer's ₹500 webinar seat bought through the real checkout, then moved in time: the webinar starts at
  * `startsAt`, the hold ended at `expiresAt` and the gateway payment started at `paymentStartedAt`.
@@ -249,11 +260,7 @@ export async function webinarHold(at: {
     seatCheckoutInput(webinar, `capture-time-${randomUUID()}`),
     buyer.userId,
   );
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
-  };
-  const notes = gateway.createPaymentIntent.mock.calls.at(-1)?.[0]
-    .metadata as Record<string, string>;
+  const notes = lastCheckoutNotes();
   await prisma.appointmentOccurrence.updateMany({
     where: { appointmentId: webinar.appointmentId },
     data: {
@@ -339,11 +346,7 @@ export async function classSeatHold(at: {
     ),
     buyer.userId,
   );
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
-  };
-  const notes = gateway.createPaymentIntent.mock.calls.at(-1)?.[0]
-    .metadata as Record<string, string>;
+  const notes = lastCheckoutNotes();
   const [first, second] = cls.occurrenceIds;
   for (const [id, startsAt] of [
     [first, at.startsAt],
