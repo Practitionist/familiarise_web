@@ -9,10 +9,25 @@
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { projectRow } from "../fixtures/prisma-projection";
 import { NOW, storedSeat } from "../fixtures/stored-bookings";
+import { learnerRows, learnerToast } from "../fixtures/learner-adapter-mocks";
 
-const mockToast = jest.fn();
+jest.mock("@/hooks/use-toast", () =>
+  jest.requireActual("../fixtures/learner-adapter-mocks").learnerToastModule(),
+);
+jest.mock("@/components/appointments/consultee/useEventActions", () =>
+  jest
+    .requireActual("../fixtures/learner-adapter-mocks")
+    .noEventActionsModule(),
+);
+jest.mock("@/lib/prisma", () =>
+  jest
+    .requireActual("../fixtures/learner-adapter-mocks")
+    .learnerListPrismaModule(),
+);
+jest.mock("@/lib/appointments/report-anomalies", () =>
+  jest.requireActual("../fixtures/learner-adapter-mocks").noAnomaliesModule(),
+);
 jest.mock("next/navigation", () =>
   jest
     .requireActual("../fixtures/learner-adapter-mocks")
@@ -26,33 +41,6 @@ jest.mock("@/lib/auth-client", () =>
 jest.mock("@/hooks/scheduling/useLazyJoinMeeting", () =>
   jest.requireActual("../fixtures/learner-adapter-mocks").lazyJoinModule(),
 );
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: mockToast }),
-}));
-jest.mock("@/components/appointments/consultee/useEventActions", () => ({
-  useEventActions: () => ({ handleCancelConfirm: jest.fn(), isLoading: false }),
-}));
-
-type Row = Record<string, unknown>;
-const mockRows: Record<string, Row[]> = {};
-const mockFind = (model: string) => (args: Row) =>
-  Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    appointment: { findMany: () => Promise.resolve([]) },
-    consulteeProfile: { findUnique: () => Promise.resolve({ userId: "u-l" }) },
-    consultation: { findMany: () => Promise.resolve([]) },
-    subscription: { findMany: () => Promise.resolve([]) },
-    webinar: { findMany: (a: Row) => mockFind("webinar")(a) },
-    class: { findMany: () => Promise.resolve([]) },
-    trial: { findMany: () => Promise.resolve([]) },
-  },
-}));
-jest.mock("@/lib/appointments/report-anomalies", () => ({
-  bookingAnomalies: () => [],
-  scheduleAnomalyReport: () => undefined,
-}));
 
 import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
 import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
@@ -124,10 +112,10 @@ function Harness({ vm }: { vm: AppointmentVM }) {
   );
 }
 
-beforeEach(() => mockToast.mockReset());
+beforeEach(() => learnerToast.mockReset());
 
 it("a re-quoted leave stays open on the new amount and the second click commits it", async () => {
-  mockRows.webinar = [storedSeat("paid")];
+  learnerRows.webinar = [storedSeat("paid")];
   const [vm] = mapConsulteeEvents(
     await readConsulteeEvents("cee-1", { kind: "personal" }),
     NOW,
@@ -146,12 +134,12 @@ it("a re-quoted leave stays open on the new amount and the second click commits 
   expect(
     screen.getByText(/The refund changed while this was open/),
   ).toBeInTheDocument();
-  expect(mockToast).toHaveBeenCalledWith(
+  expect(learnerToast).toHaveBeenCalledWith(
     expect.objectContaining({ title: "The refund has changed" }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
   await waitFor(() =>
-    expect(mockToast).toHaveBeenCalledWith(
+    expect(learnerToast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Left event" }),
     ),
   );
@@ -203,7 +191,7 @@ it("the class exit shows its refund and sends it on the exit door", async () => 
               exit: true,
               quote,
               queryClient,
-              toast: mockToast,
+              toast: learnerToast,
             }),
         }}
       />

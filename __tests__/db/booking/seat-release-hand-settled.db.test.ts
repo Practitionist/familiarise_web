@@ -8,119 +8,38 @@
  * unrelated obligation does not reduce the leave. Real participant DELETE,
  * real Postgres.
  */
+import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
-import prisma from "../../../lib/prisma";
-import { seedHost, type SeededHost } from "./harness";
 import {
-  seatClassBuyer,
-  seedClassUnderWay,
-  type ClassShape,
-} from "./harness-class-series";
+  EIGHT_SESSIONS_TWO_HELD,
+  paidClassSeat,
+} from "./harness-release-doors";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { shownSeatTerms } from "./harness-seat-leave";
-import { sessionUser } from "./harness-session";
-
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-
-import { DELETE as classDelete } from "../../../app/api/participants/class/[classId]/route";
+import {
+  asHost,
+  asLearner,
+  handRefundRecordedAs as handSettled,
+  seatAfter,
+  sendSeatDelete,
+} from "./harness-seat-leave-route";
 
 refundOnRowsEachTest();
 
-const EIGHT: ClassShape = { price: 800_000, sessions: 8, delivered: 2 };
-
 async function seatUnderWay() {
-  const host = await seedHost();
-  const cls = await seedClassUnderWay(host, EIGHT);
-  const buyer = await seatClassBuyer(cls, EIGHT);
-  return { host, cls, buyer };
+  const { host, cls, seat } = await paidClassSeat(EIGHT_SESSIONS_TWO_HELD);
+  return { host, cls, buyer: seat };
 }
 
-/** A refund the gateway refused, then the operator's hand refund recorded as settling `settledKey`. */
-async function handSettled(
-  paymentId: string,
-  settledKey: string,
-  paise: number,
-  failedKey?: string,
-) {
-  if (failedKey) {
-    await prisma.refund.create({
-      data: {
-        paymentId,
-        amountPaise: BigInt(paise),
-        status: "FAILED",
-        refundId: `rfnd_dbtier_${randomUUID()}`,
-        dedupeKey: failedKey,
-        paymentGateway: "RAZORPAY",
-      },
-    });
-  }
-  await prisma.refund.create({
-    data: {
-      paymentId,
-      amountPaise: BigInt(paise),
-      status: "SUCCEEDED",
-      refundId: `rfnd_dbtier_${randomUUID()}`,
-      dedupeKey: `ops:hand:${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      metadata: { settledOwed: { key: settledKey, settledPaise: paise } },
-    },
-  });
-}
-
-async function send(
+const send = (
   actor: Record<string, unknown>,
   classId: string,
   userId: string,
   body?: unknown,
-) {
-  sessionUser.current = actor;
-  const response = await classDelete(
-    new Request(
-      `http://localhost/api/participants/class/${classId}?userId=${userId}`,
-      {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      },
-    ),
-    { params: Promise.resolve({ classId }) },
-  );
-  return { status: response.status, body: (await response.json()) as unknown };
-}
-
-const asLearner = (userId: string) => ({
-  id: userId,
-  role: "CONSULTEE",
-  consultantProfileId: null,
-  consulteeProfileId: null,
-  name: "Learner",
-});
-const asHost = (host: SeededHost) => ({
-  id: host.userId,
-  role: "CONSULTANT",
-  consultantProfileId: host.consultantProfileId,
-  consulteeProfileId: null,
-  name: "Host",
-});
+) => sendSeatDelete(actor, { kind: "class", eventId: classId, userId }, body);
 
 const seatStatus = async (appointmentId: string, userId: string) =>
-  (
-    await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId, userId, role: "CONSULTEE" },
-      select: { status: true },
-    })
-  ).status;
+  (await seatAfter(appointmentId, userId)).status;
 
 describe("the admin event refund of ₹6,000, settled by hand after its drive failed", () => {
   const adminKey = (classId: string, paymentId: string) =>

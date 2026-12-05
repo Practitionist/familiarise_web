@@ -9,146 +9,32 @@
  *    either: no item, the "nothing was paid" answer and preview, and never a
  *    promise of credits back.
  */
-import { randomUUID } from "node:crypto";
+import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedHost, type SeededHost } from "./harness";
+import { HOUR_MS, seedHost } from "./harness";
 import { seedClassUnderWay, type ClassShape } from "./harness-class-series";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
-import { shownSeatTerms, spendReferralCredit } from "./harness-seat-leave";
-import { sessionUser } from "./harness-session";
-import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
-
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-
-import { DELETE as webinarDelete } from "../../../app/api/participants/webinar/[webinarId]/route";
-import { DELETE as classDelete } from "../../../app/api/participants/class/[classId]/route";
+import { shownSeatTerms } from "./harness-seat-leave";
+import {
+  asHost,
+  asLearner,
+  DAY_MS,
+  freeIntentSeat,
+  leftForAPerson,
+  seatAfter,
+  sendSeatDelete,
+} from "./harness-seat-leave-route";
+import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
 refundOnRowsEachTest();
 
-const DAY_MS = 24 * HOUR_MS;
-
-async function send(
+const send = (
   actor: Record<string, unknown>,
   kind: "webinar" | "class",
   eventId: string,
   userId: string,
   body?: unknown,
-) {
-  sessionUser.current = actor;
-  const request = new Request(
-    `http://localhost/api/participants/${kind}/${eventId}?userId=${userId}`,
-    {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    },
-  );
-  const response =
-    kind === "webinar"
-      ? await webinarDelete(request, {
-          params: Promise.resolve({ webinarId: eventId }),
-        })
-      : await classDelete(request, {
-          params: Promise.resolve({ classId: eventId }),
-        });
-  return { status: response.status, body: (await response.json()) as unknown };
-}
-
-const asHost = (host: SeededHost) => ({
-  id: host.userId,
-  role: "CONSULTANT",
-  consultantProfileId: host.consultantProfileId,
-  consulteeProfileId: null,
-  name: "Host",
-});
-const asLearner = (userId: string) => ({
-  id: userId,
-  role: "CONSULTEE",
-  consultantProfileId: null,
-  consulteeProfileId: null,
-  name: "Learner",
-});
-
-/** Every item a released seat can leave for a person, and every refund the door was asked for. */
-async function leftForAPerson(paymentId: string) {
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
-  return {
-    items: await prisma.systemEvent.count({
-      where: {
-        correlationId: {
-          in: [
-            `partial-credit:${paymentId}`,
-            `seat-share-unrecorded:${paymentId}`,
-          ],
-        },
-      },
-    }),
-    refundCalls: door.refundBookingPayment.mock.calls.filter(
-      ([args]: [{ paymentId: string }]) => args.paymentId === paymentId,
-    ).length,
-  };
-}
-
-async function seatAfter(appointmentId: string, userId: string) {
-  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
-    select: { status: true, removedByUserId: true },
-  });
-  return { status: seat.status, blocked: seat.removedByUserId !== null };
-}
-
-/** A `free_` seat on `appointmentId` with a list price and nothing paid in money; it spends `creditPaise` of referral credit. */
-async function freeIntentSeat(
-  appointmentId: string,
-  listPaise: number,
-  creditPaise: number,
-  sessionsPurchased: number | null,
-) {
-  const buyer = await seedSeatBuyer();
-  const boughtAt = new Date(Date.now() - 20 * DAY_MS);
-  const payment = await prisma.payment.create({
-    data: {
-      amount: BigInt(0),
-      originalAmount: BigInt(listPaise),
-      paymentMethod: "credits",
-      paymentIntent: `free_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "SUCCEEDED",
-      userId: buyer.userId,
-      appointmentId,
-      isMockPayment: true,
-      createdAt: boughtAt,
-    },
-  });
-  await prisma.appointmentParticipant.create({
-    data: {
-      appointmentId,
-      userId: buyer.userId,
-      role: "CONSULTEE",
-      status: "CONFIRMED",
-      paymentId: payment.id,
-      sessionsPurchased,
-      createdAt: boughtAt,
-    },
-  });
-  if (creditPaise > 0) {
-    await spendReferralCredit(buyer.userId, payment.id, creditPaise);
-  }
-  return { userId: buyer.userId, paymentId: payment.id };
-}
+) => sendSeatDelete(actor, { kind, eventId, userId }, body);
 
 /** A one-session webinar that ended half an hour ago. */
 const endedWebinar = () =>

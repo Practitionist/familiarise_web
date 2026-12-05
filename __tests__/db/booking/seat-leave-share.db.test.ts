@@ -9,105 +9,46 @@
  * The seat: ₹8,000 for eight ₹1,000 sessions, two delivered, the other six more
  * than a day out, so every one is quoted in full.
  */
+import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
 import { freezeDateAt } from "../../fixtures/frozen-date";
-import { seedHost } from "./harness";
 import {
-  seatClassBuyer,
-  seedClassUnderWay,
-  type ClassShape,
-} from "./harness-class-series";
+  EIGHT_SESSIONS_TWO_HELD,
+  operatorRows as operatorItems,
+  paidClassSeat,
+} from "./harness-release-doors";
 import {
   refundedPaise,
   refundOnRows,
   refundOnRowsEachTest,
 } from "./harness-refunds";
 import { shownSeatTerms } from "./harness-seat-leave";
-import { sessionUser } from "./harness-session";
-
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-
-import { DELETE as leaveClass } from "../../../app/api/participants/class/[classId]/route";
+import {
+  handRefundRecordedAs,
+  leaveSeat,
+  seatAfter,
+} from "./harness-seat-leave-route";
 
 refundOnRowsEachTest();
 afterEach(() => jest.useRealTimers());
 
-const EIGHT: ClassShape = { price: 800_000, sessions: 8, delivered: 2 };
-
 async function seatUnderWay() {
-  const host = await seedHost();
-  const cls = await seedClassUnderWay(host, EIGHT);
-  const buyer = await seatClassBuyer(cls, EIGHT);
-  return { cls, buyer, session3: cls.occurrenceIds[2] };
+  const { cls, seat } = await paidClassSeat(EIGHT_SESSIONS_TWO_HELD);
+  return { cls, buyer: seat, session3: cls.occurrenceIds[2] };
 }
 
-async function leave(classId: string, userId: string, body: unknown) {
-  sessionUser.current = {
-    id: userId,
-    role: "CONSULTEE",
-    consultantProfileId: null,
-    consulteeProfileId: null,
-    name: "Learner",
-  };
-  const response = await leaveClass(
-    new Request(
-      `http://localhost/api/participants/class/${classId}?userId=${userId}`,
-      {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    ),
-    { params: Promise.resolve({ classId }) },
-  );
-  return response.status;
-}
+/** The learner's leave of their class seat; answers the status. */
+const leave = async (classId: string, userId: string, body: unknown) =>
+  (await leaveSeat({ kind: "class", eventId: classId, userId }, body)).status;
 
 const seatStatus = async (appointmentId: string, userId: string) =>
-  (
-    await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId, userId, role: "CONSULTEE" },
-      select: { status: true },
-    })
-  ).status;
-
-const operatorItems = (paymentId: string) =>
-  prisma.systemEvent.count({
-    where: { correlationId: `seat-share-unrecorded:${paymentId}` },
-  });
+  (await seatAfter(appointmentId, userId)).status;
 
 /** A refund the operator sent by hand, recorded as settling one session's owed refund. */
-async function recordedHandRefund(paymentId: string, sessionId: string) {
-  await prisma.refund.create({
-    data: {
-      paymentId,
-      amountPaise: BigInt(100_000),
-      status: "SUCCEEDED",
-      refundId: `rfnd_dbtier_${randomUUID()}`,
-      dedupeKey: `ops:hand:${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      metadata: {
-        settledOwed: {
-          key: `occ:${sessionId}:pay:${paymentId}`,
-          settledPaise: 100_000,
-        },
-      },
-    },
-  });
-}
+const recordedHandRefund = (paymentId: string, sessionId: string) =>
+  handRefundRecordedAs(paymentId, `occ:${sessionId}:pay:${paymentId}`, 100_000);
 
 it("A: session 3 already refunded under its own key — the leave refunds ₹5,000, ₹6,000 in all", async () => {
   const { cls, buyer, session3 } = await seatUnderWay();

@@ -9,6 +9,7 @@
  *  - matching terms release the seat with exactly the quoted refund;
  *  - a free seat leaves without a quote.
  */
+import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { readRefundQuoteChanged } from "../../../lib/appointments/cancel-requote";
@@ -21,99 +22,18 @@ import {
   seedClassUnderWay,
   type ClassShape,
 } from "./harness-class-series";
-import {
-  refundedPaise,
-  refundOnRows,
-  refundOnRowsEachTest,
-} from "./harness-refunds";
+import { refundOnRows, refundOnRowsEachTest } from "./harness-refunds";
 import { shownSeatTerms } from "./harness-seat-leave";
-import { sessionUser } from "./harness-session";
+import {
+  DAY_MS,
+  leaveSeat as leave,
+  releaseWrites as written,
+  type SeatRef as Seat,
+} from "./harness-seat-leave-route";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
-
-/** The route's edges as `harness-cancel-route` stubs them, except the seat access intent below. */
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-/** The seat access intent is written for real; only the Stream drive is stubbed. */
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedSeatAccess: jest.fn(async () => undefined),
-  persistSeatRevocation: jest.fn(async () => undefined),
-  persistSeatRevocationInTx: jest.requireActual(
-    "../../../lib/stream/access-revocation",
-  ).persistSeatRevocationInTx,
-}));
-
-import { DELETE as leaveWebinar } from "../../../app/api/participants/webinar/[webinarId]/route";
-import { DELETE as leaveClass } from "../../../app/api/participants/class/[classId]/route";
 
 refundOnRowsEachTest();
 afterEach(() => jest.useRealTimers());
-
-const DAY_MS = 24 * HOUR_MS;
-
-type Seat = { kind: "webinar" | "class"; eventId: string; userId: string };
-
-/** The learner's own DELETE, carrying `body` as the leave dialog sends it. */
-async function leave(seat: Seat, body?: unknown, exit = false) {
-  sessionUser.current = {
-    id: seat.userId,
-    role: "CONSULTEE",
-    consultantProfileId: null,
-    consulteeProfileId: null,
-    name: "Learner",
-  };
-  const query = `userId=${seat.userId}${exit ? "&mode=exit" : ""}`;
-  const request = new Request(
-    `http://localhost/api/participants/${seat.kind}/${seat.eventId}?${query}`,
-    {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    },
-  );
-  const response =
-    seat.kind === "webinar"
-      ? await leaveWebinar(request, {
-          params: Promise.resolve({ webinarId: seat.eventId }),
-        })
-      : await leaveClass(request, {
-          params: Promise.resolve({ classId: seat.eventId }),
-        });
-  return { status: response.status, body: (await response.json()) as unknown };
-}
-
-/** Everything a release writes, read back from the tables. */
-async function written(
-  appointmentId: string,
-  userId: string,
-  paymentId: string,
-) {
-  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
-    select: { id: true, status: true },
-  });
-  const payment = await prisma.payment.findUniqueOrThrow({
-    where: { id: paymentId },
-    select: { refundOwedKey: true },
-  });
-  return {
-    seat: seat.status,
-    seatHistory: await prisma.bookingStatusHistory.count({
-      where: { entity: "SEAT", entityId: seat.id },
-    }),
-    refundOwedKey: payment.refundOwedKey,
-    accessIntents: await prisma.streamRevocationRetry.count({
-      where: { kind: "SEAT_ACCESS_REVOKE", planId: appointmentId, userId },
-    }),
-    refunded: await refundedPaise(paymentId),
-  };
-}
 
 /** A learner waiting for a seat on the event; a released seat notifies them. */
 async function seedWaiter(
