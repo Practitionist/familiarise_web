@@ -25,6 +25,7 @@ const asset = (
   sizeBytes: 1024,
   durationSeconds: null,
   order: 0,
+  sectionId: null,
   version,
   status: status as "VERIFIED" | "REJECTED",
   rejectReason,
@@ -42,6 +43,7 @@ it("lists rejected uploads separately, shows history and names who loses a remov
         allowVideoDownload={false}
         isPublished={false}
         buyerCount={2}
+        sections={[]}
         assets={[
           asset("guide-v3", "VERIFIED", null, 3),
           asset("bad", "REJECTED", "POLYGLOT:/javascript", 4),

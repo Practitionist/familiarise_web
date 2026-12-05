@@ -138,6 +138,7 @@ const renderManager = (allowVideoDownload = false) =>
         allowVideoDownload={allowVideoDownload}
         isPublished={false}
         buyerCount={0}
+        sections={[]}
         assets={[]}
         onChanged={onChanged}
       />
@@ -164,6 +165,7 @@ const pendingVideo = (sizeBytes: number) => ({
   sizeBytes,
   durationSeconds: null,
   order: 0,
+  sectionId: null,
   version: 1,
   status: "PENDING" as const,
   rejectReason: null,
@@ -323,6 +325,7 @@ it("shows a video left uploading as paused after a reload, and cancels it throug
         allowVideoDownload={false}
         isPublished={false}
         buyerCount={0}
+        sections={[]}
         assets={[pendingVideo(64 * 1024 * 1024)]}
         onChanged={onChanged}
       />
@@ -351,6 +354,7 @@ it("refuses to resume a same-name, same-size file with other bytes, then resumes
         allowVideoDownload={false}
         isPublished={false}
         buyerCount={0}
+        sections={[]}
         assets={[pendingVideo(original.size)]}
         onChanged={onChanged}
       />
@@ -397,6 +401,7 @@ describe("buyer Play control", () => {
     downloadable: false,
     badge: null,
     updatedAt: null,
+    sectionId: null,
   };
 
   it("plays from the play route's answer and offers no Download unless allowed", async () => {
@@ -406,6 +411,7 @@ describe("buyer Play control", () => {
         productId="dp_1"
         files={[file]}
         removed={[]}
+        sections={[]}
         free={false}
         refundable={false}
       />,
@@ -428,6 +434,7 @@ describe("buyer Play control", () => {
         productId="dp_1"
         files={[{ ...file, downloadable: true }]}
         removed={[]}
+        sections={[]}
         free={false}
         refundable={false}
       />,
@@ -444,6 +451,7 @@ describe("buyer Play control", () => {
           productId="dp_1"
           files={[file]}
           removed={[]}
+          sections={[]}
           free={free}
           refundable={false}
         />,
