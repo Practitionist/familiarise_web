@@ -70,6 +70,7 @@ export function DigitalProductsSection({
                     <ProductCardPrice
                       pricePaise={product.pricePaise}
                       struckPricePaise={product.struckPricePaise}
+                      struckUntil={product.struckUntil}
                       gstRegistered={gstRegistered}
                     />
                   </span>

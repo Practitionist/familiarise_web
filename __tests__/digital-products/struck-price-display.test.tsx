@@ -4,7 +4,7 @@
  * panel shows both as quoted by `quoteDigitalProductForBuyer`, so GST is
  * included or left out of the two alike.
  */
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 import {
   runAsRegisteredPlatform,
@@ -41,8 +41,14 @@ import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
 import { parseProductsQuery } from "@/lib/explore/products-query";
 
+/** An hour from now: the struck price's deadline in the cases that show it. */
+const later = () => new Date(Date.now() + 3_600_000).toISOString();
+
 /** ₹500 now, cut from ₹800. */
-const card = (struckPricePaise: number | null) => ({
+const card = (
+  struckPricePaise: number | null,
+  struckUntil: string | null = struckPricePaise === null ? null : later(),
+) => ({
   id: "dp_1",
   slug: "guide-1",
   title: "Guide",
@@ -52,6 +58,7 @@ const card = (struckPricePaise: number | null) => ({
   coverImagePath: null,
   fileCount: 2,
   struckPricePaise,
+  struckUntil,
   creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });
 const struckText = (container: HTMLElement) =>
@@ -113,6 +120,7 @@ describe.each([
           title="Guide"
           quote={quote}
           earlierTotalPaise={earlier.totalPaise}
+          earlierUntil={later()}
           viewer={{ kind: "buyer" }}
         />,
       );
@@ -128,3 +136,50 @@ describe.each([
     });
   },
 );
+
+describe("the struck price's deadline in the browser", () => {
+  const deadline = Date.parse("2026-12-05T12:00:00Z");
+  const sectionAt = (struckUntil: string) =>
+    render(
+      <BuyerPriceProvider gstRegistered={false}>
+        <DigitalProductsSection products={[card(80_000, struckUntil)]} />
+      </BuyerPriceProvider>,
+    );
+  afterEach(() => jest.useRealTimers());
+
+  it("drops the earlier price from a card still open when its deadline passes", () => {
+    jest.useFakeTimers({ now: deadline - 60_000 });
+    const { container } = sectionAt(new Date(deadline).toISOString());
+    expect(struckText(container)).toBe("₹800.00");
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(struckText(container)).toBeNull();
+    expect(screen.getByText("₹500.00")).toBeTruthy();
+  });
+
+  it("shows no earlier price on a page rendered before its deadline and opened after it", () => {
+    jest.useFakeTimers({ now: deadline + 1_000 });
+    const { container } = sectionAt(new Date(deadline).toISOString());
+    expect(struckText(container)).toBeNull();
+  });
+
+  it("drops the panel's earlier price and its note once the deadline has passed", () => {
+    jest.useFakeTimers({ now: deadline + 1_000 });
+    const { container } = render(
+      <ProductPurchasePanel
+        productId="dp_1"
+        slug="guide-1"
+        title="Guide"
+        quote={{ basePaise: 50_000, taxPaise: 0, totalPaise: 50_000 }}
+        earlierTotalPaise={80_000}
+        earlierUntil={new Date(deadline).toISOString()}
+        viewer={{ kind: "buyer" }}
+      />,
+    );
+    expect(struckText(container)).toBeNull();
+    expect(
+      screen.queryByText("Lowest price in the 30 days before this reduction."),
+    ).toBeNull();
+  });
+});

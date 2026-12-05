@@ -37,6 +37,8 @@ export interface PublicProductCard {
   fileCount: number;
   /** The recorded earlier price shown struck through after a reduction (`struckPricePaise`). */
   struckPricePaise: number | null;
+  /** When the struck price stops showing (ISO), so a cached page or an open tab drops it; null with no struck price. */
+  struckUntil: string | null;
 }
 
 export interface PublicProductFile {
@@ -147,8 +149,19 @@ function struckOfferOf(row: {
   });
 }
 
-function struckPriceOf(row: Parameters<typeof struckOfferOf>[0]) {
-  return struckPriceAt(struckOfferOf(row), new Date());
+/** The struck price as of `now`, with the deadline the browser applies after that. */
+function struckFields(
+  offer: StruckPriceOffer | null,
+  now = new Date(),
+): Pick<PublicProductCard, "struckPricePaise" | "struckUntil"> {
+  const struckPricePaise = struckPriceAt(offer, now);
+  return {
+    struckPricePaise,
+    struckUntil:
+      offer && struckPricePaise !== null
+        ? new Date(offer.shownUntilMs).toISOString()
+        : null,
+  };
 }
 
 const CARD_SELECT = {
@@ -177,7 +190,7 @@ async function readProductCards(
   return rows.map(({ _count, publishedAt, priceChanges, ...row }) => ({
     ...row,
     fileCount: _count.assets,
-    struckPricePaise: struckPriceOf({ ...row, publishedAt, priceChanges }),
+    ...struckFields(struckOfferOf({ ...row, publishedAt, priceChanges })),
   }));
 }
 
@@ -207,7 +220,7 @@ export interface PublicProductsPage {
 
 /** A listing page as cached: each card carries its struck-price offer, judged against the clock on read. */
 interface StoredProductsPage extends Omit<PublicProductsPage, "items"> {
-  items: (Omit<PublicProductListItem, "struckPricePaise"> & {
+  items: (Omit<PublicProductListItem, "struckPricePaise" | "struckUntil"> & {
     struckOffer: StruckPriceOffer | null;
   })[];
 }
@@ -374,7 +387,7 @@ export async function listPublicDigitalProducts(
     ...stored,
     items: stored.items.map(({ struckOffer, ...item }) => ({
       ...item,
-      struckPricePaise: struckPriceAt(struckOffer, now),
+      ...struckFields(struckOffer, now),
     })),
   };
 }
@@ -467,7 +480,7 @@ async function toPublicProduct(
   return {
     ...product,
     fileCount: assets.length,
-    struckPricePaise: struckPriceOf({ ...product, priceChanges }),
+    ...struckFields(struckOfferOf({ ...product, priceChanges })),
     files: assets.map((a) => ({
       id: a.id,
       originalName: nameOf(a),

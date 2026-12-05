@@ -264,6 +264,7 @@ export default async function DigitalProductPage({
           quote={quote}
           viewer={viewer}
           earlierTotalPaise={earlierQuote?.totalPaise ?? null}
+          earlierUntil={earlierQuote ? product.struckUntil : null}
         />
         {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
           <Link

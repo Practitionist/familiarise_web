@@ -31,6 +31,7 @@ import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
 import {
   EARLIER_PRICE_NOTE,
   PriceWithEarlier,
+  useEarlierPriceShown,
 } from "@/components/digital-products/StruckPrice";
 
 export type ProductViewer =
@@ -139,6 +140,7 @@ export function ProductPurchasePanel({
   quote,
   viewer,
   earlierTotalPaise = null,
+  earlierUntil = null,
 }: Readonly<{
   productId: string;
   slug: string;
@@ -148,6 +150,8 @@ export function ProductPurchasePanel({
   viewer: ProductViewer;
   /** The recorded earlier price as this buyer's total, struck through beside the current one. */
   earlierTotalPaise?: number | null;
+  /** When the earlier price stops showing (ISO), so a tab left open drops it. */
+  earlierUntil?: string | null;
 }>) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -164,6 +168,11 @@ export function ProductPurchasePanel({
   /** A purchase checkout reported paid that is not confirmed yet. */
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const isFree = quote === null;
+  const earlierShown = useEarlierPriceShown(earlierUntil);
+  const earlierText =
+    earlierShown && earlierTotalPaise !== null
+      ? formatCurrencyAmount(earlierTotalPaise, "INR")
+      : null;
   const priceText = quote
     ? formatCurrencyAmount(quote.totalPaise, "INR")
     : "Free";
@@ -342,17 +351,10 @@ export function ProductPurchasePanel({
     <div className="space-y-3">
       <div>
         <p className="text-2xl font-semibold">
-          <PriceWithEarlier
-            current={priceText}
-            earlier={
-              earlierTotalPaise === null
-                ? null
-                : formatCurrencyAmount(earlierTotalPaise, "INR")
-            }
-          />
+          <PriceWithEarlier current={priceText} earlier={earlierText} />
         </p>
         {quote && <PriceBreakdown quote={quote} />}
-        {earlierTotalPaise !== null && (
+        {earlierText !== null && (
           <p className="text-xs text-muted-foreground">{EARLIER_PRICE_NOTE}</p>
         )}
       </div>
