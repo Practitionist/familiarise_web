@@ -66,39 +66,43 @@ export async function remindProductReviews(
     REVIEW_REMINDER_BATCH,
   );
   const now = opts.now ?? new Date();
-  return withCronLock("remind-product-reviews", { failMode: "open" }, async () => {
-    const failures = createRunFailureReporter("digital-products");
-    try {
-      const outOfTime = startDeadlineShare(START_BUDGET_SHARE);
-      const due = await duePurchases(now, limit + 1);
-      let reminded = 0;
-      let failed = 0;
-      let hasMore = due.length > limit;
-      for (const row of due.slice(0, limit)) {
-        if (outOfTime()) {
-          hasMore = true;
-          break;
+  return withCronLock(
+    "remind-product-reviews",
+    { failMode: "open" },
+    async () => {
+      const failures = createRunFailureReporter("digital-products");
+      try {
+        const outOfTime = startDeadlineShare(START_BUDGET_SHARE);
+        const due = await duePurchases(now, limit + 1);
+        let reminded = 0;
+        let failed = 0;
+        let hasMore = due.length > limit;
+        for (const row of due.slice(0, limit)) {
+          if (outOfTime()) {
+            hasMore = true;
+            break;
+          }
+          try {
+            const bell = await prisma.$transaction((tx) =>
+              stageProductReviewReminderBell(tx, row, now),
+            );
+            if (bell) reminded += 1;
+          } catch (error) {
+            failed += 1;
+            failures.add("remindProductReviews", error, {
+              purchaseId: row.purchaseId,
+            });
+          }
         }
-        try {
-          const bell = await prisma.$transaction((tx) =>
-            stageProductReviewReminderBell(tx, row, now),
-          );
-          if (bell) reminded += 1;
-        } catch (error) {
-          failed += 1;
-          failures.add("remindProductReviews", error, {
-            purchaseId: row.purchaseId,
-          });
-        }
+        return {
+          scanned: Math.min(due.length, limit),
+          reminded,
+          failed,
+          hasMore,
+        };
+      } finally {
+        failures.flush();
       }
-      return {
-        scanned: Math.min(due.length, limit),
-        reminded,
-        failed,
-        hasMore,
-      };
-    } finally {
-      failures.flush();
-    }
-  });
+    },
+  );
 }
