@@ -191,11 +191,7 @@ export class ScheduleCalculationService {
    * - Week 5: Sunday Jan 26
    * = 5 weeks total
    */
-  static countWeeks(
-    startDate: Date,
-    endDate: Date,
-    timeZone?: string,
-  ): number {
+  static countWeeks(startDate: Date, endDate: Date, timeZone?: string): number {
     const start = new Date(startDate);
     const end = new Date(endDate);
 
@@ -292,21 +288,6 @@ export class ScheduleCalculationService {
     const sundayLocalMidnightAsUtc = Date.UTC(year, month - 1, day - weekday);
     return new Date(
       this.zonedMidnightInstant(sundayLocalMidnightAsUtc, timeZone),
-    );
-  }
-
-  /**
-   * The UTC instant at which the day-limit bucket containing `d` starts —
-   * 00:00 of that calendar day in the given timezone. #1076 — the cap
-   * messages name the bucket's span on the viewer's clock.
-   */
-  static startOfDayInTz(
-    d: Date,
-    timeZone: string = this.DEFAULT_SCHEDULING_TIMEZONE,
-  ): Date {
-    const { year, month, day } = this.getCalendarParts(d, timeZone);
-    return new Date(
-      this.zonedMidnightInstant(Date.UTC(year, month - 1, day), timeZone),
     );
   }
 

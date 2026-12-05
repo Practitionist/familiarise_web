@@ -11,9 +11,11 @@ import {
   subscriptionEntitlement,
   weeksPlanEndOf,
 } from "@/lib/booking/entitlement";
+import { schedulingDayBucket } from "@/lib/scheduling/allocationMessages";
 import { dayRangeBounds, dayStartInstant } from "@/lib/time/grid-zone";
 
 const iso = (starts: Date[]) => starts.map((start) => start.toISOString());
+const span = ({ start, end }: { start: Date; end: Date }) => iso([start, end]);
 
 function sundays(startDate: string, startMinutes: number, zone: string) {
   return iso(
@@ -66,8 +68,20 @@ export function santiagoWeek() {
   };
 }
 
+/** The cap messages' day spans around Santiago's skipped and Havana's repeated midnight. */
+export function capDaySpans() {
+  const day = (at: string, zone: string) =>
+    span(schedulingDayBucket(new Date(at), zone));
+  return {
+    santiagoSat: day("2026-09-05T12:00:00Z", "America/Santiago"),
+    santiagoSun: day("2026-09-06T12:00:00Z", "America/Santiago"),
+    havanaSun: day("2026-11-01T12:00:00Z", "America/Havana"),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    capDaySpans: capDaySpans(),
     havanaDayStart: dayStartInstant(
       new Date(2026, 10, 1, 12),
       "America/Havana",
