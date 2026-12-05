@@ -31,7 +31,9 @@ const ALLOWED_TAGS = new Set([
 ]);
 const ALLOWED_ATTRIBUTES: Record<string, string[]> = {
   A: ["href", "target", "rel", "class"],
+  OL: ["start", "class"],
 };
+const FORBIDDEN_ELEMENTS = "script, img, iframe, style, svg, form, input";
 
 function render(markdown: string): HTMLElement {
   const root = document.createElement("div");
@@ -114,6 +116,23 @@ describe("ProductDescription", () => {
     );
   });
 
+  it("shows HTML-looking text literally", () => {
+    const root = render("Workshop materials include <draft> worksheets.");
+    expect(root.querySelector("p")?.textContent).toBe(
+      "Workshop materials include <draft> worksheets.",
+    );
+    expect(root.querySelectorAll("p *")).toHaveLength(0);
+  });
+
+  it("keeps a numbered list's starting number", () => {
+    const root = render("4. Fourth\n5. Fifth\n6. Sixth");
+    expect(root.querySelector("ol")?.getAttribute("start")).toBe("4");
+    expect(
+      Array.from(root.querySelectorAll("ol li")).map((li) => li.textContent),
+    ).toEqual(["Fourth", "Fifth", "Sixth"]);
+    expectOnlyAllowedMarkup(root);
+  });
+
   it.each([
     ["a script block", "<script>alert(1)</script>\n\nSafe text"],
     ["an inline script", "Hello <script>alert(1)</script> world"],
@@ -127,13 +146,22 @@ describe("ProductDescription", () => {
     ["a style block", "<style>body{display:none}</style>"],
     ["an svg handler", '<svg onload="alert(1)"><circle /></svg>'],
     ["a form", '<form action="https://evil.example"><input name="q"></form>'],
-  ])("drops %s", (_name, markdown) => {
+  ])("makes no element or attribute from %s", (_name, markdown) => {
     const root = render(markdown);
     expectOnlyAllowedMarkup(root);
-    expect(
-      root.querySelectorAll("script, img, iframe, style, svg, form, input"),
-    ).toHaveLength(0);
-    expect(root.innerHTML).not.toMatch(/onerror|onclick|onload/);
+    expect(root.querySelectorAll(FORBIDDEN_ELEMENTS)).toHaveLength(0);
+    expect(root.querySelector("a")).toBeNull();
+  });
+
+  it("shows a raw script link and a raw image handler as text, never as markup", () => {
+    const root = render(
+      '<a href="javascript:alert(1)">x</a>\n\nSee <img src=x onerror=alert(1)> here.',
+    );
+    expect(root.querySelector("a")).toBeNull();
+    expect(root.querySelector("img")).toBeNull();
+    expect(root.querySelector("[href], [onerror], [src]")).toBeNull();
+    expect(root.textContent).toContain("<img src=x onerror=alert(1)>");
+    expectOnlyAllowedMarkup(root);
   });
 
   it.each([
@@ -177,10 +205,10 @@ describe("descriptionPlainText", () => {
     );
   });
 
-  it("drops raw tags", () => {
-    expect(descriptionPlainText("<b>Bold</b> <script>x</script>")).toBe(
-      "Bold x",
-    );
+  it("keeps HTML-looking text, which the meta tag escapes", () => {
+    expect(
+      descriptionPlainText("Workshop materials include <draft> worksheets."),
+    ).toBe("Workshop materials include <draft> worksheets.");
   });
 });
 

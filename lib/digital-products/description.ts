@@ -34,7 +34,6 @@ export function descriptionPlainText(markdown: string): string {
       // Images keep their alt text and links their label.
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/<[^>]*>/g, "")
       // Heading, list and quote markers at the start of a line.
       .replace(
         /^[ \t]{0,3}(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]?)/gm,

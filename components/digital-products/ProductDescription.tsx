@@ -6,13 +6,25 @@ import {
   descriptionLinkHref,
 } from "@/lib/digital-products/description";
 
-// The allow-list: these elements, a link's address and nothing else. Raw HTML never becomes an element.
+// The allow-list: these elements, a link's address, a numbered list's start and nothing else.
 const SANITIZE_SCHEMA: Options = {
   tagNames: [...DESCRIPTION_ELEMENTS],
-  attributes: { a: ["href"] },
+  attributes: { a: ["href"], ol: [["start", /^\d+$/]] },
   protocols: { href: ["http", "https"] },
   strip: ["script", "style"],
 };
+
+type HastNode = { type: string; children?: HastNode[] };
+
+function rawToText(node: HastNode) {
+  if (node.type === "raw") node.type = "text";
+  for (const child of node.children ?? []) rawToText(child);
+}
+
+// HTML in a description is shown as the seller typed it; it never becomes an element.
+function rehypeRawAsText() {
+  return (tree: HastNode) => rawToText(tree);
+}
 
 // The page's own h1 is the title, so a description's headings start at h2.
 const COMPONENTS: Components = {
@@ -27,8 +39,10 @@ const COMPONENTS: Components = {
   ul: ({ children }) => (
     <ul className="list-disc space-y-1 pl-5">{children}</ul>
   ),
-  ol: ({ children }) => (
-    <ol className="list-decimal space-y-1 pl-5">{children}</ol>
+  ol: ({ start, children }) => (
+    <ol start={start} className="list-decimal space-y-1 pl-5">
+      {children}
+    </ol>
   ),
   a: ({ href, children }) =>
     href ? (
@@ -52,10 +66,9 @@ export function ProductDescription({
   return (
     <div className="space-y-3 break-words text-sm leading-relaxed">
       <Markdown
-        skipHtml
         allowedElements={DESCRIPTION_ELEMENTS}
         unwrapDisallowed
-        rehypePlugins={[[rehypeSanitize, SANITIZE_SCHEMA]]}
+        rehypePlugins={[rehypeRawAsText, [rehypeSanitize, SANITIZE_SCHEMA]]}
         urlTransform={descriptionLinkHref}
         components={COMPONENTS}
       >
