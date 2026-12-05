@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   createContext,
   useCallback,
@@ -20,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { IntentPrefetchLink } from "@/components/dashboard/IntentPrefetchLink";
 import { isActiveRoute } from "@/components/dashboard/route-active";
 import {
   DelayedLinkPendingIcon,
@@ -193,7 +193,7 @@ export function SidebarNavLink({
   const active = isActiveRoute(nav?.shownKey ?? pathname, basePath, item.path);
   const badge = formatNavBadge(item.badge);
   const link = (
-    <Link
+    <IntentPrefetchLink
       href={href}
       onClick={(event) => {
         onNavigate?.();
@@ -231,7 +231,7 @@ export function SidebarNavLink({
             </span>
           </span>
         ))}
-    </Link>
+    </IntentPrefetchLink>
   );
   if (!collapsed) return link;
   return (
