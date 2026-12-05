@@ -512,12 +512,14 @@ export async function refundParkedCaptureToSource(input: {
       502,
     );
   }
+  // A repeated attempt is answered with the refund its first request created, named in that request's notes.
+  const notes = consoleNotesOf(refunded.metadata);
   const report: ParkedRefundReport = {
     gatewayRefundId: refunded.refundId,
     amountMinor: refunded.amount,
     status: refunded.status,
-    opsActionId,
-    attempt,
+    opsActionId: notes.opsActionId ?? opsActionId,
+    attempt: notes.attempt ?? attempt,
   };
   await recordParkedCaptureRefund(gatewayPaymentId, report);
   const after = await findParkedCapture(prisma, gatewayPaymentId);

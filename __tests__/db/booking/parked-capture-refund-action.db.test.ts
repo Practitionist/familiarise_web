@@ -559,6 +559,23 @@ describe("one console attempt at a time", () => {
       expect.objectContaining({ status: "PENDING" }),
     ]);
   });
+
+  it("a repeat click the gateway answers with the first click's refund records it in the first action's name", async () => {
+    const { payment } = await parkedRupeeCapture();
+    gateway.loseNext = "after";
+    gateway.listLags = true;
+    await click(payment.id);
+    await ageClaim(payment.id);
+
+    const retry = await click(payment.id);
+
+    expect(retry.status).toBe(200);
+    const [first, second] = await attemptsOn(payment.id);
+    expect(second).toBeDefined();
+    expect((await parkedRow(payment.id)).refunds).toEqual([
+      expect.objectContaining({ opsActionId: first.id }),
+    ]);
+  });
 });
 
 describe("the door refuses before asking the gateway", () => {
