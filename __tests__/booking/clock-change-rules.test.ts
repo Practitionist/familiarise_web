@@ -21,6 +21,8 @@ import {
   capDaySpans,
   capWeekSpans,
   clockChangeCollisions,
+  midnightAutumn,
+  midnightCollision,
   midnightReorder,
   santiagoWeek,
   searchDaySpans,
@@ -41,6 +43,36 @@ const EXPECTED = {
     one: ["2027-03-28T01:00:00.000Z"],
     two: ["2027-03-28T01:00:00.000Z", "2027-03-28T01:30:00.000Z"],
   },
+  // Nuuk skips Sat 27 Mar 2027 23:00–24:00: Saturday 23:30 moves to Sunday 00:30
+  // (01:30Z), onto the Sunday 00:30 row. One session left takes it once.
+  midnightCollision: {
+    two: {
+      starts: ["2027-03-28T01:30:00.000Z", "2027-04-04T00:30:00.000Z"],
+      collisions: [
+        {
+          moved: { date: "2027-03-27", time: "23:30" },
+          lands: { date: "2027-03-28", time: "00:30" },
+          other: { date: "2027-03-28", time: "00:30" },
+          shiftMinutes: 60,
+          at: "2027-03-28T01:30:00.000Z",
+        },
+      ],
+    },
+    one: { starts: ["2027-03-28T01:30:00.000Z"], collisions: [] },
+  },
+  // A repeated time never moves a session to another date: the rows land
+  // further apart than on the wall clock (Santiago repeats Sat 3 Apr 2027
+  // 23:00–24:00, Havana Sun 1 Nov 2026 00:00–01:00).
+  midnightAutumn: {
+    santiago: {
+      starts: ["2027-04-04T02:30:00.000Z", "2027-04-04T04:00:00.000Z"],
+      collisions: [],
+    },
+    havana: {
+      starts: ["2026-11-01T03:30:00.000Z", "2026-11-01T04:30:00.000Z"],
+      collisions: [],
+    },
+  },
   clockChangeCollisions: {
     // 02:30 moves to 03:30 EDT (07:30Z), onto the 03:30 row: reported, held once,
     // and the class takes the next Sunday instead.
@@ -48,10 +80,10 @@ const EXPECTED = {
       starts: ["2027-03-14T07:30:00.000Z", "2027-03-21T06:30:00.000Z"],
       collisions: [
         {
-          date: "2027-03-14",
-          movedFrom: "02:30",
-          movedTo: "03:30",
-          other: "03:30",
+          moved: { date: "2027-03-14", time: "02:30" },
+          lands: { date: "2027-03-14", time: "03:30" },
+          other: { date: "2027-03-14", time: "03:30" },
+          shiftMinutes: 60,
           at: "2027-03-14T07:30:00.000Z",
         },
       ],
@@ -61,10 +93,10 @@ const EXPECTED = {
       starts: ["2027-03-14T07:00:00.000Z", "2027-03-21T06:00:00.000Z"],
       collisions: [
         {
-          date: "2027-03-14",
-          movedFrom: "02:00",
-          movedTo: "03:00",
-          other: "03:30",
+          moved: { date: "2027-03-14", time: "02:00" },
+          lands: { date: "2027-03-14", time: "03:00" },
+          other: { date: "2027-03-14", time: "03:30" },
+          shiftMinutes: 60,
           at: "2027-03-14T07:00:00.000Z",
         },
       ],
@@ -230,4 +262,9 @@ it("reports a moved session that runs into another row, and holds only one", () 
 
 it("orders sessions by instant across midnight before counting them", () => {
   expect(midnightReorder()).toEqual(EXPECTED.midnightReorder);
+});
+
+it("reports a session the clock moves across midnight onto another row", () => {
+  expect(midnightCollision()).toEqual(EXPECTED.midnightCollision);
+  expect(midnightAutumn()).toEqual(EXPECTED.midnightAutumn);
 });

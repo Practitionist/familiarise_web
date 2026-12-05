@@ -205,8 +205,46 @@ export function midnightReorder() {
   };
 }
 
+/** Nuuk's Saturday 23:30 and Sunday 00:30 rows, which the skip lands together. */
+export function midnightCollision() {
+  const rows: [number, number][] = [
+    [6, 23 * 60 + 30],
+    [0, 30],
+  ];
+  return {
+    two: rowsFrom("America/Nuuk", "2027-03-27", rows, 2),
+    one: rowsFrom("America/Nuuk", "2027-03-27", rows, 1),
+  };
+}
+
+/** Saturday 23:30 and an early Sunday row where the clocks go back around midnight. */
+export function midnightAutumn() {
+  return {
+    santiago: rowsFrom(
+      "America/Santiago",
+      "2027-04-03",
+      [
+        [6, 23 * 60 + 30],
+        [0, 0],
+      ],
+      2,
+    ),
+    havana: rowsFrom(
+      "America/Havana",
+      "2026-10-31",
+      [
+        [6, 23 * 60 + 30],
+        [0, 30],
+      ],
+      2,
+    ),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    midnightCollision: midnightCollision(),
+    midnightAutumn: midnightAutumn(),
     midnightReorder: midnightReorder(),
     clockChangeCollisions: clockChangeCollisions(),
     springReorder: springReorder(),

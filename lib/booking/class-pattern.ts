@@ -12,7 +12,12 @@
 
 import { fromZonedTime } from "date-fns-tz";
 
-import { atomPhaseMinutes, cellInstant } from "@/lib/time/grid-zone";
+import {
+  atomPhaseMinutes,
+  calendarDateKey,
+  cellInstant,
+  zoneOffsetMinutes,
+} from "@/lib/time/grid-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const ATOM_MS = 30 * 60_000;
@@ -90,18 +95,25 @@ export const PATTERN_PROBLEM_COPY: Record<PatternProblem, string> = {
   TOO_MANY_PER_DAY: "A class meets at most twice on one day.",
 };
 
+/** A local date (`yyyy-MM-dd`) and time ("23:30") in the pattern's zone. */
+export interface WallTime {
+  date: string;
+  time: string;
+}
+
 /**
- * Two rows of one day the wall clock keeps apart but a clock change runs
- * together: the moved session would overlap the other, so only one is held.
+ * Two sessions the wall clock keeps apart but a clock change runs together:
+ * the moved one would overlap the other, so only one is held.
  */
 export interface PatternCollision {
-  /** The local date both fall on, `yyyy-MM-dd`. */
-  date: string;
-  /** The time entered for the session the clocks moved, and where it lands ("02:30" → "03:30"). */
-  movedFrom: string;
-  movedTo: string;
-  /** The time entered for the session it runs into. */
-  other: string;
+  /** The session the clocks moved, as entered. */
+  moved: WallTime;
+  /** Where it would start instead, possibly on the next date. */
+  lands: WallTime;
+  /** The session it runs into, as entered. */
+  other: WallTime;
+  /** How far the clocks jump there, from the zone's own offsets. */
+  shiftMinutes: number;
   /** Where the moved session would start. */
   at: Date;
 }
@@ -113,7 +125,7 @@ export interface PatternProjection {
 
 export interface ProjectOptions {
   count: number;
-  /** Session length; two sessions of one day collide when their windows overlap. */
+  /** Session length; two sessions collide when their windows overlap. */
   sessionMinutes?: number;
   /** Starts before this are skipped rather than counted. */
   notBeforeMs?: number;
@@ -137,8 +149,23 @@ export function projectPattern(
   const sessionMs = sessionMinutes * 60_000;
   const starts: Date[] = [];
   const collisions: PatternCollision[] = [];
-  type Resolved = { offset: number; entered: number; start: Date };
+  type Resolved = {
+    offset: number;
+    date: string;
+    entered: number;
+    start: Date;
+  };
   const held: Resolved[] = [];
+  const enteredAt = (s: Resolved): WallTime => ({
+    date: s.date,
+    time: timeLabel(s.entered),
+  });
+  const landedAt = (s: Resolved): WallTime => ({
+    date: formatInViewerZone(s.start, pattern.zone, "yyyy-MM-dd"),
+    time: formatInViewerZone(s.start, pattern.zone, "HH:mm"),
+  });
+  const sameWall = (a: WallTime, b: WallTime) =>
+    a.date === b.date && a.time === b.time;
 
   const take = (session: Resolved) => {
     if (starts.length >= count) return;
@@ -149,21 +176,27 @@ export function projectPattern(
     // Apart on the wall clock, overlapping once resolved: only a clock change does that.
     const runsInto = held.find(
       (other) =>
-        other.offset === session.offset &&
-        Math.abs(other.entered - session.entered) >= sessionMinutes &&
-        Math.abs(other.start.getTime() - ms) < sessionMs,
+        Math.abs(
+          (other.offset - session.offset) * 24 * 60 +
+            other.entered -
+            session.entered,
+        ) >= sessionMinutes && Math.abs(other.start.getTime() - ms) < sessionMs,
     );
     if (runsInto) {
-      const landed = (s: Resolved) =>
-        formatInViewerZone(s.start, pattern.zone, "HH:mm");
-      const moved =
-        landed(session) === timeLabel(session.entered) ? runsInto : session;
+      const moved = sameWall(landedAt(session), enteredAt(session))
+        ? runsInto
+        : session;
       const other = moved === session ? runsInto : session;
       collisions.push({
-        date: formatInViewerZone(moved.start, pattern.zone, "yyyy-MM-dd"),
-        movedFrom: timeLabel(moved.entered),
-        movedTo: landed(moved),
-        other: timeLabel(other.entered),
+        moved: enteredAt(moved),
+        lands: landedAt(moved),
+        other: enteredAt(other),
+        shiftMinutes:
+          zoneOffsetMinutes(pattern.zone, moved.start) -
+          zoneOffsetMinutes(
+            pattern.zone,
+            new Date(moved.start.getTime() - 24 * 60 * 60_000),
+          ),
         at: moved.start,
       });
       return;
@@ -186,6 +219,7 @@ export function projectPattern(
       if (row.weekday !== day.getDay()) continue;
       pending.push({
         offset,
+        date: calendarDateKey(day),
         entered: row.startMinutes,
         start: cellInstant(
           day,
@@ -210,20 +244,23 @@ export function projectPattern(
   return { starts, collisions };
 }
 
-function minutesOf(label: string): number {
-  const [h, m] = label.split(":").map(Number);
-  return h * 60 + m;
+/** "Sat 27 Mar" for a `yyyy-MM-dd` date. */
+function shortDate(date: string): string {
+  return formatInViewerZone(new Date(`${date}T12:00:00Z`), "UTC", "EEE d MMM");
 }
 
-/** What the host reads for a collision: the date, both times, and why. */
+/** What the host reads for a collision: the dates, both times, and why. */
 export function patternCollisionCopy(
   collision: PatternCollision,
   zone: string,
 ): string {
-  const shift = minutesOf(collision.movedTo) - minutesOf(collision.movedFrom);
-  const by = shift === 60 ? "an hour" : `${shift} minutes`;
-  const date = formatInViewerZone(collision.at, zone, "EEE d MMM yyyy");
-  return `On ${date} the clocks go forward ${by}, so ${collision.movedFrom} doesn't exist that day: the ${collision.movedFrom} session would move to ${collision.movedTo} and run into the ${collision.other} session. Change one of the two times.`;
+  const { moved, lands, other, shiftMinutes } = collision;
+  if (moved.date === lands.date && other.date === lands.date) {
+    const by = shiftMinutes === 60 ? "an hour" : `${shiftMinutes} minutes`;
+    const date = formatInViewerZone(collision.at, zone, "EEE d MMM yyyy");
+    return `On ${date} the clocks go forward ${by}, so ${moved.time} doesn't exist that day: the ${moved.time} session would move to ${lands.time} and run into the ${other.time} session. Change one of the two times.`;
+  }
+  return `The clock change moves the ${shortDate(moved.date)} ${moved.time} session to ${shortDate(lands.date)} at ${lands.time}, where it overlaps the ${shortDate(other.date)} ${other.time} session. Change one of the two times.`;
 }
 
 /** The 30-minute atom starts the allocator takes for these sessions. */
