@@ -14,6 +14,7 @@ import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
 import { reportSentryError } from "@/lib/observability/report";
+import { reminderRunNeedsAttention } from "@/lib/digital-products/review-reminder-result";
 import type { FrozenWallet } from "@/lib/payments/wallet-freeze";
 import type { Tx } from "@/lib/prisma";
 import type {
@@ -2322,10 +2323,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reminded: r.reminded,
           failed: r.failed,
           expired: r.expired,
+          expiredHasMore: r.expiredHasMore,
           hasMore: r.hasMore,
         }),
         // A purchase that aged out unreminded is a lost reminder, flagged once per run.
-        needsAttention: (r) => r.expired > 0,
+        needsAttention: reminderRunNeedsAttention,
         items: (r) => ({ processed: r.reminded, errors: r.failed }),
         failureMessage: "Failed to send product review reminders",
       }),

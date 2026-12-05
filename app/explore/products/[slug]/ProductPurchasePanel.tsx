@@ -38,7 +38,11 @@ import {
 
 export type ProductViewer =
   | { kind: "signed-out" }
-  | { kind: "owner" }
+  | {
+      kind: "owner";
+      /** False when buyers cannot buy it now: archived, or its organisation is not selling. */
+      onSale?: boolean;
+    }
   | {
       kind: "buyer";
       name?: string;
@@ -354,6 +358,15 @@ export function ProductPurchasePanel({
           review={review ?? null}
         />
       </div>
+    );
+  }
+
+  if (viewer.kind === "owner" && viewer.onSale === false) {
+    return (
+      <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+        This product is not on sale, so no one can buy it here. Buyers who hold
+        it keep their files.
+      </p>
     );
   }
 

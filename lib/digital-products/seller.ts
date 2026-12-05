@@ -1,6 +1,9 @@
 import type { Prisma } from "@prisma/client";
 
-import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
+import {
+  hasAnyOrgPermission,
+  rolesWithOrgPermission,
+} from "@/lib/auth/org-permissions";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import type { PrismaLike } from "@/lib/prisma";
 
@@ -55,4 +58,33 @@ export function sellerLabel(seller: {
   return (
     seller.name ?? (seller.kind === "organization" ? "Organisation" : "Expert")
   );
+}
+
+/**
+ * A listing its own seller may open off sale: published or archived and never
+ * taken down, owned by the viewer's expert profile or by an organisation where
+ * they hold `catalog.manage` through an ACTIVE membership (`isOrgCatalogManager`).
+ */
+export function sellerOpensProductWhere(
+  viewerId: string,
+): Prisma.DigitalProductWhereInput {
+  return {
+    status: { in: ["PUBLISHED", "ARCHIVED"] },
+    takenDownAt: null,
+    OR: [
+      { consultantProfile: { userId: viewerId } },
+      {
+        consultantProfileId: null,
+        organization: {
+          memberships: {
+            some: {
+              userId: viewerId,
+              status: "ACTIVE",
+              role: { in: rolesWithOrgPermission("catalog.manage") },
+            },
+          },
+        },
+      },
+    ],
+  };
 }
