@@ -251,6 +251,8 @@ const refundDoor = withOpsAction(
           // This door's own per-payment keys: a retry reuses them, and they
           // never collide with the series-cancel doors' keys.
           dedupeKeyPrefix: "admin-event-refund",
+          // A class seat is sized as a seat released now; a webinar seat keeps its whole balance, which already nets every refund.
+          releasedAt: new Date(),
         },
       );
       // #1583 C-P0-03 — every rail clamps to the refundable balance, so a

@@ -53,6 +53,20 @@ jest.mock("@/lib/enterprise/system-events", () => ({
       correlationId: e.correlationId,
     });
   },
+  recordSystemEventsTx: async (
+    _tx: unknown,
+    events: { message: string; context: unknown; correlationId: string }[],
+  ) => {
+    for (const e of events) {
+      world.events.push({
+        id: `evt-${world.events.length}`,
+        message: e.message,
+        context: e.context,
+        createdAt: world.now,
+        correlationId: e.correlationId,
+      });
+    }
+  },
   recordSystemError: jest.fn(async () => undefined),
   recordSystemErrorSafe: jest.fn(async () => undefined),
 }));
@@ -76,10 +90,13 @@ jest.mock("@/lib/payments/payouts/earnings-holds", () => ({
     _tx: unknown,
     _side: string,
     ids: string[],
-    match: { sourceRef?: string },
+    match: { sourceRef?: string; sourceRefs?: readonly string[] },
   ) => {
     const active = world.holds.filter(
-      (h) => h.sourceRef === match.sourceRef && h.releasedAt === null,
+      (h) =>
+        (h.sourceRef === match.sourceRef ||
+          !!match.sourceRefs?.includes(h.sourceRef)) &&
+        h.releasedAt === null,
     );
     if (ids.length === 0 || active.length === 0) {
       return { released: [], restored: new Map() };
@@ -225,7 +242,13 @@ const mockDb = {
       ),
   },
   refund: {
-    findMany: async () => world.refunds,
+    // A status the reader names as one value is honoured; every other read takes every refund.
+    findMany: async (args?: { where?: { status?: unknown } }) =>
+      world.refunds.filter(
+        (r) =>
+          typeof args?.where?.status !== "string" ||
+          r.status === args.where.status,
+      ),
     findFirst: async (args: { where: { dedupeKey: string } }) =>
       world.refunds.find((r) => r.dedupeKey === args.where.dedupeKey) ?? null,
   },
@@ -234,6 +257,13 @@ const mockDb = {
     findUnique: async (args: PaymentSelect) => paymentRow(args),
     // The incident's refund holds the payment for the whole case: no other door's stamp lands.
     updateMany: async () => ({ count: 0 }),
+  },
+  // The dispute when it is still live, as the hold release reads open claims.
+  dispute: {
+    findMany: async (args: { where: { status?: { notIn?: string[] } } }) =>
+      [world.dispute]
+        .filter((d) => !args.where.status?.notIn?.includes(d.status))
+        .map(() => ({ paymentId: "pay-1" })),
   },
   // The seat was released by the ban before the figure arrived.
   appointmentParticipant: { findFirst: async () => null },
@@ -257,7 +287,7 @@ import {
 } from "@/lib/payments/operations/top-up-attribution";
 import {
   releaseTopUpHold,
-  settleTopUpsIntoSeatShareTx,
+  settleTopUpsIntoSeatSharesTx,
 } from "@/lib/backoffice/top-up-hold";
 import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import { applyDisputeVerdictToBooking } from "@/lib/booking/dispute-freeze";
@@ -287,10 +317,11 @@ async function seatRemovedDuringTheWait() {
     reason: "the session was voided",
   });
   world.now = at("10:02");
-  await settleTopUpsIntoSeatShareTx(tx, "pay-1", {
-    counts: (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-    cause: "moderation",
-  });
+  await settleTopUpsIntoSeatSharesTx(
+    tx,
+    [{ paymentId: "pay-1", cause: "moderation" }],
+    (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
+  );
   await stampOwedOrHeld(tx, {
     paymentId: "pay-1",
     amountPaise: 600_000,
