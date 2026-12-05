@@ -48,6 +48,7 @@ import {
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
 import {
   checkoutDeadline,
   CheckoutDeadlineError,
@@ -479,6 +480,15 @@ export async function POST(req: NextRequest) {
               code: error.code,
               currentUses: error.currentUses,
               maxUses: error.maxUses,
+            }
+          : {}),
+        ...(error instanceof DiscountPriceChangedError
+          ? {
+              code: error.code,
+              newTotalPaise: error.newTotalPaise,
+              currency: error.currency,
+              discountRemoved: error.discountRemoved,
+              totalUnchanged: error.totalUnchanged,
             }
           : {}),
         ...(typeof retryAfter === "number" ? { retryAfter } : {}),

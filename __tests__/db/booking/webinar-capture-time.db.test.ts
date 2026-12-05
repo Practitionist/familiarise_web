@@ -7,13 +7,22 @@
  * the later of the hold's end and the webinar's start, then decide late. Every other case is decided from the
  * start as before.
  */
-import { NextRequest } from "next/server";
+import {
+  atTheDoors,
+  charged,
+  chargedOnce,
+  fakeDateAt,
+  pollWithSync,
+  reconcileEveryStaleOrder,
+  recoverSeat,
+  returnThroughVerifySignature,
+  tenOClock,
+  unlinkedCapture,
+} from "./harness-capture-doors";
 import prisma from "../../../lib/prisma";
 import {
-  afterWork,
   CONFIRMED,
   deliverSigned,
-  gatewayOrders,
   gatewayKeysForSuite,
   redriveStored,
   RELEASED,
@@ -21,58 +30,14 @@ import {
   seatOutcome,
   UNDECIDED,
   signWebhooksWithSuiteSecret,
-  classHold,
   webinarHold,
-  signedReturnRequest,
-  syncPollRequest,
   type SeatHold,
 } from "./harness-webhook";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 import { refundOnRowsEachTest } from "./harness-refunds";
-import { opsAdmin, sessionUser } from "./harness-edges";
-import { seedUser } from "../seed";
-
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("./harness-webhook").razorpayClientMock(),
-);
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
-);
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
-jest.mock("../../../lib/auth-helpers", () => {
-  const edges = jest.requireActual("./harness-edges");
-  return {
-    ...edges.authHelpersMock(),
-    requireBackofficeSurface: edges.opsAdminAuthMock().requireBackofficeSurface,
-  };
-});
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
-);
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
-);
-
-import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
-import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
 import { routeCapturedPayment } from "../../../app/api/webhooks/razorpay-dispatch";
 import { CaptureTimeUnknownError } from "../../../lib/payments/webhooks/capture-time";
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
-import { POST as recover } from "../../../app/api/payments/[paymentId]/recover/route";
 
 refundOnRowsEachTest();
 signWebhooksWithSuiteSecret();
@@ -95,9 +60,7 @@ async function hold(
     expiresAt: offset(at.heldMs ?? -10 * MIN),
     paymentStartedAt: offset(at.startedMs ?? -MIN),
   });
-  seatedOn.push(seat.appointmentId);
-  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
-  return { ...seat, offset };
+  return { ...atTheDoors(seat, seatedOn), offset };
 }
 
 const paymentStatus = async (seat: SeatHold) =>
@@ -107,16 +70,6 @@ const paymentStatus = async (seat: SeatHold) =>
       select: { paymentStatus: true },
     })
   ).paymentStatus;
-
-/** The client's return through verify-signature, its after() pipeline run to the end. */
-async function returnThroughVerifySignature(seat: SeatHold) {
-  const res = await verifySignature(signedReturnRequest(seat));
-  for (const work of afterWork.splice(0)) await work();
-  return res.json();
-}
-
-/** The success page's poll with a gateway sync. */
-const pollWithSync = (seat: SeatHold) => verifyPoll(syncPollRequest(seat));
 
 /** Stores the signed capture event as a delivery that crashed before dispatch. */
 const storeSignedCapture = (
@@ -218,51 +171,8 @@ describe("the reconcile pass on a lapsed hold paid across the start", () => {
   });
 });
 
-/** Only Date is faked: the database driver's timers and microtasks stay real. */
-const fakeDateAt = (now: Date) =>
-  jest.useFakeTimers({
-    now,
-    doNotFake: [
-      "hrtime",
-      "nextTick",
-      "performance",
-      "queueMicrotask",
-      "setImmediate",
-      "clearImmediate",
-      "setInterval",
-      "clearInterval",
-      "setTimeout",
-      "clearTimeout",
-    ],
-  });
-
-/** Gateway refunds the confirmation pipeline asked for on this order. */
-const refundCalls = (seat: SeatHold) =>
-  (
-    jest.requireMock("../../../lib/payments/operations/booking-refund") as {
-      refundBookingPayment: jest.Mock;
-    }
-  ).refundBookingPayment.mock.calls.filter(
-    ([args]) => args?.paymentId === seat.order.id,
-  ).length;
-
-/** What the buyer was charged: the order's status, its booking journals and the money refunded on it. */
-async function charged(seat: SeatHold) {
-  return {
-    paymentStatus: await paymentStatus(seat),
-    bookingJournals: await prisma.ledgerTransaction.count({
-      where: { idempotencyKey: `booking:${seat.order.id}` },
-    }),
-    refundedPaise: (await seatOutcome(seat)).refundedPaise,
-    refundCalls: refundCalls(seat),
-  };
-}
-
 /** 10:00 on the controlled clock, the webinar's start; each case places it so its first door runs near real time. */
-let ten = 0;
-const at = (minutesFromTen: number) => new Date(ten + minutesFromTen * MIN);
-const clockAt = (minutesFromTen: number) =>
-  jest.setSystemTime(at(minutesFromTen));
+const { at, clockAt, placeNowAt } = tenOClock();
 
 /** A ₹500 hold on a 10:00 webinar ending at `heldUntil`, its payment started at `started`; the clock then reads `now`. */
 async function heldOnTheClock(minutes: {
@@ -270,69 +180,16 @@ async function heldOnTheClock(minutes: {
   started: number;
   now: number;
 }) {
-  ten = Math.floor(Date.now() / MIN) * MIN - minutes.now * MIN;
+  placeNowAt(minutes.now);
   const seat = await webinarHold({
     startsAt: at(0),
     expiresAt: at(minutes.heldUntil),
     paymentStartedAt: at(minutes.started),
   });
-  seatedOn.push(seat.appointmentId);
-  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
-  fakeDateAt(at(minutes.now));
-  return seat;
+  return atTheDoors(seat, seatedOn, at(minutes.now));
 }
 
-// A later clock makes every order other suites left behind stale too; each run must still reach this one.
-const reconcileEveryStaleOrder = () => reconcilePaymentStatus({ limit: 1_000 });
-
-/** The hold's capture recorded SUCCEEDED by a door that lost the booking link, for the admin recover door. */
-async function unlinkedCapture<T extends SeatHold>(seat: T): Promise<T> {
-  await prisma.payment.update({
-    where: { id: seat.order.id },
-    data: {
-      paymentStatus: "SUCCEEDED",
-      appointmentId: null,
-      gatewayPaymentId: seat.paymentId,
-      capturedAt: new Date(Date.now() - MIN),
-    },
-  });
-  opsAdmin.id = (await seedUser("ADMIN")).userId;
-  return seat;
-}
-
-const recoverSeat = async (seat: SeatHold) => {
-  const res = await recover(
-    new NextRequest(`http://localhost/api/payments/${seat.order.id}/recover`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        metadata: gatewayOrders.get(seat.order.paymentIntent)?.notes,
-        reason: "lost link",
-      }),
-    }),
-    { params: Promise.resolve({ paymentId: seat.order.id }) },
-  );
-  return { status: res.status, body: await res.json() };
-};
-
-const confirmedOnce = {
-  paymentStatus: "SUCCEEDED",
-  bookingJournals: 1,
-  refundedPaise: 0,
-  refundCalls: 0,
-};
-const releasedOnce = {
-  paymentStatus: "SUCCEEDED",
-  bookingJournals: 0,
-  refundedPaise: SEAT_PRICE,
-  refundCalls: 1,
-};
-const heldUncharged = {
-  paymentStatus: "PENDING",
-  bookingJournals: 0,
-  refundedPaise: 0,
-  refundCalls: 0,
-};
+const { confirmedOnce, releasedOnce, heldUncharged } = chargedOnce(SEAT_PRICE);
 
 describe("a capture inside the hold whose signed event reaches the inbox after the webinar starts", () => {
   // A ₹500 hold opened at 09:38 lapses at 09:53; the payment started at 09:40 and the gateway captured it at
@@ -587,19 +444,6 @@ describe("a payment that started inside a hold that lapsed before a capture afte
       expect(await seatOutcome(seat)).toEqual(RELEASED);
     },
   );
-
-  it("verify-signature first does not seat a class buyer whose enrolment closed after the hold lapsed", async () => {
-    const seat = await classHold({
-      expiresAt: new Date(Date.now() - 30_000),
-      paymentStartedAt: new Date(Date.now() - MIN),
-    });
-    seatedOn.push(seat.appointmentId);
-    sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
-
-    await returnThroughVerifySignature(seat);
-
-    expect(await seatOutcome(seat)).toEqual(RELEASED);
-  });
 });
 
 describe("the recover door on an unlinked capture after the start with no signed event", () => {

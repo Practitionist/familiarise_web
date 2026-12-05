@@ -1114,8 +1114,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         const payments = new Proxy(tx.payment, {
           get(target, name) {
             const real = Reflect.get(target, name);
-            if (name !== "findUnique" || typeof real !== "function")
-              return real;
+            if (name !== "findMany" || typeof real !== "function") return real;
             return async (args: { select?: { refundOwedKey?: boolean } }) => {
               if (!paused && args.select?.refundOwedKey) {
                 paused = true;

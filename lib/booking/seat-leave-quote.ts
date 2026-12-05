@@ -5,17 +5,16 @@
  */
 import type { Tx } from "@/lib/prisma";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
-import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
-import { sizeReleasedSeatShareTx } from "@/lib/payments/operations/event-refunds";
-import { owedBalancePaise } from "@/lib/payments/refundable-balance";
+import {
+  previewReleasedSeatShare,
+  releasedSeatShareTx,
+} from "@/lib/payments/operations/event-refunds";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
 import { seatCarriesMoney } from "./pending-void-gate";
 import type { SeatRefundPlan } from "./seat-leave";
 
 /** The seat payment fields the sizing reads: `seatPayment`'s select. */
-type SeatLeavePayment = Parameters<
-  typeof sizeReleasedSeatShareTx
->[1]["payment"] &
+type SeatLeavePayment = Parameters<typeof releasedSeatShareTx>[1]["payment"] &
   NonNullable<Parameters<typeof seatCarriesMoney>[0]> & {
     amount: number;
   };
@@ -39,13 +38,13 @@ const NOTHING_PAID: SeatQuoteTerms = {
 };
 
 /**
- * What leaving pays back at `at`, and the plan the commit refunds. A full
- * leave refunds the balance, which already counts every earlier refund once.
- * A partial one (a class under way, the exit right) is sized by the
- * released-seat share: the leave's price of the sessions it gives up, less what
- * is owed or paid for them, capped at the balance, or left to a person when a
- * refund on the payment does not record what it paid for. With `write` the
- * share takes the payment row and records what a person must decide.
+ * What leaving pays back at `at`, and the plan the commit refunds, sized by
+ * the released-seat share for every paid seat: nothing delivered sends the
+ * balance; otherwise the sessions not delivered (at the leave's own notice
+ * price when the plan carries one, else each at its unit) less what is owed or
+ * paid for them, capped at the balance, or left to a person when a refund on
+ * the payment does not record what it paid for. The preview reads it; the
+ * commit (`write`) takes the payment row and records what a person must decide.
  */
 export async function sizeSeatLeaveTx(
   tx: Tx,
@@ -56,8 +55,6 @@ export async function sizeSeatLeaveTx(
     plan: SeatRefundPlan;
     at: Date;
     cause: string;
-    /** An organiser's removal from a class under way: every session not ended at `at`, in full, through the share. */
-    undeliveredAtRelease?: boolean;
     write: boolean;
   },
 ): Promise<{ plan: SeatRefundPlan; terms: SeatQuoteTerms }> {
@@ -65,39 +62,20 @@ export async function sizeSeatLeaveTx(
   if (!payment || !seatCarriesMoney(payment)) {
     return { plan, terms: NOTHING_PAID };
   }
-  const grossPaise = Number(payment.amount);
-  if ("mode" in plan && !args.undeliveredAtRelease) {
-    const refundPaise = owedBalancePaise(grossPaise, payment);
-    const creditRestoresInFull = isFreeCreditIntent(payment.paymentIntent);
-    return {
-      plan,
-      terms: {
-        refundPaise,
-        refundPct: refundPctOf(refundPaise, grossPaise, creditRestoresInFull),
-        creditRestoresInFull,
-        paid: true,
-        supportDecides: false,
-      },
-    };
-  }
-  const share = await sizeReleasedSeatShareTx(tx, {
+  const seatArgs = {
     appointmentId: args.appointmentId,
     userId: args.userId,
     payment,
     releasedAt: args.at,
     cause: args.cause,
-    ...("amountPaise" in plan
-      ? {
-          undeliveredPaise: Math.max(
-            0,
-            plan.amountPaise - (await incidentRefundsPaise(tx, payment.id)),
-          ),
-        }
-      : {}),
-    write: args.write,
-  });
+    ...("amountPaise" in plan ? { undeliveredPaise: plan.amountPaise } : {}),
+  };
+  const share = args.write
+    ? await releasedSeatShareTx(tx, seatArgs)
+    : await previewReleasedSeatShare(tx, seatArgs);
+  const grossPaise = Number(payment.amount);
   const sessions = plan.sessions;
-  if (share.kind === "owed" && share.amountPaise === null) {
+  if (share.kind === "owe" && share.amountPaise === null) {
     return {
       plan: { mode: "full", sessions },
       terms: {
@@ -109,7 +87,11 @@ export async function sizeSeatLeaveTx(
       },
     };
   }
-  const refundPaise = share.kind === "owed" ? (share.amountPaise ?? 0) : 0;
+  const refundPaise = share.kind === "owe" ? (share.amountPaise ?? 0) : 0;
+  // A credit seat the share leaves unsent was delivered in part: the credits rail cannot split, so a person returns it.
+  const supportDecides =
+    share.kind === "parked" ||
+    (share.kind === "none" && isFreeCreditIntent(payment.paymentIntent));
   return {
     plan: { amountPaise: refundPaise, sessions },
     terms: {
@@ -117,29 +99,9 @@ export async function sizeSeatLeaveTx(
       refundPct: refundPctOf(refundPaise, grossPaise, false),
       creditRestoresInFull: false,
       paid: true,
-      supportDecides: share.kind === "person",
+      supportDecides,
     },
   };
-}
-
-/**
- * What an incident already paid back on this payment. The leave prices a
- * voided session among the ones it gives up, so the incident's refund for it
- * comes off that price; the share leaves incident refunds alone.
- */
-async function incidentRefundsPaise(
-  tx: Pick<Tx, "refund">,
-  paymentId: string,
-): Promise<number> {
-  const paid = await tx.refund.aggregate({
-    where: {
-      paymentId,
-      status: { in: ["SUCCEEDED", "PENDING"] },
-      dedupeKey: { startsWith: INCIDENT_REFUND_KEY_PREFIX },
-    },
-    _sum: { amountPaise: true },
-  });
-  return Number(paid._sum.amountPaise ?? 0);
 }
 
 /** The share of the price returned; a ₹0 credit seat restored whole is 100 %. */

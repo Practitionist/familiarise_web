@@ -3,7 +3,80 @@
 import type { Tx } from "@/lib/prisma";
 import { applyCreditsToPayment, getUserCredits } from "@/lib/referrals/service";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import {
+  assertChargeableTotal,
+  deriveCheckoutAmount,
+} from "@/lib/payments/pricing/derive-checkout-amount";
+import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
+
+/**
+ * Locks the priced code's row on the checkout tx, then judges it at one instant read after
+ * that wait: refused, with the order's new total, unless the code is still usable and still
+ * gives the buyer the priced total. Returns its use counts.
+ */
+async function lockCodeStillPricingOrder(
+  tx: Tx,
+  discountCodeId: string,
+  input: CheckoutCommitInput,
+): Promise<{ maxUses: number | null; currentUses: number }> {
+  const { priced } = input;
+  // The use increment's own row lock, taken before the code is judged. A holder that commits
+  // a change aborts this Serializable transaction and the commit's retry reads the new row;
+  // one that rolls back or only locks lets the wait through later, so the clock is read here.
+  await tx.$executeRaw`SELECT 1 FROM "DiscountCode" WHERE id = ${discountCodeId} FOR NO KEY UPDATE`;
+  const judgedAt = new Date();
+  const liveCode = await tx.discountCode.findUnique({
+    where: { id: discountCodeId },
+    select: {
+      isActive: true,
+      expiresAt: true,
+      discountType: true,
+      discountValue: true,
+      maxDiscount: true,
+      currency: true,
+      maxUses: true,
+      currentUses: true,
+    },
+  });
+  const usableCode =
+    liveCode?.isActive &&
+    !(liveCode.expiresAt && judgedAt > liveCode.expiresAt) &&
+    validateDiscountCurrency(liveCode, priced.currency)
+      ? liveCode
+      : null;
+  // With a code the total before referral credits moves one-for-one with the discount, so
+  // an edited code that leaves it equal took the same paise off and the order commits as priced.
+  if (usableCode) {
+    const beforeCredits = await deriveCheckoutAmount({
+      ...priced.quoteTerms,
+      discount: usableCode,
+    });
+    if (beforeCredits.taxedAmount === priced.amount + priced.creditsApplied) {
+      return {
+        maxUses: usableCode.maxUses,
+        currentUses: usableCode.currentUses,
+      };
+    }
+  }
+  // The refusal carries what a fresh checkout is priced at: the pricing read's own terms, the
+  // code as it is now or no code, and the buyer's credit balance as this transaction sees it.
+  const requote = await deriveCheckoutAmount({
+    ...priced.quoteTerms,
+    discount: usableCode,
+    resolveAvailableCreditsPaise: async () =>
+      (await getUserCredits(input.userId, tx)).totalAvailable,
+  });
+  // A total the pricing read refuses is refused the same way here, never offered as a new total.
+  assertChargeableTotal(requote.amount);
+  throw new DiscountPriceChangedError(
+    requote.amount,
+    priced.currency,
+    usableCode === null,
+    requote.amount === priced.amount,
+  );
+}
 
 export async function settleCheckoutLegs(
   tx: Tx,
@@ -39,31 +112,12 @@ export async function settleCheckoutLegs(
     });
   }
 
-  // Increment discount code usage count atomically (only after payment is created)
-  // This ensures count only increases when payment is successfully created.
-  // Re-validate maxUses inside the Serializable TX: two concurrent checkouts could
-  // both pass the check in calculateAmountAndValidate (non-Serializable TX) and
-  // both reach here. The Serializable re-read ensures only one succeeds.
+  // A code's use is spent only while the code still gives the buyer the quoted total; the
+  // cap is re-read with it because two checkouts can both pass the pricing read.
   if (discountCodeId) {
-    const discountForIncrement = await tx.discountCode.findUnique({
-      where: { id: discountCodeId },
-      select: { maxUses: true, currentUses: true },
-    });
-
-    if (!discountForIncrement) {
-      throw new Error(
-        "Discount code is no longer available. Please remove the code and try again.",
-      );
-    }
-
-    if (
-      discountForIncrement.maxUses !== null &&
-      discountForIncrement.currentUses >= discountForIncrement.maxUses
-    ) {
-      throw new DiscountExhaustedError(
-        discountForIncrement.currentUses,
-        discountForIncrement.maxUses,
-      );
+    const uses = await lockCodeStillPricingOrder(tx, discountCodeId, input);
+    if (uses.maxUses !== null && uses.currentUses >= uses.maxUses) {
+      throw new DiscountExhaustedError(uses.currentUses, uses.maxUses);
     }
     await tx.discountCode.update({
       where: { id: discountCodeId },

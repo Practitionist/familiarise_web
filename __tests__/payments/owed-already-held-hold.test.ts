@@ -16,6 +16,16 @@ const mockPlaceEarningsHolds = jest.fn(async () => ["placed"]);
 
 jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
+  // Several events in one insert on the transaction: each reaches the same recorder, strict on `tx`.
+  recordSystemEventsTx: async (tx: unknown, events: object[]) => {
+    for (const e of events) {
+      await (mockRecordSystemEvent as jest.Mock)({
+        db: tx,
+        strict: true,
+        ...e,
+      });
+    }
+  },
   recordSystemError: jest.fn(async () => undefined),
   recordSystemErrorSafe: jest.fn(async () => undefined),
 }));
@@ -148,7 +158,7 @@ import {
   readRefundNeedsHuman,
 } from "@/lib/backoffice/needs-human";
 import { TOP_UP_SETTLED_PREFIX } from "@/lib/payments/operations/top-up-attribution";
-import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
+import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
 import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import type { Tx } from "@/lib/prisma";
 
@@ -596,10 +606,11 @@ describe("settling held top-ups inside a released seat's share", () => {
     organizationEarnings: { findMany: async () => [] },
   } as unknown as Tx;
   const settle = () =>
-    settleTopUpsIntoSeatShareTx(tx, "pay-1", {
-      counts: (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-      cause: "payment dispute lost",
-    });
+    settleTopUpsIntoSeatSharesTx(
+      tx,
+      [{ paymentId: "pay-1", cause: "payment dispute lost" }],
+      (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
+    );
 
   beforeEach(() => {
     store.events = [

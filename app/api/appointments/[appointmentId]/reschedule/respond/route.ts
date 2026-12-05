@@ -38,6 +38,8 @@ const ACCEPT_FAILURE_COPY: Record<string, string> = {
     "This proposal has expired, so the session keeps its original time.",
   RESCHEDULE_NO_LONGER_OPEN:
     "This proposal was answered or expired while it was being accepted, so the booking did not move.",
+  TOO_CLOSE_TO_START:
+    "That time is now less than 24 hours away, so the trial keeps its original time.",
   TIMES_TAKEN:
     "That time has been taken since it was proposed, so the booking did not move. Decline it to keep the original time.",
   NO_AVAILABILITY:

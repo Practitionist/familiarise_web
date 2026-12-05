@@ -338,28 +338,6 @@ async function planSeriesExit(
   };
 }
 
-/** An organiser's removal from a class a session of which has ended is owed the undelivered share; otherwise the balance. */
-async function removalOwesShare(
-  tx: Tx,
-  kind: EventKind,
-  seat: Seat,
-  payment: SeatPayment | null,
-  now: Date,
-): Promise<boolean> {
-  if (kind !== "class" || !payment || !seatCarriesMoney(payment)) return false;
-  const ledger = await seatLedger(
-    tx,
-    {
-      appointmentId: seat.appointmentId,
-      createdAt: seatJoinedAt(seat, payment),
-      sessionsPurchased: seat.sessionsPurchased,
-    },
-    payment.amount,
-    now,
-  );
-  return ledger.deliveredHeld > 0;
-}
-
 /** Every undelivered session at its full unit. */
 function fullUndeliveredQuote(
   ledger: SeatLedger,
@@ -565,10 +543,6 @@ export async function leaveEventSeat(args: {
               pricedAt,
             );
           }
-          const removalShare =
-            !args.isSelfLeave &&
-            !args.exit &&
-            (await removalOwesShare(tx, args.kind, seat, payment, pricedAt));
           // The status read above pins the CAS, so the history needs no second read.
           const count = await releaseParticipant(
             tx,
@@ -596,7 +570,6 @@ export async function leaveEventSeat(args: {
             plan,
             at: pricedAt,
             cause: keyPrefix,
-            undeliveredAtRelease: removalShare,
             write: true,
           });
           if (args.isSelfLeave) {

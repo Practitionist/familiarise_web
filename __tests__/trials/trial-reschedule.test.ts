@@ -14,11 +14,33 @@ const db = {
   request: null as Record<string, unknown> | null,
   refusal: null as null | "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN",
   moved: 1,
+  /** The proposal's row as its row lock returns it; null follows `request`. */
+  lockedProposal: null as null | { status: string; expiresAt: Date },
+  /** How long another transaction still holds the proposal's row. */
+  proposalRowHeldMs: 0,
+  /** The application clock once a test pins it; null leaves it real. */
+  clockMs: null as number | null,
 };
-const closeConfirmedProposal = jest.fn(async () => undefined);
+/** The first statement to touch the proposal's row waits out whoever holds it. */
+function waitForProposalRow() {
+  if (db.clockMs !== null) db.clockMs += db.proposalRowHeldMs;
+  db.proposalRowHeldMs = 0;
+}
+const lockProposalRow = jest.fn(async () => {
+  waitForProposalRow();
+  if (db.lockedProposal) return [db.lockedProposal];
+  return db.request
+    ? [{ status: db.request.status, expiresAt: db.request.expiresAt }]
+    : [];
+});
+const lockSessionRows = jest.fn(async () => 1);
+const closeConfirmedProposal = jest.fn(async () => {
+  waitForProposalRow();
+});
 const transitionOccurrenceCompletion = jest.fn(async () => db.moved);
 const release = jest.fn(async () => undefined);
 const lockTrialPick = jest.fn(async () => release);
+const lockTrialPickInTx = jest.fn(async () => undefined);
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -26,7 +48,11 @@ jest.mock("../../lib/prisma", () => ({
     rescheduleRequest: { findUnique: jest.fn(async () => db.request) },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
-      fn({ rescheduleRequest: { findUnique: jest.fn(async () => null) } }),
+      fn({
+        rescheduleRequest: { findUnique: jest.fn(async () => null) },
+        $queryRaw: (...a: unknown[]) => lockProposalRow(...(a as [])),
+        $executeRaw: (...a: unknown[]) => lockSessionRows(...(a as [])),
+      }),
     ),
   },
 }));
@@ -40,7 +66,7 @@ jest.mock("../../lib/booking/transitions", () => ({
 }));
 jest.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockTrialPick(...(a as [])),
-  lockTrialPickInTx: jest.fn(async () => undefined),
+  lockTrialPickInTx: (...a: unknown[]) => lockTrialPickInTx(...(a as [])),
 }));
 jest.mock("../../lib/trials/slot-check", () => ({
   trialWindowRefusal: jest.fn(async () => db.refusal),
@@ -109,11 +135,28 @@ function openRequest(overrides: Record<string, unknown> = {}) {
   };
 }
 
+let pinnedClock: jest.SpyInstance | null = null;
+/** Pins the application clock; only a wait for the proposal's row moves it. */
+function pinClock() {
+  db.clockMs = Date.now();
+  pinnedClock = jest
+    .spyOn(Date, "now")
+    .mockImplementation(() => db.clockMs ?? 0);
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   db.request = openRequest();
   db.refusal = null;
   db.moved = 1;
+  db.lockedProposal = null;
+  db.proposalRowHeldMs = 0;
+  db.clockMs = null;
+});
+
+afterEach(() => {
+  pinnedClock?.mockRestore();
+  pinnedClock = null;
 });
 
 describe("proposedTrialWindow", () => {
@@ -242,6 +285,58 @@ describe("confirmTrialProposal", () => {
     expect(out).toEqual({ confirmed: false, reason: "TOO_CLOSE_TO_START" });
   });
 
+  it("refuses a move whose lock wait carries it inside the 24-hour lead, and writes nothing", async () => {
+    // Five seconds outside the lead when the request arrives.
+    db.request = openRequest({
+      proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 5_000))],
+    });
+    const realNow = Date.now.bind(Date);
+    const clock = jest.spyOn(Date, "now");
+    lockTrialPickInTx.mockImplementationOnce(async () => {
+      // The slot lock is granted ten seconds later.
+      const granted = realNow() + 10_000;
+      clock.mockImplementation(() => granted);
+      return undefined;
+    });
+    try {
+      const out = await confirmTrialProposal({
+        rescheduleRequestId: "rr-1",
+        to: "ACCEPTED",
+        resolvedById: "u-expert",
+        now: NOW,
+      });
+      expect(out).toEqual({ confirmed: false, reason: "TOO_CLOSE_TO_START" });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(closeConfirmedProposal).not.toHaveBeenCalled();
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms a move that is still outside the lead after its lock wait", async () => {
+    db.request = openRequest({
+      proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 60_000))],
+    });
+    const realNow = Date.now.bind(Date);
+    const clock = jest.spyOn(Date, "now");
+    lockTrialPickInTx.mockImplementationOnce(async () => {
+      const granted = realNow() + 10_000;
+      clock.mockImplementation(() => granted);
+      return undefined;
+    });
+    try {
+      const out = await confirmTrialProposal({
+        rescheduleRequestId: "rr-1",
+        to: "AUTO_ACCEPTED",
+        now: NOW,
+      });
+      expect(out).toEqual({ confirmed: true });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it.each([
     ["SLOT_TAKEN", "TIMES_TAKEN"],
     ["OUTSIDE_AVAILABILITY", "NO_AVAILABILITY"],
@@ -297,27 +392,35 @@ describe("confirmTrialProposal", () => {
   });
 });
 
-describe("a trial acceptance that reaches its commit after the deadline", () => {
+describe("a trial move that waits for its proposal's row", () => {
+  it("is refused when the wait carries it inside the 24-hour lead, and writes nothing", async () => {
+    // Two seconds outside the lead when the expert accepts; the row is held five.
+    db.request = openRequest({
+      proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 2_000))],
+    });
+    db.proposalRowHeldMs = 5_000;
+    pinClock();
+
+    const out = await confirmTrialProposal({
+      rescheduleRequestId: "rr-1",
+      to: "ACCEPTED",
+      resolvedById: "u-expert",
+      now: NOW,
+    });
+
+    expect(out).toEqual({ confirmed: false, reason: "TOO_CLOSE_TO_START" });
+    expect(closeConfirmedProposal).not.toHaveBeenCalled();
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["ACCEPTED", "AUTO_ACCEPTED"] as const)(
-    "%s: the closing write carries the deadline, and a miss on a still-open proposal answers PROPOSAL_EXPIRED",
+    "%s: is refused as expired when the proposal's deadline passes during the wait, and writes nothing",
     async (to) => {
-      const { AllocationConflictError } = jest.requireActual(
-        "../../utils/scheduling-engine/errors",
-      );
-      const reads = (
-        jest.requireMock("../../lib/prisma") as {
-          default: { rescheduleRequest: { findUnique: jest.Mock } };
-        }
-      ).default.rescheduleRequest.findUnique;
-      // Open at the preflight; past its deadline, still unanswered, at the write.
-      reads.mockResolvedValueOnce(openRequest()).mockResolvedValueOnce({
-        status: "PENDING_REVIEW",
-        expiresAt: new Date(Date.now() - 1_000),
-      });
-      closeConfirmedProposal.mockRejectedValueOnce(
-        new AllocationConflictError("closed", "RESCHEDULE_NO_LONGER_OPEN"),
-      );
-      const before = Date.now();
+      // Two seconds of the proposal's life are left; the row is held five.
+      db.request = openRequest({ expiresAt: new Date(NOW.getTime() + 2_000) });
+      db.proposalRowHeldMs = 5_000;
+      pinClock();
 
       const out = await confirmTrialProposal({
         rescheduleRequestId: "rr-1",
@@ -325,31 +428,78 @@ describe("a trial acceptance that reaches its commit after the deadline", () => 
         now: NOW,
       });
 
-      const [, write] = closeConfirmedProposal.mock.calls[0] as unknown as [
-        unknown,
-        { whereAnd?: { expiresAt: { gt: Date } } },
-      ];
-      expect(write.whereAnd?.expiresAt.gt.getTime()).toBeGreaterThanOrEqual(
-        before,
-      );
       expect(out).toEqual({ confirmed: false, reason: "PROPOSAL_EXPIRED" });
+      expect(closeConfirmedProposal).not.toHaveBeenCalled();
       expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledTimes(1);
     },
   );
 
-  it("a proposal someone else closed keeps its no-longer-open answer", async () => {
+  it("confirms when the wait crosses neither, and the closing write carries the instant it was decided on", async () => {
+    db.request = openRequest({
+      proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 60_000))],
+    });
+    db.proposalRowHeldMs = 5_000;
+    pinClock();
+
+    const out = await confirmTrialProposal({
+      rescheduleRequestId: "rr-1",
+      to: "ACCEPTED",
+      resolvedById: "u-expert",
+      now: NOW,
+    });
+
+    expect(out).toEqual({ confirmed: true });
+    expect(closeConfirmedProposal).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        whereAnd: { expiresAt: { gt: new Date("2026-11-10T08:00:05.000Z") } },
+      }),
+    );
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
+  });
+
+  it("locks the proposal's row, then the released session's, before the closing write", async () => {
+    const out = await confirmTrialProposal({
+      rescheduleRequestId: "rr-1",
+      to: "AUTO_ACCEPTED",
+      now: NOW,
+    });
+
+    expect(out).toEqual({ confirmed: true });
+    const [slotLocks] = lockTrialPickInTx.mock.invocationCallOrder;
+    const [proposalLock] = lockProposalRow.mock.invocationCallOrder;
+    const [sessionLock] = lockSessionRows.mock.invocationCallOrder;
+    const [closingWrite] = closeConfirmedProposal.mock.invocationCallOrder;
+    expect(slotLocks).toBeLessThan(proposalLock);
+    expect(proposalLock).toBeLessThan(sessionLock);
+    expect(sessionLock).toBeLessThan(closingWrite);
+  });
+
+  it("a proposal someone else closed during the wait keeps its no-longer-open answer, and writes nothing", async () => {
+    db.lockedProposal = {
+      status: "WITHDRAWN",
+      expiresAt: new Date(NOW.getTime() + 48 * 3_600_000),
+    };
+
+    const out = await confirmTrialProposal({
+      rescheduleRequestId: "rr-1",
+      to: "ACCEPTED",
+      now: NOW,
+    });
+
+    expect(out).toEqual({
+      confirmed: false,
+      reason: "RESCHEDULE_NO_LONGER_OPEN",
+    });
+    expect(closeConfirmedProposal).not.toHaveBeenCalled();
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+  });
+
+  it("a closing write that finds the proposal closed answers no-longer-open and moves nothing", async () => {
     const { AllocationConflictError } = jest.requireActual(
       "../../utils/scheduling-engine/errors",
     );
-    const reads = (
-      jest.requireMock("../../lib/prisma") as {
-        default: { rescheduleRequest: { findUnique: jest.Mock } };
-      }
-    ).default.rescheduleRequest.findUnique;
-    reads.mockResolvedValueOnce(openRequest()).mockResolvedValueOnce({
-      status: "WITHDRAWN",
-      expiresAt: new Date(Date.now() + 3_600_000),
-    });
     closeConfirmedProposal.mockRejectedValueOnce(
       new AllocationConflictError("closed", "RESCHEDULE_NO_LONGER_OPEN"),
     );
@@ -364,6 +514,7 @@ describe("a trial acceptance that reaches its commit after the deadline", () => 
       confirmed: false,
       reason: "RESCHEDULE_NO_LONGER_OPEN",
     });
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
   });
 });
 

@@ -44,6 +44,8 @@ interface RazorpayPaymentError {
   errorType?: string;
   reason?: string;
   message?: string;
+  /** The checkout's own refusal body, for a typed refusal that carries more than a message. */
+  body?: unknown;
 }
 
 interface RazorpayFailedResponse {
@@ -254,6 +256,7 @@ export default function RazorpayCheckout({
         // the listing went away when only their chosen minute did.
         code: refusal.code || errorType,
         errorType,
+        body: refusal.body,
       });
       return null;
     }

@@ -683,6 +683,7 @@ describe("whole-event refunds", () => {
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
     expect(summary.refundsIssued).toBe(10);
     expect(summary.deferred).toBe(15);
@@ -699,20 +700,6 @@ describe("whole-event refunds", () => {
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
   });
 
-  it("refunds a class seat only its undelivered share", async () => {
-    seat("c1", 10_000);
-    const ledgers = new Map([
-      [
-        "c1",
-        { unitPaise: BigInt(2_500), deliveredHeld: 2, occRefundedPaise: 0 },
-      ],
-    ]);
-    await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
-      ledgers: ledgers as never,
-    });
-    expect(mockRefunds[0].amountPaise).toBe(5_000);
-  });
-
   it("escalates a credit seat delivered part of a series instead of stamping it", async () => {
     seat("f1", 0, "free_abc");
     const ledgers = new Map([
@@ -723,7 +710,7 @@ describe("whole-event refunds", () => {
       "cls1",
       "cancelled",
       "u1",
-      { ledgers: ledgers as never },
+      { ledgers: ledgers as never, releasedAt: new Date() },
     );
     expect(mockRows.get("f1")!.refundOwedKey).toBeNull();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
@@ -740,6 +727,7 @@ describe("whole-event refunds", () => {
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
     expect(summary.refundsIssued).toBe(1);
     expect(summary.failures[0]).toMatchObject({
@@ -765,6 +753,7 @@ describe("whole-event refunds", () => {
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
 
     expect(summary.failures).toHaveLength(1);
@@ -775,15 +764,9 @@ describe("whole-event refunds", () => {
   });
 
   it("refunds the disputed seat its stamped share once the dispute is won, spending no attempt while it waited", async () => {
-    seat("d1", 8_000).disputed = true;
-    const ledgers = new Map([
-      [
-        "d1",
-        { unitPaise: BigInt(1_000), deliveredHeld: 3, occRefundedPaise: 0 },
-      ],
-    ]);
-    await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
-      ledgers: ledgers as never,
+    seat("d1", 5_000).disputed = true;
+    await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+      releasedAt: new Date(),
     });
     await retryAutoRefunds();
     expect(mockRefunds).toHaveLength(0);
@@ -797,26 +780,17 @@ describe("whole-event refunds", () => {
       expect.objectContaining({
         paymentId: "d1",
         amountPaise: 5_000,
-        dedupeKey: "event-cancel:cls1:pay:d1",
+        dedupeKey: "event-cancel:web1:pay:d1",
       }),
     ]);
     expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
   });
 
-  describe("a class cancelled while a seat was disputed: 800,000 for 8 sessions, 2 delivered, 300,000 lost", () => {
+  describe("a webinar cancelled while a seat of 600,000 was disputed, 300,000 lost", () => {
     const cancelUnderDispute = async () => {
-      seat("d1", 800_000).disputed = true;
-      await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
-        ledgers: new Map([
-          [
-            "d1",
-            {
-              unitPaise: BigInt(100_000),
-              deliveredHeld: 2,
-              occRefundedPaise: 0,
-            },
-          ],
-        ]) as never,
+      seat("d1", 600_000).disputed = true;
+      await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
       });
     };
 
@@ -833,7 +807,7 @@ describe("whole-event refunds", () => {
         expect.objectContaining({
           paymentId: "d1",
           amountPaise: 300_000,
-          dedupeKey: "event-cancel:cls1:pay:d1",
+          dedupeKey: "event-cancel:web1:pay:d1",
         }),
       ]);
       expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
@@ -876,6 +850,7 @@ describe("whole-event refunds", () => {
         "cls1",
         "cancelled",
         "u1",
+        { releasedAt: new Date() },
       );
 
       expect(summary.refundsIssued).toBe(0);
@@ -898,7 +873,9 @@ describe("whole-event refunds", () => {
 
   it("clears the disputed seat's marker with nothing refunded once the dispute is lost", async () => {
     seat("d1", 8_000).disputed = true;
-    await refundWholeEventPayments("webinar", "web1", "cancelled", "u1");
+    await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+      releasedAt: new Date(),
+    });
     expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
 
     // The bank already returned the money, so the front door has nothing left to refund.
@@ -1467,6 +1444,7 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
 
     expect(summary.refundsIssued).toBe(0);

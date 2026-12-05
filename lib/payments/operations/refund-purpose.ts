@@ -2,10 +2,8 @@
  * Whether every refund on a payment says what it paid for: its key names the
  * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
  */
-import { RefundStatus } from "@prisma/client";
-
-import type { Tx } from "@/lib/prisma";
 import {
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
 } from "@/lib/booking/class-series";
@@ -14,6 +12,9 @@ import { handRefundPaidSchema } from "./top-up-record";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
 export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
+
+/** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
+export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
 export const KNOWN_OBLIGATION_KEY_PREFIXES = [
@@ -29,7 +30,7 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "conduct-removal:",
   "cancel:",
   "event-cancel:",
-  "admin-event-refund:",
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
   // A support remedy: separate money by rule.
   "case-recommendation:",
   // The capture, expiry and no-show doors, each priced by its own rule.
@@ -69,16 +70,4 @@ export function purposeRecorded(refund: PaymentRefund): boolean {
       (meta.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
     : 0;
   return recorded >= Number(refund.amountPaise);
-}
-
-/** The payment's refunds that moved or are moving money, oldest first, read on `tx`. */
-export function liveRefundsOf(tx: Pick<Tx, "refund">, paymentId: string) {
-  return tx.refund.findMany({
-    where: {
-      paymentId,
-      status: { in: [RefundStatus.SUCCEEDED, RefundStatus.PENDING] },
-    },
-    orderBy: { createdAt: "asc" },
-    select: { dedupeKey: true, amountPaise: true, metadata: true },
-  });
 }

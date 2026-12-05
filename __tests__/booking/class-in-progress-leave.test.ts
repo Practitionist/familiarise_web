@@ -10,8 +10,8 @@ jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import {
+  releasedSeatRefundPaise,
   seatLedgerFrom,
-  seriesCancelRefundPaise,
   type LedgerOccurrence,
 } from "@/lib/booking/class-series";
 import { planSelfLeave } from "@/lib/booking/seat-leave";
@@ -156,14 +156,14 @@ describe("the ledger names the session under way", () => {
   });
 
   it("a host cancelling the series mid-session refunds that session too", () => {
-    const ledger = seatLedgerFrom({
+    const { refundPaise } = releasedSeatRefundPaise({
       N: 8,
       amountPaise: SEAT_PAISE,
       joinedAt: JOINED,
       occurrences: weekly(-3 * 7 * DAY - 20 * 60_000),
-      now: NOW,
+      releasedAt: NOW,
       sessionsPurchased: 8,
     });
-    expect(seriesCancelRefundPaise(ledger, SEAT_PAISE)).toBe(BigInt(500_000));
+    expect(refundPaise).toBe(BigInt(500_000));
   });
 });
