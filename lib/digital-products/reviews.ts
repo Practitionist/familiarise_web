@@ -7,6 +7,11 @@ import {
   buyerReviewState,
   type BuyerReviewState,
 } from "@/lib/digital-products/review-display";
+import {
+  stageProductReviewReceivedBell,
+  stageProductReviewRepliedBell,
+} from "@/lib/digital-products/review-notices";
+import type { StagedTrigger } from "@/lib/novu/outbox";
 
 /** What a public surface purge needs to know about a product. */
 export const PRODUCT_SURFACE_SELECT = {
@@ -31,7 +36,8 @@ export async function purgeReviewedProductSurfaces(
 }
 
 export type OwnReviewWrite =
-  | { outcome: "created" | "edited" | "unchanged"; reviewId: string }
+  | { outcome: "created"; reviewId: string; bell: StagedTrigger | null }
+  | { outcome: "edited" | "unchanged"; reviewId: string }
   | { outcome: "removed" }
   | { outcome: "not_eligible" };
 
@@ -132,6 +138,7 @@ async function editLockedReviewTx(
 /**
  * Creates the caller's review of the product, or edits the one they have. A
  * create racing another create edits the winner's row instead of adding one.
+ * Only a create stages the seller's bell, in the same transaction.
  */
 export function writeOwnReview(input: {
   productId: string;
@@ -144,7 +151,10 @@ export function writeOwnReview(input: {
     let current = await lockOwnReviewTx(tx, productId, buyerId);
     if (!current) {
       const created = await insertReviewForOpenedPurchaseTx(tx, input);
-      if (created) return { outcome: "created", reviewId: created };
+      if (created) {
+        const bell = await stageProductReviewReceivedBell(tx, created);
+        return { outcome: "created", reviewId: created, bell };
+      }
       // Each statement reads afresh, so a concurrent create that won the slot is visible here.
       current = await lockOwnReviewTx(tx, productId, buyerId);
       if (!current) return { outcome: "not_eligible" };
@@ -230,6 +240,34 @@ export async function writeReviewReply(
   return (await replyRemovedByStaff(db, input.productId, input.reviewId))
     ? "reply_removed"
     : "not_found";
+}
+
+/**
+ * The seller's reply in one transaction: a reply where there was none stages
+ * the author's bell with it; a replacement stages nothing.
+ */
+export function replyToReview(input: {
+  productId: string;
+  reviewId: string;
+  body: string;
+}): Promise<{ result: SellerReviewWrite; bell: StagedTrigger | null }> {
+  return prisma.$transaction(async (tx) => {
+    const first = await tx.digitalProductReview.updateMany({
+      where: {
+        id: input.reviewId,
+        productId: input.productId,
+        removedAt: null,
+        replyRemovedAt: null,
+        replyBody: null,
+      },
+      data: { replyBody: input.body, repliedAt: new Date() },
+    });
+    if (first.count > 0) {
+      const bell = await stageProductReviewRepliedBell(tx, input.reviewId);
+      return { result: "done", bell };
+    }
+    return { result: await writeReviewReply(tx, input), bell: null };
+  });
 }
 
 /** Clears the seller's own reply; a reply staff removed stays as their record. */

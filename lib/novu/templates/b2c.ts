@@ -625,6 +625,43 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
 
+  {
+    workflowId: W.PRODUCT_REVIEW_RECEIVED,
+    name: "New product review",
+    description:
+      "A digital product's seller: its expert, or its organisation's active catalogue managers, when a buyer first reviews it.",
+    category: "feedback",
+    inApp: {
+      subject: "New review",
+      body: '{{payload.reviewerName}} left a {{payload.rating}}-star review of {{payload.productTitle}}{% if payload.comment %}: "{{payload.comment | truncate: 140}}"{% endif %}',
+      redirect: "productUrl",
+    },
+  },
+  {
+    workflowId: W.PRODUCT_REVIEW_REPLIED,
+    name: "Reply to your review",
+    description:
+      "A product review's author, when the seller first replies to it.",
+    category: "feedback",
+    inApp: {
+      subject: "Reply to your review",
+      body: '{{payload.sellerName}} replied to your review of {{payload.productTitle}}: "{{payload.reply | truncate: 140}}"',
+      redirect: "productUrl",
+    },
+  },
+  {
+    workflowId: W.PRODUCT_REVIEW_REMINDER,
+    name: "Rate a product",
+    description:
+      "A buyer, once, some days after first opening a product they have not reviewed.",
+    category: "feedback",
+    inApp: {
+      subject: "Rate a product",
+      body: "You can rate {{payload.productTitle}} from your library.",
+      redirect: "libraryUrl",
+    },
+  },
+
   // ── Account & moderation (no opt-out) ───────────────────────────────────
   {
     workflowId: W.VERIFICATION_STATUS_CHANGED,

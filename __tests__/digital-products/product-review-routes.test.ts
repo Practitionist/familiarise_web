@@ -35,6 +35,21 @@ jest.mock("next/cache", () => ({
   revalidatePath: (path: string) => mockEvents.push(`purge ${path}`),
   revalidateTag: jest.fn(),
 }));
+jest.mock("../../lib/digital-products/review-notices", () => ({
+  stageProductReviewReceivedBell: async (_tx: unknown, reviewId: string) => {
+    mockEvents.push(`stage received ${reviewId}`);
+    return { id: `bell_received_${reviewId}` };
+  },
+  stageProductReviewRepliedBell: async (_tx: unknown, reviewId: string) => {
+    mockEvents.push(`stage replied ${reviewId}`);
+    return { id: `bell_replied_${reviewId}` };
+  },
+}));
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: async (bundle: { bells: { id: string }[] }) => {
+    mockEvents.push(`flush ${bundle.bells.map((b) => b.id).join(",")}`);
+  },
+}));
 jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   reviewWriteLimiter: {},
@@ -311,6 +326,23 @@ describe("the buyer's own review", () => {
     );
   });
 
+  it("stages the seller's bell inside the create and attempts it after the commit", async () => {
+    await PUT(json({ rating: 4 }), productParams());
+    expect(mockEvents.slice(0, 4)).toEqual([
+      "write",
+      "stage received rv_new",
+      "commit",
+      "flush bell_received_rv_new",
+    ]);
+    expect(mockEvents.slice(4)).toContain("purge /explore/products/cp-guide");
+  });
+
+  it("stages no bell for an edit", async () => {
+    mockState.review = existingReview();
+    await PUT(json({ rating: 1 }), productParams());
+    expect(mockEvents.some((e) => /^(stage|flush)/.test(e))).toBe(false);
+  });
+
   it("edits the review it has: one revision, the next number, no second row", async () => {
     mockState.review = existingReview();
     const res = await PUT(
@@ -456,6 +488,23 @@ describe("the seller's reply and report", () => {
     expect(mockEvents).toContain(
       "purge /explore/enterprise/organisations/org-a",
     );
+  });
+
+  it("stages the author's bell with the first reply only, attempted after the commit", async () => {
+    mockActor = ACTORS.owner;
+    mockState.review = existingReview();
+    await reply(json({ body: "Thanks" }), reviewParams());
+    expect(mockEvents.slice(0, 4)).toEqual([
+      "write",
+      "stage replied rv_1",
+      "commit",
+      "flush bell_replied_rv_1",
+    ]);
+    expect(mockEvents.slice(4)).toContain("purge /explore/products/cp-guide");
+    mockEvents.length = 0;
+    await reply(json({ body: "Thanks again" }), reviewParams());
+    expect(mockState.review).toMatchObject({ replyBody: "Thanks again" });
+    expect(mockEvents.some((e) => /^(stage|flush)/.test(e))).toBe(false);
   });
 
   it("refuses a reply after staff removed the earlier one with 409", async () => {

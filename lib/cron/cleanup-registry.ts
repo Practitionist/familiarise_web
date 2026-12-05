@@ -2294,6 +2294,39 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin remind-product-reviews
+  "remind-product-reviews": {
+    meta: {
+      title: "Product review reminders",
+      description:
+        "Tell each buyer once that they can rate a product they opened 5 to 30 days ago and have not reviewed",
+      category: "Cleanup",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Due once a day; a probe would save at most 30 calls a month.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "remind-product-reviews",
+        run: async (req) => {
+          const { remindProductReviews, REVIEW_REMINDER_BATCH } =
+            await import("@/lib/digital-products/review-reminders");
+          return remindProductReviews({
+            limit: parseLimitParamOrDefault(req, REVIEW_REMINDER_BATCH),
+          });
+        },
+        summarize: (r) => ({
+          scanned: r.scanned,
+          reminded: r.reminded,
+          failed: r.failed,
+          hasMore: r.hasMore,
+        }),
+        items: (r) => ({ processed: r.reminded, errors: r.failed }),
+        failureMessage: "Failed to send product review reminders",
+      }),
+  },
+
   // @cleanup-twin retry-failed-emails
   "retry-failed-emails": {
     meta: {

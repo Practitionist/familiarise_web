@@ -48,6 +48,9 @@ export const NOVU_WORKFLOWS = {
   PLATFORM_FEEDBACK_UPDATE: "platform-feedback-update",
   NEW_REVIEW_RECEIVED: "new-review-received",
   REVIEW_EXCLUDED_FROM_RATING: "review-excluded-from-rating",
+  PRODUCT_REVIEW_RECEIVED: "product-review-received",
+  PRODUCT_REVIEW_REPLIED: "product-review-replied",
+  PRODUCT_REVIEW_REMINDER: "product-review-reminder",
 
   // Trials
   TRIAL_SESSION_SCHEDULED: "trial-session-scheduled",
@@ -452,6 +455,32 @@ export type ReviewPayload = {
   comment?: string;
   planTitle?: string;
   dashboardUrl: string;
+};
+
+/** The seller side of a digital product, when a buyer reviews it; `productUrl` is its page. */
+export type ProductReviewReceivedPayload = NotificationScope & {
+  reviewId: string;
+  reviewerName: string;
+  rating: number;
+  productTitle: string;
+  comment?: string;
+  productUrl: string;
+};
+
+/** A review's author, when the seller first replies to it. */
+export type ProductReviewRepliedPayload = NotificationScope & {
+  reviewId: string;
+  sellerName: string;
+  productTitle: string;
+  reply: string;
+  productUrl: string;
+};
+
+/** A buyer who opened a product and has not rated it; `libraryUrl` is where they rate it. */
+export type ProductReviewReminderPayload = NotificationScope & {
+  purchaseId: string;
+  productTitle: string;
+  libraryUrl: string;
 };
 
 export type TrialPayload = {

@@ -1,5 +1,5 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 105 events,
+ * The Novu plan caps an environment at 20 workflows and the app has 108 events,
  * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
@@ -87,7 +87,8 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   subscription: "Subscription lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
-  feedback: "Product feedback to admins; reviews to consultants.",
+  feedback:
+    "Product feedback to admins; reviews to consultants and product sellers; replies and one rating reminder to product buyers.",
   account: "Verification, security, moderation and applications. No opt-out.",
   collaborator:
     "Co-hosting invitations and team changes on a plan, and a co-host change told to its seat holders.",
@@ -177,6 +178,9 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "platform-feedback-update": "feedback",
   "new-review-received": "feedback",
   "review-excluded-from-rating": "feedback",
+  "product-review-received": "feedback",
+  "product-review-replied": "feedback",
+  "product-review-reminder": "feedback",
 
   "account-security-notice": "account",
   "verification-status-changed": "account",
