@@ -1,13 +1,14 @@
 /**
- * A learner's leave is decided at the instant it is priced under the event's
- * appointment lock, not at the route's earlier read. Through the real
- * participant DELETE on real Postgres, with the clock moved across a session
- * start while the leave waits on the lock:
+ * A learner's leave is decided at the instant it is priced, which is read
+ * after every lock the leave waits on is held, not at the route's earlier read.
+ * Through the real participant DELETE on real Postgres, with the clock moved
+ * across a session start while the leave waits, on the event's appointment
+ * lock or on a seat or payment row another connection holds:
  *  - a webinar that started during the wait refuses the leave, with the seat,
  *    the money and the marker untouched;
  *  - a class whose last session started during the wait refuses the same way;
- *  - a class exit whose next session started during the wait no longer matches
- *    the quote the learner confirmed, and the quote check refuses it.
+ *  - a class exit, or a class leave, whose price changed during the wait no
+ *    longer matches the quote the learner confirmed, and is refused.
  */
 import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
@@ -28,6 +29,7 @@ import {
   releaseWrites,
   startOf,
   waitOnAppointmentLockAcross,
+  waitOnRowAcross,
   type SeatRef,
 } from "./harness-seat-leave-route";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
@@ -47,12 +49,16 @@ async function webinarSeatRefundedToTheStart() {
     where: { appointmentId: webinar.appointmentId },
     data: { movedAt: new Date() },
   });
+  const participant = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: webinar.appointmentId, userId: buyer.userId },
+    select: { id: true },
+  });
   const seat: SeatRef = {
     kind: "webinar",
     eventId: webinar.webinarId,
     userId: buyer.userId,
   };
-  return { webinar, seat, paymentId: payment.id, startsAt };
+  return { webinar, seat, paymentId: payment.id, participant, startsAt };
 }
 
 const STARTED = {
@@ -173,5 +179,64 @@ it("a class exit whose next session starts while it waits no longer matches the 
   });
   expect(
     await releaseWrites(cls.appointmentId, buyer.userId, buyer.paymentId),
+  ).toEqual(NOTHING_WRITTEN);
+});
+
+it.each(["AppointmentParticipant", "Payment"] as const)(
+  "a webinar that starts while the leave waits on the %s row another connection holds refuses the full refund it showed",
+  async (table) => {
+    const { webinar, seat, paymentId, participant, startsAt } =
+      await webinarSeatRefundedToTheStart();
+    atClock(startsAt.getTime() - 30_000);
+    const shown = await shownSeatTerms(seat);
+    expect(shown.expectedRefundPaise).toBe(50_000);
+
+    const answer = await waitOnRowAcross(
+      {
+        table,
+        id: table === "Payment" ? paymentId : participant.id,
+      },
+      new Date(startsAt.getTime() + 30_000),
+      () => leaveSeat(seat, shown),
+    );
+
+    expect(answer).toEqual(STARTED);
+    expect(
+      await releaseWrites(webinar.appointmentId, seat.userId, paymentId),
+    ).toEqual(NOTHING_WRITTEN);
+  },
+);
+
+it("a class leave whose next session crosses into the 50 % tier while the payment row is held is re-quoted, not paid at the earlier tier", async () => {
+  const host = await seedHost();
+  const shape = { price: 800_000, sessions: 8, delivered: 1 };
+  const cls = await seedClassUnderWay(host, shape);
+  const buyer = await seatClassBuyer(cls, shape);
+  const seat: SeatRef = {
+    kind: "class",
+    eventId: cls.classId,
+    userId: buyer.userId,
+  };
+  const next = await startOf(cls.occurrenceIds[1]);
+  // Thirty seconds outside the 24 h tier: every remaining session in full.
+  atClock(next.getTime() - DAY_MS - 30_000);
+  const shown = await shownSeatTerms(seat);
+  expect(shown.expectedRefundPaise).toBe(700_000);
+
+  const answer = await waitOnRowAcross(
+    { table: "Payment", id: buyer.paymentId },
+    new Date(next.getTime() - DAY_MS + 30_000),
+    () => leaveSeat(seat, shown),
+  );
+
+  expect(answer.status).toBe(409);
+  expect(readRefundQuoteChanged(answer.body)).toEqual({
+    code: "REFUND_QUOTE_CHANGED",
+    refundPaise: 650_000,
+    refundPct: 81.25,
+    creditRestoresInFull: false,
+  });
+  expect(
+    await releaseWrites(cls.appointmentId, seat.userId, buyer.paymentId),
   ).toEqual(NOTHING_WRITTEN);
 });

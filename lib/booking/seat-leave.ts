@@ -175,6 +175,18 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
 
 type SeatPayment = NonNullable<Awaited<ReturnType<typeof seatPayment>>>;
 
+/** Holds the seat row, then its payment row, the order every seat release takes. */
+async function lockSeatThenPaymentTx(
+  tx: Tx,
+  seatId: string,
+  paymentId: string | null,
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE id = ${seatId} FOR UPDATE`;
+  if (paymentId) {
+    await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`;
+  }
+}
+
 /**
  * The class quote for a seat under way (D-4), from its ledger. A next session
  * moved on the buyer is priced as outside the window unless the class was
@@ -522,7 +534,9 @@ export async function leaveEventSeat(args: {
             args.eventId,
             args.userId,
           );
-          // The instant the refund is priced at, and the release is recorded at.
+          await lockSeatThenPaymentTx(tx, seat.id, payment?.id ?? null);
+          // Read after every lock the leave waits on: the instant the cutoff is
+          // judged at, the refund priced at, and the release recorded at.
           const pricedAt = new Date();
           // The learner's own leave is refused once the event has started, at this instant.
           if (args.isSelfLeave) {
@@ -572,8 +586,7 @@ export async function leaveEventSeat(args: {
             },
           );
           if (count === 0) return null;
-          // Sized at the priced instant after the seat row (seat, then payment);
-          // terms other than the learner confirmed roll the release back.
+          // Terms other than the learner confirmed roll the release back.
           const sized = await sizeSeatLeaveTx(tx, {
             appointmentId: seat.appointmentId,
             userId: args.userId,

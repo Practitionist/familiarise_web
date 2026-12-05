@@ -66,6 +66,8 @@ const release = jest.fn(async (_args?: unknown) => [
 const seatHistory = jest.fn(async (_args?: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
   const tx = {
+    // The seat and payment row locks the leave holds before its clock.
+    $queryRaw: jest.fn(async () => []),
     appointmentParticipant: {
       findFirst: jest.fn(async () => ({
         id: "part-1",
@@ -369,6 +371,7 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
   mocked.default.$transaction.mockImplementationOnce(
     async (fn: (t: unknown) => unknown) =>
       fn({
+        $queryRaw: async () => [],
         appointmentParticipant: {
           findFirst: async () => ({
             id: "part-1",

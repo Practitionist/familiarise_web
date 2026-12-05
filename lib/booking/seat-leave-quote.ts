@@ -48,7 +48,8 @@ const NOTHING_PAID: SeatQuoteTerms = {
  * price when the plan carries one, else each at its unit) less what is owed or
  * paid for them, capped at the balance, or left to a person when a refund on
  * the payment does not record what it paid for. The preview reads it; the
- * commit (`write`) takes the payment row and records what a person must decide.
+ * commit (`write`), which already holds the payment row, records what a
+ * person must decide.
  */
 export async function sizeSeatLeaveTx(
   tx: Tx,
@@ -86,6 +87,7 @@ export async function sizeSeatLeaveTx(
     ...(plan.deliveredHeld === undefined
       ? {}
       : { deliveredHeld: plan.deliveredHeld }),
+    ...(args.write ? { paymentLocked: true as const } : {}),
   };
   const share = args.write
     ? await releasedSeatShareTx(tx, seatArgs)

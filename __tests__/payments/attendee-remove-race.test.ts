@@ -97,6 +97,8 @@ const ATTENDEE_ID = "user-attendee";
 /** Runs the interactive callback against a tx client backed by the seat mock. */
 function runInteractiveTransaction(fn: unknown) {
   return (fn as (tx: unknown) => Promise<number>)({
+    // The seat row lock the removal holds before its clock.
+    $queryRaw: async () => [],
     appointmentParticipant: {
       // #1780 — the seat is read on the tx first (its id keys the refund).
       findFirst: async () => ({

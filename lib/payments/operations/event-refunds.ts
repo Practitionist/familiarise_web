@@ -776,6 +776,8 @@ type ReleasedSeatArgs = {
   undeliveredPaise?: number;
   /** The door's own count of sessions delivered, given with `undeliveredPaise`; absent, the sessions ended by `releasedAt`. */
   deliveredHeld?: number;
+  /** The caller already holds the payment row `FOR UPDATE`, so the share does not lock it again. */
+  paymentLocked?: true;
 };
 
 /** A released seat's answer: a marker to stamp (null amount: a whole credit restoration), parked for a person, or nothing owed. */
@@ -830,7 +832,7 @@ export async function releasedSeatSharesTx(
   // One share at a time per payment: a refund or marker change on one commits before these reads or waits for this commit.
   await lockPaymentsTx(
     tx,
-    seats.map((s) => s.payment.id),
+    seats.filter((s) => !s.paymentLocked).map((s) => s.payment.id),
   );
   const facts = await loadReleasedSeatFacts(tx, seats);
   const unrecorded: UnrecordedSeatShare[] = [];
@@ -888,6 +890,7 @@ export async function releasedSeatSharesTx(
 /** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
 async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
   const ids = [...new Set(paymentIds)];
+  if (ids.length === 0) return;
   await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
 }
 
