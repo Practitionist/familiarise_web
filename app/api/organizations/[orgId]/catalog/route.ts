@@ -33,6 +33,7 @@ import {
   sessionDurationInHoursSchema,
   sessionsPerWeekSchema,
 } from "@/schemas/plans";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 
 const PlanKindSchema = z.enum(["WEBINAR", "CLASS"]);
 
@@ -252,6 +253,7 @@ export async function POST(
       return plan;
     });
 
+    purgeProgramSurfaces();
     return NextResponse.json(
       { plan: { ...created, price: created.price.toString() } },
       { status: 201 },
@@ -339,6 +341,7 @@ export async function DELETE(
       return affected;
     });
 
+    if (count > 0) purgeProgramSurfaces();
     return NextResponse.json(
       restore ? { restored: count } : { archived: count },
     );

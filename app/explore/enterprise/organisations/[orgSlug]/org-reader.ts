@@ -16,10 +16,18 @@ const PUBLIC_PLAN_CARD_SELECT = {
   priceCurrency: true,
 } as const;
 
+// The page shows the first six plans and twelve experts, so each list is read in a
+// fixed order: oldest first, id as the tie-break.
+const ORG_CATALOG_ORDER: { createdAt?: "asc"; id?: "asc" }[] = [
+  { createdAt: "asc" },
+  { id: "asc" },
+];
+
 // React.cache so generateMetadata() and the page body share one query per request
 // instead of running this heavy org read twice (more visible now it's per-request).
 export const fetchOrgBySlug = cache(async (slug: string) => {
   const row = await prisma.organization.findFirst({
+    relationLoadStrategy: "join",
     // canHost intentionally absent: the directory lists every opted-in ACTIVE
     // org, so requiring it here would 404 exactly the orgs the index links to.
     where: { slug, isPublic: true, status: "ACTIVE", deletedAt: null },
@@ -52,21 +60,25 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
       consultationPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
         select: PUBLIC_PLAN_CARD_SELECT,
+        orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
       subscriptionPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
         select: PUBLIC_PLAN_CARD_SELECT,
+        orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
       webinarPlans: {
         where: eventPlanDiscoverableWhere(),
         select: PUBLIC_PLAN_CARD_SELECT,
+        orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
       classPlans: {
         where: eventPlanDiscoverableWhere(),
         select: PUBLIC_PLAN_CARD_SELECT,
+        orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
       memberships: {
@@ -110,6 +122,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
             },
           },
         },
+        orderBy: ORG_CATALOG_ORDER,
         take: 12,
       },
     },
