@@ -16,24 +16,14 @@ import { formatInTimeZone } from "date-fns-tz";
 
 import { projectPattern, seriesStartsFrom } from "@/lib/booking/class-pattern";
 
+import { santiagoWeek } from "../fixtures/clock-change-probe";
+
 const TSX = join(process.cwd(), "node_modules/.bin/tsx");
 const HOSTS = ["UTC", "America/Los_Angeles", "Asia/Kolkata"] as const;
 
-/** Every instant the rules below pin, computed in one process. */
 const PROBE = `
-  import { projectPattern, seriesStartsFrom } from "./lib/booking/class-pattern";
-  import { dayStartInstant } from "./lib/time/grid-zone";
-  const sundays = (startDate: string, startMinutes: number, zone: string) =>
-    projectPattern({ startDate, rows: [{ weekday: 0, startMinutes }], zone }, 2)
-      .map((d) => d.toISOString());
-  console.log(JSON.stringify({
-    havanaDayStart: dayStartInstant(new Date(2026, 10, 1, 12), "America/Havana").toISOString(),
-    newYorkGap: sundays("2026-03-08", 150, "America/New_York"),
-    londonOverlap: sundays("2026-10-25", 90, "Europe/London"),
-    londonPicked: ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"].map((first) =>
-      seriesStartsFrom(new Date(first), 1, 2, "Europe/London").map((d) => d.toISOString()),
-    ),
-  }));
+  import { clockChangeProbe } from "./__tests__/fixtures/clock-change-probe";
+  console.log(JSON.stringify(clockChangeProbe()));
 `;
 
 const EXPECTED = {
@@ -48,6 +38,15 @@ const EXPECTED = {
     ["2026-10-25T00:30:00.000Z", "2026-11-01T01:30:00.000Z"],
     ["2026-10-25T01:30:00.000Z", "2026-11-01T01:30:00.000Z"],
   ],
+  // The plan, the calendar, checkout and allocation all end week one at 04:00Z.
+  santiagoWeek: {
+    plan: "2026-09-06T04:00:00.000Z",
+    calendar: "2026-09-06T04:00:00.000Z",
+    checkout: "2026-09-06T04:00:00.000Z",
+    allocation: "2026-09-06T04:00:00.000Z",
+    nextWeek: "2026-09-06T04:00:00.000Z",
+    nextBatch: 1,
+  },
 };
 
 function probeOn(zone: string): unknown {
@@ -109,3 +108,7 @@ it.each(EXPECTED.londonPicked)(
     ).toEqual([first, next]);
   },
 );
+
+it("ends a paid plan's week where the plan, the calendar and checkout end it", () => {
+  expect(santiagoWeek()).toEqual(EXPECTED.santiagoWeek);
+});

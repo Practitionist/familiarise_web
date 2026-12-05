@@ -9,10 +9,10 @@
  *
  * Prisma-free on purpose — client components import it.
  */
-import { fromZonedTime, toZonedTime } from "date-fns-tz";
+import { fromZonedTime } from "date-fns-tz";
 
 import { formatDateLabel, formatDateRangeLabel } from "@/lib/time/display";
-import { dayStartInstant } from "@/lib/time/grid-zone";
+import { calendarDayOf, dayStartInstant } from "@/lib/time/grid-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 /** Plans are paced in plan weeks; `sessionsPerWeek` is a whole number ≥ 1 at every door. */
@@ -113,21 +113,26 @@ function cycleCapacity(plan: EntitlementPlanShape): number {
   return Math.max(1, plan.sessionsPerWeek);
 }
 
-/** Midnight of the calendar day that holds `instant`, read in `tz`, as a
- * local-field Date (only its year/month/day are meaningful). */
+/** The calendar day that holds `instant` in `tz`, as a local-noon Date (only
+ * its fields are read); an unreadable instant names no day. */
 function zoneDayOf(instant: Date, tz: string): Date {
-  const wall = toZonedTime(instant, tz);
-  return new Date(wall.getFullYear(), wall.getMonth(), wall.getDate());
+  return Number.isFinite(instant.getTime())
+    ? calendarDayOf(instant, tz)
+    : new Date(Number.NaN);
 }
 
-/** Exclusive end of the plan week that starts on `start`'s zone-day: midnight
- * after its seventh zone-day. */
-function cycleEnd(start: Date, tz: string): Date {
-  const day = zoneDayOf(start, tz);
-  return fromZonedTime(
-    new Date(day.getFullYear(), day.getMonth(), day.getDate() + 7),
+/** The first instant of zone-day `day` + `days`; a midnight the clocks skip is the transition. */
+function zoneDayStart(day: Date, days: number, tz: string): Date {
+  return dayStartInstant(
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 12),
     tz,
   );
+}
+
+/** Exclusive end of the plan week that starts on `start`'s zone-day: the
+ * first instant after its seventh zone-day. */
+function cycleEnd(start: Date, tz: string): Date {
+  return zoneDayStart(zoneDayOf(start, tz), 7, tz);
 }
 
 /** The last instant inside a half-open window ending at `end`, for labels. */
@@ -436,15 +441,12 @@ export function sessionsTotalOf(sub: {
 }
 
 /**
- * The start of plan week `k`: the plan's first zone-day plus k weeks, at
- * zone-midnight. Plan weeks are fixed calendar weeks anchored on the plan
+ * The start of plan week `k`: the first instant of the plan's first zone-day
+ * plus k weeks. Plan weeks are fixed calendar weeks anchored on the plan
  * start, never a window that floats with delivery.
  */
 function planCycleStart(day0: Date, k: number, tz: string): Date {
-  return fromZonedTime(
-    new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 7 * k),
-    tz,
-  );
+  return zoneDayStart(day0, 7 * k, tz);
 }
 
 /** Zero-based plan week holding `instant` (negative before the plan starts). */
@@ -474,7 +476,7 @@ export function planWeekNumber(
   return Math.max(0, planCycleIndex(day0, instant, tz)) + 1;
 }
 
-/** When plan week (or month) `k` (zero-based) starts, at zone-midnight. */
+/** When plan week (or month) `k` (zero-based) starts: the first instant of its first zone-day. */
 export function planWeekStartsAt(
   input: Pick<
     SubscriptionEntitlementInput,

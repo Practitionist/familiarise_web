@@ -1,0 +1,78 @@
+/**
+ * Every instant the clock-change rules pin, computed in one process so a test
+ * can run it in-process and in child processes with another host zone.
+ */
+
+import { projectPattern, seriesStartsFrom } from "@/lib/booking/class-pattern";
+import {
+  firstCycleWindow,
+  planWeekStartsAt,
+  subscriptionEntitlement,
+  weeksPlanEndOf,
+} from "@/lib/booking/entitlement";
+import { dayRangeBounds, dayStartInstant } from "@/lib/time/grid-zone";
+
+const iso = (starts: Date[]) => starts.map((start) => start.toISOString());
+
+function sundays(startDate: string, startMinutes: number, zone: string) {
+  return iso(
+    projectPattern({ startDate, rows: [{ weekday: 0, startMinutes }], zone }, 2),
+  );
+}
+
+/**
+ * A two-week, two-a-week Santiago plan bought Sun 30 Aug 2026 10:00 with one
+ * session held, read at 03:15Z on 6 Sep. Its first week ends at local midnight
+ * on Sun 6 Sep, which the clocks skip (00:00 -04 becomes 01:00 -03 at 04:00Z).
+ */
+export function santiagoWeek() {
+  const zone = "America/Santiago";
+  const start = new Date("2026-08-30T14:00:00.000Z");
+  const plan = { sessionsPerWeek: 2, durationInMonths: 1 };
+  const input = {
+    ...plan,
+    sessionsTotal: 4,
+    sessionsRefunded: 0,
+    occurrences: [
+      {
+        startsAt: "2026-08-31T14:00:00.000Z",
+        endsAt: "2026-08-31T15:00:00.000Z",
+        completionStatus: "SCHEDULED",
+      },
+    ],
+    schedulingPeriodStartsAt: start,
+    schedulingTimezone: zone,
+    planEndsAt: weeksPlanEndOf(start, 2, zone),
+  };
+  const { cycle } = subscriptionEntitlement({
+    ...input,
+    now: new Date("2026-09-06T03:15:00.000Z"),
+  });
+  return {
+    plan: weeksPlanEndOf(start, 1, zone).toISOString(),
+    calendar: dayRangeBounds(
+      new Date(2026, 7, 30, 12),
+      new Date(2026, 8, 5, 12),
+      zone,
+    ).end.toISOString(),
+    checkout: firstCycleWindow(plan, start, zone).end.toISOString(),
+    allocation: cycle.windowEnd.toISOString(),
+    nextWeek: planWeekStartsAt(input, 1).toISOString(),
+    nextBatch: cycle.nextBatch,
+  };
+}
+
+export function clockChangeProbe() {
+  return {
+    havanaDayStart: dayStartInstant(
+      new Date(2026, 10, 1, 12),
+      "America/Havana",
+    ).toISOString(),
+    newYorkGap: sundays("2026-03-08", 150, "America/New_York"),
+    londonOverlap: sundays("2026-10-25", 90, "Europe/London"),
+    londonPicked: ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"].map(
+      (first) => iso(seriesStartsFrom(new Date(first), 1, 2, "Europe/London")),
+    ),
+    santiagoWeek: santiagoWeek(),
+  };
+}
