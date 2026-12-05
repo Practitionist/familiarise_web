@@ -532,7 +532,7 @@ export async function readEntityTrace(args: {
                 createdAt: true,
                 refunds: {
                   orderBy: { createdAt: "asc" },
-                  take: TRACE_ROW_CAP,
+                  take: TRACE_ROW_CAP + 1,
                   select: {
                     id: true,
                     gatewayRefundId: true,
@@ -552,7 +552,7 @@ export async function readEntityTrace(args: {
               currency: c.currency,
               detail: `gateway ${c.gatewayPaymentId}`,
             }),
-            ...c.refunds.flatMap((r) =>
+            ...c.refunds.slice(0, TRACE_ROW_CAP).flatMap((r) =>
               makeRow("refund", r.id, "status", r.updatedAt, {
                 status: `Refund to source ${enumWords(r.status)}`,
                 amountPaise: r.amountMinor,
@@ -571,6 +571,10 @@ export async function readEntityTrace(args: {
           ],
         )
       : [];
+  // A capture with more refunds than the trace keeps reports the cut, as every capped source does.
+  if (parkedCaptures.some((c) => c.refunds.length > TRACE_ROW_CAP)) {
+    t.add("refund", [], true);
+  }
   const parkedPaymentIds = parkedCaptures.map((c) => c.gatewayPaymentId);
 
   const disputes = hasPayments
