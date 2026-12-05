@@ -41,6 +41,8 @@ The take rate then comes from the active fee schedule: `ownLinkBps` for `OWN_LIN
 
 The first paid purchase with an expert fixes the relationship. At capture, a payment with a gateway (cash) leg writes the `ExpertCustomerRelationship` row with the payment's source, and an insert that already exists is ignored. A credit-only, zero-value or organisation-funded sale never creates a relationship.
 
+A paid digital product of an expert uses rules 1 to 3 only (`resolveExpertSource`, which `resolveCheckoutAttribution` calls for rules 2 and 3): the stored relationship, else `OWN_LINK` for a token that verifies to the product's expert, else `MARKETPLACE`. Products take no part in the consumer-referral programme, so a referee buying a product is `MARKETPLACE`, no referral is attached and no referral moves to `QUALIFYING`. The purchase route stores the source on the purchase row when it mints the order, the capture stamps it on the `Payment`, and the first paid sale writes the relationship through `recordExpertCustomerRelationship` (the same first-writer-wins insert bookings use). An organisation's product has no expert and stores no source.
+
 ## 4. Referral lifecycle
 
 A `Referral` moves through the states shown below. `EXPIRED` is not written to the row. The listing endpoint reports a `SIGNED_UP` row whose window has lapsed as `EXPIRED`, and attribution and capture simply stop matching it.
