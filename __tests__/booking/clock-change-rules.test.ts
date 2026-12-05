@@ -21,6 +21,7 @@ import {
   capDaySpans,
   capWeekSpans,
   santiagoWeek,
+  searchDaySpans,
 } from "../fixtures/clock-change-probe";
 
 const TSX = join(process.cwd(), "node_modules/.bin/tsx");
@@ -38,6 +39,11 @@ const EXPECTED = {
     santiagoSat: ["2026-09-05T04:00:00.000Z", "2026-09-06T04:00:00.000Z"],
     santiagoSun: ["2026-09-06T04:00:00.000Z", "2026-09-07T03:00:00.000Z"],
     havanaSun: ["2026-11-01T04:00:00.000Z", "2026-11-02T05:00:00.000Z"],
+  },
+  // A searched date is the same day: first instant to the next day's.
+  searchDaySpans: {
+    santiago: [["2026-09-06T04:00:00.000Z", "2026-09-07T03:00:00.000Z"]],
+    havana: [["2026-11-01T04:00:00.000Z", "2026-11-02T05:00:00.000Z"]],
   },
   // A cap's week runs Sunday's first instant to the next Sunday's.
   capWeekSpans: {
@@ -152,4 +158,8 @@ it("spans a cap's day from its first instant to the next day's", () => {
 
 it("spans a cap's week from its Sunday's first instant to the next Sunday's", () => {
   expect(capWeekSpans()).toEqual(EXPECTED.capWeekSpans);
+});
+
+it("searches a typed date from its first instant to the next day's", () => {
+  expect(searchDaySpans()).toEqual(EXPECTED.searchDaySpans);
 });

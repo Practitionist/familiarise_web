@@ -15,6 +15,7 @@ import {
   schedulingDayBucket,
   schedulingWeekBucket,
 } from "@/lib/scheduling/allocationMessages";
+import { parseSearchDays } from "@/lib/stream/search-date";
 import { dayRangeBounds, dayStartInstant } from "@/lib/time/grid-zone";
 
 const iso = (starts: Date[]) => starts.map((start) => start.toISOString());
@@ -92,8 +93,19 @@ export function capWeekSpans() {
   };
 }
 
+/** The chat search's day range for a typed date on those two Sundays. */
+export function searchDaySpans() {
+  const day = (term: string, zone: string) =>
+    parseSearchDays(term, new Date("2026-12-01T12:00:00Z"), zone).map(span);
+  return {
+    santiago: day("2026-09-06", "America/Santiago"),
+    havana: day("2026-11-01", "America/Havana"),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    searchDaySpans: searchDaySpans(),
     capWeekSpans: capWeekSpans(),
     capDaySpans: capDaySpans(),
     havanaDayStart: dayStartInstant(
