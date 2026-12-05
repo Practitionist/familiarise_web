@@ -396,11 +396,13 @@ Every money clock (a sales cutoff, a refund window, a payout hold) is a stored i
 
 ## Part 8: parked captures at the release that adds `ParkedCapture`
 
-Stuck work lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `system_events` row keyed `unapplied-capture:<pay_id>`), so it needs a row before the new code reads the table. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement).
+Stuck work lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `system_events` row keyed `unapplied-capture:<pay_id>`), so until it has a row an operator does not see it on Stuck work; refund events and later deliveries of the capture are safe without it. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement). In order:
 
-- [ ] After the owner applies the tables and their sidecar rules, and before the deploy: run the read-only count, `SELECT count(DISTINCT "correlationId") AS findings, count(*) FILTER (WHERE ("context"->>'amount')::bigint <= 0) AS non_positive FROM "system_events" WHERE "correlationId" LIKE 'unapplied-capture:%' AND "context" ? 'reason';`, and expect `non_positive` to be `0`.
-- [ ] Run the backfill, then `SELECT count(*) FROM "ParkedCapture";` and expect at least `findings`.
-- [ ] Deploy, then run the backfill once more: a capture the old code parked between the first run and the deploy wrote only its finding, and this run gives it its row.
+1. [ ] The owner applies the tables and their sidecar rules.
+2. [ ] Run the read-only count, `SELECT count(DISTINCT "correlationId") AS findings, count(*) FILTER (WHERE ("context"->>'amount')::bigint <= 0) AS non_positive FROM "system_events" WHERE "correlationId" LIKE 'unapplied-capture:%' AND "context" ? 'reason';`, and expect `non_positive` to be `0`. Then run the backfill.
+3. [ ] Deploy.
+4. [ ] Run the backfill again: a capture the old code parked between step 2 and the deploy wrote only its finding, and this run gives it its row.
+5. [ ] Verify that no finding is left without a row; expect `0`: `SELECT count(*) FROM "system_events" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' AND NOT EXISTS (SELECT 1 FROM "ParkedCapture" p WHERE p."gatewayPaymentId" = substring(e."correlationId" FROM 19));`
 
 ## Where in code
 
