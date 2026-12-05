@@ -1657,5 +1657,6 @@ function exitClassSeries(args: {
     quote: args.quote,
     queryClient: args.queryClient,
     toast,
+    leftTitle: "You left the series",
   });
 }

@@ -12,6 +12,11 @@ import {
 } from "@/schemas/seat-leave";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import {
+  SeatReleaseAnswerSchema,
+  SUPPORT_DECIDES_SENTENCE,
+  seatReleaseSentence,
+} from "@/lib/events/removal-result";
+import {
   paymentLandedUnderClick,
   readRefundQuoteChanged,
   refundChangedToast,
@@ -85,10 +90,6 @@ function seatRequoteToast(
   return refundChangedToast(requote, currency);
 }
 
-/** What the dialog says when a person sizes the refund for the sessions given up. */
-export const SUPPORT_DECIDES_SENTENCE =
-  "Our support team will work out the refund for the sessions you have not had, and contact you.";
-
 /** `left` released the seat; `requoted` keeps the dialog open on new terms; `closed` ends it without leaving. */
 export type SeatLeaveOutcome = "left" | "requoted" | "closed";
 
@@ -100,8 +101,9 @@ type Toast = (t: {
 
 /**
  * Sends a learner's leave (or class exit) bound to the quote the dialog showed.
- * A changed quote answers 409 and the dialog stays open on the new figure; a
- * payment that landed under an unpaid click closes it.
+ * A leave toasts `leftTitle` with what the DELETE answered happened to the
+ * money. A changed quote answers 409 and the dialog stays open on the new
+ * figure; a payment that landed under an unpaid click closes it.
  */
 export async function sendSeatLeave(args: {
   kind: "webinar" | "class";
@@ -112,6 +114,7 @@ export async function sendSeatLeave(args: {
   quote: ShownSeatQuote | undefined;
   queryClient: QueryClient;
   toast: Toast;
+  leftTitle: string;
 }): Promise<SeatLeaveOutcome> {
   const { url, body } = seatLeaveRequest(args);
   const response = await fetch(url, {
@@ -120,7 +123,16 @@ export async function sendSeatLeave(args: {
     body: JSON.stringify(body),
   });
   const data: unknown = await response.json().catch(() => ({}));
-  if (response.ok) return "left";
+  if (response.ok) {
+    const answer = SeatReleaseAnswerSchema.safeParse(data);
+    args.toast({
+      title: args.leftTitle,
+      ...(answer.success
+        ? { description: seatReleaseSentence(answer.data, "learner") }
+        : {}),
+    });
+    return "left";
+  }
   const queryKey = seatLeavePreviewQueryKey(args.appointmentId, args.exit);
   const requote = response.status === 409 ? readRefundQuoteChanged(data) : null;
   if (requote && paymentLandedUnderClick(args.quote)) {

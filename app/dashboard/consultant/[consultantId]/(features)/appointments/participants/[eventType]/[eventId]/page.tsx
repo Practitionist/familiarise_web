@@ -33,8 +33,9 @@ import {
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
-  removalResultDescription,
-  type RemoveParticipantResult,
+  SeatReleaseAnswerSchema,
+  seatReleaseSentence,
+  type SeatReleaseAnswer,
 } from "@/lib/events/removal-result";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { participantStatusBadge } from "@/lib/labels/session-labels";
@@ -138,7 +139,7 @@ const removeParticipant = async ({
   apiSegment: string;
   eventId: string;
   userId: string;
-}): Promise<RemoveParticipantResult> => {
+}): Promise<SeatReleaseAnswer> => {
   const response = await fetch(
     `/api/participants/${apiSegment}/${eventId}?userId=${userId}`,
     { method: "DELETE" },
@@ -149,11 +150,9 @@ const removeParticipant = async ({
     if (body.success) throw new RemovalRefusedError(body.data.error);
   }
   if (!response.ok) throw new Error("Failed to remove participant");
-  // Only the class and webinar handlers are reachable (EVENT_KINDS admits no
-  // others) and both answer JSON — a refund summary since #1003. Both also
-  // answer 200 for an already-removed participant, so a repeat click still
-  // invalidates the roster rather than surfacing a failure.
-  return response.json();
+  // Both handlers answer 200 for an already-removed participant, so a repeat
+  // click still invalidates the roster rather than surfacing a failure.
+  return SeatReleaseAnswerSchema.parse(await response.json());
 };
 
 /** What the conduct removal answers: the support case it opened for the attendee. */
@@ -269,7 +268,7 @@ export default function EventParticipantsPage() {
       queryClient.invalidateQueries({
         queryKey: ["event-participants", eventType, eventId],
       });
-      const description = removalResultDescription(result);
+      const description = seatReleaseSentence(result, "organiser");
       toast({ title: "Participant removed", description });
     },
     onError: (err, variables) => {

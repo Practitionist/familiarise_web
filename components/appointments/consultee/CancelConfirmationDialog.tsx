@@ -36,10 +36,8 @@ import {
   type ShownCancelQuote,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
-import {
-  shownSeatQuote,
-  SUPPORT_DECIDES_SENTENCE,
-} from "@/lib/appointments/seat-leave-requote";
+import { shownSeatQuote } from "@/lib/appointments/seat-leave-requote";
+import { SUPPORT_DECIDES_SENTENCE } from "@/lib/events/removal-result";
 import { useSeatLeavePreview } from "./useSeatLeavePreview";
 
 interface CancelConfirmationDialogProps {

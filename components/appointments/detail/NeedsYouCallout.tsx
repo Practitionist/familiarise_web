@@ -622,9 +622,6 @@ function ExitSeriesButton({
     setBusy(true);
     try {
       const outcome = await control.exit(shownSeatQuote(preview));
-      if (outcome === "left") {
-        toast({ title: "You left the series — the refund is on its way" });
-      }
       if (outcome !== "requoted") setOpen(false);
     } catch (error) {
       toast({

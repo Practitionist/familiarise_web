@@ -681,13 +681,8 @@ export function useConsulteeAppointmentsAdapter(options?: {
       quote,
       queryClient,
       toast,
+      leftTitle: "Left event",
     });
-    if (outcome === "left") {
-      toast({
-        title: "Left event",
-        description: `You have left "${vm.title}".`,
-      });
-    }
     return outcome;
   };
 
