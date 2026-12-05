@@ -198,7 +198,8 @@ export const getConsultantReviews = cache(
       // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole ConsulteeProfile
       // row into this page's client props.
       select: publicReviewSelect,
-      orderBy: { rating: "desc" },
+      // Ties on rating fall back to newest first, so the 20 shown do not depend on the plan.
+      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
     });
     // The reviewer chose to be unnamed; that has to hold in the payload.
     return sanitisePublicReviews(reviews);

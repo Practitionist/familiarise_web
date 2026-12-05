@@ -266,6 +266,17 @@ it("orders each list a consumer reads first or truncates", async () => {
   ]);
 
   calls.length = 0;
+  await getConsultantReviews("c1");
+  await getHomeReviews();
+  for (const call of calls) {
+    expect(call.args).toEqual(
+      expect.objectContaining({
+        orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
+      }),
+    );
+  }
+
+  calls.length = 0;
   await getHomeExperts();
   const home = calls[0].args as {
     select: Record<string, { orderBy?: unknown }>;

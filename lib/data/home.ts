@@ -122,7 +122,7 @@ export const getHomeReviews = unstable_cache(
       // hour and serialised into the landing page's RSC payload for every
       // anonymous visitor, which is the widest audience any review read has.
       select: publicReviewSelect,
-      orderBy: { rating: "desc" },
+      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
