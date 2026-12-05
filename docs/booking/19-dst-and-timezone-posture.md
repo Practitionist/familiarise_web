@@ -112,6 +112,43 @@ file other than the writers mentions `utcOffsetMinutes`.
   minutes never decide. Neither the browser nor the schema checks the one-hour
   lead; the server's `eventTimeRefusal` does.
 
+## Class patterns and plan weeks
+
+A class session and a plan week are not availability, and they follow a
+different rule on a transition night, because a session the host scheduled
+must still happen that day. Every wall time is resolved through `cellInstant`
+(`lib/time/grid-zone.ts`), which reads the zone's offsets through Intl alone,
+so the server, a browser in Los Angeles and a host in Kolkata get the same
+instant. This is the JavaScript Temporal default ("compatible") and the
+iCalendar rule for a local date-time, so calendar invites agree with it.
+
+- **A time that does not exist moves forward by the gap, and the session is
+  held.** A New York class on Sundays at 02:30 meets at 03:30 EDT (07:30Z) on
+  2026-03-08 and at 02:30 EDT (06:30Z) the Sunday after. The class keeps its
+  number of sessions and its dates (`projectPattern` in
+  `lib/booking/class-pattern.ts`).
+- **A time that happens twice means the first one.** A London class on Sundays
+  at 01:30 meets at 00:30Z (01:30 BST) on 2026-10-25, then 01:30Z (GMT) on
+  2026-11-01. A months plan whose end lands on a repeated time ends at its first
+  occurrence (`planEndOf` in `lib/booking/entitlement.ts`).
+- **A first session the expert picked is kept exactly as picked.** The class
+  create route builds the series with `seriesStartsFrom`, which keeps the picked
+  instant as session 1 even when it is the second 01:30 (01:30Z on 2031-10-26),
+  and resolves the rest of the series by the two rules above.
+- **A plan week runs from the first instant of its first day to the first
+  instant of the day after its seventh.** `dayStartInstant` gives that instant:
+  the transition itself where midnight is skipped, the first midnight where it
+  repeats. Checkout's first window (`firstCycleWindow`), the allocator's week
+  (`subscriptionEntitlement`), the week reminder (`planWeekStartsAt`), a weeks
+  plan's end (`weeksPlanEndOf`) and the calendar's day bounds (`dayRangeBounds`)
+  all use it. Example: a Santiago plan bought on Sun 2026-08-30 ends its first
+  week where Sun 2026-09-06 begins, 04:00Z (01:00 -03; local 00:00 is
+  skipped), so at 03:15Z a plan with one session left in that week may still
+  place it.
+
+`__tests__/booking/clock-change-rules.test.ts` pins every example above and runs
+them on UTC, Los Angeles and Kolkata hosts in child processes.
+
 ## Rules for new code
 
 1. Project a weekly row only through `weeklyRowIntervalsInRange`,
@@ -121,6 +158,9 @@ file other than the writers mentions `utcOffsetMinutes`.
    `weeklyRowLocalColumns` with the offset the UTC minutes were derived with), and
    carry all five through any path that recreates rows.
 3. Refuse a row without local columns and report it once per call; never per row.
+4. Resolve a class session time or a plan boundary only through `cellInstant`
+   or `dayStartInstant`, never through `fromZonedTime` or a host-local `Date`,
+   whose answer on a transition night depends on the machine's own zone.
 
 ## Deprecated & Superseded Approaches
 
@@ -132,6 +172,11 @@ file other than the writers mentions `utcOffsetMinutes`.
 - **The non-IST drift warning.** Weekly saves outside Asia/Kolkata used to report
   a Sentry warning as the signal that this work was due. It was removed with the
   flip.
+- **Host-zone resolution of class and plan times.** Class patterns, plan-week
+  boundaries and months plan ends were resolved with `fromZonedTime`, so a
+  skipped time landed an hour early (New York 02:30 became 01:30 EST), a
+  repeated time depended on the host's own zone, and a skipped midnight closed
+  a plan week on the previous evening. Replaced by `cellInstant`.
 - **Today's offset for the local columns.** The dual-write derived the local
   columns from the save-time offset, while the editor converted on 1970-01-01,
   which stored the wrong local hour for DST zones saved in summer.
