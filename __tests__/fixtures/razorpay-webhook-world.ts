@@ -119,6 +119,8 @@ const txStub = {
   payment: paymentApi,
   refund: refundApi,
   dispute: disputeApi,
+  // This world parks no capture.
+  parkedCapture: { findUnique: async () => null },
   consultantEarnings: holdStore.db.consultantEarnings,
   organizationEarnings: holdStore.db.organizationEarnings,
   earningsHold: holdStore.db.earningsHold,

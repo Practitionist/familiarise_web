@@ -102,6 +102,11 @@ import {
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import {
+  applyParkedCaptureRefund,
+  consoleNotesOf,
+  findParkedCapture,
+} from "@/lib/payments/operations/parked-capture-refund";
+import {
   resettleOwedOnLateSuccess,
   makeOwedRefundDue,
 } from "@/lib/payments/operations/refund-owed";
@@ -652,6 +657,19 @@ export async function handleRefundCreated(
         // A retried attempt must not inherit a bell staged by the aborted one.
         stagedNotification = null;
         unmatched = null;
+        // A refund of a parked capture is that capture's own, whatever row its order names.
+        const parked = providerPaymentId
+          ? await findParkedCapture(tx, providerPaymentId)
+          : null;
+        if (parked) {
+          await applyParkedCaptureRefund(tx, parked, {
+            gatewayRefundId: refundId,
+            amountMinor: amount,
+            status: mapGatewayRefundStatus(status),
+            ...consoleNotesOf(notes),
+          });
+          return;
+        }
         // Find the payment (B2C appointment path).
         //
         // #1353 — match on EITHER id. A refund webhook carries only the gateway's
