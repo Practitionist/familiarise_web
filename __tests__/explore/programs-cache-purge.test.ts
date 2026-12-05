@@ -124,6 +124,22 @@ jest.mock("../../lib/data/plan-details", () => ({
   fetchClassPlanDetail: jest.fn(),
 }));
 
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
+jest.mock("../../lib/storage/multipart-upload", () => ({
+  abortUserUploadsTx: jest.fn(async () => []),
+  releaseErasedUserUploads: jest.fn(async () => []),
+  retryErasedUserUploads: jest.fn(async () => []),
+}));
+jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
+  scrubMailFootprintTx: jest.fn(),
+}));
+jest.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: jest.fn(async () => []),
+  purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
+
 import "../fixtures/host-time-locks-free";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -138,6 +154,13 @@ import { PATCH as classArchive } from "@/app/api/plans/classes/[classPlanId]/rou
 import { PATCH as webinarArchive } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import { PUT as classInstancePut } from "@/app/api/bookings/classes/[classId]/route";
 import { DELETE as orgCatalogDelete } from "@/app/api/organizations/[orgId]/catalog/route";
+import {
+  ErasureBlockedByBookingsError,
+  purgePublicFootprint,
+  readPublicFootprint,
+  scrubUser,
+  type PublicFootprint,
+} from "@/lib/compliance/erasure/scrub-user";
 import { afterCollaborationEnded } from "@/lib/collaborators/ending";
 import type { EndedCollaboration } from "@/lib/collaborators/ending";
 
@@ -338,6 +361,96 @@ describe("an accepted co-host leaving changes the card", () => {
   });
 });
 
+describe("erasing a user clears the surfaces that showed them", () => {
+  const nobody: PublicFootprint = {
+    profileId: null,
+    orgSlugs: [],
+    hasReviews: false,
+  };
+  const pageOf = (slug: string) => `/explore/enterprise/organisations/${slug}`;
+
+  it.each([
+    ["an expert", { ...nobody, profileId: "cp-1" }, true, []],
+    ["a reviewer", { ...nobody, hasReviews: true }, true, []],
+    ["an org member", { ...nobody, orgSlugs: ["acme"] }, false, ["acme"]],
+    ["a learner nobody shows", nobody, false, []],
+  ])("%s", (_who, footprint, programs, orgs) => {
+    purgePublicFootprint(footprint);
+
+    expect(
+      mockPurge.revalidateTag.mock.calls.some(([tag]) => tag === "programs"),
+    ).toBe(programs);
+    for (const slug of orgs) {
+      expect(mockPurge.revalidatePath).toHaveBeenCalledWith(pageOf(slug));
+    }
+    if (!programs && orgs.length === 0) {
+      expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("reads the profile, org slugs and reviews the user still has", async () => {
+    const db = {
+      consultantProfile: {
+        findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }),
+      },
+      membership: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ organization: { slug: "acme" } }]),
+      },
+      consultantReview: { count: jest.fn().mockResolvedValue(2) },
+    };
+
+    expect(await readPublicFootprint(db as never, "user-1")).toEqual({
+      profileId: "cp-1",
+      orgSlugs: ["acme"],
+      hasReviews: true,
+    });
+  });
+
+  const erasable = {
+    id: "user-1",
+    email: "a@b.c",
+    erasedAt: null,
+    pseudonymousId: null,
+    razorpayCustomerId: null,
+    image: null,
+    profileDisplayImage: null,
+  };
+
+  it("purges nothing when the user does not exist", async () => {
+    const db = { user: { findUnique: jest.fn().mockResolvedValue(null) } };
+
+    await expect(scrubUser(db as never, "user-1")).rejects.toMatchObject({
+      httpStatus: 404,
+    });
+    expect(mockPurge.revalidateTag).not.toHaveBeenCalled();
+    expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("purges nothing when a booking stops the scrub and it rolls back", async () => {
+    const db = {
+      user: { findUnique: jest.fn().mockResolvedValue(erasable) },
+      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      payoutAccount: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest
+        .fn()
+        .mockRejectedValue(
+          new ErasureBlockedByBookingsError({
+            kind: "held",
+            held: {},
+          } as never),
+        ),
+    };
+
+    await expect(scrubUser(db as never, "user-1")).rejects.toBeInstanceOf(
+      ErasureBlockedByBookingsError,
+    );
+    expect(mockPurge.revalidateTag).not.toHaveBeenCalled();
+    expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
 describe("writes whose handlers need a whole checkout to run", () => {
   const read = (rel: string) =>
     readFileSync(join(process.cwd(), rel), "utf8").replace(/^\s*\/\/.*$/gm, "");
@@ -353,6 +466,23 @@ describe("writes whose handlers need a whole checkout to run", () => {
     "lib/collaborators/service.ts",
   ])("%s calls purgeProgramSurfaces", (rel) => {
     expect(read(rel)).toMatch(/\bpurgeProgramSurfaces\(\)/);
+  });
+
+  it("the scrub purges after its transaction, and the hard delete reads before and purges after", () => {
+    const scrub = read("lib/compliance/erasure/scrub-user.ts");
+    expect(
+      scrub.indexOf("purgePublicFootprint(await readPublicFootprint("),
+    ).toBeGreaterThan(
+      scrub.indexOf("await prisma.$transaction(async (tx) => {"),
+    );
+    const route = read("app/api/user/[id]/route.ts");
+    const at = (needle: string) => route.indexOf(needle);
+    expect(at("readPublicFootprint(prisma, id)")).toBeLessThan(
+      at("await prisma\n    .$transaction("),
+    );
+    expect(at("purgePublicFootprint(footprint)")).toBeGreaterThan(
+      at("ERASURE_BLOCKED_RETAINED_RECORDS"),
+    );
   });
 
   it("the helper clears the programs tag and the expert purge includes it", () => {

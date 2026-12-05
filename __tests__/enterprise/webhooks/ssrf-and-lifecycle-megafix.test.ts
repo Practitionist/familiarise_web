@@ -5,6 +5,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as Sentry from "@sentry/nextjs";
+import { revalidatePath } from "next/cache";
+
+// The scrub's purge needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
 
 // Digital product erasure has its own suite; these scrubs own no products.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
@@ -432,6 +439,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
           {
             id: "mem-erase-1",
             organizationId: "org-1",
+            organization: { slug: "org-one" },
             role: "EXPERT",
             status: "ACTIVE",
           },
@@ -447,6 +455,9 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
 
     await scrubUser(dbStub as never, "u-erase");
 
+    expect(revalidatePath).toHaveBeenCalledWith(
+      "/explore/enterprise/organisations/org-one",
+    );
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]).toMatchObject({
       eventType: "member.removed",
