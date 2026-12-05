@@ -22,6 +22,7 @@ import {
   capWeekSpans,
   clockChangeCollisions,
   midnightAutumn,
+  shortenedNight,
   midnightCollision,
   midnightReorder,
   santiagoWeek,
@@ -50,6 +51,7 @@ const EXPECTED = {
       starts: ["2027-03-28T01:30:00.000Z", "2027-04-04T00:30:00.000Z"],
       collisions: [
         {
+          kind: "moved",
           moved: { date: "2027-03-27", time: "23:30" },
           lands: { date: "2027-03-28", time: "00:30" },
           other: { date: "2027-03-28", time: "00:30" },
@@ -73,6 +75,42 @@ const EXPECTED = {
       collisions: [],
     },
   },
+  // Neither start moves, but the skipped hour between them puts them closer than
+  // they look: Nuuk Sat 22:30 (00:30Z) and Sun 01:00 (02:00Z) are 150 minutes
+  // apart on the wall clock and 90 apart in time; New York 01:30 EST (06:30Z) and
+  // 03:00 EDT (07:00Z) are 90 apart on the wall clock and 30 in time.
+  shortenedNight: {
+    nuuk: {
+      starts: ["2027-03-28T00:30:00.000Z", "2027-04-03T23:30:00.000Z"],
+      collisions: [
+        {
+          kind: "shortened",
+          earlier: { date: "2027-03-27", time: "22:30" },
+          later: { date: "2027-03-28", time: "01:00" },
+          shiftMinutes: 60,
+          at: "2027-03-28T02:00:00.000Z",
+        },
+      ],
+    },
+    newYork: {
+      starts: ["2027-03-14T06:30:00.000Z", "2027-03-21T05:30:00.000Z"],
+      collisions: [
+        {
+          kind: "shortened",
+          earlier: { date: "2027-03-14", time: "01:30" },
+          later: { date: "2027-03-14", time: "03:00" },
+          shiftMinutes: 60,
+          at: "2027-03-14T07:00:00.000Z",
+        },
+      ],
+    },
+    // 22:30 and 00:00 with two-hour sessions overlap on the wall clock too, so
+    // this is no clock-change collision; the allocator refuses the overlap on Save.
+    nuukWallOverlap: {
+      starts: ["2027-03-28T00:30:00.000Z", "2027-03-28T01:00:00.000Z"],
+      collisions: [],
+    },
+  },
   clockChangeCollisions: {
     // 02:30 moves to 03:30 EDT (07:30Z), onto the 03:30 row: reported, held once,
     // and the class takes the next Sunday instead.
@@ -80,6 +118,7 @@ const EXPECTED = {
       starts: ["2027-03-14T07:30:00.000Z", "2027-03-21T06:30:00.000Z"],
       collisions: [
         {
+          kind: "moved",
           moved: { date: "2027-03-14", time: "02:30" },
           lands: { date: "2027-03-14", time: "03:30" },
           other: { date: "2027-03-14", time: "03:30" },
@@ -93,6 +132,7 @@ const EXPECTED = {
       starts: ["2027-03-14T07:00:00.000Z", "2027-03-21T06:00:00.000Z"],
       collisions: [
         {
+          kind: "moved",
           moved: { date: "2027-03-14", time: "02:00" },
           lands: { date: "2027-03-14", time: "03:00" },
           other: { date: "2027-03-14", time: "03:30" },
@@ -267,4 +307,8 @@ it("orders sessions by instant across midnight before counting them", () => {
 it("reports a session the clock moves across midnight onto another row", () => {
   expect(midnightCollision()).toEqual(EXPECTED.midnightCollision);
   expect(midnightAutumn()).toEqual(EXPECTED.midnightAutumn);
+});
+
+it("reports two unmoved sessions that the skipped hour between them makes overlap", () => {
+  expect(shortenedNight()).toEqual(EXPECTED.shortenedNight);
 });

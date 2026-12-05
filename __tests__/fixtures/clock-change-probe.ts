@@ -241,8 +241,45 @@ export function midnightAutumn() {
   };
 }
 
+/** Rows on either side of a skipped hour, neither inside it. */
+export function shortenedNight() {
+  return {
+    nuuk: rowsFrom(
+      "America/Nuuk",
+      "2027-03-27",
+      [
+        [6, 22 * 60 + 30],
+        [0, 60],
+      ],
+      2,
+      120,
+    ),
+    newYork: rowsFrom(
+      "America/New_York",
+      "2027-03-14",
+      [
+        [0, 90],
+        [0, 180],
+      ],
+      2,
+      90,
+    ),
+    nuukWallOverlap: rowsFrom(
+      "America/Nuuk",
+      "2027-03-27",
+      [
+        [6, 22 * 60 + 30],
+        [0, 0],
+      ],
+      2,
+      120,
+    ),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    shortenedNight: shortenedNight(),
     midnightCollision: midnightCollision(),
     midnightAutumn: midnightAutumn(),
     midnightReorder: midnightReorder(),

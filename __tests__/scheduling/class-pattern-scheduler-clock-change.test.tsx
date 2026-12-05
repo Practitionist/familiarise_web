@@ -161,3 +161,34 @@ it("names both dates when the clock moves a session across midnight, and sends n
     "The clock change moves the Sat 27 Mar 23:30 session to Sun 28 Mar at 00:30, where it overlaps the Sun 28 Mar 00:30 session. Change one of the two times.";
   expect(refusal(notice)).toEqual(REFUSED);
 });
+
+it.each([
+  {
+    place: "Nuuk, across midnight",
+    rows: [
+      [6, 22 * 60 + 30],
+      [0, 60],
+    ] as [number, number][],
+    sessionMinutes: 120,
+    where: NUUK_SPRING,
+    notice:
+      "The clocks skip an hour between the Sat 27 Mar 22:30 session and the Sun 28 Mar 01:00 session, so they are closer together than they look and overlap. Change one of the two times.",
+  },
+  {
+    place: "New York, one day",
+    rows: [
+      [0, 90],
+      [0, 180],
+    ] as [number, number][],
+    sessionMinutes: 90,
+    where: NEW_YORK_SPRING,
+    notice:
+      "The clocks skip an hour between the Sun 14 Mar 01:30 session and the Sun 14 Mar 03:00 session, so they are closer together than they look and overlap. Change one of the two times.",
+  },
+])(
+  "says the skipped hour brings two unmoved sessions together ($place)",
+  ({ rows, sessionMinutes, where, notice }) => {
+    arrange({ ...where, rows, totalSessions: 2, sessionMinutes });
+    expect(refusal(notice)).toEqual(REFUSED);
+  },
+);
