@@ -71,6 +71,8 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 const MIN = 60_000;
+/** Names this run's left-behind orders apart from any other run's. */
+const seat0 = Date.now().toString(36);
 const gatewayReads = jest.fn(gatewayRest);
 gatewayKeysForSuite(gatewayReads as typeof fetch);
 
@@ -120,11 +122,19 @@ const verifyPollDoor = (seat: SeatHold) => verifyPoll(syncPollRequest(seat));
 
 const reconcileDoor = () => reconcilePaymentStatus();
 
-/** The order as the reconcile pass's closed-order arm finds it: closed by the sweep, its capture unrecorded. */
+/**
+ * The order as the reconcile pass's closed-order arm finds it: closed by the sweep, its capture unrecorded. The arm
+ * reads oldest first and a pass is bounded, so the order is closed 71 hours ago, inside the 72-hour window: it leads
+ * the arm's cohort whatever closed orders other suites left behind.
+ */
 async function reconcileClosedOrderDoor(seat: SeatHold) {
   await prisma.payment.update({
     where: { id: seat.order.id },
-    data: { paymentStatus: "EXPIRED" },
+    data: {
+      paymentStatus: "EXPIRED",
+      lastReconciledAt: null,
+      updatedAt: new Date(Date.now() - 71 * 60 * MIN),
+    },
   });
   await reconcilePaymentStatus();
 }
@@ -212,6 +222,38 @@ it.each([
     expect(readsOf(seat)).toBe(readsBefore);
   },
 );
+
+it("the closed-order arm reaches the order however many older closed orders other suites left behind", async () => {
+  const buyer = await seedSeatBuyer();
+  const leftBehind = Array.from({ length: 60 }, (_, i) => ({
+    id: `closed-left-behind-${seat0}-${i}`,
+    amount: BigInt(0),
+    originalAmount: BigInt(0),
+    paymentMethod: "card",
+    paymentIntent: `order_left_behind_${seat0}_${i}`,
+    paymentGateway: "RAZORPAY" as const,
+    paymentStatus: "EXPIRED" as const,
+    userId: buyer.userId,
+  }));
+  await prisma.payment.createMany({ data: leftBehind });
+  // Closed an hour ago: older than an order this case closes now, and inside the arm's 72-hour window.
+  await prisma.payment.updateMany({
+    where: { id: { in: leftBehind.map((p) => p.id) } },
+    data: { updatedAt: new Date(Date.now() - 60 * MIN) },
+  });
+  try {
+    const seat = await heldSeatPaidInUsd();
+
+    await reconcileClosedOrderDoor(seat);
+
+    await expectParkedForUsd(seat, "EXPIRED");
+  } finally {
+    await prisma.payment.updateMany({
+      where: { id: { in: leftBehind.map((p) => p.id) } },
+      data: { paymentStatus: "FAILED" },
+    });
+  }
+});
 
 it("a hold paid in USD still lapses on its own clock: the seat goes back on sale, nothing is refunded, and the capture stays parked", async () => {
   const seat = await heldSeatPaidInUsd();
