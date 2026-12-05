@@ -36,9 +36,7 @@ const GROUPS: CollapsibleSidebarGroup[] = [
   },
 ];
 
-// The prefetched set lives for the page view, so each case uses its own base.
-let caseId = 0;
-let base = "";
+const base = "/dashboard/consultee/c1";
 
 function Sidebar({ collapsed = false }: Readonly<{ collapsed?: boolean }>) {
   return (
@@ -79,8 +77,6 @@ const SURFACES = [
 const link = (name: string) => screen.getByRole("link", { name });
 
 beforeEach(() => {
-  caseId += 1;
-  base = `/dashboard/consultee/c${caseId}`;
   mockPrefetch.mockClear();
 });
 
@@ -104,17 +100,16 @@ describe.each(SURFACES)("%s", (_surface, Surface) => {
     expect(mockPrefetch).toHaveBeenCalledWith(`${base}/messages`);
   });
 
-  it("prefetches an href once per page view across hover, focus and touch", () => {
+  it("asks the router on every intent and leaves dedupe to its prefetch cache", () => {
     render(<Surface />);
     fireEvent.pointerEnter(link("Messages"));
-    fireEvent.pointerEnter(link("Messages"));
     fireEvent.focus(link("Messages"));
-    fireEvent.touchStart(link("Messages"));
-    expect(mockPrefetch).toHaveBeenCalledTimes(1);
-
     fireEvent.pointerEnter(link("Library"));
-    expect(mockPrefetch).toHaveBeenCalledTimes(2);
-    expect(mockPrefetch).toHaveBeenLastCalledWith(`${base}/library`);
+    expect(mockPrefetch.mock.calls).toEqual([
+      [`${base}/messages`],
+      [`${base}/messages`],
+      [`${base}/library`],
+    ]);
   });
 
   it("navigates on a click with no prior prefetch", () => {

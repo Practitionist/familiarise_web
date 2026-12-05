@@ -10,9 +10,6 @@ import {
   type TouchEvent,
 } from "react";
 
-/** Hrefs already prefetched on intent in this page view, shared by every nav. */
-const prefetchedOnIntent = new Set<string>();
-
 /** Runs the caller's handler, then `next`; keeps handlers a wrapper like Tooltip passes down. */
 const withIntent =
   <E,>(own: ((event: E) => void) | undefined, next: () => void) =>
@@ -27,9 +24,10 @@ type IntentPrefetchLinkProps = Omit<
 > & { href: string };
 
 /**
- * A <Link> that never prefetches by being visible: it prefetches its own route
- * once per page view, on pointer hover, keyboard focus or touch start. A click
- * with no prior prefetch navigates as usual.
+ * A <Link> that never prefetches by being visible: it asks the router to
+ * prefetch its route on pointer hover, keyboard focus or touch start. The
+ * router's prefetch cache skips a fresh entry and refetches an expired one.
+ * A click with no prior prefetch navigates as usual.
  */
 export const IntentPrefetchLink = forwardRef<
   HTMLAnchorElement,
@@ -39,11 +37,7 @@ export const IntentPrefetchLink = forwardRef<
   ref,
 ) {
   const router = useRouter();
-  const prefetchOnce = () => {
-    if (prefetchedOnIntent.has(href)) return;
-    prefetchedOnIntent.add(href);
-    router.prefetch(href);
-  };
+  const prefetch = () => router.prefetch(href);
   return (
     <Link
       {...rest}
@@ -52,12 +46,12 @@ export const IntentPrefetchLink = forwardRef<
       prefetch={false}
       onPointerEnter={withIntent<PointerEvent<HTMLAnchorElement>>(
         onPointerEnter,
-        prefetchOnce,
+        prefetch,
       )}
-      onFocus={withIntent<FocusEvent<HTMLAnchorElement>>(onFocus, prefetchOnce)}
+      onFocus={withIntent<FocusEvent<HTMLAnchorElement>>(onFocus, prefetch)}
       onTouchStart={withIntent<TouchEvent<HTMLAnchorElement>>(
         onTouchStart,
-        prefetchOnce,
+        prefetch,
       )}
     />
   );
