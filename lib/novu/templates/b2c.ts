@@ -633,7 +633,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "feedback",
     inApp: {
       subject: "New review",
-      body: '{{payload.reviewerName}} left a {{payload.rating}}-star review of {{payload.productTitle}}{% if payload.comment %}: "{{payload.comment | truncate: 140}}"{% endif %}',
+      body: "Your product {{payload.productTitle}} has a new review.",
       redirect: "productUrl",
     },
   },
@@ -645,7 +645,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "feedback",
     inApp: {
       subject: "Reply to your review",
-      body: '{{payload.sellerName}} replied to your review of {{payload.productTitle}}: "{{payload.reply | truncate: 140}}"',
+      body: "The seller replied to your review of {{payload.productTitle}}.",
       redirect: "productUrl",
     },
   },

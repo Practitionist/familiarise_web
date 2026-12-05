@@ -2,8 +2,13 @@ import type { Tx } from "@/lib/prisma";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
-import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
-import { reviewerDisplayName } from "@/lib/digital-products/review-display";
+import {
+  NOVU_WORKFLOWS,
+  notificationScope,
+  type ProductReviewReceivedPayload,
+  type ProductReviewReminderPayload,
+  type ProductReviewRepliedPayload,
+} from "@/lib/novu/workflows";
 import { digitalProductLibraryHref } from "@/lib/digital-products/constants";
 
 /** The product page, where a review and its reply are read. */
@@ -42,7 +47,10 @@ async function sellerUserIds(
   return [...new Set(managers.map((m) => m.userId))];
 }
 
-/** Inside the transaction that created the review: one bell to its seller. */
+/**
+ * Inside the transaction that created the review: one bell to its seller. The
+ * bell holds no rating, text or name, so a removal or an erasure leaves nothing behind in it.
+ */
 export async function stageProductReviewReceivedBell(
   tx: Tx,
   reviewId: string,
@@ -50,16 +58,12 @@ export async function stageProductReviewReceivedBell(
   const review = await tx.digitalProductReview.findUniqueOrThrow({
     where: { id: reviewId },
     select: {
-      rating: true,
-      body: true,
       buyerId: true,
-      buyer: { select: { name: true, erasedAt: true } },
       product: {
         select: {
           title: true,
           slug: true,
           organizationId: true,
-          organization: { select: { name: true } },
           consultantProfile: { select: { userId: true } },
         },
       },
@@ -72,21 +76,17 @@ export async function stageProductReviewReceivedBell(
     payload: {
       ...notificationScope(
         product.consultantProfile ? null : product.organizationId,
-        product.organization?.name,
       ),
       reviewId,
-      reviewerName: reviewerDisplayName(review.buyer),
-      rating: review.rating,
       productTitle: product.title,
-      ...(review.body ? { comment: review.body } : {}),
       productUrl: productUrl(product.slug),
-    },
+    } satisfies ProductReviewReceivedPayload,
     dedupeKey: `product-review-received:${reviewId}`,
     entityRef: `digital-product-review:${reviewId}`,
   });
 }
 
-/** Inside the transaction that wrote the first reply: one bell to the review's author. */
+/** Inside the transaction that wrote the first reply: one bell to the review's author, naming no one. */
 export async function stageProductReviewRepliedBell(
   tx: Tx,
   reviewId: string,
@@ -95,33 +95,19 @@ export async function stageProductReviewRepliedBell(
     where: { id: reviewId },
     select: {
       buyerId: true,
-      replyBody: true,
-      product: {
-        select: {
-          title: true,
-          slug: true,
-          organization: { select: { name: true } },
-          consultantProfile: { select: { user: { select: { name: true } } } },
-        },
-      },
+      product: { select: { title: true, slug: true } },
     },
   });
   const { product } = review;
-  const sellerName =
-    product.consultantProfile?.user.name ??
-    product.organization?.name ??
-    "The seller";
   return stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.PRODUCT_REVIEW_REPLIED,
     recipients: [review.buyerId],
     payload: {
       ...notificationScope(null),
       reviewId,
-      sellerName,
       productTitle: product.title,
-      reply: review.replyBody ?? "",
       productUrl: productUrl(product.slug),
-    },
+    } satisfies ProductReviewRepliedPayload,
     dedupeKey: `product-review-replied:${reviewId}`,
     entityRef: `digital-product-review:${reviewId}`,
   });
@@ -169,7 +155,7 @@ export async function stageProductReviewReminderBell(
       purchaseId: due.purchaseId,
       productTitle: due.title,
       libraryUrl: digitalProductLibraryHref(due) ?? productUrl(due.slug),
-    },
+    } satisfies ProductReviewReminderPayload,
     dedupeKey: `product-review-reminder:${due.productId}`,
     entityRef: `digital-product-purchase:${due.purchaseId}`,
   });

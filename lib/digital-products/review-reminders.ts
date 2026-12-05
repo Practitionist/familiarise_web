@@ -11,16 +11,20 @@ import {
   type DueReviewReminder,
 } from "@/lib/digital-products/review-notices";
 
-/** Purchases one run reminds at most; a longer backlog waits for the next day. */
+/** Purchases one run reminds at most; a longer backlog waits for the next hourly run. */
 export const REVIEW_REMINDER_BATCH = 200;
 /** The ticker aborts this job at 20 s, so no row starts past three quarters of the start budget (12 s). */
 const START_BUDGET_SHARE = 0.75;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How far past the 30-day bound a missed purchase is still counted, so history before the job is never touched. */
+const EXPIRED_LOOKBACK_MS = DAY_MS;
 
 export interface RemindProductReviewsResult {
   scanned: number;
   reminded: number;
   failed: number;
+  /** Purchases that passed the 30-day bound never reminded, stamped as skipped by this run. */
+  expired: number;
   /** Due purchases remain for the next run. */
   hasMore: boolean;
 }
@@ -54,9 +58,42 @@ function duePurchases(now: Date, take: number) {
 }
 
 /**
+ * Stamps as skipped the purchases that would have been due but passed the
+ * 30-day bound unreminded within the last day; answers how many.
+ */
+function skipExpiredPurchases(now: Date, take: number): Promise<number> {
+  const expiredBefore = new Date(
+    now.getTime() - REVIEW_REMINDER_MAX_DAYS * DAY_MS,
+  );
+  const expiredAfter = new Date(expiredBefore.getTime() - EXPIRED_LOOKBACK_MS);
+  return prisma.$executeRaw`
+    UPDATE "DigitalProductPurchase"
+    SET "reviewReminderSentAt" = ${now}, "updatedAt" = now()
+    WHERE "reviewReminderSentAt" IS NULL
+      AND "id" IN (
+        SELECT p."id"
+        FROM "DigitalProductPurchase" p
+        JOIN "DigitalProduct" d ON d."id" = p."productId"
+        JOIN "users" u ON u."id" = p."buyerId"
+        WHERE p."status" = 'SUCCEEDED'
+          AND p."reviewReminderSentAt" IS NULL
+          AND p."firstDownloadedAt" < ${expiredBefore}
+          AND p."firstDownloadedAt" >= ${expiredAfter}
+          AND d."takenDownAt" IS NULL
+          AND u."erasedAt" IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM "DigitalProductReview" r
+            WHERE r."productId" = p."productId" AND r."buyerId" = p."buyerId"
+          )
+        LIMIT ${take}
+      )`;
+}
+
+/**
  * Rings each buyer once to say they can rate a product they opened 5 to 30
  * days ago. Each purchase is stamped and its bell staged in one transaction;
- * the relay delivers the bells. Failures are reported once per run.
+ * the relay delivers the bells. A purchase that aged out unreminded is
+ * stamped as skipped and counted in `expired`. Failures are reported once per run.
  */
 export async function remindProductReviews(
   opts: { limit?: number; now?: Date } = {},
@@ -73,9 +110,16 @@ export async function remindProductReviews(
       const failures = createRunFailureReporter("digital-products");
       try {
         const outOfTime = startDeadlineShare(START_BUDGET_SHARE);
-        const due = await duePurchases(now, limit + 1);
         let reminded = 0;
         let failed = 0;
+        let expired = 0;
+        try {
+          expired = await skipExpiredPurchases(now, limit);
+        } catch (error) {
+          failed += 1;
+          failures.add("skipExpiredReviewReminders", error);
+        }
+        const due = await duePurchases(now, limit + 1);
         let hasMore = due.length > limit;
         for (const row of due.slice(0, limit)) {
           if (outOfTime()) {
@@ -98,6 +142,7 @@ export async function remindProductReviews(
           scanned: Math.min(due.length, limit),
           reminded,
           failed,
+          expired,
           hasMore,
         };
       } finally {

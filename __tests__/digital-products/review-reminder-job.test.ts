@@ -1,5 +1,5 @@
 /**
- * The review reminder is one registry job on the daily ticker, inside the
+ * The review reminder is one registry job on the hourly ticker, inside the
  * coverage check, and its window is 5 to 30 days after the first open.
  */
 import fs from "node:fs";
@@ -17,11 +17,11 @@ const registry = fs.readFileSync(
   "utf8",
 );
 
-it("is registered once, scheduled daily and covered", () => {
+it("is registered once, scheduled hourly and covered", () => {
   const slugs = registrySlugs(registry);
   expect(slugs.filter((slug) => slug === JOB)).toHaveLength(1);
   expect(TARGETS.filter((target) => target === JOB)).toHaveLength(1);
-  expect(TARGET_EVERY_MINUTES[JOB]).toBe(1440);
+  expect(TARGET_EVERY_MINUTES[JOB]).toBe(60);
   expect(checkJobCoverage({ registrySlugs: slugs })).toEqual([]);
 });
 

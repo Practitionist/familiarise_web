@@ -10,6 +10,7 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { EVENT_FAMILY, templateFor } from "@/lib/novu/templates";
+import { Liquid } from "liquidjs";
 
 const ROOT = path.join(__dirname, "..", "..");
 const PRODUCT_REVIEW_EVENTS = [
@@ -32,6 +33,39 @@ describe("product review bells", () => {
       );
     },
   );
+
+  it.each([
+    [
+      NOVU_WORKFLOWS.PRODUCT_REVIEW_RECEIVED,
+      "Your product Calm mornings has a new review.",
+    ],
+    [
+      NOVU_WORKFLOWS.PRODUCT_REVIEW_REPLIED,
+      "The seller replied to your review of Calm mornings.",
+    ],
+    [
+      NOVU_WORKFLOWS.PRODUCT_REVIEW_REMINDER,
+      "You can rate Calm mornings from your library.",
+    ],
+  ])("%s names only the product: %s", async (event, rendered) => {
+    const template = templateFor(event);
+    const text = `${template?.inApp.subject} ${template?.inApp.body}`;
+    expect([...text.matchAll(/payload\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "productTitle",
+    ]);
+    // A payload carrying a name, a rating or review text still renders none of them.
+    const payload = {
+      productTitle: "Calm mornings",
+      reviewerName: "Priya S.",
+      sellerName: "Asha Rao",
+      rating: 4,
+      comment: "Clear and short",
+      reply: "Thanks",
+    };
+    await expect(
+      new Liquid().parseAndRender(template?.inApp.body ?? "", { payload }),
+    ).resolves.toBe(rendered);
+  });
 
   it("reminds in one sentence that the buyer can rate the product", () => {
     expect(

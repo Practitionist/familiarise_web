@@ -240,8 +240,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   // Hourly: any 15-minute phase would push the busiest tick past the free slot.
   "reconcile-standalone-purchases": 60,
   "reconcile-digital-product-storage": 360,
-  // Daily at 06:50 UTC (12:20 IST), on a tick with two free slots.
-  "remind-product-reviews": 1440,
+  // Hourly (outside 03:xx UTC), so a backlog drains at the cap well inside the 30-day window.
+  "remind-product-reviews": 60,
   "auto-complete-appointments": 30,
   "detect-consultant-no-shows": 30,
   "alert-orphaned-payments": 15,
@@ -335,7 +335,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "retry-auto-refunds": 10,
   "reconcile-standalone-purchases": 45,
   "reconcile-digital-product-storage": 125,
-  "remind-product-reviews": 410,
+  "remind-product-reviews": 50,
   "auto-complete-appointments": 15,
   "detect-consultant-no-shows": 20,
   "reconcile-orphaned-payments": 10,
@@ -471,6 +471,8 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
     windowMinutes: 120,
   },
   "reconcile-stream-memberships": { startMinuteUtc: 0, windowMinutes: 180 },
+  // Every hour but 03:50 UTC, the one :50 tick with no free slot (the ops digest's).
+  "remind-product-reviews": { startMinuteUtc: 240, windowMinutes: 1380 },
   "stream-control-plane-drift": { startMinuteUtc: 75, windowMinutes: 60 },
   "prune-system-job-executions": DAILY_RETENTION,
   "prune-system-events": DAILY_RETENTION,

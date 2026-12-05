@@ -2304,7 +2304,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       manualRun: "inline",
     },
     idle: {
-      alwaysRun: "Due once a day; a probe would save at most 30 calls a month.",
+      alwaysRun:
+        "Hourly and bounded; its one read of due purchases is the probe.",
     },
     build: () =>
       cleanupRoute({
@@ -2320,8 +2321,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           reminded: r.reminded,
           failed: r.failed,
+          expired: r.expired,
           hasMore: r.hasMore,
         }),
+        // A purchase that aged out unreminded is a lost reminder, flagged once per run.
+        needsAttention: (r) => r.expired > 0,
         items: (r) => ({ processed: r.reminded, errors: r.failed }),
         failureMessage: "Failed to send product review reminders",
       }),

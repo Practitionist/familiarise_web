@@ -132,18 +132,17 @@ describe("a new review rings its seller", () => {
     });
     expect(written).toMatchObject({ outcome: "created" });
     const bells = await bellsTo(W.PRODUCT_REVIEW_RECEIVED, host.userId);
+    // Ids, the title and the link only: no rating, text or name outlives a removal or an erasure.
     expect(bells).toEqual([
       {
         recipients: [host.userId],
-        payload: expect.objectContaining({
+        payload: {
           scope: "personal",
           organizationId: null,
-          reviewerName: "Priya S.",
-          rating: 4,
+          reviewId: (written as { reviewId: string }).reviewId,
           productTitle: "Calm mornings",
-          comment: "Clear and short",
           productUrl: `/explore/products/${product.slug}`,
-        }),
+        },
       },
     ]);
   });
@@ -221,8 +220,13 @@ describe("a new review rings its seller", () => {
     expect([...rows[0].recipients].sort()).toEqual([owner, manager].sort());
     expect(rows[0].recipients).not.toContain(learner);
     expect(rows[0].recipients).not.toContain(suspended);
-    expect(rows[0].payload).toMatchObject({ scope: "org", rating: 2 });
-    expect(rows[0].payload).not.toHaveProperty("comment");
+    expect(rows[0].payload).toEqual({
+      scope: "org",
+      organizationId: org.id,
+      reviewId: expect.any(String),
+      productTitle: "Calm mornings",
+      productUrl: `/explore/products/${product.slug}`,
+    });
   });
 });
 
@@ -255,12 +259,13 @@ describe("the seller's first reply rings the review's author", () => {
     expect(bells).toEqual([
       {
         recipients: [buyer.userId],
-        payload: expect.objectContaining({
+        payload: {
           scope: "personal",
+          organizationId: null,
+          reviewId,
           productTitle: "Calm mornings",
-          reply: "Thanks, a longer edition is coming",
           productUrl: `/explore/products/${product.slug}`,
-        }),
+        },
       },
     ]);
   });
@@ -313,21 +318,22 @@ describe("the review reminder", () => {
     expect(bells).toEqual([
       {
         recipients: [buyer.userId],
-        payload: expect.objectContaining({
+        payload: {
           scope: "personal",
+          organizationId: null,
           purchaseId: purchase.id,
           productTitle: "Calm mornings",
           libraryUrl: expect.stringMatching(
             new RegExp(`^/dashboard|^/explore/products/${product.slug}$`),
           ),
-        }),
+        },
       },
     ]);
   });
 
   it.each([
     ["opened under 5 days ago", { openedDaysAgo: 4 }],
-    ["opened over 30 days ago", { openedDaysAgo: 31 }],
+    ["opened over 31 days ago", { openedDaysAgo: 32 }],
     ["already reminded", { remindedAt: new Date(Date.now() - DAY_MS) }],
     ["refunded", { status: "REFUNDED" as const }],
   ])("skips a purchase %s", async (_case, data) => {
@@ -371,6 +377,28 @@ describe("the review reminder", () => {
         bellsTo(W.PRODUCT_REVIEW_REMINDER, buyer.userId),
       ).resolves.toEqual([]);
     }
+  });
+
+  it("counts a purchase that passed 30 days unreminded once, as skipped, and rings nothing", async () => {
+    const { buyer, purchase } = await eligible({ openedDaysAgo: 30.5 });
+    const reviewed = await eligible({ openedDaysAgo: 30.5 });
+    await prisma.digitalProductReview.create({
+      data: {
+        productId: reviewed.product.id,
+        buyerId: reviewed.buyer.userId,
+        rating: 4,
+      },
+    });
+    const first = await remindProductReviews();
+    expect(first.expired).toBeGreaterThanOrEqual(1);
+    expect(await remindedAt(purchase.id)).not.toBeNull();
+    expect(await remindedAt(reviewed.purchase.id)).toBeNull();
+    const stamp = await remindedAt(purchase.id);
+    await remindProductReviews();
+    expect(await remindedAt(purchase.id)).toEqual(stamp);
+    await expect(
+      bellsTo(W.PRODUCT_REVIEW_REMINDER, buyer.userId),
+    ).resolves.toEqual([]);
   });
 
   it("rings once across two overlapping runs and a run the next day", async () => {

@@ -457,22 +457,17 @@ export type ReviewPayload = {
   dashboardUrl: string;
 };
 
-/** The seller side of a digital product, when a buyer reviews it; `productUrl` is its page. */
+/** The seller side of a digital product, when a buyer reviews it; `productUrl` is its page. Never a rating, text or name. */
 export type ProductReviewReceivedPayload = NotificationScope & {
   reviewId: string;
-  reviewerName: string;
-  rating: number;
   productTitle: string;
-  comment?: string;
   productUrl: string;
 };
 
-/** A review's author, when the seller first replies to it. */
+/** A review's author, when the seller first replies to it. Never the reply text or a name. */
 export type ProductReviewRepliedPayload = NotificationScope & {
   reviewId: string;
-  sellerName: string;
   productTitle: string;
-  reply: string;
   productUrl: string;
 };
 
