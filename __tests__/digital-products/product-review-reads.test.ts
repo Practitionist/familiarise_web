@@ -32,6 +32,8 @@ const card = (id: string) => ({
   pricePaise: 0,
   coverImagePath: null,
   _count: { assets: 1 },
+  publishedAt: new Date("2026-10-01T00:00:00Z"),
+  priceChanges: [],
   consultantProfile: {
     id: "cp_1",
     headline: null,
