@@ -17,6 +17,16 @@ import {
 /** Rupees with two decimals, for operator copy. */
 export const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 
+/** Every marker column as it reads once the marker is gone. */
+export const CLEARED_MARKER = {
+  refundOwedKey: null,
+  refundOwedPaise: null,
+  refundOwedReason: null,
+  refundOwedAt: null,
+  refundOwedAttempts: 0,
+  refundOwedNextAt: null,
+} as const;
+
 /** Failed drives after which an operator refunds by hand. */
 export const MAX_REFUND_OWED_ATTEMPTS = 3;
 

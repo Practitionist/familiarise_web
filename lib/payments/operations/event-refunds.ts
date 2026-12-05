@@ -1,6 +1,3 @@
-import { RefundStatus } from "@prisma/client";
-import { z } from "zod";
-
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
@@ -68,9 +65,13 @@ import { rupees } from "./owed-refund-failure";
 import {
   purposeRecorded,
   CLASS_END_UNRECORDED_PREFIX,
-  SEAT_SHARE_UNRECORDED_PREFIX,
   type PaymentRefund,
 } from "./refund-purpose";
+import {
+  LIVE_REFUND_STATUSES,
+  recordSeatShareRowsTx,
+  refundsLine,
+} from "./seat-share-row";
 
 /**
  * Whole-event refund: every attendee of a cancelled class or
@@ -800,13 +801,14 @@ export async function releasedSeatSharesTx(
 ): Promise<Map<string, ReleasedSeatShare>> {
   const shares = new Map<string, ReleasedSeatShare>();
   if (seats.length === 0) return shares;
-  // One share at a time per payment: a refund or marker change on one commits before these reads or waits for this commit.
+  // A refund row's foreign-key KEY SHARE waits on this FOR UPDATE; a refund reserved before it
+  // retries on this commit (Serializable), so the share and every refund see each other.
   await lockPaymentsTx(
     tx,
     seats.map((s) => s.payment.id),
   );
   const facts = await loadReleasedSeatFacts(tx, seats);
-  const unrecorded: UnrecordedSeatShare[] = [];
+  const unrecorded: Parameters<typeof recordSeatShareRowsTx>[1][number][] = [];
   const money: { paymentId: string; cause: string }[] = [];
   for (const seat of seats) {
     const paymentId = seat.payment.id;
@@ -833,13 +835,15 @@ export async function releasedSeatSharesTx(
       shares.set(paymentId, { kind: "none" });
     } else if (sized.kind === "unrecorded") {
       unrecorded.push({
-        paymentId,
-        appointmentId: seat.appointmentId,
-        cause: seat.cause,
+        row: {
+          paymentId,
+          appointmentId: seat.appointmentId,
+          cause: seat.cause,
+          undeliveredPaise: sized.undeliveredPaise,
+          bankFigurePaise: sized.bankFigurePaise,
+          balancePaise: sized.balancePaise,
+        },
         refunds: sized.refunds,
-        undeliveredPaise: sized.undeliveredPaise,
-        bankFigurePaise: sized.bankFigurePaise,
-        balancePaise: sized.balancePaise,
       });
       shares.set(paymentId, { kind: "parked" });
     } else {
@@ -852,7 +856,7 @@ export async function releasedSeatSharesTx(
       );
     }
   }
-  await reportUnrecordedSeatSharesTx(tx, unrecorded);
+  await recordSeatShareRowsTx(tx, unrecorded);
   // One unit, one obligation: an unpaid held top-up for a seat's own undelivered sessions is inside its share.
   await settleTopUpsIntoSeatSharesTx(tx, money, returnsUndeliveredSessionsOf);
   return shares;
@@ -983,11 +987,6 @@ type SeatSizing =
     }
   | { kind: "money"; amountPaise: number };
 
-const LIVE_REFUND_STATUSES: ReadonlySet<string> = new Set([
-  RefundStatus.SUCCEEDED,
-  RefundStatus.PENDING,
-]);
-
 /** One released seat's share from its facts, with nothing read or written: the one sizing every release door and the cancel preview share. */
 function sizeReleasedSeatFrom(
   args: ReleasedSeatArgs,
@@ -1091,98 +1090,6 @@ function sizeReleasedSeatFrom(
         : {}),
     }),
   };
-}
-
-type UnrecordedSeatShare = {
-  paymentId: string;
-  appointmentId: string;
-  cause: string;
-  refunds: PaymentRefund[];
-  undeliveredPaise: number;
-  bankFigurePaise: number;
-  balancePaise: number;
-};
-
-/** The refunds of a payment as the ops item lists them. */
-const refundsLine = (refunds: readonly PaymentRefund[]) =>
-  refunds
-    .map(
-      (r) =>
-        `${rupees(Number(r.amountPaise))} under ${r.dedupeKey ?? "no key"}`,
-    )
-    .join("; ");
-
-/** What a parked seat's ops item keeps of the first door that parked the payment. */
-const firstParkSchema = z.object({
-  cause: z.string(),
-  firstCause: z.string().optional(),
-  firstParkedAt: z.string().optional(),
-});
-
-/**
- * One ops item per payment for a released seat whose payment carries a refund
- * with no record of what it paid for: the facts a person sizes the refund on.
- * A later door that parks the same payment replaces the item with its own
- * facts, keeping the first door's cause and time; nothing is preset.
- */
-async function reportUnrecordedSeatSharesTx(
-  tx: Tx,
-  shares: readonly UnrecordedSeatShare[],
-): Promise<void> {
-  if (shares.length === 0) return;
-  const correlationIdOf = (paymentId: string) =>
-    `${SEAT_SHARE_UNRECORDED_PREFIX}${paymentId}`;
-  const seen = await tx.systemEvent.findMany({
-    where: {
-      correlationId: { in: shares.map((s) => correlationIdOf(s.paymentId)) },
-    },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, correlationId: true, context: true, createdAt: true },
-  });
-  const events: Parameters<typeof recordSystemEventsTx>[1][number][] = [];
-  for (const share of shares) {
-    const correlationId = correlationIdOf(share.paymentId);
-    const prior = seen.filter((e) => e.correlationId === correlationId);
-    const firstRow = prior[0];
-    const first = firstRow ? firstParkSchema.safeParse(firstRow.context) : null;
-    const firstPark =
-      firstRow && first?.success
-        ? {
-            firstCause: first.data.firstCause ?? first.data.cause,
-            firstParkedAt:
-              first.data.firstParkedAt ?? firstRow.createdAt.toISOString(),
-          }
-        : null;
-    const figure =
-      share.bankFigurePaise > 0
-        ? ` The bank took ${rupees(share.bankFigurePaise)} on a dispute.`
-        : "";
-    const earlier = firstPark
-      ? ` First parked by ${firstPark.firstCause} at ${firstPark.firstParkedAt}.`
-      : "";
-    events.push({
-      category: "PAYMENT",
-      severity: "WARN",
-      message: `Payment ${share.paymentId}: the seat was released (${share.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. Refunded so far: ${refundsLine(share.refunds)}. Undelivered when released: ${rupees(share.undeliveredPaise)}.${figure} Refundable balance: ${rupees(share.balancePaise)}.${earlier} Work out what is still owed and refund it by hand.`,
-      context: {
-        paymentId: share.paymentId,
-        appointmentId: share.appointmentId,
-        cause: share.cause,
-        undeliveredPaise: share.undeliveredPaise,
-        bankFigurePaise: share.bankFigurePaise,
-        balancePaise: share.balancePaise,
-        ...firstPark,
-      },
-      correlationId,
-    });
-  }
-  // One item per payment: the rows a door replaces go in one statement, the new ones in another.
-  if (seen.length > 0) {
-    await tx.systemEvent.deleteMany({
-      where: { id: { in: seen.map((e) => e.id) } },
-    });
-  }
-  await recordSystemEventsTx(tx, events);
 }
 
 /**
