@@ -91,6 +91,33 @@ it("a full ₹500 refund made at the gateway dashboard reverses the parked entry
   ).toBe(true);
 });
 
+it("a later report that a different refund failed leaves a refunded capture closed as it was", async () => {
+  const { payment } = await parkedRupeeCapture();
+  const refund = gatewayRefund(payment, SEAT_PRICE, "processed");
+  await deliverSigned(refundEventOf(payment, refund));
+  const closed = await prisma.parkedCapture.findUniqueOrThrow({
+    where: { gatewayPaymentId: payment.id },
+    select: { status: true, closedAt: true },
+  });
+
+  await deliverSigned(
+    refundEventOf(payment, gatewayRefund(payment, SEAT_PRICE, "failed")),
+  );
+
+  expect(
+    await prisma.parkedCapture.findUniqueOrThrow({
+      where: { gatewayPaymentId: payment.id },
+      select: { status: true, closedAt: true },
+    }),
+  ).toEqual(closed);
+  const closures = (await findingsOf(payment.id)).filter((f) =>
+    f.message.startsWith("GATEWAY_CAPTURE_REFUNDED"),
+  );
+  expect(closures).toHaveLength(1);
+  expect(closures[0].message).toContain(refund.id);
+  expect(await heldFor(payment.id)).toBe(0);
+});
+
 it("a refund that fails at the bank moves nothing: the ₹500 stays parked and the row stays listed", async () => {
   const { payment } = await parkedRupeeCapture();
   const created = gatewayRefund(payment, SEAT_PRICE, "pending");

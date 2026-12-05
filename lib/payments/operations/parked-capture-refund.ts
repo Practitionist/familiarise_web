@@ -65,6 +65,7 @@ const PARKED_SELECT = {
   amountMinor: true,
   refundedMinor: true,
   status: true,
+  closedAt: true,
 } as const;
 
 export function findParkedCapture(
@@ -119,7 +120,8 @@ function nextRefundStatus(
 /**
  * Records one gateway refund of a parked capture in the caller's Serializable transaction. The single commit point
  * is the row's compare-and-set on the status and refunded total it read; then the refund row, then, for an INR
- * capture whose refund succeeded, the reversal of its parked cash. The row closes when its refunds returned all of it.
+ * capture whose refund succeeded, the reversal of its parked cash. The row closes once, when its refunds first
+ * return all of it.
  */
 export async function applyParkedCaptureRefund(
   tx: Tx,
@@ -175,6 +177,8 @@ export async function applyParkedCaptureRefund(
     others.some((o) => o.status === RefundStatus.PENDING);
   let status: ParkedCaptureRow["status"] = pending ? "REFUND_PENDING" : "OPEN";
   if (refundedMinor === capture.amountMinor) status = "REFUNDED";
+  // The row closes once, when its refunds first return all of it; a later report keeps the closing facts.
+  const closes = status === "REFUNDED" && capture.status !== "REFUNDED";
 
   const moved = await tx.parkedCapture.updateMany({
     where: {
@@ -185,7 +189,8 @@ export async function applyParkedCaptureRefund(
     data: {
       status,
       refundedMinor,
-      closedAt: status === "REFUNDED" ? new Date() : null,
+      closedAt:
+        status === "REFUNDED" ? (closes ? new Date() : capture.closedAt) : null,
     },
   });
   if (moved.count !== 1) {
@@ -233,7 +238,7 @@ export async function applyParkedCaptureRefund(
       ],
     });
   }
-  if (status === "REFUNDED") {
+  if (closes) {
     const refundIds = [
       ...others
         .filter((o) => o.status === RefundStatus.SUCCEEDED)
