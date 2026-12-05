@@ -17,7 +17,10 @@ const iso = (starts: Date[]) => starts.map((start) => start.toISOString());
 
 function sundays(startDate: string, startMinutes: number, zone: string) {
   return iso(
-    projectPattern({ startDate, rows: [{ weekday: 0, startMinutes }], zone }, 2),
+    projectPattern(
+      { startDate, rows: [{ weekday: 0, startMinutes }], zone },
+      2,
+    ),
   );
 }
 

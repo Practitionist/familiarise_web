@@ -62,9 +62,13 @@ function probeOn(zone: string): unknown {
   );
 }
 
-it.each(HOSTS)("reads the same instants on a %s host", (zone) => {
-  expect(probeOn(zone)).toEqual(EXPECTED);
-}, 30_000);
+it.each(HOSTS)(
+  "reads the same instants on a %s host",
+  (zone) => {
+    expect(probeOn(zone)).toEqual(EXPECTED);
+  },
+  30_000,
+);
 
 describe("a weekly class pattern on a clock-change day", () => {
   const local = (starts: Date[], zone: string) =>
