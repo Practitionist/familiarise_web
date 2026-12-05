@@ -91,6 +91,7 @@ jest.mock("../../../lib/auth-helpers", () => {
 import { POST as refundToSource } from "../../../app/api/admin/refunds/parked-capture/route";
 import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
+import { readEntityTrace } from "../../../lib/backoffice/entity-trace";
 
 signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
@@ -576,6 +577,43 @@ describe("one console attempt at a time", () => {
       expect.objectContaining({ opsActionId: first.id }),
     ]);
   });
+});
+
+it("the trace of a capture no order names, opened by its gateway payment id, shows the capture, its refund and the admin who asked for it", async () => {
+  const { payment } = await parkedRupeeCapture();
+  gateway.answers = "processed";
+  const res = await click(payment.id);
+  const { opsActionId } = (await res.json()) as { opsActionId: string };
+
+  const trace = await readEntityTrace({
+    kind: "payment",
+    id: payment.id,
+    viewer: { userId: adminId, role: "ADMIN", seesSystemEvents: true },
+  });
+
+  expect(trace).not.toBeNull();
+  const statuses = trace?.rows.map((r) => r.status) ?? [];
+  expect(statuses).toEqual(
+    expect.arrayContaining([
+      "Capture parked: no booking can take it",
+      "Refund to source succeeded",
+      "Parked capture refunded in full",
+      "Console: refund.parked-capture",
+    ]),
+  );
+  expect(trace?.rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        source: "opsAction",
+        actor: expect.any(String),
+      }),
+      expect.objectContaining({
+        source: "refund",
+        detail: expect.stringContaining(`console action ${opsActionId}`),
+      }),
+    ]),
+  );
+  expect(await listedFor(payment.id)).toEqual([]);
 });
 
 describe("the door refuses before asking the gateway", () => {

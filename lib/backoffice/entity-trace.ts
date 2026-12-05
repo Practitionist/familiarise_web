@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   getBookingTimeline,
@@ -272,27 +273,75 @@ const PAYMENT_SELECT = {
   user: { select: { id: true, name: true, email: true } },
 } as const;
 
-async function readRootPayments(kind: EntityTrace["kind"], id: string) {
-  if (kind === "payment") {
-    const payment = await prisma.payment.findUnique({
-      where: { id },
-      select: {
-        ...PAYMENT_SELECT,
-        childPayments: {
-          select: PAYMENT_SELECT,
-          orderBy: { createdAt: "desc" },
-          take: TRACE_PAYMENT_CAP + 1,
-        },
+/** A payment with the side charges hanging off it, as a trace opened by a payment reads them. */
+function findPaymentRoot(id: string) {
+  return prisma.payment.findUnique({
+    where: { id },
+    select: {
+      ...PAYMENT_SELECT,
+      childPayments: {
+        select: PAYMENT_SELECT,
+        orderBy: { createdAt: "desc" },
+        take: TRACE_PAYMENT_CAP + 1,
       },
-      relationLoadStrategy: "join",
-    });
-    if (!payment) return null;
-    const { childPayments, ...root } = payment;
-    return {
-      appointmentId: root.appointmentId,
-      payments: [root, ...childPayments],
-      cap: TRACE_PAYMENT_CAP + 1,
-    };
+    },
+    relationLoadStrategy: "join",
+  });
+}
+
+type RootPayment = Omit<
+  NonNullable<Awaited<ReturnType<typeof findPaymentRoot>>>,
+  "childPayments"
+>;
+
+interface RootPayments {
+  appointmentId: string | null;
+  payments: RootPayment[];
+  cap: number;
+  /** The parked capture the trace was opened by; null for a trace opened by a payment or a booking. */
+  parkedGatewayPaymentId: string | null;
+}
+
+async function readPaymentRoot(id: string): Promise<RootPayments | null> {
+  const payment = await findPaymentRoot(id);
+  if (!payment) return null;
+  const { childPayments, ...root } = payment;
+  return {
+    appointmentId: root.appointmentId,
+    payments: [root, ...childPayments],
+    cap: TRACE_PAYMENT_CAP + 1,
+    parkedGatewayPaymentId: null,
+  };
+}
+
+/** A parked capture opened by its gateway payment id: its order's payment when it named one, else the capture alone. */
+async function readParkedCaptureRoot(
+  gatewayPaymentId: string,
+): Promise<RootPayments | null> {
+  if (!gatewayPaymentId.startsWith("pay_")) return null;
+  const parked = await prisma.parkedCapture.findUnique({
+    where: { gatewayPaymentId },
+    select: { paymentId: true },
+  });
+  if (!parked) return null;
+  const order = parked.paymentId
+    ? await readPaymentRoot(parked.paymentId)
+    : null;
+  return {
+    appointmentId: order?.appointmentId ?? null,
+    payments: order?.payments ?? [],
+    cap: order?.cap ?? TRACE_PAYMENT_CAP + 1,
+    parkedGatewayPaymentId: gatewayPaymentId,
+  };
+}
+
+/** The payments a trace starts from; a payment id that names no Payment may be a parked capture's gateway payment id. */
+async function readRootPayments(
+  kind: EntityTrace["kind"],
+  id: string,
+): Promise<RootPayments | null> {
+  if (kind === "payment") {
+    return (await readPaymentRoot(id)) ?? readParkedCaptureRoot(id);
   }
   const appointment = await prisma.appointment.findUnique({
     where: { id },
@@ -311,12 +360,9 @@ async function readRootPayments(kind: EntityTrace["kind"], id: string) {
     appointmentId: appointment.id,
     payments: appointment.payment,
     cap: TRACE_PAYMENT_CAP,
+    parkedGatewayPaymentId: null,
   };
 }
-
-type RootPayment = NonNullable<
-  Awaited<ReturnType<typeof readRootPayments>>
->["payments"][number];
 
 function paymentRows(p: RootPayment): TraceRow[] {
   const money = { amountPaise: p.amount, currency: p.currency };
@@ -459,65 +505,72 @@ export async function readEntityTrace(args: {
       )
     : [];
 
-  // A capture parked on one of these orders, with its refunds to source.
-  const parkedCaptures = hasPayments
-    ? await t.read(
-        "refund",
-        TRACE_ROW_CAP,
-        () =>
-          prisma.parkedCapture.findMany({
-            where: { paymentId: { in: P } },
-            orderBy: { createdAt: "desc" },
-            take,
-            select: {
-              id: true,
-              gatewayPaymentId: true,
-              currency: true,
-              amountMinor: true,
-              status: true,
-              closedAt: true,
-              createdAt: true,
-              refunds: {
-                orderBy: { createdAt: "asc" },
-                take: TRACE_ROW_CAP,
-                select: {
-                  id: true,
-                  gatewayRefundId: true,
-                  amountMinor: true,
-                  status: true,
-                  opsActionId: true,
-                  createdAt: true,
-                  updatedAt: true,
+  // A capture parked on one of these orders, or the one the trace was opened by, with its refunds to source.
+  const parkedWhere: Prisma.ParkedCaptureWhereInput[] = [
+    ...(hasPayments ? [{ paymentId: { in: P } }] : []),
+    ...(root.parkedGatewayPaymentId
+      ? [{ gatewayPaymentId: root.parkedGatewayPaymentId }]
+      : []),
+  ];
+  const parkedCaptures =
+    parkedWhere.length > 0
+      ? await t.read(
+          "refund",
+          TRACE_ROW_CAP,
+          () =>
+            prisma.parkedCapture.findMany({
+              where: { OR: parkedWhere },
+              orderBy: { createdAt: "desc" },
+              take,
+              select: {
+                id: true,
+                gatewayPaymentId: true,
+                currency: true,
+                amountMinor: true,
+                status: true,
+                closedAt: true,
+                createdAt: true,
+                refunds: {
+                  orderBy: { createdAt: "asc" },
+                  take: TRACE_ROW_CAP,
+                  select: {
+                    id: true,
+                    gatewayRefundId: true,
+                    amountMinor: true,
+                    status: true,
+                    opsActionId: true,
+                    createdAt: true,
+                    updatedAt: true,
+                  },
                 },
               },
-            },
-          }),
-        (c) => [
-          ...makeRow("refund", c.id, "parked", c.createdAt, {
-            status: "Capture parked: no booking can take it",
-            amountPaise: c.amountMinor,
-            currency: c.currency,
-            detail: `gateway ${c.gatewayPaymentId}`,
-          }),
-          ...c.refunds.flatMap((r) =>
-            makeRow("refund", r.id, "status", r.updatedAt, {
-              status: `Refund to source ${enumWords(r.status)}`,
-              amountPaise: r.amountMinor,
-              currency: c.currency,
-              detail: join([
-                `gateway ${r.gatewayRefundId}`,
-                r.opsActionId
-                  ? `console action ${r.opsActionId}`
-                  : "made at the gateway",
-              ]),
             }),
-          ),
-          ...makeRow("refund", c.id, "closed", c.closedAt, {
-            status: "Parked capture refunded in full",
-          }),
-        ],
-      )
-    : [];
+          (c) => [
+            ...makeRow("refund", c.id, "parked", c.createdAt, {
+              status: "Capture parked: no booking can take it",
+              amountPaise: c.amountMinor,
+              currency: c.currency,
+              detail: `gateway ${c.gatewayPaymentId}`,
+            }),
+            ...c.refunds.flatMap((r) =>
+              makeRow("refund", r.id, "status", r.updatedAt, {
+                status: `Refund to source ${enumWords(r.status)}`,
+                amountPaise: r.amountMinor,
+                currency: c.currency,
+                detail: join([
+                  `gateway ${r.gatewayRefundId}`,
+                  r.opsActionId
+                    ? `console action ${r.opsActionId}`
+                    : "made at the gateway",
+                ]),
+              }),
+            ),
+            ...makeRow("refund", c.id, "closed", c.closedAt, {
+              status: "Parked capture refunded in full",
+            }),
+          ],
+        )
+      : [];
   const parkedPaymentIds = parkedCaptures.map((c) => c.gatewayPaymentId);
 
   const disputes = hasPayments

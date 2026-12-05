@@ -435,15 +435,18 @@ const SOURCES: readonly AttentionSource[] = [
             ageMs: now.getTime() - c.createdAt.getTime(),
             attempts: null,
             lastError: parkedCaptureLine(c),
-            links: c.paymentId
-              ? [
-                  {
-                    label: "Payment",
-                    path: `payments/${encodeURIComponent(c.paymentId)}`,
-                  },
-                  tracePayment(c.paymentId),
-                ]
-              : [],
+            // The trace opens by the gateway payment id, which every parked capture has.
+            links: [
+              ...(c.paymentId
+                ? [
+                    {
+                      label: "Payment",
+                      path: `payments/${encodeURIComponent(c.paymentId)}`,
+                    },
+                  ]
+                : []),
+              tracePayment(c.gatewayPaymentId),
+            ],
             action: {
               kind: "parkedCaptureRefund",
               gatewayPaymentId: c.gatewayPaymentId,
