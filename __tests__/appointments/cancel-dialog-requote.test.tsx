@@ -165,3 +165,35 @@ describe("leaving a seat binds the click to the seat quote", () => {
     });
   });
 });
+
+describe("a leave with no quote loaded confirms nothing", () => {
+  it("keeps the confirm disabled and offers to load the quote again", async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    }) as unknown as typeof fetch;
+    const onConfirm = jest.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CancelConfirmationDialog
+          isOpen
+          onConfirm={onConfirm}
+          onCancel={jest.fn()}
+          title="Spanish B1"
+          consultant="Priya"
+          appointmentType="Class"
+          appointmentId="apt-1"
+          mode="leave"
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Load it again" }),
+    ).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: "Yes, Leave" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+});

@@ -612,10 +612,12 @@ function ExitSeriesButton({
 }: Readonly<{ label: string; control: ExitSeriesControl }>) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { data: preview, isLoading } = useSeatLeavePreview(
-    control.appointmentId,
-    { enabled: open, exit: true },
-  );
+  const {
+    data: preview,
+    isLoading,
+    isError,
+    refetch,
+  } = useSeatLeavePreview(control.appointmentId, { enabled: open, exit: true });
   const exit = async () => {
     setBusy(true);
     try {
@@ -654,6 +656,20 @@ function ExitSeriesButton({
                 {preview?.seated && !preview.refused && preview.paid && (
                   <SeatRefundLine preview={preview} />
                 )}
+                {isError && (
+                  <p className="text-sm">
+                    We couldn&apos;t load what leaving refunds just now. You can
+                    leave once it has loaded.{" "}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-sm"
+                      onClick={() => void refetch()}
+                    >
+                      Load it again
+                    </Button>
+                  </p>
+                )}
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -661,7 +677,10 @@ function ExitSeriesButton({
             <AlertDialogCancel disabled={busy}>Stay enrolled</AlertDialogCancel>
             <AlertDialogAction
               disabled={
-                busy || isLoading || (!!preview?.seated && preview.refused)
+                busy ||
+                isLoading ||
+                isError ||
+                (!!preview?.seated && preview.refused)
               }
               onClick={(e) => {
                 e.preventDefault();

@@ -142,8 +142,14 @@ export function CancelConfirmationDialog({
   // #1780 D-6 — leaving a seat quotes the seat under the same rule the
   // DELETE runs: refused inside the window, else what comes back.
   const seatPreviewEnabled = isOpen && !!appointmentId && isLeave;
-  const { data: seatPreview, isLoading: isSeatPreviewLoading } =
-    useSeatLeavePreview(appointmentId, { enabled: seatPreviewEnabled });
+  const {
+    data: seatPreview,
+    isLoading: isSeatPreviewLoading,
+    isError: isSeatPreviewError,
+    refetch: refetchSeatPreview,
+  } = useSeatLeavePreview(appointmentId, { enabled: seatPreviewEnabled });
+  // A leave confirms the quote it shows, so with none loaded there is nothing to confirm.
+  const seatQuoteMissing = isLeave && isSeatPreviewError;
   // The first figure shown this opening, so a server re-quote is named in the dialog.
   const [firstQuotedPaise, setFirstQuotedPaise] = useState<number | null>(null);
   const seatQuote = shownSeatQuote(seatPreview);
@@ -198,6 +204,24 @@ export function CancelConfirmationDialog({
           )}
           <SeatRefundLine preview={seatPreview} />
         </>
+      );
+    }
+    if (seatQuoteMissing) {
+      return (
+        <div className="space-y-1">
+          <p className="text-muted-foreground text-sm">
+            We couldn&apos;t load what leaving refunds just now. You can leave
+            once it has loaded.
+          </p>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0 text-sm"
+            onClick={() => void refetchSeatPreview()}
+          >
+            Load it again
+          </Button>
+        </div>
       );
     }
     return (
@@ -480,6 +504,7 @@ export function CancelConfirmationDialog({
               isLoading ||
               isPreviewLoading ||
               isSeatPreviewLoading ||
+              seatQuoteMissing ||
               seatRefused ||
               !!cancelRefusal
             }
