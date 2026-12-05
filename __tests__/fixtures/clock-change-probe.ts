@@ -25,8 +25,8 @@ function sundays(startDate: string, startMinutes: number, zone: string) {
   return iso(
     projectPattern(
       { startDate, rows: [{ weekday: 0, startMinutes }], zone },
-      2,
-    ),
+      { count: 2 },
+    ).starts,
   );
 }
 
@@ -112,8 +112,8 @@ function newYorkSpring(minutes: number[], count: number) {
         rows: minutes.map((startMinutes) => ({ weekday: 0, startMinutes })),
         zone: "America/New_York",
       },
-      count,
-    ),
+      { count },
+    ).starts,
   );
 }
 
@@ -125,8 +125,49 @@ export function springReorder() {
   };
 }
 
+/** A day's rows as `{ starts, collisions }` for `sessionMinutes`-long sessions. */
+function sundaysOn(
+  startDate: string,
+  zone: string,
+  minutes: number[],
+  sessionMinutes: number,
+) {
+  const { starts, collisions } = projectPattern(
+    {
+      startDate,
+      rows: minutes.map((startMinutes) => ({ weekday: 0, startMinutes })),
+      zone,
+    },
+    { count: 2, sessionMinutes },
+  );
+  return {
+    starts: iso(starts),
+    collisions: collisions.map(({ at, ...rest }) => ({
+      ...rest,
+      at: at.toISOString(),
+    })),
+  };
+}
+
+/**
+ * New York on Sun 14 Mar 2027 (02:00–03:00 skipped) and London on Sun 25 Oct
+ * 2026 (01:00–02:00 repeated): where moved times run into another row.
+ */
+export function clockChangeCollisions() {
+  const ny = "America/New_York";
+  const london = "Europe/London";
+  return {
+    springSame: sundaysOn("2027-03-14", ny, [150, 210], 30),
+    springOverlap: sundaysOn("2027-03-14", ny, [120, 210], 90),
+    autumnAdjacent: sundaysOn("2026-10-25", london, [60, 90], 30),
+    autumnAcross: sundaysOn("2026-10-25", london, [90, 120], 30),
+    autumnLong: sundaysOn("2026-10-25", london, [60, 120], 60),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    clockChangeCollisions: clockChangeCollisions(),
     springReorder: springReorder(),
     searchDaySpans: searchDaySpans(),
     capWeekSpans: capWeekSpans(),

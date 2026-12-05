@@ -87,3 +87,23 @@ it("keeps the earlier session when one is left: 03:00 EDT, not the moved 02:30",
   save();
   expect(sentSlots()).toEqual(["2027-03-14T07:00:00.000Z"]);
 });
+
+it("names a collision, blocks Save and never sends the same time twice", () => {
+  // 02:30 moves to 03:30 EDT, where the 03:30 row already is.
+  renderSundays(150, 210, 2);
+  expect(
+    screen.getByText(
+      "On Sun 14 Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that day: the 02:30 session would move to 03:30 and run into the 03:30 session. Change one of the two times.",
+    ),
+  ).toBeInTheDocument();
+  const listed = screen
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+  expect(new Set(listed).size).toBe(listed.length);
+  const button = screen.getByRole("button", {
+    name: /^Schedule \d+ sessions$/,
+  });
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(fetchMock).not.toHaveBeenCalled();
+});

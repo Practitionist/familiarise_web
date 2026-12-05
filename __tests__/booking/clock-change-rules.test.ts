@@ -20,6 +20,7 @@ import { planEndOf } from "@/lib/booking/entitlement";
 import {
   capDaySpans,
   capWeekSpans,
+  clockChangeCollisions,
   santiagoWeek,
   searchDaySpans,
   springReorder,
@@ -34,6 +35,49 @@ const PROBE = `
 `;
 
 const EXPECTED = {
+  clockChangeCollisions: {
+    // 02:30 moves to 03:30 EDT (07:30Z), onto the 03:30 row: reported, held once,
+    // and the class takes the next Sunday instead.
+    springSame: {
+      starts: ["2027-03-14T07:30:00.000Z", "2027-03-21T06:30:00.000Z"],
+      collisions: [
+        {
+          date: "2027-03-14",
+          movedFrom: "02:30",
+          movedTo: "03:30",
+          other: "03:30",
+          at: "2027-03-14T07:30:00.000Z",
+        },
+      ],
+    },
+    // 90-minute sessions: 02:00 moves to 03:00 EDT and runs to 04:30, past the 03:30 start.
+    springOverlap: {
+      starts: ["2027-03-14T07:00:00.000Z", "2027-03-21T06:00:00.000Z"],
+      collisions: [
+        {
+          date: "2027-03-14",
+          movedFrom: "02:00",
+          movedTo: "03:00",
+          other: "03:30",
+          at: "2027-03-14T07:00:00.000Z",
+        },
+      ],
+    },
+    // A repeated time takes its first occurrence, which only pulls it earlier:
+    // two rows never land closer than they are on the wall clock.
+    autumnAdjacent: {
+      starts: ["2026-10-25T00:00:00.000Z", "2026-10-25T00:30:00.000Z"],
+      collisions: [],
+    },
+    autumnAcross: {
+      starts: ["2026-10-25T00:30:00.000Z", "2026-10-25T02:00:00.000Z"],
+      collisions: [],
+    },
+    autumnLong: {
+      starts: ["2026-10-25T00:00:00.000Z", "2026-10-25T02:00:00.000Z"],
+      collisions: [],
+    },
+  },
   // Sun 14 Mar 2027 in New York: 03:00 EDT (07:00Z) comes before the moved 02:30 (07:30Z).
   springReorder: {
     one: ["2027-03-14T07:00:00.000Z"],
@@ -104,13 +148,13 @@ describe("a weekly class pattern on a clock-change day", () => {
 
   it("moves a skipped time forward by the gap and keeps the session and its date", () => {
     const zone = "America/New_York";
-    const starts = projectPattern(
+    const { starts } = projectPattern(
       {
         startDate: "2026-03-08",
         rows: [{ weekday: 0, startMinutes: 150 }],
         zone,
       },
-      2,
+      { count: 2 },
     );
     expect(local(starts, zone)).toEqual([
       "Sun 08 Mar 03:30",
@@ -119,13 +163,13 @@ describe("a weekly class pattern on a clock-change day", () => {
   });
 
   it("reads a repeated time as its first occurrence", () => {
-    const starts = projectPattern(
+    const { starts } = projectPattern(
       {
         startDate: "2026-10-25",
         rows: [{ weekday: 0, startMinutes: 90 }],
         zone: "Europe/London",
       },
-      2,
+      { count: 2 },
     );
     expect(starts.map((start) => start.toISOString())).toEqual(
       EXPECTED.londonOverlap,
@@ -172,4 +216,8 @@ it("searches a typed date from its first instant to the next day's", () => {
 
 it("takes a day's sessions in time order before counting them", () => {
   expect(springReorder()).toEqual(EXPECTED.springReorder);
+});
+
+it("reports a moved session that runs into another row, and holds only one", () => {
+  expect(clockChangeCollisions()).toEqual(EXPECTED.clockChangeCollisions);
 });

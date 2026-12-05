@@ -91,17 +91,52 @@ export const PATTERN_PROBLEM_COPY: Record<PatternProblem, string> = {
 };
 
 /**
- * The first `count` starts of the pattern from its start date, in time order.
- * A start in the past or before `notBeforeMs` is skipped rather than counted,
- * so the class still gets `count` sessions.
+ * Two rows of one day the wall clock keeps apart but a clock change runs
+ * together: the moved session would overlap the other, so only one is held.
+ */
+export interface PatternCollision {
+  /** The local date both fall on, `yyyy-MM-dd`. */
+  date: string;
+  /** The time entered for the session the clocks moved, and where it lands ("02:30" → "03:30"). */
+  movedFrom: string;
+  movedTo: string;
+  /** The time entered for the session it runs into. */
+  other: string;
+  /** Where the moved session would start. */
+  at: Date;
+}
+
+export interface PatternProjection {
+  starts: Date[];
+  collisions: PatternCollision[];
+}
+
+export interface ProjectOptions {
+  count: number;
+  /** Session length; two sessions of one day collide when their windows overlap. */
+  sessionMinutes?: number;
+  /** Starts before this are skipped rather than counted. */
+  notBeforeMs?: number;
+}
+
+function timeLabel(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The first `count` starts of the pattern from its start date, in time order,
+ * with every clock-change collision met on the way. A start in the past or
+ * before `notBeforeMs` is skipped rather than counted, and so is the later
+ * session of a collision, so the class still gets `count` sessions.
  */
 export function projectPattern(
   pattern: ClassPattern,
-  count: number,
-  notBeforeMs = 0,
-): Date[] {
+  { count, sessionMinutes = 30, notBeforeMs = 0 }: ProjectOptions,
+): PatternProjection {
   const [y, m, d] = pattern.startDate.split("-").map(Number);
+  const sessionMs = sessionMinutes * 60_000;
   const starts: Date[] = [];
+  const collisions: PatternCollision[] = [];
   for (
     let offset = 0;
     offset < MAX_DAYS_SCANNED && starts.length < count;
@@ -110,26 +145,70 @@ export function projectPattern(
     // A local-noon date only names the calendar day; its fields are read, never its instant.
     const day = new Date(y, m - 1, d + offset, 12);
     // A skipped time moves forward and can pass a later row, so order the day by instant.
-    const dayStarts = pattern.rows
+    const resolved = pattern.rows
       .filter((row) => row.weekday === day.getDay())
-      .map((row) =>
-        cellInstant(
+      .map((row) => ({
+        entered: row.startMinutes,
+        start: cellInstant(
           day,
           Math.floor(row.startMinutes / 60),
           row.startMinutes % 60,
           pattern.zone,
         ),
-      )
-      .sort((a, b) => a.getTime() - b.getTime());
-    for (const start of dayStarts) {
+      }))
+      .sort(
+        (a, b) =>
+          a.start.getTime() - b.start.getTime() || a.entered - b.entered,
+      );
+    const held: typeof resolved = [];
+    for (const session of resolved) {
       if (starts.length >= count) break;
+      const ms = session.start.getTime();
       // The allocator holds only whole UTC half-hours.
-      if (start.getTime() % ATOM_MS !== 0) continue;
-      if (start.getTime() < notBeforeMs) continue;
-      starts.push(start);
+      if (ms % ATOM_MS !== 0) continue;
+      if (ms < notBeforeMs) continue;
+      // Apart on the wall clock, overlapping once resolved: only a clock change does that.
+      const runsInto = held.find(
+        (other) =>
+          Math.abs(other.entered - session.entered) >= sessionMinutes &&
+          Math.abs(other.start.getTime() - ms) < sessionMs,
+      );
+      if (runsInto) {
+        const landed = (s: typeof session) =>
+          formatInViewerZone(s.start, pattern.zone, "HH:mm");
+        const moved =
+          landed(session) === timeLabel(session.entered) ? runsInto : session;
+        const other = moved === session ? runsInto : session;
+        collisions.push({
+          date: formatInViewerZone(moved.start, pattern.zone, "yyyy-MM-dd"),
+          movedFrom: timeLabel(moved.entered),
+          movedTo: landed(moved),
+          other: timeLabel(other.entered),
+          at: moved.start,
+        });
+        continue;
+      }
+      held.push(session);
+      starts.push(session.start);
     }
   }
-  return starts;
+  return { starts, collisions };
+}
+
+function minutesOf(label: string): number {
+  const [h, m] = label.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** What the host reads for a collision: the date, both times, and why. */
+export function patternCollisionCopy(
+  collision: PatternCollision,
+  zone: string,
+): string {
+  const shift = minutesOf(collision.movedTo) - minutesOf(collision.movedFrom);
+  const by = shift === 60 ? "an hour" : `${shift} minutes`;
+  const date = formatInViewerZone(collision.at, zone, "EEE d MMM yyyy");
+  return `On ${date} the clocks go forward ${by}, so ${collision.movedFrom} doesn't exist that day: the ${collision.movedFrom} session would move to ${collision.movedTo} and run into the ${collision.other} session. Change one of the two times.`;
 }
 
 /** The 30-minute atom starts the allocator takes for these sessions. */
@@ -163,7 +242,7 @@ export function seriesStartsFrom(
   const [hours, minutes] = formatInViewerZone(first, zone, "HH:mm")
     .split(":")
     .map(Number);
-  const starts = projectPattern(
+  const { starts } = projectPattern(
     {
       startDate: formatInViewerZone(first, zone, "yyyy-MM-dd"),
       rows: Array.from({ length: perWeek }, (_, i) => ({
@@ -172,7 +251,7 @@ export function seriesStartsFrom(
       })),
       zone,
     },
-    count,
+    { count },
   );
   const wall = (at: Date) => formatInViewerZone(at, zone, "yyyy-MM-dd HH:mm");
   return starts.length > 0 && wall(starts[0]) === wall(first)
