@@ -207,19 +207,29 @@ async function patchBalanceAlerts(
   }
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+/**
+ * The top-up's state, or null while nothing readable says it settled. No read failure is a verdict
+ * (no answer, a 5xx, a cut or unreadable body): the caller keeps waiting. An abort still stops it.
+ */
 async function fetchTopUpStatus(
   orgId: string,
   topUpId: string,
 ): Promise<TopUpSnapshot | null> {
-  const res = await fetch(
-    `/api/organizations/${orgId}/billing-account/wallet/top-ups/${topUpId}`,
-  );
-  if (!res.ok) return null;
-  // A cut or unreadable answer settles nothing; the caller keeps waiting.
-  const parsed = topUpStatusResponseSchema.safeParse(
-    await res.json().catch(() => null),
-  );
-  return parsed.success ? parsed.data.topUp : null;
+  try {
+    const res = await fetch(
+      `/api/organizations/${orgId}/billing-account/wallet/top-ups/${topUpId}`,
+    );
+    if (!res.ok) return null;
+    const parsed = topUpStatusResponseSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data.topUp : null;
+  } catch (readFailure) {
+    if (isAbortError(readFailure)) throw readFailure;
+    return null;
+  }
 }
 
 /** Drives the server-side confirmation from the Checkout response; the webhook stays the backstop. */
@@ -388,6 +398,10 @@ export function WalletTab({
         return { result, outcome: "settled", settled };
       }
       return { result, outcome: "pending", settled: null };
+    },
+    // An abort is the page's own doing: nothing is shown and nothing is left to pay with.
+    onError: (error) => {
+      if (isAbortError(error)) setShowBuy(false);
     },
     onSuccess: (data) => {
       setShowBuy(false);
@@ -679,7 +693,7 @@ export function WalletTab({
                 wallet credit is added once payment is captured.
               </p>
             </div>
-            {topUpMutation.isError && (
+            {topUpMutation.isError && !isAbortError(topUpMutation.error) && (
               <p className="text-sm text-red-600">
                 {topUpMutation.error instanceof Error
                   ? topUpMutation.error.message
