@@ -144,7 +144,7 @@ A refund returns what the buyer paid. The credit note is proportional to the inv
 
 ## Findings for the owner, not part of this design
 
-- **A referee whose first paid purchase is a product may lose the welcome discount.** The referral branch counts any earlier successful payment, and a product sale creates one. The own-link fee work is confirming this in code; the answer belongs with P1.
+- **A referee whose first paid purchase is a product loses the welcome discount.** Confirmed in code while building the own-link fee. The referral branch of `resolveSource()` in `lib/referrals/attribution.ts` counts any earlier successful payment, and a product sale creates one, which stays counted even after a refund. So a later first booking is priced as a marketplace sale, the referee gets no welcome discount and the referrer gets nothing. A referred expert's first product sale likewise never qualifies their own referral. The answer belongs with P1.
 - **A full cash refund of an order partly paid with referral credits credits less than the invoice total.** The invoice total includes the credits; the credit note is sized from the cash refunded. The CA should say whether the remainder needs its own credit note.
 - **The seed codes have no use limit, no expiry and no cap of their own.** The platform floor still bounds each use. `.claude/skills/go-live/SKILL.md` says to deactivate them; `docs/finance/70-operations/07-go-live-checklist.md` has no matching line.
 
