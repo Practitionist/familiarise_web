@@ -56,6 +56,7 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
   if (!isEventIdFormat(webinarPlanId)) return null;
   const now = new Date();
   const plan = await prisma.webinarPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: webinarPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
@@ -129,6 +130,7 @@ export async function fetchClassPlanDetail(classPlanId: string) {
   if (!isEventIdFormat(classPlanId)) return null;
   const now = new Date();
   const plan = await prisma.classPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: classPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
@@ -233,6 +235,7 @@ const planOwnerSelect = {
 export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
   if (!isEventIdFormat(subscriptionPlanId)) return null;
   const plan = await prisma.subscriptionPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: subscriptionPlanId,
       // #781 §B — a soft-deleted owner takes the plan off public surfaces.
@@ -270,6 +273,7 @@ export const getPlanBuyBlockedFor = cache(
 export async function fetchConsultationPlanDetail(consultationPlanId: string) {
   if (!isEventIdFormat(consultationPlanId)) return null;
   const plan = await prisma.consultationPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: consultationPlanId,
       consultantProfile: { deletedAt: null },
