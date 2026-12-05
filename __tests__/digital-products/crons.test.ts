@@ -152,6 +152,7 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
     orderId: "order_cap",
     notes: { type: "digital_product_purchase" },
     amountPaise: 59_000,
+    currency: "INR",
     gatewayPaymentId: "pay_1",
   });
   expect(dpUpdate).toHaveBeenCalledWith({

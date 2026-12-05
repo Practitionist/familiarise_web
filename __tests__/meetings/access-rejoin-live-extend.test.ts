@@ -79,8 +79,12 @@ jest.mock("../../lib/stream-client", () => ({
 jest.mock("../../lib/stream/access-revocation", () => ({
   fenceSeatGrants: jest.fn(async () => ({ verified: true, lost: [] })),
 }));
+const mockDisputeFindFirst = jest.fn(
+  async (..._a: unknown[]): Promise<{ id: string } | null> => null,
+);
 jest.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
+    dispute: { findFirst: (...a: unknown[]) => mockDisputeFindFirst(...a) },
     consentArtifact: { findFirst: jest.fn() },
     platformVideoConfig: { findUnique: jest.fn().mockResolvedValue(null) },
     meeting: {
@@ -294,6 +298,33 @@ describe("DPDP consent gate in resolveMeetingAccess", () => {
     );
     expect(access.hasAccess).toBe(true);
     expect(access.role).toBe("host");
+  });
+});
+
+describe("a seat whose own payment is under a bank dispute", () => {
+  afterEach(() => mockDisputeFindFirst.mockResolvedValue(null));
+
+  it("cannot join its class or webinar until the bank decides; a 1:1 learner still can", async () => {
+    mockUserFindUnique.mockResolvedValue({ consultantProfileId: null });
+    mockDisputeFindFirst.mockResolvedValue({ id: "dispute-1" });
+
+    mockMeetingFindUnique.mockResolvedValue(
+      makeLiveMeetingRow({ appointmentType: "WEBINAR" }),
+    );
+    const seat = await resolveMeetingAccess("occurrence-slot-1", "user-seat");
+    expect(seat).toMatchObject({ hasAccess: false, reason: "unauthorized" });
+    expect(seat.message).toMatch(/dispute/i);
+    expect(mockDisputeFindFirst.mock.calls[0][0]).toMatchObject({
+      where: { payment: { userId: "user-seat" } },
+    });
+
+    mockDisputeFindFirst.mockClear();
+    mockMeetingFindUnique.mockResolvedValue(
+      makeLiveMeetingRow({ hostProfileId: "cp-someone-else" }),
+    );
+    const learner = await resolveMeetingAccess("occurrence-slot-1", "user-1");
+    expect(learner.hasAccess).toBe(true);
+    expect(mockDisputeFindFirst).not.toHaveBeenCalled();
   });
 });
 

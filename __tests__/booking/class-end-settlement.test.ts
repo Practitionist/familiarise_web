@@ -129,13 +129,14 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
   });
 });
 
-describe("occurrenceRefundsPaise reads the class-end prefix", () => {
-  it("counts a class-end refund as sessions already returned on the payment", async () => {
+describe("occurrenceRefundsPaise counts a class-end refund", () => {
+  it("counts a class-end refund as sessions already returned on the payment, from the payment's live refunds", async () => {
     const findMany = jest.fn(async () => [
       {
         paymentId: "pay-a",
         dedupeKey: "class-end:cls-1:pay:pay-a",
         amountPaise: 2_000,
+        metadata: null,
       },
     ]);
     const total = await occurrenceRefundsPaise(
@@ -144,10 +145,11 @@ describe("occurrenceRefundsPaise reads the class-end prefix", () => {
     );
     expect(total).toBe(2_000);
     const calls = findMany.mock.calls as unknown as [
-      { where: { OR: { dedupeKey: { startsWith: string } }[] } },
+      { where: { paymentId: unknown; status: unknown } },
     ][];
-    expect(calls[0][0].where.OR).toContainEqual({
-      dedupeKey: { startsWith: "class-end:" },
+    expect(calls[0][0].where).toMatchObject({
+      paymentId: { in: ["pay-a"] },
+      status: { in: ["SUCCEEDED", "PENDING"] },
     });
   });
 });
@@ -214,23 +216,22 @@ function classDb(count: number) {
   return { db: db as unknown as PrismaLike, payments, reads };
 }
 
-it("classSeriesLedgers gives every seat its per-seat ledger in five reads, for 1 seat or 50", async () => {
+it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1 seat or 50", async () => {
   const one = classDb(1);
   await classSeriesLedgers("cls-1", one.db);
   const fifty = classDb(50);
   const ledgers = await classSeriesLedgers("cls-1", fifty.db);
-  expect(one.reads()).toBe(5);
-  expect(fifty.reads()).toBe(5);
+  expect(one.reads()).toBe(4);
+  expect(fifty.reads()).toBe(4);
   for (const [i, p] of fifty.payments.entries()) {
     const seat = {
       appointmentId: p.appointmentId,
       createdAt: p.createdAt,
       sessionsPurchased: i % 4 === 0 ? null : 10,
     };
-    expect(ledgers.get(p.id)).toEqual({
-      ...(await seatLedger(fifty.db, seat, p.amount)),
-      occRefundedPaise: i % 5 === 0 ? 1_000 : 0,
-    });
+    expect(ledgers.get(p.id)).toEqual(
+      await seatLedger(fifty.db, seat, p.amount),
+    );
   }
 });
 
@@ -295,19 +296,31 @@ function fakeTx(opts: {
       ),
     },
     refund: {
-      findMany: jest.fn(async (args: { where: { dedupeKey?: unknown } }) => {
-        const key = args.where.dedupeKey as { startsWith?: string } | undefined;
-        if (key?.startsWith?.startsWith("class-end:cls-1:")) {
-          return opts.classEndRefunds ?? [];
-        }
-        return [];
-      }),
+      // The class-end snapshot reads every refund of the seats' payments under the lock: its own, and a support remedy's.
+      findMany: jest.fn(async () => [
+        ...(opts.classEndRefunds ?? []).map((r) => ({
+          ...r,
+          dedupeKey: `class-end:cls-1:pay:${r.paymentId}`,
+          status: "SUCCEEDED",
+          metadata: null,
+        })),
+        ...opts.seats.flatMap((seat) =>
+          seat.refunds.map((r) => ({
+            ...r,
+            paymentId: seat.id,
+            dedupeKey: `case-recommendation:case-1:pay:${seat.id}`,
+            metadata: null,
+          })),
+        ),
+      ]),
     },
     referralCreditUsage: {
       findMany: jest.fn(async () => [{ paymentId: "pay-c", amount: 10_000 }]),
     },
     systemEvent: { create: systemEvent, findFirst: jest.fn(async () => null) },
     $executeRaw: executeRaw,
+    // Class end locks a payment row before it reads the refunds its guard asks about.
+    $queryRaw: jest.fn(async () => []),
   };
   return { tx: tx as unknown as Tx, executeRaw, systemEvent };
 }

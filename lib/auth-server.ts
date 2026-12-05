@@ -1,10 +1,11 @@
-import { isAPIError } from "better-auth/api";
 import { cookies, headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import type { auth } from "@/lib/auth";
 import { renderMemo } from "@/lib/render-memo";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import {
   classifyMissingSession,
+  cookieFromHeader,
+  SESSION_TOKEN_COOKIES,
   verifiedSessionToken,
 } from "@/lib/auth/session-cookie";
 import {
@@ -23,6 +24,12 @@ type ResolvedRead = NonNullable<
  */
 async function resolveSession(): Promise<ResolvedRead | null> {
   const requestHeaders = await headers();
+  // Loaded on the first session read, so importing this module does not pull
+  // Better Auth (~0.4 s of module work) into a cold start.
+  const [{ auth }, { isAPIError }] = await Promise.all([
+    import("@/lib/auth"),
+    import("better-auth/api"),
+  ]);
   let session: Awaited<ReturnType<typeof auth.api.getSession>>;
   try {
     session = await auth.api.getSession({ headers: requestHeaders });
@@ -69,4 +76,17 @@ export async function getSession({ allowUnenrolledOperator = false } = {}) {
   const session = await memoizedResolve();
   if (allowUnenrolledOperator || !session) return session;
   return needsOperatorTwoFactor(session.user) ? null : session;
+}
+
+/**
+ * `getSession` for public pages most visitors open signed out. Sessions come only
+ * from the session cookie (no bearer or API-key plugin), so a request without
+ * one is anonymous and never loads Better Auth.
+ */
+export async function getOptionalSession() {
+  const cookieHeader = (await headers()).get("cookie");
+  const hasSessionCookie = SESSION_TOKEN_COOKIES.some((name) =>
+    cookieFromHeader(cookieHeader, name),
+  );
+  return hasSessionCookie ? getSession() : null;
 }

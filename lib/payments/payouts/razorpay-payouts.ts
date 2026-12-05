@@ -105,6 +105,8 @@ export interface CreatePayoutRequest {
   narration?: string;
   notes?: Record<string, string>;
   idempotencyKey: string; // Required from March 2025
+  /** When the calling run must be done (ms epoch); the request is abandoned by then. */
+  deadlineAt?: number;
 }
 
 export interface RazorpayPayout {
@@ -449,6 +451,7 @@ export class RazorpayPayoutsService {
     endpoint: string,
     body?: Record<string, unknown>,
     headers?: Record<string, string>,
+    deadlineAt?: number,
   ): Promise<T> {
     // Live RazorpayX answers only allowlisted IPs; a live key never leaves without the static-egress proxy.
     const proxyUrl = process.env.RAZORPAYX_EGRESS_PROXY_URL;
@@ -484,7 +487,15 @@ export class RazorpayPayoutsService {
         // `X-Payout-Idempotency`, so a timed-out request that DID reach
         // RazorpayX returns the original payout on retry rather than paying
         // twice.
-        signal: AbortSignal.timeout(RAZORPAYX_REQUEST_TIMEOUT_MS),
+        // A caller's run deadline shortens the wait; an aborted submission is an unknown outcome, as a timeout is.
+        signal: AbortSignal.timeout(
+          deadlineAt === undefined
+            ? RAZORPAYX_REQUEST_TIMEOUT_MS
+            : Math.max(
+                1_000,
+                Math.min(RAZORPAYX_REQUEST_TIMEOUT_MS, deadlineAt - Date.now()),
+              ),
+        ),
       };
       if (proxyUrl) {
         const egress = await razorpayXEgress(proxyUrl);
@@ -788,6 +799,7 @@ export class RazorpayPayoutsService {
           request.idempotencyKey,
         ),
       },
+      request.deadlineAt,
     );
   }
 
@@ -988,6 +1000,21 @@ export function resolveRazorpayXCredentials(): {
     keySecret:
       process.env.RAZORPAYX_KEY_SECRET || process.env.RAZORPAY_SECRET || "",
   };
+}
+
+/**
+ * A hash of the RazorpayX debit account and the key payouts are sent under,
+ * never either value; null when no debit account is configured.
+ */
+export function debitAccountFingerprint(): string | null {
+  const account = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  if (!account) return null;
+  const { keyId } = resolveRazorpayXCredentials();
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${account}\n${keyId}`)
+    .digest("hex");
+  return `debit-account:${digest.slice(0, 16)}`;
 }
 
 export function getRazorpayPayoutsService(): RazorpayPayoutsService {

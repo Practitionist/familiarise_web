@@ -128,6 +128,8 @@ const CancelRefundQuoteSchema = z.object({
   /** A class or webinar cancel refunds the whole roster: the sum across `attendeeCount` attendees. */
   wholeEvent: z.boolean().optional(),
   attendeeCount: z.number().nullable().optional(),
+  /** Whole-event rail: paid seats a person sizes instead, left out of `attendeeCount` and the estimate. */
+  supportSeatCount: z.number().optional(),
   paid: z.literal(true).optional(),
   /** What was paid, for the trial breakdown line. */
   grossPaise: z.number().optional(),

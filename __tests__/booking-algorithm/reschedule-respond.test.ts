@@ -145,6 +145,7 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("../../lib/payments/dispute-guard", () => ({
   hasActiveDisputeForAppointment: (...a: unknown[]) =>
     mockHasActiveDispute(...a),
+  bookingIsFrozen: jest.fn(async () => false),
 }));
 
 // #1846 — named so the stranded-decline reports can be asserted by `op`. Both

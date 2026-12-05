@@ -23,7 +23,13 @@ import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "../../lib/payments/core/razorpay";
-import { mapDisputeStatus } from "@/lib/payments/dispute-status";
+import {
+  mapDisputeStatus,
+  recordedDeductionPaise,
+  decidedStamp,
+  disputeKeepsBookingFrozen,
+} from "@/lib/payments/dispute-status";
+import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
@@ -266,6 +272,13 @@ async function reconcileDisputesUnlocked(opts: {
             where: { disputeId: dispute.disputeId, status: dispute.status },
             data: {
               status: newStatus,
+              ...decidedStamp(newStatus),
+              // What the bank took rides the write that moves the status: a figure, 0, or null for not known.
+              deductedAmountPaise: recordedDeductionPaise(
+                newStatus,
+                dispute.amountPaise,
+                gatewayDispute.amountDeductedPaise,
+              ),
               evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
               isChargeRefundable: gatewayDispute.isChargeRefundable,
               dueBy: gatewayDispute.dueBy,
@@ -390,6 +403,23 @@ async function reconcileDisputesUnlocked(opts: {
             evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
             isChargeRefundable: gatewayDispute.isChargeRefundable,
           },
+        });
+      }
+      // A dispute that still keeps its booking frozen (live, or decided with no
+      // figure) has the freeze applied, so a plan not yet paused is paused here.
+      if (
+        disputeKeepsBookingFrozen({
+          status: newStatus,
+          deductedAmountPaise: recordedDeductionPaise(
+            newStatus,
+            dispute.amountPaise,
+            gatewayDispute.amountDeductedPaise,
+          ),
+        })
+      ) {
+        await ensurePlanFrozenForDispute({
+          paymentId: dispute.paymentId,
+          disputeRowId: dispute.id,
         });
       }
     } catch (error) {

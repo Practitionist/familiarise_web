@@ -53,11 +53,20 @@ import {
 } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { takeCaptureLock } from "@/lib/payments/webhooks/capture-lock";
+import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
+import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
+import {
+  captureClock,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import {
   isDeadOccurrence,
   liveOccurrenceWhere,
 } from "@/lib/appointments/occurrences";
-import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
+import {
+  classEnrolmentClosesAt,
+  classEnrolmentFrom,
+} from "@/lib/booking/class-enrolment";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -77,6 +86,13 @@ import {
   postUnappliedReceipt,
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
+import {
+  BOOKING_CAPTURE_CURRENCY,
+  captureCurrencyOf,
+  isCaptureParked,
+  isParkedNotInrCapture,
+  parkUnappliedCapture,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import {
   normalizeLegacySlotKeys,
   validateWebhookMetadata,
@@ -165,6 +181,8 @@ export {
 };
 
 type PaymentSuccessTxResult =
+  | { outcome: "parked_unapplied" }
+  | { outcome: "parked_not_inr" }
   | {
       outcome: "amount_mismatch";
       paymentId: string;
@@ -389,11 +407,15 @@ export async function handlePaymentSuccess(
   options?: {
     recover?: boolean;
     deferLateCaptureRefund?: boolean;
-    /** The gateway's own time for the payment; absent, the processing time decides. */
-    gatewayCapturedAt?: Date;
+    /** What the door knows of when the gateway took the money; absent, the processing time decides. */
+    captureTime?: CaptureTimeEvidence;
+    /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
+    currency?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
+  const captureCurrency = captureCurrencyOf(options?.currency);
+  const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
   const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
 
@@ -418,6 +440,7 @@ export async function handlePaymentSuccess(
     }
     if (
       existing?.paymentStatus === PaymentStatus.SUCCEEDED &&
+      !notInr &&
       (gatewayAmountPaise === undefined ||
         gatewayAmountPaise === existing.amount) &&
       (!gatewayPaymentId ||
@@ -538,6 +561,33 @@ export async function handlePaymentSuccess(
               ? await readPayment()
               : null);
 
+          // A row parked for a capture not in INR stays parked, whatever currency a later delivery of it names.
+          if (
+            payment &&
+            !recovering &&
+            isParkedNotInrCapture(payment.description) &&
+            (!gatewayPaymentId || (await isCaptureParked(tx, gatewayPaymentId)))
+          ) {
+            return { outcome: "parked_not_inr" };
+          }
+          // A capture on an order no row names, or not in INR, is parked once and left; it never books.
+          if ((!payment || notInr) && !recovering) {
+            if (gatewayPaymentId && gatewayAmountPaise !== undefined) {
+              return {
+                outcome: await parkUnappliedCapture(tx, {
+                  gatewayPaymentId,
+                  orderId: paymentIntentId,
+                  amount: gatewayAmountPaise,
+                  currency: captureCurrency,
+                  order: payment
+                    ? { id: payment.id, description: payment.description }
+                    : null,
+                }),
+              };
+            }
+            // Not keyed yet: the delivery that names the gateway payment parks it.
+            if (notInr) return null;
+          }
           if (!payment) {
             const err = new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
@@ -1075,16 +1125,25 @@ export async function handlePaymentSuccess(
             payment.expiresAt < confirmNow;
 
           // A seat hold still live when the gateway took the money is honoured.
-          const paidInsideHold =
-            payment.expiresAt !== null &&
-            options?.gatewayCapturedAt !== undefined &&
-            options.gatewayCapturedAt <= payment.expiresAt;
+          const capture = await captureClock(tx, {
+            evidence: options?.captureTime,
+            expiresAt: payment.expiresAt,
+            now: confirmNow,
+            orderId: paymentIntentId,
+            gatewayPaymentId: gatewayPaymentId ?? payment.gatewayPaymentId,
+            paymentCreatedAt: payment.createdAt,
+          });
 
           const confirmResult = await confirmExistingAppointment(
             tx,
             appointment.id,
             payment.userId,
-            { holdExpired, now: confirmNow, paidInsideHold },
+            {
+              holdExpired,
+              now: confirmNow,
+              paidInsideHold: capture.paidInsideHold,
+              paidAt: capture.paidAt,
+            },
           );
 
           console.log(
@@ -1333,6 +1392,12 @@ export async function handlePaymentSuccess(
   }
 
   if (!txResult) return null;
+  if (
+    txResult.outcome === "parked_unapplied" ||
+    txResult.outcome === "parked_not_inr"
+  ) {
+    return txResult.outcome;
+  }
 
   if (txResult.outcome === "amount_mismatch") {
     const refundablePaise = Math.min(
@@ -2002,6 +2067,8 @@ async function confirmSeatAfterCapture(
     holdExpired: boolean;
     /** The gateway took the money while the hold was live: only an ended event or a busy buyer refuses. */
     paidInsideHold: boolean;
+    /** When the gateway took the money, read against a sale close; absent, the processing time. */
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<SeatCaptureOutcome> {
   // A HELD seat is promoted only while checkout would still sell it to this
@@ -2067,11 +2134,12 @@ async function confirmSeatAfterCapture(
 }
 
 /**
- * Why checkout would not sell this seat to this buyer now, or null: the sale
- * rule of the webinar and class checkout handlers (a session ahead, enrolment
- * open), room for a seat whose hold lapsed, then the buyer's own calendar.
- * A seat paid for inside its hold skips the enrolment rule: it is refused only
- * when the event is over, has no place left, or the buyer is busy.
+ * Why checkout would not sell this seat to this buyer now, or null: a buyer
+ * whose account is erased, then the sale rule of the webinar and class checkout
+ * handlers (a session ahead, enrolment open), room for a seat whose hold
+ * lapsed, then the buyer's own calendar. A seat paid for inside its hold skips
+ * the enrolment rule: it is refused only when the buyer is erased, the event is
+ * over, it has no place left, or the buyer is busy.
  */
 async function heldSeatRefusal(
   tx: Tx,
@@ -2083,9 +2151,15 @@ async function heldSeatRefusal(
     now: Date;
     holdExpired: boolean;
     paidInsideHold: boolean;
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<string | null> {
   const { kind, eventId, now } = args;
+  // First, under a lock on the buyer's row: an erasure either waits for this
+  // confirmation and then sees the paid seat, or has committed and is seen here.
+  if (await isUserErasedForShare(tx, args.userId)) {
+    return "the buyer's account has been erased";
+  }
   const sessions = await tx.appointmentOccurrence.findMany({
     where: {
       appointment:
@@ -2111,6 +2185,16 @@ async function heldSeatRefusal(
     const first = sessions.find((s) => !isDeadOccurrence(s));
     if (!first) return "the webinar has no live session";
     if (first.endsAt < now) return "the webinar has ended";
+    // Checkout's own sale rule, judged when the gateway took the money; a seat paid inside its hold skips it.
+    if (
+      !args.paidInsideHold &&
+      webinarSaleClosed(
+        first.startsAt,
+        args.paidAt ? args.paidAt(first.startsAt) : now,
+      )
+    ) {
+      return "the webinar has started";
+    }
   } else {
     const batch = await tx.class.findUnique({
       where: { id: eventId },
@@ -2130,12 +2214,17 @@ async function heldSeatRefusal(
     if (args.paidInsideHold) {
       if (!last) return "the class has no session ahead";
     } else {
-      const enrolment = classEnrolmentFrom({
+      const plan = {
         pricePaise: batch.classPlan.price,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
         sessions,
-        now,
+      };
+      // Checkout's own enrolment rule, judged when the gateway took the money.
+      const closesAt = classEnrolmentClosesAt(plan);
+      const enrolment = classEnrolmentFrom({
+        ...plan,
+        now: closesAt && args.paidAt ? args.paidAt(closesAt) : now,
       });
       if (enrolment.state !== "open") {
         return `enrolment for the class is ${enrolment.state}`;
@@ -2374,6 +2463,8 @@ export async function confirmExistingAppointment(
     now?: Date;
     /** The gateway took the money at or before the seat's hold deadline. */
     paidInsideHold?: boolean;
+    /** When the gateway took the money, read against a sale close; absent, the processing time decides. */
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<{
   capturedAfterTerminal: boolean;
@@ -2614,6 +2705,7 @@ export async function confirmExistingAppointment(
       now: opts?.now ?? new Date(),
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
+      paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };
@@ -2657,6 +2749,7 @@ export async function confirmExistingAppointment(
       now: opts?.now ?? new Date(),
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
+      paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };

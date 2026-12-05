@@ -40,6 +40,10 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 const mockSettleLostDispute = jest.fn();
+const mockEnsureFrozen = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  ensurePlanFrozenForDispute: (...a: unknown[]) => mockEnsureFrozen(...a),
+}));
 jest.mock("../../app/api/webhooks/utils", () => ({
   settleDisputeVerdict: (...a: unknown[]) =>
     (mockSettleLostDispute as jest.Mock)(...a),
@@ -249,6 +253,55 @@ describe("razorpay dispute reconcile", () => {
     expect(second.reconciledCount).toBe(0);
     expect(mockSettleLostDispute).toHaveBeenCalledTimes(1);
     expect(second.errors).toEqual([]);
+  });
+
+  it("a dispute the gateway still shows open has the freeze applied, whether or not it was frozen before", async () => {
+    seedLinkedDispute();
+    mockGetDispute.mockResolvedValue({
+      disputeId: "disp_1",
+      status: "open",
+      evidence: {},
+      isChargeRefundable: true,
+      dueBy: undefined,
+      paymentId: "pay_rzp_1",
+      amountDeductedPaise: null,
+    });
+
+    await reconcileDisputes();
+
+    expect(mockEnsureFrozen).toHaveBeenCalledTimes(1);
+    expect(mockEnsureFrozen).toHaveBeenCalledWith({
+      paymentId: "pay_1",
+      disputeRowId: "row_1",
+    });
+  });
+
+  it("a LOST via poll records what the bank took in the status write and applies no freeze", async () => {
+    seedLinkedDispute();
+    mockGetDispute.mockResolvedValue({
+      disputeId: "disp_1",
+      status: "lost",
+      evidence: {},
+      isChargeRefundable: false,
+      dueBy: undefined,
+      paymentId: "pay_rzp_1",
+      amountDeductedPaise: 14_000,
+    });
+
+    await reconcileDisputes();
+
+    expect(mockDisputeUpdateMany.mock.calls[0][0]).toMatchObject({
+      where: { disputeId: "disp_1", status: "NEEDS_RESPONSE" },
+      // Capped at the 10,000 disputed.
+      data: { status: "LOST", deductedAmountPaise: 10_000 },
+    });
+    expect(mockSettleLostDispute).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ disputeId: "disp_1" }),
+      "LOST",
+      14_000,
+    );
+    expect(mockEnsureFrozen).not.toHaveBeenCalled();
   });
 
   it("an id-less row resolves through the order join", async () => {

@@ -99,6 +99,7 @@ export async function POST(
   // Any doubt answers "pending" and leaves the webhook to it.
   let notes: Record<string, string>;
   let capturedAmountPaise: number;
+  let capturedCurrency: string;
   try {
     const client = getRazorpayClient();
     if (!client) throw new Error("RAZORPAY_NOT_INITIALIZED");
@@ -116,6 +117,7 @@ export async function POST(
     }
     notes = gatewayPayment.notes;
     capturedAmountPaise = gatewayPayment.amount;
+    capturedCurrency = gatewayPayment.currency;
   } catch (fetchError) {
     Sentry.captureException(fetchError, {
       tags: { subsystem: "enterprise" },
@@ -129,6 +131,7 @@ export async function POST(
       orderId,
       notes,
       amountPaise: capturedAmountPaise,
+      currency: capturedCurrency,
       gatewayPaymentId: paymentId,
     });
   } catch (err) {

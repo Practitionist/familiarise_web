@@ -52,6 +52,8 @@ export async function recoverStandaloneOrder(
     orderId,
     notes: order.notes,
     amountPaise: holding.amountPaise,
+    // readRazorpayOrderHolding admits only an INR capture.
+    currency: "INR",
     gatewayPaymentId: holding.paymentId,
     method: holding.method,
   });

@@ -45,15 +45,6 @@ it("reads every seat's ledger only through the client it is given", async () => 
       ]),
     },
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
-    refund: {
-      findMany: jest.fn(async () => [
-        {
-          paymentId: "pay-a",
-          dedupeKey: "occ:o-1:pay:pay-a",
-          amountPaise: 1_000,
-        },
-      ]),
-    },
   };
 
   const ledgers = await classSeriesLedgers(
@@ -61,20 +52,16 @@ it("reads every seat's ledger only through the client it is given", async () => 
     db as unknown as PrismaLike,
   );
 
-  expect(ledgers.get("pay-a")).toMatchObject({
-    heldCount: 10,
-    occRefundedPaise: 1_000,
-  });
+  expect(ledgers.get("pay-a")).toMatchObject({ heldCount: 10 });
   expect(db.appointmentOccurrence.findMany).toHaveBeenCalled();
-  expect(db.refund.findMany).toHaveBeenCalled();
 });
 
 it("the cancel route reads the ledgers on its transaction, inside the locks", () => {
   const src = fs.readFileSync(ROUTE, "utf8");
   const read = src.indexOf("classSeriesLedgers(");
   expect(read).toBeGreaterThan(src.indexOf("withEventCheckoutLock("));
-  expect(src.slice(read, read + 80)).toMatch(
-    /classSeriesLedgers\(appointment\.class\.id, tx\)/,
+  expect(src.slice(read, read + 160)).toMatch(
+    /classSeriesLedgers\(\s*appointment\.class\.id,\s*tx,/,
   );
   expect(src.match(/classSeriesLedgers\(/g)).toHaveLength(1);
 });

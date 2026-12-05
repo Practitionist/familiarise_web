@@ -35,7 +35,9 @@ flowchart LR
   C -- yes --> D{"debits = credits?"}
   D -- no --> X2["LedgerImbalanceError"]
   D -- yes --> K{"idempotencyKey<br/>already posted?"}
-  K -- yes --> N["return created: false<br/>(no-op)"]
+  K -- yes --> Q{"same kind, links and<br/>per-account totals?"}
+  Q -- yes --> N["return created: false<br/>(no-op)"]
+  Q -- no --> X3["LedgerReplayConflictError"]
   K -- no --> W["upsert accounts, insert<br/>transaction and entries"]
   W --> T["COMMIT: ledger_txn_balanced<br/>re-checks the sum"]
 ```
@@ -52,7 +54,7 @@ Razorpay settles in INR and no conversion happens before posting, so every posti
 
 ## 5. Idempotency per flow
 
-Each flow derives its key from a stable upstream id, so an at-least-once webhook or a retried sweep collapses to one posting: `booking:<paymentId>`, `refund:<refundId>`, `topup:<orderId>`, `topup-refund:<gatewayRefundId>`, `payout:<payoutId>`. A booking and its refund are different events on the same payment, and per-flow keys let each post once. If two callers race, the loser's insert hits the unique index, aborts its transaction, and the retry finds the first posting. The full vocabulary of keys is in [postings](04-postings.md#1-the-journal-vocabulary).
+Each flow derives its key from a stable upstream id, so an at-least-once webhook or a retried sweep collapses to one posting: `booking:<paymentId>`, `refund:<refundId>`, `topup:<orderId>`, `topup-refund:<gatewayRefundId>`, `payout:<payoutId>`. A booking and its refund are different events on the same payment, and per-flow keys let each post once. A repeat that asks for different lines under a posted key is refused with `LedgerReplayConflictError` rather than treated as a duplicate ([replay equality](06-integrity-and-reconciliation.md#journal-balance-and-replay-equality)). If two callers race, the loser's insert hits the unique index, aborts its transaction, and the retry finds the first posting. The full vocabulary of keys is in [postings](04-postings.md#1-the-journal-vocabulary).
 
 A booking of a ₹0-priced plan moves no money, so it posts no journal (a full discount or a credit-funded order still journals its `DISCOUNT` or `PLATFORM_PROMO` line): `postBookingLedgerJournal` skips the journal only when it has no lines **and** the payment charged nothing (`bookingNeedsJournal`); a paid booking that computes no lines still reaches `postLedgerTxn`, which refuses an empty journal. Its earnings rows are ₹0 caches with nothing to mirror, so the reconciler expects a `booking:<paymentId>` journal for earnings with `grossAmount > 0` or a payment with `amount > 0` (`EARNINGS_WITHOUT_BOOKING_TXN`).
 

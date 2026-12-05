@@ -324,8 +324,8 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "payments",
     inApp: {
       subject:
-        "{% if payload.kind == 'REVERSED' %}Payout reversed{% else %}Payout needs attention{% endif %}",
-      body: "{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} The earnings are back in your balance for the next payout run.",
+        "{% if payload.delayed %}Payout delayed{% elsif payload.kind == 'REVERSED' %}Payout reversed{% else %}Payout needs attention{% endif %}",
+      body: "{% if payload.delayed %}Your payout of {{payload.amount}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} {% if payload.accountPaused %}The earnings are back in your balance and payouts to that account are paused: check its details or choose another account, then contact support to resume.{% else %}The earnings are back in your balance for the next payout run.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },

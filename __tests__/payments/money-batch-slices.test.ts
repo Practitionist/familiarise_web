@@ -190,6 +190,20 @@ it("batches each consultant once per window across slices of two", async () => {
   expect(payouts).toHaveLength(4);
 });
 
+it("starts no further consultant once the run is out of time and reports the rest as remaining", async () => {
+  for (const cp of ["cp-1", "cp-2", "cp-3", "cp-4"]) {
+    earnings.set(`${cp}-e1`, { status: "READY", payoutId: null });
+  }
+  let asked = 0;
+  // In time for the first consultant, out of time from the second.
+  const pastDeadline = () => ++asked > 1;
+
+  const run = await createPayoutBatchSlice({ limit: 10, pastDeadline });
+
+  expect([run.minted, run.remaining]).toEqual([1, 3]);
+  expect(payouts).toHaveLength(1);
+});
+
 it("invoices each org once across slices of two", async () => {
   const runs = [];
   for (let i = 0; i < 3; i++)

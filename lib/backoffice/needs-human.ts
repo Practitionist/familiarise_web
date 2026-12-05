@@ -2,25 +2,45 @@ import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import {
+  CLASS_END_UNRECORDED_PREFIX,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+} from "@/lib/payments/operations/refund-purpose";
+import {
+  owedHeldContextSchema,
+  TOP_UP_NETTED_PREFIX,
+  TOP_UP_SETTLED_PREFIX,
+  topUpNettedContextSchema,
+} from "@/lib/payments/operations/top-up-attribution";
+import {
+  AWAITING_FIGURE_DISPUTE_WHERE,
+  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
+import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
+import { formatDateLabel } from "@/lib/time/display";
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 import { SUPPORT_REFUND_SEND_GRACE_MS } from "@/lib/support/money-policy";
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 import { subscriptionIsOver } from "@/lib/booking/entitlement";
+import { handTopUpCopy } from "@/lib/payments/operations/refund-owed";
+import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import {
-  handTopUpCopy,
-  MAX_REFUND_OWED_ATTEMPTS,
-} from "@/lib/payments/operations/refund-owed";
-import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
+  DISPUTE_FIGURE_MISMATCH_PREFIX,
+  DISPUTE_INACTIVE_FOR_GATING,
+} from "@/lib/payments/dispute-status";
 import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-plan-return";
 import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
-import { INCIDENT_NO_SHOW_CLAIM_PREFIX } from "@/lib/booking/incident-keys";
+import {
+  INCIDENT_NO_SHOW_CLAIM_PREFIX,
+  INCIDENT_UNDATED_SEAT_PREFIX,
+  INCIDENT_REFUND_KEY_PREFIX,
+} from "@/lib/booking/incident-keys";
+import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
@@ -117,6 +137,9 @@ const LIVE_DISPUTE = {
   status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
 } as const;
 
+/** How long a decided dispute waits for its deducted figure before a person is asked. */
+export const DISPUTE_FIGURE_WAIT_DAYS = 7;
+
 /**
  * Owed refunds no automatic path will settle, read from the payments that
  * hold them: a marker that spent its attempts, or one a live dispute holds,
@@ -172,6 +195,74 @@ export async function readStuckOwedRefunds() {
   });
 }
 
+/**
+ * Disputes decided against the platform whose deducted figure has not arrived
+ * seven days after the decision, read from the disputes themselves, one row
+ * each, whether or not a refund is owed on the payment. Each carries the
+ * dispute an operator records the figure on. Listed until the figure is recorded.
+ */
+export async function readDisputesAwaitingFigure(now = new Date()) {
+  const cutoff = new Date(
+    now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+  );
+  const rows = await prisma.dispute.findMany({
+    where: {
+      ...AWAITING_FIGURE_DISPUTE_WHERE,
+      decidedAt: { lte: cutoff },
+    },
+    orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
+    take: 500,
+    select: {
+      id: true,
+      decidedAt: true,
+      paymentId: true,
+      payment: {
+        select: {
+          refundOwedKey: true,
+          refundOwedPaise: true,
+          user: { select: { name: true } },
+          appointment: { select: PLAN_TITLE_SELECT },
+        },
+      },
+    },
+  });
+  return rows.flatMap((row) => {
+    const decidedOn = row.decidedAt;
+    if (!decidedOn) return [];
+    const who = row.payment.user?.name ?? "A buyer";
+    const booking = row.payment.appointment
+      ? planTitle(row.payment.appointment)
+      : "a booking";
+    const decided = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
+    const record =
+      "Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the dispute is then settled on it once.";
+    const owed = row.payment.refundOwedKey
+      ? row.payment.refundOwedPaise === null
+        ? "the full balance"
+        : inr(Number(row.payment.refundOwedPaise))
+      : null;
+    const message = owed
+      ? `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute decided against the platform on ${decided}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`
+      : `${who}'s dispute on ${booking} was decided against the platform on ${decided} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    return [
+      {
+        id: `dispute-figure:${row.id}`,
+        message,
+        createdAt: new Date(
+          decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
+        ),
+        paymentId: row.paymentId,
+        occurrenceId: null,
+        unitPaise: null,
+        kind: "dispute-awaiting-figure" as const,
+        disputeRowId: row.id,
+        caseId: null,
+        creditPlan: false,
+      },
+    ];
+  });
+}
+
 type EventRow = {
   id: string;
   message: string;
@@ -198,7 +289,13 @@ function contextString(ctx: unknown, key: string): string | null {
 
 function toItem(
   e: EventRow,
-  kind: "credit" | "held-paid-seat" | "incident-no-show-claim",
+  kind:
+    | "credit"
+    | "held-paid-seat"
+    | "incident-no-show-claim"
+    | "incident-undated-seat"
+    | "seat-share-unrecorded"
+    | "dispute-figure-mismatch",
 ) {
   const unit = (e.context as { unitPaise?: unknown } | null)?.unitPaise;
   return {
@@ -323,17 +420,19 @@ export async function readUnsentSupportRefunds(now = new Date()) {
   }));
 }
 
-/** What a door that lost the owed-marker stamp recorded: the top-up it could not add. */
-const owedHeldContextSchema = z.object({
-  paymentId: z.string(),
-  heldKey: z.string(),
-  owedPaise: z.number().positive(),
-});
-
 /** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
 const settledOwedMetaSchema = z.object({
   settledOwed: z.object({ key: z.string(), settledPaise: z.number() }),
 });
+
+/** Whether a key is a holding marker's own, or that marker given back under its `:restored:` key after a failed hand refund. */
+function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {
+  if (heldKeys.has(key)) return true;
+  for (const held of heldKeys) {
+    if (key.startsWith(`${held}:restored:`)) return true;
+  }
+  return false;
+}
 
 /** What a refund paid toward top-ups: none of a holding refund, and none of a hand refund's share that settled one. */
 function topUpPaidBy(
@@ -344,10 +443,10 @@ function topUpPaidBy(
   },
   heldKeys: ReadonlySet<string>,
 ): number {
-  if (refund.dedupeKey && heldKeys.has(refund.dedupeKey)) return 0;
+  if (refund.dedupeKey && isHoldingKey(refund.dedupeKey, heldKeys)) return 0;
   const meta = settledOwedMetaSchema.safeParse(refund.metadata);
   const settledHeld =
-    meta.success && heldKeys.has(meta.data.settledOwed.key)
+    meta.success && isHoldingKey(meta.data.settledOwed.key, heldKeys)
       ? meta.data.settledOwed.settledPaise
       : 0;
   return Math.max(0, Number(refund.amountPaise) - settledHeld);
@@ -360,10 +459,15 @@ type OpenTopUp = {
   owedPaise: number;
 };
 
+/** Money that came off a top-up without a refund to it: all of it (`paise` null, settled inside a seat's share) or a dispute's return. */
+type TopUpReduction = { ref: string; at: Date; paise: number | null };
+
 /**
  * What each top-up still owes after the refunds that landed on its payment
- * since it was recorded, paid to the payment's oldest open top-up first (two
- * losing doors on one payment each close on their own share).
+ * since it was recorded: a refund under a top-up's own door key pays that
+ * top-up first, and the rest goes to the payment's oldest open top-up first
+ * (two losing doors on one payment each close on their own share). A
+ * reduction comes off its top-up from its own time on, before any later refund.
  */
 function stillOwedFifo(
   topUps: ReadonlyMap<string, OpenTopUp>,
@@ -374,6 +478,7 @@ function stillOwedFifo(
     amountPaise: number | bigint;
     metadata: unknown;
   }[],
+  reductions: readonly TopUpReduction[],
 ): Map<string, number> {
   const oldestFirst = [...topUps.entries()].sort(
     ([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime(),
@@ -383,9 +488,30 @@ function stillOwedFifo(
   const byTime = [...refunds].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
   );
+  const doorKeyOf = (ref: string, t: OpenTopUp) =>
+    ref.slice(`${OWED_ALREADY_HELD_PREFIX}${t.paymentId}:`.length);
+  const inOrder = [...reductions].sort(
+    (a, b) => a.at.getTime() - b.at.getTime(),
+  );
+  let next = 0;
+  const reduceUpTo = (at: Date | null) => {
+    for (; next < inOrder.length; next += 1) {
+      const { ref, at: reducedAt, paise } = inOrder[next];
+      if (at !== null && reducedAt > at) break;
+      const owes = still.get(ref);
+      if (owes === undefined) continue;
+      still.set(ref, paise === null ? 0 : Math.max(0, owes - paise));
+    }
+  };
   for (const refund of byTime) {
+    reduceUpTo(refund.createdAt);
     let left = topUpPaidBy(refund, heldKeys);
-    for (const [ref, t] of oldestFirst) {
+    const ownFirst = [...oldestFirst].sort(
+      ([refA, a], [refB, b]) =>
+        Number(doorKeyOf(refB, b) === refund.dedupeKey) -
+        Number(doorKeyOf(refA, a) === refund.dedupeKey),
+    );
+    for (const [ref, t] of ownFirst) {
       if (left <= 0) break;
       if (t.paymentId !== refund.paymentId || refund.createdAt <= t.createdAt)
         continue;
@@ -394,6 +520,7 @@ function stillOwedFifo(
       left -= pays;
     }
   }
+  reduceUpTo(null);
   return still;
 }
 
@@ -403,8 +530,12 @@ export type TopUpStatus = {
   createdAt: Date;
   paymentId: string;
   heldKey: string;
-  /** Still owed to the buyer; zero or less once refunds cover it. */
+  /** Still owed to the buyer and refundable now: `unpaid` within the payment's balance; zero or less once refunds cover it. */
   owed: number;
+  /** The obligation itself after refunds, settlements and netting, whatever the balance allows now. */
+  unpaid: number;
+  /** Unpaid while a dispute decided against the platform has no figure: nothing is refunded and no hold released until it arrives. */
+  awaitsFigure: boolean;
   /** An older refund still stamped on the payment, which a hand refund settles first. */
   older: number;
   /** Its OPERATOR hold is still active. */
@@ -470,12 +601,49 @@ export async function topUpStatuses(
     select: { sourceRef: true },
   });
   const held = new Set(activeHolds.map((h) => h.sourceRef));
-  const still = stillOwedFifo(first, refunds);
+  const settlements = await db.systemEvent.findMany({
+    where: {
+      category: "PAYMENT",
+      correlationId: {
+        in: [...first.keys()].map((ref) => `${TOP_UP_SETTLED_PREFIX}${ref}`),
+      },
+    },
+    orderBy: { createdAt: "asc" },
+    select: EVENT_SELECT,
+  });
+  const reductions = new Map<string, TopUpReduction>();
+  for (const e of settlements) {
+    const ref = e.correlationId?.slice(TOP_UP_SETTLED_PREFIX.length);
+    if (!e.correlationId || !ref || reductions.has(e.correlationId)) continue;
+    reductions.set(e.correlationId, { ref, at: e.createdAt, paise: null });
+  }
+  const nettings = await db.systemEvent.findMany({
+    where: {
+      category: "PAYMENT",
+      OR: [...first.keys()].map((ref) => ({
+        correlationId: { startsWith: `${TOP_UP_NETTED_PREFIX}${ref}:` },
+      })),
+    },
+    orderBy: { createdAt: "asc" },
+    select: EVENT_SELECT,
+  });
+  for (const e of nettings) {
+    const ctx = topUpNettedContextSchema.safeParse(e.context);
+    if (!e.correlationId || !ctx.success || reductions.has(e.correlationId))
+      continue;
+    reductions.set(e.correlationId, {
+      ref: ctx.data.ref,
+      at: e.createdAt,
+      paise: ctx.data.nettedPaise,
+    });
+  }
+  const still = stillOwedFifo(first, refunds, [...reductions.values()]);
   const statuses = new Map<string, TopUpStatus>();
   for (const [ref, t] of first) {
     const payment = byPayment.get(t.paymentId);
+    const unpaid = still.get(ref) ?? 0;
     const owed = Math.min(
-      still.get(ref) ?? 0,
+      unpaid,
       payment ? refundableBalancePaise(Number(payment.amount), payment) : 0,
     );
     const older =
@@ -488,6 +656,9 @@ export async function topUpStatuses(
       paymentId: t.paymentId,
       heldKey: t.heldKey,
       owed,
+      unpaid,
+      awaitsFigure:
+        unpaid > 0 && (payment?.disputes.some(disputeAwaitsFigure) ?? false),
       older,
       holding: held.has(ref),
       otherUnpaid: false,
@@ -495,37 +666,72 @@ export async function topUpStatuses(
   }
   for (const s of statuses.values()) {
     s.otherUnpaid = [...statuses.values()].some(
-      (o) => o.ref !== s.ref && o.paymentId === s.paymentId && o.owed > 0,
+      (o) =>
+        o.ref !== s.ref &&
+        o.paymentId === s.paymentId &&
+        (o.owed > 0 || o.awaitsFigure),
     );
   }
   return statuses;
 }
 
+/**
+ * The dispute's key of a lost seat's share recorded behind an incident's owed
+ * refund in the last {@link OWED_HELD_WINDOW_DAYS} days, which the refund sweep
+ * stamps once that refund is made; null for any other top-up, and for one
+ * older than that, which is refunded by hand.
+ */
+export function followedDisputeShareKey(
+  s: Pick<TopUpStatus, "ref" | "paymentId" | "heldKey" | "createdAt">,
+  now: Date,
+): string | null {
+  if (
+    s.createdAt.getTime() <
+    now.getTime() - OWED_HELD_WINDOW_DAYS * 86_400_000
+  ) {
+    return null;
+  }
+  const key = s.ref.slice(`${OWED_ALREADY_HELD_PREFIX}${s.paymentId}:`.length);
+  return key.startsWith(DISPUTE_LOST_KEY_PREFIX) &&
+    s.heldKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)
+    ? key
+    : null;
+}
+
 /** The row's instruction: the top-up (behind any still-owed older refund), or its hold release. */
-function topUpRowCopy(s: TopUpStatus): string {
+function topUpRowCopy(s: TopUpStatus, now: Date): string {
+  if (s.awaitsFigure) {
+    return "the top-up waits for the amount the bank took on a dispute; refund nothing by hand and keep its hold until that figure is recorded.";
+  }
   if (s.owed <= 0) {
     return s.otherUnpaid
       ? "the top-up is settled; its hold is released once the other top-up on this payment is paid."
       : "the top-up is settled; release its hold.";
+  }
+  if (followedDisputeShareKey(s, now)) {
+    return `the dispute's ${inr(s.owed)} is refunded automatically under its own key once the incident's refund ahead of it is made; refund nothing by hand.`;
   }
   const topUp = handTopUpCopy(s.owed, s.holding);
   if (s.older <= 0) return topUp;
   return `${topUp} The older refund of ${inr(s.older)} is still owed and a hand refund settles it first, so refund ${inr(s.owed + s.older)} in total.`;
 }
 
-function topUpItem(s: TopUpStatus) {
+function topUpItem(s: TopUpStatus, now: Date) {
   return {
     id: `owed-held:${s.ref}`,
-    message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s)}`,
+    message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s, now)}`,
     createdAt: s.createdAt,
     paymentId: s.paymentId,
     occurrenceId: null,
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
-    amountPaise: s.owed > 0 ? s.owed + s.older : null,
+    amountPaise:
+      s.owed > 0 && !s.awaitsFigure && !followedDisputeShareKey(s, now)
+        ? s.owed + s.older
+        : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
     holdRef: s.ref,
-    releasable: s.owed <= 0 && s.holding && !s.otherUnpaid,
+    releasable: s.owed <= 0 && !s.awaitsFigure && s.holding && !s.otherUnpaid,
     kind: "owed-already-held" as const,
     caseId: null,
     creditPlan: false,
@@ -565,7 +771,7 @@ export async function readOwedAlreadyHeld(
       const status = e.correlationId ? statuses.get(e.correlationId) : null;
       if (!status || seen.has(status.ref)) continue;
       seen.add(status.ref);
-      if (status.owed > 0 || status.holding) rows.push(topUpItem(status));
+      if (status.owed > 0 || status.holding) rows.push(topUpItem(status, now));
     }
   };
   // A top-up whose hold is still active stays listed however old.
@@ -673,6 +879,15 @@ export async function readRefundNeedsHuman() {
   const held = await dropAnsweredHeldSeats(
     heldEvents.map((e) => toItem(e, "held-paid-seat")),
   );
+  // A dispute settled earlier on an amount its figure contradicts: a person posts the difference; listed for 90 days.
+  const figureMismatches = await prisma.systemEvent.findMany({
+    where: {
+      correlationId: { startsWith: DISPUTE_FIGURE_MISMATCH_PREFIX },
+      createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: EVENT_SELECT,
+  });
   // A no-show claim refunded and struck inside an incident: reviewed by hand, listed for 30 days.
   const incidentClaims = await prisma.systemEvent.findMany({
     where: {
@@ -682,14 +897,45 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
+  // A class seat released before release times were recorded: an incident paid nothing on it; listed for 90 days.
+  const undatedSeats = await prisma.systemEvent.findMany({
+    where: {
+      correlationId: { startsWith: INCIDENT_UNDATED_SEAT_PREFIX },
+      createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: EVENT_SELECT,
+  });
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age, since nothing else records that money.
+  const unrecordedShares: EventRow[] = [];
+  for (const prefix of [
+    SEAT_SHARE_UNRECORDED_PREFIX,
+    CLASS_END_UNRECORDED_PREFIX,
+  ]) {
+    unrecordedShares.push(
+      ...(await prisma.systemEvent.findMany({
+        where: { correlationId: { startsWith: prefix } },
+        orderBy: { createdAt: "desc" },
+        select: EVENT_SELECT,
+      })),
+    );
+  }
   const stuck = await readStuckOwedRefunds();
+  const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
   const unsent = await readUnsentSupportRefunds();
   const items = [
     ...credit,
     ...held,
     ...incidentClaims.map((e) => toItem(e, "incident-no-show-claim")),
+    ...undatedSeats.map((e) => toItem(e, "incident-undated-seat")),
+    ...unrecordedShares.map((e) => toItem(e, "seat-share-unrecorded")),
+    ...figureMismatches.map((e) => ({
+      ...toItem(e, "dispute-figure-mismatch"),
+      id: e.correlationId ?? e.id,
+    })),
     ...stuck,
+    ...awaitingFigure,
     ...owedHeld,
     ...unsent,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

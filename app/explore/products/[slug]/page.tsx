@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { ArrowLeft, FileText, PlayCircle } from "lucide-react";
 
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
 import {
   getDigitalProductForViewer,
@@ -74,7 +74,7 @@ export async function generateMetadata({
   params,
 }: Readonly<{ params: Params }>): Promise<Metadata> {
   const { slug } = await params;
-  const session = await getSession();
+  const session = await getOptionalSession();
   const product = await getDigitalProductForViewer(
     slug,
     session?.user?.id ?? null,
@@ -99,7 +99,7 @@ export default async function DigitalProductPage({
     typeof noticeKey === "string"
       ? (DOWNLOAD_NOTICES[noticeKey] ?? null)
       : null;
-  const session = await getSession();
+  const session = await getOptionalSession();
   const user = session?.user;
   // A product off sale still opens for its buyers: not discoverable, no checkout.
   const product = await getDigitalProductForViewer(slug, user?.id ?? null);

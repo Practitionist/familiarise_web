@@ -166,6 +166,7 @@ jest.mock("../../utils/appointmentlock", () => ({
     withAppointmentLock(...args),
 }));
 
+import "../fixtures/no-open-dispute";
 import { withdrawRescheduleRequest } from "../../lib/booking/reschedule-withdraw";
 
 const INITIATOR = "user-consultee";

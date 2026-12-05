@@ -66,6 +66,12 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEventSafe: recordSystemEvent,
   };
 });
+const mockFreezePlan = jest.fn(async (..._a: unknown[]) => null);
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  ...jest.requireActual("../../lib/booking/dispute-freeze"),
+  freezePlanForDispute: (...a: unknown[]) => mockFreezePlan(...a),
+}));
+
 jest.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({ payments: { fetch: async () => ({}) } }),
@@ -380,13 +386,66 @@ beforeEach(() => {
   );
 });
 
+/** A loss whose gateway figure is the whole disputed amount: a figure-less loss settles nothing until its figure arrives. */
+const loseWithFigure = () =>
+  handleDisputeUpdated(
+    "disp_1",
+    "lost",
+    null,
+    null,
+    Number(store.disputes.find((d) => d.disputeId === "disp_1")?.amountPaise),
+  );
+
 describe("LOST dispute on a PAID consultant earning — the clawback", () => {
+  test.each([
+    ["moves into another live status", "under_review"],
+    ["is redelivered in the live status it already has", "open"],
+  ])(
+    "an update that %s applies the freeze in its transaction",
+    async (_label, status) => {
+      seedPayment(10_000);
+      seedOpenDispute(5_000);
+      mockFreezePlan.mockClear();
+
+      await handleDisputeUpdated("disp_1", status, null);
+
+      expect(mockFreezePlan).toHaveBeenCalledTimes(1);
+      expect(mockFreezePlan.mock.calls[0][1]).toMatchObject({
+        paymentId: "pay_db_1",
+        disputeRowId: "disp_row_1",
+      });
+    },
+  );
+
+  test("a verdict applies no freeze", async () => {
+    seedPayment(10_000);
+    seedOpenDispute(5_000);
+    mockFreezePlan.mockClear();
+
+    await handleDisputeUpdated("disp_1", "won", null);
+
+    expect(mockFreezePlan).not.toHaveBeenCalled();
+  });
+
+  test("a lost verdict records what the bank took, capped at the disputed amount, in the status write", async () => {
+    seedPayment(10_000);
+    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedOpenDispute(5_000);
+
+    await handleDisputeUpdated("disp_1", "lost", null, null, 9_000);
+
+    expect(store.disputes[0]).toMatchObject({
+      status: "LOST",
+      deductedAmountPaise: 5_000,
+    });
+  });
+
   test("posts exactly one clawback, prorated to the dispute, with the earnings reversal's own integer", async () => {
     seedPayment(10_000);
     seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
     seedOpenDispute(5_000); // 50 % of the payment
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     // A partial loss reverses half the share; the row stays PAID, not REFUNDED.
     expect(store.consultantEarnings[0]).toMatchObject({
@@ -423,7 +482,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     });
     seedOpenDispute(5_000); // 50 % of the payment
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     // Earnings are reversed GROSS: the whole 3_000 share is no longer earned.
     expect(store.consultantEarnings[0].refundedShareAmount).toBe(3_000);
@@ -448,7 +507,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     });
     seedOpenDispute(5_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(consultantClawbackCalls()[0].amountPaise).toBe(3_000);
   });
@@ -458,12 +517,12 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
     expect(consultantClawbackCalls()).toHaveLength(1);
 
     // Redelivery: the dispute is already LOST, so the handler no-ops before the
     // earnings loop and never re-derives a key.
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
     expect(consultantClawbackCalls()).toHaveLength(1);
     expect(store.consultantEarnings[0].refundedShareAmount).toBe(6_000);
   });
@@ -490,7 +549,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     // Two payouts ⇒ two postings. Posting per-earning would have derived the
     // SAME `clawback:dispute:disp_row_1:cpay_1` key for ce_a and ce_b, so ce_b
@@ -517,7 +576,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
     seedEarning({ id: "ce_held", status: "HELD", consultantSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(store.consultantEarnings[0]).toMatchObject({
       status: "REFUNDED",
@@ -535,7 +594,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
     });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(store.consultantEarnings[0].refundedShareAmount).toBe(6_000);
     expect(consultantClawbackCalls()).toHaveLength(0);
@@ -560,7 +619,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
     });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(store.consultantEarnings[0].refundedShareAmount).toBe(6_000);
     expect(consultantClawbackCalls()).toHaveLength(0);
@@ -577,7 +636,7 @@ describe("LOST dispute on an org-funded payment", () => {
     seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(store.consultantEarnings[0].status).toBe("REFUNDED");
     expect(consultantClawbackCalls()).toHaveLength(0);
@@ -589,7 +648,7 @@ describe("LOST dispute on an org-funded payment", () => {
     seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     expect(consultantClawbackCalls()).toHaveLength(1);
   });
@@ -606,7 +665,7 @@ describe("the ops page survives the clawback", () => {
     });
     seedOpenDispute(10_000);
 
-    await handleDisputeUpdated("disp_1", "lost", null);
+    await loseWithFigure();
 
     const pages = recordSystemError.mock.calls
       .map(([p]) => p)

@@ -405,6 +405,10 @@ beforeEach(() => {
     },
     appointmentOccurrence: {
       update: jest.fn(async ({ where }: { where: unknown }) => where),
+      // The sale cutoff's direct read of the webinar's first live session.
+      findFirst: jest.fn(async () => ({
+        startsAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
+      })),
     },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -530,6 +534,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
         currency: "INR",
         paymentGateway: "RAZORPAY",
       }),
+      expect.any(Number),
     );
     expect(res.paymentIntent?.id).toBe("order_NEW");
   });

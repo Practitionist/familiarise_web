@@ -53,9 +53,11 @@ const sums = (gross: number) => ({
 jest.mock("../../lib/prisma", () => {
   const db = {
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
+    overageEvent: { updateMany: async () => ({ count: 0 }) },
     consultantPayout: {
       findMany: (...a: unknown[]) => mockPayoutFindMany(...a),
-      findUnique: async () => null,
+      // The send boundary reads again the payout the run loaded.
+      findUnique: async () => (await mockPayoutFindMany())?.[0] ?? null,
       findUniqueOrThrow: async () => {
         mockZeroCashCompletion();
         throw new Error("zero-cash completion reached");

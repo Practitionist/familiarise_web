@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
         search: searchParams.get("search"),
         // #674 comment 7 — org-scope filter via earnings.payment.organizationId.
         orgId: searchParams.get("orgId"),
+        needsReconciliation: searchParams.get("needsReconciliation"),
         limit: searchParams.get("limit") ?? undefined,
         offset: searchParams.get("offset") ?? undefined,
       },
@@ -52,6 +53,7 @@ export async function GET(req: NextRequest) {
       kind: query.kind ?? null,
       search: query.search,
       orgId: query.orgId,
+      needsReconciliation: query.needsReconciliation === "1",
       limit: query.limit,
       offset: query.offset,
     });

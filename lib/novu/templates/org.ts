@@ -85,8 +85,9 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     description: "Billing admins. `reason` is the gateway's sentence.",
     category: "orgBilling",
     inApp: {
-      subject: "Payout failed",
-      body: "A payout of {{payload.amount}} to {{payload.orgName}} failed{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      subject:
+        "{% if payload.delayed %}Payout delayed{% else %}Payout failed{% endif %}",
+      body: "{% if payload.delayed %}A payout of {{payload.amount}} to {{payload.orgName}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}A payout of {{payload.amount}} to {{payload.orgName}} failed{% if payload.reason %}: {{payload.reason}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

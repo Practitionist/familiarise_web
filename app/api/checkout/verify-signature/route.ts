@@ -22,7 +22,7 @@
  * So the route now calls the same `routeCapturedPayment` the webhook calls,
  * and calls it from `after()` for the same reason the webhook does — the
  * pipeline's Phase 2 does outbound work (email, Stream channels) that must not
- * sit inside a request under Netlify's ~10s function ceiling. Every handler
+ * sit inside a request the edge answers 504 at ~26 s. Every handler
  * beneath it is Serializable and idempotent, so whichever of the two arrives
  * first does the work and the other is a no-op — the race is safe in both
  * directions.
@@ -32,7 +32,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
-import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
+import {
+  isCaptureDeferred,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
   getRazorpayClient,
@@ -47,6 +50,10 @@ import {
   razorpayFetchedPaymentSchema,
 } from "@/schemas/webhooks/razorpay";
 import { readJsonBody } from "@/lib/api/parse";
+import {
+  confirmDeadline,
+  confirmGatewayTimeout,
+} from "@/lib/payments/checkout/request-deadline";
 
 const verifySignatureSchema = z.object({
   razorpay_order_id: z.string().startsWith("order_"),
@@ -58,6 +65,7 @@ const verifySignatureSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const deadline = confirmDeadline();
   try {
     const razorpayClient = getRazorpayClient();
     // Drives routeCapturedPayment, so a banned or revoked session must not reach it.
@@ -166,18 +174,37 @@ export async function POST(req: NextRequest) {
     // notes, and both are needed to run the same pipeline the webhook runs.
     let notes: Record<string, string> = {};
     let capturedAmountPaise: number | undefined;
-    let gatewayCapturedAt: Date | undefined;
+    let capturedCurrency: string | undefined;
+    let captureTime: CaptureTimeEvidence | undefined;
+    // Out of time to ask the gateway: the webhook confirms, the page keeps confirming.
+    const gatewayWait = confirmGatewayTimeout(deadline);
+    if (gatewayWait === null) {
+      return NextResponse.json({
+        verified: true,
+        paymentStatus: payment.paymentStatus,
+        pendingConfirmation: true,
+        orderId: razorpay_order_id,
+        paymentId: razorpay_payment_id,
+      });
+    }
     try {
       if (!razorpayClient) throw new Error("RAZORPAY_NOT_INITIALIZED");
       // A malformed gateway answer throws into the catch below and defers.
       const gatewayPayment = razorpayFetchedPaymentSchema.parse(
-        await withRazorpaySdkTimeout("payments.fetch", () =>
-          razorpayClient.payments.fetch(razorpay_payment_id),
+        await withRazorpaySdkTimeout(
+          "payments.fetch",
+          () => razorpayClient.payments.fetch(razorpay_payment_id),
+          gatewayWait,
         ),
       );
       notes = gatewayPayment.notes;
       capturedAmountPaise = gatewayPayment.amount;
-      gatewayCapturedAt = gatewayPaymentTime(gatewayPayment.created_at);
+      capturedCurrency = gatewayPayment.currency;
+      // The fetched payment carries only when it started, not when it was captured.
+      captureTime = {
+        kind: "payment_started",
+        at: gatewayPaymentTime(gatewayPayment.created_at),
+      };
 
       // The signature proves the id pair came from Razorpay. It says nothing
       // about capture state, and this route is the ONLY confirmation path that
@@ -235,11 +262,10 @@ export async function POST(req: NextRequest) {
     //
     // The pipeline's Phase 2 sends the success email, creates earnings,
     // processes referrals and provisions Stream chat channels, all outbound
-    // work. Awaiting it here put that whole sequence inside a request under
-    // Netlify's ~10 second function ceiling (the same ceiling lib/prisma.ts
-    // tunes its connect budget around), where a timeout after Phase 1 commits
-    // would leave a confirmed booking with no email and no chat channel and
-    // nothing to re-drive them. The webhook route has always avoided that by
+    // work. Awaiting it here put that whole sequence inside a request the
+    // edge answers 504 at ~26 s and the host stops at 60 s, where a stop after
+    // Phase 1 commits would leave a confirmed booking with no email and no
+    // chat channel and nothing to re-drive them. The webhook route has always avoided that by
     // ACKing first and working in `after()`; matching it means the client path
     // has the same failure profile as the path it mirrors, rather than a worse
     // one.
@@ -275,15 +301,16 @@ export async function POST(req: NextRequest) {
           orderId: razorpay_order_id,
           notes,
           amountPaise: capturedAmountPaise,
+          currency: capturedCurrency,
           gatewayPaymentId: razorpay_payment_id,
-          gatewayCapturedAt,
+          captureTime,
         });
       } catch (err) {
         // Mirrors the webhook's posture: report and let the durable paths
         // recover. The `payment.captured` redelivery and the stuck-event
-        // sweeper both still own this payment. Another door holding the
-        // order's capture lock is not a failure.
-        if (!(err instanceof CaptureLockBusyError)) {
+        // sweeper both still own this payment. A capture another door holds,
+        // or whose capture time is unproven, is not a failure.
+        if (!isCaptureDeferred(err)) {
           Sentry.captureException(
             err instanceof Error ? err : new Error(String(err)),
             {

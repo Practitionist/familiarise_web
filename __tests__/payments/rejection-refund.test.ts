@@ -48,6 +48,8 @@ jest.mock("../../lib/novu", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     payment: {
       findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a),
       updateMany: async () => ({ count: 1 }),

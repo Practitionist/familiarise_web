@@ -97,6 +97,8 @@ jest.mock("../../lib/prisma", () => ({
     },
     // No plan has ended in these scenarios; plan-end settlement has its own suite.
     subscription: { findMany: async () => [] },
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     systemEvent: {
       findFirst: async ({ where }: { where: { correlationId: string } }) =>
         state.events.find((e) => e.correlationId === where.correlationId) ??

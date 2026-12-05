@@ -154,6 +154,7 @@ const getTrendingClassPlanIds = unstable_cache(
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...recentSlotWindow(),
           appointment: { deletedAt: null, classId: { not: null } },
@@ -180,6 +181,7 @@ const getTrendingWebinarPlanIds = unstable_cache(
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...recentSlotWindow(),
           appointment: { deletedAt: null, webinarId: { not: null } },
@@ -232,6 +234,7 @@ export const getCuratedPrograms = unstable_cache(
         // why that is not free. (#1121)
         classPlans = await readByIds(sortedIds, () =>
           prisma.classPlan.findMany({
+            relationLoadStrategy: "join",
             where: {
               id: { in: sortedIds },
               ...eventPlanDiscoverableWhere(),
@@ -254,6 +257,7 @@ export const getCuratedPrograms = unstable_cache(
         );
       } else {
         classPlans = await prisma.classPlan.findMany({
+          relationLoadStrategy: "join",
           where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
           include: {
             consultantProfile: planConsultantInclude,
@@ -289,6 +293,7 @@ export const getCuratedPrograms = unstable_cache(
         // Empty-`in` guard, same reasoning as the class-plan twin above. (#1121)
         webinarPlans = await readByIds(sortedIds, () =>
           prisma.webinarPlan.findMany({
+            relationLoadStrategy: "join",
             where: {
               id: { in: sortedIds },
               ...eventPlanDiscoverableWhere(),
@@ -308,6 +313,7 @@ export const getCuratedPrograms = unstable_cache(
         );
       } else {
         webinarPlans = await prisma.webinarPlan.findMany({
+          relationLoadStrategy: "join",
           where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
           include: {
             consultantProfile: planConsultantInclude,
