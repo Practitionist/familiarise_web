@@ -18,10 +18,11 @@ jest.mock("next/navigation", () => ({
   },
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: async () =>
-    mockViewer.id ? { user: { id: mockViewer.id } } : null,
-}));
+jest.mock("../../lib/auth-server", () => {
+  const viewerSession = async () =>
+    mockViewer.id ? { user: { id: mockViewer.id } } : null;
+  return { getSession: viewerSession, getOptionalSession: viewerSession };
+});
 jest.mock("../../lib/data/digital-products-public", () => ({
   getDigitalProductForViewer: (...a: unknown[]) => mockLookup(...a),
 }));

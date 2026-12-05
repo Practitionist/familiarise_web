@@ -377,6 +377,7 @@ const PRODUCT_PAGE_SELECT = {
 
 function findProductPage(where: Prisma.DigitalProductWhereInput) {
   return prisma.digitalProduct.findFirst({
+    relationLoadStrategy: "join",
     where,
     select: PRODUCT_PAGE_SELECT,
   });

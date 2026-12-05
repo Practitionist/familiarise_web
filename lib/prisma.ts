@@ -82,6 +82,9 @@ const poolConfig = utcPoolConfig({
   // PG_POOL_MAX=1 (or 2) in serverless deploy env; unset = pg default for
   // long-lived local dev/jobs.
   ...(PG_POOL_MAX.success ? { max: PG_POOL_MAX.data } : {}),
+  // pg's 10 s default closed the connection between most requests on a quiet
+  // instance, and each reopen costs 5-6 round trips to the Mumbai pooler (~270 ms).
+  idleTimeoutMillis: 60_000,
 });
 
 const adapter = new PrismaPg(poolConfig);
