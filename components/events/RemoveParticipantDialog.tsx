@@ -229,7 +229,7 @@ export function RemoveParticipantDialog({
             <p className="text-xs text-muted-foreground">
               {freeSeat
                 ? "Their seat was free, so there is nothing to refund."
-                : "Every session they have not had is refunded in full at any notice, a session under way included; a seat with nothing delivered yet is refunded in full. If an earlier refund on this seat does not record what it paid for, our support team works out the refund instead."}
+                : "Every session they have not had is refunded in full at any notice, a session under way included; a seat with nothing delivered yet is refunded in full. Our support team works out the refund instead when an earlier refund on this seat does not record what it paid for, or when the seat was paid with credits and some sessions have been delivered."}
             </p>
           )}
 

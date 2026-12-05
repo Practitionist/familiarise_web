@@ -585,7 +585,7 @@ export async function leaveEventSeat(args: {
             assertSeatQuoteConfirmed(sized.terms, args.expected);
           }
           plan = sized.plan;
-          const supportDecides = sized.terms.supportDecides;
+          const supportReason = sized.supportReason;
           const seatRevocation = await persistSeatRevocationInTx(
             tx,
             eventAppointment.id,
@@ -616,7 +616,7 @@ export async function leaveEventSeat(args: {
             owed,
             seatOpened,
             seatRevocation,
-            supportDecides,
+            supportReason,
           };
         },
         {
@@ -635,7 +635,7 @@ export async function leaveEventSeat(args: {
   );
 
   // A share left to a person sends nothing; the operator item is in the commit.
-  const refund = released.supportDecides
+  const refund = released.supportReason
     ? null
     : await refundRemovedAttendeeSeat({
         kind: args.kind,
@@ -685,7 +685,7 @@ export async function leaveEventSeat(args: {
       "seat-leave.removed-notice",
     );
   }
-  return { refund, supportDecides: released.supportDecides };
+  return { refund, supportReason: released.supportReason };
 }
 
 /**

@@ -19,6 +19,13 @@ export const SeatLeaveBodySchema = CancelAppointmentSchema.pick({
 });
 export type SeatLeaveClick = z.infer<typeof SeatLeaveBodySchema>;
 
+/** Why a person sizes a released seat's refund: an earlier refund records no purpose, or credits cannot be returned for part of a class. */
+export const SeatSupportReasonSchema = z.enum([
+  "UNRECORDED_REFUND",
+  "PARTIAL_CREDIT",
+]);
+export type SeatSupportReason = z.infer<typeof SeatSupportReasonSchema>;
+
 /** `GET …/cancel/preview?scope=seat` (`&mode=exit` for the class exit right): leaving the viewer's own seat. */
 export const SeatLeavePreviewSchema = z.union([
   z.object({ seated: z.literal(false) }),

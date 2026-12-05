@@ -23,7 +23,7 @@ import {
   refundOnRowsEachTest,
 } from "./harness-refunds";
 import { sessionUser } from "./harness-session";
-import { seedHeldSeat, seedWebinar } from "./harness-seats";
+import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 
 jest.mock("../../../lib/auth-helpers", () =>
   jest.requireActual("./harness-session").authAsSessionUser(),
@@ -164,7 +164,7 @@ it("₹2,000 that records no purpose: nothing is sent, one operator item, the se
 
   expect(removed).toEqual({
     status: 200,
-    body: { removed: true, refund: null, supportDecides: true },
+    body: { removed: true, refund: null, supportReason: "UNRECORDED_REFUND" },
   });
   expect(await refundedPaise(buyer.paymentId)).toBe(200_000);
   expect(await operatorItems(buyer.paymentId)).toBe(1);
@@ -226,4 +226,55 @@ it("a removal that waits on the lock across session 3's start still refunds it: 
 
   expect((await pending).status).toBe(200);
   expect(await refundedPaise(buyer.paymentId)).toBe(600_000);
+});
+
+it("a seat paid with credits removed from a class under way is returned by a person: the answer says credits, one partial-credit item, nothing restored", async () => {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, EIGHT);
+  const buyer = await seedSeatBuyer();
+  const payment = await prisma.payment.create({
+    data: {
+      amount: BigInt(0),
+      originalAmount: BigInt(800_000),
+      paymentMethod: "credits",
+      paymentIntent: `free_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId: buyer.userId,
+      appointmentId: cls.appointmentId,
+      isMockPayment: true,
+      createdAt: new Date(Date.now() - 20 * 24 * 3_600_000),
+    },
+  });
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId: cls.appointmentId,
+      userId: buyer.userId,
+      role: "CONSULTEE",
+      status: "CONFIRMED",
+      paymentId: payment.id,
+      sessionsPurchased: 8,
+      createdAt: new Date(Date.now() - 20 * 24 * 3_600_000),
+    },
+  });
+
+  const removed = await remove(host, "class", cls.classId, buyer.userId);
+
+  expect(removed).toEqual({
+    status: 200,
+    body: { removed: true, refund: null, supportReason: "PARTIAL_CREDIT" },
+  });
+  expect(
+    await prisma.systemEvent.count({
+      where: { correlationId: `partial-credit:${payment.id}` },
+    }),
+  ).toBe(1);
+  const door = jest.requireMock(
+    "../../../lib/payments/operations/booking-refund",
+  ) as { refundBookingPayment: jest.Mock };
+  expect(
+    door.refundBookingPayment.mock.calls.filter(
+      ([args]: [{ paymentId: string }]) => args.paymentId === payment.id,
+    ),
+  ).toHaveLength(0);
 });

@@ -8,8 +8,9 @@ import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
   previewReleasedSeatShare,
   releasedSeatShareTx,
+  type ReleasedSeatShare,
 } from "@/lib/payments/operations/event-refunds";
-import type { SeatLeaveClick } from "@/schemas/seat-leave";
+import type { SeatLeaveClick, SeatSupportReason } from "@/schemas/seat-leave";
 import { seatCarriesMoney } from "./pending-void-gate";
 import type { SeatRefundPlan } from "./seat-leave";
 
@@ -57,10 +58,14 @@ export async function sizeSeatLeaveTx(
     cause: string;
     write: boolean;
   },
-): Promise<{ plan: SeatRefundPlan; terms: SeatQuoteTerms }> {
+): Promise<{
+  plan: SeatRefundPlan;
+  terms: SeatQuoteTerms;
+  supportReason: SeatSupportReason | null;
+}> {
   const { payment, plan } = args;
   if (!payment || !seatCarriesMoney(payment)) {
-    return { plan, terms: NOTHING_PAID };
+    return { plan, terms: NOTHING_PAID, supportReason: null };
   }
   const seatArgs = {
     appointmentId: args.appointmentId,
@@ -88,14 +93,14 @@ export async function sizeSeatLeaveTx(
         paid: true,
         supportDecides: false,
       },
+      supportReason: null,
     };
   }
   const refundPaise = share.kind === "owe" ? (share.amountPaise ?? 0) : 0;
-  // A credit seat the share leaves unsent was delivered in part: the credits rail cannot split, so a person returns it.
-  const supportDecides =
-    share.kind === "parked" ||
-    (share.kind === "none" && isFreeCreditIntent(payment.paymentIntent));
+  const supportReason = supportReasonOf(share, payment.paymentIntent);
+  const supportDecides = supportReason !== null;
   return {
+    supportReason,
     plan: { amountPaise: refundPaise, sessions },
     terms: {
       refundPaise,
@@ -105,6 +110,22 @@ export async function sizeSeatLeaveTx(
       supportDecides,
     },
   };
+}
+
+/**
+ * Why a person sizes this share: a refund on the payment records no purpose,
+ * or a credit seat the share leaves unsent was delivered in part, which the
+ * credits rail cannot split.
+ */
+function supportReasonOf(
+  share: ReleasedSeatShare,
+  paymentIntent: string,
+): SeatSupportReason | null {
+  if (share.kind === "parked") return "UNRECORDED_REFUND";
+  if (share.kind === "none" && isFreeCreditIntent(paymentIntent)) {
+    return "PARTIAL_CREDIT";
+  }
+  return null;
 }
 
 /** The share of the price returned; a ₹0 credit seat restored whole is 100 %. */

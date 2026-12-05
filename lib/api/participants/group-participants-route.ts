@@ -714,7 +714,7 @@ export async function handleGroupParticipantDelete(
       removed: true,
       refund: left.refund,
       // A person sizes this seat's refund: nothing was sent automatically.
-      ...(left.supportDecides ? { supportDecides: true } : {}),
+      ...(left.supportReason ? { supportReason: left.supportReason } : {}),
     });
   } catch (error) {
     reportSentryError(error, {
