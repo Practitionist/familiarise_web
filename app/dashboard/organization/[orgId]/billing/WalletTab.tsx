@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coins, Plus } from "lucide-react";
 import { z } from "zod";
@@ -119,7 +119,39 @@ type TopUpSnapshot = z.infer<typeof topUpStatusResponseSchema>["topUp"];
 const apiErrorSchema = z.object({
   error: z.string().optional(),
   errorType: z.string().optional(),
+  code: z.string().optional(),
 });
+
+/** The route's answer when the attempt's top-up was paid or has closed; the next press starts a new one. */
+class TopUpNotPendingError extends Error {
+  constructor() {
+    super(
+      "This top-up has already been paid or has closed. Check the wallet balance before you top up again.",
+    );
+    this.name = "TopUpNotPendingError";
+  }
+}
+
+/**
+ * One idempotency key per top-up attempt, so the route replays its order instead of minting a second.
+ * The key is kept while the amount stays the same and renewed when it changes or after `forget`.
+ */
+function useTopUpAttemptKey() {
+  const last = useRef<{ amountPaise: number; key: string } | null>(null);
+  return useMemo(() => {
+    const keyFor = (amountPaise: number) => {
+      if (last.current?.amountPaise !== amountPaise) {
+        last.current = { amountPaise, key: globalThis.crypto.randomUUID() };
+      }
+      return last.current.key;
+    };
+    return Object.assign(keyFor, {
+      forget: () => {
+        last.current = null;
+      },
+    });
+  }, []);
+}
 
 const TOPUP_POLL_INTERVAL_MS = 1000;
 const TOPUP_POLL_MAX_ATTEMPTS = 20;
@@ -160,18 +192,22 @@ async function fetchWallet(orgId: string): Promise<WalletFetchResult> {
 async function initiateTopUp(
   orgId: string,
   amountPaise: number,
+  clientIdempotencyKey: string,
 ): Promise<TopUpInitiateResponse> {
   const res = await fetch(
     `/api/organizations/${orgId}/billing-account/wallet/top-ups`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amountPaise }),
+      body: JSON.stringify({ amountPaise, clientIdempotencyKey }),
     },
   );
   const raw = await res.json();
   if (!res.ok) {
     const parsedError = apiErrorSchema.safeParse(raw);
+    if (parsedError.success && parsedError.data.code === "TOPUP_NOT_PENDING") {
+      throw new TopUpNotPendingError();
+    }
     throw new Error(
       parsedError.success
         ? (parsedError.data.error ?? "Failed to start top-up")
@@ -333,6 +369,12 @@ export function WalletTab({
     toast,
   ]);
 
+  const topUpAttemptKey = useTopUpAttemptKey();
+  // A closed dialog ends the attempt; reopening it is a new top-up with a new key.
+  useEffect(() => {
+    if (!showBuy) topUpAttemptKey.forget();
+  }, [showBuy, topUpAttemptKey]);
+
   const topUpMutation = useMutation({
     mutationFn: async (): Promise<TopUpMutationResult> => {
       const amountPaise = Math.round(parseFloat(amountMajor || "0") * 100);
@@ -344,7 +386,11 @@ export function WalletTab({
         );
       }
 
-      const result = await initiateTopUp(orgId, amountPaise);
+      const result = await initiateTopUp(
+        orgId,
+        amountPaise,
+        topUpAttemptKey(amountPaise),
+      );
 
       const loaded = await loadScript(
         "https://checkout.razorpay.com/v1/checkout.js",
@@ -402,6 +448,7 @@ export function WalletTab({
     // An abort is the page's own doing: nothing is shown and nothing is left to pay with.
     onError: (error) => {
       if (isAbortError(error)) setShowBuy(false);
+      if (error instanceof TopUpNotPendingError) topUpAttemptKey.forget();
     },
     onSuccess: (data) => {
       setShowBuy(false);
