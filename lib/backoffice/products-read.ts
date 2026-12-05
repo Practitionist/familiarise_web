@@ -22,12 +22,13 @@ const flag = z
   .preprocess(first, z.literal("1").optional().catch(undefined))
   .transform((v) => v === "1");
 
-/** `?status`, `?category`, `?reported=1` and `?takenDown=1`; an unknown value is no filter. */
+/** `?status`, `?category`, `?reported=1`, `?takenDown=1` and `?reviewReported=1`; an unknown value is no filter. */
 export const productFiltersSchema = z.object({
   status: optionalEnum(DigitalProductStatus),
   category: optionalEnum(DigitalProductCategory),
   reported: flag,
   takenDown: flag,
+  reviewReported: flag,
 });
 export type ProductFilters = z.infer<typeof productFiltersSchema>;
 
@@ -46,6 +47,11 @@ export function productsWhere(
   if (filters.category) and.push({ category: filters.category });
   if (filters.reported) and.push({ reports: { some: { resolvedAt: null } } });
   if (filters.takenDown) and.push({ takenDownAt: { not: null } });
+  if (filters.reviewReported) {
+    and.push({
+      reviews: { some: { reportedAt: { not: null }, reportResolvedAt: null } },
+    });
+  }
   return and.length > 0 ? { AND: and } : {};
 }
 
@@ -172,6 +178,28 @@ const REPORT_SELECT = {
   reporter: { select: PERSON },
 } satisfies Prisma.DigitalProductReportSelect;
 
+// Staff see the whole review, its report and removal reasons included.
+const REVIEW_SELECT = {
+  id: true,
+  rating: true,
+  body: true,
+  revisionNo: true,
+  createdAt: true,
+  replyBody: true,
+  repliedAt: true,
+  replyRemovedAt: true,
+  reportReason: true,
+  reportedAt: true,
+  reportResolvedAt: true,
+  removedAt: true,
+  removalReason: true,
+  buyer: { select: PERSON },
+} satisfies Prisma.DigitalProductReviewSelect;
+
+export type BackofficeProductReview = Prisma.DigitalProductReviewGetPayload<{
+  select: typeof REVIEW_SELECT;
+}>;
+
 export interface BackofficeProductFile {
   id: string;
   originalName: string;
@@ -200,6 +228,8 @@ export interface BackofficeProductDetail extends BackofficeProduct {
   files: BackofficeProductFile[];
   /** Open and resolved reports, newest first, at most {@link PRODUCT_DETAIL_LIMIT}. */
   reports: BackofficeProductReport[];
+  /** Buyer reviews, removed ones included, newest first, at most {@link PRODUCT_DETAIL_LIMIT}. */
+  reviews: BackofficeProductReview[];
 }
 
 /**
@@ -228,6 +258,11 @@ export async function readProductDetail(
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: PRODUCT_DETAIL_LIMIT,
         },
+        reviews: {
+          select: REVIEW_SELECT,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: PRODUCT_DETAIL_LIMIT,
+        },
       },
       relationLoadStrategy: "join",
     }),
@@ -238,7 +273,8 @@ export async function readProductDetail(
     }),
   ]);
   if (!row) return null;
-  const { assets, reports, takedownReason, publishedAt, createdAt } = row;
+  const { assets, reports, reviews, takedownReason, publishedAt, createdAt } =
+    row;
   return {
     ...summaryOf({ ...row, assets: current }),
     takedownReason,
@@ -246,5 +282,6 @@ export async function readProductDetail(
     createdAt,
     files: assets,
     reports,
+    reviews,
   };
 }

@@ -7,6 +7,8 @@ import prisma from "@/lib/prisma";
 import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
+import { readProductRatings } from "@/lib/data/digital-product-reviews";
+import type { ProductRating } from "@/lib/digital-products/review-display";
 import {
   PRODUCTS_PER_PAGE,
   type ProductsQuery,
@@ -26,6 +28,8 @@ export interface PublicProductCard {
   pricePaise: number;
   coverImagePath: string | null;
   fileCount: number;
+  /** The star average and count of its live reviews; null before the first. */
+  rating: ProductRating | null;
 }
 
 export interface PublicProductFile {
@@ -49,7 +53,7 @@ export interface ProductSeller {
   href: string | null;
 }
 
-export interface PublicProduct extends PublicProductCard {
+export interface PublicProduct extends Omit<PublicProductCard, "rating"> {
   description: string;
   publishedAt: Date | null;
   creator: ProductSeller;
@@ -135,9 +139,11 @@ async function readProductCards(
     take: 24,
     select: CARD_SELECT,
   });
+  const ratings = await readProductRatings(rows.map((row) => row.id));
   return rows.map(({ _count, ...row }) => ({
     ...row,
     fileCount: _count.assets,
+    rating: ratings.get(row.id) ?? null,
   }));
 }
 
@@ -268,6 +274,7 @@ async function fetchPublicProductsPage(
   const rows = popularIds
     ? popularIds.flatMap((id) => fetched.filter((row) => row.id === id))
     : fetched;
+  const ratings = await readProductRatings(rows.map((row) => row.id));
   return {
     items: rows.flatMap(
       ({ _count, consultantProfile, organization, ...row }) => {
@@ -276,6 +283,7 @@ async function fetchPublicProductsPage(
           ? {
               ...row,
               fileCount: _count.assets,
+              rating: ratings.get(row.id) ?? null,
               creator: {
                 kind: seller.kind,
                 name: seller.name,

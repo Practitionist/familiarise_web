@@ -76,6 +76,7 @@ function orgProduct() {
     consultantProfile: null,
     organization: ORGANIZATION,
     assets: [],
+    reviews: [],
     _count: { assets: 1 },
   };
 }
@@ -90,6 +91,7 @@ jest.mock("../../lib/prisma", () => {
       count: async () => 1,
     },
     digitalProductAsset: { findMany: async () => [] },
+    digitalProductReview: { groupBy: async () => [] },
     digitalProductPurchase: {
       findMany: async () => [
         {

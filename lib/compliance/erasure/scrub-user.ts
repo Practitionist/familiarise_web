@@ -1081,8 +1081,7 @@ export async function scrubUser(
   // The collaborator intents written when no request owns an outbox.
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
-  let archivedProducts: { consultantProfileId: string | null; slug: string }[] =
-    [];
+  let productsToPurge: Awaited<ReturnType<typeof scrubDigitalProductsTx>> = [];
   let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
@@ -1177,7 +1176,7 @@ export async function scrubUser(
       data: { requestNotes: null },
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
-    archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
+    productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
     // The avatar URLs come from the read before this transaction; a later swap stays in the listed folder.
@@ -1478,8 +1477,8 @@ export async function scrubUser(
     supportAttachmentPathsToRemove,
     userId,
   );
-  // After commit: a cached listing would keep their products.
-  for (const product of archivedProducts) purgeDigitalProductSurfaces(product);
+  // After commit: a cached listing would keep their products, and a reviewed product's page their name.
+  for (const product of productsToPurge) purgeDigitalProductSurfaces(product);
   const productFileFailures = await purgeErasedCreatorFiles(
     prisma,
     userId,
