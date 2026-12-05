@@ -45,6 +45,8 @@ interface PlayerViewportProps {
   readonly url: string | null;
   readonly isLoadingUrl: boolean;
   readonly fetchError: string | null;
+  /** Shown under the error only when the source failed twice in a row. */
+  readonly unplayableNote: ReactNode;
   /** False for refusals a retry cannot change (access, removal). */
   readonly canRetry: boolean;
   readonly captionTracks: readonly CaptionTrack[];
@@ -62,6 +64,7 @@ function PlayerViewport({
   url,
   isLoadingUrl,
   fetchError,
+  unplayableNote,
   canRetry,
   captionTracks,
   videoRef,
@@ -80,6 +83,11 @@ function PlayerViewport({
           This video can&apos;t be played
         </p>
         <p className="max-w-sm text-xs text-muted-foreground">{fetchError}</p>
+        {unplayableNote && (
+          <p className="max-w-sm text-xs text-muted-foreground">
+            {unplayableNote}
+          </p>
+        )}
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           {canRetry && (
             <Button variant="outline" size="sm" onClick={onRetry}>
@@ -172,6 +180,8 @@ interface MediaPlayerProps {
     url: string | null;
     failed: boolean;
   }) => ReactNode;
+  /** A line under the unplayable error (a source that failed twice), never under a refusal. */
+  readonly unplayableNote?: ReactNode;
 }
 
 /**
@@ -185,6 +195,7 @@ export function MediaPlayer({
   fetchPlaybackUrl,
   captionTracks = [],
   renderActions,
+  unplayableNote,
 }: MediaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const savedTimeRef = useRef<number>(0);
@@ -192,6 +203,7 @@ export function MediaPlayer({
   const [fetchedUrl, setFetchedUrl] = useState<string | null>(null);
   const [isLoadingUrl, setIsLoadingUrl] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [unplayable, setUnplayable] = useState(false);
   const [canRetry, setCanRetry] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [retriedOnError, setRetriedOnError] = useState(false);
@@ -213,6 +225,7 @@ export function MediaPlayer({
     abortControllerRef.current = controller;
     setIsLoadingUrl(true);
     setFetchError(null);
+    setUnplayable(false);
     setCanRetry(true);
     try {
       const next = await fetchRef.current(controller.signal);
@@ -253,6 +266,7 @@ export function MediaPlayer({
     if (at > 0) savedTimeRef.current = at;
     if (retriedOnError) {
       setFetchError(friendlyFileError("MEDIA_UNPLAYABLE").description);
+      setUnplayable(true);
       return;
     }
     setRetriedOnError(true);
@@ -288,6 +302,7 @@ export function MediaPlayer({
         url={url}
         isLoadingUrl={isLoadingUrl}
         fetchError={fetchError}
+        unplayableNote={unplayable ? unplayableNote : null}
         canRetry={canRetry}
         captionTracks={captionTracks}
         videoRef={videoRef}

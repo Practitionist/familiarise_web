@@ -39,6 +39,8 @@ export interface UploadRowModel {
   message: string | null;
   /** Whether Retry can help a failed row. */
   retryable: boolean;
+  /** While checking: the local file is being read whole, not only the server's session. */
+  readingFile?: boolean;
 }
 
 /** What a consumer's `open` answers: `joined` when it found the uploader's own live session instead of opening one. */
@@ -308,6 +310,7 @@ export function useMultipartUpload(opts: {
         uploadedBytes: 0,
         message: null,
         retryable: false,
+        readingFile: true,
       });
       let fingerprint: string;
       let opened: StartedUpload;
@@ -376,7 +379,7 @@ export function useMultipartUpload(opts: {
       const controller = new AbortController();
       controllerRef.current = controller;
       const { signal } = controller;
-      patch({ state: "checking", message: null });
+      patch({ state: "checking", message: null, readingFile: file !== null });
       try {
         if (!file) {
           const session = await readUpload(known.path);
@@ -465,7 +468,7 @@ export function useMultipartUpload(opts: {
       await resume();
     } else if (restoreFailed.current) {
       restoreFailed.current = false;
-      patch({ state: "checking", message: null });
+      patch({ state: "checking", message: null, readingFile: false });
       setRestoreAttempt((n) => n + 1);
     } else {
       remove();

@@ -4,6 +4,11 @@
  * owns abandoned upload sessions and unnamed objects in the recordings bucket.
  */
 
+import { stageRecordingUploadClosedNotice } from "@/lib/storage/upload-closed-notice";
+import {
+  RECORDING_EXPIRY_NOTICE_DAYS,
+  stageRecordingExpiringNotice,
+} from "@/lib/stream/recording-expiry-notice";
 import {
   MultipartUploadStatus,
   OrgAuditCategory,
@@ -22,6 +27,7 @@ export const retentionProgressSchema = z.object({
   lapsed: z.string().nullable(),
   copies: z.string().nullable(),
   orphans: z.string().nullable().default(null),
+  expiring: z.string().nullable().default(null),
   /** The `startAfter` of each bucket page the guards refused ("" for the first page), oldest first, for staff review. */
   refusedOrphanPages: z.array(z.string()).default([]),
 });
@@ -369,6 +375,8 @@ interface ExpireRecordingsResult {
   uploadRowsDeleted: number;
   orphanKeysListed: number;
   orphansDeleted: number;
+  /** Recordings within the expiry notice window this run told their watchers about (or found already told). */
+  expiringNoticed: number;
   /** Why this run's bucket page deleted nothing although it held unnamed old objects. */
   orphanPageRefused: string | null;
   /** The upload and bucket arms did not run; retention still did. */
@@ -568,6 +576,95 @@ async function isDue(
       : null,
   });
   return deadline !== null && deadline <= now;
+}
+
+/**
+ * One page per run of recordings whose retention ends within
+ * RECORDING_EXPIRY_NOTICE_DAYS, at most `limit` told; the notice claims each
+ * recording and deadline, so the cursor passing it again tells nobody twice.
+ */
+async function warnExpiringRecordings(
+  now: Date,
+  limit: number,
+  result: ExpireRecordingsResult,
+  progress: RetentionProgress,
+  failedIds: string[],
+): Promise<void> {
+  const warnBy = addDays(now, RECORDING_EXPIRY_NOTICE_DAYS);
+  const where = await dueScanWhere(warnBy);
+  const readPage = (after: string | null) =>
+    prisma.recording.findMany({
+      where: { ...where, ...(after ? { id: { gt: after } } : {}) },
+      select: candidateSelect,
+      orderBy: { id: "asc" },
+      take: SCAN_PAGE_SIZE,
+    });
+  let page = await readPage(progress.expiring);
+  if (!page.length && progress.expiring) page = await readPage(null);
+  if (!page.length) progress.expiring = null;
+  const resolutionDeadline = Date.now() + 60_000;
+  for (const candidate of page) {
+    if (result.expiringNoticed >= limit || Date.now() >= resolutionDeadline) {
+      return;
+    }
+    progress.expiring = candidate.id;
+    try {
+      const deadline = recordingRetentionDeadline({
+        now,
+        recordedAt: candidate.recordedAt,
+        session: await resolveSession(candidate, undefined, resolutionDeadline),
+        orgRetentionDays: candidate.organizationId
+          ? (candidate.organization?.streamRecordingRetentionDays ?? null)
+          : null,
+      });
+      if (!deadline || deadline <= now || deadline > warnBy) continue;
+      const row = await prisma.recording.findUnique({
+        where: { id: candidate.id },
+        select: {
+          title: true,
+          meeting: {
+            select: {
+              occurrence: {
+                select: {
+                  ordinal: true,
+                  appointment: {
+                    select: {
+                      id: true,
+                      organizationId: true,
+                      webinarId: true,
+                      classId: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const occurrence = row?.meeting?.occurrence;
+      const appointment = occurrence?.appointment;
+      if (!row || !occurrence || !appointment) continue;
+      await stageRecordingExpiringNotice({
+        recordingId: candidate.id,
+        recordingTitle: row.title,
+        deadline,
+        ordinal: occurrence.ordinal,
+        appointment: {
+          id: appointment.id,
+          organizationId: appointment.organizationId,
+          webinar: appointment.webinarId ? { id: appointment.webinarId } : null,
+          class: appointment.classId ? { id: appointment.classId } : null,
+        },
+      });
+      result.expiringNoticed++;
+    } catch (error) {
+      result.failed++;
+      failedIds.push(candidate.id);
+      result.errors.push(
+        `expiry notice recording=${candidate.id}: ${errorText(error)}`,
+      );
+    }
+  }
 }
 
 /** A persistent ID bound rotates past active subscriptions and failed rows. */
@@ -898,6 +995,8 @@ async function reapExpiredUploads(run: StorageRun): Promise<void> {
         session,
         run.now,
         run.deadline,
+        (tx) =>
+          stageRecordingUploadClosedNotice(tx, session, { outcome: "expired" }),
       );
       settled++;
       if (aborted) run.result.uploadsAborted++;
@@ -949,7 +1048,9 @@ async function verifyAbandonedUpload(
   const { verifyRecordingUpload } =
     await import("@/lib/stream/recording-upload");
   try {
-    const outcome = await verifyRecordingUpload(session, session.uploadedById);
+    const outcome = await verifyRecordingUpload(session, session.uploadedById, {
+      notifyUploader: true,
+    });
     if (outcome.kind === "done") run.result.uploadsVerified++;
     if (outcome.kind === "rejected") run.result.uploadsRejected++;
     if (outcome.kind === "refused") run.result.uploadsAborted++;
@@ -1188,6 +1289,7 @@ async function expireRecordingsUnlocked(
     uploadRowsDeleted: 0,
     orphanKeysListed: 0,
     orphansDeleted: 0,
+    expiringNoticed: 0,
     orphanPageRefused: null,
     failed: 0,
     errors: [],
@@ -1201,6 +1303,7 @@ async function expireRecordingsUnlocked(
         lapsed: null,
         copies: null,
         orphans: null,
+        expiring: null,
         refusedOrphanPages: [],
       };
   const failedIds: string[] = [];
@@ -1247,6 +1350,7 @@ async function expireRecordingsUnlocked(
   );
   result.failed += storageFailures.length;
   result.errors.push(...storageFailures);
+  await warnExpiringRecordings(now, limit, result, progress, failedIds);
   result.checkpoint = JSON.stringify(progress);
 
   const unfinished = [
@@ -1286,6 +1390,7 @@ async function expireRecordingsUnlocked(
     uploadsRejected: result.uploadsRejected,
     uploadRowsDeleted: result.uploadRowsDeleted,
     orphansDeleted: result.orphansDeleted,
+    expiringNoticed: result.expiringNoticed,
     orphanPageRefused: result.orphanPageRefused,
     failed: result.failed,
   });

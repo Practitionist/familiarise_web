@@ -66,15 +66,16 @@ const updateMany = jest.fn(
     return { count: 1 };
   },
 );
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const client = {
     multipartUpload: {
       updateMany: (a: never) => updateMany(a),
       findUnique: async () => ({ status: store.row.status }),
     },
-  },
-}));
+    $transaction: (fn: (tx: unknown) => unknown) => fn(client),
+  };
+  return { __esModule: true, default: client };
+});
 
 import { R2NoSuchUploadError } from "@/lib/storage/r2-client";
 import {
@@ -238,6 +239,17 @@ describe("reject and cancel", () => {
     jest.clearAllMocks();
     await expect(rejectUpload(session(), "NOT_MP4")).resolves.toBe(false);
     expect(r2.deleteR2Object).not.toHaveBeenCalled();
+  });
+
+  it("stages the uploader's notice with the reject's CAS, and only when the CAS matched", async () => {
+    store.row = { id: "s-1", status: "ASSEMBLED", uploadedById: "host-1" };
+    const stage = jest.fn(async (_tx: unknown) => {});
+    await expect(rejectUpload(session(), "NOT_MP4", stage)).resolves.toBe(true);
+    expect(stage).toHaveBeenCalledTimes(1);
+    await expect(rejectUpload(session(), "NOT_MP4", stage)).resolves.toBe(
+      false,
+    );
+    expect(stage).toHaveBeenCalledTimes(1);
   });
 
   it("cancel aborts a live session once, releases R2, and a repeat retries the release", async () => {

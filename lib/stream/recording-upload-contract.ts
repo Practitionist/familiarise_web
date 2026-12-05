@@ -46,4 +46,9 @@ export interface UploadSlot {
   hasRecording: boolean;
   /** The caller's own open or assembling upload for the session. */
   liveUploadId: string | null;
+  /** Uploaded recordings the session holds, and how many it may hold. */
+  uploadedCount: number;
+  uploadLimit: number;
+  /** The session's retention deadline, after which nothing can be added; null while it has none. */
+  addUntil: string | null;
 }
