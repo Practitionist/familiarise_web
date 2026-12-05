@@ -181,6 +181,21 @@ Two kinds of capture are never applied to a booking. Both are decided inside Pha
 
 Postgres holds the row's shape (`prisma/sql/check-constraints.sql`): `parked_capture_amounts` keeps `0 ≤ refundedMinor ≤ amountMinor`, `parked_capture_closed_iff_refunded` makes the row `REFUNDED` exactly when it is refunded in full and closed, `parked_capture_identity_fixed` refuses any change to the payment, order, reason, currency or amount and the deletion of a row not yet refunded, `parked_capture_refund_fixed` keeps a refund's capture, id and amount and a success final, and the deferred `parked_capture_refunded_sum` triggers make `refundedMinor` the sum of the row's `SUCCEEDED` refunds at commit. Nothing deletes a `ParkedCapture` row.
 
+A capture parked before the `ParkedCapture` table existed has only its finding. The owner gives each such finding its row with a one-off backfill, run before the deploy and again after it, because a capture the old code parks in between writes only its finding ([go-live checklist, Part 8](../70-operations/07-go-live-checklist.md#part-8-parked-captures-at-the-release-that-adds-parkedcapture)). It runs any number of times and skips a payment that already has a row:
+
+```sql
+INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
+SELECT DISTINCT ON (e."correlationId") gen_random_uuid()::text, substring(e."correlationId" FROM 19),
+  COALESCE(e."context"->>'orderId',''), e."context"->>'paymentId', (e."context"->>'reason')::"ParkedCaptureReason",
+  e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now()
+FROM "system_events" e
+WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason'
+ORDER BY e."correlationId", e."createdAt"
+ON CONFLICT ("gatewayPaymentId") DO NOTHING;
+```
+
+A capture refunded at the Razorpay dashboard before the release is backfilled `OPEN`; the next click records that refund from the gateway and closes the row without asking for another.
+
 The trace: the console action's audit row (actor, reason, target `ParkedCapture:<pay_id>`, the attempt, the gateway refund) is linked from the refund row's `opsActionId`, which the gateway also carries back in the refund's notes. A payment's entity trace shows a capture parked on its order with each refund to source.
 
 Example: Razorpay captures ₹500 (50,000 paise) as `pay_X` on an order no row holds. The first `payment.captured` delivery posts `unapplied:pay_X` for 50,000 paise, inserts the `ParkedCapture` row and writes one finding, "GATEWAY_CAPTURE_UNAPPLIED: ₹500.00 captured as pay_X on order order_Y matches no booking order; parked in UNAPPLIED_RECEIPTS. Refund it to source from Stuck work.". Razorpay's retry, the matching `order.paid` and any later sweep find the row already there and write nothing. An admin clicks "Refund to source" with a reason; Razorpay answers `rfnd_A` pending and the row reads "Refund of ₹500.00 pending at the gateway" with the button disabled. `refund.processed` for `rfnd_A` posts `unapplied-refund:rfnd_A` for 50,000 paise, so `UNAPPLIED_RECEIPTS` holds nothing for `pay_X`, and closes the row; Razorpay keeps its fee of about ₹11.80. Had ₹200 been refunded at the dashboard first, the click would have recorded that ₹200 and asked for ₹300. Had the bank failed `rfnd_A`, the row would reopen and the next click would ask under `parked-pay_X-2`. Had the gateway reported the same 50,000 as USD on a buyer's ₹500 webinar seat, the booking would not be confirmed and nothing would be posted; the order carries the `NOT_INR_CAPTURE_PARKED` marker, the hold lapses on its own clock, and the click waits for a second admin when two are active, then refunds USD 500.00 in its own minor units with no rupee entry.

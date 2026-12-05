@@ -311,3 +311,64 @@ describe("a refund of a payment that is not parked takes the path it always took
     ).toBe(0);
   });
 });
+
+describe("the go-live backfill", () => {
+  /** The one-off statement the owner runs before the deploy and again after it; safe to run any number of times. */
+  const BACKFILL = `INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt") SELECT DISTINCT ON (e."correlationId") gen_random_uuid()::text, substring(e."correlationId" FROM 19), COALESCE(e."context"->>'orderId',''), e."context"->>'paymentId', (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now() FROM "system_events" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' ORDER BY e."correlationId", e."createdAt" ON CONFLICT ("gatewayPaymentId") DO NOTHING`;
+
+  it("gives a capture parked by the old code, which wrote only its finding, one open row however often it runs, and leaves a parked capture's row as it is", async () => {
+    const legacy = gatewayId("pay");
+    const orderId = gatewayId("order_legacy");
+    // What the parking door wrote before the table existed: the finding alone.
+    await prisma.systemEvent.create({
+      data: {
+        category: "PAYMENT",
+        severity: "ERROR",
+        message: `GATEWAY_CAPTURE_UNAPPLIED: ₹500.00 captured as ${legacy}`,
+        correlationId: `unapplied-capture:${legacy}`,
+        context: {
+          gatewayPaymentId: legacy,
+          orderId,
+          paymentId: null,
+          amount: SEAT_PRICE,
+          currency: "INR",
+          reason: "NO_MATCHING_ORDER",
+        },
+      },
+    });
+    const { payment: refunded } = await parkedRupeeCapture();
+    await deliverSigned(
+      refundEventOf(refunded, gatewayRefund(refunded, SEAT_PRICE, "processed")),
+    );
+
+    await prisma.$executeRawUnsafe(BACKFILL);
+    await prisma.$executeRawUnsafe(BACKFILL);
+
+    const rows = await prisma.parkedCapture.findMany({
+      where: { gatewayPaymentId: { in: [legacy, refunded.id] } },
+      select: {
+        gatewayPaymentId: true,
+        gatewayOrderId: true,
+        paymentId: true,
+        reason: true,
+        currency: true,
+        amountMinor: true,
+        status: true,
+      },
+      orderBy: { gatewayPaymentId: "asc" },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.gatewayPaymentId === legacy)).toMatchObject({
+      gatewayOrderId: orderId,
+      paymentId: null,
+      reason: "NO_MATCHING_ORDER",
+      currency: "INR",
+      amountMinor: SEAT_PRICE,
+      status: "OPEN",
+    });
+    expect(rows.find((r) => r.gatewayPaymentId === refunded.id)).toMatchObject({
+      status: "REFUNDED",
+    });
+    expect(await listedFor(legacy)).toHaveLength(1);
+  });
+});
