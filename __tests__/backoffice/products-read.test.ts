@@ -8,6 +8,7 @@ const mockFindMany = jest.fn();
 const mockFindUnique = jest.fn();
 const mockCount = jest.fn();
 const mockAssetFindMany = jest.fn();
+const mockReviewFindMany = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -18,6 +19,9 @@ jest.mock("@/lib/prisma", () => ({
     },
     digitalProductAsset: {
       findMany: (...args: unknown[]) => mockAssetFindMany(...args),
+    },
+    digitalProductReview: {
+      findMany: (...args: unknown[]) => mockReviewFindMany(...args),
     },
   },
 }));
@@ -169,6 +173,7 @@ describe("readProducts", () => {
 describe("readProductDetail", () => {
   beforeEach(() => {
     mockAssetFindMany.mockResolvedValue([]);
+    mockReviewFindMany.mockResolvedValue([]);
   });
 
   it("is null for a product that does not exist", async () => {
@@ -219,6 +224,7 @@ describe("readProductDetail", () => {
           reporter,
         },
       ],
+      reviews: [],
     });
     const detail = await readProductDetail("dp-1");
 
@@ -268,6 +274,7 @@ describe("readProductDetail", () => {
         version(PRODUCT_DETAIL_LIMIT - i),
       ),
       reports: [],
+      reviews: [],
     });
     mockAssetFindMany.mockResolvedValue([
       { sizeBytes: 10, durationSeconds: 60 },
@@ -290,6 +297,42 @@ describe("readProductDetail", () => {
       videoSeconds: 3060,
     });
     expect(detail?.files).toHaveLength(PRODUCT_DETAIL_LIMIT);
+  });
+});
+
+describe("readProductDetail's reviews", () => {
+  it("lists every open report first, from its own read, then the newest others once each", async () => {
+    mockAssetFindMany.mockResolvedValue([]);
+    mockFindUnique.mockResolvedValue({
+      ...summary(),
+      takedownReason: null,
+      publishedAt: null,
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      assets: [],
+      reports: [],
+      reviews: [{ id: "rv-new" }, { id: "rv-open-recent" }],
+    });
+    mockReviewFindMany.mockResolvedValue([
+      { id: "rv-open-old" },
+      { id: "rv-open-recent" },
+    ]);
+    const detail = await readProductDetail("dp-1");
+    expect(mockReviewFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          productId: "dp-1",
+          reportedAt: { not: null },
+          reportResolvedAt: null,
+        },
+        orderBy: [{ reportedAt: "asc" }, { id: "asc" }],
+        take: PRODUCT_DETAIL_LIMIT,
+      }),
+    );
+    expect(detail?.reviews.map((r) => r.id)).toEqual([
+      "rv-open-old",
+      "rv-open-recent",
+      "rv-new",
+    ]);
   });
 });
 

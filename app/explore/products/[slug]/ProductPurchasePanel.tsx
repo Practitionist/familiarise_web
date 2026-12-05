@@ -19,8 +19,7 @@ import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { useSession } from "@/lib/auth-client";
-import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
-import { RateProductForm } from "@/components/digital-products/reviews/RateProductForm";
+import { BuyerFilesWithReview } from "@/components/digital-products/reviews/BuyerFilesWithReview";
 import type { BuyerReviewState } from "@/lib/digital-products/review-display";
 import type {
   BuyerFile,
@@ -325,14 +324,16 @@ export function ProductPurchasePanel({
             <Link href={viewer.libraryHref}>Open library</Link>
           </Button>
         )}
-        <BuyerFileList
+        <BuyerFilesWithReview
           productId={productId}
-          files={viewer.files}
-          removed={viewer.removed}
-          free={viewer.free}
-          refundable={viewer.refundable}
+          files={{
+            files: viewer.files,
+            removed: viewer.removed,
+            free: viewer.free,
+            refundable: viewer.refundable,
+          }}
+          review={review ?? null}
         />
-        {review && <RateProductForm productId={productId} {...review} />}
       </div>
     );
   }

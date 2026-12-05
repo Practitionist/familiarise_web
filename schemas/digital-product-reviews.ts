@@ -26,3 +26,40 @@ export const productReviewReportSchema = z
   .object({ reason: z.string().trim().min(10).max(MAX_TEXT_LENGTH) })
   .strict();
 export type ProductReviewReportBody = z.input<typeof productReviewReportSchema>;
+
+/** `GET /api/digital-products/[productId]/review`: the caller's review and whether they may write one. */
+export const ownReviewStateResponseSchema = z.object({
+  data: z.object({
+    review: z
+      .object({
+        rating: z.number(),
+        body: z.string().nullable(),
+        removed: z.boolean(),
+      })
+      .nullable(),
+    canReview: z.boolean(),
+  }),
+});
+
+/** `GET /api/digital-products/[productId]/reviews?cursor=`: a later page of the public list. */
+export const productReviewsPageResponseSchema = z.object({
+  data: z.object({
+    reviews: z.array(
+      z.object({
+        id: z.string(),
+        rating: z.number(),
+        body: z.string().nullable(),
+        authorName: z.string(),
+        createdAt: z.coerce.date(),
+        edited: z.boolean(),
+        reply: z
+          .object({ body: z.string(), repliedAt: z.coerce.date() })
+          .nullable(),
+        seller: z
+          .object({ reported: z.boolean(), replyRemoved: z.boolean() })
+          .optional(),
+      }),
+    ),
+    nextCursor: z.string().nullable(),
+  }),
+});

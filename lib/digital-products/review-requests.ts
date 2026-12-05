@@ -60,3 +60,8 @@ export function staffReviewRequest(
     body: { reason: reason.trim() },
   };
 }
+
+/** The product page's next page of reviews after `cursor`. */
+export function reviewsPageUrl(productId: string, cursor: string): string {
+  return `${productPath(productId)}/reviews?cursor=${encodeURIComponent(cursor)}`;
+}

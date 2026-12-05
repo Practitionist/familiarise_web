@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import {
   clearReviewReply,
+  deleteOwnReview,
   reportReview,
   writeOwnReview,
   writeReviewReply,
@@ -18,10 +19,19 @@ import {
   countSellerProductSales,
   readProductRatings,
   readProductReviews,
+  readProductReviewsAfter,
 } from "../../lib/data/digital-product-reviews";
+import { readProductDetail } from "../../lib/backoffice/products-read";
+import { readLapsedProductReviews } from "../../lib/data/digital-product-library";
+import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
 import { seedConsultee, seedHost } from "./booking/harness";
 
 jest.mock("server-only", () => ({}));
+let mockSessionUser: { id: string; consultantProfileId: string } | null = null;
+jest.mock("../../lib/auth-server", () => ({
+  getOptionalSession: async () =>
+    mockSessionUser ? { user: mockSessionUser } : null,
+}));
 
 async function seedProduct() {
   const host = await seedHost();
@@ -37,7 +47,7 @@ async function seedProduct() {
     },
     select: { id: true, slug: true, consultantProfileId: true },
   });
-  return product;
+  return { ...product, hostUserId: host.userId };
 }
 
 function seedPurchase(
@@ -379,5 +389,232 @@ describe("a reviewer's erasure", () => {
     const page = await readProductReviews(product.id);
     expect(page.rating).toEqual({ average: 5, count: 1 });
     expect(page.reviews.map((r) => r.authorName)).toEqual(["Deleted user"]);
+  });
+});
+
+/** `count` reviews by distinct buyers, oldest last; every third pair shares one exact timestamp. */
+async function seedManyReviews(productId: string, count: number) {
+  const buyers = await Promise.all(
+    Array.from({ length: count }, () => seedConsultee()),
+  );
+  for (const [i, buyer] of buyers.entries()) {
+    // Two rows share each microsecond value; the third differs only below the millisecond.
+    const micros = i % 3 === 2 ? "123400" : "123456";
+    await prisma.$executeRaw`
+      INSERT INTO "DigitalProductReview"
+        ("id", "productId", "buyerId", "rating", "body", "createdAt", "updatedAt")
+      VALUES (${randomUUID()}, ${productId}, ${buyer.userId}, 4, ${`Review ${i}`},
+        ${`2026-12-01 10:00:00.${micros}+00`}::timestamptz - make_interval(secs => ${Math.floor(i / 3)}),
+        now())`;
+  }
+}
+
+const liveOrder = async (productId: string) =>
+  (
+    await prisma.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "DigitalProductReview"
+      WHERE "productId" = ${productId} AND "removedAt" IS NULL
+      ORDER BY "createdAt" DESC, "id" DESC`
+  ).map((r) => r.id);
+
+describe("every review stays in reach", () => {
+  it("lists an open report on the 150th review on the staff page", async () => {
+    const product = await seedProduct();
+    await seedManyReviews(product.id, 150);
+    const [oldest] = (await liveOrder(product.id)).slice(-1);
+    await prisma.digitalProductReview.update({
+      where: { id: oldest },
+      data: {
+        reportedAt: new Date(),
+        reportReason: "Abusive about the seller",
+      },
+    });
+    const detail = await readProductDetail(product.id);
+    const listed = detail?.reviews.find((r) => r.id === oldest);
+    expect(listed).toEqual(
+      expect.objectContaining({
+        reportReason: "Abusive about the seller",
+        reportResolvedAt: null,
+      }),
+    );
+    expect(detail?.reviews.length).toBeLessThanOrEqual(200);
+    expect(new Set(detail?.reviews.map((r) => r.id)).size).toBe(
+      detail?.reviews.length,
+    );
+  });
+
+  it("pages the public list past 20 with no duplicate or gap across shared timestamps", async () => {
+    const product = await seedProduct();
+    await seedManyReviews(product.id, 47);
+    const all = await liveOrder(product.id);
+    await prisma.digitalProductReview.updateMany({
+      // Removed rows sit after the first page, so its last row splits a shared timestamp.
+      where: { id: { in: [all[25], all[30]] } },
+      data: { removedAt: new Date(), removalReason: "Off topic" },
+    });
+    const expected = await liveOrder(product.id);
+
+    const first = await readProductReviews(product.id);
+    const seen = first.reviews.map((r) => r.id);
+    expect(seen).toHaveLength(20);
+    let cursor = first.nextCursor;
+    while (cursor) {
+      const page = await readProductReviewsAfter(product.id, cursor);
+      seen.push(...page.reviews.map((r) => r.id));
+      cursor = page.nextCursor;
+    }
+    expect(seen).toEqual(expected);
+    expect(seen).toHaveLength(45);
+  });
+
+  it("serves later pages without removed reviews, report or removal reasons, or seller state", async () => {
+    const product = await seedProduct();
+    await seedManyReviews(product.id, 23);
+    const all = await liveOrder(product.id);
+    await prisma.digitalProductReview.update({
+      where: { id: all[21] },
+      data: { removedAt: new Date(), removalReason: "Spam link" },
+    });
+    await prisma.digitalProductReview.update({
+      where: { id: all[22] },
+      data: {
+        reportedAt: new Date(),
+        reportReason: "Abusive about the seller",
+      },
+    });
+    const { nextCursor } = await readProductReviews(product.id);
+    const res = await getReviewsPage(
+      new Request(
+        `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(nextCursor ?? "")}`,
+      ),
+      { params: Promise.resolve({ productId: product.id }) },
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const body = JSON.parse(text) as {
+      data: { reviews: Record<string, unknown>[]; nextCursor: string | null };
+    };
+    expect(body.data.reviews.map((r) => r.id)).toEqual([all[20], all[22]]);
+    expect(body.data.nextCursor).toBeNull();
+    for (const review of body.data.reviews) {
+      expect(Object.keys(review).sort()).toEqual([
+        "authorName",
+        "body",
+        "createdAt",
+        "edited",
+        "id",
+        "rating",
+        "reply",
+      ]);
+    }
+    expect(text).not.toMatch(/Spam link|Abusive|buyerId|email/);
+
+    // The product's own seller also gets the state their reply and report controls need.
+    mockSessionUser = {
+      id: product.hostUserId,
+      consultantProfileId: product.consultantProfileId ?? "",
+    };
+    try {
+      const own = await getReviewsPage(
+        new Request(
+          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(nextCursor ?? "")}`,
+        ),
+        { params: Promise.resolve({ productId: product.id }) },
+      );
+      const ownText = await own.text();
+      expect(
+        (JSON.parse(ownText) as { data: { reviews: unknown[] } }).data.reviews,
+      ).toEqual([
+        expect.objectContaining({
+          id: all[20],
+          seller: { reported: false, replyRemoved: false },
+        }),
+        expect.objectContaining({
+          id: all[22],
+          seller: { reported: true, replyRemoved: false },
+        }),
+      ]);
+      expect(ownText).not.toMatch(/Spam link|Abusive/);
+    } finally {
+      mockSessionUser = null;
+    }
+  });
+});
+
+describe("the Library's reviews of products the buyer no longer holds", () => {
+  it("lists a refunded author's review, off-sale and taken-down listings included, and lets them edit and delete it", async () => {
+    const refunded = await seedProduct();
+    const takenDown = await seedProduct();
+    const held = await seedProduct();
+    const buyer = await seedConsultee();
+    for (const product of [refunded, takenDown, held]) {
+      await seedPurchase(product.id, buyer.userId);
+      await write(product.id, buyer.userId, 2, `About ${product.slug}`);
+    }
+    await prisma.digitalProductPurchase.updateMany({
+      where: {
+        buyerId: buyer.userId,
+        productId: { in: [refunded.id, takenDown.id] },
+      },
+      data: { status: "REFUNDED" },
+    });
+    await prisma.digitalProduct.update({
+      where: { id: takenDown.id },
+      data: {
+        status: "ARCHIVED",
+        takenDownAt: new Date(),
+        takedownReason: "Pirated",
+      },
+    });
+
+    const lapsed = await readLapsedProductReviews(buyer.userId);
+    expect(lapsed.map((r) => r.productId).sort()).toEqual(
+      [refunded.id, takenDown.id].sort(),
+    );
+    expect(lapsed[0]).toEqual(
+      expect.objectContaining({
+        title: "Reviewed product",
+        review: {
+          rating: 2,
+          body: expect.stringMatching(/^About /),
+          removed: false,
+        },
+        canReview: true,
+      }),
+    );
+
+    await expect(
+      write(refunded.id, buyer.userId, 5, "Changed my mind"),
+    ).resolves.toEqual(expect.objectContaining({ outcome: "edited" }));
+    await expect(
+      deleteOwnReview(prisma, refunded.id, buyer.userId),
+    ).resolves.toBe("deleted");
+    await expect(readLapsedProductReviews(buyer.userId)).resolves.toEqual([
+      expect.objectContaining({ productId: takenDown.id }),
+    ]);
+  });
+
+  it("is empty for a buyer whose every review is of a product they hold", async () => {
+    const product = await seedProduct();
+    const buyer = await seedConsultee();
+    await seedPurchase(product.id, buyer.userId);
+    await write(product.id, buyer.userId);
+    await expect(readLapsedProductReviews(buyer.userId)).resolves.toEqual([]);
+  });
+
+  it("shows a staff-removed review only as removed", async () => {
+    const product = await seedProduct();
+    const buyer = await seedConsultee();
+    await seedPurchase(product.id, buyer.userId, { status: "REFUNDED" });
+    await prisma.$executeRaw`
+      INSERT INTO "DigitalProductReview"
+        ("id", "productId", "buyerId", "rating", "body", "removedAt", "removalReason", "createdAt", "updatedAt")
+      VALUES (${randomUUID()}, ${product.id}, ${buyer.userId}, 1, 'Spam', now(), 'Spam link', now(), now())`;
+    await expect(readLapsedProductReviews(buyer.userId)).resolves.toEqual([
+      expect.objectContaining({
+        review: { rating: 1, body: "Spam", removed: true },
+        canReview: false,
+      }),
+    ]);
   });
 });

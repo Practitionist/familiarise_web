@@ -51,6 +51,7 @@ export function BuyerFileList({
   removed,
   free,
   refundable,
+  onAccess,
 }: Readonly<{
   productId: string;
   files: BuyerFile[];
@@ -59,6 +60,8 @@ export function BuyerFileList({
   free: boolean;
   /** A paid purchase not yet played or downloaded. */
   refundable: boolean;
+  /** Told after a play the server granted, or when the buyer follows a download link. */
+  onAccess?: (access: "play" | "download") => void;
 }>) {
   // "trying": a confirmed first play whose request has not succeeded yet.
   const [refundWindow, setRefundWindow] = useState<"open" | "trying" | "ended">(
@@ -73,7 +76,10 @@ export function BuyerFileList({
     : undefined;
   const confirmDownload =
     (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
-      if (!windowOpen) return;
+      if (!windowOpen) {
+        onAccess?.("download");
+        return;
+      }
       event.preventDefault();
       setAsking({ kind: "download", href });
     };
@@ -83,13 +89,16 @@ export function BuyerFileList({
       playAfterClose.current = asking.play;
     } else {
       setRefundWindow("ended");
+      onAccess?.("download");
     }
   };
   // Only a successful play request records first use; a failed first play leaves the window open.
-  const onPlayResult = (ok: boolean) =>
+  const onPlayResult = (ok: boolean) => {
     setRefundWindow((current) =>
       ok ? "ended" : current === "trying" ? "open" : current,
     );
+    if (ok) onAccess?.("play");
+  };
   return (
     <div className="space-y-2">
       {windowOpen && (

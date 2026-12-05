@@ -60,6 +60,8 @@ export async function readDigitalProductLibrary(
           organization: { select: { name: true } },
           reviews: {
             where: { buyerId: userId },
+            orderBy: { createdAt: "desc" },
+            take: 1,
             select: { rating: true, body: true, removedAt: true },
           },
         },
@@ -96,4 +98,41 @@ export async function readDigitalProductLibrary(
       };
     },
   );
+}
+
+/** A review the buyer wrote of a product they no longer hold, still theirs to edit or delete. */
+export interface LapsedProductReview extends BuyerReviewState {
+  productId: string;
+  title: string;
+}
+
+/**
+ * The buyer's reviews of products with no SUCCEEDED purchase of theirs left (refunded,
+ * charged back, or a deleted free claim), off-sale and taken-down listings included, in one read.
+ */
+export async function readLapsedProductReviews(
+  userId: string,
+): Promise<LapsedProductReview[]> {
+  const rows = await prisma.digitalProductReview.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      buyerId: userId,
+      product: {
+        purchases: { none: { buyerId: userId, status: "SUCCEEDED" } },
+      },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 100,
+    select: {
+      rating: true,
+      body: true,
+      removedAt: true,
+      product: { select: { id: true, title: true } },
+    },
+  });
+  return rows.map(({ product, ...review }) => ({
+    productId: product.id,
+    title: product.title,
+    ...buyerReviewState(review, false),
+  }));
 }
