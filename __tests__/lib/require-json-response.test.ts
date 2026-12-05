@@ -156,4 +156,32 @@ describe("isOutcomeUnknown", () => {
     ).catch((e: unknown) => e);
     expect(isOutcomeUnknown(busy)).toBe(false);
   });
+  it("is true for any answer whose body cannot be read, false for a route's own JSON answer", async () => {
+    const cut = (status: number) =>
+      ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => {
+          throw new TypeError("network error");
+        },
+      }) as unknown as Response;
+    const read = (res: Response) =>
+      requireJsonResponse(res).then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+    expect(isOutcomeUnknown(await read(cut(200)))).toBe(true);
+    expect(isOutcomeUnknown(await read(cut(409)))).toBe(true);
+    expect(isOutcomeUnknown(await read(htmlResponse(404)))).toBe(true);
+    expect(
+      isOutcomeUnknown(await read(jsonResponse(429, { code: "RATE_LIMITED" }))),
+    ).toBe(false);
+    expect(
+      isOutcomeUnknown(
+        await read(jsonResponse(409, { error: "The price changed." })),
+      ),
+    ).toBe(false);
+  });
 });

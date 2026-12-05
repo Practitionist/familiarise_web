@@ -1,6 +1,7 @@
 /**
- * An edge 504 with an HTML body is an unknown outcome: the buyer is told to
- * look before retrying, and the next press sends the same idempotency key.
+ * An edge 504 with an HTML body, or an answer cut after its headers, is an
+ * unknown outcome: the buyer is told to look before retrying, and the next
+ * press sends the same idempotency key.
  * A key whose attempt already ended is dropped, so the next press starts anew.
  */
 
@@ -24,6 +25,7 @@ jest.mock("../../lib/auth-client", () => ({
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import RazorpayCheckout from "../../app/checkout/components/RazorpayCheckout";
+import { createRazorpayCheckoutHandlers } from "../../app/checkout/plans/utils";
 import { OUTCOME_UNKNOWN_MESSAGE } from "../../lib/fetch-helpers";
 import type { CheckoutInput } from "../../schemas/checkout";
 
@@ -49,60 +51,87 @@ const orderMinted = {
   }),
 };
 
-it("a 504 page answers the unknown outcome, and the next press reuses the key", async () => {
-  Object.assign(window, {
-    Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
-  });
-  process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-  const fetchMock = jest
-    .fn()
-    .mockResolvedValueOnce(edgeGatewayTimeout)
-    .mockResolvedValueOnce(orderMinted);
-  global.fetch = fetchMock as unknown as typeof fetch;
-  const onPaymentError = jest.fn();
-  const checkoutData = {
-    appointmentType: "CONSULTATION",
-    planId: "plan-1",
-    startsAt: "2026-12-10T09:00:00.000Z",
-    endsAt: "2026-12-10T10:00:00.000Z",
-  } as CheckoutInput;
-
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <RazorpayCheckout
-        checkoutData={checkoutData}
-        onPaymentSuccess={jest.fn()}
-        onPaymentError={onPaymentError}
-      />,
-    ),
-  );
-  const press = () =>
-    act(async () => container.querySelector("button")?.click());
-
-  await press();
-
-  expect(onPaymentError).toHaveBeenCalledWith({
-    outcome: "unknown",
-    description: OUTCOME_UNKNOWN_MESSAGE,
-  });
-  expect(mockReportPaymentsError).not.toHaveBeenCalled();
-
-  await press();
-
-  const keys = fetchMock.mock.calls.map(
-    ([, init]) =>
-      (
-        JSON.parse((init as RequestInit).body as string) as {
-          clientIdempotencyKey: string;
-        }
-      ).clientIdempotencyKey,
-  );
-  expect(keys).toHaveLength(2);
-  expect(keys[1]).toBe(keys[0]);
-  act(() => root.unmount());
+/** A JSON answer whose connection drops after the headers, before the body arrives. */
+const cutAfterHeaders = (status: number) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  headers: {
+    get: (name: string) =>
+      name === "content-type" ? "application/json" : null,
+  },
+  json: async () => {
+    throw new TypeError("network error");
+  },
 });
+
+it.each([
+  ["an edge 504 page", edgeGatewayTimeout],
+  // A wallet checkout that committed and started its 200.
+  ["a 200 cut after its headers", cutAfterHeaders(200)],
+  ["a 409 cut after its headers", cutAfterHeaders(409)],
+])(
+  "%s reads as still confirming, and the next press reuses the key",
+  async (_case, firstAnswer) => {
+    Object.assign(window, {
+      Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
+    });
+    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(firstAnswer)
+      .mockResolvedValueOnce(orderMinted);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const shown: Array<Record<string, unknown>> = [];
+    const handlers = createRazorpayCheckoutHandlers(((t: never) => {
+      shown.push(t);
+      return { id: "t", dismiss: () => {}, update: () => {} };
+    }) as never);
+    const checkoutData = {
+      appointmentType: "CONSULTATION",
+      planId: "plan-1",
+      startsAt: "2026-12-10T09:00:00.000Z",
+      endsAt: "2026-12-10T10:00:00.000Z",
+    } as CheckoutInput;
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <RazorpayCheckout
+          checkoutData={checkoutData}
+          onPaymentSuccess={handlers.onPaymentSuccess}
+          onPaymentError={handlers.onPaymentError}
+        />,
+      ),
+    );
+    const press = () =>
+      act(async () => container.querySelector("button")?.click());
+
+    await press();
+
+    expect(shown).toEqual([
+      {
+        title: "Still confirming your payment",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      },
+    ]);
+    expect(mockReportPaymentsError).not.toHaveBeenCalled();
+
+    await press();
+
+    const keys = fetchMock.mock.calls.map(
+      ([, init]) =>
+        (
+          JSON.parse((init as RequestInit).body as string) as {
+            clientIdempotencyKey: string;
+          }
+        ).clientIdempotencyKey,
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    act(() => root.unmount());
+  },
+);
 
 it("a key whose attempt ended (409 IDEMPOTENT_REPLAY_TERMINAL) is dropped, so the next press starts a new attempt", async () => {
   Object.assign(window, {

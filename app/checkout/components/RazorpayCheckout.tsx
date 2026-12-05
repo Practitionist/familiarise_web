@@ -32,6 +32,30 @@ import { z } from "zod";
 /** The coarse bucket a checkout refusal carries beside its `code`. */
 const refusalTypeSchema = z.object({ errorType: z.string().optional() });
 
+/** The fields of a 2xx checkout answer this button reads. */
+const checkoutAnswerSchema = z.object({
+  success: z.boolean(),
+  error: z.string().nullish(),
+  code: z.string().nullish(),
+  errorType: z.string().nullish(),
+  message: z.string().nullish(),
+  skipPayment: z.boolean().nullish(),
+  isZeroAmountPayment: z.boolean().nullish(),
+  paymentId: z.string().nullish(),
+  amount: z.number().nullish(),
+  currency: z.string().nullish(),
+  holdExpiresAt: z.string().nullish(),
+  paymentIntent: z
+    .object({
+      id: z.string(),
+      amount: z.number().nullish(),
+      currency: z.string().nullish(),
+      customerId: z.string().nullish(),
+      status: z.string().nullish(),
+    })
+    .nullish(),
+});
+
 interface RazorpayPaymentResponse {
   razorpay_payment_id: string;
   razorpay_order_id: string;
@@ -240,23 +264,27 @@ export default function RazorpayCheckout({
       return null;
     }
 
-    if (!response.ok) {
-      const refusal = await requireJsonResponse(
-        response,
-        "Payment request failed",
-      ).then(
-        () => null,
-        (error: unknown) => error,
-      );
+    // Every answer is read once: a refusal, a cut or unreadable body, or the checkout's own answer.
+    const answer = await requireJsonResponse(
+      response,
+      "Payment request failed",
+    ).then(
+      (body: unknown) => ({ body }),
+      (error: unknown) => ({ error }),
+    );
+    const unknownOutcome = () => {
+      onPaymentError({
+        outcome: "unknown",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      });
+      return null;
+    };
+
+    if ("error" in answer) {
+      const refusal = answer.error;
       if (!(refusal instanceof ApiResponseError)) throw refusal;
-      // An edge 504 page may land after the booking committed; the same key's retry resumes it.
-      if (isOutcomeUnknown(refusal)) {
-        onPaymentError({
-          outcome: "unknown",
-          description: OUTCOME_UNKNOWN_MESSAGE,
-        });
-        return null;
-      }
+      // An edge 504 page or a cut body may land after the booking committed; the same key's retry resumes it.
+      if (isOutcomeUnknown(refusal)) return unknownOutcome();
       const refused = refusalTypeSchema.safeParse(refusal.body);
       const errorType = refused.success ? refused.data.errorType : undefined;
       // That attempt is over (its seat or order was released); the next press starts a new one.
@@ -275,13 +303,16 @@ export default function RazorpayCheckout({
       return null;
     }
 
-    const data = await response.json();
+    // A 2xx that is not the checkout's answer may still have committed.
+    const parsed = checkoutAnswerSchema.safeParse(answer.body);
+    if (!parsed.success) return unknownOutcome();
+    const data = parsed.data;
 
     if (!data.success) {
       onPaymentError({
         description: data.error || "Payment initialization failed",
-        code: data.code || data.errorType,
-        errorType: data.errorType,
+        code: data.code || data.errorType || undefined,
+        errorType: data.errorType ?? undefined,
       });
       return null;
     }
@@ -289,7 +320,12 @@ export default function RazorpayCheckout({
     // #1437 — WALLET/INVOICE/LICENSE org funding and zero-amount/mock
     // payments confirm synchronously; the response carries no gateway
     // order, so open() must never run for them.
-    if (!checkoutNeedsGateway(data)) {
+    if (
+      !checkoutNeedsGateway({
+        skipPayment: data.skipPayment ?? undefined,
+        isZeroAmountPayment: data.isZeroAmountPayment ?? undefined,
+      })
+    ) {
       onPaymentSuccess({
         message:
           data.message ||
@@ -298,17 +334,26 @@ export default function RazorpayCheckout({
       return null;
     }
 
+    // A resumed or replayed order carries its amount and currency at the top level.
+    const amount = data.paymentIntent?.amount ?? data.amount;
+    const currency = data.paymentIntent?.currency ?? data.currency;
+    if (
+      !data.paymentIntent ||
+      amount === undefined ||
+      amount === null ||
+      !currency
+    ) {
+      return unknownOutcome();
+    }
     return {
       id: data.paymentIntent.id,
-      paymentId:
-        typeof data.paymentId === "string" ? data.paymentId : undefined,
-      // A resumed or replayed order carries its amount and currency at the top level.
-      amount: data.paymentIntent.amount ?? data.amount,
-      currency: data.paymentIntent.currency ?? data.currency,
+      paymentId: data.paymentId ?? undefined,
+      amount,
+      currency,
       // #1771 row 1 — the server echoes a Customer only while saved cards are on.
-      customerId: data.paymentIntent.customerId,
+      customerId: data.paymentIntent.customerId ?? undefined,
       holdExpiresAt: data.holdExpiresAt,
-      status: data.paymentIntent.status,
+      status: data.paymentIntent.status ?? undefined,
     };
   };
 
