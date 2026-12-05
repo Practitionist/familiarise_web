@@ -88,6 +88,21 @@ export function classEnrolmentFrom(args: {
   };
 }
 
+/** The first session start at which enrolment no longer reads open, or null when it never closes on these sessions. */
+export function classEnrolmentClosesAt(
+  args: Omit<Parameters<typeof classEnrolmentFrom>[0], "now">,
+): Date | null {
+  const starts = args.sessions
+    .filter((s) => !s.deletedAt)
+    .map((s) => new Date(s.startsAt))
+    .sort((a, b) => a.getTime() - b.getTime());
+  return (
+    starts.find(
+      (at) => classEnrolmentFrom({ ...args, now: at }).state !== "open",
+    ) ?? null
+  );
+}
+
 /** "Sessions 3–8 of 8" — the sessions a seat bought, for the invoice line and the cards. */
 export function sessionsBoughtLabel(sessionsPurchased: number, N: number) {
   const first = N - sessionsPurchased + 1;

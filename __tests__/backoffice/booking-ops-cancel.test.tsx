@@ -163,6 +163,30 @@ describe("BookingOpsPanel platform cancel", () => {
     });
   });
 
+  it("names the seats support decides on a whole-event cancel", async () => {
+    serve(view({ type: "CLASS" }), {
+      ...QUOTE,
+      estimatedRefundPaise: 1_200_000,
+      fundingRail: null,
+      hoursUntilNextSession: null,
+      wholeEvent: true,
+      attendeeCount: 2,
+      supportSeatCount: 1,
+    });
+    renderPanel();
+    await openCancel();
+    const line = await screen.findByText(
+      (_, el) =>
+        el?.tagName === "P" && !!el.textContent?.startsWith("Refunds "),
+    );
+    expect(line).toHaveTextContent(
+      `Refunds ${formatCurrencyAmount(1_200_000, "INR")} across 2 paid attendees.`,
+    );
+    expect(line).toHaveTextContent(
+      "Our support team decides the refund for 1 more attendee",
+    );
+  });
+
   it("holds the confirm until the preview loads, and refuses without one", async () => {
     serve(view());
     global.fetch = jest

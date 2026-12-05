@@ -715,8 +715,9 @@ describe("readers that must count incident refunds and skip incident strikes", (
     await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(
       10_000,
     );
-    expect(db.refund.findMany.mock.calls[0][0].where.OR).toContainEqual({
-      dedupeKey: { startsWith: "incident:" },
+    expect(db.refund.findMany.mock.calls[0][0].where).toMatchObject({
+      paymentId: { in: ["pay-1"] },
+      status: { in: ["SUCCEEDED", "PENDING"] },
     });
   });
 

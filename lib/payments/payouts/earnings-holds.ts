@@ -211,6 +211,8 @@ export interface ReleaseMatch {
   reasons: EarningsHoldReason[];
   /** Omitted: every active hold of those reasons. */
   sourceRef?: string;
+  /** Only holds placed under one of these sources. */
+  sourceRefs?: readonly string[];
   /** Holds whose source starts with this stay: another owner releases them. */
   exceptSourceRefPrefix?: string;
 }
@@ -250,6 +252,9 @@ export async function releaseEarningsHolds(
       ...rail.holdWhere(ids),
       reason: { in: match.reasons },
       ...(match.sourceRef !== undefined && { sourceRef: match.sourceRef }),
+      ...(match.sourceRefs !== undefined && {
+        sourceRef: { in: [...match.sourceRefs] },
+      }),
       ...(match.exceptSourceRefPrefix !== undefined && {
         NOT: { sourceRef: { startsWith: match.exceptSourceRefPrefix } },
       }),

@@ -14,7 +14,10 @@ import {
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import {
+  recordSystemEvent,
+  recordSystemEventsTx,
+} from "@/lib/enterprise/system-events";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { releaseEarningsHolds } from "@/lib/payments/payouts/earnings-holds";
@@ -28,47 +31,148 @@ import {
 import { topUpStatuses } from "./needs-human";
 
 /**
- * In the transaction that records a released seat's share: every held top-up
- * on the payment whose door key `counts` (a unit the share already includes)
- * is settled inside the share, once, so it offers no refund of its own; its
- * hold is then released wherever its release door would release it. The
- * decision reads the obligation itself, never the balance, which reads as
- * nothing while a lost dispute's figure is awaited.
+ * In the transaction that records released seats' shares: every held top-up
+ * on a seat's payment whose door key `counts` (a unit the share already
+ * includes) is settled inside the share, once, so it offers no refund of its
+ * own; its hold is then released wherever its release door would release it.
+ * The decision reads the obligation itself, never the balance, which reads as
+ * nothing while a lost dispute's figure is awaited. A fixed number of reads,
+ * whatever the number of seats.
  */
-export async function settleTopUpsIntoSeatShareTx(
+export async function settleTopUpsIntoSeatSharesTx(
   tx: Tx,
-  paymentId: string,
-  args: { counts: (doorKey: string) => boolean; cause: string },
+  seats: readonly { paymentId: string; cause: string }[],
+  counts: (doorKey: string, paymentId: string) => boolean,
 ): Promise<void> {
-  const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+  if (seats.length === 0) return;
+  const statuses = [
+    ...(
+      await topUpStatuses(
+        tx,
+        seats.map((s) => s.paymentId),
+      )
+    ).values(),
+  ];
+  const events: Parameters<typeof recordSystemEventsTx>[1][number][] = [];
   const settled: string[] = [];
-  for (const s of (await topUpStatuses(tx, [paymentId])).values()) {
-    const doorKey = s.ref.slice(prefix.length);
-    if (s.unpaid <= 0 || !args.counts(doorKey)) continue;
-    await recordSystemEvent({
-      db: tx,
-      strict: true,
-      category: "PAYMENT",
-      severity: "INFO",
-      message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${args.cause}), so it is not refunded again`,
-      context: {
-        paymentId,
-        ref: s.ref,
-        settledPaise: s.unpaid,
-        cause: args.cause,
-      },
-      correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
-    });
-    settled.push(s.ref);
-  }
-  for (const ref of settled) {
-    try {
-      await releaseTopUpHold(tx, ref, null);
-    } catch (err) {
-      // Refused as its door would refuse it: the row stays listed until an operator releases it.
-      if (!(err instanceof OpsRefusal)) throw err;
+  for (const { paymentId, cause } of seats) {
+    const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
+    for (const s of statuses) {
+      if (!s.ref.startsWith(prefix)) continue;
+      const doorKey = s.ref.slice(prefix.length);
+      if (s.unpaid <= 0 || !counts(doorKey, paymentId)) continue;
+      events.push({
+        category: "PAYMENT",
+        severity: "INFO",
+        message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${cause}), so it is not refunded again`,
+        context: {
+          paymentId,
+          ref: s.ref,
+          settledPaise: s.unpaid,
+          cause,
+        },
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
+      });
+      settled.push(s.ref);
     }
   }
+  if (events.length === 0) return;
+  await recordSystemEventsTx(tx, events);
+  await releaseSettledTopUpHoldsTx(tx, settled);
+}
+
+/**
+ * Releases the holds of the settled top-ups `refs` that {@link releaseTopUpHold}
+ * would release, in a fixed number of statements whatever their count; one its
+ * door would refuse stays held and listed until an operator releases it.
+ */
+async function releaseSettledTopUpHoldsTx(
+  tx: Tx,
+  refs: readonly string[],
+): Promise<void> {
+  if (refs.length === 0) return;
+  const paymentOf = (ref: string) =>
+    ref.slice(OWED_ALREADY_HELD_PREFIX.length).split(":")[0];
+  const statuses = await topUpStatuses(tx, [...new Set(refs.map(paymentOf))]);
+  const ready = refs.filter((ref) => {
+    const status = statuses.get(ref);
+    return !!status && topUpReleaseRefusal(status) === null;
+  });
+  if (ready.length === 0) return;
+  const paymentIds = [...new Set(ready.map(paymentOf))];
+  const pending = await tx.refund.findMany({
+    where: {
+      paymentId: { in: paymentIds },
+      status: RefundStatus.PENDING,
+      deletedAt: null,
+    },
+    select: { paymentId: true },
+  });
+  const disputed = await tx.dispute.findMany({
+    where: {
+      paymentId: { in: paymentIds },
+      status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
+    },
+    select: { paymentId: true },
+  });
+  const claimed = new Set([...pending, ...disputed].map((r) => r.paymentId));
+  const free = ready.filter((ref) => !claimed.has(paymentOf(ref)));
+  if (free.length === 0) return;
+  const where = {
+    paymentId: { in: [...new Set(free.map(paymentOf))] },
+    status: EarningStatus.HELD,
+  };
+  const consultant = await tx.consultantEarnings.findMany({
+    where,
+    select: { id: true },
+  });
+  const org = await tx.organizationEarnings.findMany({
+    where,
+    select: { id: true },
+  });
+  // A top-up's hold sits only on its own payment's earnings, so one match over every ref releases each where its door would.
+  const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs: free };
+  await releaseEarningsHolds(
+    tx,
+    "consultant",
+    consultant.map((r) => r.id),
+    match,
+    { releasedById: null },
+  );
+  await releaseEarningsHolds(
+    tx,
+    "org",
+    org.map((r) => r.id),
+    match,
+    { releasedById: null },
+  );
+}
+
+/** Why a top-up's hold may not be released yet, from its status alone; null when it may. */
+function topUpReleaseRefusal(status: {
+  awaitsFigure: boolean;
+  owed: number;
+  otherUnpaid: boolean;
+}): OpsRefusal | null {
+  if (status.awaitsFigure) {
+    return new OpsRefusal(
+      "TOP_UP_UNPAID",
+      "This top-up waits for the amount the bank took on a dispute. Its hold stays until that figure is recorded and the top-up is paid.",
+    );
+  }
+  if (status.owed > 0) {
+    return new OpsRefusal(
+      "TOP_UP_UNPAID",
+      "This top-up is still owed to the buyer. Refund it first; its hold stays until then.",
+    );
+  }
+  if (status.otherUnpaid) {
+    return new OpsRefusal(
+      "OTHER_TOP_UP_UNPAID",
+      "Another top-up on this payment is still owed. Release the holds once it is paid.",
+    );
+  }
+  return null;
 }
 
 /**
@@ -129,24 +233,8 @@ export async function releaseTopUpHold(
   if (!status) {
     throw new OpsRefusal("TOP_UP_NOT_FOUND", "This top-up was not found.", 404);
   }
-  if (status.awaitsFigure) {
-    throw new OpsRefusal(
-      "TOP_UP_UNPAID",
-      "This top-up waits for the amount the bank took on a dispute. Its hold stays until that figure is recorded and the top-up is paid.",
-    );
-  }
-  if (status.owed > 0) {
-    throw new OpsRefusal(
-      "TOP_UP_UNPAID",
-      "This top-up is still owed to the buyer. Refund it first; its hold stays until then.",
-    );
-  }
-  if (status.otherUnpaid) {
-    throw new OpsRefusal(
-      "OTHER_TOP_UP_UNPAID",
-      "Another top-up on this payment is still owed. Release the holds once it is paid.",
-    );
-  }
+  const refusal = topUpReleaseRefusal(status);
+  if (refusal) throw refusal;
   const open = await tx.payment.findUnique({
     where: { id: paymentId },
     select: {
