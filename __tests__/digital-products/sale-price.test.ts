@@ -112,3 +112,12 @@ it("shows nothing when the loaded rows all fall inside the window", () => {
   expect(struck(inside, last)).toBeNull();
   expect(struck([row(0, 700_000), ...inside], last)).toBe(552_000);
 });
+
+it("strikes nothing until a product published before price history has 30 days of recorded prices", () => {
+  // Published on day 0, nothing recorded; ₹900 first seen at the edit on day 60 that cuts it to ₹700.
+  const firstSeen = 60 - 1 / DAY;
+  const legacy = [row(firstSeen, 90_000), row(60, 70_000)];
+  expect(struck(legacy, 60)).toBeNull();
+  // 31 days later a cut to ₹600 strikes ₹700, the lowest recorded price of its window.
+  expect(struck([...legacy, row(91, 60_000)], 91)).toBe(70_000);
+});

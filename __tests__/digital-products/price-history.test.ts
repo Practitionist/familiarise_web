@@ -153,8 +153,8 @@ it("records the price at the instant publishing writes, and nothing when the pub
   expect(rows).toHaveLength(1);
 });
 
-it("records a published product's new price, with a baseline first when its publication has none", async () => {
-  // Published before price history existed: the price before this edit is the baseline.
+it("records a published product's new price, after a baseline first observed at the edit when its publication has none", async () => {
+  // Published before price history existed: the price before this edit is first seen now, not at publishedAt.
   rows.push({
     productId: "dp_1",
     pricePaise: 900_000,
@@ -162,15 +162,12 @@ it("records a published product's new price, with a baseline first when its publ
   });
   const before = Date.now();
   expect((await PATCH(req({ pricePaise: 200_000 }), params)).status).toBe(200);
-  expect(rows.slice(1)).toEqual([
-    { productId: "dp_1", pricePaise: 550_000, effectiveFrom: published },
-    {
-      productId: "dp_1",
-      pricePaise: 200_000,
-      effectiveFrom: expect.any(Date),
-    },
-  ]);
-  expect(rows[2].effectiveFrom.getTime()).toBeGreaterThanOrEqual(before);
+  expect(rows.slice(1).map((r) => r.pricePaise)).toEqual([550_000, 200_000]);
+  const [baseline, change] = rows.slice(1);
+  expect(change.effectiveFrom.getTime()).toBeGreaterThanOrEqual(before);
+  expect(baseline.effectiveFrom.getTime()).toBe(
+    change.effectiveFrom.getTime() - 1,
+  );
 
   // The publication now has rows, so the next change records only itself.
   expect((await PATCH(req({ pricePaise: 150_000 }), params)).status).toBe(200);

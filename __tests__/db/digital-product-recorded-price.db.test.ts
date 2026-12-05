@@ -189,12 +189,50 @@ it("records a baseline for a product published before price history, and lets on
     where: { id: product.id },
     select: { pricePaise: true },
   });
-  expect(rows).toEqual([
-    { pricePaise: 550_000, effectiveFrom: longAgo },
-    { pricePaise, effectiveFrom: expect.any(Date) },
-  ]);
-  const [card] = await getConsultantDigitalProducts(
-    product.consultantProfileId,
+  expect(rows.map((r) => r.pricePaise)).toEqual([550_000, pricePaise]);
+  // The baseline is first seen at the edit, one millisecond before the new price.
+  expect(rows[0].effectiveFrom.getTime()).toBe(
+    rows[1].effectiveFrom.getTime() - 1,
   );
-  expect(card.struckPricePaise).toBe(550_000);
+});
+
+it("shows a product published before price history no earlier price until its recorded prices span 30 days", async () => {
+  // Sold at ₹500 within the last 30 days and raised to ₹900, all before prices were recorded.
+  const product = await seedDraft();
+  await prisma.digitalProduct.update({
+    where: { id: product.id },
+    data: {
+      status: "PUBLISHED",
+      publishedAt: new Date(Date.now() - 40 * DAY),
+      pricePaise: 90_000,
+    },
+  });
+  const cut = (pricePaise: number) =>
+    prisma.$transaction((tx) =>
+      writeListingEditTx(tx, product.id, { pricePaise }, new Date()),
+    );
+  const shown = async () => {
+    const [card] = await getConsultantDigitalProducts(
+      product.consultantProfileId,
+    );
+    const page = await getPublicDigitalProductBySlug(product.slug);
+    return [card.struckPricePaise, page?.struckPricePaise];
+  };
+
+  await expect(cut(70_000)).resolves.toBe(true);
+  expect(await shown()).toEqual([null, null]);
+
+  // 31 days later, written directly: a cut to ₹600 strikes ₹700.
+  const recorded = await prisma.digitalProductPriceChange.findMany({
+    where: { productId: product.id },
+    select: { id: true, effectiveFrom: true },
+  });
+  for (const r of recorded) {
+    await prisma.digitalProductPriceChange.update({
+      where: { id: r.id },
+      data: { effectiveFrom: new Date(r.effectiveFrom.getTime() - 31 * DAY) },
+    });
+  }
+  await expect(cut(60_000)).resolves.toBe(true);
+  expect(await shown()).toEqual([70_000, 70_000]);
 });

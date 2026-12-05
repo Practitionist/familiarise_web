@@ -11,8 +11,10 @@ import {
 } from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
 import {
-  struckPricePaise,
+  struckPriceAt,
+  struckPriceOffer,
   type RecordedPrice,
+  type StruckPriceOffer,
 } from "@/lib/digital-products/sale-price";
 import {
   PRODUCTS_PER_PAGE,
@@ -127,23 +129,26 @@ const VERIFIED = { status: "VERIFIED" } as const;
 /** The newest recorded prices, which the struck-through earlier price is read from. */
 const PRICE_HISTORY_SELECT = {
   priceChanges: {
-    orderBy: { effectiveFrom: "desc" },
+    orderBy: [{ effectiveFrom: "desc" }, { id: "desc" }],
     take: PRICE_HISTORY_READ_LIMIT,
     select: { pricePaise: true, effectiveFrom: true },
   },
 } as const satisfies Prisma.DigitalProductSelect;
 
-function struckPriceOf(row: {
+function struckOfferOf(row: {
   pricePaise: number;
   publishedAt: Date | null;
   priceChanges: RecordedPrice[];
-}): number | null {
-  return struckPricePaise({
+}): StruckPriceOffer | null {
+  return struckPriceOffer({
     publishedAt: row.publishedAt,
     currentPricePaise: row.pricePaise,
     changes: [...row.priceChanges].reverse(),
-    now: new Date(),
   });
+}
+
+function struckPriceOf(row: Parameters<typeof struckOfferOf>[0]) {
+  return struckPriceAt(struckOfferOf(row), new Date());
 }
 
 const CARD_SELECT = {
@@ -200,6 +205,13 @@ export interface PublicProductsPage {
   perPage: number;
 }
 
+/** A listing page as cached: each card carries its struck-price offer, judged against the clock on read. */
+interface StoredProductsPage extends Omit<PublicProductsPage, "items"> {
+  items: (Omit<PublicProductListItem, "struckPricePaise"> & {
+    struckOffer: StruckPriceOffer | null;
+  })[];
+}
+
 function productOrder(
   sort: ProductsQuery["sort"],
 ): Prisma.DigitalProductOrderByWithRelationInput[] {
@@ -245,7 +257,7 @@ async function popularPageIds(
 async function fetchPublicProductsPage(
   query: ProductsQuery,
   domainId?: string,
-): Promise<PublicProductsPage> {
+): Promise<StoredProductsPage> {
   // A topic is its expert's field, so an organisation's product lists only without one.
   const seller: Prisma.DigitalProductWhereInput = domainId
     ? { consultantProfile: { deletedAt: null, domainId } }
@@ -319,7 +331,7 @@ async function fetchPublicProductsPage(
           ? {
               ...row,
               fileCount: _count.assets,
-              struckPricePaise: struckPriceOf({
+              struckOffer: struckOfferOf({
                 ...row,
                 publishedAt,
                 priceChanges,
@@ -350,13 +362,21 @@ const cachedProductsPage = unstable_cache(
  * is its creator's field for now). Free-text searches are not cached: every
  * distinct term would be its own entry.
  */
-export function listPublicDigitalProducts(
+export async function listPublicDigitalProducts(
   query: ProductsQuery,
   domainId?: string,
 ): Promise<PublicProductsPage> {
-  return query.q
+  const stored = await (query.q
     ? fetchPublicProductsPage(query, domainId)
-    : cachedProductsPage(query, domainId);
+    : cachedProductsPage(query, domainId));
+  const now = new Date();
+  return {
+    ...stored,
+    items: stored.items.map(({ struckOffer, ...item }) => ({
+      ...item,
+      struckPricePaise: struckPriceAt(struckOffer, now),
+    })),
+  };
 }
 
 export interface ProductTopic {

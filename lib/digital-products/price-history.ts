@@ -23,7 +23,8 @@ export async function recordPublicationPriceTx(
  * The owner's listing edit. One that sets a price is written only while the
  * product still has the status, price and publication it read, so two edits
  * never both record against one earlier price; a PUBLISHED product's new price
- * is recorded here, after a baseline when its publication has no row yet.
+ * is recorded here. A publication with no row yet gets the pre-edit price as a
+ * baseline first seen 1 ms before the edit: nothing vouches for it earlier.
  * Answers false when another write moved the product first.
  */
 export async function writeListingEditTx(
@@ -64,7 +65,7 @@ export async function writeListingEditTx(
             {
               productId,
               pricePaise: before.pricePaise,
-              effectiveFrom: publishedAt,
+              effectiveFrom: new Date(now.getTime() - 1),
             },
           ]),
       { productId, pricePaise: newPrice, effectiveFrom: now },
