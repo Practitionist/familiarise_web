@@ -9,6 +9,11 @@ jest.mock("next/navigation", () => ({
   }),
 }));
 
+// The products panel shares a module with the expert's share-link hook, which reads the session.
+jest.mock("../../lib/auth-client", () => ({
+  useSession: () => ({ data: null, isPending: false }),
+}));
+
 // The chips write `?status=` through replaceUrl; mirror it into the mock URL.
 jest.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {

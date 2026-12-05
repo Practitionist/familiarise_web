@@ -53,6 +53,7 @@ const row = {
   pricePaise: 50_000,
   coverImagePath: null,
   publishedAt: null,
+  priceChanges: [],
   consultantProfile: {
     id: "cp_owner",
     headline: null,

@@ -30,6 +30,7 @@ const db = {
   digitalProductDownload: { deleteMany },
   digitalProductPurchase: { deleteMany },
   digitalProductReport: { updateMany },
+  digitalProductReview: { findMany: jest.fn(async () => []) },
 };
 
 it("archives the creator's products, drops the buyer's unpaid rows and purges files", async () => {

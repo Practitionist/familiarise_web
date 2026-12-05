@@ -211,6 +211,7 @@ describe("products filters", () => {
       category: undefined,
       reported: false,
       takenDown: false,
+      reviewReported: false,
     };
     expect(await ids({ ...none, reported: true })).toEqual([product.id]);
     expect(await ids({ ...none, takenDown: true })).toEqual([]);

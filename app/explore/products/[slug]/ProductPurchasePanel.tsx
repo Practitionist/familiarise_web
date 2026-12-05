@@ -19,19 +19,30 @@ import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { useSession } from "@/lib/auth-client";
-import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
+import { BuyerFilesWithReview } from "@/components/digital-products/reviews/BuyerFilesWithReview";
+import type { BuyerReviewState } from "@/lib/digital-products/review-display";
 import type {
   BuyerFile,
   RemovedBuyerFile,
 } from "@/lib/digital-products/buyer-files";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
 import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
+import {
+  EARLIER_PRICE_NOTE,
+  PriceWithEarlier,
+  useEarlierPriceShown,
+} from "@/components/digital-products/StruckPrice";
 
 export type ProductViewer =
   | { kind: "signed-out" }
-  | { kind: "owner" }
+  | {
+      kind: "owner";
+      /** False when buyers cannot buy it now: archived, or its organisation is not selling. */
+      onSale?: boolean;
+    }
   | {
       kind: "buyer";
       name?: string;
@@ -47,6 +58,7 @@ export type ProductViewer =
       refundable: boolean;
       files: BuyerFile[];
       removed: RemovedBuyerFile[];
+      sections: ProductSectionHeading[];
     };
 
 const orderSchema = z.object({
@@ -134,6 +146,9 @@ export function ProductPurchasePanel({
   title,
   quote,
   viewer,
+  earlierTotalPaise = null,
+  review = null,
+  earlierUntil = null,
 }: Readonly<{
   productId: string;
   slug: string;
@@ -141,6 +156,12 @@ export function ProductPurchasePanel({
   /** Null for a free product; the server derives it as the purchase route would charge. */
   quote: DigitalProductQuote | null;
   viewer: ProductViewer;
+  /** The recorded earlier price as this buyer's total, struck through beside the current one. */
+  earlierTotalPaise?: number | null;
+  /** The holder's own review and whether they may write one; null for anyone else. */
+  review?: BuyerReviewState | null;
+  /** When the earlier price stops showing (ISO), so a tab left open drops it. */
+  earlierUntil?: string | null;
 }>) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -157,6 +178,11 @@ export function ProductPurchasePanel({
   /** A purchase checkout reported paid that is not confirmed yet. */
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const isFree = quote === null;
+  const earlierShown = useEarlierPriceShown(earlierUntil);
+  const earlierText =
+    earlierShown && earlierTotalPaise !== null
+      ? formatCurrencyAmount(earlierTotalPaise, "INR")
+      : null;
   const priceText = quote
     ? formatCurrencyAmount(quote.totalPaise, "INR")
     : "Free";
@@ -320,22 +346,40 @@ export function ProductPurchasePanel({
             <Link href={viewer.libraryHref}>Open library</Link>
           </Button>
         )}
-        <BuyerFileList
+        <BuyerFilesWithReview
           productId={productId}
-          files={viewer.files}
-          removed={viewer.removed}
-          free={viewer.free}
-          refundable={viewer.refundable}
+          files={{
+            files: viewer.files,
+            removed: viewer.removed,
+            sections: viewer.sections,
+            free: viewer.free,
+            refundable: viewer.refundable,
+          }}
+          review={review ?? null}
         />
       </div>
+    );
+  }
+
+  if (viewer.kind === "owner" && viewer.onSale === false) {
+    return (
+      <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+        This product is not on sale, so no one can buy it here. Buyers who hold
+        it keep their files.
+      </p>
     );
   }
 
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-2xl font-semibold">{priceText}</p>
+        <p className="text-2xl font-semibold">
+          <PriceWithEarlier current={priceText} earlier={earlierText} />
+        </p>
         {quote && <PriceBreakdown quote={quote} />}
+        {earlierText !== null && (
+          <p className="text-xs text-muted-foreground">{EARLIER_PRICE_NOTE}</p>
+        )}
       </div>
       {viewer.kind === "signed-out" && (
         <Button asChild className="w-full">
