@@ -11,7 +11,10 @@ import {
   subscriptionEntitlement,
   weeksPlanEndOf,
 } from "@/lib/booking/entitlement";
-import { schedulingDayBucket } from "@/lib/scheduling/allocationMessages";
+import {
+  schedulingDayBucket,
+  schedulingWeekBucket,
+} from "@/lib/scheduling/allocationMessages";
 import { dayRangeBounds, dayStartInstant } from "@/lib/time/grid-zone";
 
 const iso = (starts: Date[]) => starts.map((start) => start.toISOString());
@@ -79,8 +82,19 @@ export function capDaySpans() {
   };
 }
 
+/** The cap messages' week spans for the weeks that open on those two Sundays. */
+export function capWeekSpans() {
+  const week = (at: string, zone: string) =>
+    span(schedulingWeekBucket(new Date(at), zone));
+  return {
+    santiago: week("2026-09-08T12:00:00Z", "America/Santiago"),
+    havana: week("2026-11-03T12:00:00Z", "America/Havana"),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    capWeekSpans: capWeekSpans(),
     capDaySpans: capDaySpans(),
     havanaDayStart: dayStartInstant(
       new Date(2026, 10, 1, 12),

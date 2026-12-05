@@ -17,7 +17,11 @@ import { formatInTimeZone } from "date-fns-tz";
 import { projectPattern, seriesStartsFrom } from "@/lib/booking/class-pattern";
 import { planEndOf } from "@/lib/booking/entitlement";
 
-import { capDaySpans, santiagoWeek } from "../fixtures/clock-change-probe";
+import {
+  capDaySpans,
+  capWeekSpans,
+  santiagoWeek,
+} from "../fixtures/clock-change-probe";
 
 const TSX = join(process.cwd(), "node_modules/.bin/tsx");
 const HOSTS = ["UTC", "America/Los_Angeles", "Asia/Kolkata"] as const;
@@ -34,6 +38,11 @@ const EXPECTED = {
     santiagoSat: ["2026-09-05T04:00:00.000Z", "2026-09-06T04:00:00.000Z"],
     santiagoSun: ["2026-09-06T04:00:00.000Z", "2026-09-07T03:00:00.000Z"],
     havanaSun: ["2026-11-01T04:00:00.000Z", "2026-11-02T05:00:00.000Z"],
+  },
+  // A cap's week runs Sunday's first instant to the next Sunday's.
+  capWeekSpans: {
+    santiago: ["2026-09-06T04:00:00.000Z", "2026-09-13T03:00:00.000Z"],
+    havana: ["2026-11-01T04:00:00.000Z", "2026-11-08T05:00:00.000Z"],
   },
   // Havana repeats 00:00–01:00 on Sun 1 Nov 2026; the day starts at the first midnight (CDT).
   havanaDayStart: "2026-11-01T04:00:00.000Z",
@@ -139,4 +148,8 @@ it("ends a months plan on the first of a repeated wall time", () => {
 
 it("spans a cap's day from its first instant to the next day's", () => {
   expect(capDaySpans()).toEqual(EXPECTED.capDaySpans);
+});
+
+it("spans a cap's week from its Sunday's first instant to the next Sunday's", () => {
+  expect(capWeekSpans()).toEqual(EXPECTED.capWeekSpans);
 });

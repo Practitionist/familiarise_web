@@ -89,12 +89,11 @@ export function schedulingWeekBucket(
   const timeZone =
     schedulingTimezone ??
     ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;
-  const start = ScheduleCalculationService.startOfWeekSundayInTz(at, timeZone);
-  // 7 days + 2h: early into the following Sunday across any DST shift.
-  const end = ScheduleCalculationService.startOfWeekSundayInTz(
-    new Date(start.getTime() + 170 * 3_600_000),
-    timeZone,
-  );
+  // Sunday's first instant to the next Sunday's, in the scheduling zone.
+  const day = calendarDayOf(at, timeZone);
+  const sunday = shiftCalendarDay(day, -day.getDay());
+  const start = dayStartInstant(sunday, timeZone);
+  const end = dayStartInstant(shiftCalendarDay(sunday, 7), timeZone);
   return {
     kind: "week",
     start,
