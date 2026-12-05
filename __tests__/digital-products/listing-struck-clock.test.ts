@@ -78,10 +78,12 @@ it("applies the 30-day deadline when the cached cards are read, not when they we
   jest.useFakeTimers({ now: deadline - 60_000 });
   const before = await listPublicDigitalProducts(query);
   expect(before.items[0].struckPricePaise).toBe(80_000);
+  expect(before.items[0].struckUntil).toBe(new Date(deadline).toISOString());
 
   jest.setSystemTime(deadline + 60_000);
   const after = await listPublicDigitalProducts(query);
   expect(after.items[0].struckPricePaise).toBeNull();
+  expect(after.items[0].struckUntil).toBeNull();
 
   // Both reads came from the one stored result.
   expect(mockFindMany).toHaveBeenCalledTimes(1);
@@ -97,6 +99,7 @@ it("applies the 30-day deadline when the cached cards are read, not when they we
       "rating",
       "slug",
       "struckPricePaise",
+      "struckUntil",
       "subtitle",
       "title",
     ].sort(),

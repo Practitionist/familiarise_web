@@ -137,10 +137,12 @@ it("strikes the publication price through on the cards and the page after a cut"
   const [card] = await getConsultantDigitalProducts(
     product.consultantProfileId,
   );
+  const cutAt = (await history(product.id))[1].effectiveFrom.getTime();
   expect(card).toMatchObject({
     id: product.id,
     pricePaise: 200_000,
     struckPricePaise: 550_000,
+    struckUntil: new Date(cutAt + 30 * DAY).toISOString(),
   });
   expect(card).not.toHaveProperty("priceChanges");
   expect(card).not.toHaveProperty("publishedAt");

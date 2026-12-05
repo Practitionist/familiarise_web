@@ -104,6 +104,7 @@ export async function ProductsGrid({
                       <ProductCardPrice
                         pricePaise={product.pricePaise}
                         struckPricePaise={product.struckPricePaise}
+                        struckUntil={product.struckUntil}
                         gstRegistered={gstRegistered}
                       />
                     </span>

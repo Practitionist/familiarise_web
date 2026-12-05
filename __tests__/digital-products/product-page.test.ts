@@ -149,6 +149,7 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     ...archived,
     pricePaise: 50_000,
     struckPricePaise: 80_000,
+    struckUntil: "2026-12-05T00:00:00.000Z",
   });
   mockQuote.mockImplementation(
     async ({ pricePaise }: { pricePaise: number }) => ({
@@ -163,6 +164,7 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
   expect(propsOf(page, "ProductPurchasePanel")).toMatchObject({
     quote: { totalPaise: 59_000 },
     earlierTotalPaise: 94_400,
+    earlierUntil: "2026-12-05T00:00:00.000Z",
   });
   expect(mockQuote).toHaveBeenCalledWith({
     pricePaise: 80_000,
@@ -175,6 +177,7 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
   expect(propsOf(own, "ProductPurchasePanel")).toMatchObject({
     viewer: { kind: "owner" },
     earlierTotalPaise: null,
+    earlierUntil: null,
   });
   expect(mockQuote).toHaveBeenCalledTimes(1);
   mockViewer.consultantProfileId = undefined;
