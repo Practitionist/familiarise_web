@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { ReportProductButton } from "@/components/digital-products/ReportProductButton";
 import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
+import { RateProductForm } from "@/components/digital-products/reviews/RateProductForm";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
 import type { LibraryProduct } from "@/lib/data/digital-product-library";
 
@@ -76,6 +77,11 @@ export function DigitalProductLibrary({
                   refundable={product.refundable}
                 />
               )}
+              <RateProductForm
+                productId={product.productId}
+                review={product.review}
+                canReview={product.canReview}
+              />
               <ReportProductButton productId={product.productId} />
             </CardContent>
           </Card>

@@ -36,6 +36,13 @@ jest.mock("../../lib/payments/digital-product-entitlement", () => ({
       ? { refundedAt: new Date("2026-11-02T09:00:00Z") }
       : null,
 }));
+jest.mock("../../lib/data/digital-product-reviews", () => ({
+  readProductReviews: async () => ({ rating: null, reviews: [] }),
+  countSellerProductSales: async () => 0,
+}));
+jest.mock("../../lib/digital-products/reviews", () => ({
+  readOwnReviewState: async () => ({ review: null, canReview: false }),
+}));
 jest.mock("../../app/explore/products/[slug]/ProductPurchasePanel", () => ({
   ProductPurchasePanel: function ProductPurchasePanel() {
     return null;

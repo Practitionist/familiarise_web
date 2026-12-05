@@ -7,9 +7,13 @@ import {
   type BuyerFile,
   type RemovedBuyerFile,
 } from "@/lib/digital-products/buyer-files";
+import {
+  buyerReviewState,
+  type BuyerReviewState,
+} from "@/lib/digital-products/review-display";
 
 /** One owned product in the buyer's library, with the files they can download now. */
-export interface LibraryProduct {
+export interface LibraryProduct extends BuyerReviewState {
   purchaseId: string;
   productId: string;
   slug: string;
@@ -54,6 +58,10 @@ export async function readDigitalProductLibrary(
           takenDownAt: true,
           consultantProfile: { select: { user: { select: { name: true } } } },
           organization: { select: { name: true } },
+          reviews: {
+            where: { buyerId: userId },
+            select: { rating: true, body: true, removedAt: true },
+          },
         },
       },
     },
@@ -81,6 +89,10 @@ export async function readDigitalProductLibrary(
         updated: files.some((f) => f.badge !== null),
         files,
         removed,
+        ...buyerReviewState(
+          product.reviews[0] ?? null,
+          firstDownloadedAt !== null,
+        ),
       };
     },
   );
