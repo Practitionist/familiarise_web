@@ -23,11 +23,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isActiveRoute } from "@/components/dashboard/route-active";
 import {
   DelayedLinkPendingIcon,
-  NavPendingProvider,
-  isPlainLeftClick,
-  useNavPending,
-  useNavPendingState,
-} from "@/components/dashboard/nav-pending";
+  PendingNavProvider,
+  usePendingNav,
+  usePendingNavContext,
+} from "@/components/dashboard/PendingNav";
 import type { NavItem } from "@/lib/dashboard/nav/types";
 
 export interface CollapsibleSidebarItem extends NavItem {
@@ -189,16 +188,16 @@ export function SidebarNavLink({
   collapsed = false,
   onNavigate,
 }: Readonly<SidebarNavLinkProps>) {
-  const nav = useNavPending();
+  const nav = usePendingNavContext();
   const href = `${basePath}/${item.path}`;
-  const active = isActiveRoute(nav?.pathname ?? pathname, basePath, item.path);
+  const active = isActiveRoute(nav?.shownKey ?? pathname, basePath, item.path);
   const badge = formatNavBadge(item.badge);
   const link = (
     <Link
       href={href}
       onClick={(event) => {
         onNavigate?.();
-        if (nav && !active && isPlainLeftClick(event)) nav.begin(href);
+        if (nav && !active) nav.onNavClick(href)(event);
       }}
       aria-label={collapsed ? item.name : undefined}
       aria-current={active ? "page" : undefined}
@@ -319,10 +318,10 @@ export function CollapsibleSidebar({
   collapsed,
   className,
 }: Readonly<CollapsibleSidebarProps>) {
-  const nav = useNavPendingState(pathname);
+  const nav = usePendingNav(pathname);
   return (
     <SidebarCollapsedContext.Provider value={collapsed}>
-      <NavPendingProvider value={nav}>
+      <PendingNavProvider value={nav}>
         <aside
           className={cn(
             "flex h-full min-h-0 flex-col overflow-hidden border-r border-border bg-card transition-all duration-300",
@@ -358,7 +357,7 @@ export function CollapsibleSidebar({
             />
           </nav>
         </aside>
-      </NavPendingProvider>
+      </PendingNavProvider>
     </SidebarCollapsedContext.Provider>
   );
 }
