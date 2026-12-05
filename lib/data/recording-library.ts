@@ -354,6 +354,7 @@ export async function readRecordingLibrary(args: {
     const [total, rows] = await Promise.all([
       prisma.appointment.count({ where }),
       prisma.appointment.findMany({
+        relationLoadStrategy: "join",
         where,
         select: sessionSelect,
         orderBy: { createdAt: "desc" },

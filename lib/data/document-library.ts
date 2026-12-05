@@ -492,6 +492,7 @@ export async function readDocumentLibrary(args: {
   const [total, rows, people] = await Promise.all([
     prisma.appointment.count({ where }),
     prisma.appointment.findMany({
+      relationLoadStrategy: "join",
       where,
       select: libraryBookingSelect,
       orderBy: { createdAt: "desc" },
