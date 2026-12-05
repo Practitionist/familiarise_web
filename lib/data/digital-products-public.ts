@@ -130,6 +130,7 @@ async function readProductCards(
   where: Prisma.DigitalProductWhereInput,
 ): Promise<PublicProductCard[]> {
   const rows = await prisma.digitalProduct.findMany({
+    relationLoadStrategy: "join",
     where: { ...where, ...digitalProductDiscoverableWhere() },
     orderBy: { publishedAt: "desc" },
     take: 24,
@@ -252,6 +253,7 @@ async function fetchPublicProductsPage(
     query.sort === "popular" ? await popularPageIds(where, query) : null;
   const [fetched, matching] = await Promise.all([
     prisma.digitalProduct.findMany({
+      relationLoadStrategy: "join",
       // The ranked ids still pass the visibility filter: a product can leave sale between the reads.
       where: popularIds ? { ...where, id: { in: popularIds } } : where,
       orderBy: productOrder(query.sort),
@@ -322,6 +324,7 @@ export const listProductTopics = unstable_cache(
   async (): Promise<ProductTopic[]> => {
     // One row per selling expert with a database count, so no product is left out.
     const experts = await prisma.consultantProfile.findMany({
+      relationLoadStrategy: "join",
       where: {
         deletedAt: null,
         digitalProducts: { some: digitalProductDiscoverableWhere() },
