@@ -14,14 +14,14 @@ import { join } from "node:path";
 
 import { formatInTimeZone } from "date-fns-tz";
 
-import { projectPattern } from "@/lib/booking/class-pattern";
+import { projectPattern, seriesStartsFrom } from "@/lib/booking/class-pattern";
 
 const TSX = join(process.cwd(), "node_modules/.bin/tsx");
 const HOSTS = ["UTC", "America/Los_Angeles", "Asia/Kolkata"] as const;
 
 /** Every instant the rules below pin, computed in one process. */
 const PROBE = `
-  import { projectPattern } from "./lib/booking/class-pattern";
+  import { projectPattern, seriesStartsFrom } from "./lib/booking/class-pattern";
   import { dayStartInstant } from "./lib/time/grid-zone";
   const sundays = (startDate: string, startMinutes: number, zone: string) =>
     projectPattern({ startDate, rows: [{ weekday: 0, startMinutes }], zone }, 2)
@@ -30,6 +30,9 @@ const PROBE = `
     havanaDayStart: dayStartInstant(new Date(2026, 10, 1, 12), "America/Havana").toISOString(),
     newYorkGap: sundays("2026-03-08", 150, "America/New_York"),
     londonOverlap: sundays("2026-10-25", 90, "Europe/London"),
+    londonPicked: ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"].map((first) =>
+      seriesStartsFrom(new Date(first), 1, 2, "Europe/London").map((d) => d.toISOString()),
+    ),
   }));
 `;
 
@@ -40,6 +43,11 @@ const EXPECTED = {
   newYorkGap: ["2026-03-08T07:30:00.000Z", "2026-03-15T06:30:00.000Z"],
   // 01:30 happens twice in London on Sun 25 Oct 2026: the first (BST), then 01:30 GMT.
   londonOverlap: ["2026-10-25T00:30:00.000Z", "2026-11-01T01:30:00.000Z"],
+  // A first session the expert picked is kept as picked, either 01:30.
+  londonPicked: [
+    ["2026-10-25T00:30:00.000Z", "2026-11-01T01:30:00.000Z"],
+    ["2026-10-25T01:30:00.000Z", "2026-11-01T01:30:00.000Z"],
+  ],
 };
 
 function probeOn(zone: string): unknown {
@@ -90,3 +98,14 @@ describe("a weekly class pattern on a clock-change day", () => {
     );
   });
 });
+
+it.each(EXPECTED.londonPicked)(
+  "keeps an explicitly picked first session at %s",
+  (first, next) => {
+    expect(
+      seriesStartsFrom(new Date(first), 1, 2, "Europe/London").map((start) =>
+        start.toISOString(),
+      ),
+    ).toEqual([first, next]);
+  },
+);

@@ -146,6 +146,7 @@ export function sessionAtoms(
  * The default series a class gets from just a first session: its weekday and
  * local time, then `sessionsPerWeek` meetings spread across each week (2 → the
  * first day and three days later; 3 → every other day), on the host's clock.
+ * The first session stays the instant picked, even the second of a repeated time.
  */
 export function seriesStartsFrom(
   first: Date,
@@ -159,7 +160,7 @@ export function seriesStartsFrom(
   const [hours, minutes] = formatInViewerZone(first, zone, "HH:mm")
     .split(":")
     .map(Number);
-  return projectPattern(
+  const starts = projectPattern(
     {
       startDate: formatInViewerZone(first, zone, "yyyy-MM-dd"),
       rows: Array.from({ length: perWeek }, (_, i) => ({
@@ -170,4 +171,8 @@ export function seriesStartsFrom(
     },
     count,
   );
+  const wall = (at: Date) => formatInViewerZone(at, zone, "yyyy-MM-dd HH:mm");
+  return starts.length > 0 && wall(starts[0]) === wall(first)
+    ? [first, ...starts.slice(1)]
+    : starts;
 }
