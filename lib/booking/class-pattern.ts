@@ -3,6 +3,8 @@
  * into its N session starts, on the host's wall clock. Every start is a local
  * date plus a local time resolved in the host's zone, so a daylight-saving
  * change between sessions keeps them at 18:00 rather than drifting an hour.
+ * On a change day a skipped time moves forward by the gap and a repeated time
+ * means its first occurrence, whatever zone the code runs in.
  *
  * Pure and Prisma-free: the scheduler previews it in the browser and the
  * allocator re-checks every resulting time when the host saves.
@@ -10,7 +12,7 @@
 
 import { fromZonedTime } from "date-fns-tz";
 
-import { atomPhaseMinutes } from "@/lib/time/grid-zone";
+import { atomPhaseMinutes, cellInstant } from "@/lib/time/grid-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const ATOM_MS = 30 * 60_000;
@@ -88,10 +90,6 @@ export const PATTERN_PROBLEM_COPY: Record<PatternProblem, string> = {
   TOO_MANY_PER_DAY: "A class meets at most twice on one day.",
 };
 
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
 /**
  * The first `count` starts of the pattern from its start date, in time order.
  * A start in the past or before `notBeforeMs` is skipped rather than counted,
@@ -112,15 +110,17 @@ export function projectPattern(
     offset < MAX_DAYS_SCANNED && starts.length < count;
     offset += 1
   ) {
-    // Calendar arithmetic on a UTC date only names the local day.
-    const day = new Date(Date.UTC(y, m - 1, d + offset));
-    const weekday = day.getUTCDay();
-    const dateKey = `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
+    // A local-noon date only names the calendar day; its fields are read, never its instant.
+    const day = new Date(y, m - 1, d + offset, 12);
     for (const row of rows) {
-      if (row.weekday !== weekday || starts.length >= count) continue;
-      const wall = `${dateKey}T${pad(Math.floor(row.startMinutes / 60))}:${pad(row.startMinutes % 60)}:00`;
-      const start = fromZonedTime(wall, pattern.zone);
-      // Only a wall time inside a DST gap resolves off the lattice.
+      if (row.weekday !== day.getDay() || starts.length >= count) continue;
+      const start = cellInstant(
+        day,
+        Math.floor(row.startMinutes / 60),
+        row.startMinutes % 60,
+        pattern.zone,
+      );
+      // The allocator holds only whole UTC half-hours.
       if (start.getTime() % ATOM_MS !== 0) continue;
       if (start.getTime() < notBeforeMs) continue;
       starts.push(start);
