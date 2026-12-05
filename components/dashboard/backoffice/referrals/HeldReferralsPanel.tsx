@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { CheckCircle2, Loader2, ShieldAlert, XCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -247,6 +252,7 @@ export function HeldReferralsPanel() {
   const query = useQuery({
     queryKey: [QUERY_KEY, { page }],
     queryFn: () => fetchHeld(page),
+    placeholderData: keepPreviousData,
   });
   const rows = query.data?.data ?? [];
   const total = query.data?.total ?? 0;
@@ -288,32 +294,39 @@ export function HeldReferralsPanel() {
             </div>
           )}
           {rows.length > 0 && (
-            <ResponsiveTable<HeldReferralItem>
-              columns={COLUMNS}
-              rows={rows}
-              getRowId={(r) => r.id}
-              rowActions={(r) => (
-                <div className="flex items-center justify-end gap-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setTarget({ referral: r, decision: "RELEASE" })
-                    }
-                  >
-                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Release
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-red-600 hover:text-red-700"
-                    onClick={() => setTarget({ referral: r, decision: "VOID" })}
-                  >
-                    <XCircle className="mr-1 h-3.5 w-3.5" /> Void
-                  </Button>
-                </div>
-              )}
-            />
+            <div
+              aria-busy={query.isFetching}
+              className={`transition-opacity ${query.isFetching ? "opacity-60" : ""}`}
+            >
+              <ResponsiveTable<HeldReferralItem>
+                columns={COLUMNS}
+                rows={rows}
+                getRowId={(r) => r.id}
+                rowActions={(r) => (
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setTarget({ referral: r, decision: "RELEASE" })
+                      }
+                    >
+                      <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Release
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-red-600 hover:text-red-700"
+                      onClick={() =>
+                        setTarget({ referral: r, decision: "VOID" })
+                      }
+                    >
+                      <XCircle className="mr-1 h-3.5 w-3.5" /> Void
+                    </Button>
+                  </div>
+                )}
+              />
+            </div>
           )}
           {totalPages > 1 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">

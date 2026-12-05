@@ -17,6 +17,7 @@ import {
   viewerManagesProduct,
 } from "@/lib/digital-products/creator";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
+import { writeListingEditTx } from "@/lib/digital-products/price-history";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
 import {
   categoryFileRule,
@@ -215,11 +216,21 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
   const select = { id: true, status: true, updatedAt: true } as const;
   if (!newCategory) {
-    const updated = await prisma.digitalProduct.update({
-      where: { id: productId },
-      data: patch,
-      select,
-    });
+    const updated = await prisma.$transaction(async (tx) =>
+      (await writeListingEditTx(tx, productId, patch, new Date()))
+        ? tx.digitalProduct.findUniqueOrThrow({
+            where: { id: productId },
+            select,
+          })
+        : null,
+    );
+    if (!updated) {
+      return jsonError(
+        409,
+        "PRODUCT_CHANGED",
+        "This product changed while you were editing it. Reload and try again.",
+      );
+    }
     // Every editable field shows on the public page; the slug never changes.
     if (updated.status === "PUBLISHED") purgeDigitalProductSurfaces(product);
     return NextResponse.json({ data: updated });

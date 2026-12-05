@@ -9,7 +9,7 @@ import {
   type ProductsQuery,
 } from "@/lib/explore/products-query";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
-import { productPriceLabel } from "@/lib/digital-products/price-label";
+import { ProductCardPrice } from "@/components/digital-products/StruckPrice";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 
 export async function ProductsGrid({
@@ -98,7 +98,11 @@ export async function ProductsGrid({
                     {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]}
                   </span>
                   <span className="font-semibold text-primary">
-                    {productPriceLabel(product.pricePaise, gstRegistered)}
+                    <ProductCardPrice
+                      pricePaise={product.pricePaise}
+                      struckPricePaise={product.struckPricePaise}
+                      gstRegistered={gstRegistered}
+                    />
                   </span>
                 </div>
                 <h3 className="line-clamp-2 text-sm font-medium transition-colors group-hover:text-primary">

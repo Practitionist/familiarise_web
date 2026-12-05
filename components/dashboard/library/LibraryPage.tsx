@@ -7,6 +7,7 @@ import {
   DashboardContent,
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { readDigitalProductLibrary } from "@/lib/data/digital-product-library";
 import { readDocumentLibrary } from "@/lib/data/document-library";
 import { readRecordingLibrary } from "@/lib/data/recording-library";
@@ -24,7 +25,6 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 import { DigitalProductLibrary } from "./DigitalProductLibrary";
-import { LibraryPanelFallback } from "./LibraryPanelFallback";
 import { LibraryTabNav } from "./LibraryTabNav";
 import { OrgLibrary } from "./OrgLibrary";
 import { PersonalLibrary } from "./PersonalLibrary";
@@ -183,7 +183,7 @@ export function LibraryPage({
 }>) {
   const active = resolveLibraryTab(searchParams.tab, tabs);
   const panel = (
-    <Suspense key={active} fallback={<LibraryPanelFallback />}>
+    <Suspense key={active} fallback={<PanelSkeleton />}>
       <LibraryPanel owner={owner} tab={active} searchParams={searchParams} />
     </Suspense>
   );
