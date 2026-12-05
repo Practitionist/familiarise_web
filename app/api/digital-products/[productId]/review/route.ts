@@ -10,6 +10,7 @@ import {
   readOwnReviewState,
   writeOwnReview,
 } from "@/lib/digital-products/reviews";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { productReviewSchema } from "@/schemas/digital-product-reviews";
 
 type RouteParams = { params: Promise<{ productId: string }> };
@@ -50,6 +51,12 @@ export async function PUT(request: Request, { params }: RouteParams) {
   }
   if (written.outcome === "removed") {
     return jsonError(409, "REVIEW_REMOVED", REMOVED);
+  }
+  if (written.outcome === "created" && written.bell) {
+    await flushNotificationsAfter(
+      { bells: [written.bell] },
+      "digitalProduct.reviewReceived",
+    );
   }
   if (written.outcome !== "unchanged") {
     await purgeReviewedProductSurfaces(productId);
