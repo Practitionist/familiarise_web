@@ -4,6 +4,8 @@
  * under the auto-refund marker and refunded after commit; a capture on a
  * failed attempt's order is recovered by the sweep; a full refund revokes the
  * entitlement by its explicit purchase link, never by "appointment-less".
+ * The settle stamps the source the purchase was minted under on its Payment and
+ * records an expert's buyer relationship on the first paid sale.
  */
 const mockTx = {
   $executeRaw: jest.fn(),
@@ -14,7 +16,14 @@ const mockTx = {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
   },
-  payment: { findUnique: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
+  payment: {
+    findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
+    create: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  paymentLeg: { updateMany: jest.fn(), create: jest.fn() },
+  expertCustomerRelationship: { createMany: jest.fn() },
   user: { findUnique: jest.fn() },
   consultantEarnings: { findFirst: jest.fn() },
   organizationEarnings: { findFirst: jest.fn() },
@@ -138,7 +147,11 @@ const NOTES = {
   buyerCountry: "IN",
 };
 
-function purchase(status: string, gatewayPaymentId: string | null = null) {
+function purchase(
+  status: string,
+  gatewayPaymentId: string | null = null,
+  attributionSource: string | null = null,
+) {
   return {
     id: "dpp-1",
     productId: "dp-1",
@@ -146,6 +159,7 @@ function purchase(status: string, gatewayPaymentId: string | null = null) {
     amountPaise: 59000,
     status,
     gatewayPaymentId,
+    attributionSource,
     product: {
       id: "dp-1",
       consultantProfileId: "cp-1" as string | null,
@@ -550,4 +564,92 @@ it("recovers a capture on a failed attempt's order when the webhook never arrive
     amount: 59000,
   });
   expect(mockRefund).not.toHaveBeenCalled();
+});
+
+describe("the fee source on a settled sale", () => {
+  const relationship = (source: string, firstPaymentId: string) => ({
+    data: [
+      {
+        consultantProfileId: "cp-1",
+        buyerUserId: "u-1",
+        source,
+        firstPaymentId,
+      },
+    ],
+    skipDuplicates: true,
+  });
+
+  it("stamps the purchase's source on the Payment it creates, with no referral, and records the relationship", async () => {
+    mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+      purchase("PENDING", null, "OWN_LINK"),
+    );
+    await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+    const data = mockTx.payment.create.mock.calls[0][0].data;
+    expect(data.attributionSource).toBe("OWN_LINK");
+    expect(data).not.toHaveProperty("attributionReferralId");
+    expect(mockCreateEarnings.mock.calls[0][0].payment.attributionSource).toBe(
+      "OWN_LINK",
+    );
+    expect(mockTx.expertCustomerRelationship.createMany).toHaveBeenCalledWith(
+      relationship("OWN_LINK", "pay-order_1"),
+    );
+  });
+
+  it("stamps the order's existing Payment on the settle that claims it", async () => {
+    mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+      purchase("PENDING", null, "MARKETPLACE"),
+    );
+    mockTx.payment.findUnique.mockResolvedValueOnce({
+      id: "pay-pre",
+      paymentStatus: "PENDING",
+      description: null,
+    });
+    mockTx.paymentLeg.updateMany.mockResolvedValueOnce({ count: 1 });
+    mockTx.payment.updateMany.mockResolvedValueOnce({ count: 1 });
+    mockTx.payment.findUniqueOrThrow.mockResolvedValueOnce({
+      id: "pay-pre",
+      userId: "u-1",
+      attributionSource: "MARKETPLACE",
+    });
+    await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+    expect(mockTx.payment.create).not.toHaveBeenCalled();
+    expect(mockTx.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: "pay-pre", paymentStatus: "PENDING" },
+      data: expect.objectContaining({
+        paymentStatus: "SUCCEEDED",
+        attributionSource: "MARKETPLACE",
+      }),
+    });
+    expect(mockTx.expertCustomerRelationship.createMany).toHaveBeenCalledWith(
+      relationship("MARKETPLACE", "pay-pre"),
+    );
+  });
+
+  it("stamps nothing for a purchase with no stored source and records the relationship as MARKETPLACE", async () => {
+    mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+      purchase("PENDING"),
+    );
+    await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+    expect(mockTx.payment.create.mock.calls[0][0].data).not.toHaveProperty(
+      "attributionSource",
+    );
+    expect(mockTx.expertCustomerRelationship.createMany).toHaveBeenCalledWith(
+      relationship("MARKETPLACE", "pay-order_1"),
+    );
+  });
+
+  it("records no relationship for an organisation's product", async () => {
+    mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+      orgPurchase(),
+    );
+    mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+    mockTx.organizationEarnings.findFirst.mockResolvedValue({
+      id: "org-earn-1",
+    });
+    await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+    expect(mockTx.payment.create.mock.calls[0][0].data).not.toHaveProperty(
+      "attributionSource",
+    );
+    expect(mockTx.expertCustomerRelationship.createMany).not.toHaveBeenCalled();
+  });
 });
