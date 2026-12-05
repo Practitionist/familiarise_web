@@ -1,6 +1,5 @@
-import { isAPIError } from "better-auth/api";
 import { cookies, headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import type { auth } from "@/lib/auth";
 import { renderMemo } from "@/lib/render-memo";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import {
@@ -23,6 +22,12 @@ type ResolvedRead = NonNullable<
  */
 async function resolveSession(): Promise<ResolvedRead | null> {
   const requestHeaders = await headers();
+  // Loaded on the first session read, so importing this module does not pull
+  // Better Auth (~0.4 s of module work) into a cold start.
+  const [{ auth }, { isAPIError }] = await Promise.all([
+    import("@/lib/auth"),
+    import("better-auth/api"),
+  ]);
   let session: Awaited<ReturnType<typeof auth.api.getSession>>;
   try {
     session = await auth.api.getSession({ headers: requestHeaders });
