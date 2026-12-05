@@ -52,6 +52,7 @@ const card = (struckPricePaise: number | null) => ({
   coverImagePath: null,
   fileCount: 2,
   struckPricePaise,
+  rating: null,
   creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });
 const struckText = (container: HTMLElement) =>

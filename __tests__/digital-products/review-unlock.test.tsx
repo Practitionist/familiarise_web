@@ -29,6 +29,7 @@ const video = {
   downloadable: false,
   badge: null,
   updatedAt: null,
+  sectionId: null,
 };
 const pdf = {
   id: "as_2",
@@ -38,6 +39,7 @@ const pdf = {
   downloadable: true,
   badge: null,
   updatedAt: null,
+  sectionId: null,
 };
 
 /** The server's answers: the play grant, and the eligibility a re-read finds. */
@@ -103,6 +105,7 @@ const surfaces = {
         refundable: paid,
         files: [video, pdf],
         removed: [],
+        sections: [],
       }}
     />
   ),
@@ -124,6 +127,7 @@ const surfaces = {
           updated: false,
           files: [video, pdf],
           removed: [],
+          sections: [],
           ...unopened,
         },
       ]}
