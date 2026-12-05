@@ -40,7 +40,8 @@ import {
 } from "@/lib/digital-products/constants";
 import { describeRejectReason } from "@/lib/digital-products/reject-reasons";
 import type { Tone } from "@/lib/ui/tone";
-import type { OwnedProductAsset } from "./load-offering";
+import type { MoveAssetSectionBody } from "@/schemas/digital-products";
+import type { OwnedProductAsset, OwnedProductSection } from "./load-offering";
 import {
   assetPath,
   call,
@@ -165,6 +166,7 @@ export function ProductFilesManager({
   isPublished,
   buyerCount,
   assets,
+  sections,
   onChanged,
 }: Readonly<{
   productId: string;
@@ -175,6 +177,8 @@ export function ProductFilesManager({
   /** Buyers holding access now; they lose a removed file. */
   buyerCount: number;
   assets: OwnedProductAsset[];
+  /** The product's sections in order; a file's row picks one of them or none. */
+  sections: OwnedProductSection[];
   onChanged: () => Promise<unknown>;
 }>) {
   const { toast } = useToast();
@@ -299,6 +303,21 @@ export function ProductFilesManager({
     },
     onError: fail,
   });
+  const moveToSection = useMutation({
+    mutationFn: ({
+      assetId,
+      body,
+    }: {
+      assetId: string;
+      body: MoveAssetSectionBody;
+    }) =>
+      call(assetPath(productId, `/${encodeURIComponent(assetId)}/section`), {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => void onChanged(),
+    onError: fail,
+  });
   const download = useMutation({
     mutationFn: (allow: boolean) =>
       call(`/api/digital-products/${encodeURIComponent(productId)}`, {
@@ -310,7 +329,11 @@ export function ProductFilesManager({
   });
 
   const busy =
-    uploading || verify.isPending || reorder.isPending || remove.isPending;
+    uploading ||
+    verify.isPending ||
+    reorder.isPending ||
+    remove.isPending ||
+    moveToSection.isPending;
   const move = (index: number, delta: -1 | 1) => {
     const ids = rows.map((a) => a.id);
     const target = index + delta;
@@ -446,6 +469,27 @@ export function ProductFilesManager({
                     <p className="text-xs text-muted-foreground">
                       Buyers see it as {asset.displayName}
                     </p>
+                  )}
+                  {sections.length > 0 && (
+                    <select
+                      aria-label={`Section of ${asset.originalName}`}
+                      className="max-w-full rounded-md border border-input bg-background px-2 py-1 text-xs"
+                      value={asset.sectionId ?? ""}
+                      disabled={busy}
+                      onChange={(e) =>
+                        moveToSection.mutate({
+                          assetId: asset.id,
+                          body: { sectionId: e.target.value || null },
+                        })
+                      }
+                    >
+                      <option value="">No section</option>
+                      {sections.map((section) => (
+                        <option key={section.id} value={section.id}>
+                          {section.title}
+                        </option>
+                      ))}
+                    </select>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-0.5">
