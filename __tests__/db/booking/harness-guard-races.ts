@@ -118,13 +118,18 @@ export const seatShareRowKeys = async (paymentId: string) =>
     })
   ).map((r) => r.correlationId);
 
-/** Owed-refund drives that fail before reaching the gateway, so the marker stays stamped. */
-export const failingDrives = { left: 0 };
+/** The payment whose next owed-refund drive fails before reaching the gateway, so its marker stays stamped. */
+const failingDrive: { paymentId: string | null } = { paymentId: null };
+
+/** The payment's next owed-refund drive fails once; other payments' drives go through. */
+export function failNextDrive(paymentId: string): void {
+  failingDrive.paymentId = paymentId;
+}
 
 /**
  * For every test of the suite: the operator is a seeded admin, the gateway
  * answers each refund processed unless told otherwise, and every refund goes
- * through the real writer, a marker drive failing while `failingDrives` says so.
+ * through the real writer, a marker drive failing once where `failNextDrive` says.
  */
 export function realWriterEachTest(): void {
   const writer = jest.requireActual<
@@ -134,13 +139,13 @@ export function realWriterEachTest(): void {
     opsAdmin.id = (await seedUser("ADMIN")).userId;
   });
   beforeEach(() => {
-    failingDrives.left = 0;
+    failingDrive.paymentId = null;
     mockRefundAnswers.length = 0;
     refundDoor.refundBookingPayment.mockReset();
     refundDoor.refundBookingPayment.mockImplementation(
       async (input: Parameters<typeof writer.refundBookingPayment>[0]) => {
-        if (input.owedMarker && failingDrives.left > 0) {
-          failingDrives.left -= 1;
+        if (input.owedMarker && input.paymentId === failingDrive.paymentId) {
+          failingDrive.paymentId = null;
           throw new Error("gateway unavailable");
         }
         return writer.refundBookingPayment(input);

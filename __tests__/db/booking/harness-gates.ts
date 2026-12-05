@@ -15,16 +15,21 @@ const GATE_KEYS = {
 } as const;
 type GateName = keyof typeof GATE_KEYS;
 
-/** Which points the next transaction to reach them waits at; each is passed once. */
-export const gates: Record<GateName, boolean> = {
-  release: false,
-  refund: false,
+/** The payment each point is armed for: the next transaction to reach it on that payment waits, once. */
+export const gates: Record<GateName, string | null> = {
+  release: null,
+  refund: null,
 };
 
-/** Waits at `name` when it is armed, on the transaction's own connection, until the holder lets it go. */
-async function pass(tx: Tx, name: GateName): Promise<void> {
-  if (!gates[name]) return;
-  gates[name] = false;
+/** Waits at `name` when it is armed for one of `paymentIds`, on the transaction's own connection, until the holder lets it go. */
+async function pass(
+  tx: Tx,
+  name: GateName,
+  paymentIds: readonly string[],
+): Promise<void> {
+  const armed = gates[name];
+  if (armed === null || !paymentIds.includes(armed)) return;
+  gates[name] = null;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${GATE_KEYS[name]}, 42))`;
 }
 
@@ -48,7 +53,11 @@ export function releaseGateMock(): object {
         ? R
         : never
     ) => {
-      await pass(tx, "release");
+      await pass(
+        tx,
+        "release",
+        rest[0].map((seat) => seat.paymentId),
+      );
       return actual.settleTopUpsIntoSeatSharesTx(tx, ...rest);
     },
   };
@@ -70,7 +79,7 @@ export function refundGateMock(): object {
         ? R
         : never
     ) => {
-      await pass(tx, "refund");
+      await pass(tx, "refund", [rest[0]]);
       return actual.paysTopUpsTx(tx, ...rest);
     },
   };
@@ -90,8 +99,8 @@ export async function gateHolder() {
     throw new Error(`nothing came to wait: ${what}`);
   };
   return {
-    hold: async (name: GateName) => {
-      gates[name] = true;
+    hold: async (name: GateName, paymentId: string) => {
+      gates[name] = paymentId;
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 42))", [
         GATE_KEYS[name],
       ]);

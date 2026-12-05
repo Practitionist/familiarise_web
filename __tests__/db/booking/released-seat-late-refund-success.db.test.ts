@@ -11,7 +11,7 @@ import { gateHolder } from "./harness-gates";
 import {
   classSeat,
   declinedHandRefund,
-  failingDrives,
+  failNextDrive,
   gatewayReportsProcessed,
   realWriterEachTest,
   refundedPaise,
@@ -29,7 +29,7 @@ realWriterEachTest();
 async function bannedAfterDeclinedRefund(drive: "sent" | "failed" | "pending") {
   const seat = await classSeat();
   const late = await declinedHandRefund(seat.paymentId);
-  if (drive === "failed") failingDrives.left = 1;
+  if (drive === "failed") failNextDrive(seat.paymentId);
   if (drive === "pending") {
     mockRefundAnswers.push({
       status: "PENDING",
@@ -93,7 +93,7 @@ describe("a hand refund failed at the ban that the gateway later reports process
     const { paymentId, late } = await bannedAfterDeclinedRefund("failed");
     const holder = await gateHolder();
     try {
-      await holder.hold("refund");
+      await holder.hold("refund", paymentId);
       const swept = sweepNow(paymentId);
       await holder.waiterAtGate();
       await gatewayReportsProcessed(paymentId, late);

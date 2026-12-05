@@ -13,7 +13,7 @@ import { hostCancels } from "./harness-class-series";
 import { holdNextSessions } from "./harness-release-doors";
 import {
   classSeat,
-  failingDrives,
+  failNextDrive,
   issue,
   realWriterEachTest,
   refundsOf,
@@ -63,7 +63,7 @@ const lapse: Door = {
   run: async () => {
     const errors: string[] = [];
     await sweepConductRemovalDeadlines({
-      limit: 50,
+      limit: 500,
       now: new Date(Date.now() + 73 * HOUR_MS),
       errors,
     });
@@ -138,10 +138,10 @@ describe.each([
   it("the refund waits for the door's commit, then sees its owed refund and settles ₹1,000 of it", async () => {
     const seat = await classSeat();
     await door.prepare?.(seat);
-    failingDrives.left = 1;
+    failNextDrive(seat.paymentId);
     const holder = await gateHolder();
     try {
-      await holder.hold("release");
+      await holder.hold("release", seat.paymentId);
       const released = door.run(seat);
       const doorPid = await holder.waiterAtGate();
       const handed = issue({ paymentId: seat.paymentId, amountPaise: UNIT });
@@ -169,10 +169,10 @@ describe.each([
   it("the reservation is retried on the door's commit, sees its owed refund and settles ₹1,000 of it", async () => {
     const seat = await classSeat();
     await door.prepare?.(seat);
-    failingDrives.left = 1;
+    failNextDrive(seat.paymentId);
     const holder = await gateHolder();
     try {
-      await holder.hold("refund");
+      await holder.hold("refund", seat.paymentId);
       const handed = issue({ paymentId: seat.paymentId, amountPaise: UNIT });
       await holder.waiterAtGate();
       await door.run(seat);
