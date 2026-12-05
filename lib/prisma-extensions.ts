@@ -137,6 +137,12 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     exchangeRateAtRefund: dn("exchangeRateAtRefund"),
   },
+  parkedCapture: {
+    amountMinor: f("amountMinor"),
+    refundedMinor: f("refundedMinor"),
+    claimAmountMinor: fn("claimAmountMinor"),
+  },
+  parkedCaptureRefund: { amountMinor: f("amountMinor") },
   dispute: {
     amountPaise: f("amountPaise"),
     deductedAmountPaise: fn("deductedAmountPaise"),

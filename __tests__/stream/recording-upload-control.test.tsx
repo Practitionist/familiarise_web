@@ -3,6 +3,11 @@ import { webcrypto } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+const mockToast = jest.fn();
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
+}));
+
 import { RecordingUploadControl } from "@/components/recordings/RecordingUpload";
 import {
   fingerprintLocalFile,
@@ -18,6 +23,7 @@ import {
   openUploadBodySchema,
   type UploadSlot,
 } from "@/lib/stream/recording-upload-contract";
+import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 // jsdom has no SubtleCrypto; the fingerprint digests through Node's.
 Object.defineProperty(globalThis, "crypto", {
@@ -34,6 +40,9 @@ const slot = (over: Partial<UploadSlot> = {}): UploadSlot => ({
   refusal: null,
   hasRecording: false,
   liveUploadId: null,
+  uploadedCount: 1,
+  uploadLimit: 5,
+  addUntil: "2027-03-01T00:00:00.000Z",
   ...over,
 });
 
@@ -93,11 +102,14 @@ function mockApi(fileSize: number) {
   }) as unknown as typeof fetch;
 }
 
+// Dates print in the pinned display zone, whatever the runner's own zone is.
 const renderControl = (s: UploadSlot) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RecordingUploadControl appointmentId="apt-1" slot={s} />
-    </QueryClientProvider>,
+    <DisplayZoneProvider zone="Asia/Kolkata">
+      <QueryClientProvider client={new QueryClient()}>
+        <RecordingUploadControl appointmentId="apt-1" slot={s} />
+      </QueryClientProvider>
+    </DisplayZoneProvider>,
   );
 
 const mp4 = () =>
@@ -176,15 +188,27 @@ describe("RecordingUploadControl", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
+    // The limits are stated before a file is chosen.
+    expect(
+      screen.getByText(/1 of 5 uploaded recordings for this session\./),
+    ).toHaveTextContent("You can add one until 1 Mar 2027");
     const picker = screen.getByLabelText(/choose or drop the mp4/i);
     expect(picker).toBeDisabled();
+    expect(screen.getByText(/Tick the box to choose a file/)).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox"));
     expect(picker).not.toBeDisabled();
+    expect(screen.queryByText(/Tick the box to choose a file/)).toBeNull();
     fireEvent.change(picker, { target: { files: [file] } });
 
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
     );
+    // Verified: a passive confirmation.
+    expect(mockToast).toHaveBeenCalledWith({
+      title: "Recording added",
+      description: "It's on this session now.",
+    });
+    expect(mockToast).toHaveBeenCalledTimes(1);
     const open = sent.find((s) => s.url.endsWith("/uploads"));
     const fingerprint = await fingerprintOf(file);
     expect(openUploadBodySchema.parse(open?.body)).toEqual({
@@ -464,6 +488,9 @@ describe("RecordingUploadControl", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
     );
+    expect(
+      screen.getByText(/whole file is read before it uploads/),
+    ).toBeTruthy();
     expect(calls()).toEqual(["GET /s-1"]);
 
     release();
@@ -975,6 +1002,78 @@ describe("upload row ownership", () => {
       expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
     );
   });
+
+  it("says the whole file is read only while a file is being read, not while Retry re-reads the session", async () => {
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      sent.push({ method: init.method ?? "GET", url, body: null });
+      reads += 1;
+      if (reads === 1) return json({ code: "SERVER_ERROR" }, 503);
+      await held;
+      return json({ ...sessionJson("OPEN"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: /retry/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    expect(
+      screen.queryByText(/whole file is read before it uploads/),
+    ).toBeNull();
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
+    );
+  });
+
+  it("confirms a verified upload once when Retry finishes it after a reload", async () => {
+    let verifies = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sent.length = 0;
+    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({ method, url, body: null });
+      if (url.endsWith("/verify")) {
+        verifies += 1;
+        return verifies <= 3
+          ? json({ code: "STORAGE_UNAVAILABLE" }, 503)
+          : json({ status: "DONE", recordingId: "r-1" });
+      }
+      // The reload's read answers at once; Retry's read waits so its checking state can be seen.
+      if (verifies >= 3) await held;
+      return json({ ...sessionJson("ASSEMBLED"), sizeBytes: 40 });
+    }) as unknown as typeof fetch;
+    renderControl(slot({ liveUploadId: "s-1" }));
+    const retry = await screen.findByRole(
+      "button",
+      { name: /retry talk\.mp4/i },
+      { timeout: 10_000 },
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(CHECKING),
+    );
+    // Retry without the file reads only the session.
+    expect(
+      screen.queryByText(/whole file is read before it uploads/),
+    ).toBeNull();
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
+    );
+    expect(
+      mockToast.mock.calls.filter(([t]) => t.title === "Recording added"),
+    ).toHaveLength(1);
+  }, 20_000);
 
   it("sends no further verify once the control unmounts during a retry wait", async () => {
     let verifies = 0;

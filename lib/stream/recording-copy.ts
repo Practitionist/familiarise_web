@@ -34,6 +34,10 @@ export function whoCanWatchText(
   return "Only the two of you can watch";
 }
 
+/** A full refund ends a learner's seat entitlement, and with it their recordings (`getEventAttendeeIds`). */
+export const REFUND_ENDS_RECORDING_ACCESS =
+  "If this booking is refunded in full, you can no longer watch its recordings.";
+
 export function partLabel(part: Pick<SlotPart, "partNo" | "partCount">) {
   return part.partCount > 1 ? `Part ${part.partNo} of ${part.partCount}` : null;
 }

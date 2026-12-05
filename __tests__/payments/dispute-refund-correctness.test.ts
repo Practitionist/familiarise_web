@@ -172,6 +172,7 @@ function txStub() {
         return data;
       }),
     },
+    parkedCapture: { findUnique: jest.fn(async () => null) },
     refund: {
       findUnique: jest.fn(
         async ({ where }: { where: Row }) =>

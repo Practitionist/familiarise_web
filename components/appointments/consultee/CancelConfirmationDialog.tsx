@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { EXPERT_CANCEL_RELIABILITY_LINE } from "@/lib/booking/expert-reliability-rules";
+import { REFUND_ENDS_RECORDING_ACCESS } from "@/lib/stream/recording-copy";
 import {
   payerSentence,
   FREE_BOOKING_REFUND_LINE,
@@ -183,6 +184,13 @@ export function CancelConfirmationDialog({
   const cancelRefusal =
     previewError instanceof CancelRefusedError ? previewError.message : null;
 
+  // Every booking type can have recordings; a learner's full refund ends their access to them.
+  const recordingAccessLine = (
+    <p className="text-muted-foreground text-sm">
+      {REFUND_ENDS_RECORDING_ACCESS}
+    </p>
+  );
+
   const renderLeaveLine = () => {
     if (seatPreview?.seated && seatPreview.refused) {
       return (
@@ -205,18 +213,24 @@ export function CancelConfirmationDialog({
       );
       const sessions = seatPreview.remainingSessions;
       return (
-        <p className="text-muted-foreground text-sm">
-          Leaving now refunds{" "}
-          <strong className="text-foreground">{amount}</strong>
-          {sessions ? ` for the ${sessions} remaining sessions.` : "."}
-        </p>
+        <>
+          <p className="text-muted-foreground text-sm">
+            Leaving now refunds{" "}
+            <strong className="text-foreground">{amount}</strong>
+            {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+          </p>
+          {recordingAccessLine}
+        </>
       );
     }
     return (
-      <p className="text-muted-foreground text-sm">
-        You will be removed from this event. If you paid for a seat, a refund is
-        issued under the event&apos;s cancellation policy.
-      </p>
+      <>
+        <p className="text-muted-foreground text-sm">
+          You will be removed from this event. If you paid for a seat, a refund
+          is issued under the event&apos;s cancellation policy.
+        </p>
+        {recordingAccessLine}
+      </>
     );
   };
 
@@ -286,11 +300,14 @@ export function CancelConfirmationDialog({
       // says "we can't tell you right now", the other "there is nothing to
       // tell". Both end at the same rule, which is what still governs the click.
       return (
-        <p className="text-muted-foreground text-sm">
-          {isPreviewError
-            ? "We couldn't load the refund estimate just now — the booking's cancellation policy still applies."
-            : "If a payment was captured, any refund follows the booking's cancellation policy."}
-        </p>
+        <>
+          <p className="text-muted-foreground text-sm">
+            {isPreviewError
+              ? "We couldn't load the refund estimate just now — the booking's cancellation policy still applies."
+              : "If a payment was captured, any refund follows the booking's cancellation policy."}
+          </p>
+          {recordingAccessLine}
+        </>
       );
     }
     if (preview.paid === false) {
@@ -386,6 +403,7 @@ export function CancelConfirmationDialog({
             ? "Your refund will be reviewed by our team, who will return the credit for the sessions not yet held."
             : refundRailLine(preview.fundingRail, preview)}
         </p>
+        {!preview.freeBooking && recordingAccessLine}
       </>
     );
   };

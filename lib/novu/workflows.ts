@@ -88,6 +88,8 @@ export const NOVU_WORKFLOWS = {
   RECORDING_AVAILABLE: "recording-available",
   RECORDING_FAILED: "recording-failed",
   RECORDING_REMOVED: "recording-removed",
+  RECORDING_EXPIRING: "recording-expiring",
+  UPLOAD_CLOSED: "upload-closed",
 
   // Documents
   DOCUMENT_UPLOADED: "document-uploaded",
@@ -119,6 +121,7 @@ export const NOVU_WORKFLOWS = {
   ORG_INVITE_ACCEPTED: "org-invite-accepted",
   ORG_ROLE_CHANGED: "org-role-changed",
   ORG_MEMBER_REMOVED: "org-member-removed",
+  ORG_DEACTIVATED: "org-deactivated",
   ORG_INVOICE_ISSUED: "org-invoice-issued",
   ORG_INVOICE_PAID: "org-invoice-paid",
   ORG_INVOICE_OVERDUE: "org-invoice-overdue",
@@ -599,6 +602,23 @@ export type RecordingRemovedPayload = NotificationScope & {
   dashboardUrl: string;
 };
 
+export type RecordingExpiringPayload = NotificationScope & {
+  recordingTitle: string;
+  /** The last day it can be watched, in the recipient's words ("12 Dec 2026"). */
+  expiresOn: string;
+  dashboardUrl: string;
+};
+
+/** An upload the person started that a sweep closed while they were away. */
+export type UploadClosedPayload = NotificationScope & {
+  fileName: string;
+  /** What it was for: "your session on 3 Dec" or a product title. */
+  target: string;
+  outcome: "expired" | "rejected";
+  reason?: string;
+  dashboardUrl: string;
+};
+
 export type RecordingFailedPayload = {
   streamCallId: string;
   dashboardUrl: string;
@@ -982,6 +1002,12 @@ export type OrgMemberRemovedPayload = OrgNotificationScope & {
   orgName: string;
   removedByName?: string;
   reason?: string | null;
+  dashboardUrl: string;
+};
+
+export type OrgDeactivatedPayload = OrgNotificationScope & {
+  orgName: string;
+  deactivatedByName: string;
   dashboardUrl: string;
 };
 
