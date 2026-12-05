@@ -35,6 +35,7 @@ export async function readDigitalProductLibrary(
   userId: string,
 ): Promise<LibraryProduct[]> {
   const purchases = await prisma.digitalProductPurchase.findMany({
+    relationLoadStrategy: "join",
     where: { buyerId: userId, status: "SUCCEEDED" },
     orderBy: { createdAt: "desc" },
     take: 200,
