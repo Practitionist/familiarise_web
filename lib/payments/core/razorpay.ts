@@ -783,12 +783,14 @@ async function postRefund({
   notes,
   idempotencyKey,
   receipt,
+  speed,
 }: {
   paymentId: string;
   amount?: number;
   notes: Record<string, unknown>;
   idempotencyKey: string;
   receipt?: string;
+  speed?: "normal";
 }): Promise<RazorpayRefundResponse> {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_SECRET;
@@ -827,6 +829,7 @@ async function postRefund({
   const body = JSON.stringify({
     ...(amount ? { amount } : {}),
     ...(receipt ? { receipt } : {}),
+    ...(speed ? { speed } : {}),
     notes,
   });
   const url = `${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}/refund`;
@@ -938,6 +941,7 @@ export async function createRazorpayRefund({
   metadata,
   idempotencyKey,
   receipt,
+  speed,
   failureReportedByCaller,
 }: RefundParams): Promise<RefundResult> {
   const razorpayClient = getRazorpayClient();
@@ -977,6 +981,7 @@ export async function createRazorpayRefund({
       },
       idempotencyKey,
       receipt,
+      speed,
     });
 
     return {

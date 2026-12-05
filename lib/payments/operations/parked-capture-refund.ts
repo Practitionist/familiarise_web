@@ -352,6 +352,7 @@ export function parkedRefundRequest(
       [PARKED_REFUND_OPS_NOTE]: reserved.initiatorOpsActionId,
       [PARKED_REFUND_ATTEMPT_NOTE]: String(reserved.attempt),
     },
+    speed: "normal" as const,
     ...parkedRefundKeys(gatewayPaymentId, reserved.attempt),
   };
 }

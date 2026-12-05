@@ -288,6 +288,7 @@ it("one click refunds the ₹500, the processed webhook closes the row in the ad
       body: expect.objectContaining({
         amount: SEAT_PRICE,
         receipt: `parked_${payment.id}_1`,
+        speed: "normal",
       }),
     }),
   ]);
