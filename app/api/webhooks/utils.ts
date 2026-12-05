@@ -110,6 +110,7 @@ import {
   resettleOwedOnLateSuccess,
   makeOwedRefundDue,
 } from "@/lib/payments/operations/refund-owed";
+import { holdReleaseForRevivedRefundTx } from "@/lib/payments/operations/revived-refund-hold";
 import {
   restoreOwedOnFailedRefund,
   countOwedDriveFailure,
@@ -1069,6 +1070,8 @@ export async function handleRefundCreated(
             if (newStatus === "SUCCEEDED") {
               // A row that was once failed gave its owed refund back; no-op otherwise.
               await resettleOwedOnLateSuccess(tx, existingRefund.id);
+              if (lateSuccess)
+                await holdReleaseForRevivedRefundTx(tx, existingRefund.id);
               await runRefundSideEffects(
                 payment.id,
                 status,
@@ -1150,6 +1153,8 @@ export async function handleRefundCreated(
                 await restoreOwedOnFailedRefund(tx, reservation.id);
                 await countOwedDriveFailure(tx, reservation.id);
               }
+              if (revivesFailed)
+                await holdReleaseForRevivedRefundTx(tx, reservation.id);
               if (mappedNewStatus === "SUCCEEDED") {
                 await resettleOwedOnLateSuccess(tx, reservation.id);
                 await runRefundSideEffects(

@@ -1,172 +1,112 @@
 /**
- * A hand refund with no record of what it paid for, failed when a ban releases
- * the seat, that the gateway later reports processed: an ₹8,000 class seat of
- * eight ₹1,000 sessions, two delivered, owes ₹6,000 in all. The ban could not
- * count the failed refund, so once it succeeds a person must be asked.
+ * A ₹1,000 hand refund with no record of what it paid for, failed when a ban
+ * releases an ₹8,000 class seat of eight ₹1,000 sessions, two delivered, that
+ * the gateway later reports processed: the ban sized the seat at ₹6,000
+ * without it. The payment's seat row asks a person to size the rest; a ban's
+ * refund not yet sent is held for them, and one already sent stays sent.
  */
-import prisma from "../../../lib/prisma";
-import { seedUser } from "../seed";
-import { opsAdmin, refundDoor } from "./harness-edges";
+import { mockRefundAnswers } from "./harness-guard-mocks";
 import { banLearner } from "./harness-ban";
+import { gateHolder } from "./harness-gates";
 import {
   classSeat,
-  issue,
+  declinedHandRefund,
+  failingDrives,
+  gatewayReportsProcessed,
+  realWriterEachTest,
   refundedPaise,
+  seatShareRowKeys,
+  stampOf,
+  sweepNow,
   UNDELIVERED,
   UNIT,
 } from "./harness-guard-races";
+import { seatShareRowKey } from "../../../lib/payments/operations/seat-share-row";
 
-/** What the gateway answers the next refund it is asked for; SUCCEEDED once the queue is empty. */
-const mockGatewayAnswers: { status: "FAILED"; refundId: string }[] = [];
+realWriterEachTest();
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
-);
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
-);
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  createRefund: async (params: { amount: number }) => {
-    const answer = mockGatewayAnswers.shift();
-    return {
-      refundId:
-        answer?.refundId ?? `rfnd_dbtier_${globalThis.crypto.randomUUID()}`,
-      amount: params.amount,
-      currency: "INR",
-      status: answer?.status ?? ("SUCCEEDED" as const),
-    };
-  },
-}));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
-  isStreamConfigured: () => false,
-}));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
-}));
-
-import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
-import { handleRefundCreated } from "../../../app/api/webhooks/utils";
-
-const writer = jest.requireActual<
-  typeof import("../../../lib/payments/operations/booking-refund")
->("../../../lib/payments/operations/booking-refund");
-
-/** Owed-refund drives that fail before reaching the gateway, so the marker stays stamped. */
-const failingDrives = { left: 0 };
-
-beforeAll(async () => {
-  opsAdmin.id = (await seedUser("ADMIN")).userId;
-});
-beforeEach(() => {
-  mockGatewayAnswers.length = 0;
-  failingDrives.left = 0;
-  refundDoor.refundBookingPayment.mockReset();
-  refundDoor.refundBookingPayment.mockImplementation(
-    async (input: Parameters<typeof writer.refundBookingPayment>[0]) => {
-      if (input.owedMarker && failingDrives.left > 0) {
-        failingDrives.left -= 1;
-        throw new Error("gateway unavailable");
-      }
-      return writer.refundBookingPayment(input);
-    },
+/** The seat after a declined ₹1,000 hand refund and a ban whose ₹6,000 drive goes as `drive` says. */
+async function bannedAfterDeclinedRefund(drive: "sent" | "failed" | "pending") {
+  const seat = await classSeat();
+  const late = await declinedHandRefund(seat.paymentId);
+  if (drive === "failed") failingDrives.left = 1;
+  if (drive === "pending") {
+    mockRefundAnswers.push({
+      status: "PENDING",
+      refundId: `rfnd_dbtier_${globalThis.crypto.randomUUID()}`,
+    });
+  }
+  expect((await banLearner(seat.userId)).failures).toHaveLength(
+    drive === "failed" ? 1 : 0,
   );
-});
-
-/** A ₹1,000 hand refund the gateway declines; answers its gateway id. */
-async function declinedHandRefund(paymentId: string) {
-  const refundId = `rfnd_late_${globalThis.crypto.randomUUID()}`;
-  mockGatewayAnswers.push({ status: "FAILED", refundId });
-  expect((await issue({ paymentId, amountPaise: UNIT })).status).not.toBe(200);
-  const row = await prisma.refund.findUniqueOrThrow({
-    where: { refundId },
-    select: { status: true },
-  });
-  expect(row.status).toBe("FAILED");
-  return refundId;
+  return { ...seat, late };
 }
 
-/** The gateway's webhook reports the declined refund processed after all. */
-async function gatewayReportsProcessed(paymentId: string, refundId: string) {
-  const payment = await prisma.payment.findUniqueOrThrow({
-    where: { id: paymentId },
-    select: { paymentIntent: true },
-  });
-  await handleRefundCreated(
-    refundId,
-    payment.paymentIntent,
-    UNIT,
-    "INR",
-    "processed",
-  );
-}
-
-/** What the payment's refunds came to, and whether the Refunds queue asks a person about it. */
+/** What the payment's refunds came to, its owed stamp, and the rows that ask a person. */
 const outcome = async (paymentId: string) => ({
   refundedInAllPaise: await refundedPaise(paymentId),
-  aPersonIsAsked: (await readRefundNeedsHuman()).some(
-    (row) => row.paymentId === paymentId,
-  ),
+  stamp: await stampOf(paymentId),
+  rows: await seatShareRowKeys(paymentId),
 });
 
 describe("a hand refund failed at the ban that the gateway later reports processed", () => {
-  it("the ban's ₹6,000 sent, then the ₹1,000 succeeds: ₹7,000 in all, where ₹6,000 is owed, and a person must be asked", async () => {
-    const { userId, paymentId } = await classSeat();
-    const late = await declinedHandRefund(paymentId);
-    expect((await banLearner(userId)).failures).toEqual([]);
+  it("the ban's ₹6,000 sent, then the ₹1,000 succeeds: ₹7,000 is back and the seat row asks a person", async () => {
+    const { paymentId, late } = await bannedAfterDeclinedRefund("sent");
     expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
 
     await gatewayReportsProcessed(paymentId, late);
 
     expect(await outcome(paymentId)).toEqual({
       refundedInAllPaise: UNDELIVERED + UNIT,
-      aPersonIsAsked: true,
+      stamp: null,
+      rows: [seatShareRowKey(paymentId)],
     });
   });
 
-  it("the ban's ₹6,000 stamped and not yet sent, then the ₹1,000 succeeds: a person must be asked before ₹6,000 more goes", async () => {
-    const { userId, paymentId } = await classSeat();
-    const late = await declinedHandRefund(paymentId);
-    failingDrives.left = 1;
-    await banLearner(userId);
-    expect(await refundedPaise(paymentId)).toBe(0);
+  it("the ban's ₹6,000 stamped and not yet sent, then the ₹1,000 succeeds: the stamp is held for a person and the sweep sends nothing more", async () => {
+    const { paymentId, late } = await bannedAfterDeclinedRefund("failed");
+    expect((await stampOf(paymentId))?.paise).toBe(UNDELIVERED);
+
+    await gatewayReportsProcessed(paymentId, late);
+    await sweepNow(paymentId);
+
+    expect(await outcome(paymentId)).toEqual({
+      refundedInAllPaise: UNIT,
+      stamp: null,
+      rows: [seatShareRowKey(paymentId)],
+    });
+  });
+
+  it("the ban's ₹6,000 in flight at the gateway, then the ₹1,000 succeeds: the drive keeps its refund and the seat row asks a person", async () => {
+    const { paymentId, late } = await bannedAfterDeclinedRefund("pending");
 
     await gatewayReportsProcessed(paymentId, late);
 
-    expect({
-      ...(await outcome(paymentId)),
-      stillStampedPaise: Number(
-        (
-          await prisma.payment.findUniqueOrThrow({
-            where: { id: paymentId },
-            select: { refundOwedPaise: true },
-          })
-        ).refundOwedPaise,
-      ),
-    }).toEqual({
+    expect(await outcome(paymentId)).toEqual({
+      refundedInAllPaise: UNDELIVERED + UNIT,
+      stamp: { key: expect.stringMatching(/^moderation:/), paise: UNDELIVERED },
+      rows: [seatShareRowKey(paymentId)],
+    });
+  });
+
+  it("the sweep's ₹6,000 drive has read the stamp when the ₹1,000 succeeds: the drive is retried onto the held stamp and sends nothing", async () => {
+    const { paymentId, late } = await bannedAfterDeclinedRefund("failed");
+    const holder = await gateHolder();
+    try {
+      await holder.hold("refund");
+      const swept = sweepNow(paymentId);
+      await holder.waiterAtGate();
+      await gatewayReportsProcessed(paymentId, late);
+      await holder.letGo("refund");
+      await swept;
+    } finally {
+      await holder.end();
+    }
+
+    expect(await outcome(paymentId)).toEqual({
       refundedInAllPaise: UNIT,
-      aPersonIsAsked: true,
-      stillStampedPaise: expect.anything(),
+      stamp: null,
+      rows: [seatShareRowKey(paymentId)],
     });
   });
 });

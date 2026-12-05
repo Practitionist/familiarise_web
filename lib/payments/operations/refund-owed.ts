@@ -39,6 +39,7 @@ import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
+  CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
   FAILED_HAND_REFUND,
@@ -71,16 +72,6 @@ export type RefundOwedMarker = {
 
 /** The standing ops finding for a payment whose stuck marker blocks a cancel. */
 export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
-
-/** Every marker column as it reads once the marker is gone. */
-const CLEARED_MARKER = {
-  refundOwedKey: null,
-  refundOwedPaise: null,
-  refundOwedReason: null,
-  refundOwedAt: null,
-  refundOwedAttempts: 0,
-  refundOwedNextAt: null,
-} as const;
 
 /**
  * A refund that settles under its marker's own key clears the marker in the

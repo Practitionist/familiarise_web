@@ -13,6 +13,8 @@ import {
   disputeReturnedPaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
+import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
+import { formatDateLabel } from "@/lib/time/display";
 import { rupees } from "./owed-refund-failure";
 import {
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -28,16 +30,29 @@ export const LIVE_REFUND_STATUSES: ReadonlySet<string> = new Set(
   LIVE_REFUND_STATUS_LIST,
 );
 
-/** What the row stores. */
+/** A refund that records no purpose and went through after the door that released the seat had read it as failed. */
+const lateRefundSchema = z.object({
+  refundPaise: z.number(),
+  /** What the gateway said: the refund went through, or is in flight again. */
+  live: z.enum(["processed", "pending"]),
+  at: z.string(),
+  /** What the release door refunded or stamped for the seat's undelivered sessions. */
+  releasePaise: z.number(),
+  /** The door's refund was still owed, so it was held for the person instead of sent. */
+  held: z.boolean(),
+});
+
+/** What the row stores; `undeliveredPaise` is the release's own figure, absent on a late refund's row. */
 export const seatShareRowSchema = z.object({
   paymentId: z.string(),
   appointmentId: z.string().nullable(),
   cause: z.string(),
-  undeliveredPaise: z.number(),
+  undeliveredPaise: z.number().optional(),
   bankFigurePaise: z.number(),
   balancePaise: z.number(),
   firstCause: z.string().optional(),
   firstParkedAt: z.string().optional(),
+  late: lateRefundSchema.optional(),
 });
 export type SeatShareRow = z.infer<typeof seatShareRowSchema>;
 
@@ -68,7 +83,19 @@ export function seatShareRowMessage(row: SeatShareRow, money: RowMoney) {
     : "";
   const facts = `Refunded so far: ${refundsLine(money.refunds)}.`;
   const tail = `${figure} Refundable balance: ${rupees(money.balancePaise)}.${earlier} Work out what is still owed and refund it by hand.`;
-  return `Payment ${row.paymentId}: the seat was released (${row.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. ${facts} Undelivered when released: ${rupees(row.undeliveredPaise)}.${tail}`;
+  const { late } = row;
+  if (late) {
+    const on = formatDateLabel(new Date(late.at), { zone: LAUNCH_TIMEZONE });
+    const went =
+      late.live === "processed"
+        ? `went through on ${on}`
+        : `was back in flight at the gateway on ${on}`;
+    const release = late.held
+      ? `, so the ${rupees(late.releasePaise)} owed for the seat's undelivered sessions was held and not sent.`
+      : `. ${rupees(late.releasePaise)} was already refunded for the seat's undelivered sessions.`;
+    return `Payment ${row.paymentId}: a refund of ${rupees(late.refundPaise)} that had failed when the seat was released (${row.cause}) ${went} and records no purpose${release} ${facts}${tail}`;
+  }
+  return `Payment ${row.paymentId}: the seat was released (${row.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. ${facts} Undelivered when released: ${rupees(row.undeliveredPaise ?? 0)}.${tail}`;
 }
 
 /** What a parked row keeps of the first door that parked the payment. */

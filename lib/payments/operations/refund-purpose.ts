@@ -16,21 +16,26 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
+/** Keys of the doors that release a paid class or webinar seat and size it as a released seat. */
+export const SEAT_RELEASE_KEY_PREFIXES = [
+  "moderation:",
+  "conduct-removal:",
+  "event-cancel:",
+  ADMIN_EVENT_REFUND_KEY_PREFIX,
+  CLASS_END_REFUND_KEY_PREFIX,
+  DISPUTE_LOST_KEY_PREFIX,
+] as const;
+
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
 export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // One session, or the seat, of this payment.
   "occ:",
   "seat-leave:",
   "seat-exit:",
-  CLASS_END_REFUND_KEY_PREFIX,
-  DISPUTE_LOST_KEY_PREFIX,
   INCIDENT_REFUND_KEY_PREFIX,
   // A door that released the seat or cancelled the booking.
-  "moderation:",
-  "conduct-removal:",
+  ...SEAT_RELEASE_KEY_PREFIXES,
   "cancel:",
-  "event-cancel:",
-  ADMIN_EVENT_REFUND_KEY_PREFIX,
   // A support remedy: separate money by rule.
   "case-recommendation:",
   // The capture, expiry and no-show doors, each priced by its own rule.
@@ -47,6 +52,12 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // An operator's return of session credits.
   "ops:credits:",
 ] as const;
+
+/** Whether a refund or marker key is a seat-release door's own, its `:restored:` form included. */
+export function namesSeatRelease(dedupeKey: string): boolean {
+  const key = dedupeKey.split(":restored:")[0];
+  return SEAT_RELEASE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
 
 /** Whether a refund key names a known obligation, its `:restored:` form included. */
 export function namesKnownObligation(dedupeKey: string | null): boolean {
