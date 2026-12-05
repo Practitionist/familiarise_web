@@ -32,6 +32,10 @@ interface WebinarDetailsProps {
   readonly plan: TWebinarPlanData;
   readonly nextSession: Date | string | undefined;
   readonly webinarId?: string;
+  /** Seats held on the registration run the page chose. */
+  readonly seatsTaken: number;
+  /** That run's own capacity, when it overrides the plan's. */
+  readonly instanceMaxParticipants: number | null;
   /** The signed-in viewer holds a seat on this webinar; read by the server. */
   readonly isRegistered: boolean;
   /** The viewer is on this webinar's notify-me list; read by the server. */
@@ -50,6 +54,8 @@ export function WebinarDetails({
   plan,
   nextSession,
   webinarId,
+  seatsTaken,
+  instanceMaxParticipants,
   isRegistered,
   isWaiting,
   viewerUserId,
@@ -275,13 +281,9 @@ export function WebinarDetails({
                 isWaiting={isWaiting}
                 viewerUserId={viewerUserId}
                 waitlistEnabled={plan.waitlistEnabled}
-                seatsTaken={
-                  plan.webinars?.[0]?.appointment?._count.participants ?? 0
-                }
+                seatsTaken={seatsTaken}
                 maxParticipants={plan.maxParticipants ?? 100}
-                instanceMaxParticipants={
-                  plan.webinars?.[0]?.maxParticipants ?? null
-                }
+                instanceMaxParticipants={instanceMaxParticipants}
                 refundWindowHours={plan.refundWindowHours}
               />
             </div>

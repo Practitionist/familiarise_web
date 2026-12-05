@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { ArrowLeft, FileText, PlayCircle } from "lucide-react";
 
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
 import {
   getDigitalProductForViewer,
@@ -43,7 +43,7 @@ export const dynamic = "force-dynamic";
 type Params = Promise<{ slug: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-/** Set by the download route when a browser follows a link to a file that is gone. */
+/** Set by the download route when it sends a browser back instead of a file. */
 const DOWNLOAD_NOTICES: Record<string, string> = {
   "file-removed":
     "The expert removed that file, so its link no longer works. Your current files are below.",
@@ -51,6 +51,10 @@ const DOWNLOAD_NOTICES: Record<string, string> = {
     "That download link is out of date. Your current files are below.",
   "video-stream-only":
     "The expert lets buyers watch these videos here but not download them. Press Play below.",
+  "not-entitled":
+    "That file is for buyers of this product, and it isn't in your library now, for example after a refund.",
+  "too-many-downloads":
+    "Too many downloads in a few minutes. Wait a little, then try again.",
 };
 
 /** "4 videos · 1 h 12 min" for a video product, "3 files" for any other. */
@@ -70,7 +74,7 @@ export async function generateMetadata({
   params,
 }: Readonly<{ params: Params }>): Promise<Metadata> {
   const { slug } = await params;
-  const session = await getSession();
+  const session = await getOptionalSession();
   const product = await getDigitalProductForViewer(
     slug,
     session?.user?.id ?? null,
@@ -95,7 +99,7 @@ export default async function DigitalProductPage({
     typeof noticeKey === "string"
       ? (DOWNLOAD_NOTICES[noticeKey] ?? null)
       : null;
-  const session = await getSession();
+  const session = await getOptionalSession();
   const user = session?.user;
   // A product off sale still opens for its buyers: not discoverable, no checkout.
   const product = await getDigitalProductForViewer(slug, user?.id ?? null);
@@ -128,6 +132,9 @@ export default async function DigitalProductPage({
           kind: "owned",
           libraryHref: digitalProductLibraryHref(user),
           free: entitlement.amountPaise === 0,
+          refundable:
+            entitlement.amountPaise > 0 &&
+            entitlement.firstDownloadedAt === null,
           ...(views.get(entitlement.id) ?? { files: [], removed: [] }),
         };
       }

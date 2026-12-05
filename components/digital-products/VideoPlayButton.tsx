@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
 import { Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,20 @@ const REFUSALS: Record<string, { message: string; retryable: boolean }> = {
     retryable: false,
   },
 };
+
+/** A paid video the player gives up on stays refundable through support. */
+const UNPLAYABLE_REFUND_NOTE = (
+  <>
+    If it still won&apos;t play,{" "}
+    <Link
+      href="/support"
+      className="font-medium text-foreground underline-offset-4 hover:underline"
+    >
+      contact support
+    </Link>
+    : a video you bought and can&apos;t play can be refunded.
+  </>
+);
 
 /** A fresh inline playback URL for one product video from the play route. */
 async function fetchAssetPlaybackUrl(
@@ -74,16 +89,34 @@ export function VideoPlayButton({
   assetId,
   name,
   durationSeconds,
+  confirmFirst,
+  onPlayResult,
+  paid = false,
 }: Readonly<{
   productId: string;
   assetId: string;
   name: string;
   durationSeconds: number | null;
+  /** Set while the first play needs the buyer's confirmation; it calls `play` once they agree. */
+  confirmFirst?: (play: () => void) => void;
+  /** Told whether each play request succeeded; only a success means the server recorded the play. */
+  onPlayResult?: (ok: boolean) => void;
+  /** The viewer bought this video; a seller's preview and a free claim leave it unset. */
+  paid?: boolean;
 }>) {
   const [open, setOpen] = useState(false);
   const fetchPlaybackUrl = useCallback(
-    (signal: AbortSignal) => fetchAssetPlaybackUrl(productId, assetId, signal),
-    [productId, assetId],
+    async (signal: AbortSignal) => {
+      try {
+        const url = await fetchAssetPlaybackUrl(productId, assetId, signal);
+        onPlayResult?.(true);
+        return url;
+      } catch (error) {
+        onPlayResult?.(false);
+        throw error;
+      }
+    },
+    [productId, assetId, onPlayResult],
   );
   const length = formatRunningTime(durationSeconds);
   return (
@@ -94,7 +127,9 @@ export function VideoPlayButton({
         variant="outline"
         className="shrink-0 px-2.5 sm:px-3"
         aria-label={`Play ${name}`}
-        onClick={() => setOpen(true)}
+        onClick={() =>
+          confirmFirst ? confirmFirst(() => setOpen(true)) : setOpen(true)
+        }
       >
         <Play className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden />
         <span className="hidden sm:inline">Play</span>
@@ -113,6 +148,7 @@ export function VideoPlayButton({
             key={assetId}
             title={name}
             fetchPlaybackUrl={fetchPlaybackUrl}
+            unplayableNote={paid ? UNPLAYABLE_REFUND_NOTE : null}
           />
         </DialogContent>
       </Dialog>

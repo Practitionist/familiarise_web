@@ -62,6 +62,8 @@ import {
   deriveCapabilityKind,
 } from "@/lib/labels/org-labels";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { useToast } from "@/hooks/use-toast";
+import { errorMessageFromBody } from "@/lib/fetch-helpers";
 
 // ---------------------------------------------------------------------------
 // Types — GET /api/organizations/[orgId]/settings returns
@@ -1174,6 +1176,9 @@ interface ActiveMemberCandidate {
   };
 }
 
+/** DELETE answers 204 for a hard delete, or this body for a soft one. */
+const deleteOutcomeSchema = z.object({ softDeleted: z.boolean() });
+
 async function fetchActiveMembers(
   orgId: string,
 ): Promise<{ data: ActiveMemberCandidate[] }> {
@@ -1201,7 +1206,7 @@ async function fetchActiveMembers(
   return { data: allMembers };
 }
 
-function DangerZoneCard({
+export function DangerZoneCard({
   orgId,
   orgName,
   orgSlug,
@@ -1216,6 +1221,7 @@ function DangerZoneCard({
 }>) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
   const membersQuery = useQuery({
     queryKey: ["org-danger-zone-members", orgId],
@@ -1284,23 +1290,35 @@ function DangerZoneCard({
         method: "DELETE",
       });
       if (res.status === 204) {
-        return { hardDeleted: true };
+        return { softDeleted: false };
       }
-      const json = await res.json().catch(() => ({}));
+      const json: unknown = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(
-          (json as { error?: string }).error ??
-            "Failed to deactivate organization",
+          errorMessageFromBody(json, "Failed to deactivate organization"),
         );
       }
-      return json as { softDeleted?: boolean };
+      const parsed = deleteOutcomeSchema.safeParse(json);
+      return { softDeleted: parsed.success && parsed.data.softDeleted };
     },
-    onSuccess: () => {
+    onSuccess: ({ softDeleted }) => {
       queryClient.removeQueries({ queryKey: ["org-settings", orgId] });
       queryClient.removeQueries({ queryKey: orgDetailsQueryKey(orgId) });
       setDeactivateOpen(false);
       setDeactivateConfirmSlug("");
       setDeactivateError(null);
+      // The toaster outlives the navigation, so the manager reads this where they land.
+      toast(
+        softDeleted
+          ? {
+              title: "Organization deactivated",
+              description: `${orgName} is closed. Its records are kept because it has payment history or digital products.`,
+            }
+          : {
+              title: "Organization deleted",
+              description: `${orgName} and its settings are permanently deleted.`,
+            },
+      );
       router.push("/dashboard");
     },
     onError: (err: Error) => {
@@ -1547,6 +1565,12 @@ function DangerZoneCard({
                     <strong>Statutory retention:</strong> Organizations with
                     prior financial history are soft-deleted (`DEACTIVATED`) to
                     preserve tax invoices while scrubbing contact details.
+                  </li>
+                  <li>
+                    <strong>Digital products:</strong> An organization that owns
+                    any digital product, even a draft, is deactivated rather
+                    than deleted. Its products stop selling, and buyers keep
+                    what they bought.
                   </li>
                 </ul>
                 <div className="space-y-1.5 pt-1">

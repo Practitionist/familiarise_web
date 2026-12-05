@@ -53,7 +53,7 @@ Detailed invariants and regime facts live in `references/doctrine.md`; verificat
 - Resume a pending product purchase only when its stored amount equals the price derived in the same request; otherwise retire it (`PENDING` to `FAILED`, count checked) and mint a new order. Insert a purchase only after a same-transaction conditional write on the product proves it is still for sale at the quoted price (`NOT_FOR_SALE` / `PRICE_CHANGED` otherwise).
 - Never delete a purchase row that holds a gateway order: the reconcile sweep finds a lost capture only through that row. A product with any purchase row answers `409 HAS_PURCHASES` or `409 HAS_ORDERS` on DELETE and is archived instead.
 - Digital product earnings use `DIGITAL_PRODUCT` (168 h hold); the invoice SAC comes from `DIGITAL_PRODUCT_SAC_CODES` in `lib/payments/payouts/constants.ts` (998431 or 998439, pending CA sign-off).
-- Refund a digital product through the existing support and admin doors; the operator checks `firstDownloadedAt`, which no door enforces.
+- Refund a digital product through the existing support and admin doors; the operator checks `firstDownloadedAt`, which no door enforces. It records the first file link issued, not delivery, so a file that could not be delivered is refundable like a defective one.
 - Recover a lost capture with `reconcile-standalone-purchases` or the buyer's `purchases/[purchaseId]/verify` route, both through `recoverStandaloneOrder`. Both read `FAILED` purchases under 7 days old, since a declined attempt's order can still capture; neither ever reads `REFUNDED`.
 
 ## Referral credits

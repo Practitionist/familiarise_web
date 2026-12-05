@@ -28,6 +28,7 @@ import {
   seedSeatBuyer,
 } from "./harness-seats";
 import { refundOnRowsEachTest } from "./harness-refunds";
+import { NOT_INR_CAPTURE_MARKER } from "../../../lib/payments/webhooks/unapplied-capture";
 import { sessionUser } from "./harness-edges";
 
 import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
@@ -41,6 +42,8 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 const MIN = 60_000;
+/** Names this run's left-behind orders apart from any other run's. */
+const seat0 = Date.now().toString(36);
 const gatewayReads = jest.fn(gatewayRest);
 gatewayKeysForSuite(gatewayReads as typeof fetch);
 
@@ -90,11 +93,19 @@ const verifyPollDoor = (seat: SeatHold) => verifyPoll(syncPollRequest(seat));
 
 const reconcileDoor = () => reconcilePaymentStatus();
 
-/** The order as the reconcile pass's closed-order arm finds it: closed by the sweep, its capture unrecorded. */
+/**
+ * The order as the reconcile pass's closed-order arm finds it: closed by the sweep, its capture unrecorded. The arm
+ * reads oldest first and a pass is bounded, so the order is closed 71 hours ago, inside the 72-hour window: it leads
+ * the arm's cohort whatever closed orders other suites left behind.
+ */
 async function reconcileClosedOrderDoor(seat: SeatHold) {
   await prisma.payment.update({
     where: { id: seat.order.id },
-    data: { paymentStatus: "EXPIRED" },
+    data: {
+      paymentStatus: "EXPIRED",
+      lastReconciledAt: null,
+      updatedAt: new Date(Date.now() - 71 * 60 * MIN),
+    },
   });
   await reconcilePaymentStatus();
 }
@@ -140,6 +151,17 @@ async function expectParkedForUsd(
       }),
     },
   ]);
+  expect(
+    await prisma.parkedCapture.findUnique({
+      where: { gatewayPaymentId: seat.paymentId },
+      select: { paymentId: true, reason: true, currency: true, status: true },
+    }),
+  ).toEqual({
+    paymentId: seat.order.id,
+    reason: "NOT_INR",
+    currency: "USD",
+    status: "OPEN",
+  });
   // USD minor units are not paise: nothing, not even the gateway fee, is posted to the INR ledger.
   expect(await journalsOf(seat)).toBe(0);
 }
@@ -171,6 +193,40 @@ it.each([
     expect(readsOf(seat)).toBe(readsBefore);
   },
 );
+
+it("the closed-order arm reaches the order however many older closed orders other suites left behind", async () => {
+  const buyer = await seedSeatBuyer();
+  const leftBehind = Array.from({ length: 60 }, (_, i) => ({
+    id: `closed-left-behind-${seat0}-${i}`,
+    amount: BigInt(0),
+    originalAmount: BigInt(0),
+    paymentMethod: "card",
+    paymentIntent: `order_left_behind_${seat0}_${i}`,
+    paymentGateway: "RAZORPAY" as const,
+    paymentStatus: "EXPIRED" as const,
+    userId: buyer.userId,
+  }));
+  await prisma.payment.createMany({ data: leftBehind });
+  // Closed an hour ago: older than an order this case closes now, and inside the arm's 72-hour window.
+  const aged = await prisma.payment.updateMany({
+    where: { id: { in: leftBehind.map((p) => p.id) } },
+    data: { updatedAt: new Date(Date.now() - 60 * MIN) },
+  });
+  // More than one pass's worth of older closed orders waits ahead of this case's order.
+  expect(aged.count).toBe(60);
+  try {
+    const seat = await heldSeatPaidInUsd();
+
+    await reconcileClosedOrderDoor(seat);
+
+    await expectParkedForUsd(seat, "EXPIRED");
+  } finally {
+    await prisma.payment.updateMany({
+      where: { id: { in: leftBehind.map((p) => p.id) } },
+      data: { paymentStatus: "FAILED" },
+    });
+  }
+});
 
 it("a hold paid in USD still lapses on its own clock: the seat goes back on sale, nothing is refunded, and the capture stays parked", async () => {
   const seat = await heldSeatPaidInUsd();
@@ -232,14 +288,11 @@ it("a capture reported in lower-case inr is an INR capture and confirms the seat
   ).toBe(0);
 });
 
-it("a later order.paid that does not say the payment's currency leaves an order parked for USD parked", async () => {
-  const seat = await heldSeatPaidInUsd();
-  await webhookDoor(seat);
+/** A signed `order.paid` for the seat's capture whose payment entity names no currency, as JSON drops an undefined one. */
+function orderPaidWithoutCurrency(seat: SeatHold) {
   const captured = gatewayOrders.get(seat.order.paymentIntent);
   if (!captured) throw new Error("no gateway payment for the seat");
-
-  // JSON drops the undefined currency, so the dispatcher falls back to the order's INR.
-  await deliverSigned({
+  return deliverSigned({
     entity: "event",
     account_id: "acc_dbtier",
     event: "order.paid",
@@ -258,6 +311,14 @@ it("a later order.paid that does not say the payment's currency leaves an order 
       },
     },
   });
+}
+
+it("a later order.paid that does not say the payment's currency leaves an order parked for USD parked", async () => {
+  const seat = await heldSeatPaidInUsd();
+  await webhookDoor(seat);
+
+  // The dispatcher falls back to the order's INR.
+  await orderPaidWithoutCurrency(seat);
 
   expect(await seatOutcome(seat)).toEqual(UNDECIDED);
   const row = await orderRow(seat);
@@ -266,4 +327,98 @@ it("a later order.paid that does not say the payment's currency leaves an order 
     /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED;/,
   );
   expect(await journalsOf(seat)).toBe(0);
+});
+
+describe("a capture parked by the code before the ParkedCapture table, which left only its marker and finding", () => {
+  /** What the old parking door wrote for the seat's USD capture: the order's marker and the finding, no row. */
+  async function parkedByOldCode(seat: SeatHold) {
+    await prisma.payment.update({
+      where: { id: seat.order.id },
+      data: {
+        description: `${NOT_INR_CAPTURE_MARKER}; capture ${seat.paymentId} was taken in USD, not INR; parked for an operator, booking not confirmed.`,
+      },
+    });
+    await prisma.systemEvent.create({
+      data: {
+        category: "PAYMENT",
+        severity: "ERROR",
+        message: `GATEWAY_CAPTURE_UNAPPLIED: USD 500.00 captured as ${seat.paymentId} on order ${seat.order.paymentIntent} was taken in USD, not INR, on booking payment ${seat.order.id}; not posted to the INR ledger.`,
+        correlationId: `unapplied-capture:${seat.paymentId}`,
+        context: {
+          gatewayPaymentId: seat.paymentId,
+          orderId: seat.order.paymentIntent,
+          paymentId: seat.order.id,
+          amount: 50_000,
+          currency: "USD",
+          reason: "NOT_INR",
+        },
+      },
+    });
+  }
+
+  const parkedRowOf = (seat: SeatHold) =>
+    prisma.parkedCapture.findUnique({
+      where: { gatewayPaymentId: seat.paymentId },
+      select: { paymentId: true, reason: true, currency: true, status: true },
+    });
+
+  it("an order.paid for it that names no currency leaves the seat held, and the capture gets its row", async () => {
+    const seat = await heldSeatPaidInUsd();
+    await parkedByOldCode(seat);
+
+    await orderPaidWithoutCurrency(seat);
+
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+    expect(await orderRow(seat)).toMatchObject({
+      paymentStatus: "PENDING",
+      capturedAt: null,
+    });
+    expect(await parkedRowOf(seat)).toEqual({
+      paymentId: seat.order.id,
+      reason: "NOT_INR",
+      currency: "USD",
+      status: "OPEN",
+    });
+    expect(
+      await prisma.systemEvent.count({
+        where: { correlationId: `unapplied-capture:${seat.paymentId}` },
+      }),
+    ).toBe(1);
+    expect(await journalsOf(seat)).toBe(0);
+  });
+
+  it("a payment.captured for it that names no currency is refused by its schema and confirms nothing", async () => {
+    const seat = await heldSeatPaidInUsd();
+    await parkedByOldCode(seat);
+    const event = seat.event(new Date());
+    const entity = event.payload.payment.entity;
+
+    await deliverSigned({
+      ...event,
+      payload: { payment: { entity: { ...entity, currency: undefined } } },
+    });
+
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+    expect(await journalsOf(seat)).toBe(0);
+  });
+
+  it("a separate INR capture on the same order still confirms the seat", async () => {
+    const seat = await heldSeatPaidInUsd();
+    await parkedByOldCode(seat);
+    const event = seat.event(new Date());
+    const entity = event.payload.payment.entity;
+    const inrPaymentId = `pay_${seat.paymentId.slice(4, 10)}inr${Date.now().toString(36)}`;
+
+    await deliverSigned({
+      ...event,
+      payload: {
+        payment: {
+          entity: { ...entity, id: inrPaymentId, currency: "INR" },
+        },
+      },
+    });
+
+    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
+    expect(await parkedRowOf(seat)).toMatchObject({ status: "OPEN" });
+  });
 });

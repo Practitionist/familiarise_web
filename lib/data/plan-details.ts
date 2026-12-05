@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { toPlain } from "@/lib/data/serialize";
+import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import {
@@ -51,8 +52,11 @@ const seatCount = (now: Date) => ({
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchWebinarPlanDetail(webinarPlanId: string) {
+  // A malformed id cannot match a row; skip the query so probes stay cheap.
+  if (!isEventIdFormat(webinarPlanId)) return null;
   const now = new Date();
   const plan = await prisma.webinarPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: webinarPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
@@ -123,8 +127,10 @@ export const getWebinarPlanDetail = cache(fetchWebinarPlanDetail);
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchClassPlanDetail(classPlanId: string) {
+  if (!isEventIdFormat(classPlanId)) return null;
   const now = new Date();
   const plan = await prisma.classPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: classPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
@@ -227,7 +233,9 @@ const planOwnerSelect = {
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
+  if (!isEventIdFormat(subscriptionPlanId)) return null;
   const plan = await prisma.subscriptionPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: subscriptionPlanId,
       // #781 §B — a soft-deleted owner takes the plan off public surfaces.
@@ -263,7 +271,9 @@ export const getPlanBuyBlockedFor = cache(
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchConsultationPlanDetail(consultationPlanId: string) {
+  if (!isEventIdFormat(consultationPlanId)) return null;
   const plan = await prisma.consultationPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: consultationPlanId,
       consultantProfile: { deletedAt: null },

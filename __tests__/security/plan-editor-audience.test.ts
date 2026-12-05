@@ -74,7 +74,7 @@ function seedPlan(organizationId: string | null = null) {
     }) =>
       args.include
         ? {
-            id: "plan-1",
+            id: "cplan0000000000000000001a",
             title: "Deep work",
             collaborators: [
               pick(STORED_COLLABORATOR, args.include.collaborators.select),
@@ -113,7 +113,7 @@ async function readAs(id: string) {
   const { GET } =
     await import("../../app/api/plans/webinars/[webinarPlanId]/editor/route");
   const res = await GET(new Request("http://x") as never, {
-    params: Promise.resolve({ webinarPlanId: "plan-1" }),
+    params: Promise.resolve({ webinarPlanId: "cplan0000000000000000001a" }),
   });
   const body = (await res.json()) as {
     data?: { collaborators: Record<string, unknown>[] };
