@@ -18,14 +18,17 @@ import {
   type DescriptionFormat,
 } from "@/lib/digital-products/description";
 
-const BUTTONS: { format: DescriptionFormat; label: string; icon: LucideIcon }[] =
-  [
-    { format: "bold", label: "Bold", icon: Bold },
-    { format: "italic", label: "Italic", icon: Italic },
-    { format: "heading", label: "Heading", icon: Heading2 },
-    { format: "list", label: "Bulleted list", icon: List },
-    { format: "link", label: "Link", icon: Link2 },
-  ];
+const BUTTONS: {
+  format: DescriptionFormat;
+  label: string;
+  icon: LucideIcon;
+}[] = [
+  { format: "bold", label: "Bold", icon: Bold },
+  { format: "italic", label: "Italic", icon: Italic },
+  { format: "heading", label: "Heading", icon: Heading2 },
+  { format: "list", label: "Bulleted list", icon: List },
+  { format: "link", label: "Link", icon: Link2 },
+];
 
 /** A text box with a small formatting toolbar; the value stays plain Markdown text. */
 export function MarkdownTextarea<T extends FieldValues = FieldValues>({

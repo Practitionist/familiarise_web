@@ -4,6 +4,7 @@
  * else reaches the page: no script, no event handler, no image, no other
  * link scheme. A description written before formatting existed reads the same.
  */
+import "../fixtures/text-encoding";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ProductDescription } from "../../components/digital-products/ProductDescription";
@@ -118,7 +119,10 @@ describe("ProductDescription", () => {
     ["an inline script", "Hello <script>alert(1)</script> world"],
     ["an image with a handler", '<img src="x" onerror="alert(1)">'],
     ["a Markdown image", "![logo](https://example.com/logo.png)"],
-    ["a raw link with a handler", '<a href="https://a.example" onclick="x()">go</a>'],
+    [
+      "a raw link with a handler",
+      '<a href="https://a.example" onclick="x()">go</a>',
+    ],
     ["an iframe", '<iframe src="https://evil.example"></iframe>'],
     ["a style block", "<style>body{display:none}</style>"],
     ["an svg handler", '<svg onload="alert(1)"><circle /></svg>'],
@@ -141,6 +145,7 @@ describe("ProductDescription", () => {
     ["a protocol-relative address", "[click](//evil.example/x)"],
     ["a relative address", "[click](/dashboard/settings)"],
     ["mailto:", "[click](mailto:someone@example.com)"],
+    ["a reference definition", "[click]\n\n[click]: javascript:alert(1)"],
   ])("leaves no link for %s", (_name, markdown) => {
     const root = render(markdown);
     expect(root.querySelector("a")).toBeNull();
@@ -197,21 +202,23 @@ describe("applyDescriptionFormat", () => {
   });
 
   it("turns the current line into a heading, replacing a list marker", () => {
-    expect(applyDescriptionFormat("intro\n- Chapters\nend", 9, 9, "heading"))
-      .toEqual({
-        value: "intro\n## Chapters\nend",
-        selectionStart: 6,
-        selectionEnd: 17,
-      });
+    expect(
+      applyDescriptionFormat("intro\n- Chapters\nend", 9, 9, "heading"),
+    ).toEqual({
+      value: "intro\n## Chapters\nend",
+      selectionStart: 6,
+      selectionEnd: 17,
+    });
   });
 
   it("turns every selected line into a list item", () => {
-    expect(applyDescriptionFormat("Arrays\nGraphs\nTrees", 2, 9, "list").value)
-      .toBe("- Arrays\n- Graphs\nTrees");
+    expect(
+      applyDescriptionFormat("Arrays\nGraphs\nTrees", 2, 9, "list").value,
+    ).toBe("- Arrays\n- Graphs\nTrees");
   });
 
   it("makes a link from the selection and selects the address", () => {
-    const edit = applyDescriptionFormat("see the syllabus", 8, 16, "link");
+    const edit = applyDescriptionFormat("see the syllabus", 4, 16, "link");
     expect(edit.value).toBe("see [the syllabus](https://)");
     expect(edit.value.slice(edit.selectionStart, edit.selectionEnd)).toBe(
       "https://",

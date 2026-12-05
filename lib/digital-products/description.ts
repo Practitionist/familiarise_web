@@ -36,7 +36,10 @@ export function descriptionPlainText(markdown: string): string {
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/<[^>]*>/g, "")
       // Heading, list and quote markers at the start of a line.
-      .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]?)/gm, "")
+      .replace(
+        /^[ \t]{0,3}(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]?)/gm,
+        "",
+      )
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/\*([^*]+)\*/g, "$1")
       // Underscores inside a word are part of the word.
@@ -90,7 +93,8 @@ function prefixLines(
     .split("\n")
     .map(
       (line) =>
-        prefix + line.replace(/^(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)/, ""),
+        prefix +
+        line.replace(/^(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)/, ""),
     );
   const block = lines.join("\n");
   return {
