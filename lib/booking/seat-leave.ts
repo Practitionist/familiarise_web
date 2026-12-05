@@ -72,6 +72,12 @@ export type EventKind = "class" | "webinar";
 /** What the refund after the commit should do; `sessions` is what a class seat gives up. */
 export type SeatRefundPlan = ({ mode: "full" } | { amountPaise: number }) & {
   sessions?: number;
+  /**
+   * A learner's own leave and exit count a session under way as delivered (the
+   * learner forfeits it) and give the share that count, so the share's
+   * nothing-delivered and credit checks agree with the price.
+   */
+  deliveredHeld?: number;
 };
 
 type Seat = {
@@ -275,6 +281,7 @@ export async function planSelfLeave(
     return {
       amountPaise: fullUndeliveredQuote(ledger, payment, now),
       sessions,
+      deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
     };
   }
   const cls = await tx.class.findUnique({
@@ -297,6 +304,7 @@ export async function planSelfLeave(
   return {
     amountPaise: classSeatQuote(ledger, payment, joinedAt, now, movesForgive),
     sessions,
+    deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
   };
 }
 
@@ -335,6 +343,7 @@ async function planSeriesExit(
   return {
     amountPaise: fullUndeliveredQuote(ledger, payment, now),
     sessions: ledger.remaining.length + ledger.neverScheduled,
+    deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
   };
 }
 

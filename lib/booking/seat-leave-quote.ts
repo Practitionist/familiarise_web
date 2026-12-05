@@ -69,6 +69,9 @@ export async function sizeSeatLeaveTx(
     releasedAt: args.at,
     cause: args.cause,
     ...("amountPaise" in plan ? { undeliveredPaise: plan.amountPaise } : {}),
+    ...(plan.deliveredHeld === undefined
+      ? {}
+      : { deliveredHeld: plan.deliveredHeld }),
   };
   const share = args.write
     ? await releasedSeatShareTx(tx, seatArgs)

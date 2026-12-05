@@ -774,6 +774,8 @@ type ReleasedSeatArgs = {
   ownKey?: string;
   /** The door's own price of the sessions not delivered (a learner's leave prices them at notice); absent, each session not ended by `releasedAt` at its unit. */
   undeliveredPaise?: number;
+  /** The door's own count of sessions delivered, given with `undeliveredPaise`; absent, the sessions ended by `releasedAt`. */
+  deliveredHeld?: number;
 };
 
 /** A released seat's answer: a marker to stamp (null amount: a whole credit restoration), parked for a person, or nothing owed. */
@@ -1044,8 +1046,9 @@ function sizeReleasedSeatFrom(
     releasedAt: args.releasedAt,
   });
   const refundPaise = args.undeliveredPaise ?? Number(unitsPaise);
+  const delivered = args.deliveredHeld ?? deliveredHeld;
   if (isFreeCreditIntent(payment.paymentIntent)) {
-    return { kind: "credit", deliveredHeld };
+    return { kind: "credit", deliveredHeld: delivered };
   }
   const bankFigurePaise = payment.disputes
     .filter((d) => !disputeAwaitsFigure(d))
@@ -1060,7 +1063,7 @@ function sizeReleasedSeatFrom(
     }));
   const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
   // With nothing delivered the share is the balance, whatever an earlier refund paid for.
-  const nothingDelivered = deliveredHeld === 0;
+  const nothingDelivered = delivered === 0;
   // The same balance the share is stamped on, so a dispute still waiting for its figure does not hide the question.
   if (
     owedBalancePaise(Number(payment.amount), payment) > 0 &&
