@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
   productRating,
@@ -29,9 +30,18 @@ export interface SellerReviewState {
   replyRemoved: boolean;
 }
 
-export interface ProductReviewsView {
+export type ReviewForViewer = PublicProductReview & {
+  seller: SellerReviewState;
+};
+
+/** One page of reviews, newest first; `nextCursor` names where the next page starts. */
+export interface ProductReviewsPage {
+  reviews: ReviewForViewer[];
+  nextCursor: string | null;
+}
+
+export interface ProductReviewsView extends ProductReviewsPage {
   rating: ProductRating | null;
-  reviews: (PublicProductReview & { seller: SellerReviewState })[];
 }
 
 const REVIEW_SELECT = {
@@ -54,6 +64,48 @@ const liveReviews = (productId: string) =>
     removedAt: null,
   }) satisfies Prisma.DigitalProductReviewWhereInput;
 
+type ReviewRow = Prisma.DigitalProductReviewGetPayload<{
+  select: typeof REVIEW_SELECT;
+}>;
+
+function toReview(row: ReviewRow): ReviewForViewer {
+  return {
+    id: row.id,
+    rating: row.rating,
+    body: row.body,
+    authorName: reviewerDisplayName(row.buyer),
+    createdAt: row.createdAt,
+    edited: row.revisionNo > 1,
+    reply:
+      row.replyBody && row.repliedAt && !row.replyRemovedAt
+        ? { body: row.replyBody, repliedAt: row.repliedAt }
+        : null,
+    seller: {
+      reported: row.reportedAt !== null,
+      replyRemoved: row.replyRemovedAt !== null,
+    },
+  };
+}
+
+/** A page of rows; `more` says a read one past the page found another. */
+function toPage(rows: ReviewRow[], more: boolean): ProductReviewsPage {
+  const last = rows.at(-1);
+  return {
+    reviews: rows.map(toReview),
+    nextCursor: more && last ? `${last.createdAt.getTime()}~${last.id}` : null,
+  };
+}
+
+/** `<epoch ms>~<review id>`, as {@link toPage} writes it. */
+export const reviewCursorSchema = z
+  .string()
+  .max(200)
+  .regex(/^\d{1,15}~[^~\s]{1,100}$/)
+  .transform((cursor) => {
+    const [ms, id] = cursor.split("~");
+    return { ms: Number(ms), id };
+  });
+
 /** The product's average, count and newest reviews, in two reads issued together. */
 export async function readProductReviews(
   productId: string,
@@ -68,29 +120,53 @@ export async function readProductReviews(
     prisma.digitalProductReview.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: PRODUCT_REVIEWS_SHOWN,
+      take: PRODUCT_REVIEWS_SHOWN + 1,
       select: REVIEW_SELECT,
     }),
   ]);
   return {
     rating: productRating(totals._avg.rating, totals._count._all),
-    reviews: rows.map((row) => ({
-      id: row.id,
-      rating: row.rating,
-      body: row.body,
-      authorName: reviewerDisplayName(row.buyer),
-      createdAt: row.createdAt,
-      edited: row.revisionNo > 1,
-      reply:
-        row.replyBody && row.repliedAt && !row.replyRemovedAt
-          ? { body: row.replyBody, repliedAt: row.repliedAt }
-          : null,
-      seller: {
-        reported: row.reportedAt !== null,
-        replyRemoved: row.replyRemovedAt !== null,
-      },
-    })),
+    ...toPage(
+      rows.slice(0, PRODUCT_REVIEWS_SHOWN),
+      rows.length > PRODUCT_REVIEWS_SHOWN,
+    ),
   };
+}
+
+/**
+ * The page after the cursor's review, in the first page's order. Postgres compares the
+ * cursor row's own microsecond timestamp; if that row is gone, the cursor's millisecond
+ * rounded up stands in, which can repeat a review (callers drop seen ids) but never skips one.
+ */
+export async function readProductReviewsAfter(
+  productId: string,
+  cursor: string,
+): Promise<ProductReviewsPage> {
+  const after = reviewCursorSchema.parse(cursor);
+  const ids = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT r."id" FROM "DigitalProductReview" r
+    WHERE r."productId" = ${productId} AND r."removedAt" IS NULL
+      AND (r."createdAt", r."id") < (
+        COALESCE(
+          (SELECT c."createdAt" FROM "DigitalProductReview" c
+            WHERE c."id" = ${after.id} AND c."productId" = ${productId}),
+          to_timestamp(${after.ms + 1}::double precision / 1000)
+        ),
+        ${after.id}::text
+      )
+    ORDER BY r."createdAt" DESC, r."id" DESC
+    LIMIT ${PRODUCT_REVIEWS_SHOWN + 1}`;
+  const pageIds = ids.slice(0, PRODUCT_REVIEWS_SHOWN).map((r) => r.id);
+  if (pageIds.length === 0) return { reviews: [], nextCursor: null };
+  const rows = await prisma.digitalProductReview.findMany({
+    where: { id: { in: pageIds }, ...liveReviews(productId) },
+    select: REVIEW_SELECT,
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return toPage(
+    pageIds.flatMap((id) => byId.get(id) ?? []),
+    ids.length > PRODUCT_REVIEWS_SHOWN,
+  );
 }
 
 /** Each listed product's rating from one grouped read; a product with no live review is absent. */

@@ -37,7 +37,11 @@ jest.mock("../../lib/payments/digital-product-entitlement", () => ({
       : null,
 }));
 jest.mock("../../lib/data/digital-product-reviews", () => ({
-  readProductReviews: async () => ({ rating: null, reviews: [] }),
+  readProductReviews: async () => ({
+    rating: null,
+    reviews: [],
+    nextCursor: null,
+  }),
   countSellerProductSales: async () => 0,
 }));
 jest.mock("../../lib/digital-products/reviews", () => ({

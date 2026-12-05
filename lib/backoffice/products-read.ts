@@ -228,7 +228,10 @@ export interface BackofficeProductDetail extends BackofficeProduct {
   files: BackofficeProductFile[];
   /** Open and resolved reports, newest first, at most {@link PRODUCT_DETAIL_LIMIT}. */
   reports: BackofficeProductReport[];
-  /** Buyer reviews, removed ones included, newest first, at most {@link PRODUCT_DETAIL_LIMIT}. */
+  /**
+   * Every review with an open report, oldest report first (at most {@link PRODUCT_DETAIL_LIMIT}),
+   * then the newest other reviews, removed ones included (at most {@link PRODUCT_DETAIL_LIMIT}).
+   */
   reviews: BackofficeProductReview[];
 }
 
@@ -238,9 +241,12 @@ export interface BackofficeProductDetail extends BackofficeProduct {
  */
 export async function readProductDetail(
   id: string,
-  db: Pick<PrismaLike, "digitalProduct" | "digitalProductAsset"> = prisma,
+  db: Pick<
+    PrismaLike,
+    "digitalProduct" | "digitalProductAsset" | "digitalProductReview"
+  > = prisma,
 ): Promise<BackofficeProductDetail | null> {
-  const [row, current] = await Promise.all([
+  const [row, current, reported] = await Promise.all([
     db.digitalProduct.findUnique({
       where: { id },
       select: {
@@ -271,8 +277,20 @@ export async function readProductDetail(
       select: CURRENT_FILES.select,
       take: CURRENT_FILES.take,
     }),
+    // An open report stays actionable however many newer reviews there are.
+    db.digitalProductReview.findMany({
+      where: {
+        productId: id,
+        reportedAt: { not: null },
+        reportResolvedAt: null,
+      },
+      select: REVIEW_SELECT,
+      orderBy: [{ reportedAt: "asc" }, { id: "asc" }],
+      take: PRODUCT_DETAIL_LIMIT,
+    }),
   ]);
   if (!row) return null;
+  const reportedIds = new Set(reported.map((review) => review.id));
   const { assets, reports, reviews, takedownReason, publishedAt, createdAt } =
     row;
   return {
@@ -282,6 +300,9 @@ export async function readProductDetail(
     createdAt,
     files: assets,
     reports,
-    reviews,
+    reviews: [
+      ...reported,
+      ...reviews.filter((review) => !reportedIds.has(review.id)),
+    ],
   };
 }
