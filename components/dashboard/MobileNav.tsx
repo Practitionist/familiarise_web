@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -29,13 +28,13 @@ import {
   HELP_CENTER_HREF,
   HeaderCta,
 } from "@/components/dashboard/DashboardShellParts";
+import { IntentPrefetchLink } from "@/components/dashboard/IntentPrefetchLink";
 import { isActiveRoute } from "@/components/dashboard/route-active";
 import {
   DelayedLinkPendingIcon,
-  NavPendingProvider,
-  isPlainLeftClick,
-  useNavPendingState,
-} from "@/components/dashboard/nav-pending";
+  PendingNavProvider,
+  usePendingNav,
+} from "@/components/dashboard/PendingNav";
 import { FindButton } from "@/components/dashboard/FindDialog";
 import type { PinnedCta, SupportLinks } from "@/lib/dashboard/nav/types";
 
@@ -88,32 +87,32 @@ export function MobileNav({
   const setOpen = (next: boolean) => setOpenedAt(next ? pathname : null);
   const close = () => setOpen(false);
 
-  const nav = useNavPendingState(pathname);
+  const nav = usePendingNav(pathname);
   const items = groups.flatMap((g) => g.items);
   const tabItems = tabs
     .map((path) => items.find((item) => item.path === path))
     .filter((item): item is CollapsibleSidebarItem => !!item)
     .slice(0, 4);
   const onTab = tabItems.some((item) =>
-    isActiveRoute(nav.pathname, basePath, item.path),
+    isActiveRoute(nav.shownKey, basePath, item.path),
   );
 
   return (
-    <NavPendingProvider value={nav}>
+    <PendingNavProvider value={nav}>
       <nav
         aria-label="Dashboard"
         className="flex h-16 shrink-0 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-900"
       >
         {tabItems.map((item) => {
           const href = `${basePath}/${item.path}`;
-          const active = isActiveRoute(nav.pathname, basePath, item.path);
+          const active = isActiveRoute(nav.shownKey, basePath, item.path);
           const badge = formatNavBadge(item.badge);
           return (
-            <Link
+            <IntentPrefetchLink
               key={item.path}
               href={href}
               onClick={(event) => {
-                if (!active && isPlainLeftClick(event)) nav.begin(href);
+                if (!active) nav.onNavClick(href)(event);
               }}
               aria-current={active ? "page" : undefined}
               className={cn(
@@ -144,7 +143,7 @@ export function MobileNav({
                 )}
               </span>
               <span className="max-w-full truncate px-1">{item.name}</span>
-            </Link>
+            </IntentPrefetchLink>
           );
         })}
 
@@ -205,34 +204,34 @@ export function MobileNav({
                 <ArrowUpRight className="ml-auto h-4 w-4" aria-hidden />
               </a>
               {support && (
-                <Link
+                <IntentPrefetchLink
                   href={support.requestsHref}
                   onClick={close}
                   className={SHEET_ROW_CLASS}
                 >
                   <Inbox className="h-5 w-5" />
                   {support.label}
-                </Link>
+                </IntentPrefetchLink>
               )}
               {support?.feedbackHref && (
-                <Link
+                <IntentPrefetchLink
                   href={support.feedbackHref}
                   onClick={close}
                   className={SHEET_ROW_CLASS}
                 >
                   <MessageSquareText className="h-5 w-5" />
                   Send feedback
-                </Link>
+                </IntentPrefetchLink>
               )}
               {orgSettings && (
-                <Link
+                <IntentPrefetchLink
                   href={orgSettings.href}
                   onClick={close}
                   className={SHEET_ROW_CLASS}
                 >
                   <Building2 className="h-5 w-5 shrink-0" />
                   <span className="truncate">{orgSettings.label}</span>
-                </Link>
+                </IntentPrefetchLink>
               )}
               <button
                 type="button"
@@ -246,6 +245,6 @@ export function MobileNav({
           </SheetContent>
         </Sheet>
       </nav>
-    </NavPendingProvider>
+    </PendingNavProvider>
   );
 }

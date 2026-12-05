@@ -97,6 +97,7 @@ const LIVE_SLOTS_INCLUDE = {
 
 import { getSession } from "@/lib/auth-server";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 // Schema for POST request body based on WebinarPlanSchema
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostWebinarWithPlanBodySchema = WebinarPlanSchema.omit({
@@ -460,6 +461,7 @@ export async function POST(request: NextRequest) {
     );
 
     console.log("Transaction completed successfully. Returning webinar data.");
+    purgeProgramSurfaces();
     // Transform topics to strings in response
     const transformedWebinar = transformNestedPlanTopics(
       result.webinar,
@@ -1338,6 +1340,7 @@ export async function PATCH(request: NextRequest) {
       "webinar-update.seat-opened",
     );
 
+    purgeProgramSurfaces();
     // Transform topics to strings in response
     let responseData;
     if (result.webinar) {

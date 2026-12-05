@@ -8,14 +8,22 @@ import { Inbox, MessageSquare, Calendar } from "lucide-react";
 
 let mockPendingHref: string | null = null;
 
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ prefetch: jest.fn() }),
+}));
+
 jest.mock("next/link", () => {
   const ReactActual = jest.requireActual<typeof import("react")>("react");
   const PendingContext = ReactActual.createContext(false);
   const Link = ({
     href,
     children,
+    prefetch: _prefetch,
     ...rest
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
+    href: string;
+    prefetch?: boolean;
+  }) => (
     <PendingContext.Provider value={mockPendingHref === href}>
       {/* The real Link navigates on a plain click; the test keeps the page still. */}
       <a
