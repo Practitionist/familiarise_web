@@ -18,6 +18,7 @@ jest.mock("../../lib/prisma", () => ({
       count: (...a: unknown[]) => mockCount(...a),
     },
     digitalProductPurchase: { groupBy: (...a: unknown[]) => mockGroupBy(...a) },
+    digitalProductReview: { groupBy: async () => [] },
   },
 }));
 

@@ -17,6 +17,7 @@ export function supportScrubModels() {
     digitalProductDownload: { deleteMany: none() },
     digitalProductPurchase: { deleteMany: none() },
     digitalProductReport: { updateMany: none() },
+    digitalProductReview: { findMany: jest.fn(async () => []) },
     appointmentWaitlist: { deleteMany: none() },
     windowBackupInterest: { deleteMany: none() },
     referral: { updateMany: none() },
