@@ -42,6 +42,8 @@ const pdf = {
 
 /** The server's answers: the play grant, and the eligibility a re-read finds. */
 let playOk = true;
+/** Eligibility answers that fail before the ready one: a status code, or a rejected fetch. */
+let reviewFailures: (number | "reject")[] = [];
 const mockFetch = jest.fn(async (input: RequestInfo | URL) => {
   const url = String(input);
   if (url === PLAY_URL) {
@@ -57,6 +59,11 @@ const mockFetch = jest.fn(async (input: RequestInfo | URL) => {
       : { ok: false, status: 500, json: async () => ({ error: "Internal" }) };
   }
   if (url === REVIEW_URL) {
+    const failure = reviewFailures.shift();
+    if (failure === "reject") throw new TypeError("Failed to fetch");
+    if (failure) {
+      return { ok: false, status: failure, json: async () => ({}) };
+    }
     return {
       ok: true,
       status: 200,
@@ -73,6 +80,7 @@ const stopNavigation = (event: MouseEvent) => {
 
 beforeEach(() => {
   playOk = true;
+  reviewFailures = [];
   // The report and delete dialogs are responsive modals; jsdom has no media queries.
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
     matches: true,
@@ -171,4 +179,30 @@ it("downloads straight through once the window is closed, and still re-reads", a
   expect(
     await screen.findByText("Rate this product", {}, { timeout: 4_000 }),
   ).toBeTruthy();
+});
+
+describe("a failed eligibility re-read is tried again inside the window", () => {
+  it.each([
+    ["a 500", 500],
+    ["a rejected fetch", "reject"],
+  ] as const)(
+    "after a download, %s then a ready answer unlocks",
+    async (_case, failure) => {
+      reviewFailures = [failure];
+      render(surfaces["the Library card"](false));
+      fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
+      expect(
+        await screen.findByText("Rate this product", {}, { timeout: 4_000 }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("after a play, a 503 then a ready answer unlocks", async () => {
+    reviewFailures = [503];
+    render(surfaces["the product page's owned panel"](false));
+    fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
+    expect(
+      await screen.findByText("Rate this product", {}, { timeout: 4_000 }),
+    ).toBeTruthy();
+  });
 });

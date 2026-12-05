@@ -2,9 +2,16 @@
  * "Show more reviews" asks the paging route for the page after the first one,
  * with a cursor the route's schema accepts, appends it without repeating a
  * review, gives a managing viewer reply and report on the new rows, and goes
- * away on the last page.
+ * away on the last page. A seller's reply, reply delete or report on a loaded
+ * row shows on that row at once.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 jest.mock("server-only", () => ({}));
 jest.mock("next/navigation", () => ({
@@ -31,21 +38,33 @@ const review = (id: string) => ({
 });
 const firstCursor = `${at.getTime()}~rv_20`;
 
-const mockFetch = jest.fn(async (_url: string) => ({
+const ok = (data: unknown) => ({
   ok: true,
   status: 200,
-  json: async () => ({
-    data: {
-      // rv_20 repeats the first page's last review; the control drops it.
-      reviews: [review("rv_20"), review("rv_21")].map(({ seller, ...r }) => ({
-        ...r,
-        createdAt: r.createdAt.toISOString(),
-        ...(mockManager ? { seller } : {}),
-      })),
-      nextCursor: null,
-    },
-  }),
-}));
+  json: async () => ({ data }),
+});
+const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
+  // The seller's writes answer only the review id and what was done.
+  if (url.endsWith("/reply")) {
+    return ok({ id: "rv_21", replied: init?.method === "PUT" });
+  }
+  if (url.endsWith("/report")) return ok({ id: "rv_21", reported: true });
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: {
+        // rv_20 repeats the first page's last review; the control drops it.
+        reviews: [review("rv_20"), review("rv_21")].map(({ seller, ...r }) => ({
+          ...r,
+          createdAt: r.createdAt.toISOString(),
+          ...(mockManager ? { seller } : {}),
+        })),
+        nextCursor: null,
+      },
+    }),
+  };
+});
 let mockManager = false;
 
 beforeEach(() => {
@@ -101,3 +120,42 @@ it.each([
     );
   },
 );
+
+it("shows a seller's reply, its deletion and a report on a loaded row", async () => {
+  mockManager = true;
+  mount(true);
+  fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
+  const row = (await screen.findByText("Text of rv_21")).closest("li");
+  if (!row) throw new Error("no row");
+  const inRow = within(row);
+
+  fireEvent.click(inRow.getByRole("button", { name: "Reply" }));
+  fireEvent.change(inRow.getByLabelText("Your reply"), {
+    target: { value: "  Thanks for the kind words  " },
+  });
+  fireEvent.click(inRow.getByRole("button", { name: "Save reply" }));
+  expect(await inRow.findByText("Thanks for the kind words")).toBeTruthy();
+  expect(inRow.getByText("Reply from Asha")).toBeTruthy();
+  expect(inRow.getByRole("button", { name: "Edit reply" })).toBeTruthy();
+
+  fireEvent.click(inRow.getByRole("button", { name: "Delete reply" }));
+  const confirmDelete = await screen.findByRole("dialog");
+  fireEvent.click(
+    within(confirmDelete).getByRole("button", { name: "Delete" }),
+  );
+  await waitFor(() =>
+    expect(inRow.queryByText("Thanks for the kind words")).toBeNull(),
+  );
+  expect(inRow.getByRole("button", { name: "Reply" })).toBeTruthy();
+  expect(inRow.queryByRole("button", { name: "Delete reply" })).toBeNull();
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(inRow.getByRole("button", { name: "Report" }));
+  const report = await screen.findByRole("dialog");
+  fireEvent.change(within(report).getByRole("textbox"), {
+    target: { value: "Abusive about the seller" },
+  });
+  fireEvent.click(within(report).getByRole("button", { name: "Send report" }));
+  expect(await inRow.findByText("Reported")).toBeTruthy();
+  expect(inRow.queryByRole("button", { name: "Report" })).toBeNull();
+});
