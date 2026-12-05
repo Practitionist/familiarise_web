@@ -116,17 +116,8 @@ function CheckoutSuccessContent() {
         return;
       }
 
-      // Booking confirmation is webhook-driven, so at the moment the buyer
-      // lands here the money may well have been captured while the pipeline
-      // (appointment, earnings, journal) has not finished. This page used to
-      // treat that as a FAILURE and bounce to /checkout-failure — telling
-      // someone their payment failed while their card was in fact charged.
-      //
-      // `sync=true` asks the server to drive the canonical pipeline itself
-      // (safe since ADR 21 — it runs the same idempotent handler the webhook
-      // runs), and a bounded poll covers the case where the webhook wins the
-      // race a moment later. Only after the poll is exhausted do we say
-      // anything, and then it is "still confirming", never "failed".
+      // The money may be captured before the booking lands, so the page polls (`sync=true` drives the
+      // webhook's own idempotent pipeline) and, if the polls run out, says "still confirming", never "failed".
       const delays = pollRun === 0 ? RETRY_DELAYS_MS : RETRY_NOW_DELAYS_MS;
       const maxAttempts = delays.length + 1;
       let shapeError: ZodError | null = null;

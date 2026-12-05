@@ -219,7 +219,7 @@ describe("checkout-success terminal states", () => {
     await step(0);
     await step(1);
 
-    expect(push).not.toHaveBeenCalledWith("/checkout/checkout-failure");
+    expect(push).not.toHaveBeenCalled();
   });
 
   // A trial paid from the pay page lands here while its capture is still landing.
@@ -272,7 +272,7 @@ describe("checkout-success terminal states", () => {
     });
     for (let i = 0; i < 10; i++) await step(20_000);
 
-    expect(push).not.toHaveBeenCalledWith("/checkout/checkout-failure");
+    expect(push).not.toHaveBeenCalled();
     expect(
       container.querySelector('[data-testid="checkout-still-confirming"]'),
     ).not.toBeNull();
