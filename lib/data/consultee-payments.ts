@@ -343,6 +343,7 @@ async function findPayments(
 ) {
   return prisma.payment.findMany({
     where,
+    relationLoadStrategy: "join",
     select: paymentRowSelect(userId),
     orderBy: { createdAt: "desc" },
     skip,
