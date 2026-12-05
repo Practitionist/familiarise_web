@@ -5,7 +5,9 @@
  * The rule runs inside the Serializable transaction and BEFORE the seat is
  * released, on the transaction client, so a refusal rolls back and the seat
  * stays:
- *   - an organiser removal refunds in full, as it always has;
+ *   - an organiser removal refunds the balance of a webinar, or of a class
+ *     nothing has been delivered of; from a class under way it refunds the
+ *     undelivered share (every session not ended, in full);
  *   - a webinar, or a class nobody has been delivered a session of yet, is
  *     refused inside the host's window (REFUND_WINDOW_CLOSED) and refunded in
  *     full outside it; a next session the host moved after the purchase
@@ -54,24 +56,28 @@ import { notifySeatRemoved } from "./seat-removed-notice";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { BookingRuleError } from "./booking-rule-error";
 import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
-import {
-  occurrenceRefundsPaise,
-  seatLedger,
-  seriesLedger,
-  type SeatLedger,
-} from "./class-series";
+import { seatLedger, seriesLedger, type SeatLedger } from "./class-series";
 import {
   finishSeatOpenedNotices,
   stageSeatOpenedNotices,
 } from "./event-waitlist";
 import { liveParticipant, releaseParticipant } from "./participants";
 import { inRetimeFreeLeave } from "./retime-leave";
+import { assertSeatQuoteConfirmed, sizeSeatLeaveTx } from "./seat-leave-quote";
+import { startCutoffRefusal } from "./seat-leave-cutoff";
+import type { SeatLeaveClick } from "@/schemas/seat-leave";
 
 export type EventKind = "class" | "webinar";
 
 /** What the refund after the commit should do; `sessions` is what a class seat gives up. */
 export type SeatRefundPlan = ({ mode: "full" } | { amountPaise: number }) & {
   sessions?: number;
+  /**
+   * A learner's own leave and exit count a session under way as delivered (the
+   * learner forfeits it) and give the share that count, so the share's
+   * nothing-delivered and credit checks agree with the price.
+   */
+  deliveredHeld?: number;
 };
 
 type Seat = {
@@ -169,19 +175,30 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
 
 type SeatPayment = NonNullable<Awaited<ReturnType<typeof seatPayment>>>;
 
+/** Holds the seat row, then its payment row, the order every seat release takes. */
+async function lockSeatThenPaymentTx(
+  tx: Tx,
+  seatId: string,
+  paymentId: string | null,
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE id = ${seatId} FOR UPDATE`;
+  if (paymentId) {
+    await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`;
+  }
+}
+
 /**
  * The class quote for a seat under way (D-4), from its ledger. A next session
  * moved on the buyer is priced as outside the window unless the class was
  * re-timed, whose free leave is bounded by its retimeBy instead.
  */
-export async function classSeatQuote(
-  tx: Tx,
+export function classSeatQuote(
   ledger: SeatLedger,
   payment: SeatPayment,
   joinedAt: Date,
   now: Date,
   movesForgive: boolean,
-): Promise<number> {
+): number {
   const next = ledger.remaining[0];
   const quote = quoteClassSeatRefund({
     policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
@@ -193,8 +210,8 @@ export async function classSeatQuote(
       movesForgive && next && movedAfter(next.movedAt, joinedAt)
         ? [next.startsAt.getTime()]
         : [],
-    alreadyRefundedPaise: await occurrenceRefundsPaise(tx, payment.id),
-    refundablePaise: owedBalancePaise(Number(payment.amount), payment),
+    // What is already owed or paid, and the balance, are the released-seat share's.
+    refundablePaise: Number(payment.amount),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -274,8 +291,9 @@ export async function planSelfLeave(
   // refunds every undelivered session in full.
   if (await inRetimeFreeLeave(tx, "class", eventId, joinedAt, now)) {
     return {
-      amountPaise: await fullUndeliveredQuote(tx, ledger, payment, now),
+      amountPaise: fullUndeliveredQuote(ledger, payment, now),
       sessions,
+      deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
     };
   }
   const cls = await tx.class.findUnique({
@@ -296,15 +314,9 @@ export async function planSelfLeave(
     return { mode: "full", sessions };
   }
   return {
-    amountPaise: await classSeatQuote(
-      tx,
-      ledger,
-      payment,
-      joinedAt,
-      now,
-      movesForgive,
-    ),
+    amountPaise: classSeatQuote(ledger, payment, joinedAt, now, movesForgive),
     sessions,
+    deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
   };
 }
 
@@ -341,26 +353,25 @@ async function planSeriesExit(
     now,
   );
   return {
-    amountPaise: await fullUndeliveredQuote(tx, ledger, payment, now),
+    amountPaise: fullUndeliveredQuote(ledger, payment, now),
     sessions: ledger.remaining.length + ledger.neverScheduled,
+    deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
   };
 }
 
-/** Every undelivered session at its full unit, less what was refunded per session. */
-async function fullUndeliveredQuote(
-  tx: Tx,
+/** Every undelivered session at its full unit. */
+function fullUndeliveredQuote(
   ledger: SeatLedger,
   payment: SeatPayment,
   now: Date,
-): Promise<number> {
+): number {
   const quote = quoteClassSeatRefund({
     policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
     isConsultantInitiated: true,
     unitPaise: ledger.unitPaise,
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
     neverScheduled: ledger.neverScheduled,
-    alreadyRefundedPaise: await occurrenceRefundsPaise(tx, payment.id),
-    refundablePaise: owedBalancePaise(Number(payment.amount), payment),
+    refundablePaise: Number(payment.amount),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -379,6 +390,11 @@ export type SeatLeaveQuote =
       currency: string;
       /** Nothing was paid for the seat, so leaving refunds nothing (`seatRefundOwed`'s rule). */
       freeBooking: boolean;
+      /** A payment carrying money or credit funds the seat. */
+      paid: boolean;
+      creditRestoresInFull: boolean;
+      /** A refund on the payment does not record what it paid for: a person sizes this one. */
+      supportDecides: boolean;
     };
 
 /**
@@ -389,6 +405,7 @@ export async function quoteSeatLeave(
   kind: EventKind,
   eventId: string,
   userId: string,
+  opts: { exit?: boolean } = {},
 ): Promise<SeatLeaveQuote> {
   return prisma.$transaction(async (tx) => {
     const seat = await tx.appointmentParticipant.findFirst({
@@ -408,9 +425,6 @@ export async function quoteSeatLeave(
     });
     if (!seat) return { seated: false } as const;
     const payment = await seatPayment(tx, kind, eventId, userId);
-    const balance = payment
-      ? owedBalancePaise(Number(payment.amount), payment)
-      : 0;
     const base = {
       seated: true as const,
       currency: payment?.currency ?? "INR",
@@ -422,21 +436,33 @@ export async function quoteSeatLeave(
           amountPaise: Number(payment.amount),
           listPricePaise: Number(payment.originalAmount),
         }),
+      paid: seatCarriesMoney(payment),
     };
     try {
-      const plan = await planSelfLeave(
-        tx,
-        kind,
-        eventId,
-        seat,
-        payment,
+      const now = new Date();
+      const started = await startCutoffRefusal(kind, eventId, now, tx);
+      if (started) throw started;
+      const plan = opts.exit
+        ? await planSeriesExit(tx, seat, payment, userId, now)
+        : await planSelfLeave(tx, kind, eventId, seat, payment, userId, now);
+      const { terms } = await sizeSeatLeaveTx(tx, {
+        appointmentId: seat.appointmentId,
         userId,
-      );
+        payment,
+        plan,
+        seat,
+        at: now,
+        cause: opts.exit ? "seat-exit" : "seat-leave",
+        write: false,
+      });
       return {
         ...base,
         refused: false,
         message: null,
-        estimatedRefundPaise: "mode" in plan ? balance : plan.amountPaise,
+        estimatedRefundPaise: terms.refundPaise,
+        creditRestoresInFull: terms.creditRestoresInFull,
+        paid: terms.paid,
+        supportDecides: terms.supportDecides,
         remainingSessions: plan.sessions ?? null,
       };
     } catch (error) {
@@ -446,6 +472,8 @@ export async function quoteSeatLeave(
         refused: true,
         message: error.message,
         estimatedRefundPaise: 0,
+        creditRestoresInFull: false,
+        supportDecides: false,
       };
     }
   });
@@ -466,6 +494,8 @@ export async function leaveEventSeat(args: {
   isSelfLeave: boolean;
   /** The class exit right (E-5): a full refund of the undelivered sessions. */
   exit?: boolean;
+  /** The terms the learner's dialog showed; a self-leave commits only these. */
+  expected?: SeatLeaveClick;
 }) {
   const filter = eventFilter(args.kind, args.eventId);
   const eventAppointment = await prisma.appointment.findFirst({
@@ -504,8 +534,20 @@ export async function leaveEventSeat(args: {
             args.eventId,
             args.userId,
           );
-          // The instant the refund is priced at, and the release is recorded at.
+          await lockSeatThenPaymentTx(tx, seat.id, payment?.id ?? null);
+          // Read after every lock the leave waits on: the instant the cutoff is
+          // judged at, the refund priced at, and the release recorded at.
           const pricedAt = new Date();
+          // The learner's own leave is refused once the event has started, at this instant.
+          if (args.isSelfLeave) {
+            const started = await startCutoffRefusal(
+              args.kind,
+              args.eventId,
+              pricedAt,
+              tx,
+            );
+            if (started) throw started;
+          }
           let plan: SeatRefundPlan = { mode: "full" };
           if (args.exit) {
             plan = await planSeriesExit(
@@ -544,6 +586,23 @@ export async function leaveEventSeat(args: {
             },
           );
           if (count === 0) return null;
+          // Terms other than the learner confirmed roll the release back.
+          const sized = await sizeSeatLeaveTx(tx, {
+            appointmentId: seat.appointmentId,
+            userId: args.userId,
+            payment,
+            plan,
+            seat,
+            at: pricedAt,
+            cause: keyPrefix,
+            write: true,
+          });
+          if (args.isSelfLeave) {
+            assertSeatQuoteConfirmed(sized.terms, args.expected);
+          }
+          plan = sized.plan;
+          const supportReason = sized.supportReason;
+          const settled = sized.settled;
           const seatRevocation = await persistSeatRevocationInTx(
             tx,
             eventAppointment.id,
@@ -567,7 +626,16 @@ export async function leaveEventSeat(args: {
             seat.appointmentId,
             now,
           );
-          return { seat, plan, payment, owed, seatOpened, seatRevocation };
+          return {
+            seat,
+            plan,
+            payment,
+            owed,
+            seatOpened,
+            seatRevocation,
+            supportReason,
+            settled,
+          };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -584,18 +652,23 @@ export async function leaveEventSeat(args: {
     "seat-leave.seat-opened",
   );
 
-  const refund = await refundRemovedAttendeeSeat({
-    kind: args.kind,
-    eventId: args.eventId,
-    attendeeUserId: args.userId,
-    initiatedByUserId: args.actorUserId,
-    initiatedBy: args.isSelfLeave ? "attendee" : "organiser",
-    ...("mode" in released.plan
-      ? { mode: released.plan.mode }
-      : { amountPaise: released.plan.amountPaise }),
-    dedupeKey: `${keyPrefix}:${released.seat.id}`,
-    ...(released.payment ? { paymentId: released.payment.id } : {}),
-  });
+  // A share left to a person sends nothing; the operator item is in the commit.
+  // A seat that owes nothing answers what the refund door would, without calling it.
+  const refund = released.supportReason
+    ? null
+    : (settledRefund(released.settled) ??
+      (await refundRemovedAttendeeSeat({
+        kind: args.kind,
+        eventId: args.eventId,
+        attendeeUserId: args.userId,
+        initiatedByUserId: args.actorUserId,
+        initiatedBy: args.isSelfLeave ? "attendee" : "organiser",
+        ...("mode" in released.plan
+          ? { mode: released.plan.mode }
+          : { amountPaise: released.plan.amountPaise }),
+        dedupeKey: `${keyPrefix}:${released.seat.id}`,
+        ...(released.payment ? { paymentId: released.payment.id } : {}),
+      })));
   // Clears the marker by replaying the refund just made, or retries it once;
   // a death before this line leaves the marker for retry-auto-refunds.
   if (released.owed) {
@@ -632,7 +705,25 @@ export async function leaveEventSeat(args: {
       "seat-leave.removed-notice",
     );
   }
-  return { refund };
+  return { refund, supportReason: released.supportReason };
+}
+
+/** The refund summary for a seat that owes nothing: nothing was paid, or every held session was delivered. */
+function settledRefund(
+  settled: "NOTHING_PAID" | "DELIVERED" | null,
+): Awaited<ReturnType<typeof refundRemovedAttendeeSeat>> {
+  if (settled === "NOTHING_PAID") {
+    return {
+      amountRefundedPaise: 0,
+      refundPct: 100,
+      rail: null,
+      freeBooking: true,
+    };
+  }
+  if (settled === "DELIVERED") {
+    return { amountRefundedPaise: 0, refundPct: 0, rail: null };
+  }
+  return null;
 }
 
 /**
