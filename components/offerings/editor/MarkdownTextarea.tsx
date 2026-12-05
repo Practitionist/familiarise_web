@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import type { ControllerRenderProps, FieldValues } from "react-hook-form";
+import type { ControllerRenderProps } from "react-hook-form";
 import {
   Bold,
   Heading2,
@@ -31,13 +31,13 @@ const BUTTONS: {
 ];
 
 /** A text box with a small formatting toolbar; the value stays plain Markdown text. */
-export function MarkdownTextarea<T extends FieldValues = FieldValues>({
+export function MarkdownTextarea({
   field,
   placeholder,
   ...control
 }: Readonly<
   {
-    field: ControllerRenderProps<T, never>;
+    field: Omit<ControllerRenderProps, "value"> & { value?: string | null };
     placeholder?: string;
   } & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value">
 >) {
