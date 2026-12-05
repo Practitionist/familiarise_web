@@ -8,7 +8,10 @@ import {
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
 import { Skeleton } from "@/components/ui/skeleton";
-import { readDigitalProductLibrary } from "@/lib/data/digital-product-library";
+import {
+  readDigitalProductLibrary,
+  readLapsedProductReviews,
+} from "@/lib/data/digital-product-library";
 import { readDocumentLibrary } from "@/lib/data/document-library";
 import { readRecordingLibrary } from "@/lib/data/recording-library";
 import {
@@ -86,11 +89,19 @@ async function LibraryPanel({
   searchParams: SearchParams;
 }>) {
   if (tab === "purchases") {
-    const products =
+    const [products, lapsedReviews] =
       owner.kind === "personal" && owner.buyerId
-        ? await readDigitalProductLibrary(owner.buyerId)
-        : [];
-    return <DigitalProductLibrary products={products} />;
+        ? await Promise.all([
+            readDigitalProductLibrary(owner.buyerId),
+            readLapsedProductReviews(owner.buyerId),
+          ])
+        : [[], []];
+    return (
+      <DigitalProductLibrary
+        products={products}
+        lapsedReviews={lapsedReviews}
+      />
+    );
   }
   const read = tab === "documents" ? readDocumentLibrary : readRecordingLibrary;
   if (owner.kind === "org") {

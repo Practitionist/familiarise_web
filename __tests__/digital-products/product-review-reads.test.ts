@@ -150,6 +150,8 @@ describe("the library's own review", () => {
     const select = mockPurchases.mock.calls[0][0].select.product.select.reviews;
     expect(select).toEqual({
       where: { buyerId: "u_buyer" },
+      orderBy: { createdAt: "desc" },
+      take: 1,
       select: { rating: true, body: true, removedAt: true },
     });
     expect(
