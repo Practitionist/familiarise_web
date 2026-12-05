@@ -44,13 +44,11 @@ jest.mock("../../lib/stream/recording-retention", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findUnique: jest.fn() },
-    consulteeProfile: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
     recording: { findMany: jest.fn(), count: jest.fn(async () => 0) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
-    user: { findMany: jest.fn(async () => []) },
+    user: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     organization: { findMany: jest.fn(async () => []) },
     membership: { findFirst: jest.fn(async () => null) },
   },
@@ -270,17 +268,18 @@ interface OccurrenceArgs {
   };
 }
 
-const userIdOf = ({ where }: { where: { userId: string } }) => where.userId;
+const userIdOf = ({ where }: { where: { id: string } }) => where.id;
 
 // The loader's queries, answered from `world` the way Postgres would.
 function answerQueries() {
-  (prisma.consultantProfile.findUnique as jest.Mock).mockImplementation(
-    async (args: { where: { userId: string } }) =>
-      userIdOf(args) === "u-host" ? { id: "host" } : null,
-  );
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockImplementation(
-    async (args: { where: { userId: string } }) =>
-      userIdOf(args) === "u-host" ? null : { id: `cp-${userIdOf(args)}` },
+  (prisma.user.findUnique as jest.Mock).mockImplementation(
+    async (args: { where: { id: string } }) =>
+      userIdOf(args) === "u-host"
+        ? { consultantProfile: { id: "host" }, consulteeProfile: null }
+        : {
+            consultantProfile: null,
+            consulteeProfile: { id: `cp-${userIdOf(args)}` },
+          },
   );
   (prisma.appointment.findFirst as jest.Mock).mockImplementation(
     async ({ where }: { where: { id: string } }) => {
@@ -1003,6 +1002,7 @@ describe("a learner's recordings reads are joined, with nested lists ordered", (
     (prisma.appointment.findMany as jest.Mock).mockClear();
     (prisma.appointmentOccurrence.findMany as jest.Mock).mockClear();
     (prisma.user.findMany as jest.Mock).mockClear();
+    (prisma.user.findUnique as jest.Mock).mockClear();
     expect((await slotOne("learner_b"))?.state).toBe("shared");
     expect((await slotOne("learner_c"))?.state).toBe("catch_up");
 
@@ -1016,6 +1016,7 @@ describe("a learner's recordings reads are joined, with nested lists ordered", (
       ...bookingReads,
       ...occurrenceReads,
       ...callsOf(prisma.user.findMany),
+      ...callsOf(prisma.user.findUnique),
     ]) {
       expect(read.relationLoadStrategy).toBe("join");
     }

@@ -1180,19 +1180,17 @@ function labelledRecordingIds(
 }
 
 async function readIdentity(userId: string): Promise<RecordingIdentity> {
-  const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.consulteeProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-  ]);
+  const user = await prisma.user.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: userId },
+    select: {
+      consultantProfile: { select: { id: true } },
+      consulteeProfile: { select: { id: true } },
+    },
+  });
   return {
-    consultantProfileId: consultant?.id ?? null,
-    consulteeProfileId: consultee?.id ?? null,
+    consultantProfileId: user?.consultantProfile?.id ?? null,
+    consulteeProfileId: user?.consulteeProfile?.id ?? null,
   };
 }
 
