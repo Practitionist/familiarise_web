@@ -1,0 +1,200 @@
+/**
+ * The recorded earlier price on real Postgres: the publish route records the
+ * publication price, a cut through the PATCH transaction body records the new
+ * one, and the public readers strike the earlier price through. Two edits from
+ * one earlier price cannot both commit.
+ */
+import { randomUUID } from "node:crypto";
+
+const mockSession = { consultantProfileId: "" };
+jest.mock("server-only", () => ({}));
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  cache: <T>(fn: T) => fn,
+}));
+jest.mock("next/cache", () => ({
+  unstable_cache: <T>(fn: T) => fn,
+  revalidatePath: jest.fn(),
+  revalidateTag: jest.fn(),
+}));
+jest.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: async () => ({
+    session: {
+      user: {
+        id: "u_db",
+        consultantProfileId: mockSession.consultantProfileId,
+      },
+    },
+  }),
+  requireOrgAccess: async () => ({
+    error: new Response(null, { status: 403 }),
+  }),
+}));
+
+import prisma, { type Tx } from "../../lib/prisma";
+import { seedHost } from "./booking/harness";
+import { POST as publishRoute } from "../../app/api/digital-products/[productId]/publish/route";
+import { writeListingEditTx } from "../../lib/digital-products/price-history";
+import {
+  getConsultantDigitalProducts,
+  getPublicDigitalProductBySlug,
+  listPublicDigitalProducts,
+} from "../../lib/data/digital-products-public";
+import { parseProductsQuery } from "../../lib/explore/products-query";
+
+const DAY = 86_400_000;
+
+async function seedDraft() {
+  const host = await seedHost();
+  mockSession.consultantProfileId = host.consultantProfileId;
+  const product = await prisma.digitalProduct.create({
+    data: {
+      consultantProfileId: host.consultantProfileId,
+      title: "Recorded price guide",
+      slug: `db-tier-${randomUUID()}`,
+      description: "A product for the database tier.",
+      category: "DOCUMENT",
+      pricePaise: 550_000,
+      assets: {
+        create: {
+          storageKey: `products/${randomUUID()}.pdf`,
+          originalName: "guide.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: BigInt(1024),
+          status: "VERIFIED",
+        },
+      },
+    },
+    select: { id: true, slug: true },
+  });
+  return { ...product, consultantProfileId: host.consultantProfileId };
+}
+
+const history = async (productId: string) =>
+  (
+    await prisma.digitalProductPriceChange.findMany({
+      where: { productId },
+      orderBy: { effectiveFrom: "asc" },
+      select: { pricePaise: true, effectiveFrom: true },
+    })
+  ).map(({ pricePaise, effectiveFrom }) => ({ pricePaise, effectiveFrom }));
+
+/** The transaction client, with `during` run after its product read and before the read returns. */
+function afterRead(tx: Tx, during: () => Promise<unknown>): Tx {
+  const product = new Proxy(tx.digitalProduct, {
+    get(target, key, receiver) {
+      if (key !== "findUniqueOrThrow")
+        return Reflect.get(target, key, receiver);
+      return async (
+        args: Parameters<Tx["digitalProduct"]["findUniqueOrThrow"]>[0],
+      ) => {
+        const read = await target.findUniqueOrThrow(args);
+        await during();
+        return read;
+      };
+    },
+  });
+  return new Proxy(tx, {
+    get: (target, key, receiver) =>
+      key === "digitalProduct" ? product : Reflect.get(target, key, receiver),
+  });
+}
+
+it("strikes the publication price through on the cards and the page after a cut", async () => {
+  const product = await seedDraft();
+  const params = { params: Promise.resolve({ productId: product.id }) };
+  expect((await publishRoute(new Request("http://x"), params)).status).toBe(
+    200,
+  );
+  const { publishedAt } = await prisma.digitalProduct.findUniqueOrThrow({
+    where: { id: product.id },
+    select: { publishedAt: true },
+  });
+  expect(await history(product.id)).toEqual([
+    { pricePaise: 550_000, effectiveFrom: publishedAt },
+  ]);
+
+  // 31 days on sale, written directly.
+  const longAgo = new Date(Date.now() - 31 * DAY);
+  await prisma.digitalProduct.update({
+    where: { id: product.id },
+    data: { publishedAt: longAgo },
+  });
+  await prisma.digitalProductPriceChange.updateMany({
+    where: { productId: product.id },
+    data: { effectiveFrom: longAgo },
+  });
+
+  await expect(
+    prisma.$transaction((tx) =>
+      writeListingEditTx(tx, product.id, { pricePaise: 200_000 }, new Date()),
+    ),
+  ).resolves.toBe(true);
+  expect((await history(product.id)).map((r) => r.pricePaise)).toEqual([
+    550_000, 200_000,
+  ]);
+
+  const [card] = await getConsultantDigitalProducts(
+    product.consultantProfileId,
+  );
+  expect(card).toMatchObject({
+    id: product.id,
+    pricePaise: 200_000,
+    struckPricePaise: 550_000,
+  });
+  expect(card).not.toHaveProperty("priceChanges");
+  expect(card).not.toHaveProperty("publishedAt");
+  const listed = await listPublicDigitalProducts(
+    parseProductsQuery({ q: "Recorded price guide" }),
+  );
+  expect(listed.items.find((i) => i.id === product.id)).toMatchObject({
+    pricePaise: 200_000,
+    struckPricePaise: 550_000,
+  });
+  await expect(
+    getPublicDigitalProductBySlug(product.slug),
+  ).resolves.toMatchObject({ pricePaise: 200_000, struckPricePaise: 550_000 });
+});
+
+it("records a baseline for a product published before price history, and lets one of two concurrent edits commit", async () => {
+  const product = await seedDraft();
+  const longAgo = new Date(Date.now() - 40 * DAY);
+  await prisma.digitalProduct.update({
+    where: { id: product.id },
+    data: { status: "PUBLISHED", publishedAt: longAgo },
+  });
+
+  // The second edit reads ₹5,500 and waits while the first commits its cut from ₹5,500.
+  let first: boolean | null = null;
+  const second = await prisma.$transaction((tx) =>
+    writeListingEditTx(
+      afterRead(tx, async () => {
+        first = await prisma.$transaction((other) =>
+          writeListingEditTx(
+            other,
+            product.id,
+            { pricePaise: 200_000 },
+            new Date(),
+          ),
+        );
+      }),
+      product.id,
+      { pricePaise: 300_000 },
+      new Date(),
+    ),
+  );
+  expect([first, second]).toEqual([true, false]);
+  const rows = await history(product.id);
+  const { pricePaise } = await prisma.digitalProduct.findUniqueOrThrow({
+    where: { id: product.id },
+    select: { pricePaise: true },
+  });
+  expect(rows).toEqual([
+    { pricePaise: 550_000, effectiveFrom: longAgo },
+    { pricePaise, effectiveFrom: expect.any(Date) },
+  ]);
+  const [card] = await getConsultantDigitalProducts(
+    product.consultantProfileId,
+  );
+  expect(card.struckPricePaise).toBe(550_000);
+});

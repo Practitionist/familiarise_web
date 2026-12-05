@@ -28,6 +28,10 @@ import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
 import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
+import {
+  EARLIER_PRICE_NOTE,
+  PriceWithEarlier,
+} from "@/components/digital-products/StruckPrice";
 
 export type ProductViewer =
   | { kind: "signed-out" }
@@ -134,6 +138,7 @@ export function ProductPurchasePanel({
   title,
   quote,
   viewer,
+  earlierTotalPaise = null,
 }: Readonly<{
   productId: string;
   slug: string;
@@ -141,6 +146,8 @@ export function ProductPurchasePanel({
   /** Null for a free product; the server derives it as the purchase route would charge. */
   quote: DigitalProductQuote | null;
   viewer: ProductViewer;
+  /** The recorded earlier price as this buyer's total, struck through beside the current one. */
+  earlierTotalPaise?: number | null;
 }>) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -334,8 +341,20 @@ export function ProductPurchasePanel({
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-2xl font-semibold">{priceText}</p>
+        <p className="text-2xl font-semibold">
+          <PriceWithEarlier
+            current={priceText}
+            earlier={
+              earlierTotalPaise === null
+                ? null
+                : formatCurrencyAmount(earlierTotalPaise, "INR")
+            }
+          />
+        </p>
         {quote && <PriceBreakdown quote={quote} />}
+        {earlierTotalPaise !== null && (
+          <p className="text-xs text-muted-foreground">{EARLIER_PRICE_NOTE}</p>
+        )}
       </div>
       {viewer.kind === "signed-out" && (
         <Button asChild className="w-full">
