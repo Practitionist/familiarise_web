@@ -143,7 +143,7 @@ it("names a collision, blocks Save and never sends the same time twice", () => {
     totalSessions: 2,
   });
   const notice =
-    "On Sun 14 Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that day: the 02:30 session would move to 03:30 and run into the 03:30 session. Change one of the two times.";
+    "On Sun, 14 Mar the clocks go forward an hour, so 2:30 am doesn't exist that day: the 2:30 am session would move to 3:30 am and run into the 3:30 am session. Change one of the two times.";
   expect(refusal(notice)).toEqual(REFUSED);
 });
 
@@ -158,8 +158,12 @@ it("names both dates when the clock moves a session across midnight, and sends n
     totalSessions: 2,
   });
   const notice =
-    "The clock change moves the Sat 27 Mar 23:30 session to Sun 28 Mar at 00:30, where it overlaps the Sun 28 Mar 00:30 session. Change one of the two times.";
+    "The clock change moves the Sat, 27 Mar, 11:30 pm session to Sun, 28 Mar, 12:30 am, where it overlaps the Sun, 28 Mar, 12:30 am session. Change one of the two times.";
   expect(refusal(notice)).toEqual(REFUSED);
+  // The notice prints the held session exactly as the preview list does.
+  expect(screen.getAllByRole("listitem")[0].textContent).toContain(
+    "Sun, 28 Mar, 12:30 am",
+  );
 });
 
 it.each([
@@ -172,7 +176,7 @@ it.each([
     sessionMinutes: 120,
     where: NUUK_SPRING,
     notice:
-      "The clocks skip an hour between the Sat 27 Mar 22:30 session and the Sun 28 Mar 01:00 session, so they are closer together than they look and overlap. Change one of the two times.",
+      "The clocks skip an hour between the Sat, 27 Mar, 10:30 pm session and the Sun, 28 Mar, 1:00 am session, so they are closer together than they look and overlap. Change one of the two times.",
   },
   {
     place: "New York, one day",
@@ -183,7 +187,7 @@ it.each([
     sessionMinutes: 90,
     where: NEW_YORK_SPRING,
     notice:
-      "The clocks skip an hour between the Sun 14 Mar 01:30 session and the Sun 14 Mar 03:00 session, so they are closer together than they look and overlap. Change one of the two times.",
+      "The clocks skip an hour between the Sun, 14 Mar, 1:30 am session and the Sun, 14 Mar, 3:00 am session, so they are closer together than they look and overlap. Change one of the two times.",
   },
 ])(
   "says the skipped hour brings two unmoved sessions together ($place)",

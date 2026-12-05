@@ -18,6 +18,11 @@ import {
   cellInstant,
   zoneOffsetMinutes,
 } from "@/lib/time/grid-zone";
+import {
+  formatClockTime,
+  formatDateTimeLabel,
+  formatDayLabel,
+} from "@/lib/time/display";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const ATOM_MS = 30 * 60_000;
@@ -272,9 +277,18 @@ export function projectPattern(
   return { starts, collisions };
 }
 
-/** "Sat 27 Mar" for a `yyyy-MM-dd` date. */
-function shortDate(date: string): string {
-  return formatInViewerZone(new Date(`${date}T12:00:00Z`), "UTC", "EEE d MMM");
+/**
+ * "Sat, 27 Mar, 11:30 pm": a wall date and time in the scheduler's own format.
+ * Printed at the UTC instant with those fields, so a time the clocks skip still
+ * has a label and an existing one reads exactly as the preview list prints it.
+ */
+function wallLabel({ date, time }: WallTime): string {
+  return formatDateTimeLabel(new Date(`${date}T${time}:00Z`), { zone: "UTC" });
+}
+
+/** "2:30 am" for a wall time, by the same rule. */
+function wallClockLabel({ date, time }: WallTime): string {
+  return formatClockTime(new Date(`${date}T${time}:00Z`), { zone: "UTC" });
 }
 
 /** "an hour" for a 60-minute jump, else "30 minutes". */
@@ -283,20 +297,19 @@ function jumpWords(minutes: number): string {
 }
 
 /** What the host reads for a collision: the dates, both times, and why. */
-export function patternCollisionCopy(
-  collision: PatternCollision,
-  zone: string,
-): string {
+export function patternCollisionCopy(collision: PatternCollision): string {
   if (collision.kind === "shortened") {
-    const { earlier, later } = collision;
-    return `The clocks skip ${jumpWords(collision.shiftMinutes)} between the ${shortDate(earlier.date)} ${earlier.time} session and the ${shortDate(later.date)} ${later.time} session, so they are closer together than they look and overlap. Change one of the two times.`;
+    return `The clocks skip ${jumpWords(collision.shiftMinutes)} between the ${wallLabel(collision.earlier)} session and the ${wallLabel(collision.later)} session, so they are closer together than they look and overlap. Change one of the two times.`;
   }
   const { moved, lands, other } = collision;
   if (moved.date === lands.date && other.date === lands.date) {
-    const date = formatInViewerZone(collision.at, zone, "EEE d MMM yyyy");
-    return `On ${date} the clocks go forward ${jumpWords(collision.shiftMinutes)}, so ${moved.time} doesn't exist that day: the ${moved.time} session would move to ${lands.time} and run into the ${other.time} session. Change one of the two times.`;
+    const day = formatDayLabel(new Date(`${lands.date}T12:00:00Z`), {
+      zone: "UTC",
+    });
+    const from = wallClockLabel(moved);
+    return `On ${day} the clocks go forward ${jumpWords(collision.shiftMinutes)}, so ${from} doesn't exist that day: the ${from} session would move to ${wallClockLabel(lands)} and run into the ${wallClockLabel(other)} session. Change one of the two times.`;
   }
-  return `The clock change moves the ${shortDate(moved.date)} ${moved.time} session to ${shortDate(lands.date)} at ${lands.time}, where it overlaps the ${shortDate(other.date)} ${other.time} session. Change one of the two times.`;
+  return `The clock change moves the ${wallLabel(moved)} session to ${wallLabel(lands)}, where it overlaps the ${wallLabel(other)} session. Change one of the two times.`;
 }
 
 /** The 30-minute atom starts the allocator takes for these sessions. */
