@@ -133,6 +133,10 @@ jest.mock("@/lib/stream/recording-storage", () => ({
 jest.mock("@/lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
 }));
+const mockClosedNotice = jest.fn(async (..._a: unknown[]) => {});
+jest.mock("@/lib/storage/upload-closed-notice", () => ({
+  stageRecordingUploadClosedNotice: (...a: unknown[]) => mockClosedNotice(...a),
+}));
 const mockVerify = jest.fn();
 jest.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (...a: unknown[]) => mockVerify(...a),
@@ -335,6 +339,23 @@ describe("expired upload sessions", () => {
     expect(r2.abort).toHaveBeenCalledTimes(1);
     expect(r2.delete).not.toHaveBeenCalled();
     expect(result.uploadsAborted).toBe(0);
+    expect(mockClosedNotice).not.toHaveBeenCalled();
+  });
+
+  it("tells the uploader of each reaped session once, in the transaction of its CAS", async () => {
+    store.expired = [session("s1"), session("s2", { status: "ASSEMBLED" })];
+
+    await expireRecordings();
+
+    expect(
+      mockClosedNotice.mock.calls.map(([, s, closed]) => [
+        (s as Row).id,
+        closed,
+      ]),
+    ).toEqual([
+      ["s1", { outcome: "expired" }],
+      ["s2", { outcome: "expired" }],
+    ]);
   });
 
   it("a failed R2 abort leaves the row ABORTED and undeleted for the settled arm", async () => {
@@ -592,7 +613,10 @@ describe("assembled uploads no browser verified", () => {
     expect(
       Date.now() - (where.updatedAt.lt?.getTime() ?? 0),
     ).toBeGreaterThanOrEqual(10 * MIN);
-    expect(mockVerify).toHaveBeenCalledWith(s, "host-1");
+    // The sweep verifies after the uploader left, so a rejection tells them.
+    expect(mockVerify).toHaveBeenCalledWith(s, "host-1", {
+      notifyUploader: true,
+    });
     expect(result).toMatchObject({ uploadsVerified: 1, failed: 0 });
   });
 
@@ -614,6 +638,8 @@ describe("assembled uploads no browser verified", () => {
     });
     expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
     expect(result.uploadsAborted).toBe(1);
+    // No uploader is left to tell.
+    expect(mockClosedNotice).not.toHaveBeenCalled();
   });
 
   it("counts no failure when the route's verify took the recording first", async () => {

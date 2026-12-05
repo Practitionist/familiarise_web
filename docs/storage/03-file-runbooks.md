@@ -78,7 +78,7 @@ What could not be verified from code: the real answers of R2 to the listing and 
 3. A missing Download button is not a fault. A video downloads only when the expert turned on "Allow buyers to download the video files"; otherwise the download route answers 403 `VIDEO_DOWNLOAD_DISABLED` to everyone and the buyer plays in the app.
 4. If the route answers with a link but the player fails, the cause is the file, the buyer's browser or network, or R2 itself, because a link is signed without contacting R2. Check that the link request returned 200, and whether other R2 files play for the same buyer (another product video, or a recording); a failure across files points at R2 or the buyer's network, not this file. `MEDIA_UNPLAYABLE` is raised only by the browser. Check that the file has a length on the detail page (a verified video always has one) and ask the buyer to retry; the player fetches a fresh link and resumes if the link expired.
 5. If every product upload and play fails with `R2_DIGITAL_PRODUCTS_BUCKET is not configured`, the variable is missing on the host; that is a deployment fix.
-6. Confirm: the buyer plays the file, and the first play stamps the purchase's `firstDownloadedAt`, which ends the no-questions refund window (see the refund section of the digital products page).
+6. Confirm: the buyer plays the file. The first play request stamps the purchase's `firstDownloadedAt` when it issues the link, which ends the no-questions refund window whether or not the video then plays; a video the buyer still cannot play is refundable through support like a defective file (see the refund section of the digital products page).
 
 ## An erasure reports files not confirmed deleted
 

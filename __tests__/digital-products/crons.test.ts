@@ -63,6 +63,19 @@ const uploadFindMany = jest.fn(
   async (_args: unknown): Promise<{ storageKey: string }[]> => [],
 );
 const uploadUpdateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
+const assetRetire = jest.fn(
+  async (_args: unknown): Promise<{ id: string }[]> => [],
+);
+const mockStageNotice = jest.fn(async (_tx: unknown, _notice: unknown) => {});
+jest.mock("../../lib/storage/upload-closed-notice", () => ({
+  stageUploadClosedNotice: (tx: unknown, notice: unknown) =>
+    mockStageNotice(tx, notice),
+}));
+const mockTx = {
+  digitalProductAsset: {
+    updateManyAndReturn: (args: unknown) => assetRetire(args),
+  },
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -81,6 +94,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (args: unknown) => uploadFindMany(args),
       updateMany: (args: unknown) => uploadUpdateMany(args),
     },
+    $transaction: (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx),
   },
 }));
 
@@ -299,21 +313,58 @@ it("reports idle work only for a digital product purchase", async () => {
   expect(findFirst).toHaveBeenCalledTimes(2);
 });
 
+const deadRow = (id: string, storageKey: string, status: string) => ({
+  id,
+  storageKey,
+  status,
+  originalName: `${id}.pdf`,
+  product: {
+    id: "p",
+    title: "Interview guide",
+    organizationId: null,
+    consultantProfile: { userId: "expert_1" },
+  },
+  multipartUpload: null,
+});
+
+it("tells the uploader once that an abandoned product file upload was cancelled", async () => {
+  assetFindMany
+    .mockResolvedValueOnce([
+      deadRow("a_pend", "products/p/d/v1.pdf", "PENDING"),
+    ])
+    .mockResolvedValueOnce([
+      { id: "a_pend", storageKey: "products/p/d/v1.pdf" },
+    ]);
+  r2List.mockResolvedValueOnce({ keys: [], truncated: false, objects: [] });
+  assetRetire.mockResolvedValueOnce([{ id: "a_pend" }]);
+
+  await reconcileDigitalProductStorage({ limit: 25 });
+
+  expect(mockStageNotice).toHaveBeenCalledTimes(1);
+  expect(mockStageNotice).toHaveBeenCalledWith(mockTx, {
+    uploaderId: "expert_1",
+    entityId: "a_pend",
+    fileName: "a_pend.pdf",
+    target: "Interview guide",
+    outcome: "expired",
+    dashboardUrl: "/dashboard/go/expert/products",
+    organizationId: null,
+  });
+});
+
 it("purges old versions, retires a dead upload before deleting it and deletes only unnamed old objects", async () => {
   assetQueryRaw.mockResolvedValueOnce([
     { id: "a_sup", storageKey: "products/p/a/v1.pdf" },
   ]);
   assetFindMany
     .mockResolvedValueOnce([
-      { id: "a_rej", storageKey: "products/p/b/v1.zip", status: "REJECTED" },
-      { id: "a_pend", storageKey: "products/p/d/v1.pdf", status: "PENDING" },
+      deadRow("a_rej", "products/p/b/v1.zip", "REJECTED"),
+      deadRow("a_pend", "products/p/d/v1.pdf", "PENDING"),
     ])
     // A commit verified a_pend before the retire CAS, so only a_rej is retired.
     .mockResolvedValueOnce([{ id: "a_rej", storageKey: "products/p/b/v1.zip" }])
     .mockResolvedValueOnce([{ storageKey: "products/p/c/v1.pdf" }]);
-  assetUpdateMany
-    .mockResolvedValueOnce({ count: 1 })
-    .mockResolvedValueOnce({ count: 0 });
+  assetUpdateMany.mockResolvedValueOnce({ count: 1 });
   r2List.mockResolvedValueOnce({
     keys: [
       "products/p/c/v1.pdf",
@@ -351,10 +402,13 @@ it("purges old versions, retires a dead upload before deleting it and deletes on
     where: { id: { in: ["a_sup"] }, status: "SUPERSEDED", purgedAt: null },
     data: { purgedAt: expect.any(Date) },
   });
-  expect(assetUpdateMany).toHaveBeenCalledWith({
+  expect(assetRetire).toHaveBeenCalledWith({
     where: { id: { in: ["a_pend"] }, status: "PENDING" },
     data: { status: "REJECTED", rejectReason: "ABANDONED" },
+    select: { id: true },
   });
+  // The commit won the race, so nobody is told the upload was abandoned.
+  expect(mockStageNotice).not.toHaveBeenCalled();
   expect(assetDeleteMany).toHaveBeenCalledWith({
     where: { id: { in: ["a_rej"] }, status: "REJECTED" },
   });

@@ -1,5 +1,5 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 102 events,
+ * The Novu plan caps an environment at 20 workflows and the app has 105 events,
  * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
@@ -79,7 +79,7 @@ const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
 const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   appointment: "Booking lifecycle for both parties.",
   "session-media":
-    "What a session produced: session recordings and shared documents.",
+    "What a session produced: session recordings and shared documents, and uploads that did not finish.",
   payment: "The payer's money going out.",
   refund: "Money contested or coming back; consultant and ops.",
   payout: "The consultant's earnings leaving for their bank.",
@@ -132,6 +132,8 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "recording-available": "session-media",
   "recording-failed": "session-media",
   "recording-removed": "session-media",
+  "recording-expiring": "session-media",
+  "upload-closed": "session-media",
   "document-uploaded": "session-media",
   "document-reviewed": "session-media",
 
@@ -216,6 +218,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "org-invite-accepted": "org-membership",
   "org-role-changed": "org-membership",
   "org-member-removed": "org-membership",
+  "org-deactivated": "org-membership",
   "org-expert-removed": "org-membership",
   "org-sso-provider-submitted": "org-membership",
   "org-sso-provider-decided": "org-membership",

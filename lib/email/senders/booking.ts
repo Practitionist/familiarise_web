@@ -1184,6 +1184,9 @@ export interface DocumentAndRecordingEmailArgs {
   reviewStatus?: string;
   reviewNotes?: string | null;
   appointmentType?: string;
+  target?: string;
+  reason?: string;
+  expiresOn?: string;
   actionUrl?: string;
   dashboardUrl: string;
 }
@@ -1215,6 +1218,9 @@ function buildDocumentAndRecordingEmail(args: DocumentAndRecordingEmailArgs): {
           reviewStatus: args.reviewStatus,
           reviewNotes: args.reviewNotes,
           appointmentType: args.appointmentType,
+          target: args.target,
+          reason: args.reason,
+          expiresOn: args.expiresOn,
           dashboardUrl: resolvedActionUrl,
           unsubscribeUrl: r.unsubscribeUrl,
         }),

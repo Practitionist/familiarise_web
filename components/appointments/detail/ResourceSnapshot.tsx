@@ -248,11 +248,8 @@ function MaterialRow({
         </span>
       </span>
       {material.isStorageMissing ? (
-        <span
-          className="shrink-0 text-amber-700 dark:text-amber-400"
-          title="This file is missing from storage and can't be opened until the host uploads it again."
-        >
-          File missing
+        <span className="max-w-[55%] shrink-0 text-right text-amber-700 dark:text-amber-400">
+          File missing. It can&apos;t be opened until the host uploads it again.
         </span>
       ) : (
         <span className="flex shrink-0 items-center">
