@@ -380,12 +380,10 @@ describe("erasing a user clears the surfaces that showed them", () => {
     expect(
       mockPurge.revalidateTag.mock.calls.some(([tag]) => tag === "programs"),
     ).toBe(programs);
-    for (const slug of orgs) {
-      expect(mockPurge.revalidatePath).toHaveBeenCalledWith(pageOf(slug));
-    }
-    if (!programs && orgs.length === 0) {
-      expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
-    }
+    const orgPages = mockPurge.revalidatePath.mock.calls
+      .map(([path]) => String(path))
+      .filter((path) => path.startsWith(pageOf("")));
+    expect(orgPages).toEqual(orgs.map(pageOf));
   });
 
   it("reads the profile, org slugs and reviews the user still has", async () => {
@@ -433,14 +431,12 @@ describe("erasing a user clears the surfaces that showed them", () => {
       user: { findUnique: jest.fn().mockResolvedValue(erasable) },
       membership: { findMany: jest.fn().mockResolvedValue([]) },
       payoutAccount: { findMany: jest.fn().mockResolvedValue([]) },
-      $transaction: jest
-        .fn()
-        .mockRejectedValue(
-          new ErasureBlockedByBookingsError({
-            kind: "held",
-            held: {},
-          } as never),
-        ),
+      $transaction: jest.fn().mockRejectedValue(
+        new ErasureBlockedByBookingsError({
+          kind: "held",
+          held: {},
+        } as never),
+      ),
     };
 
     await expect(scrubUser(db as never, "user-1")).rejects.toBeInstanceOf(
