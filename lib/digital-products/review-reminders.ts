@@ -6,6 +6,7 @@ import {
   REVIEW_REMINDER_MAX_DAYS,
   REVIEW_REMINDER_MIN_DAYS,
 } from "@/lib/digital-products/constants";
+import type { RemindProductReviewsResult } from "@/lib/digital-products/review-reminder-result";
 import {
   stageProductReviewReminderBell,
   type DueReviewReminder,
@@ -18,16 +19,6 @@ const START_BUDGET_SHARE = 0.75;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How far past the 30-day bound a missed purchase is still counted, so history before the job is never touched. */
 const EXPIRED_LOOKBACK_MS = DAY_MS;
-
-export interface RemindProductReviewsResult {
-  scanned: number;
-  reminded: number;
-  failed: number;
-  /** Purchases that passed the 30-day bound never reminded, stamped as skipped by this run. */
-  expired: number;
-  /** Due purchases remain for the next run. */
-  hasMore: boolean;
-}
 
 /** Opened 5 to 30 days ago, never reminded, not reviewed, product up, buyer not erased; oldest first. */
 function duePurchases(now: Date, take: number) {
@@ -59,7 +50,8 @@ function duePurchases(now: Date, take: number) {
 
 /**
  * Stamps as skipped the purchases that would have been due but passed the
- * 30-day bound unreminded within the last day; answers how many.
+ * 30-day bound unreminded within the last day, oldest first so none leaves
+ * the look-back while newer ones are counted; answers how many.
  */
 function skipExpiredPurchases(now: Date, take: number): Promise<number> {
   const expiredBefore = new Date(
@@ -85,6 +77,7 @@ function skipExpiredPurchases(now: Date, take: number): Promise<number> {
             SELECT 1 FROM "DigitalProductReview" r
             WHERE r."productId" = p."productId" AND r."buyerId" = p."buyerId"
           )
+        ORDER BY p."firstDownloadedAt" ASC, p."id" ASC
         LIMIT ${take}
       )`;
 }
@@ -143,6 +136,7 @@ export async function remindProductReviews(
           reminded,
           failed,
           expired,
+          expiredHasMore: expired >= limit,
           hasMore,
         };
       } finally {

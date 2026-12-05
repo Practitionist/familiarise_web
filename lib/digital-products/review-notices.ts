@@ -16,6 +16,12 @@ function productUrl(slug: string): string {
   return `/explore/products/${encodeURIComponent(slug)}`;
 }
 
+/** The product page opened at one review, which it pins when the first page lacks it. */
+function reviewOnProductUrl(slug: string, reviewId: string): string {
+  const id = encodeURIComponent(reviewId);
+  return `${productUrl(slug)}?review=${id}#review-${id}`;
+}
+
 /**
  * Who hears of a new review: the product's expert, or on an organisation's
  * product its active members who manage the catalogue, never the reviewer.
@@ -79,7 +85,7 @@ export async function stageProductReviewReceivedBell(
       ),
       reviewId,
       productTitle: product.title,
-      productUrl: productUrl(product.slug),
+      productUrl: reviewOnProductUrl(product.slug, reviewId),
     } satisfies ProductReviewReceivedPayload,
     dedupeKey: `product-review-received:${reviewId}`,
     entityRef: `digital-product-review:${reviewId}`,

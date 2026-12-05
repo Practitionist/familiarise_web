@@ -5,6 +5,7 @@ import { unstable_cache } from "next/cache";
 import type { DigitalProductCategory, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
+import { sellerOpensProductWhere } from "@/lib/digital-products/seller";
 import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
 import { readProductRatings } from "@/lib/data/digital-product-reviews";
@@ -443,12 +444,26 @@ export const getEntitledDigitalProductBySlug = cache(
   },
 );
 
-/** The product page's product for this viewer: on sale, or one they hold off sale. */
+/** A product off sale, for its own seller: where a new-review bell on an archived product lands. */
+export const getManagedDigitalProductBySlug = cache(
+  async (slug: string, viewerId: string): Promise<PublicProduct | null> => {
+    const row = await findProductPage({
+      slug,
+      ...sellerOpensProductWhere(viewerId),
+    });
+    return row ? toPublicProduct(row) : null;
+  },
+);
+
+/** The product page's product for this viewer: on sale, one they hold off sale, or their own off sale. */
 export const getDigitalProductForViewer = cache(
   async (
     slug: string,
     viewerId: string | null,
   ): Promise<PublicProduct | null> =>
     (await getPublicDigitalProductBySlug(slug)) ??
-    (viewerId ? await getEntitledDigitalProductBySlug(slug, viewerId) : null),
+    (viewerId
+      ? ((await getEntitledDigitalProductBySlug(slug, viewerId)) ??
+        (await getManagedDigitalProductBySlug(slug, viewerId)))
+      : null),
 );

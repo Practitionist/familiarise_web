@@ -34,7 +34,7 @@ export function ReviewItem({
   onSellerChange?: (change: SellerReviewChange) => void;
 }>) {
   return (
-    <li className="space-y-2 p-3">
+    <li id={`review-${review.id}`} className="scroll-mt-24 space-y-2 p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <StarRating value={review.rating} />
         <span className="font-medium text-foreground">{review.authorName}</span>

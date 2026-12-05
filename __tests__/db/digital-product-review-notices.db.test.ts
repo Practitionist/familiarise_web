@@ -38,12 +38,28 @@ import {
   writeOwnReview,
 } from "../../lib/digital-products/reviews";
 import { remindProductReviews } from "../../lib/digital-products/review-reminders";
+import { getDigitalProductForViewer } from "../../lib/data/digital-products-public";
+import { readProductReview } from "../../lib/data/digital-product-reviews";
+import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
 import { seedConsultee, seedHost } from "./booking/harness";
 import { seedUser } from "./seed";
 
 jest.mock("server-only", () => ({}));
+// React 18.3's server `cache` exists only in the RSC build; outside it, a call runs as written.
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  cache: <T>(fn: T) => fn,
+}));
+let mockSessionUser: { id: string; consultantProfileId: string | null } | null =
+  null;
+jest.mock("../../lib/auth-server", () => ({
+  getOptionalSession: async () =>
+    mockSessionUser ? { user: mockSessionUser } : null,
+}));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const reviewUrl = (slug: string, reviewId: string) =>
+  `/explore/products/${slug}?review=${reviewId}#review-${reviewId}`;
 const W = NOVU_WORKFLOWS;
 
 async function seedOrg() {
@@ -55,7 +71,7 @@ async function seedOrg() {
 
 async function seedProduct(
   owner: { consultantProfileId: string } | { organizationId: string },
-  data: { takenDownAt?: Date } = {},
+  data: { takenDownAt?: Date; status?: "PUBLISHED" | "ARCHIVED" } = {},
 ) {
   return prisma.digitalProduct.create({
     data: {
@@ -141,7 +157,10 @@ describe("a new review rings its seller", () => {
           organizationId: null,
           reviewId: (written as { reviewId: string }).reviewId,
           productTitle: "Calm mornings",
-          productUrl: `/explore/products/${product.slug}`,
+          productUrl: reviewUrl(
+            product.slug,
+            (written as { reviewId: string }).reviewId,
+          ),
         },
       },
     ]);
@@ -220,12 +239,16 @@ describe("a new review rings its seller", () => {
     expect([...rows[0].recipients].sort()).toEqual([owner, manager].sort());
     expect(rows[0].recipients).not.toContain(learner);
     expect(rows[0].recipients).not.toContain(suspended);
+    const [review] = await prisma.digitalProductReview.findMany({
+      where: { productId: product.id },
+      select: { id: true },
+    });
     expect(rows[0].payload).toEqual({
       scope: "org",
       organizationId: org.id,
-      reviewId: expect.any(String),
+      reviewId: review.id,
       productTitle: "Calm mornings",
-      productUrl: `/explore/products/${product.slug}`,
+      productUrl: reviewUrl(product.slug, review.id),
     });
   });
 });
@@ -401,6 +424,49 @@ describe("the review reminder", () => {
     ).resolves.toEqual([]);
   });
 
+  it("skips the oldest expired purchase first and says when the expiry pass filled its cap", async () => {
+    // A clock far ahead keeps every other suite's rows out of this run's look-back;
+    // only this case seeds opens after today, so earlier runs' rows are settled first.
+    await prisma.digitalProductPurchase.updateMany({
+      where: {
+        firstDownloadedAt: { gt: new Date() },
+        reviewReminderSentAt: null,
+      },
+      data: { reviewReminderSentAt: new Date() },
+    });
+    const now = new Date(Date.now() + 400 * DAY_MS);
+    const host = await seedHost();
+    const product = await seedProduct({
+      consultantProfileId: host.consultantProfileId,
+    });
+    const openedAt = async (daysBeforeNow: number) => {
+      const buyer = await seedConsultee();
+      return prisma.digitalProductPurchase.create({
+        data: {
+          productId: product.id,
+          buyerId: buyer.userId,
+          amountPaise: BigInt(50_000),
+          gatewayOrderId: `order_${randomUUID()}`,
+          status: "SUCCEEDED",
+          firstDownloadedAt: new Date(now.getTime() - daysBeforeNow * DAY_MS),
+        },
+        select: { id: true },
+      });
+    };
+    const newer = await openedAt(30.2);
+    const older = await openedAt(30.8);
+    const first = await remindProductReviews({ limit: 1, now });
+    expect(first).toMatchObject({ expired: 1, expiredHasMore: true });
+    expect(await remindedAt(older.id)).not.toBeNull();
+    expect(await remindedAt(newer.id)).toBeNull();
+    const second = await remindProductReviews({ limit: 1, now });
+    expect(second).toMatchObject({ expired: 1, expiredHasMore: true });
+    expect(await remindedAt(newer.id)).not.toBeNull();
+    await expect(
+      remindProductReviews({ limit: 1, now }),
+    ).resolves.toMatchObject({ expired: 0, expiredHasMore: false });
+  });
+
   it("rings once across two overlapping runs and a run the next day", async () => {
     const { buyer } = await eligible();
     await Promise.all([remindProductReviews(), remindProductReviews()]);
@@ -408,5 +474,134 @@ describe("the review reminder", () => {
     await expect(
       bellsTo(W.PRODUCT_REVIEW_REMINDER, buyer.userId),
     ).resolves.toHaveLength(1);
+  });
+});
+
+describe("the seller reaches a review of an archived product from its bell", () => {
+  const archive = (productId: string) =>
+    prisma.digitalProduct.update({
+      where: { id: productId },
+      data: { status: "ARCHIVED", archivedAt: new Date() },
+    });
+
+  it("links the bell to the review on a page the expert can open, and no one else can", async () => {
+    const { host, product, buyer } = await consultantProductWithBuyer();
+    await archive(product.id);
+    const written = await writeOwnReview({
+      productId: product.id,
+      buyerId: buyer.userId,
+      rating: 3,
+      body: null,
+    });
+    if (written.outcome !== "created") throw new Error("no review");
+    const [bell] = await bellsTo(W.PRODUCT_REVIEW_RECEIVED, host.userId);
+    expect(bell.payload).toMatchObject({
+      productUrl: reviewUrl(product.slug, written.reviewId),
+    });
+
+    const stranger = await seedConsultee();
+    await expect(
+      getDigitalProductForViewer(product.slug, host.userId),
+    ).resolves.toMatchObject({ id: product.id });
+    await expect(
+      getDigitalProductForViewer(product.slug, stranger.userId),
+    ).resolves.toBeNull();
+    await expect(
+      getDigitalProductForViewer(product.slug, null),
+    ).resolves.toBeNull();
+    await expect(
+      readProductReview(product.id, written.reviewId),
+    ).resolves.toMatchObject({ id: written.reviewId, rating: 3 });
+  });
+
+  it("opens an organisation's archived product to its catalogue manager only", async () => {
+    const org = await seedOrg();
+    const manager = await seedUser("CONSULTEE");
+    const learner = await seedUser("CONSULTEE");
+    for (const [userId, role] of [
+      [manager.userId, "MANAGER"],
+      [learner.userId, "LEARNER"],
+    ] as const) {
+      await prisma.membership.create({
+        data: { userId, organizationId: org.id, role },
+      });
+    }
+    const product = await seedProduct(
+      { organizationId: org.id },
+      { status: "ARCHIVED" },
+    );
+    await expect(
+      getDigitalProductForViewer(product.slug, manager.userId),
+    ).resolves.toMatchObject({ id: product.id });
+    await expect(
+      getDigitalProductForViewer(product.slug, learner.userId),
+    ).resolves.toBeNull();
+  });
+
+  it("keeps a taken-down product closed to its seller", async () => {
+    const host = await seedHost();
+    const product = await seedProduct(
+      { consultantProfileId: host.consultantProfileId },
+      { status: "ARCHIVED", takenDownAt: new Date() },
+    );
+    await expect(
+      getDigitalProductForViewer(product.slug, host.userId),
+    ).resolves.toBeNull();
+  });
+
+  it("serves later review pages to the seller of an archived product only", async () => {
+    const host = await seedHost();
+    const product = await seedProduct(
+      { consultantProfileId: host.consultantProfileId },
+      { status: "ARCHIVED" },
+    );
+    const page = (user: typeof mockSessionUser) => {
+      mockSessionUser = user;
+      return getReviewsPage(
+        new Request(
+          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~x`)}`,
+        ),
+        { params: Promise.resolve({ productId: product.id }) },
+      );
+    };
+    const stranger = await seedConsultee();
+    try {
+      expect(
+        (
+          await page({
+            id: host.userId,
+            consultantProfileId: host.consultantProfileId,
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (await page({ id: stranger.userId, consultantProfileId: null })).status,
+      ).toBe(404);
+      expect((await page(null)).status).toBe(404);
+    } finally {
+      mockSessionUser = null;
+    }
+  });
+
+  it("reads one live review of the product, never a removed or another product's", async () => {
+    const first = await consultantProductWithBuyer();
+    const other = await consultantProductWithBuyer();
+    const write = (p: { id: string }, buyerId: string) =>
+      writeOwnReview({ productId: p.id, buyerId, rating: 4, body: "Fine" });
+    const mine = await write(first.product, first.buyer.userId);
+    const theirs = await write(other.product, other.buyer.userId);
+    if (mine.outcome !== "created" || theirs.outcome !== "created") {
+      throw new Error("no review");
+    }
+    await expect(
+      readProductReview(first.product.id, theirs.reviewId),
+    ).resolves.toBeNull();
+    await prisma.digitalProductReview.update({
+      where: { id: mine.reviewId },
+      data: { removedAt: new Date(), removalReason: "Off topic" },
+    });
+    await expect(
+      readProductReview(first.product.id, mine.reviewId),
+    ).resolves.toBeNull();
   });
 });

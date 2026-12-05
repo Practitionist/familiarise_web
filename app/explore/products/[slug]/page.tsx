@@ -9,6 +9,7 @@ import { getOptionalSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
 import {
   getDigitalProductForViewer,
+  getPublicDigitalProductBySlug,
   type PublicProductFile,
 } from "@/lib/data/digital-products-public";
 import {
@@ -29,10 +30,15 @@ import {
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
 import {
   countSellerProductSales,
+  readProductReview,
   readProductReviews,
 } from "@/lib/data/digital-product-reviews";
 import { readOwnReviewState } from "@/lib/digital-products/reviews";
-import { sellerSalesText } from "@/lib/digital-products/review-display";
+import {
+  pinnedReviewParamSchema,
+  sellerSalesText,
+  withPinnedReview,
+} from "@/lib/digital-products/review-display";
 import { ProductReviews } from "@/components/digital-products/reviews/ProductReviews";
 import {
   ProductPurchasePanel,
@@ -101,7 +107,10 @@ export default async function DigitalProductPage({
   searchParams,
 }: Readonly<{ params: Params; searchParams?: SearchParams }>) {
   const { slug } = await params;
-  const noticeKey = (await searchParams)?.notice;
+  const query = await searchParams;
+  const noticeKey = query?.notice;
+  // A new-review bell names its review; a malformed id is ignored.
+  const linkedReview = pinnedReviewParamSchema.safeParse(query?.review);
   const notice =
     typeof noticeKey === "string"
       ? (DOWNLOAD_NOTICES[noticeKey] ?? null)
@@ -120,7 +129,9 @@ export default async function DigitalProductPage({
         ? await isOrgCatalogManager(prisma, user.id, organizationId)
         : user.consultantProfileId === product.creator.consultantProfileId;
     if (manages) {
-      viewer = { kind: "owner" };
+      // Its own seller also opens it off sale (archived, or its organisation not selling).
+      const onSale = (await getPublicDigitalProductBySlug(slug)) !== null;
+      viewer = { kind: "owner", onSale };
     } else {
       const entitlement = await findDigitalProductEntitlement(
         prisma,
@@ -162,14 +173,18 @@ export default async function DigitalProductPage({
     }
   }
 
-  // Issued together: the rating, the newest reviews, the seller's sales and a holder's own review.
-  const [reviews, sellerSales, ownReview] = await Promise.all([
+  // Issued together: the rating, the newest reviews, a linked review, the seller's sales and a holder's own review.
+  const [firstReviews, linked, sellerSales, ownReview] = await Promise.all([
     readProductReviews(product.id),
+    linkedReview.success
+      ? readProductReview(product.id, linkedReview.data)
+      : null,
     countSellerProductSales(product.creator),
     viewer.kind === "owned" && user?.id
       ? readOwnReviewState(prisma, product.id, user.id)
       : null,
   ]);
+  const reviews = withPinnedReview(firstReviews, linked);
 
   const quote =
     viewer.kind === "owned" || product.pricePaise === 0
