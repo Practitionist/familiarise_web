@@ -15,40 +15,41 @@ import { learnerRows, learnerToast } from "../fixtures/learner-adapter-mocks";
 jest.mock("@/hooks/use-toast", () =>
   jest.requireActual("../fixtures/learner-adapter-mocks").learnerToastModule(),
 );
-jest.mock("@/components/appointments/consultee/useEventActions", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .noEventActionsModule(),
-);
-jest.mock("@/lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerListPrismaModule(),
-);
-jest.mock("@/lib/appointments/report-anomalies", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").noAnomaliesModule(),
-);
 jest.mock("next/navigation", () =>
   jest
     .requireActual("../fixtures/learner-adapter-mocks")
     .learnerNavigationModule(),
+);
+jest.mock("@/components/appointments/consultee/useEventActions", () =>
+  jest
+    .requireActual("../fixtures/learner-adapter-mocks")
+    .noEventActionsModule(),
 );
 jest.mock("@/lib/auth-client", () =>
   jest
     .requireActual("../fixtures/learner-adapter-mocks")
     .learnerSessionModule(),
 );
+jest.mock("@/lib/prisma", () =>
+  jest
+    .requireActual("../fixtures/learner-adapter-mocks")
+    .learnerListPrismaModule(),
+);
 jest.mock("@/hooks/scheduling/useLazyJoinMeeting", () =>
   jest.requireActual("../fixtures/learner-adapter-mocks").lazyJoinModule(),
+);
+jest.mock("@/lib/appointments/report-anomalies", () =>
+  jest.requireActual("../fixtures/learner-adapter-mocks").noAnomaliesModule(),
 );
 
 import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
 import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
-import { NeedsYouCallout } from "@/components/appointments/detail/NeedsYouCallout";
-import { sendSeatLeave } from "@/lib/appointments/seat-leave-requote";
-import type { BookingPresentation } from "@/lib/dashboard/money-state";
+import {
+  confirmClassExit,
+  openClassExit,
+} from "../fixtures/class-exit-callout";
 import { SeatLeaveBodySchema } from "@/schemas/seat-leave";
 
 const seatQuote = (estimatedRefundPaise: number) => ({
@@ -163,45 +164,9 @@ it("a re-quoted leave stays open on the new amount and the second click commits 
 
 it("the class exit shows its refund and sends it on the exit door", async () => {
   const sent = serve({ ...seatQuote(70_000), remainingSessions: 7 }, [left]);
-  const queryClient = new QueryClient();
-  render(
-    <QueryClientProvider client={queryClient}>
-      <NeedsYouCallout
-        presentation={
-          {
-            nextAction: {
-              kind: "EXIT_SERIES",
-              label: "Leave the series with a full refund",
-            },
-            bookingState: { state: "CONFIRMED" },
-          } as unknown as BookingPresentation
-        }
-        names={{ payer: "Learner", consultant: "Expert" }}
-        heldCount={0}
-        pending={null}
-        onHelp={() => undefined}
-        exitSeries={{
-          appointmentId: "appt-c",
-          exit: (quote) =>
-            sendSeatLeave({
-              kind: "class",
-              eventId: "c-1",
-              userId: "u-l",
-              appointmentId: "appt-c",
-              exit: true,
-              quote,
-              queryClient,
-              toast: learnerToast,
-            }),
-        }}
-      />
-    </QueryClientProvider>,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Leave with a full refund" }),
-  );
+  openClassExit(learnerToast);
   await screen.findByText("₹700.00");
-  fireEvent.click(screen.getByRole("button", { name: "Leave and refund" }));
+  await confirmClassExit();
   await waitFor(() => expect(sent()).toHaveLength(1));
   expect(sent()).toEqual([
     {

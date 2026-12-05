@@ -27,6 +27,7 @@ import { shownSeatTerms } from "./harness-seat-leave";
 import {
   DAY_MS,
   leaveSeat as leave,
+  NOTHING_WRITTEN,
   releaseWrites as written,
   type SeatRef as Seat,
 } from "./harness-seat-leave-route";
@@ -46,6 +47,15 @@ async function seedWaiter(
     select: { id: true },
   });
 }
+/** A paid ₹500 webinar seat's terms outside its refund window. */
+const FULL_REFUND_TERMS = {
+  refundPaise: 50_000,
+  refundPct: 100,
+  creditRestoresInFull: false,
+  paid: true,
+  supportDecides: false,
+};
+
 const waiterStatus = async (id: string) =>
   (await prisma.appointmentWaitlist.findUniqueOrThrow({ where: { id } }))
     .status;
@@ -125,22 +135,12 @@ describe("a webinar seat", () => {
       body: {
         error: "Check the refund for leaving this seat, then confirm again.",
         code: "REFUND_QUOTE_REQUIRED",
-        refundPaise: 50_000,
-        refundPct: 100,
-        creditRestoresInFull: false,
-        paid: true,
-        supportDecides: false,
+        ...FULL_REFUND_TERMS,
       },
     });
     expect(
       await written(webinar.appointmentId, seat.userId, payment.id),
-    ).toEqual({
-      seat: "CONFIRMED",
-      seatHistory: 0,
-      refundOwedKey: null,
-      accessIntents: 0,
-      refunded: 0,
-    });
+    ).toEqual(NOTHING_WRITTEN);
     expect(await waiterStatus(waiter.id)).toBe("WAITING");
   });
 
@@ -158,13 +158,7 @@ describe("a webinar seat", () => {
     expect(refused.body).toMatchObject({ code: "REFUND_WINDOW_CLOSED" });
     expect(
       await written(webinar.appointmentId, seat.userId, payment.id),
-    ).toEqual({
-      seat: "CONFIRMED",
-      seatHistory: 0,
-      refundOwedKey: null,
-      accessIntents: 0,
-      refunded: 0,
-    });
+    ).toEqual(NOTHING_WRITTEN);
     expect(await waiterStatus(waiter.id)).toBe("WAITING");
   });
 
@@ -204,22 +198,12 @@ describe("a webinar seat", () => {
         error:
           "Your payment just went through. Review the refund before you leave.",
         code: "REFUND_QUOTE_CHANGED",
-        refundPaise: 50_000,
-        refundPct: 100,
-        creditRestoresInFull: false,
-        paid: true,
-        supportDecides: false,
+        ...FULL_REFUND_TERMS,
       },
     });
     expect(
       await written(webinar.appointmentId, seat.userId, payment.id),
-    ).toEqual({
-      seat: "CONFIRMED",
-      seatHistory: 0,
-      refundOwedKey: null,
-      accessIntents: 0,
-      refunded: 0,
-    });
+    ).toEqual(NOTHING_WRITTEN);
   });
 
   it("a free seat leaves without a quote", async () => {
@@ -306,13 +290,7 @@ describe("a class seat under way", () => {
     });
     expect(
       await written(cls.appointmentId, seat.userId, buyer.paymentId),
-    ).toEqual({
-      seat: "CONFIRMED",
-      seatHistory: 0,
-      refundOwedKey: null,
-      accessIntents: 0,
-      refunded: 0,
-    });
+    ).toEqual(NOTHING_WRITTEN);
     expect(await waiterStatus(waiter.id)).toBe("WAITING");
 
     const committed = await leave(seat, {
@@ -378,13 +356,7 @@ describe("a class seat under way", () => {
     });
     expect(
       await written(cls.appointmentId, seat.userId, buyer.paymentId),
-    ).toEqual({
-      seat: "CONFIRMED",
-      seatHistory: 0,
-      refundOwedKey: null,
-      accessIntents: 0,
-      refunded: 0,
-    });
+    ).toEqual(NOTHING_WRITTEN);
 
     const committed = await leave(
       seat,

@@ -28,6 +28,7 @@ import {
   creditPartlyReturned,
   DAY_MS,
   freeIntentSeat,
+  leaveSeat,
   leftForAPerson,
   seatAfter,
   sendSeatDelete,
@@ -186,60 +187,33 @@ describe("a `free_` seat that spent no credit (a 100 % discount), ₹8,000 list 
     });
   });
 
-  it("leaving a class 2 of 8 delivered: the preview says nothing was paid, and the leave writes no item", async () => {
+  /** Leaves a discount seat on a class of `shape`, bound to the terms its preview showed. */
+  async function leaveFreeSeat(shape: ClassShape) {
     const host = await seedHost();
-    const cls = await seedClassUnderWay(host, TWO_OF_EIGHT);
+    const cls = await seedClassUnderWay(host, shape);
     const seat = await freeIntentSeat(cls.appointmentId, 800_000, 0, 8);
-    const shown = await shownSeatTerms({
-      kind: "class",
+    const ref = {
+      kind: "class" as const,
       eventId: cls.classId,
       userId: seat.userId,
-    });
-    expect(shown).toEqual(nothingShown);
+    };
+    const shown = await shownSeatTerms(ref);
+    const left = await leaveSeat(ref, shown);
+    return { shown, left, after: await leftForAPerson(seat.paymentId) };
+  }
 
-    expect(
-      (
-        await send(
-          asLearner(seat.userId),
-          "class",
-          cls.classId,
-          seat.userId,
-          shown,
-        )
-      ).status,
-    ).toBe(200);
-    expect(await leftForAPerson(seat.paymentId)).toEqual({
-      items: 0,
-      refundCalls: 0,
-    });
+  it("leaving a class 2 of 8 delivered: the preview says nothing was paid, and the leave writes no item", async () => {
+    const { shown, left, after } = await leaveFreeSeat(TWO_OF_EIGHT);
+    expect(shown).toEqual(nothingShown);
+    expect(left.status).toBe(200);
+    expect(after).toEqual({ items: 0, refundCalls: 0 });
   });
 
   it("leaving before anything is delivered never promises credits back", async () => {
-    const host = await seedHost();
-    const cls = await seedClassUnderWay(host, NONE_DELIVERED);
-    const seat = await freeIntentSeat(cls.appointmentId, 800_000, 0, 8);
-    const shown = await shownSeatTerms({
-      kind: "class",
-      eventId: cls.classId,
-      userId: seat.userId,
-    });
+    const { shown, left, after } = await leaveFreeSeat(NONE_DELIVERED);
     expect(shown).toEqual(nothingShown);
-
-    expect(
-      (
-        await send(
-          asLearner(seat.userId),
-          "class",
-          cls.classId,
-          seat.userId,
-          shown,
-        )
-      ).status,
-    ).toBe(200);
-    expect(await leftForAPerson(seat.paymentId)).toEqual({
-      items: 0,
-      refundCalls: 0,
-    });
+    expect(left.status).toBe(200);
+    expect(after).toEqual({ items: 0, refundCalls: 0 });
   });
 });
 
