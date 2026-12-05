@@ -28,6 +28,7 @@ jest.mock("../../lib/data/plan-viewable", () => ({
 const mockSession = { user: { id: "user-1" } };
 jest.mock("../../lib/auth-server", () => ({
   getSession: jest.fn(() => Promise.resolve(mockSession)),
+  getOptionalSession: jest.fn(() => Promise.resolve(mockSession)),
 }));
 
 // The team projection imports the client; with no team it never queries.

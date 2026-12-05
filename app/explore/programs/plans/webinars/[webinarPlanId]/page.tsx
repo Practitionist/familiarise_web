@@ -2,7 +2,7 @@ import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import { getWebinarPlanDetail } from "@/lib/data/plan-details";
 import { planTeamForViewer } from "@/lib/api/plans/public-team";
@@ -27,7 +27,7 @@ export async function generateMetadata({
   const { webinarPlanId } = await params;
   const [plan, session] = await Promise.all([
     getWebinarPlanDetail(webinarPlanId).catch(() => null),
-    getSession().catch(() => null),
+    getOptionalSession().catch(() => null),
   ]);
   // The page's own gate: a draft, archived or ORG_ONLY plan must not leak its
   // title through the tab or a link preview.
@@ -47,7 +47,7 @@ export default async function WebinarDetailsPage({
   // independent, so they run concurrently; the gate reuses the session.
   const [webinarData, session] = await Promise.all([
     getWebinarPlanDetail(webinarPlanId),
-    getSession().catch((error) => {
+    getOptionalSession().catch((error) => {
       reportSentryError(error, { subsystem: "plans", expected: true });
       return null;
     }),

@@ -1,7 +1,7 @@
 import { renderMemo } from "@/lib/render-memo";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession, getSession } from "@/lib/auth-server";
 import { isPlanViewable } from "@/lib/api/plans/visibility";
 import type {
   ConsultantVerificationStatus,
@@ -49,7 +49,7 @@ export async function canViewPlanDetail(
   const resolvedSession =
     session !== undefined
       ? session
-      : await getSession().catch((error) => {
+      : await getOptionalSession().catch((error) => {
           reportSentryError(error, { subsystem: "plans", expected: true });
           return null;
         });
