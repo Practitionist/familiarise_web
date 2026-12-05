@@ -15,8 +15,8 @@ export const verifyResponseSchema = z.object({
   moneyState: z.enum(MONEY_STATE_KINDS).optional(),
   /** Why a full refund is owed, when the page words it apart from a taken slot. */
   refundReason: z.enum(["HOLD_EXPIRED"]).optional(),
-  /** The order's amount in paise and its currency. */
-  amount: z.number().optional(),
+  /** What is being refunded, in paise, once a refund row records it; absent until then. */
+  refundAmount: z.number().optional(),
   currency: z.string().optional(),
   /** Add-to-calendar links, sent only for a confirmed booking with a session ahead. */
   calendar: z

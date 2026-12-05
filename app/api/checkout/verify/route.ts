@@ -360,6 +360,17 @@ export async function GET(req: NextRequest) {
     );
     // A capture the pipeline gives back reads as that refund, whether or not the order names a booking.
     const markerRefund = autoRefundMoneyState(payment.description);
+    // The amount is established once a refund row records what the gateway took; until then none is named.
+    const refunded = markerRefund
+      ? await prisma.refund.aggregate({
+          where: {
+            paymentId: payment.id,
+            status: { in: ["PENDING", "SUCCEEDED"] },
+          },
+          _sum: { amountPaise: true },
+        })
+      : null;
+    const refundAmount = Number(refunded?._sum.amountPaise ?? 0);
     const refundAnswer = markerRefund
       ? {
           moneyState:
@@ -367,6 +378,7 @@ export async function GET(req: NextRequest) {
           ...(payment.description?.includes(HOLD_RELEASED_NOTE)
             ? { refundReason: "HOLD_EXPIRED" as const }
             : {}),
+          ...(refundAmount > 0 ? { refundAmount } : {}),
         }
       : null;
 

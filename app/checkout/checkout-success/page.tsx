@@ -212,7 +212,7 @@ function CheckoutSuccessContent() {
     money: MoneyState | undefined,
     late?: {
       refundReason?: "HOLD_EXPIRED";
-      amount?: number;
+      refundAmount?: number;
       currency?: string;
     },
   ) => {
@@ -222,9 +222,10 @@ function CheckoutSuccessContent() {
       money &&
       REFUND_MONEY_STATES.has(money)
     ) {
+      // Only an amount the server recorded is named; otherwise the sentence carries no figure.
       const paid =
-        late.amount !== undefined && late.currency
-          ? formatCurrencyAmount(late.amount, late.currency)
+        late.refundAmount !== undefined && late.currency
+          ? formatCurrencyAmount(late.refundAmount, late.currency)
           : "the money";
       return {
         title: "Your reserved time ran out",

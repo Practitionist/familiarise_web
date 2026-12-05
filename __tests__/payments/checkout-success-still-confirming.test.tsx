@@ -398,8 +398,8 @@ describe("checkout-success terminal states", () => {
 
   // Each answer is what the status route returns on Postgres (late-capture-status-answer.db.test.ts).
   describe("a payment that lands after its hold expired", () => {
-    const HOLD_EXPIRED_COPY =
-      "Your reserved time ran out before the payment arrived. If your bank took ₹1,500.00, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.";
+    const holdExpiredCopy = (took: string) =>
+      `Your reserved time ran out before the payment arrived. If your bank took ${took}, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.`;
 
     it("keeps polling past the expired row until the capture lands, then says the refund is coming", async () => {
       const fetchMock = jest
@@ -420,7 +420,7 @@ describe("checkout-success terminal states", () => {
       await step(1500);
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(container.textContent).toContain(HOLD_EXPIRED_COPY);
+      expect(container.textContent).toContain(holdExpiredCopy("the money"));
       expect(container.textContent).toContain("Refund pending");
       expect(container.textContent).not.toMatch(
         /slot was taken|someone else|being confirmed|failed/i,
@@ -429,35 +429,49 @@ describe("checkout-success terminal states", () => {
 
     it.each([
       [
-        "a replaced-order tombstone that names no booking",
+        "a replaced-order tombstone whose refund is not made yet",
         LATE_CAPTURE_ANSWERS.onTombstoneRefundPending,
+        "the money",
         "Refund pending",
       ],
       [
         "a booking whose refund the gateway still holds",
-        LATE_CAPTURE_ANSWERS.onBookingRefundPending,
+        LATE_CAPTURE_ANSWERS.onBookingRefundHeld,
+        "₹1,500.00",
+        "Refund pending",
+      ],
+      [
+        "a ₹1,200 capture on a ₹1,500 order",
+        LATE_CAPTURE_ANSWERS.onBookingPartCaptureHeld,
+        "₹1,200.00",
         "Refund pending",
       ],
       [
         "a refund the gateway settled",
         LATE_CAPTURE_ANSWERS.onBookingRefunded,
+        "₹1,500.00",
         "Refunded",
       ],
-    ])("%s reads the hold-expired card", async (_case, answer, statusText) => {
-      const fetchMock = jest.fn().mockResolvedValue(verifyAnswer(200, answer));
-      global.fetch = fetchMock as unknown as typeof fetch;
+    ])(
+      "%s reads the hold-expired card",
+      async (_case, answer, took, statusText) => {
+        const fetchMock = jest
+          .fn()
+          .mockResolvedValue(verifyAnswer(200, answer));
+        global.fetch = fetchMock as unknown as typeof fetch;
 
-      await act(async () => {
-        root.render(<CheckoutSuccessPage />);
-      });
-      await step(0);
+        await act(async () => {
+          root.render(<CheckoutSuccessPage />);
+        });
+        await step(0);
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(container.textContent).toContain(HOLD_EXPIRED_COPY);
-      expect(container.textContent).toContain(statusText);
-      expect(container.textContent).not.toMatch(
-        /slot was taken|being confirmed|failed/i,
-      );
-    });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain(holdExpiredCopy(took));
+        expect(container.textContent).toContain(statusText);
+        expect(container.textContent).not.toMatch(
+          /slot was taken|being confirmed|failed/i,
+        );
+      },
+    );
   });
 });

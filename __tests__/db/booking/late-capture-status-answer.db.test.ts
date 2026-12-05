@@ -65,34 +65,41 @@ async function lapsedRequest() {
 }
 
 /** The gateway took the ₹1,500 after the expiry sweep closed the order. */
-async function captureLate(orderId: string, metadata: Record<string, string>) {
+async function captureLate(
+  orderId: string,
+  metadata: Record<string, string>,
+  capturedPaise = 150_000,
+) {
   await handlePaymentSuccess(
     orderId,
     metadata,
-    150_000,
+    capturedPaise,
     `pay_late_${orderId.slice(-12)}`,
   );
 }
 
-/** The refund door's answer and the Refund row it writes, as the gateway settles it. */
+/** The refund door's answer and the Refund row it writes for the amount it is asked to return. */
 function refundAnswers(paymentId: string, status: "PENDING" | "SUCCEEDED") {
-  refundDoor.refundBookingPayment.mockImplementationOnce(async () => {
-    const refund = await prisma.refund.create({
-      data: {
-        paymentId,
-        amountPaise: 150_000,
+  refundDoor.refundBookingPayment.mockImplementationOnce(
+    async (input: { amountPaise?: number }) => {
+      const amountPaise = input.amountPaise ?? 150_000;
+      const refund = await prisma.refund.create({
+        data: {
+          paymentId,
+          amountPaise,
+          status,
+          refundId: `rfnd_${paymentId.slice(0, 12)}`,
+          paymentGateway: "RAZORPAY",
+        },
+      });
+      return {
+        refundId: refund.id,
+        amountRefundedPaise: amountPaise,
+        rail: "CARD",
         status,
-        refundId: `rfnd_${paymentId.slice(0, 12)}`,
-        paymentGateway: "RAZORPAY",
-      },
-    });
-    return {
-      refundId: refund.id,
-      amountRefundedPaise: 150_000,
-      rail: "CARD",
-      status,
-    };
-  });
+      };
+    },
+  );
 }
 
 /** The gateway is down when the capture lands, so no refund is made yet. */
@@ -110,7 +117,7 @@ function pageFields(body: Record<string, unknown>) {
     "bookingState",
     "moneyState",
     "refundReason",
-    "amount",
+    "refundAmount",
     "currency",
   ] as const;
   return Object.fromEntries(
@@ -188,8 +195,26 @@ describe("the status poll after a payment lands past its hold", () => {
 
     const { body } = await poll(request.payment!.paymentIntent);
 
+    expect(pageFields(body)).toEqual(LATE_CAPTURE_ANSWERS.onBookingRefundHeld);
+  }, 30_000);
+
+  it("names the amount the gateway took, not the order's, when the two differ", async () => {
+    const request = await lapsedRequest();
+    expect((await cleanupExpiredApprovalPendingPayments()).errors).toEqual([]);
+    refundAnswers(request.payment!.id, "PENDING");
+    await captureLate(
+      request.payment!.paymentIntent,
+      request.captureMetadata,
+      120_000,
+    );
+
+    const { body } = await poll(request.payment!.paymentIntent);
+
+    expect(refundDoor.refundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ amountPaise: 120_000 }),
+    );
     expect(pageFields(body)).toEqual(
-      LATE_CAPTURE_ANSWERS.onBookingRefundPending,
+      LATE_CAPTURE_ANSWERS.onBookingPartCaptureHeld,
     );
   }, 30_000);
 
