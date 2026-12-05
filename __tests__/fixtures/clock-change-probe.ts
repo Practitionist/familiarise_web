@@ -6,6 +6,7 @@
 import { projectPattern, seriesStartsFrom } from "@/lib/booking/class-pattern";
 import {
   firstCycleWindow,
+  planEndOf,
   planWeekStartsAt,
   subscriptionEntitlement,
   weeksPlanEndOf,
@@ -74,5 +75,11 @@ export function clockChangeProbe() {
       (first) => iso(seriesStartsFrom(new Date(first), 1, 2, "Europe/London")),
     ),
     santiagoWeek: santiagoWeek(),
+    // A months plan bought at the first 01:30 London has on Fri 25 Sep 2026.
+    londonPlanEnd: planEndOf(
+      new Date("2026-09-25T00:30:00.000Z"),
+      1,
+      "Europe/London",
+    ).toISOString(),
   };
 }

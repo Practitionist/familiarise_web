@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { formatInTimeZone } from "date-fns-tz";
 
 import { projectPattern, seriesStartsFrom } from "@/lib/booking/class-pattern";
+import { planEndOf } from "@/lib/booking/entitlement";
 
 import { santiagoWeek } from "../fixtures/clock-change-probe";
 
@@ -47,6 +48,8 @@ const EXPECTED = {
     nextWeek: "2026-09-06T04:00:00.000Z",
     nextBatch: 1,
   },
+  // One month on lands on Sun 25 Oct's repeated 01:30: the first one (BST).
+  londonPlanEnd: "2026-10-25T00:30:00.000Z",
 };
 
 function probeOn(zone: string): unknown {
@@ -111,4 +114,14 @@ it.each(EXPECTED.londonPicked)(
 
 it("ends a paid plan's week where the plan, the calendar and checkout end it", () => {
   expect(santiagoWeek()).toEqual(EXPECTED.santiagoWeek);
+});
+
+it("ends a months plan on the first of a repeated wall time", () => {
+  expect(
+    planEndOf(
+      new Date("2026-09-25T00:30:00.000Z"),
+      1,
+      "Europe/London",
+    ).toISOString(),
+  ).toBe(EXPECTED.londonPlanEnd);
 });
