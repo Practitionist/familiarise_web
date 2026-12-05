@@ -25,7 +25,9 @@ through the zone's own rules, so a New York Monday 09:00–12:00 row is
 rule, and the generator applies it in one place:
 
 - **Spring forward.** A local time that does not exist (New York 02:30 on
-  2026-03-08) is skipped for that date. It is never shifted to 03:30.
+  2026-03-08) is skipped for that date. It is never shifted to 03:30. A class
+  session at that time does move to 03:30; the two rules differ on purpose (see
+  [class patterns and plan weeks](#class-patterns-and-plan-weeks)).
 - **Fall back.** A local time that occurs twice (New York 01:30 on 2026-11-01)
   resolves to its first occurrence, 05:30Z.
 
@@ -122,6 +124,13 @@ so the server, a browser in Los Angeles and a host in Kolkata get the same
 instant. This is the JavaScript Temporal default ("compatible") and the
 iCalendar rule for a local date-time, so calendar invites agree with it.
 
+**Availability and class sessions differ on a time that does not exist, on
+purpose.** Take New York at 02:30 on Sun 2026-03-08, which the clocks skip. An
+expert's weekly hours that start at 02:30 offer nothing at 02:30 that night: the
+time is skipped and never shifted. A class session set for Sundays at 02:30 is
+held at 03:30 EDT (07:30Z) that night, because learners already bought it. On a
+repeated time both take the first occurrence.
+
 - **A time that does not exist moves forward by the gap, and the session is
   held.** A New York class on Sundays at 02:30 meets at 03:30 EDT (07:30Z) on
   2026-03-08 and at 02:30 EDT (06:30Z) the Sunday after. The class keeps its
@@ -141,13 +150,16 @@ iCalendar rule for a local date-time, so calendar invites agree with it.
   repeats. Checkout's first window (`firstCycleWindow`), the allocator's week
   (`subscriptionEntitlement`), the week reminder (`planWeekStartsAt`), a weeks
   plan's end (`weeksPlanEndOf`) and the calendar's day bounds (`dayRangeBounds`)
-  all use it. Example: a Santiago plan bought on Sun 2026-08-30 ends its first
+  all use it, as do the day and week spans the cap messages print
+  (`schedulingDayBucket`, `schedulingWeekBucket`), Home's "today" and "this
+  month" (`homeBoundaries`) and the chat search's day (`parseSearchDays`). Example: a Santiago plan bought on Sun 2026-08-30 ends its first
   week where Sun 2026-09-06 begins, 04:00Z (01:00 -03; local 00:00 is
   skipped), so at 03:15Z a plan with one session left in that week may still
   place it.
 
 `__tests__/booking/clock-change-rules.test.ts` pins every example above and runs
-them on UTC, Los Angeles and Kolkata hosts in child processes.
+them on UTC, Los Angeles and Kolkata hosts in child processes; Home's
+boundaries are pinned in `__tests__/dashboards/home-boundaries-clock-change.test.ts`.
 
 ## Rules for new code
 
