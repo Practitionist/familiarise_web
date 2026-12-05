@@ -2,13 +2,18 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, FileText, Pencil } from "lucide-react";
+import { ExternalLink, FileText, Link2, Pencil } from "lucide-react";
 import { z } from "zod";
 import { DigitalProductCategory, DigitalProductStatus } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { useToast } from "@/hooks/use-toast";
+import {
+  appendExpertShareAttribution,
+  useExpertShareHref,
+} from "@/hooks/useExpertShareHref";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { PlannerSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import type { Tone } from "@/lib/ui/tone";
@@ -49,6 +54,9 @@ const plural = (n: number, one: string, many: string) =>
 export function DigitalProductList({
   consultantId,
 }: Readonly<{ consultantId: string }>) {
+  const { toast } = useToast();
+  // The expert's signed own-link token, carried onto each product page they share.
+  const expertShareHref = useExpertShareHref(consultantId);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
     queryFn: async () => {
@@ -58,6 +66,26 @@ export function DigitalProductList({
         .data;
     },
   });
+
+  const copyShareLink = async (row: ProductRow) => {
+    const href = appendExpertShareAttribution(
+      `/explore/products/${row.slug}`,
+      expertShareHref,
+    );
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${href}`);
+      toast({
+        title: "Link copied",
+        description: `${row.title} — buyers who first buy from you through your link stay on your personal-link fee rate.`,
+      });
+    } catch {
+      toast({
+        title: "Couldn't copy the link",
+        description: "Open the public page and copy it from the address bar.",
+        variant: "destructive",
+      });
+    }
+  };
 
   if (isPending) return <PlannerSkeleton />;
   if (isError) {
@@ -123,16 +151,26 @@ export function DigitalProductList({
                     </Link>
                   </Button>
                   {row.status === "PUBLISHED" && !row.takenDownAt && (
-                    <Button asChild size="sm" variant="ghost">
-                      <Link
-                        href={`/explore/products/${row.slug}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    <>
+                      <Button asChild size="sm" variant="ghost">
+                        <Link
+                          href={`/explore/products/${row.slug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          View page
+                          <ExternalLink className="ml-1 h-3 w-3" aria-hidden />
+                        </Link>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void copyShareLink(row)}
                       >
-                        View page
-                        <ExternalLink className="ml-1 h-3 w-3" aria-hidden />
-                      </Link>
-                    </Button>
+                        <Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                        Share link
+                      </Button>
+                    </>
                   )}
                 </div>
               </CardContent>

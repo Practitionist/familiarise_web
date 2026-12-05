@@ -55,6 +55,17 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   checkoutLimiter: {},
   digitalProductDownloadLimiter: {},
+  getClientIp: () => "203.0.113.1",
+  isBypassableIp: () => false,
+}));
+jest.mock("../../lib/maintenance-edge", () => ({
+  ...jest.requireActual("../../lib/maintenance-edge"),
+  getMaintenanceState: async () => ({
+    phase: "OFF",
+    reason: null,
+    estimatedEnd: null,
+    bypassSecret: null,
+  }),
 }));
 const stageReceipt = jest.fn(async (_tx: unknown, _receipt: unknown) => [
   { staged: { id: "fe_1" } },
@@ -222,6 +233,8 @@ import { GET as download } from "../../app/api/digital-products/[productId]/asse
 import { quoteDigitalProductForBuyer } from "../../lib/payments/pricing/digital-product-price";
 import { attachmentDisposition } from "../../lib/digital-products/storage";
 import { expertShareHref } from "../../lib/referrals/attribution-token";
+import { EXPERT_VIA_COOKIE } from "../../lib/referrals/attribution-token-shape";
+import { middleware } from "../../middleware";
 
 const params = { params: Promise.resolve({ productId: "dp_1" }) };
 const req = (viaToken?: string) =>
@@ -616,6 +629,26 @@ describe("the fee source a paid purchase of an expert's product stores", () => {
       ["FAILED", "OWN_LINK"],
       ["PENDING", "MARKETPLACE"],
     ]);
+  });
+
+  it("prices from a token the middleware kept from a product URL: OWN_LINK on that expert's product, MARKETPLACE on another's, nothing on an organisation's", async () => {
+    const visited = await middleware(
+      new NextRequest(
+        `http://localhost/explore/products/guide-1?via=${via("cp_owner")}`,
+      ),
+    );
+    const carried = visited.cookies.get(EXPERT_VIA_COOKIE)?.value;
+    expect(carried).toBeDefined();
+    expect(await mintedSource(carried)).toBe("OWN_LINK");
+
+    product.consultantProfileId = "cp_other";
+    expect(await mintedSource(carried)).toBe("MARKETPLACE");
+
+    process.env.ENABLE_HOST_ORGS = "true";
+    product.consultantProfileId = null;
+    product.organizationId = "org_a";
+    memberRole.role = "LEARNER";
+    expect(await mintedSource(carried)).toBeNull();
   });
 
   it("stores no source for an organisation's product and never reads the cookie", async () => {

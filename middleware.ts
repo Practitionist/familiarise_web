@@ -350,7 +350,7 @@ function forwardedHeaders(req: NextRequest, clientIp: string): Headers {
 }
 
 export function isExpertShareAttributionPath(pathname: string): boolean {
-  return /^\/explore\/(experts|programs\/plans)\//.test(pathname);
+  return /^\/explore\/(experts|programs\/plans|products)\//.test(pathname);
 }
 
 /** An expert's signed share link: keep the token for checkout, which verifies it. */
