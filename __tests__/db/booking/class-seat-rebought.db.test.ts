@@ -42,8 +42,8 @@ import { buildSupportContext } from "../../../lib/support/context";
 import {
   classSeriesLedgers,
   releasedSeatOwedTx,
+  stampWholeEventRefundsOwed,
 } from "../../../lib/payments/operations/event-refunds";
-import { seriesCancelRefundPaise } from "../../../lib/booking/class-series";
 
 refundOnRowsEachTest();
 
@@ -199,10 +199,20 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
   });
   const rebought = await orderOf(cls, lapsed.userId);
 
-  const ledger = (await classSeriesLedgers(cls.classId)).get(rebought.id);
-  expect(seriesCancelRefundPaise(ledger!, rebought.amount)).toBe(
-    BigInt(PRICE / 2),
+  // The series cancel's own stamp sizes the re-bought seat from the hold it paid.
+  const plans = await prisma.$transaction(async (tx) =>
+    stampWholeEventRefundsOwed(tx, {
+      kind: "class",
+      eventId: cls.classId,
+      reason: "host cancelled",
+      ledgers: await classSeriesLedgers(cls.classId, tx),
+      releasedAt: new Date(),
+    }),
   );
+  expect(plans.get(rebought.id)).toMatchObject({
+    kind: "owe",
+    marker: { amountPaise: PRICE / 2 },
+  });
 
   const owed = await prisma.$transaction((tx) =>
     releasedSeatOwedTx(tx, {

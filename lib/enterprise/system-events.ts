@@ -155,9 +155,13 @@ export async function recordSystemEvent(
   }
 
   // Not awaited: this runs on the webhook critical path, and the row above is the truth.
-  // Fixed fields only; the context stays in Postgres and only its entity id leaves.
+  emitEventTelemetry(params);
+}
+
+/** The telemetry line of a recorded event: fixed fields only; the context stays in Postgres and only its entity id leaves. */
+function emitEventTelemetry(params: RecordSystemEventParams): void {
   void emitTelemetryLog({
-    level: severityToTelemetryLevel(severity),
+    level: severityToTelemetryLevel(params.severity ?? "INFO"),
     message: params.message,
     category: params.category,
     ...(params.organizationId
@@ -167,6 +171,28 @@ export async function recordSystemEvent(
     ...jobRunField(),
     ...entityField(params.context),
   });
+}
+
+/**
+ * {@link recordSystemEvent} for several events on the caller's transaction, in
+ * one insert, each with its telemetry line; a failed insert is rethrown.
+ */
+export async function recordSystemEventsTx(
+  tx: Tx,
+  events: readonly Omit<RecordSystemEventParams, "db" | "strict">[],
+): Promise<void> {
+  if (events.length === 0) return;
+  await tx.systemEvent.createMany({
+    data: events.map((e) => ({
+      organizationId: e.organizationId ?? null,
+      category: e.category,
+      severity: e.severity ?? "INFO",
+      message: e.message,
+      context: withJobRunId(e.context) as Prisma.InputJsonValue,
+      correlationId: e.correlationId ?? null,
+    })),
+  });
+  for (const e of events) emitEventTelemetry(e);
 }
 
 /**

@@ -63,7 +63,10 @@ import {
   isDeadOccurrence,
   liveOccurrenceWhere,
 } from "@/lib/appointments/occurrences";
-import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
+import {
+  classEnrolmentClosesAt,
+  classEnrolmentFrom,
+} from "@/lib/booking/class-enrolment";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -2224,12 +2227,17 @@ async function heldSeatRefusal(
     if (args.paidInsideHold) {
       if (!last) return "the class has no session ahead";
     } else {
-      const enrolment = classEnrolmentFrom({
+      const plan = {
         pricePaise: batch.classPlan.price,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
         sessions,
-        now,
+      };
+      // Checkout's own enrolment rule, judged when the gateway took the money.
+      const closesAt = classEnrolmentClosesAt(plan);
+      const enrolment = classEnrolmentFrom({
+        ...plan,
+        now: closesAt && args.paidAt ? args.paidAt(closesAt) : now,
       });
       if (enrolment.state !== "open") {
         return `enrolment for the class is ${enrolment.state}`;
@@ -2710,6 +2718,7 @@ export async function confirmExistingAppointment(
       now: opts?.now ?? new Date(),
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
+      paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };

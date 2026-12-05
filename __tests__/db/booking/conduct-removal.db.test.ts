@@ -1058,7 +1058,7 @@ describe("the 72-hour deadline", () => {
     expect(again.lapsed).toBe(0);
   });
 
-  it("a ₹1,000 seat with ₹250 refunded at the gateway under no key: nothing is sent, and one item gives a person the facts, a failed ₹100 left out", async () => {
+  it("a ₹1,000 seat removed before the webinar is held, with ₹250 refunded at the gateway under no key: the ₹750 left is sent, a failed ₹100 left out, and no item for a person", async () => {
     const { webinar, userId, payment } = await paidSeat();
     await prisma.refund.createMany({
       data: [
@@ -1085,21 +1085,18 @@ describe("the 72-hour deadline", () => {
       errors: [],
     });
     expect(caseId).toBeTruthy();
-    const sent = await prisma.refund.count({
+    const sent = await prisma.refund.findMany({
       where: { paymentId: payment.id, dedupeKey: { not: null } },
+      select: { amountPaise: true },
     });
-    expect(sent).toBe(0);
-    const items = await prisma.systemEvent.findMany({
-      where: {
-        correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${payment.id}`,
-      },
-      select: { message: true },
-    });
-    expect(items).toHaveLength(1);
-    expect(items[0].message).toContain(
-      "Refunded so far: ₹250.00 under no key.",
-    );
-    expect(items[0].message).toContain("Refundable balance: ₹750.00.");
+    expect(sent.map((r) => Number(r.amountPaise))).toEqual([75_000]);
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${payment.id}`,
+        },
+      }),
+    ).toBe(0);
   });
 
   it("restores a credit-funded seat on the credits rail, under the removal's key", async () => {

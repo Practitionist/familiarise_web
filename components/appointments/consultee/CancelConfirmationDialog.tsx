@@ -19,6 +19,7 @@ import {
   payerSentence,
   FREE_BOOKING_REFUND_LINE,
   refundRailLine,
+  supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
 import {
   CancelRefundPreviewSchema,
@@ -306,12 +307,17 @@ export function CancelConfirmationDialog({
     // entire roster's money.
     if (preview.wholeEvent) {
       const attendees = preview.attendeeCount ?? 0;
-      if (attendees === 0) {
+      const bySupport = preview.supportSeatCount ?? 0;
+      const supportLine = supportDecidedSeatsLine(bySupport, attendees);
+      if (attendees === 0 && bySupport === 0) {
         return (
           <p className="text-muted-foreground text-sm">
             Nobody has paid for a seat yet, so cancelling refunds nothing.
           </p>
         );
+      }
+      if (attendees === 0) {
+        return <p className="text-muted-foreground text-sm">{supportLine}</p>;
       }
       return (
         <p className="text-muted-foreground text-sm">
@@ -327,7 +333,7 @@ export function CancelConfirmationDialog({
               preview.currency,
             )}
           </strong>{" "}
-          in total.
+          in total.{supportLine ? ` ${supportLine}` : ""}
         </p>
       );
     }
@@ -392,7 +398,9 @@ export function CancelConfirmationDialog({
     (preview.paid === false ||
       !!preview.freeBooking ||
       ("expectedPaid" in preview && preview.expectedPaid === false) ||
-      (wholeEvent && (preview.attendeeCount ?? 0) === 0));
+      (wholeEvent &&
+        (preview.attendeeCount ?? 0) === 0 &&
+        (preview.supportSeatCount ?? 0) === 0));
 
   /** What the click binds to: the quote shown, or the unpaid screen of an approval awaiting payment. */
   const shownQuote = (): ShownCancelQuote | undefined => {

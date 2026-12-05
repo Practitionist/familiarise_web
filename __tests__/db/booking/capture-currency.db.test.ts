@@ -5,6 +5,7 @@
  * the reconcile pass) leaves the seat held and unpaid, refunds nothing, writes one finding keyed on the gateway
  * payment id, and takes the order out of the reconcile pass so it is not read again.
  */
+import "./harness-capture-doors";
 import prisma from "../../../lib/prisma";
 import {
   afterWork,
@@ -29,37 +30,6 @@ import {
 import { refundOnRowsEachTest } from "./harness-refunds";
 import { NOT_INR_CAPTURE_MARKER } from "../../../lib/payments/webhooks/unapplied-capture";
 import { sessionUser } from "./harness-edges";
-
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("./harness-webhook").razorpayClientMock(),
-);
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
-);
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
-);
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
-);
 
 import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
 import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";

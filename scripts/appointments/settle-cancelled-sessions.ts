@@ -341,8 +341,7 @@ async function settleOne(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
 ): Promise<boolean> {
-  // #1569 — a cancelled parent refunded every undelivered session, this one
-  // included (seriesCancelRefundPaise); refunding it again would over-pay.
+  // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
   const madeUp = await prisma.appointmentOccurrence.findFirst({

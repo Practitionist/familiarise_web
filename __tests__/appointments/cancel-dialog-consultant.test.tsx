@@ -123,3 +123,42 @@ it("names the plan, not a placeholder audience, when a host cancels a group sess
   );
   expect(screen.queryByText(/Enrolled learners/)).toBeNull();
 });
+
+it("tells the host which seats our support team decides when the whole event is cancelled", async () => {
+  respond(200, {
+    ...QUOTE,
+    estimatedRefundPaise: 1_200_000,
+    prorated: false,
+    fundingRail: null,
+    hoursUntilNextSession: null,
+    wholeEvent: true,
+    attendeeCount: 2,
+    supportSeatCount: 1,
+  });
+  openAsConsultant();
+  const line = await screen.findByText(/Cancelling this event refunds all/);
+  expect(line).toHaveTextContent("2 attendees");
+  expect(line).toHaveTextContent("12,000");
+  expect(line).toHaveTextContent(
+    "Our support team decides the refund for 1 more attendee",
+  );
+});
+
+it("with nobody else refunded, support decides the refund for the one seat, with no 'more'", async () => {
+  respond(200, {
+    ...QUOTE,
+    estimatedRefundPaise: 0,
+    prorated: false,
+    fundingRail: null,
+    hoursUntilNextSession: null,
+    wholeEvent: true,
+    attendeeCount: 0,
+    supportSeatCount: 1,
+  });
+  openAsConsultant();
+  const line = await screen.findByText(/Our support team decides the refund/);
+  expect(line).toHaveTextContent(
+    "Our support team decides the refund for 1 attendee,",
+  );
+  expect(line).not.toHaveTextContent("more");
+});

@@ -5,7 +5,7 @@
  * delivered; the incident voids session 3.
  */
 import "./harness-cancel-route";
-import { randomUUID } from "node:crypto";
+import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "./harness";
 import {
@@ -16,19 +16,7 @@ import {
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { banLearner, sweepOwed } from "./harness-ban";
 
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
-  isStreamConfigured: () => false,
-}));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
-}));
-
-import { enumerateIncident } from "../../../lib/booking/platform-incidents";
+import { declareIncident } from "./harness-release-doors";
 import {
   INCIDENT_REFUND_KEY_PREFIX,
   INCIDENT_UNDATED_SEAT_PREFIX,
@@ -74,36 +62,6 @@ const completes = (occurrenceId: string) =>
     where: { id: occurrenceId },
     data: { completionStatus: "COMPLETED" },
   });
-
-/** Declares an incident over [from, to] and walks it as a run two hours later would. */
-async function declareIncident(from: Date, to: Date, userId: string) {
-  const incident = await prisma.platformIncident.create({
-    data: {
-      startsAt: from,
-      endsAt: to,
-      reason: `db tier ${randomUUID()}`,
-      declaredByUserId: userId,
-    },
-  });
-  const failures: unknown[] = [];
-  const walk = () =>
-    enumerateIncident(
-      incident,
-      {
-        limit: 10,
-        pastDeadline: () => false,
-        now: new Date(Date.now() + 2 * HOUR_MS),
-      },
-      {
-        voided: 0,
-        remediesCreated: 0,
-        failed: (_id, error) => failures.push(error),
-      },
-    );
-  expect(await walk()).toBe(true);
-  expect(failures).toEqual([]);
-  return { incidentId: incident.id, walk };
-}
 
 const incidentRefundsOn = (paymentId: string) =>
   prisma.refund.findMany({
