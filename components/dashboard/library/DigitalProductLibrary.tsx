@@ -72,6 +72,7 @@ export function DigitalProductLibrary({
                   productId={product.productId}
                   files={product.files}
                   removed={product.removed}
+                  sections={product.sections}
                   free={product.free}
                   refundable={product.refundable}
                 />
