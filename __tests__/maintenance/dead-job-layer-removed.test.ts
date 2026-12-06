@@ -1,0 +1,42 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The job registry (lib/cron/cleanup-registry.ts) is the only entry layer for a
+ * background job. These pins fail if a CLI wrapper, a GITHUB_OUTPUT step
+ * writer or a Prisma disconnect export comes back.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(__dirname, "../..");
+const read = (relative: string): string =>
+  fs.readFileSync(path.join(root, relative), "utf8");
+
+describe("dead job layer stays deleted", () => {
+  const scripts = (
+    JSON.parse(read("package.json")) as { scripts: Record<string, string> }
+  ).scripts;
+
+  it("package.json has no db:migrate against the shared database", () => {
+    expect(scripts["db:migrate"]).toBeUndefined();
+  });
+
+  it("package.json has no CLI script for a registry job", () => {
+    expect(scripts["scripts:cleanup-abandoned-payments"]).toBeUndefined();
+    expect(scripts["scripts:release-earnings"]).toBeUndefined();
+  });
+
+  it("the two job cores have no direct-run tail", () => {
+    for (const file of [
+      "scripts/payments/cleanup-abandoned-payments.ts",
+      "scripts/earnings/release-earnings.ts",
+    ]) {
+      expect(read(file)).not.toContain("process.argv[1]");
+      expect(read(file)).not.toContain("runAllCleanupTasks");
+      expect(read(file)).not.toContain("runReleaseTask");
+    }
+  });
+});

@@ -36,8 +36,6 @@
     "postinstall": "prisma generate",
     "scripts:analyze": "npm run build:analyze && npx tsx scripts/utils/analyze-bundle.ts",
     "scripts:test-bucket": "npx tsx tests/typescript/test-bucket-creation.ts",
-    "scripts:cleanup-abandoned-payments": "npx tsx scripts/payments/cleanup-abandoned-payments.ts",
-    "scripts:release-earnings": "npx tsx scripts/earnings/release-earnings.ts",
     "test:race": "npx tsx tests/typescript/race-conditions/master-runner.ts",
     "test:race:parallel": "npx tsx tests/typescript/race-conditions/master-runner.ts parallel",
     "start": "next start",
