@@ -133,6 +133,7 @@ function mockMatches(where: Record<string, unknown>): boolean {
 jest.mock("../../lib/prisma", () => {
   const product = {
     findUnique: async () => ({ ...mockProduct }),
+    findUniqueOrThrow: async () => ({ ...mockProduct }),
     findFirst: async ({ where }: { where: Record<string, unknown> }) =>
       mockMatches(where) ? { ...mockProduct } : null,
     findMany: async () => [],
@@ -201,6 +202,13 @@ jest.mock("../../lib/prisma", () => {
     digitalProductPurchase: {
       groupBy: async () => [],
       findFirst: async () => null,
+    },
+    digitalProductPriceChange: {
+      findFirst: async () => null,
+      createMany: async () => {
+        mockWrites.push("priceChange");
+        return { count: 1 };
+      },
     },
   };
   const tx = { ...db, $executeRaw: async () => 1 };

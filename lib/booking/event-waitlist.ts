@@ -574,9 +574,9 @@ function notifiableWhere(
 /**
  * A seat on this event may have freed: inside the releasing transaction, flip
  * every eligible waiter to NOTIFIED in one compare-and-set and stage their
- * bells. The query count is the same for one waiter or two hundred. Pass a
- * `now` captured outside any retry so a retried transaction re-stages the
- * same keys.
+ * bells. The query count is the same for one waiter or two hundred. Pass the
+ * releasing transaction's own instant: an aborted attempt's writes roll back
+ * with it, so only the committed attempt's bells and keys remain.
  */
 export async function stageSeatOpenedNotices(
   tx: Tx,

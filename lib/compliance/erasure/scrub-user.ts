@@ -75,6 +75,8 @@ import type { Prisma } from "@prisma/client";
 import type { Db, PrismaLike } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
+  purgeExpertSurfaces,
+  purgeOrgSurfaces,
   purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -1000,6 +1002,50 @@ export function hasMoneyInFlight(counts: MoneyInFlight): boolean {
   return Object.values(counts).some((n) => n > 0);
 }
 
+/** What the public pages show of a user: their expert page, organisation pages and reviews. */
+export type PublicFootprint = {
+  profileId: string | null;
+  orgSlugs: string[];
+  hasReviews: boolean;
+};
+
+/** Read while the profile and membership rows still exist; the soft-delete scrub keeps them, a hard delete does not. */
+export async function readPublicFootprint(
+  db: Db,
+  userId: string,
+): Promise<PublicFootprint> {
+  const profile = await db.consultantProfile?.findFirst?.({
+    where: { userId },
+    select: { id: true },
+  });
+  const memberships =
+    (await db.membership?.findMany?.({
+      where: { userId },
+      select: { organization: { select: { slug: true } } },
+    })) ?? [];
+  const reviewCount =
+    (await db.consultantReview?.count?.({
+      where: {
+        OR: [
+          { consulteeProfile: { userId } },
+          { consultantProfile: { userId } },
+        ],
+      },
+    })) ?? 0;
+  return {
+    profileId: profile?.id ?? null,
+    orgSlugs: memberships.map((m) => m.organization.slug),
+    hasReviews: reviewCount > 0,
+  };
+}
+
+/** After the erasure commits: one purge for the expert, programs, product, review and organisation surfaces that showed the user. */
+export function purgePublicFootprint(footprint: PublicFootprint): void {
+  if (footprint.hasReviews) purgeReviewSurfaces(footprint.profileId);
+  else if (footprint.profileId) purgeExpertSurfaces(footprint.profileId);
+  if (footprint.orgSlugs.length > 0) purgeOrgSurfaces(...footprint.orgSlugs);
+}
+
 // #780 — extended client, not bare PrismaClient, so the itx client passed to
 // dispatchWebhookEvent satisfies PrismaLike.
 export async function scrubUser(
@@ -1514,17 +1560,9 @@ export async function scrubUser(
   );
   vendorFailures.push(...notificationFailures);
 
-  // Last, so a purge failure cannot skip the steps above: cached testimonials carry the reviewer's and expert's names.
-  const reviewCount =
-    (await prisma.consultantReview?.count?.({
-      where: {
-        OR: [
-          { consulteeProfile: { userId } },
-          { consultantProfile: { userId } },
-        ],
-      },
-    })) ?? 0;
-  if (reviewCount > 0) purgeReviewSurfaces();
+  // Last, so a purge failure cannot skip the steps above. The scrub has committed: the profile
+  // is soft-deleted and the memberships erased, so the pages that showed this user are cleared now.
+  purgePublicFootprint(await readPublicFootprint(prisma, userId));
 
   return {
     scrubbed: true,

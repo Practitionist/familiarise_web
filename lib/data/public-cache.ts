@@ -26,8 +26,18 @@ import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
 const EXPERTS_DIRECTORY = "/explore/experts";
 const ORGANISATIONS_DIRECTORY = "/explore/enterprise/organisations";
 const PROGRAMS_DIRECTORY = "/explore/programs";
-/** Next data-cache tag of the curated program sections and topic counts. */
+/** Next data-cache tag of the explore Programs readers (lib/data/explore-programs.ts, the page's level and language facets). */
 const PROGRAMS_TAG = "programs";
+
+/**
+ * A class or webinar plan, or something its explore card shows, changed: create,
+ * edit, publish, visibility, archive, restore, delete, cover image, schedule or
+ * accepted co-host. Clears every explore Programs data entry, so those readers
+ * can hold long windows. Call after the write commits.
+ */
+export function purgeProgramSurfaces(): void {
+  revalidateTag(PROGRAMS_TAG);
+}
 
 /**
  * A consultant entered, left, or changed on the public surfaces — verification
@@ -43,8 +53,8 @@ export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
   revalidateTag("experts");
   // Product cards carry the creator's name and avatar.
   revalidateTag(PUBLIC_PRODUCTS_TAG);
-  // A verification flip shows or hides the expert's programs (getCuratedPrograms, tag programs).
-  revalidateTag(PROGRAMS_TAG);
+  // A verification flip shows or hides the expert's programs.
+  purgeProgramSurfaces();
   revalidatePath("/");
   revalidatePath(EXPERTS_DIRECTORY);
   revalidatePath(PROGRAMS_DIRECTORY);

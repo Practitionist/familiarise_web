@@ -93,6 +93,7 @@ function HeldProducts({ products }: Readonly<{ products: LibraryProduct[] }>) {
                     : {
                         files: product.files,
                         removed: product.removed,
+                        sections: product.sections,
                         free: product.free,
                         refundable: product.refundable,
                       }

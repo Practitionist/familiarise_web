@@ -25,7 +25,9 @@ through the zone's own rules, so a New York Monday 09:00–12:00 row is
 rule, and the generator applies it in one place:
 
 - **Spring forward.** A local time that does not exist (New York 02:30 on
-  2026-03-08) is skipped for that date. It is never shifted to 03:30.
+  2026-03-08) is skipped for that date. It is never shifted to 03:30. A class
+  session at that time does move to 03:30; the two rules differ on purpose (see
+  [class patterns and plan weeks](#class-patterns-and-plan-weeks)).
 - **Fall back.** A local time that occurs twice (New York 01:30 on 2026-11-01)
   resolves to its first occurrence, 05:30Z.
 
@@ -112,6 +114,102 @@ file other than the writers mentions `utcOffsetMinutes`.
   minutes never decide. Neither the browser nor the schema checks the one-hour
   lead; the server's `eventTimeRefusal` does.
 
+## Class patterns and plan weeks
+
+A class session and a plan week are not availability, and they follow a
+different rule on a transition night, because a session the host scheduled
+must still happen that day. Every wall time is resolved through `cellInstant`
+(`lib/time/grid-zone.ts`), which reads the zone's offsets through Intl alone,
+so the server, a browser in Los Angeles and a host in Kolkata get the same
+instant. This is the JavaScript Temporal default ("compatible") and the
+iCalendar rule for a local date-time, so calendar invites agree with it.
+
+**Availability and class sessions differ on a time that does not exist, on
+purpose.** Take New York at 02:30 on Sun 2026-03-08, which the clocks skip. An
+expert's weekly hours that start at 02:30 offer nothing at 02:30 that night: the
+time is skipped and never shifted. A class session set for Sundays at 02:30 is
+held at 03:30 EDT (07:30Z) that night, because learners already bought it. On a
+repeated time both take the first occurrence.
+
+- **A time that does not exist moves forward by the gap, and the session is
+  held.** A New York class on Sundays at 02:30 meets at 03:30 EDT (07:30Z) on
+  2026-03-08 and at 02:30 EDT (06:30Z) the Sunday after. The class keeps its
+  number of sessions and its dates (`projectPattern` in
+  `lib/booking/class-pattern.ts`). A day's sessions are put in time order
+  before the count is taken: with rows at 02:30 and 03:00 on Sun 2027-03-14,
+  03:00 EDT (07:00Z) comes before the moved 02:30 (03:30 EDT, 07:30Z), so a
+  class with one session left takes 03:00.
+- **Two times a skip runs together are shown to the host and never saved.** A
+  collision is two sessions of the pattern whose rows are at least a session
+  length apart on the wall clock but whose sessions overlap once the skipped one
+  moves, whatever their dates. With 30-minute sessions at 02:30 and 03:30 on Sun
+  2027-03-14, both would start at 07:30Z. A skip at midnight carries a session
+  into the next date: Nuuk jumps from Sat 2027-03-27 23:00 to Sunday 00:00, so a
+  Saturday 23:30 row and a Sunday 00:30 row both start at 01:30Z. The projection
+  orders every session by instant across midnight before taking the count, so a
+  Sunday 00:00 row (01:00Z) comes before that Saturday 23:30 (01:30Z).
+  `projectPattern` returns each collision (each session's own date and time as
+  entered, where the moved one lands, and the size of the jump from the zone's
+  offsets) and holds only one of the two. The scheduler
+  (`ClassPatternScheduler`) shows `patternCollisionCopy` and keeps Save off: "On
+  Sun, 14 Mar the clocks go forward an hour, so 2:30 am doesn't exist that day:
+  the 2:30 am session would move to 3:30 am and run into the 3:30 am session.
+  Change one of the two times." on one date, and "The clock change moves the
+  Sat, 27 Mar, 11:30 pm session to Sun, 28 Mar, 12:30 am, where it overlaps the
+  Sun, 28 Mar, 12:30 am session. Change one of the two times." across midnight.
+  Every date and time in the notice comes from the display helpers
+  (`formatDayLabel`, `formatClockTime`, `formatDateTimeLabel` in
+  `lib/time/display.ts`), so it reads like the session list beside it; a wall
+  time is printed at the UTC instant carrying its fields, which gives a time the
+  clocks skip a label too. The zone is not repeated: the scheduler states it. A collision
+  can also happen with neither start moving, when the skipped hour lies between
+  two sessions: Nuuk's Saturday 22:30 (00:30Z) and Sunday 01:00 (02:00Z) are 150
+  minutes apart on the wall clock but 90 apart in time, so two-hour sessions
+  overlap; so do New York's 01:30 EST (06:30Z) and 03:00 EDT (07:00Z) on
+  2027-03-14 with 90-minute sessions. The collision then records both sessions
+  as entered (`kind: "shortened"`) rather than a moved start, and the host reads
+  "The clocks skip an hour between the Sat, 27 Mar, 10:30 pm session and the
+  Sun, 28 Mar, 1:00 am session, so they are closer together than they look and
+  overlap. Change one of the two times." Rows that already overlap on the wall clock
+  (Saturday 22:30 and Sunday 00:00 with two-hour sessions) are not a clock-change
+  collision; the allocator refuses them on Save. If a client sends the same times
+  anyway, manual allocation refuses the repeated half-hour with a 400
+  `VALIDATION_ERROR` ("The same time was picked twice. Pick each time once.")
+  and the series move refuses overlapping times with `EVENT_TIME_INVALID`
+  ("Two of the new times overlap. Space the sessions apart."). The create route
+  places one row per weekday, so it cannot meet a collision.
+- **A time that happens twice means the first one.** A London class on Sundays
+  at 01:30 meets at 00:30Z (01:30 BST) on 2026-10-25, then 01:30Z (GMT) on
+  2026-11-01. A months plan whose end lands on a repeated time ends at its first
+  occurrence (`planEndOf` in `lib/booking/entitlement.ts`). A repeated time
+  cannot cause a collision: taking the first occurrence only moves a session
+  earlier and never off its date, so two rows are never closer than on the wall
+  clock (01:00 and 01:30 on 2026-10-25 start at 00:00Z and 00:30Z; 01:30 and
+  02:00 at 00:30Z and 02:00Z). The same holds where the repeat touches midnight:
+  Santiago repeats Sat 2027-04-03 23:00–24:00, and Saturday 23:30 and Sunday
+  00:00 start at 02:30Z and 04:00Z; Havana repeats Sun 2026-11-01 00:00–01:00,
+  and Saturday 23:30 and Sunday 00:30 start at 03:30Z and 04:30Z.
+- **A first session the expert picked is kept exactly as picked.** The class
+  create route builds the series with `seriesStartsFrom`, which keeps the picked
+  instant as session 1 even when it is the second 01:30 (01:30Z on 2031-10-26),
+  and resolves the rest of the series by the two rules above.
+- **A plan week runs from the first instant of its first day to the first
+  instant of the day after its seventh.** `dayStartInstant` gives that instant:
+  the transition itself where midnight is skipped, the first midnight where it
+  repeats. Checkout's first window (`firstCycleWindow`), the allocator's week
+  (`subscriptionEntitlement`), the week reminder (`planWeekStartsAt`), a weeks
+  plan's end (`weeksPlanEndOf`) and the calendar's day bounds (`dayRangeBounds`)
+  all use it, as do the day and week spans the cap messages print
+  (`schedulingDayBucket`, `schedulingWeekBucket`), Home's "today" and "this
+  month" (`homeBoundaries`) and the chat search's day (`parseSearchDays`). Example: a Santiago plan bought on Sun 2026-08-30 ends its first
+  week where Sun 2026-09-06 begins, 04:00Z (01:00 -03; local 00:00 is
+  skipped), so at 03:15Z a plan with one session left in that week may still
+  place it.
+
+`__tests__/booking/clock-change-rules.test.ts` pins every example above and runs
+them on UTC, Los Angeles and Kolkata hosts in child processes; Home's
+boundaries are pinned in `__tests__/dashboards/home-boundaries-clock-change.test.ts`.
+
 ## Rules for new code
 
 1. Project a weekly row only through `weeklyRowIntervalsInRange`,
@@ -121,6 +219,9 @@ file other than the writers mentions `utcOffsetMinutes`.
    `weeklyRowLocalColumns` with the offset the UTC minutes were derived with), and
    carry all five through any path that recreates rows.
 3. Refuse a row without local columns and report it once per call; never per row.
+4. Resolve a class session time or a plan boundary only through `cellInstant`
+   or `dayStartInstant`, never through `fromZonedTime` or a host-local `Date`,
+   whose answer on a transition night depends on the machine's own zone.
 
 ## Deprecated & Superseded Approaches
 
@@ -132,6 +233,11 @@ file other than the writers mentions `utcOffsetMinutes`.
 - **The non-IST drift warning.** Weekly saves outside Asia/Kolkata used to report
   a Sentry warning as the signal that this work was due. It was removed with the
   flip.
+- **Host-zone resolution of class and plan times.** Class patterns, plan-week
+  boundaries and months plan ends were resolved with `fromZonedTime`, so a
+  skipped time landed an hour early (New York 02:30 became 01:30 EST), a
+  repeated time depended on the host's own zone, and a skipped midnight closed
+  a plan week on the previous evening. Replaced by `cellInstant`.
 - **Today's offset for the local columns.** The dual-write derived the local
   columns from the save-time offset, while the editor converted on 1970-01-01,
   which stored the wrong local hour for DST zones saved in summer.

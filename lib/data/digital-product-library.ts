@@ -7,6 +7,7 @@ import {
   type BuyerFile,
   type RemovedBuyerFile,
 } from "@/lib/digital-products/buyer-files";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import {
   buyerReviewState,
   type BuyerReviewState,
@@ -32,6 +33,8 @@ export interface LibraryProduct extends BuyerReviewState {
   files: BuyerFile[];
   /** Files the buyer had that the creator removed. */
   removed: RemovedBuyerFile[];
+  /** The product's sections in order; the list shows only those holding a file. */
+  sections: ProductSectionHeading[];
 }
 
 /** Every product the user holds a SUCCEEDED purchase of, newest purchase first. */
@@ -39,6 +42,7 @@ export async function readDigitalProductLibrary(
   userId: string,
 ): Promise<LibraryProduct[]> {
   const purchases = await prisma.digitalProductPurchase.findMany({
+    relationLoadStrategy: "join",
     where: { buyerId: userId, status: "SUCCEEDED" },
     orderBy: { createdAt: "desc" },
     take: 200,
@@ -71,7 +75,11 @@ export async function readDigitalProductLibrary(
   const views = await readBuyerFiles(purchases);
   return purchases.map(
     ({ id, createdAt, amountPaise, firstDownloadedAt, product }) => {
-      const { files, removed } = views.get(id) ?? { files: [], removed: [] };
+      const { files, removed, sections } = views.get(id) ?? {
+        files: [],
+        removed: [],
+        sections: [],
+      };
       return {
         purchaseId: id,
         productId: product.id,
@@ -91,6 +99,7 @@ export async function readDigitalProductLibrary(
         updated: files.some((f) => f.badge !== null),
         files,
         removed,
+        sections,
         ...buyerReviewState(
           product.reviews[0] ?? null,
           firstDownloadedAt !== null,

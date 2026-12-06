@@ -9,7 +9,7 @@ import {
   type ProductsQuery,
 } from "@/lib/explore/products-query";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
-import { productPriceLabel } from "@/lib/digital-products/price-label";
+import { ProductCardPrice } from "@/components/digital-products/StruckPrice";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { RatingBadge } from "@/components/digital-products/reviews/StarRating";
 
@@ -101,7 +101,12 @@ export async function ProductsGrid({
                   <span className="flex items-center gap-2">
                     {product.rating && <RatingBadge rating={product.rating} />}
                     <span className="font-semibold text-primary">
-                      {productPriceLabel(product.pricePaise, gstRegistered)}
+                      <ProductCardPrice
+                        pricePaise={product.pricePaise}
+                        struckPricePaise={product.struckPricePaise}
+                        struckUntil={product.struckUntil}
+                        gstRegistered={gstRegistered}
+                      />
                     </span>
                   </span>
                 </div>

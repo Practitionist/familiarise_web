@@ -5,6 +5,8 @@ const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
 export const DIGITAL_PRODUCT_MAX_FILES = 20;
+/** Sections per product; a product holds at most 20 files, so never more headings than files. */
+export const DIGITAL_PRODUCT_MAX_SECTIONS = 20;
 
 interface DigitalProductCaps {
   /** One file; the column's CHECK `digital_product_asset_size_cap` allows up to 2 GiB. */
@@ -50,6 +52,12 @@ export function maxFileBytesFor(mimeType: string): number {
 export const DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES = 100 * MB;
 /** Razorpay's ₹1 order floor; CHECK `digital_product_price_free_or_min_paid` enforces free or at least this. */
 export const DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE = 100;
+/** A struck-through earlier price is the lowest of this many days before a reduction, which the publication must span. */
+export const PRIOR_PRICE_LOOKBACK_DAYS = 30;
+/** Days a struck-through earlier price stays shown after the reduction. */
+export const STRUCK_PRICE_SHOWN_DAYS = 30;
+/** Newest price rows a public reader loads; a history cut short before the window shows no struck price. */
+export const PRICE_HISTORY_READ_LIMIT = 50;
 
 /** Lifetime of the presigned PUT a creator uploads one file with. */
 export const DIGITAL_PRODUCT_UPLOAD_URL_TTL_SECONDS = 15 * 60;

@@ -66,6 +66,8 @@ export class ApiResponseError extends Error {
   readonly fromServerBody: boolean;
   /** The parsed error body, for routes whose envelope carries extra fields. */
   readonly body?: unknown;
+  /** True when the body was cut, unparseable or not JSON, so the status is all that arrived. */
+  readonly bodyUnreadable: boolean;
 
   constructor(
     message: string,
@@ -76,6 +78,7 @@ export class ApiResponseError extends Error {
       retryAfterMs?: number;
       fromServerBody?: boolean;
       body?: unknown;
+      bodyUnreadable?: boolean;
     },
   ) {
     super(message);
@@ -86,6 +89,7 @@ export class ApiResponseError extends Error {
     this.retryAfterMs = init.retryAfterMs;
     this.fromServerBody = init.fromServerBody ?? false;
     this.body = init.body;
+    this.bodyUnreadable = init.bodyUnreadable ?? false;
   }
 }
 
@@ -99,12 +103,17 @@ export const OUTCOME_UNKNOWN_MESSAGE =
   "The server didn't answer in time, so this may still have gone through. Check your dashboard before retrying.";
 
 /**
- * A 5xx with no sentence from the route: an edge 502/504 page or a function
- * crash, either of which can land before or after the commit. A 5xx that
- * carries the route's own sentence is the route's answer and stays as is.
+ * No answer at all (fetch rejects with a TypeError), an answer whose body could not be read at
+ * any status, or a 5xx with no sentence from the route: any of them can land before or after the
+ * commit. A route's own readable answer is its answer, and an abort is the page's own doing.
  */
-export function isOutcomeUnknown(error: ApiResponseError): boolean {
-  return error.status >= 500 && !error.fromServerBody;
+export function isOutcomeUnknown(error: unknown): boolean {
+  if (error instanceof ApiResponseError) {
+    return (
+      error.bodyUnreadable || (error.status >= 500 && !error.fromServerBody)
+    );
+  }
+  return error instanceof TypeError;
 }
 
 /** #1716 — 401 is reserved for a session that really ended; say so. */
@@ -191,6 +200,7 @@ export async function requireJsonResponse(
         retryAfterMs: retryAfterMsFromHeaders(res.headers),
         fromServerBody: envelope.error !== undefined,
         body: raw === JSON_PARSE_FAILED ? undefined : raw,
+        bodyUnreadable: raw === JSON_PARSE_FAILED || !isJsonResponse(res),
       },
     );
   }
@@ -201,7 +211,7 @@ export async function requireJsonResponse(
     // `null` payload; the caller needs the status to react correctly.
     throw new ApiResponseError(
       `${fallbackError} (HTTP ${res.status}, malformed JSON response)`,
-      { status: res.status },
+      { status: res.status, bodyUnreadable: true },
     );
   }
 
@@ -210,7 +220,7 @@ export async function requireJsonResponse(
     // page wearing a success status. Neither is an answer this caller can use.
     throw new ApiResponseError(
       `${fallbackError} (HTTP ${res.status}, non-JSON response)`,
-      { status: res.status },
+      { status: res.status, bodyUnreadable: true },
     );
   }
 

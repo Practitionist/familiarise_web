@@ -7,7 +7,10 @@
  * lookup: an entitled buyer of an archived product gets its real title, and
  * anyone else hits notFound() before the page reads anything further.
  */
-const mockViewer = { id: null as string | null };
+const mockViewer = {
+  id: null as string | null,
+  consultantProfileId: undefined as string | undefined,
+};
 const mockLookup = jest.fn();
 const mockQuote = jest.fn();
 const mockEntitlement = jest.fn();
@@ -20,7 +23,7 @@ jest.mock("next/navigation", () => ({
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("../../lib/auth-server", () => {
   const viewerSession = async () =>
-    mockViewer.id ? { user: { id: mockViewer.id } } : null;
+    mockViewer.id ? { user: { ...mockViewer } } : null;
   return { getSession: viewerSession, getOptionalSession: viewerSession };
 });
 jest.mock("../../lib/data/digital-products-public", () => ({
@@ -88,6 +91,7 @@ const archived = {
   category: "DOCUMENT",
   fileCount: 1,
   files: [],
+  sections: [],
   slug: "workbook-1a2b",
   title: "Workbook",
   subtitle: "Sub",
@@ -137,4 +141,44 @@ it("tells a refunded buyer about the refund and still offers the product", async
   expect(propsOf(page, "ProductPurchasePanel")).toMatchObject({
     viewer: { kind: "buyer", refundedAt: "2026-11-02T09:00:00.000Z" },
   });
+});
+
+it("quotes the struck earlier price for a buyer as the current one is quoted, and shows none to the owner", async () => {
+  // ₹500 now, cut from ₹800; the quote adds 18% GST.
+  mockLookup.mockResolvedValue({
+    ...archived,
+    pricePaise: 50_000,
+    struckPricePaise: 80_000,
+    struckUntil: "2026-12-05T00:00:00.000Z",
+  });
+  mockQuote.mockImplementation(
+    async ({ pricePaise }: { pricePaise: number }) => ({
+      basePaise: pricePaise,
+      taxPaise: (pricePaise * 18) / 100,
+      totalPaise: (pricePaise * 118) / 100,
+    }),
+  );
+  mockEntitlement.mockResolvedValue(null);
+  mockViewer.id = "buyer_2";
+  const page = await DigitalProductPage({ params });
+  expect(propsOf(page, "ProductPurchasePanel")).toMatchObject({
+    quote: { totalPaise: 59_000 },
+    earlierTotalPaise: 94_400,
+    earlierUntil: "2026-12-05T00:00:00.000Z",
+  });
+  expect(mockQuote).toHaveBeenCalledWith({
+    pricePaise: 80_000,
+    buyerId: "buyer_2",
+  });
+
+  mockQuote.mockClear();
+  mockViewer.consultantProfileId = "cp_owner";
+  const own = await DigitalProductPage({ params });
+  expect(propsOf(own, "ProductPurchasePanel")).toMatchObject({
+    viewer: { kind: "owner" },
+    earlierTotalPaise: null,
+    earlierUntil: null,
+  });
+  expect(mockQuote).toHaveBeenCalledTimes(1);
+  mockViewer.consultantProfileId = undefined;
 });

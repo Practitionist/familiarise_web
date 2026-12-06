@@ -576,9 +576,11 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
         },
         {
           name: "description",
-          kind: "textarea",
+          kind: "markdown",
           label: "Description",
           placeholder: "What is inside, who it is for and how to use it.",
+          description:
+            "Select text and press a button to format it. Buyers see bold, italics, headings, lists and links.",
           required: true,
           span: 6,
         },
@@ -605,7 +607,7 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
           label: "Price (₹)",
           currencyName: "priceCurrency",
           description:
-            "Use ₹0 to give it away; buyers still sign in to claim it.",
+            "Use ₹0 to give it away; buyers still sign in to claim it. After you lower the price of a product that has been on sale for 30 days, buyers see the earlier price struck through for 30 days.",
           required: true,
           span: 3,
         },
