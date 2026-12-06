@@ -400,7 +400,7 @@ export function ClassPatternScheduler({
             role="alert"
             className="border-t px-3 py-2 text-xs text-destructive"
           >
-            {patternCollisionCopy(collision, zone)}
+            {patternCollisionCopy(collision)}
           </p>
         )}
         {short && (

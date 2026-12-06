@@ -165,8 +165,124 @@ export function clockChangeCollisions() {
   };
 }
 
+/** Rows given as [weekday, minutes], projected from `startDate` as `{ starts, collisions }`. */
+function rowsFrom(
+  zone: string,
+  startDate: string,
+  rows: [number, number][],
+  count: number,
+  sessionMinutes = 30,
+) {
+  const { starts, collisions } = projectPattern(
+    {
+      startDate,
+      rows: rows.map(([weekday, startMinutes]) => ({ weekday, startMinutes })),
+      zone,
+    },
+    { count, sessionMinutes },
+  );
+  return {
+    starts: iso(starts),
+    collisions: collisions.map(({ at, ...rest }) => ({
+      ...rest,
+      at: at.toISOString(),
+    })),
+  };
+}
+
+/**
+ * Nuuk skips Sat 27 Mar 2027 23:00–24:00: a Saturday 23:30 row moves to Sunday
+ * 00:30 (01:30Z), after a Sunday 00:00 row (01:00Z).
+ */
+export function midnightReorder() {
+  const rows: [number, number][] = [
+    [6, 23 * 60 + 30],
+    [0, 0],
+  ];
+  return {
+    one: rowsFrom("America/Nuuk", "2027-03-27", rows, 1).starts,
+    two: rowsFrom("America/Nuuk", "2027-03-27", rows, 2).starts,
+  };
+}
+
+/** Nuuk's Saturday 23:30 and Sunday 00:30 rows, which the skip lands together. */
+export function midnightCollision() {
+  const rows: [number, number][] = [
+    [6, 23 * 60 + 30],
+    [0, 30],
+  ];
+  return {
+    two: rowsFrom("America/Nuuk", "2027-03-27", rows, 2),
+    one: rowsFrom("America/Nuuk", "2027-03-27", rows, 1),
+  };
+}
+
+/** Saturday 23:30 and an early Sunday row where the clocks go back around midnight. */
+export function midnightAutumn() {
+  return {
+    santiago: rowsFrom(
+      "America/Santiago",
+      "2027-04-03",
+      [
+        [6, 23 * 60 + 30],
+        [0, 0],
+      ],
+      2,
+    ),
+    havana: rowsFrom(
+      "America/Havana",
+      "2026-10-31",
+      [
+        [6, 23 * 60 + 30],
+        [0, 30],
+      ],
+      2,
+    ),
+  };
+}
+
+/** Rows on either side of a skipped hour, neither inside it. */
+export function shortenedNight() {
+  return {
+    nuuk: rowsFrom(
+      "America/Nuuk",
+      "2027-03-27",
+      [
+        [6, 22 * 60 + 30],
+        [0, 60],
+      ],
+      2,
+      120,
+    ),
+    newYork: rowsFrom(
+      "America/New_York",
+      "2027-03-14",
+      [
+        [0, 90],
+        [0, 180],
+      ],
+      2,
+      90,
+    ),
+    nuukWallOverlap: rowsFrom(
+      "America/Nuuk",
+      "2027-03-27",
+      [
+        [6, 22 * 60 + 30],
+        [0, 0],
+      ],
+      2,
+      120,
+    ),
+  };
+}
+
 export function clockChangeProbe() {
   return {
+    shortenedNight: shortenedNight(),
+    midnightCollision: midnightCollision(),
+    midnightAutumn: midnightAutumn(),
+    midnightReorder: midnightReorder(),
     clockChangeCollisions: clockChangeCollisions(),
     springReorder: springReorder(),
     searchDaySpans: searchDaySpans(),
