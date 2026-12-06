@@ -154,6 +154,7 @@ How the pricing levers combine on one order: the list price, discount codes, the
 - [pricing/01-one-order-pipeline.md](./pricing/01-one-order-pipeline.md) - The five slots, the "never" rules and the worked ₹1,000 example
 - [pricing/02-coupons-and-early-bird.md](./pricing/02-coupons-and-early-bird.md) - Target design for host-funded coupons and the early-bird price
 - [pricing/03-roadmap.md](./pricing/03-roadmap.md) - Pricing items with priority and phase
+- [2026-12-05-discount-codes-seller-and-platform-funded.md](./decisions/2026-12-05-discount-codes-seller-and-platform-funded.md) - Accepted: seller-funded and platform-funded discount codes, how each is priced, stored, invoiced and counted, and what is built for digital products first
 
 ---
 
