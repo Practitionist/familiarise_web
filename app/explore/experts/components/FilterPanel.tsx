@@ -502,8 +502,7 @@ function FilterPanelImpl({
               </span>
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground/70 leading-tight">
-              Prices shown in INR. Final price may vary based on your region and
-              payment method.
+              Prices are in INR.
             </p>
           </div>
         </div>

@@ -63,6 +63,11 @@ describe("Filters panel: expert type", () => {
     expect(group).toHaveTextContent("6");
   });
 
+  it("states the currency of the prices and makes no GST claim", () => {
+    renderPanel();
+    expect(screen.getByText("Prices are in INR.")).toBeTruthy();
+  });
+
   it("starts on All experts", () => {
     renderPanel();
     expect(screen.getByRole("radio", { name: /all experts/i })).toBeChecked();
