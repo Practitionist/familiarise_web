@@ -5,7 +5,6 @@
 import redis from "@/lib/redis";
 import { z } from "zod";
 import { REDIS_KEYS } from "@/lib/maintenance-keys";
-import { flushJobSentry } from "@/lib/observability/job-sentry";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
 
@@ -108,32 +107,6 @@ function blockingPhaseFor(
     return "DEGRADED";
   }
   return null;
-}
-
-export async function abortIfMaintenance(jobName: string): Promise<void> {
-  const phase = await readMaintenancePhase(jobName);
-  if (phase === null) throw new MaintenanceUnavailableError();
-  const blocking = blockingPhaseFor(phase, jobName);
-
-  if (blocking === "OFFLINE") {
-    console.log(
-      `[${jobName}] Maintenance mode is OFFLINE — skipping job to protect DB during migration`,
-    );
-  } else if (blocking === "DEGRADED") {
-    console.log(
-      `[${jobName}] Maintenance mode is DEGRADED — skipping financial job to protect payment integrity`,
-    );
-  } else {
-    if (phase === "DEGRADED") {
-      console.log(
-        `[${jobName}] Maintenance mode is DEGRADED — proceeding (non-financial job)`,
-      );
-    }
-    return;
-  }
-
-  await flushJobSentry();
-  process.exit(0);
 }
 
 export async function assertNotInMaintenance(jobName: string): Promise<void> {

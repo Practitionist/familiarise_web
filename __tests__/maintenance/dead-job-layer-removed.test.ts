@@ -71,4 +71,11 @@ describe("dead job layer stays deleted", () => {
     );
     expect(offenders).toEqual([]);
   });
+
+  it("abortIfMaintenance is gone while the other maintenance readers stay", () => {
+    const source = read("lib/maintenance-cron.ts");
+    expect(source).not.toContain("abortIfMaintenance");
+    expect(source).toContain("export async function assertNotInMaintenance");
+    expect(source).toContain("readMaintenancePhase");
+  });
 });
