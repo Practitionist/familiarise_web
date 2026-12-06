@@ -45,7 +45,7 @@ const mockSessionsLeft = jest.fn(
 const mockSeat = {
   events: [] as { webinarId: string | null; classId: string | null }[],
   upcoming: 0,
-  amountPaise: 800_000,
+  amount: 800_000,
   /** The seat's price before credits and discounts. */
   listPaise: 800_000,
   paymentIntent: "order_seat",
@@ -94,8 +94,8 @@ const mockTx = {
   payment: {
     // Answers the lookup's own filter, as the database would.
     findFirst: jest.fn(
-      async ({ where }: { where: { amount?: { gt: number } } }) =>
-        where.amount && mockSeat.amount <= where.amount.gt
+      async ({ where }: { where: { amountPaise?: { gt: number } } }) =>
+        where.amountPaise && mockSeat.amount <= where.amountPaise.gt
           ? null
           : {
               id: "pay-seat",
@@ -488,7 +488,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     Object.assign(mockSeat, {
       events: [{ webinarId: null, classId: "cls-1" }],
       upcoming: 1,
-      amountPaise: 800_000,
+      amount: 800_000,
       listPaise: 800_000,
       paymentIntent: "order_seat",
       totalSessions: 8,
@@ -524,7 +524,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
   it("a webinar that has not ended: the seat is refunded in full", async () => {
     learnerIsBanned({
       events: [{ webinarId: "web-1", classId: null }],
-      amountPaise: 100_000,
+      amount: 100_000,
       totalSessions: null,
       sessionsPurchased: null,
       occurrences: daily(1, 2 * DAY),

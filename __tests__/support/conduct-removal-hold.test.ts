@@ -24,7 +24,11 @@ import { holdSeatEarningsTx } from "@/lib/support/conduct-removal-case";
 const NOW = new Date("2026-11-19T10:00:00.000Z");
 
 function txFor(opts: {
-  payment: { amount: number; originalAmount: number; paymentIntent: string };
+  payment: {
+    amountPaise: number;
+    originalAmount: number;
+    paymentIntent: string;
+  };
   holdEvents: { kind: "HOLD_APPLIED" | "HOLD_RELEASED" }[];
 }) {
   const events: unknown[] = [];
@@ -98,7 +102,7 @@ it("a removal joining a case that already holds the payment logs no second hold"
 
 it("a free seat has no earnings to hold, so nothing is held or logged", async () => {
   const { tx, events } = txFor({
-    payment: { amount: 0, originalAmount: 0, paymentIntent: "free_1" },
+    payment: { amountPaise: 0, originalAmount: 0, paymentIntent: "free_1" },
     holdEvents: [],
   });
   await expect(hold(tx)).resolves.toBe(false);

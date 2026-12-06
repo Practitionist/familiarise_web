@@ -477,7 +477,10 @@ it("resumes an order already minted with the code without reading the code again
     },
   );
 
-  expect(reusable).toMatchObject({ id: "pay-open", amount: priced.amount });
+  expect(reusable).toMatchObject({
+    id: "pay-open",
+    amountPaise: priced.amount,
+  });
   expect(supersede).toEqual([]);
   expect(tx.discountCode.findUnique).not.toHaveBeenCalled();
   expect(tx.$executeRaw).not.toHaveBeenCalled();

@@ -124,7 +124,7 @@ const state = {
   rows: [] as { id: string; completionStatus: string; seatsSettledAt: null }[],
   undecided: 0,
   refunds: [] as { amountPaise: number; status: string }[],
-  payment: { amount: 120_000, paymentIntent: "order_1" },
+  payment: { amountPaise: 120_000, paymentIntent: "order_1" },
   /** Referral credit the plan's payment still holds consumed. */
   creditStillUsed: 50_000,
   /** When set, the stored-end cohort is this list, paged by its keyset. */
@@ -266,7 +266,7 @@ beforeEach(() => {
   state.undecided = 0;
   state.unsentRemedy = null;
   state.refunds = [];
-  state.payment = { amount: 120_000, paymentIntent: "order_1" };
+  state.payment = { amountPaise: 120_000, paymentIntent: "order_1" };
   state.creditStillUsed = 50_000;
   state.cohort = null;
   state.waiting = new Set();
@@ -433,7 +433,7 @@ it("a fully delivered plan completes with nothing owed", async () => {
 describe("a plan paid wholly in referral credit", () => {
   beforeEach(() => {
     state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
-    state.payment = { amount: 0, paymentIntent: "free_1730000000_abc" };
+    state.payment = { amountPaise: 0, paymentIntent: "free_1730000000_abc" };
   });
 
   it("with nothing delivered, restores the whole credit under the plan-end key", async () => {

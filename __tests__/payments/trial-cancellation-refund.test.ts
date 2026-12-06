@@ -151,7 +151,7 @@ const USER_ID = "user-1";
 /** ₹1,000 trial, sitting well outside any cancellation window. */
 const paidTrial = {
   id: PAYMENT_ID,
-  amount: BigInt(100_000),
+  amountPaise: BigInt(100_000),
   refunds: [],
   disputes: [],
 };

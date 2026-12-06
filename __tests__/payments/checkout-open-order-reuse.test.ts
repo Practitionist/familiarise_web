@@ -757,7 +757,7 @@ describe("#1220-triage — reuse gates", () => {
   });
 
   test("amount parity gate: a stale frozen total is superseded, not resumed", async () => {
-    const row = openSibling({ amount: 80_000 }); // coupon changed since mint
+    const row = openSibling({ amountPaise: 80_000 }); // coupon changed since mint
     const { reusable, supersede } = await findReusablePendingOrderPayment(
       gateDb([row]) as never,
       {

@@ -260,7 +260,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
 
     expect(mockPaymentFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.not.objectContaining({ amount: expect.anything() }),
+        where: expect.not.objectContaining({ amountPaise: expect.anything() }),
       }),
     );
   });
@@ -268,7 +268,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
   it("a `free_` payment with a NON-zero amount is a mixed payment, not a credit restore", async () => {
     // Both halves of the predicate are load-bearing: this one settles on the
     // money arm, and the credits rail would refuse it with INVALID_AMOUNT.
-    givenPayment({ ...creditFundedTrial, amount: BigInt(50_000) });
+    givenPayment({ ...creditFundedTrial, amountPaise: BigInt(50_000) });
     mockAppointmentFindUnique.mockResolvedValue(startingInHours(72));
 
     const quote = await quoteTrialRefund({

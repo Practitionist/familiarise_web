@@ -76,7 +76,7 @@ function turnoverDb(sums: {
     payment: {
       aggregate: async (args: { where: unknown }) => {
         wheres.push(args.where);
-        return { _sum: { amount: sums.charged, taxAmount: 0 } };
+        return { _sum: { amountPaise: sums.charged, taxAmount: 0 } };
       },
     },
     referralCreditUsage: {

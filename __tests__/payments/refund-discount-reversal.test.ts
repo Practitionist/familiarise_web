@@ -199,7 +199,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
   // A member overage carved after the booking journal: Dr DISCOUNT / Cr WALLET.
   const carve = async () => {
     legs[0].amountPaise -= DISCOUNT;
-    payment.amount -= DISCOUNT;
+    payment.amountPaise -= DISCOUNT;
     await postLedgerTxn(txDouble(tx), {
       idempotencyKey: "overage-carve-credit:ev-1",
       kind: "OVERAGE_MEMBER",

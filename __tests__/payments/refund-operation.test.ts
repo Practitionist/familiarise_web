@@ -587,7 +587,7 @@ function seedSinglePartyWalletPayment({
   orgEarningsStatus = "PENDING" as const,
 }: Partial<{
   paymentId: string;
-  amountPaise: number;
+  amount: number;
   consultantSharePaise: number;
   orgShare: number;
   platformFeePaise: number;
@@ -602,7 +602,7 @@ function seedSinglePartyWalletPayment({
 }>) {
   state.payments.set(paymentId, {
     id: paymentId,
-    amount,
+    amountPaise: amount,
     originalAmount: amount,
     // #812 — realistic payments always carry taxAmount (0 here); omitting it made
     // the refund posting's gstRev NaN and the (now-blocking) ledger reject it.
@@ -663,7 +663,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockCreateGatewayRefund.mockResolvedValue({
     refundId: "rfnd_gw_1",
-    amountPaise: 0,
+    amount: 0,
     currency: "INR",
     status: "SUCCEEDED",
   });
@@ -941,7 +941,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(mockCreateGatewayRefund).toHaveBeenCalledTimes(1);
     expect(mockCreateGatewayRefund).toHaveBeenCalledWith({
       paymentIntentId: "pay_intent_seed",
-      amountPaise: 10000,
+      amount: 10000,
       reason: "customer request",
       // The Phase-1 reservation id doubles as the gateway idempotency key, so a
       // retry replays the original refund instead of debiting the payer twice.
@@ -964,7 +964,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     // every-refund path, not an edge case.
     mockCreateGatewayRefund.mockResolvedValueOnce({
       refundId: "rfnd_gw_meta",
-      amountPaise: 10000,
+      amount: 10000,
       currency: "INR",
       status: "SUCCEEDED",
       metadata: { reason: "customer request", gw_key: "gw_val" },
@@ -989,7 +989,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     seedSinglePartyWalletPayment({});
     mockCreateGatewayRefund.mockResolvedValueOnce({
       refundId: "",
-      amountPaise: 10000,
+      amount: 10000,
       currency: "INR",
       status: "PENDING",
     });
@@ -1090,7 +1090,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     seedSinglePartyWalletPayment({});
     mockCreateGatewayRefund.mockResolvedValueOnce({
       refundId: "rfnd_gw_slow",
-      amountPaise: 10000,
+      amount: 10000,
       currency: "INR",
       status: "PENDING",
     });
@@ -1132,7 +1132,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     seedSinglePartyWalletPayment({});
     mockCreateGatewayRefund.mockResolvedValueOnce({
       refundId: "rfnd_gw_declined",
-      amountPaise: 10000,
+      amount: 10000,
       currency: "INR",
       status: "FAILED",
     });
@@ -1159,7 +1159,7 @@ describe("refundPayment — M1 gateway wiring", () => {
 describe("refundPayment — partial 50% refund proportional split", () => {
   it("splits proportional, leaves earnings non-REFUNDED", async () => {
     seedSinglePartyWalletPayment({
-      amountPaise: 10000,
+      amount: 10000,
       consultantSharePaise: 8000,
       orgShare: 1000,
     });
@@ -1464,7 +1464,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
   function seedInvoiceFundedPayment(amount = 10000) {
     state.payments.set("pay-inv", {
       id: "pay-inv",
-      amount,
+      amountPaise: amount,
       originalAmount: amount,
       taxAmount: 0,
       currency: "INR",
@@ -1519,7 +1519,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
     state.refunds.push({
       id: "r-1",
       paymentId: "pay-inv",
-      amountPaise: 4000,
+      amount: 4000,
       status: "SUCCEEDED",
       refundId: "rfnd_1",
     });
@@ -1550,14 +1550,14 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
       {
         id: "r-1",
         paymentId: "pay-inv",
-        amountPaise: 4000,
+        amount: 4000,
         status: "SUCCEEDED",
         refundId: "rfnd_1",
       },
       {
         id: "r-2",
         paymentId: "pay-inv",
-        amountPaise: 6000,
+        amount: 6000,
         status: "SUCCEEDED",
         refundId: "rfnd_2",
       },
@@ -1596,7 +1596,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
     state.refunds.push({
       id: "r-gateway",
       paymentId: "pay-1",
-      amountPaise: 10000,
+      amount: 10000,
       status: "SUCCEEDED",
       refundId: "rfnd_xyz",
     });
@@ -1831,7 +1831,7 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
     state.refunds.push({
       id: "r-fv",
       paymentId: "pay-fv",
-      amountPaise: 11800,
+      amount: 11800,
       status: "SUCCEEDED",
       refundId: "rfnd_fv",
     });

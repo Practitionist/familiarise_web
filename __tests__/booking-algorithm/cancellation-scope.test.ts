@@ -85,7 +85,7 @@ function subscriptionRow() {
   return {
     id: WRAPPER,
     cancellationPolicy: null,
-    payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+    payment: [{ id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] }],
     occurrences: [
       {
         startsAt: hoursFromNow(-48),
@@ -187,7 +187,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(30),
@@ -209,7 +211,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(-5),
@@ -244,7 +248,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: releasedStart,
@@ -270,7 +276,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(-5),
@@ -297,7 +305,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
@@ -315,7 +325,9 @@ describe("resolveBookingRefundContext", () => {
       cancellationPolicy: policyRow("policy-paid", [
         { hoursBefore: 48, refundBps: 9_000 },
       ]),
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
@@ -329,7 +341,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
@@ -395,8 +409,8 @@ describe("resolveBookingRefundContext", () => {
       id: WRAPPER,
       cancellationPolicy: null,
       payment: [
-        { id: "pay-1", amount: 100_000, refunds: [], disputes: [] },
-        { id: "pay-2", amount: 40_000, refunds: [], disputes: [] },
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+        { id: "pay-2", amountPaise: 40_000, refunds: [], disputes: [] },
       ],
       occurrences: [],
     });
@@ -418,7 +432,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
@@ -435,8 +451,8 @@ describe("resolveBookingRefundContext", () => {
       id: WRAPPER,
       cancellationPolicy: null,
       payment: [
-        { id: "pay-a", amount: 10_000, refunds: [], disputes: [] },
-        { id: "pay-b", amount: 10_000, refunds: [], disputes: [] },
+        { id: "pay-a", amountPaise: 10_000, refunds: [], disputes: [] },
+        { id: "pay-b", amountPaise: 10_000, refunds: [], disputes: [] },
       ],
       occurrences: [],
     });
@@ -452,7 +468,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: "appt-c1",
       cancellationPolicy: null,
-      payment: [{ id: "pay-c", amount: 250_000, refunds: [], disputes: [] }],
+      payment: [
+        { id: "pay-c", amountPaise: 250_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(5),

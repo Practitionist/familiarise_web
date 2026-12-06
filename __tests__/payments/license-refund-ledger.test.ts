@@ -319,7 +319,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
           payoutId: "cpo-1",
           payout: {
             status: "COMPLETED",
-            amountPaise: CONSULTANT_SHARE,
+            amount: CONSULTANT_SHARE,
             tdsDeducted: 70_000,
             clawbackInitiatedAt: null,
           },

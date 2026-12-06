@@ -58,7 +58,7 @@ const mockPayments = [
   },
   {
     id: "pay-1to1",
-    amount: 50_000,
+    amountPaise: 50_000,
     appointmentId: "appt-1to1",
     user: { name: "Asha Rao" },
     appointment: {

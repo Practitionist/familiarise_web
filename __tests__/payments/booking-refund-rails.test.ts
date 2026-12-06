@@ -579,7 +579,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
 
     expect(mockNotifyRefundProcessed.mock.calls[0][1]).toMatchObject({
-      amountPaise: 40_000,
+      amount: 40_000,
     });
     expect(mockStageRefundProcessedEmail.mock.calls[0][1]).toMatchObject({
       amountPaise: 40_000,

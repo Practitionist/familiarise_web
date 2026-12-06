@@ -230,7 +230,7 @@ it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1
       sessionsPurchased: i % 4 === 0 ? null : 10,
     };
     expect(ledgers.get(p.id)).toEqual(
-      await seatLedger(fifty.db, seat, p.amount),
+      await seatLedger(fifty.db, seat, p.amountPaise),
     );
   }
 });
@@ -335,7 +335,7 @@ describe("stampClassEndRefundsOwed on the completing transaction", () => {
   const card = (id: string, amount: number, extra?: Partial<SeatRow>) => ({
     id,
     userId: `u-${id}`,
-    amount,
+    amountPaise: amount,
     paymentIntent: `order_${id}`,
     refunds: [],
     sessionsPurchased: 10,

@@ -404,7 +404,7 @@ describe("#773 multi-party booking journal", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amountPaise: 99_999,
+        amount: 99_999,
         originalAmount: 99_999,
         taxAmount: 0,
       }),

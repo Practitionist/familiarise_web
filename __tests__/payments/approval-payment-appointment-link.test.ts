@@ -330,7 +330,7 @@ describe("approval mint threads appointmentId (#1181)", () => {
     const created = mockedPaymentCreate.mock.calls[0][0].data;
     expect(created.appointmentId).toBe(APPT_CUID);
     expect(created.paymentStatus).toBe(PaymentStatus.PENDING);
-    expect(created.amount).toBe(TAXED_PLAN_PAISE);
+    expect(created.amountPaise).toBe(TAXED_PLAN_PAISE);
   });
 
   it("omits the metadata key entirely when there is no appointment yet", async () => {
@@ -412,7 +412,7 @@ describe("a request is charged its agreed price", () => {
     await createApprovalPaymentIntent(mintParams());
 
     // ₹4,000 agreed plus 18% GST, while the plan now lists ₹5,000.
-    expect(mockedPaymentCreate.mock.calls[0][0].data.amount).toBe(472_000);
+    expect(mockedPaymentCreate.mock.calls[0][0].data.amountPaise).toBe(472_000);
   });
 });
 
@@ -941,7 +941,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
       gstRegime: "REGISTERED",
     });
     expect(derived).toMatchObject({
-      amountPaise: 0,
+      amount: 0,
       originalAmount: 0,
       taxAmount: 0,
     });

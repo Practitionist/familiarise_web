@@ -777,7 +777,7 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
     ...over,
   });
   const credits = (refunds: Payment["refunds"]) =>
-    paid(refunds, { amount: 0, paymentIntent: "free_1" });
+    paid(refunds, { amountPaise: 0, paymentIntent: "free_1" });
 
   const CASES: [string, Payment[], boolean][] = [
     ["a full refund", [paid([refund(50_000)])], false],

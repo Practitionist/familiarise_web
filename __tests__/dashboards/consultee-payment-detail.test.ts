@@ -168,7 +168,7 @@ describe("the detail page when nothing was charged", () => {
   };
 
   it("a ₹0 payment says Free once and offers no charge dispute", async () => {
-    const { detail, html } = await page({ amount: 0, originalAmount: 0 });
+    const { detail, html } = await page({ amountPaise: 0, originalAmount: 0 });
     expect(detail.moneyState.label).toBe("Free");
     expect(html.split(">Free<")).toHaveLength(2);
     expect(html).not.toContain("Problem with this charge");

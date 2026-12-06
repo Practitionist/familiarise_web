@@ -366,7 +366,7 @@ describe("maker and checker", () => {
   });
 
   it("prices a split remedy cumulatively, so the second-admin threshold still applies", async () => {
-    mockStore.payment.amount = 10_000_000;
+    mockStore.payment.amountPaise = 10_000_000;
     mockStore.recommendations = [
       recommendation({ amountPaise: 1_000_000 }),
       recommendation({

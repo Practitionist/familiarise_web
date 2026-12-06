@@ -215,7 +215,7 @@ const paymentEntity = {
   fee: 1180,
   tax: 180,
   id: PAY,
-  amountPaise: AMOUNT,
+  amount: AMOUNT,
   currency: "INR",
   status: "captured",
   order_id: ORDER,
@@ -243,7 +243,7 @@ const refundProcessedEvent = () =>
       entity: {
         id: "rfnd_1",
         payment_id: PAY,
-        amountPaise: 20_000,
+        amount: 20_000,
         currency: "INR",
         status: "processed",
         notes: {},
@@ -256,7 +256,7 @@ const disputeEvent = (suffix: "created" | "won", status: string) =>
       entity: {
         id: "disp_1",
         payment_id: PAY,
-        amountPaise: AMOUNT,
+        amount: AMOUNT,
         currency: "INR",
         status,
         reason_code: "fraud",
