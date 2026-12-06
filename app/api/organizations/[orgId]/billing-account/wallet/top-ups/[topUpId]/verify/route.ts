@@ -116,7 +116,7 @@ export async function POST(
       return NextResponse.json({ status: "pending" satisfies TopUpStatus });
     }
     notes = gatewayPayment.notes;
-    capturedAmountPaise = gatewayPayment.amount;
+    capturedAmountPaise = gatewayPayment.amountPaise;
     capturedCurrency = gatewayPayment.currency;
   } catch (fetchError) {
     Sentry.captureException(fetchError, {

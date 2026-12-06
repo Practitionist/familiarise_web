@@ -141,7 +141,7 @@ export async function GET(
       skip: (pagination.page - 1) * pagination.pageSize,
     }),
     // The roll-up replaces the old aggregate + groupBy pair. Those summed
-    // `Payment.amount`, which is now the wrong number — the payable figure is
+    // `Payment.amountPaise`, which is now the wrong number — the payable figure is
     // net of refunds, and no Prisma aggregate spans the two tables. It reads
     // three scalars per row over the same filtered set the groupBy already
     // scanned.

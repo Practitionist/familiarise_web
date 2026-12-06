@@ -200,7 +200,7 @@ export async function rollupOrgInvoiceAccruals(params: {
           };
         }
 
-        // The legs are tax-inclusive (they sum to Payment.amount), so each line
+        // The legs are tax-inclusive (they sum to Payment.amountPaise), so each line
         // carries the tax its booking already posted to GST_PAYABLE.
         const lines = accrued
           .map((p) => {

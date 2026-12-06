@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
         ),
       );
       notes = gatewayPayment.notes;
-      capturedAmountPaise = gatewayPayment.amount;
+      capturedAmountPaise = gatewayPayment.amountPaise;
       capturedCurrency = gatewayPayment.currency;
       // The fetched payment carries only when it started, not when it was captured.
       captureTime = {

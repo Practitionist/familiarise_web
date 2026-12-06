@@ -352,7 +352,7 @@ async function getRazorpayPaymentStatus(
               Object.keys(orderNotes).length > 0
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
-            amountPaise: Number(capturedPayment.amount),
+            amountPaise: Number(capturedPayment.amountPaise),
             currency: z
               .string()
               .optional()

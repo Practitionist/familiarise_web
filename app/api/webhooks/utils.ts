@@ -2049,7 +2049,7 @@ export async function settleWonDispute(
 
 /**
  * LOST / CHARGE_REFUNDED: settle on the lost amount, never above the disputed
- * amount, reversing that fraction of `payment.amount` from every share on
+ * amount, reversing that fraction of `payment.amountPaise` from every share on
  * integers, then release this dispute's hold, so a partial loss leaves the rest
  * payable. A share goes REFUNDED only once its whole amount is reversed.
  * Callers run it once, on the CAS that moves the dispute to its verdict.

@@ -244,7 +244,7 @@ export async function quoteTrialRefund(
       deletedAt: null,
       paymentStatus: PaymentStatus.SUCCEEDED,
       // #1161 — NO `amount: { gt: 0 }` here. That filter made a credit-funded
-      // trial (a `free_` intent, `Payment.amount === 0`) unquotable, so the
+      // trial (a `free_` intent, `Payment.amountPaise === 0`) unquotable, so the
       // cancel dialog read "nothing was paid for this" and `refundCancelledTrial`
       // returned before ever touching the credits rail: the referral credits the
       // buyer spent were consumed and never restored. The filter is exactly the

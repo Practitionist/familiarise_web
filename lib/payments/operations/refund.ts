@@ -172,7 +172,7 @@ import {
 
 export type RefundInput = {
   paymentId: string;
-  /** Defaults to full remaining (Payment.amount − sum(existing refunds)). */
+  /** Defaults to full remaining (Payment.amountPaise − sum(existing refunds)). */
   amountPaise?: number;
   reason: string;
   /** Optional customer-facing reason included in customer refund notifications. */
@@ -1664,7 +1664,7 @@ export async function applyRefundCascade(
     // policy (pending CA sign-off).
     //
     // Skipped when the CAS applied 0. The basis stays booking-level
-    // (`input.amountPaise / payment.amount`): 26Q is filed per payout.
+    // (`input.amountPaise / payment.amountPaise`): 26Q is filed per payout.
     if (earnings.payoutId && reversal.reversedPaise > 0) {
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
@@ -1976,7 +1976,7 @@ export async function applyRefundCascade(
     }
     // #1003 — a LICENSE-funded booking has exactly one leg and it is worth
     // zero (the contract absorbs the cost, so no money moves per booking), yet
-    // `Payment.amount` is the full price. So `legAmounts` comes back empty,
+    // `Payment.amountPaise` is the full price. So `legAmounts` comes back empty,
     // `fundingTotal` is 0, and this whole block used to be skipped — while
     // Steps 6 and 7 above had already reversed the consultant's and the org's
     // share. The booking journal DID post for these: with no funding debit it
@@ -2387,7 +2387,7 @@ export async function mintRefundCreditNote(
     return { creditNoteId: null };
   }
 
-  // The accrual legs are tax-inclusive (they sum to Payment.amount), so the
+  // The accrual legs are tax-inclusive (they sum to Payment.amountPaise), so the
   // reversed slice carries the payment's own tax share.
   const taxShare = (paise: number): number =>
     prorate(paise, payment.taxAmount ?? 0, payment.amountPaise, "round");

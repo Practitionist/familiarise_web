@@ -436,20 +436,20 @@ type OrphanPaymentRow = {
 };
 
 function hasUnrefundedBalance(payment: {
-  amount?: number;
+  amountPaise?: number;
   refunds?: ReadonlyArray<{ amountPaise?: number; amount?: number }>;
 }): boolean {
   if (!Array.isArray(payment.refunds) || payment.refunds.length === 0) {
     return true;
   }
-  if (typeof payment.amount !== "number") {
+  if (typeof payment.amountPaise !== "number") {
     return false;
   }
   const refundedSum = payment.refunds.reduce(
     (sum: number, r) => sum + Number(r.amountPaise ?? r.amount ?? 0),
     0,
   );
-  return refundedSum < payment.amount;
+  return refundedSum < payment.amountPaise;
 }
 
 function orphanPaymentWhere(graceCutoff: Date, windowCutoff: Date) {

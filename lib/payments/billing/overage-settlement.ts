@@ -1039,8 +1039,8 @@ export async function settleFailedMemberOverageAsOrg(
  * nominal price, so the over-cap pass-through (`basePaise`) is already in the
  * platform's hands the moment the transaction commits. When a surcharge applies
  * (`surchargePaise > 0`), the surcharge plus its output GST (`taxPaise`) is
- * debited from the org's wallet and added to the WALLET leg, `Payment.amount`,
- * and `Payment.taxAmount` so the leg-sum invariant (`Σ non-credit legs == Payment.amount`)
+ * debited from the org's wallet and added to the WALLET leg, `Payment.amountPaise`,
+ * and `Payment.taxAmount` so the leg-sum invariant (`Σ non-credit legs == Payment.amountPaise`)
  * and booking ledger stay balanced. The debit journals against the wallet's
  * owner: its own line once the parent's booking journal has posted, else in that journal.
  */

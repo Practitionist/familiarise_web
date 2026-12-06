@@ -97,7 +97,7 @@ export async function settleCheckoutLegs(
   // payment-intent id in `sourceRef` so refund / reconciliation
   // jobs can join back to the gateway txn without scanning the
   // Payment table. `amount` is the post-credit gateway charge,
-  // mirroring the field-level comment on `Payment.amount`, so this
+  // mirroring the field-level comment on `Payment.amountPaise`, so this
   // one leg alone carries the funding identity: the REFERRAL_CREDIT
   // leg `applyCreditsToPayment` writes further down in this same TX
   // is excluded from the sum rather than added to it (#1347).

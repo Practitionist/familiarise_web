@@ -170,7 +170,7 @@ export interface FundingBreakdownEntry {
 /**
  * What each rail carried, merged by wording and in a fixed order. Reversal
  * legs are left to the refund lines. Every entry but REFERRAL_CREDIT and a
- * 0-value LICENSE sums to `Payment.amount` (the payment_legs_sum_to_amount trigger).
+ * 0-value LICENSE sums to `Payment.amountPaise` (the payment_legs_sum_to_amount trigger).
  */
 export function paymentFundingBreakdown(
   legs: ReadonlyArray<{ source: string; amountPaise: PaiseLike }>,
