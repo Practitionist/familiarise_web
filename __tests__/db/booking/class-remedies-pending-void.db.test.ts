@@ -31,7 +31,7 @@ jest.mock("../../../lib/booking/class-series", () => {
 
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 import { skipClassMakeUp } from "../../../lib/booking/class-sessions";
 import {
   confirmSessionOutcome,
@@ -129,13 +129,7 @@ const seatStatus = async (appointmentId: string, userId: string) =>
   ).status;
 
 const leave = (classId: string, userId: string) =>
-  leaveEventSeat({
-    kind: "class",
-    eventId: classId,
-    userId,
-    actorUserId: userId,
-    isSelfLeave: true,
-  });
+  leaveAsShown({ kind: "class", eventId: classId, userId });
 
 const classStatus = async (classId: string) =>
   (await prisma.class.findUniqueOrThrow({ where: { id: classId } })).status;

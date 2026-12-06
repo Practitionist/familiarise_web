@@ -316,12 +316,15 @@ export async function GET(
     // back. It reads only the caller's seat, so it precedes the whole-event
     // cancel authorization, which an attendee never passes.
     const seatEvent = groupEventOf(appointment);
-    if (
-      seatEvent &&
-      new URL(request.url).searchParams.get("scope") === "seat"
-    ) {
+    const searchParams = new URL(request.url).searchParams;
+    if (seatEvent && searchParams.get("scope") === "seat") {
+      // `&mode=exit` quotes the class exit right, the plan its DELETE commits.
+      const exit =
+        seatEvent.kind === "class" && searchParams.get("mode") === "exit";
       return NextResponse.json(
-        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id),
+        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id, {
+          exit,
+        }),
         NO_STORE,
       );
     }
