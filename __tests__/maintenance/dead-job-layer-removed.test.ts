@@ -97,4 +97,14 @@ describe("dead job layer stays deleted", () => {
     expect(exists("app/api/webhooks/directus/route.ts")).toBe(false);
     expect(read(".env.sample")).not.toContain("DIRECTUS_WEBHOOK_SECRET");
   });
+
+  it("only CRON_SECRET authenticates a job caller", () => {
+    const offenders = [
+      ...sourcesUnder("lib"),
+      ...sourcesUnder("app"),
+      ...sourcesUnder("netlify"),
+    ].filter((file) => read(file).includes("VERCEL_CRON_SECRET"));
+    expect(offenders).toEqual([]);
+    expect(read(".env.sample")).not.toContain("VERCEL_CRON_SECRET");
+  });
 });

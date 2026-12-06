@@ -420,7 +420,7 @@ flowchart TD
 
 ## Authentication
 
-All API cleanup endpoints require a bearer token matching the `CRON_SECRET` (or `VERCEL_CRON_SECRET`) environment variable.
+All API cleanup endpoints require a bearer token matching the `CRON_SECRET` environment variable. No other variable is accepted.
 
 **Request format**:
 
@@ -433,7 +433,7 @@ Authorization: Bearer <CRON_SECRET>
 
 ```typescript
 const authHeader = req.headers.get("authorization");
-const cronSecret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+const cronSecret = process.env.CRON_SECRET;
 
 if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
