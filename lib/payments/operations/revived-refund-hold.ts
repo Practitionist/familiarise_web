@@ -104,12 +104,13 @@ export async function holdReleaseForRevivedRefundTx(
         bankFigurePaise: money.bankFigurePaise,
         balancePaise: money.balancePaise,
         late: {
+          refundId: refundRowId,
           refundPaise: Number(refund.amountPaise),
           live:
             refund.status === RefundStatus.SUCCEEDED ? "processed" : "pending",
           at: new Date().toISOString(),
-          releasePaise: held ? (stampedPaise ?? money.balancePaise) : sentPaise,
-          held,
+          failedSince: failedSince.toISOString(),
+          heldPaise: held ? (stampedPaise ?? money.balancePaise) : 0,
         },
       },
       refunds: money.refunds,

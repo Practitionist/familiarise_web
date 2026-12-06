@@ -62,15 +62,12 @@ import {
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
 import { rupees } from "./owed-refund-failure";
-import {
-  purposeRecorded,
-  CLASS_END_UNRECORDED_PREFIX,
-  type PaymentRefund,
-} from "./refund-purpose";
+import { purposeRecorded, CLASS_END_UNRECORDED_PREFIX } from "./refund-purpose";
 import {
   LIVE_REFUND_STATUSES,
   recordSeatShareRowsTx,
-  refundsLine,
+  refundsSoFarLine,
+  type RowRefund,
 } from "./seat-share-row";
 
 /**
@@ -1025,7 +1022,7 @@ type SeatSizing =
   | { kind: "credit"; deliveredHeld: number }
   | {
       kind: "unrecorded";
-      refunds: PaymentRefund[];
+      refunds: RowRefund[];
       undeliveredPaise: number;
       bankFigurePaise: number;
       balancePaise: number;
@@ -1071,12 +1068,13 @@ function sizeReleasedSeatFrom(
     .filter((d) => !disputeAwaitsFigure(d))
     .reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
   // A refund on the payment that does not say what it paid for leaves the share to a person: nothing is stamped or held.
-  const refunds: PaymentRefund[] = own.refunds
+  const refunds: RowRefund[] = own.refunds
     .filter((r) => LIVE_REFUND_STATUSES.has(r.status))
-    .map(({ dedupeKey, amountPaise, metadata }) => ({
+    .map(({ dedupeKey, amountPaise, metadata, status }) => ({
       dedupeKey,
       amountPaise,
       metadata,
+      status,
     }));
   const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
   // With nothing delivered the share is the balance, whatever an earlier refund paid for.
@@ -1229,7 +1227,7 @@ async function classEndSharesTx(
     events.push({
       category: "PAYMENT",
       severity: "WARN",
-      message: `Payment ${payment.id}: class ${classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${heldCount}; scheduled: ${heldCount - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(owedPaise)}. Refunded so far: ${refundsLine(live)}. Refundable balance: ${rupees(balancePaise)}. Work out what is still owed and refund it by hand.`,
+      message: `Payment ${payment.id}: class ${classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${heldCount}; scheduled: ${heldCount - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(owedPaise)}. ${refundsSoFarLine(live)} Refundable balance: ${rupees(balancePaise)}. Work out what is still owed and refund it by hand.`,
       context: {
         paymentId: payment.id,
         classId,

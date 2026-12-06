@@ -15,8 +15,10 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
+import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { rupees } from "./owed-refund-failure";
 import {
+  namesSeatRelease,
   SEAT_SHARE_UNRECORDED_PREFIX,
   type PaymentRefund,
 } from "./refund-purpose";
@@ -32,14 +34,15 @@ export const LIVE_REFUND_STATUSES: ReadonlySet<string> = new Set(
 
 /** A refund that records no purpose and went through after the door that released the seat had read it as failed. */
 const lateRefundSchema = z.object({
+  refundId: z.string(),
   refundPaise: z.number(),
   /** What the gateway said: the refund went through, or is in flight again. */
   live: z.enum(["processed", "pending"]),
   at: z.string(),
-  /** What the release door refunded or stamped for the seat's undelivered sessions. */
-  releasePaise: z.number(),
-  /** The door's refund was still owed, so it was held for the person instead of sent. */
-  held: z.boolean(),
+  /** When it failed: the release door's money after this is what the door sized without it. */
+  failedSince: z.string(),
+  /** The door's stamp cleared for the person instead of sent; 0 when none was. */
+  heldPaise: z.number(),
 });
 
 /** What the row stores; `undeliveredPaise` is the release's own figure, absent on a late refund's row. */
@@ -56,21 +59,91 @@ export const seatShareRowSchema = z.object({
 });
 export type SeatShareRow = z.infer<typeof seatShareRowSchema>;
 
+/** A live refund as a row reads it; its id and time say whether a late refund's release door made it. */
+export type RowRefund = PaymentRefund & {
+  status: string;
+  id?: string;
+  createdAt?: Date;
+};
+
 /** The money the message reads: the payment's live refunds, the bank's figure and the refundable balance. */
 type RowMoney = {
-  refunds: readonly PaymentRefund[];
+  refunds: readonly RowRefund[];
   bankFigurePaise: number;
   balancePaise: number;
 };
 
-/** The refunds of a payment as an operator row lists them. */
-export const refundsLine = (refunds: readonly PaymentRefund[]) =>
+const listed = (refunds: readonly RowRefund[]) =>
   refunds
     .map(
       (r) =>
         `${rupees(Number(r.amountPaise))} under ${r.dedupeKey ?? "no key"}`,
     )
     .join("; ");
+
+/** A payment's live refunds as an operator row lists them: settled, then any still pending at the gateway. */
+export function refundsSoFarLine(refunds: readonly RowRefund[]): string {
+  const settled = refunds.filter((r) => r.status === RefundStatus.SUCCEEDED);
+  const pending = refunds.filter((r) => r.status === RefundStatus.PENDING);
+  const soFar = `Refunded so far: ${settled.length > 0 ? listed(settled) : "nothing"}.`;
+  return pending.length > 0
+    ? `${soFar} Pending at the gateway: ${listed(pending)}.`
+    : soFar;
+}
+
+/** What a late refund's release door paid for the seat's undelivered sessions since it failed, settled and pending. */
+function releaseMoney(
+  row: SeatShareRow,
+  late: NonNullable<SeatShareRow["late"]>,
+  refunds: readonly RowRefund[],
+) {
+  const since = new Date(late.failedSince);
+  const ofRelease = (status: string) =>
+    refunds
+      .filter(
+        (r) =>
+          r.status === status &&
+          r.id !== late.refundId &&
+          r.createdAt !== undefined &&
+          r.createdAt > since,
+      )
+      .reduce(
+        (sum, r) =>
+          sum + refundPaidForPaise(r, row.paymentId, namesSeatRelease),
+        0,
+      );
+  return {
+    settledPaise: ofRelease(RefundStatus.SUCCEEDED),
+    pendingPaise: ofRelease(RefundStatus.PENDING),
+  };
+}
+
+/** The late refund's sentences: what it did, then what the release door held, settled and has pending. */
+function lateRefundSentences(
+  row: SeatShareRow,
+  late: NonNullable<SeatShareRow["late"]>,
+  refunds: readonly RowRefund[],
+): string {
+  const on = formatDateLabel(new Date(late.at), { zone: LAUNCH_TIMEZONE });
+  const went =
+    late.live === "processed"
+      ? `went through on ${on}`
+      : `was back in flight at the gateway on ${on}`;
+  const held =
+    late.heldPaise > 0
+      ? `, so the ${rupees(late.heldPaise)} owed for the seat's undelivered sessions was held and not sent.`
+      : ".";
+  const { settledPaise, pendingPaise } = releaseMoney(row, late, refunds);
+  const settled =
+    settledPaise > 0
+      ? ` ${rupees(settledPaise)} was already refunded for the seat's undelivered sessions.`
+      : "";
+  const pending =
+    pendingPaise > 0
+      ? ` A ${rupees(pendingPaise)} refund for the seat's undelivered sessions is pending at the gateway. Check its final status before issuing another refund.`
+      : "";
+  return `a refund of ${rupees(late.refundPaise)} that had failed when the seat was released (${row.cause}) ${went} and records no purpose${held}${settled}${pending}`;
+}
 
 /** The row's text, from its stored facts and the money as it stands. */
 export function seatShareRowMessage(row: SeatShareRow, money: RowMoney) {
@@ -81,19 +154,15 @@ export function seatShareRowMessage(row: SeatShareRow, money: RowMoney) {
   const earlier = row.firstCause
     ? ` First parked by ${row.firstCause} at ${row.firstParkedAt ?? "an earlier release"}.`
     : "";
-  const facts = `Refunded so far: ${refundsLine(money.refunds)}.`;
-  const tail = `${figure} Refundable balance: ${rupees(money.balancePaise)}.${earlier} Work out what is still owed and refund it by hand.`;
+  const facts = refundsSoFarLine(money.refunds);
   const { late } = row;
+  const closing =
+    late && late.heldPaise > 0
+      ? "Check what is still owed and refund only that amount."
+      : "Work out what is still owed and refund it by hand.";
+  const tail = `${figure} Refundable balance: ${rupees(money.balancePaise)}.${earlier} ${closing}`;
   if (late) {
-    const on = formatDateLabel(new Date(late.at), { zone: LAUNCH_TIMEZONE });
-    const went =
-      late.live === "processed"
-        ? `went through on ${on}`
-        : `was back in flight at the gateway on ${on}`;
-    const release = late.held
-      ? `, so the ${rupees(late.releasePaise)} owed for the seat's undelivered sessions was held and not sent.`
-      : `. ${rupees(late.releasePaise)} was already refunded for the seat's undelivered sessions.`;
-    return `Payment ${row.paymentId}: a refund of ${rupees(late.refundPaise)} that had failed when the seat was released (${row.cause}) ${went} and records no purpose${release} ${facts}${tail}`;
+    return `Payment ${row.paymentId}: ${lateRefundSentences(row, late, money.refunds)} ${facts}${tail}`;
   }
   return `Payment ${row.paymentId}: the seat was released (${row.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. ${facts} Undelivered when released: ${rupees(row.undeliveredPaise ?? 0)}.${tail}`;
 }
@@ -117,7 +186,7 @@ export async function recordSeatShareRowsTx(
   tx: Tx,
   rows: readonly {
     row: Omit<SeatShareRow, "firstCause" | "firstParkedAt">;
-    refunds: readonly PaymentRefund[];
+    refunds: readonly RowRefund[];
   }[],
 ): Promise<void> {
   if (rows.length === 0) return;
@@ -170,6 +239,8 @@ export function paymentMoney(payment: {
     amountPaise: number | bigint;
     status: string;
     metadata?: unknown;
+    id?: string;
+    createdAt?: Date;
   }[];
   disputes: readonly {
     amountPaise: number | bigint;
@@ -177,11 +248,13 @@ export function paymentMoney(payment: {
     deductedAmountPaise: number | bigint | null;
   }[];
 }) {
-  const refunds = payment.refunds.map((r) => ({
+  const refunds: RowRefund[] = payment.refunds.map((r) => ({
+    id: r.id,
     dedupeKey: r.dedupeKey,
     amountPaise: Number(r.amountPaise),
     status: r.status,
     metadata: r.metadata ?? null,
+    createdAt: r.createdAt,
   }));
   const disputes = payment.disputes.map((d) => ({
     amountPaise: Number(d.amountPaise),
