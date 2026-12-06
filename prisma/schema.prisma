@@ -6367,7 +6367,7 @@ enum Platform {
 
 model Payment {
   id                   String         @id @default(uuid())
-  amount               BigInt // in paise — final amount charged to gateway (after discounts + tax - credits)
+  amountPaise          BigInt         @map("amount") // final amount charged to gateway (after discounts + tax - credits)
   originalAmount       BigInt // in paise — original plan price before discounts/credits/tax (for earnings)
   taxAmount            BigInt         @default(0) // in paise — GST amount charged
   currency             Currency       @default(INR)
@@ -6491,10 +6491,10 @@ model Payment {
   // Stackable funding. A Payment may be split across multiple sources
   // — e.g. ₹500 referral credit + ₹1,500 card. When `legs.length > 0`,
   // sum(legs.amountPaise) over non-reversal, non-REFERRAL_CREDIT legs MUST
-  // equal `amount` — the credit is already netted out of it (#1347).
+  // equal `amountPaise` — the credit is already netted out of it (#1347).
   // Single-source checkouts
   // leave `legs` empty (back-compat: old Payments had no legs and worked
-  // off `amount` + `paymentMethod` alone).
+  // off `amountPaise` + `paymentMethod` alone).
   legs PaymentLeg[]
 
   // #775 — CHARGE_MEMBER overage side-charge links back to the booking
