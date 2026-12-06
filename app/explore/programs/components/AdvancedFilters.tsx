@@ -18,7 +18,7 @@ import {
 import { ChevronsUpDown, Search, X } from "lucide-react";
 import { TopicWithCount, ProgramFilters } from "@/lib/explore/programs";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
-import { useCurrency } from "@/hooks/useCurrency";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { PlanLevel } from "@prisma/client";
 import { memo, useState } from "react";
 
@@ -58,7 +58,6 @@ function AdvancedFiltersImpl({
   languages,
   topics,
 }: AdvancedFiltersProps) {
-  const { formatPrice } = useCurrency();
   const [topicQuery, setTopicQuery] = useState("");
 
   const selectedTopicIds = filters.topicIds ?? [];
@@ -76,9 +75,10 @@ function AdvancedFiltersImpl({
 
   const rangeLabel = (min: number, max: number | undefined) => {
     if (max === 0) return "Free";
-    if (min === 0 && max !== undefined) return `Under ${formatPrice(max)}`;
-    if (max === undefined) return `${formatPrice(min)}+`;
-    return `${formatPrice(min)} – ${formatPrice(max)}`;
+    if (min === 0 && max !== undefined)
+      return `Under ${formatCurrencyAmount(max, "INR")}`;
+    if (max === undefined) return `${formatCurrencyAmount(min, "INR")}+`;
+    return `${formatCurrencyAmount(min, "INR")} – ${formatCurrencyAmount(max, "INR")}`;
   };
 
   const handlePriceChange = (value: string) => {

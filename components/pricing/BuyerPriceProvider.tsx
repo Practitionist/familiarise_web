@@ -1,13 +1,13 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo } from "react";
-import { useCurrency } from "@/hooks/useCurrency";
 import {
   buyerDisplayPricePaise,
   buyerPriceNote,
   withBuyerPriceNote,
 } from "@/lib/payments/pricing/display-price";
 import { cn } from "@/utils/tailwind";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 /**
  * Whether buyer prices are shown all-in. The server decides from
@@ -35,12 +35,14 @@ export function useGstRegistered(): boolean {
 /** Formats a plan's list price (INR paise) the way a buyer should see it. */
 export function useBuyerPrice() {
   const gstRegistered = useContext(BuyerPriceContext);
-  // Exact paise: an all-in price is rarely a whole rupee, and the card must match the charge.
-  const { formatPriceExact } = useCurrency();
+  // Exact paise in INR, the currency charged: an all-in price is rarely a whole rupee.
   const formatBuyerPrice = useCallback(
     (listPricePaise: number) =>
-      formatPriceExact(buyerDisplayPricePaise(listPricePaise, gstRegistered)),
-    [formatPriceExact, gstRegistered],
+      formatCurrencyAmount(
+        buyerDisplayPricePaise(listPricePaise, gstRegistered),
+        "INR",
+      ),
+    [gstRegistered],
   );
   const formatBuyerPriceLabel = useCallback(
     (listPricePaise: number) =>

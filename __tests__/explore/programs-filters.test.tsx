@@ -14,12 +14,6 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
-jest.mock("@/hooks/useCurrency", () => ({
-  useCurrency: () => ({
-    formatPrice: (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`,
-  }),
-}));
-
 import AdvancedFilters from "@/app/explore/programs/components/AdvancedFilters";
 import ResultsToolbar from "@/app/explore/programs/components/ResultsToolbar";
 import { useProgramsFilters } from "@/app/explore/programs/hooks/useProgramsFilters";
@@ -98,13 +92,13 @@ describe("AdvancedFilters", () => {
 
   it("shows the active price band in rupees, not paise", () => {
     renderFilters({ filters: { minPrice: 50_000, maxPrice: 200_000 } });
-    expect(screen.getByText("₹500 – ₹2,000")).toBeInTheDocument();
+    expect(screen.getByText("₹500.00 – ₹2,000.00")).toBeInTheDocument();
   });
 
   it("shows a range that is no band as selected, not as 'Any price'", () => {
     // An old rupee-scale bookmark or a hand-edited URL still filters.
     renderFilters({ filters: { minPrice: 100, maxPrice: 500 } });
-    expect(screen.getByText("₹1 – ₹5")).toBeInTheDocument();
+    expect(screen.getByText("₹1.00 – ₹5.00")).toBeInTheDocument();
     expect(screen.queryByText("Any price")).toBeNull();
   });
 

@@ -4,13 +4,6 @@
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 
-jest.mock("@/hooks/useCurrency", () => ({
-  useCurrency: () => ({
-    formatPrice: (paise: number) => `₹${paise / 100}`,
-    currency: "INR",
-  }),
-}));
-
 import { FilterPanel } from "@/app/explore/experts/components/FilterPanel";
 import { useExpertFilterChips } from "@/app/explore/experts/hooks/useExpertFilterChips";
 import {
@@ -100,18 +93,10 @@ describe("Filters panel: expert type", () => {
 });
 
 describe("expert type as an active filter", () => {
-  const formatPrice = (paise: number) => `₹${paise / 100}`;
-
   const setup = (filters: IExpertFilters) => {
     const updateFilters = jest.fn();
     const { result } = renderHook(() =>
-      useExpertFilterChips(
-        filters,
-        METADATA,
-        updateFilters,
-        jest.fn(),
-        formatPrice,
-      ),
+      useExpertFilterChips(filters, METADATA, updateFilters, jest.fn()),
     );
     return { result, updateFilters };
   };

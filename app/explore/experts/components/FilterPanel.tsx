@@ -21,7 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useCurrency } from "@/hooks/useCurrency";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import type {
   AffiliationType,
   IExpertFilters,
@@ -38,12 +38,8 @@ const EXPERT_TYPES: {
   { value: "agency", label: "Agency / Org", countKey: "agency" },
 ];
 
-// Slider operates in paise (smallest currency unit) end-to-end so it
-// matches both the API filter contract and `useCurrency().formatPrice`,
-// which divides by 100 internally. Previous value `10_000` actually meant
-// ₹100, which made the slider unable to filter to any realistic plan
-// price (real plans are ₹2k–₹30k+). 5,000,000 paise = ₹50,000 covers the
-// seed plan range with headroom; step is ₹500 so dragging feels snappy.
+// The slider works in INR paise, the API filter's unit. ₹50,000 covers the plan
+// range with headroom; a ₹500 step keeps dragging snappy.
 const MAX_PRICE_PAISE = 5_000_000;
 const PRICE_STEP_PAISE = 50_000;
 
@@ -107,8 +103,6 @@ function FilterPanelImpl({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  const { formatPrice, currency } = useCurrency();
 
   // Local slider state for smooth dragging without triggering API calls on every tick
   const [localRange, setLocalRange] = useState<[number, number]>([
@@ -476,11 +470,11 @@ function FilterPanelImpl({
           </div>
           <div>
             <div className="flex justify-between mb-3 text-sm font-medium text-muted-foreground">
-              <span>{formatPrice(localRange[0])}</span>
+              <span>{formatCurrencyAmount(localRange[0], "INR")}</span>
               <span>
                 {localRange[1] === MAX_PRICE_PAISE
-                  ? `${formatPrice(MAX_PRICE_PAISE)}+`
-                  : formatPrice(localRange[1])}
+                  ? `${formatCurrencyAmount(MAX_PRICE_PAISE, "INR")}+`
+                  : formatCurrencyAmount(localRange[1], "INR")}
               </span>
             </div>
             <Slider
@@ -493,12 +487,12 @@ function FilterPanelImpl({
               className="my-2"
             />
             <div className="flex justify-between mt-2 text-xs text-muted-foreground/70">
-              <span>{formatPrice(0)}</span>
-              <span>{formatPrice(MAX_PRICE_PAISE)}+</span>
+              <span>{formatCurrencyAmount(0, "INR")}</span>
+              <span>{formatCurrencyAmount(MAX_PRICE_PAISE, "INR")}+</span>
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground/70 leading-tight">
-              Prices shown in {currency}. Final price may vary based on your
-              region and payment method.
+              Prices shown in INR. Final price may vary based on your region and
+              payment method.
             </p>
           </div>
         </div>

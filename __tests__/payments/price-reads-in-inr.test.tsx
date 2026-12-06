@@ -1,0 +1,39 @@
+/**
+ * @jest-environment jsdom
+ */
+import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  BuyerPrice,
+  BuyerPriceProvider,
+} from "@/components/pricing/BuyerPriceProvider";
+
+describe("buyer price currency", () => {
+  const fetchMock = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({ rate: 0.012, currency: "USD", symbol: "$" }),
+  }));
+
+  beforeEach(() => {
+    fetchMock.mockClear();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    // A browser that once picked a display currency still holds the key.
+    localStorage.setItem("preferred-currency", "USD");
+  });
+  afterEach(() => localStorage.clear());
+
+  it("reads in INR whatever the browser stored, and fetches no rate", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuyerPriceProvider gstRegistered={false}>
+          <BuyerPrice paise={150_000} />
+        </BuyerPriceProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("₹1,500.00")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/\$/)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

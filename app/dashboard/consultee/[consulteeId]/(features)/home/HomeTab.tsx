@@ -35,7 +35,6 @@ import { reportClientFailure } from "@/lib/errors/classification/client-failure"
 import { failureToast } from "@/components/ui/failure-toast";
 import { useInFlightGuard } from "@/hooks/scheduling/useInFlightGuard";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrency } from "@/hooks/useCurrency";
 import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 import { isDeliberateEnd } from "@/lib/appointments/occurrences";
 import { noSessionLabel } from "@/lib/appointments/bucket";
@@ -525,7 +524,6 @@ export default function HomeTab({
   const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
   const guardJoin = useInFlightGuard();
   const { toast } = useToast();
-  const { formatPrice } = useCurrency();
   const { data: session } = useSession();
 
   // #1280 2.7 — the ref-backed guard closes the double-click window that the
@@ -870,7 +868,11 @@ export default function HomeTab({
           />
           <Stat
             label="Credits"
-            value={summary ? formatPrice(summary.creditBalancePaise) : "—"}
+            value={
+              summary
+                ? formatCurrencyAmount(summary.creditBalancePaise, "INR")
+                : "—"
+            }
             hint="Available to use"
             href={`${basePath}/payments?tab=credits`}
           />
