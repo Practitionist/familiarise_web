@@ -1,26 +1,20 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { LinkPendingLabel } from "@/components/ui/NavLink";
 import type { LibraryTab } from "@/lib/dashboard/library-tabs";
 import { cn } from "@/utils/tailwind";
-
-import { LibraryPanelFallback } from "./LibraryPanelFallback";
 
 const TAB_LABEL: Record<LibraryTab, string> = {
   purchases: "Purchases",
   recordings: "Session recordings",
   documents: "Session documents",
 };
-
-/** A click that opens the link in a new tab or window leaves this page as it is. */
-const isPlainClick = (event: MouseEvent<HTMLAnchorElement>) =>
-  event.button === 0 &&
-  !event.defaultPrevented &&
-  !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
 
 /**
  * The Library's tab links and the panel under them. The org scope pick is
@@ -46,16 +40,7 @@ export function LibraryTabNav({
   /** The server-rendered panel; shown unless a click on another tab is pending. */
   children?: ReactNode;
 }>) {
-  const [pendingTab, setPendingTab] = useState<LibraryTab | null>(null);
-  useEffect(() => {
-    setPendingTab(null);
-  }, [active]);
-  useEffect(() => {
-    const clear = () => setPendingTab(null);
-    globalThis.addEventListener("popstate", clear);
-    return () => globalThis.removeEventListener("popstate", clear);
-  }, []);
-  const shown = pendingTab ?? active;
+  const { shownKey, isPending, onNavClick } = usePendingNav(active);
   const searchParams = useSearchParams();
   const requested = searchParams?.get("scope");
   const scope =
@@ -79,14 +64,10 @@ export function LibraryTabNav({
               <Link
                 href={hrefFor(tab)}
                 aria-current={tab === active ? "page" : undefined}
-                onClick={(event) => {
-                  if (isPlainClick(event)) {
-                    setPendingTab(tab === active ? null : tab);
-                  }
-                }}
+                onClick={onNavClick(tab)}
                 className={cn(
                   "-mb-px inline-flex items-center whitespace-nowrap border-b-2 px-0.5 py-3 text-sm font-medium transition-colors focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  tab === shown
+                  tab === shownKey
                     ? "border-foreground text-foreground"
                     : "border-transparent text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground",
                 )}
@@ -97,11 +78,9 @@ export function LibraryTabNav({
           ))}
         </ul>
       </nav>
-      {pendingTab !== null && pendingTab !== active ? (
-        <LibraryPanelFallback />
-      ) : (
-        children
-      )}
+      <PendingSwap isPending={isPending} fallback={<PanelSkeleton />}>
+        {children}
+      </PendingSwap>
     </>
   );
 }

@@ -58,6 +58,7 @@ import {
   reportPaymentsError,
   useCheckoutAttemptKey,
   type CheckoutApiError,
+  type CheckoutPaymentError,
 } from "../utils";
 import { CheckoutTotals } from "./CheckoutTotals";
 import {
@@ -521,11 +522,7 @@ export function PlanCheckoutShell({
   );
   const { paymentErrorsAsRefusals } = adapter;
   const onPaymentError = useCallback(
-    (
-      error: Parameters<typeof razorpayHandlers.onPaymentError>[0] & {
-        body?: unknown;
-      },
-    ) => {
+    (error: CheckoutPaymentError) => {
       if (showPriceChange(error.body)) return;
       if (isDiscountRefusal({ code: error.code })) {
         refuseDiscount(
@@ -539,6 +536,7 @@ export function PlanCheckoutShell({
       if (paymentErrorsAsRefusals) {
         // The same string arrives as `code` on the body and titles a typed refusal.
         handleApiError({
+          outcome: error.outcome,
           error: error.description ?? error.message ?? error.reason,
           errorType: error.errorType ?? error.code,
           code: error.code,

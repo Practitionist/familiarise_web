@@ -7,7 +7,9 @@
  *
  * Pure: `now` and `timeZone` are arguments, so the result depends on nothing else.
  */
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { formatInTimeZone } from "date-fns-tz";
+
+import { dayStartInstant } from "@/lib/time/grid-zone";
 
 /** One local calendar day as a half-open UTC interval. */
 export interface DayRange {
@@ -58,8 +60,6 @@ const ISO_DAY = /^(20\d{2})-(\d{1,2})-(\d{1,2})$/;
 const DAY_FIRST = /^(\d{1,2}) ([a-z]+)(?: (20\d{2}))?$/;
 const MONTH_FIRST = /^([a-z]+) (\d{1,2})(?: (20\d{2}))?$/;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 /** Whether y-m-d is a real calendar day (rejects 31 Feb, which `Date.UTC` would roll over). */
 function isRealDay({ y, m, d }: Ymd): boolean {
   const probe = new Date(Date.UTC(y, m - 1, d));
@@ -79,8 +79,9 @@ function addDays({ y, m, d }: Ymd, days: number): Ymd {
   };
 }
 
+/** The first instant of the day: a skipped midnight is the transition, a repeated one the first. */
 function localMidnight({ y, m, d }: Ymd, timeZone: string): Date {
-  return fromZonedTime(`${y}-${pad(m)}-${pad(d)}T00:00:00`, timeZone);
+  return dayStartInstant(new Date(y, m - 1, d, 12), timeZone);
 }
 
 function dayRange(day: Ymd, timeZone: string): DayRange {

@@ -13,6 +13,12 @@ const mockReport = jest.fn();
 const mockOutOfTime = jest.fn(() => false);
 const reminderKey = (r: { id: string; updatedAt: Date }) =>
   `${r.id}:EXPIRING_SOON:${r.updatedAt.toISOString()}`;
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("@/lib/collaborators/notifications", () => ({
   INVITE_REMINDER_SCOPE: "collaborator.invite-expiring",
   inviteReminderKey: (r: { id: string; updatedAt: Date }) => reminderKey(r),

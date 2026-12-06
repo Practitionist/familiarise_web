@@ -28,6 +28,8 @@ These steps decide whether the live accounts can exist. They are owner and compa
 
 Four preconditions decide whether real money may move. Each is a gate, not a step: the work it names must be done, by the person named, and the check shown must pass before the step it blocks. Dates, amounts and names stay in Notion where the company prerequisites section says so.
 
+The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted to experts or learners in clock-changing zones until issue 3179 is closed) lifts with the fix for that issue: class times and plan weeks now resolve a clock-change day the same way on every host ([class patterns and plan weeks](../../booking/19-dst-and-timezone-posture.md#class-patterns-and-plan-weeks)).
+
 ### Gate 1: a separate production database, before the live Razorpay keys
 
 - **Precondition.** The database the production site reads and writes is a separate Postgres from the one that deploy previews, the `dev` branch deploy and local checkouts use, and it holds no test-mode money rows. Owner decision of 2026-12-01: the split is tied to turning on live keys, not to the arrival of customers. Today one Supabase project serves every environment ([the environment split](../../start-here/10-environment-split.md), [the database split plan](../../deployment/db-split-plan.md)).
@@ -148,6 +150,7 @@ Four preconditions decide whether real money may move. Each is a gate, not a ste
 - Razorpay Payments is activated, and the settlement bank account is the platform's current account with a beneficiary name that matches the registered entity exactly.
 - The platform GSTIN is recorded on Razorpay, so the monthly fee invoices carry input tax credit. This is separate from the consumer and organisation tax invoices the platform mints itself.
 - International cards, if you accept them, are enabled and the cross-border limits are understood. The platform still settles in INR only; see [the gateway page](../10-money-in/04-razorpay-gateway-and-currency.md).
+- The dashboard's Default Refund Speed no longer affects API refunds: every refund the app sends states `speed: "normal"` (`postRefund`, `lib/payments/core/razorpay.ts`), so no app refund pays the instant-refund fee.
 
 ### 1.2 Keys and the test-key guard
 

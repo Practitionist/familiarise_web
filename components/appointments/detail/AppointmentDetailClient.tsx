@@ -10,7 +10,17 @@ import {
   isValidTimeZone,
   zoneLabel,
 } from "@/lib/time/viewer-zone";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { toast } from "@/components/ui/use-toast";
+import type { ShownCancelQuote } from "@/lib/appointments/cancel-requote";
+import {
+  sendSeatLeave,
+  type SeatLeaveOutcome,
+} from "@/lib/appointments/seat-leave-requote";
 import {
   ArrowLeft,
   CalendarClock,
@@ -1330,12 +1340,22 @@ export function AppointmentDetailClient({
           heldCount={heldCount}
           pending={pendingRow}
           onPay={payHref ? openPendingPayment : undefined}
-          onExitSeries={
+          exitSeries={
             role === "consultee" && detail.appointment.class && viewerId
-              ? () =>
-                  exitClassSeries(detail.appointment.class!.id, viewerId).then(
-                    refreshDetail,
-                  )
+              ? {
+                  appointmentId,
+                  exit: (quote) =>
+                    exitClassSeries({
+                      classId: detail.appointment.class!.id,
+                      userId: viewerId,
+                      appointmentId,
+                      quote,
+                      queryClient,
+                    }).then((outcome) => {
+                      if (outcome !== "requoted") refreshDetail();
+                      return outcome;
+                    }),
+                }
               : undefined
           }
           decision={decision}
@@ -1620,14 +1640,23 @@ export function AppointmentDetailClient({
   );
 }
 
-/** #1780 E-5 — the class exit right: a full refund of the remaining sessions. */
-async function exitClassSeries(classId: string, userId: string) {
-  const res = await fetch(
-    `/api/participants/class/${classId}?userId=${encodeURIComponent(userId)}&mode=exit`,
-    { method: "DELETE" },
-  );
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? "Could not leave the class");
-  }
+/** The class exit right: a full refund of the remaining sessions, bound to the quote the dialog showed. */
+function exitClassSeries(args: {
+  classId: string;
+  userId: string;
+  appointmentId: string;
+  quote: ShownCancelQuote | undefined;
+  queryClient: QueryClient;
+}): Promise<SeatLeaveOutcome> {
+  return sendSeatLeave({
+    kind: "class",
+    eventId: args.classId,
+    userId: args.userId,
+    appointmentId: args.appointmentId,
+    exit: true,
+    quote: args.quote,
+    queryClient: args.queryClient,
+    toast,
+    leftTitle: "You left the series",
+  });
 }

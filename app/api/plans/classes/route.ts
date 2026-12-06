@@ -26,6 +26,7 @@ import {
 import { maxParticipantsSchema, PlanCadenceSchema } from "@/schemas/plans";
 import { planTotalSessions } from "@/lib/booking/entitlement";
 import { reportSentryError } from "@/lib/observability/report";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 
 export async function GET(request: NextRequest) {
   try {
@@ -71,6 +72,7 @@ export async function GET(request: NextRequest) {
         ranked,
         (ids) =>
           prisma.classPlan.findMany({
+            relationLoadStrategy: "join",
             where: { ...where, id: { in: ids } },
             include: includeOptions,
           }),
@@ -83,6 +85,7 @@ export async function GET(request: NextRequest) {
 
     const [classPlans, total] = await Promise.all([
       prisma.classPlan.findMany({
+        relationLoadStrategy: "join",
         where,
         include: includeOptions,
         skip,
@@ -258,6 +261,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    purgeProgramSurfaces();
     return NextResponse.json({ data: newClassPlan }, { status: 201 });
   } catch (error) {
     reportSentryError(error, {

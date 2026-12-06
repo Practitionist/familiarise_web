@@ -22,6 +22,9 @@ import {
   forbiddenResponse,
 } from "@/lib/auth-helpers";
 import { leaveEventSeat } from "@/lib/booking/seat-leave";
+import { SeatRefundQuoteError } from "@/lib/booking/seat-leave-quote";
+import { startCutoffRefusal } from "@/lib/booking/seat-leave-cutoff";
+import { SeatLeaveBodySchema, type SeatLeaveClick } from "@/schemas/seat-leave";
 import { removeAttendeeForConduct } from "@/lib/booking/conduct-removal";
 import { liftSeatRemovalAsOrganiser } from "@/lib/booking/seat-removal-lift";
 import {
@@ -33,7 +36,6 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
 import { isRefusal } from "@/lib/errors/refusal";
 import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
-import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
   applyRateLimit,
   eventMutationLimiter,
@@ -404,35 +406,13 @@ async function verifyGroupEventExistsForDelete(
   return Boolean(found);
 }
 
+/** A fast refusal before the lock; the leave's commit decides again at its own instant. */
 async function checkSelfLeaveWindow(
   kind: GroupEventKind,
   eventId: string,
 ): Promise<NextResponse | null> {
-  if (kind === "webinar") {
-    const earliestLive = await findLiveEventSlot(
-      { webinarId: eventId },
-      { order: "asc" },
-    );
-    if (earliestLive && earliestLive.startsAt.getTime() <= Date.now()) {
-      return NextResponse.json(
-        { error: "Cannot leave an event that has already started." },
-        { status: 400 },
-      );
-    }
-    return null;
-  }
-
-  const lastLive = await findLiveEventSlot(
-    { classId: eventId },
-    { order: "desc" },
-  );
-  if (lastLive && lastLive.startsAt.getTime() <= Date.now()) {
-    return NextResponse.json(
-      { error: "Cannot leave a class after its last session has started." },
-      { status: 400 },
-    );
-  }
-  return null;
+  const started = await startCutoffRefusal(kind, eventId, new Date());
+  return started ? bookingRuleResponse(started) : null;
 }
 
 async function executeGroupSeatLeave(opts: {
@@ -442,6 +422,7 @@ async function executeGroupSeatLeave(opts: {
   actorUserId: string;
   isSelfLeave: boolean;
   exitMode: boolean;
+  expected?: SeatLeaveClick;
 }) {
   if (opts.kind === "webinar") {
     return leaveEventSeat({
@@ -450,6 +431,7 @@ async function executeGroupSeatLeave(opts: {
       userId: opts.userId,
       actorUserId: opts.actorUserId,
       isSelfLeave: opts.isSelfLeave,
+      expected: opts.expected,
     });
   }
   return leaveEventSeat({
@@ -459,7 +441,37 @@ async function executeGroupSeatLeave(opts: {
     actorUserId: opts.actorUserId,
     isSelfLeave: opts.isSelfLeave,
     exit: opts.isSelfLeave && opts.exitMode,
+    expected: opts.expected,
   });
+}
+
+/** The terms a learner's own leave confirmed: an empty body confirms nothing, a malformed one answers 400. */
+async function readSeatLeaveClick(
+  request: Request,
+): Promise<
+  { ok: true; click: SeatLeaveClick } | { ok: false; response: NextResponse }
+> {
+  const text = await request.text().catch(() => "");
+  if (text.trim() === "") return { ok: true, click: {} };
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+  const parsed = SeatLeaveBodySchema.safeParse(body);
+  if (parsed.success) return { ok: true, click: parsed.data };
+  return {
+    ok: false,
+    response: NextResponse.json(
+      {
+        error: "Validation failed",
+        code: "VALIDATION_FAILED",
+        details: parsed.error.issues,
+      },
+      { status: 400 },
+    ),
+  };
 }
 
 /** Staff, the plan owner, an org operator who may remove attendees, or an accepted presenter co-host. */
@@ -654,9 +666,13 @@ export async function handleGroupParticipantDelete(
       return new NextResponse(notFoundMsg, { status: 404 });
     }
 
+    let expected: SeatLeaveClick | undefined;
     if (isSelfLeave) {
       const windowRefusal = await checkSelfLeaveWindow(kind, eventId);
       if (windowRefusal) return windowRefusal;
+      const read = await readSeatLeaveClick(request);
+      if (!read.ok) return read.response;
+      expected = read.click;
     }
 
     const left = await executeGroupSeatLeave({
@@ -666,11 +682,21 @@ export async function handleGroupParticipantDelete(
       actorUserId: session.user.id,
       isSelfLeave,
       exitMode: searchParams.get("mode") === "exit",
+      expected,
     }).catch((error: unknown) => {
-      if (error instanceof BookingRuleError || isRefusal(error)) return error;
+      if (
+        error instanceof BookingRuleError ||
+        error instanceof SeatRefundQuoteError ||
+        isRefusal(error)
+      )
+        return error;
       throw error;
     });
     if (left instanceof BookingRuleError) return bookingRuleResponse(left);
+    // The terms changed, or none were confirmed: nothing was released.
+    if (left instanceof SeatRefundQuoteError) {
+      return NextResponse.json(left.toBody(), { status: left.httpStatus });
+    }
     // Another door's refund still owed on the seat: nothing was released.
     if (isRefusal(left)) {
       await recordRefundNeedsSupport(left);
@@ -684,7 +710,12 @@ export async function handleGroupParticipantDelete(
       return NextResponse.json({ removed: false, refund: null });
     }
 
-    return NextResponse.json({ removed: true, refund: left.refund });
+    return NextResponse.json({
+      removed: true,
+      refund: left.refund,
+      // A person sizes this seat's refund: nothing was sent automatically.
+      ...(left.supportReason ? { supportReason: left.supportReason } : {}),
+    });
   } catch (error) {
     reportSentryError(error, {
       subsystem: "bookings",
