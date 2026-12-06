@@ -93,7 +93,6 @@ const plan = (id: string, title: string) => ({
   title,
   description: "",
   price: 500,
-  priceCurrency: "INR",
   duration: "30 minutes",
   durationInHours: 0.5,
 });

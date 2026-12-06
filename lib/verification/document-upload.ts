@@ -5,10 +5,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import {
+  isUnerasedUser,
+  lockUnerasedUserTx,
+} from "@/lib/compliance/erasure/live-owner";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import type { VerifiedObjectProblem } from "@/lib/documents/storage-verify";
 import { normalizeDeclaredMime } from "@/lib/storage/sniff-mime";
 import {
+  discardStaged,
   grantKeyPrefix,
   isGrantKey,
   settlePublishedWrite,
@@ -94,10 +99,7 @@ export async function verificationUploadGate(
   ) {
     return null;
   }
-  return verificationRefusal(
-    403,
-    "Verification uploads are for expert profiles.",
-  );
+  return verificationRefusal(403, NOT_AN_EXPERT);
 }
 
 /** The quota and outstanding-upload refusal for `incomingBytes`, before any storage write. */
@@ -117,6 +119,11 @@ class UploadRefusedError extends Error {
     super(refusal.code);
   }
 }
+
+/** The uploader was erased while the commit was in flight. */
+class UploaderErasedError extends Error {}
+
+const NOT_AN_EXPERT = "Verification uploads are for expert profiles.";
 
 const VERIFY_REFUSAL: Record<
   VerifiedObjectProblem,
@@ -161,6 +168,10 @@ export async function commitVerificationUpload(
       response: verificationRefusal(refusal.status, refusal.error),
     };
   }
+  if (!(await isUnerasedUser(userId))) {
+    await discardStaged("documents", input.storagePath);
+    return { ok: false, response: verificationRefusal(403, NOT_AN_EXPERT) };
+  }
   const ofGrant = {
     uploadedByUserId: userId,
     storagePath: { startsWith: grantKeyPrefix(input.storagePath) },
@@ -197,14 +208,18 @@ export async function commitVerificationUpload(
 
   let document: ProfileVerificationDocument;
   try {
-    // Only the quota refusal is thrown on purpose inside the transaction.
+    // Only the erasure and quota refusals are thrown on purpose inside the transaction.
     document = await settlePublishedWrite(
       copy,
-      [UploadRefusedError],
+      [UploaderErasedError, UploadRefusedError],
       () =>
         withSerializableRetry(() =>
           prisma.$transaction(
             async (tx) => {
+              // Erasure deletes the uploader's documents; a row never lands after its scrub.
+              if (!(await lockUnerasedUserTx(tx, userId))) {
+                throw new UploaderErasedError();
+              }
               // An overlapping commit of this grant returns the row the other wrote, before quota counts it.
               const replayed = await tx.profileVerificationDocument.findFirst({
                 where: ofGrant,
@@ -241,6 +256,9 @@ export async function commitVerificationUpload(
       (row) => (row.storagePath === key ? "written" : "replayed"),
     );
   } catch (error) {
+    if (error instanceof UploaderErasedError) {
+      return { ok: false, response: verificationRefusal(403, NOT_AN_EXPERT) };
+    }
     if (error instanceof UploadRefusedError) {
       return {
         ok: false,

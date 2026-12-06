@@ -3,13 +3,15 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listPublicDigitalProducts } from "@/lib/data/digital-products-public";
+import { sellerLabel } from "@/lib/digital-products/seller";
 import {
   productsQueryString,
   type ProductsQuery,
 } from "@/lib/explore/products-query";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
-import { productPriceLabel } from "@/lib/digital-products/price-label";
+import { ProductCardPrice } from "@/components/digital-products/StruckPrice";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import { RatingBadge } from "@/components/digital-products/reviews/StarRating";
 
 export async function ProductsGrid({
   query,
@@ -96,8 +98,16 @@ export async function ProductsGrid({
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">
                     {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]}
                   </span>
-                  <span className="font-semibold text-primary">
-                    {productPriceLabel(product.pricePaise, gstRegistered)}
+                  <span className="flex items-center gap-2">
+                    {product.rating && <RatingBadge rating={product.rating} />}
+                    <span className="font-semibold text-primary">
+                      <ProductCardPrice
+                        pricePaise={product.pricePaise}
+                        struckPricePaise={product.struckPricePaise}
+                        struckUntil={product.struckUntil}
+                        gstRegistered={gstRegistered}
+                      />
+                    </span>
                   </span>
                 </div>
                 <h3 className="line-clamp-2 text-sm font-medium transition-colors group-hover:text-primary">
@@ -109,12 +119,16 @@ export async function ProductsGrid({
                   </Link>
                 </h3>
                 <p className="truncate text-xs text-muted-foreground">
-                  <Link
-                    href={`/explore/experts/${product.creator.consultantProfileId}`}
-                    className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
-                  >
-                    {product.creator.name ?? "Expert"}
-                  </Link>{" "}
+                  {product.creator.href ? (
+                    <Link
+                      href={product.creator.href}
+                      className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                      {sellerLabel(product.creator)}
+                    </Link>
+                  ) : (
+                    sellerLabel(product.creator)
+                  )}{" "}
                   · {product.fileCount}{" "}
                   {product.fileCount === 1 ? "file" : "files"}
                 </p>

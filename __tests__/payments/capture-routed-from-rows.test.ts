@@ -49,12 +49,6 @@ jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberFailure: (...a: unknown[]) =>
     handleOverageMemberFailure(...a),
 }));
-const handleRecordingPurchaseSuccess = jest.fn();
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: (...a: unknown[]) =>
-    handleRecordingPurchaseSuccess(...a),
-  handleRecordingPurchaseFailure: jest.fn(),
-}));
 const handleDigitalProductPurchaseSuccess = jest.fn();
 jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
   handleDigitalProductPurchaseSuccess: (...a: unknown[]) =>
@@ -81,7 +75,6 @@ jest.mock("../../lib/observability/report", () => ({
   errorMessageOf: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 const paymentRow = jest.fn();
-const recordingRow = jest.fn();
 const digitalRow = jest.fn();
 const invoiceRow = jest.fn();
 const topUpRows = jest.fn();
@@ -89,7 +82,6 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (...a: unknown[]) => paymentRow(...a) },
-    recordingPurchase: { findUnique: (...a: unknown[]) => recordingRow(...a) },
     digitalProductPurchase: {
       findUnique: (...a: unknown[]) => digitalRow(...a),
     },
@@ -103,6 +95,12 @@ import {
   processRazorpayWebhookEvent,
   routeCapturedPayment,
 } from "../../app/api/webhooks/razorpay-dispatch";
+import {
+  railNamedByNotes,
+  resolveCaptureRail,
+} from "../../lib/payments/webhooks/capture-rail";
+import prisma from "../../lib/prisma";
+import { CaptureTimeUnknownError } from "../../lib/payments/webhooks/capture-time";
 
 const ORDER = "order_TestOrder00001";
 const PAY = "pay_TestPay0000001";
@@ -113,13 +111,13 @@ const capture = (notes: Record<string, string> = {}) =>
     orderId: ORDER,
     notes,
     amountPaise: 50_000,
+    currency: "INR",
     gatewayPaymentId: PAY,
   });
 
 beforeEach(() => {
   jest.clearAllMocks();
   paymentRow.mockResolvedValue(null);
-  recordingRow.mockResolvedValue(null);
   digitalRow.mockResolvedValue(null);
   invoiceRow.mockResolvedValue(null);
   topUpRows.mockResolvedValue([]);
@@ -194,52 +192,43 @@ describe("a capture whose payment carries no notes", () => {
     );
   });
 
-  it("settles a replay purchase even though its capture left a Payment row under the same order", async () => {
-    recordingRow.mockResolvedValue({ id: "rp-1" });
-    paymentRow.mockResolvedValue({ parentPaymentId: null });
-
-    await capture();
-
-    expect(handleRecordingPurchaseSuccess).toHaveBeenCalledWith(
-      ORDER,
-      PAY,
-      {},
-      50_000,
-      undefined,
-    );
-    expect(handlePaymentSuccess).not.toHaveBeenCalled();
-  });
-
   it("confirms a booking payment through the one booking writer", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
 
     await capture();
 
-    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY);
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      currency: "INR",
+    });
   });
 });
 
-describe("the gateway's own time for the payment", () => {
+describe("when the gateway took the money", () => {
   const PAID_AT_SECONDS = 1_764_000_000;
 
   it("rides from the door to the booking writer", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
-    const gatewayCapturedAt = new Date(PAID_AT_SECONDS * 1000);
+    const captureTime = {
+      kind: "payment_started" as const,
+      at: new Date(PAID_AT_SECONDS * 1000),
+    };
 
     await routeCapturedPayment({
       orderId: ORDER,
       notes: {},
       amountPaise: 50_000,
+      currency: "INR",
       gatewayPaymentId: PAY,
-      gatewayCapturedAt,
+      captureTime,
     });
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
-      gatewayCapturedAt,
+      captureTime,
+      currency: "INR",
     });
   });
 
-  it("is read off the payment entity of a payment.captured event", async () => {
+  it("is the payment.captured event's signed time, not when its payment started", async () => {
     paymentRow.mockResolvedValue({ parentPaymentId: null });
 
     await processRazorpayWebhookEvent(
@@ -268,9 +257,109 @@ describe("the gateway's own time for the payment", () => {
     );
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
-      gatewayCapturedAt: new Date(PAID_AT_SECONDS * 1000),
+      captureTime: {
+        kind: "signed_event",
+        at: new Date((PAID_AT_SECONDS + 500) * 1000),
+      },
+      currency: "INR",
     });
   });
+});
+
+describe("a stored capture re-driven without its envelope time", () => {
+  it("passes only the payment's start, and defers the event while its capture time is unproven", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+    handlePaymentSuccess.mockRejectedValueOnce(
+      new CaptureTimeUnknownError(ORDER),
+    );
+    const { markWebhookEventProcessed } = jest.requireMock(
+      "../../app/api/webhooks/utils",
+    ) as { markWebhookEventProcessed: jest.Mock };
+
+    await processRazorpayWebhookEvent(
+      {
+        entity: "event",
+        account_id: "swept",
+        event: "payment.captured",
+        contains: ["payment"],
+        payload: {
+          payment: {
+            entity: {
+              id: PAY,
+              amount: 50_000,
+              currency: "INR",
+              status: "captured",
+              order_id: ORDER,
+              notes: [],
+              created_at: 1_764_000_000,
+            },
+          },
+        },
+      },
+      "payment.captured",
+      "evt-legacy",
+    );
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
+      currency: "INR",
+    });
+    expect(markWebhookEventProcessed).not.toHaveBeenCalled();
+    expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { deferCount: { increment: 1 } } }),
+    );
+  });
+});
+
+describe("a capture event whose envelope time is unreadable", () => {
+  it.each([0, 1_764_000_060.5])(
+    "is handled with only the payment's start, not rejected (%s)",
+    async (envelopeTime) => {
+      paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+      await processRazorpayWebhookEvent(
+        {
+          entity: "event",
+          account_id: "acc_1",
+          event: "payment.captured",
+          contains: ["payment"],
+          created_at: envelopeTime,
+          payload: {
+            payment: {
+              entity: {
+                id: PAY,
+                amount: 50_000,
+                currency: "INR",
+                status: "captured",
+                order_id: ORDER,
+                notes: [],
+                created_at: 1_764_000_000,
+              },
+            },
+          },
+        },
+        "payment.captured",
+        "evt-bad-time",
+      );
+
+      expect(handlePaymentSuccess).toHaveBeenCalledWith(
+        ORDER,
+        {},
+        50_000,
+        PAY,
+        {
+          captureTime: {
+            kind: "payment_started",
+            at: new Date(1_764_000_000 * 1000),
+          },
+          currency: "INR",
+        },
+      );
+    },
+  );
 });
 
 describe("notes that disagree with the order's row", () => {
@@ -335,7 +424,90 @@ describe("an order no row names", () => {
   it("otherwise goes to the booking writer, which adopts or refuses it", async () => {
     await capture();
 
-    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY);
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      currency: "INR",
+    });
+  });
+});
+
+describe("a capture whose notes name a recording purchase", () => {
+  const notes = { type: "recording_purchase", recordingId: "rec-1" };
+
+  it("names no rail: no row or note type selects one", async () => {
+    expect(railNamedByNotes(notes)).toBeNull();
+    expect(railNamedByNotes({ type: "not_a_rail" })).toBeNull();
+    await expect(resolveCaptureRail(prisma, ORDER)).resolves.toEqual({
+      rail: "unknown",
+    });
+  });
+
+  it("is handled exactly as an unrecognised note type: the booking writer adopts or refuses it", async () => {
+    await capture(notes);
+    await capture({ type: "not_a_rail" });
+
+    expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
+      1,
+      ORDER,
+      notes,
+      50_000,
+      PAY,
+      { currency: "INR" },
+    );
+    expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
+      2,
+      ORDER,
+      { type: "not_a_rail" },
+      50_000,
+      PAY,
+      { currency: "INR" },
+    );
+    expect(handleDigitalProductPurchaseSuccess).not.toHaveBeenCalled();
+    expect(handleOrgPaymentSuccess).not.toHaveBeenCalled();
+    expect(handleOverageMemberSuccess).not.toHaveBeenCalled();
+    expect(reportSentryMessage).not.toHaveBeenCalled();
+  });
+
+  it("on a booking order's row still settles as the booking, with no conflict report", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+    await capture(notes);
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(
+      ORDER,
+      notes,
+      50_000,
+      PAY,
+      { currency: "INR" },
+    );
+    expect(reportSentryMessage).not.toHaveBeenCalled();
+  });
+
+  it("fails an order whose notes name a recording purchase as the booking writer would", async () => {
+    await processRazorpayWebhookEvent(
+      {
+        entity: "event",
+        account_id: "acc_1",
+        event: "payment.failed",
+        contains: ["payment"],
+        created_at: 1,
+        payload: {
+          payment: {
+            entity: {
+              id: PAY,
+              amount: 50_000,
+              currency: "INR",
+              status: "failed",
+              order_id: ORDER,
+              notes: { type: "recording_purchase", recordingId: "rec-1" },
+            },
+          },
+        },
+      },
+      "payment.failed",
+      "evt-failed-replay",
+    );
+
+    expect(handlePaymentFailure).toHaveBeenCalledWith(ORDER, undefined, PAY);
   });
 });
 

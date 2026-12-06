@@ -5,8 +5,21 @@ import { unstable_cache } from "next/cache";
 import type { DigitalProductCategory, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
-import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
+import { sellerOpensProductWhere } from "@/lib/digital-products/seller";
+import {
+  PRICE_HISTORY_READ_LIMIT,
+  PUBLIC_PRODUCTS_TAG,
+} from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
+import {
+  struckPriceAt,
+  struckPriceOffer,
+  type RecordedPrice,
+  type StruckPriceOffer,
+} from "@/lib/digital-products/sale-price";
+import { readProductRatings } from "@/lib/data/digital-product-reviews";
+import type { ProductRating } from "@/lib/digital-products/review-display";
 import {
   PRODUCTS_PER_PAGE,
   type ProductsQuery,
@@ -26,6 +39,12 @@ export interface PublicProductCard {
   pricePaise: number;
   coverImagePath: string | null;
   fileCount: number;
+  /** The recorded earlier price shown struck through after a reduction (`struckPricePaise`). */
+  struckPricePaise: number | null;
+  /** The star average and count of its live reviews; null before the first. */
+  rating: ProductRating | null;
+  /** When the struck price stops showing (ISO), so a cached page or an open tab drops it; null with no struck price. */
+  struckUntil: string | null;
 }
 
 export interface PublicProductFile {
@@ -35,49 +54,172 @@ export interface PublicProductFile {
   sizeBytes: number;
   /** A video's length; null for any other file. */
   durationSeconds: number | null;
+  /** The section it is listed under; null for none. */
+  sectionId: string | null;
 }
 
-export interface PublicProduct extends PublicProductCard {
+/** Who sells a product: its expert, or the organisation that owns it. */
+export interface ProductSeller {
+  kind: "expert" | "organization";
+  consultantProfileId: string | null;
+  organizationId: string | null;
+  name: string | null;
+  image: string | null;
+  headline: string | null;
+  /** The seller's public page; null for an organisation without one. */
+  href: string | null;
+}
+
+export interface PublicProduct extends Omit<PublicProductCard, "rating"> {
   description: string;
   publishedAt: Date | null;
-  creator: {
-    consultantProfileId: string;
-    name: string | null;
-    image: string | null;
-    headline: string | null;
-  };
+  creator: ProductSeller;
   files: PublicProductFile[];
+  /** Every section in order; the page shows only those holding a file. */
+  sections: ProductSectionHeading[];
+}
+
+const SELLER_SELECT = {
+  consultantProfile: {
+    select: {
+      id: true,
+      headline: true,
+      user: { select: { name: true, image: true } },
+    },
+  },
+  organization: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      isPublic: true,
+      status: true,
+      deletedAt: true,
+      brandingProfile: { select: { logo: true } },
+    },
+  },
+} as const satisfies Prisma.DigitalProductSelect;
+
+type SellerRow = Prisma.DigitalProductGetPayload<{
+  select: typeof SELLER_SELECT;
+}>;
+
+/** The seller a buyer sees; null for a row with no owner. */
+function sellerOf({ consultantProfile, organization }: SellerRow) {
+  if (consultantProfile) {
+    return {
+      kind: "expert",
+      consultantProfileId: consultantProfile.id,
+      organizationId: null,
+      name: consultantProfile.user.name,
+      image: consultantProfile.user.image,
+      headline: consultantProfile.headline,
+      href: `/explore/experts/${consultantProfile.id}`,
+    } satisfies ProductSeller;
+  }
+  if (!organization) return null;
+  // The organisation page lists only public, ACTIVE, undeleted organisations.
+  const listed =
+    organization.isPublic &&
+    organization.status === "ACTIVE" &&
+    organization.deletedAt === null;
+  return {
+    kind: "organization",
+    consultantProfileId: null,
+    organizationId: organization.id,
+    name: organization.name,
+    image: organization.brandingProfile?.logo ?? null,
+    headline: null,
+    href: listed
+      ? `/explore/enterprise/organisations/${organization.slug}`
+      : null,
+  } satisfies ProductSeller;
 }
 
 const VERIFIED = { status: "VERIFIED" } as const;
 
-/** The expert's products on sale, newest first. */
-export const getConsultantDigitalProducts = cache(
-  async (consultantProfileId: string): Promise<PublicProductCard[]> => {
-    const rows = await prisma.digitalProduct.findMany({
-      where: { consultantProfileId, ...digitalProductDiscoverableWhere() },
-      orderBy: { publishedAt: "desc" },
-      take: 24,
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        subtitle: true,
-        category: true,
-        pricePaise: true,
-        coverImagePath: true,
-        _count: { select: { assets: { where: VERIFIED } } },
-      },
-    });
-    return rows.map(({ _count, ...row }) => ({
-      ...row,
-      fileCount: _count.assets,
-    }));
+/** The newest recorded prices, which the struck-through earlier price is read from. */
+const PRICE_HISTORY_SELECT = {
+  priceChanges: {
+    orderBy: [{ effectiveFrom: "desc" }, { id: "desc" }],
+    take: PRICE_HISTORY_READ_LIMIT,
+    select: { pricePaise: true, effectiveFrom: true },
   },
+} as const satisfies Prisma.DigitalProductSelect;
+
+function struckOfferOf(row: {
+  pricePaise: number;
+  publishedAt: Date | null;
+  priceChanges: RecordedPrice[];
+}): StruckPriceOffer | null {
+  return struckPriceOffer({
+    publishedAt: row.publishedAt,
+    currentPricePaise: row.pricePaise,
+    changes: [...row.priceChanges].reverse(),
+  });
+}
+
+/** The struck price as of `now`, with the deadline the browser applies after that. */
+function struckFields(
+  offer: StruckPriceOffer | null,
+  now = new Date(),
+): Pick<PublicProductCard, "struckPricePaise" | "struckUntil"> {
+  const struckPricePaise = struckPriceAt(offer, now);
+  return {
+    struckPricePaise,
+    struckUntil:
+      offer && struckPricePaise !== null
+        ? new Date(offer.shownUntilMs).toISOString()
+        : null,
+  };
+}
+
+const CARD_SELECT = {
+  id: true,
+  slug: true,
+  title: true,
+  subtitle: true,
+  category: true,
+  pricePaise: true,
+  coverImagePath: true,
+  _count: { select: { assets: { where: VERIFIED } } },
+  publishedAt: true,
+  ...PRICE_HISTORY_SELECT,
+} as const satisfies Prisma.DigitalProductSelect;
+
+async function readProductCards(
+  where: Prisma.DigitalProductWhereInput,
+): Promise<PublicProductCard[]> {
+  const rows = await prisma.digitalProduct.findMany({
+    relationLoadStrategy: "join",
+    where: { ...where, ...digitalProductDiscoverableWhere() },
+    orderBy: { publishedAt: "desc" },
+    take: 24,
+    select: CARD_SELECT,
+  });
+  const ratings = await readProductRatings(rows.map((row) => row.id));
+  return rows.map(({ _count, publishedAt, priceChanges, ...row }) => ({
+    ...row,
+    fileCount: _count.assets,
+    ...struckFields(struckOfferOf({ ...row, publishedAt, priceChanges })),
+    rating: ratings.get(row.id) ?? null,
+  }));
+}
+
+/** The expert's products on sale, newest first; never an organisation's. */
+export const getConsultantDigitalProducts = cache(
+  (consultantProfileId: string): Promise<PublicProductCard[]> =>
+    readProductCards({ consultantProfileId }),
+);
+
+/** The organisation's own products on sale, newest first. */
+export const getOrganizationDigitalProducts = cache(
+  (organizationId: string): Promise<PublicProductCard[]> =>
+    readProductCards({ organizationId, consultantProfileId: null }),
 );
 
 export interface PublicProductListItem extends PublicProductCard {
-  creator: { consultantProfileId: string; name: string | null };
+  creator: Pick<ProductSeller, "kind" | "name" | "href">;
 }
 
 /** The marketplace listing: products on sale, newest first. Purged by `purgeDigitalProductSurfaces`. */
@@ -86,6 +228,13 @@ export interface PublicProductsPage {
   total: number;
   page: number;
   perPage: number;
+}
+
+/** A listing page as cached: each card carries its struck-price offer, judged against the clock on read. */
+interface StoredProductsPage extends Omit<PublicProductsPage, "items"> {
+  items: (Omit<PublicProductListItem, "struckPricePaise" | "struckUntil"> & {
+    struckOffer: StruckPriceOffer | null;
+  })[];
 }
 
 function productOrder(
@@ -133,18 +282,19 @@ async function popularPageIds(
 async function fetchPublicProductsPage(
   query: ProductsQuery,
   domainId?: string,
-): Promise<PublicProductsPage> {
-  const where: Prisma.DigitalProductWhereInput = {
-    ...digitalProductDiscoverableWhere(),
-    consultantProfile: {
-      deletedAt: null,
-      ...(domainId ? { domainId } : {}),
-    },
-    ...(query.category ? { category: query.category } : {}),
-    ...(query.price === "free" ? { pricePaise: 0 } : {}),
-    ...(query.price === "paid" ? { pricePaise: { gt: 0 } } : {}),
-    ...(query.q
-      ? {
+): Promise<StoredProductsPage> {
+  // A topic is its expert's field, so an organisation's product lists only without one.
+  const seller: Prisma.DigitalProductWhereInput = domainId
+    ? { consultantProfile: { deletedAt: null, domainId } }
+    : {
+        OR: [
+          { consultantProfile: { deletedAt: null } },
+          { consultantProfileId: null },
+        ],
+      };
+  const search: Prisma.DigitalProductWhereInput[] = query.q
+    ? [
+        {
           OR: [
             { title: { contains: query.q, mode: "insensitive" } },
             { subtitle: { contains: query.q, mode: "insensitive" } },
@@ -153,14 +303,28 @@ async function fetchPublicProductsPage(
                 user: { name: { contains: query.q, mode: "insensitive" } },
               },
             },
+            {
+              organization: {
+                name: { contains: query.q, mode: "insensitive" },
+              },
+            },
           ],
-        }
-      : {}),
+        },
+      ]
+    : [];
+  const discoverable = digitalProductDiscoverableWhere();
+  const where: Prisma.DigitalProductWhereInput = {
+    ...discoverable,
+    AND: [...[discoverable.AND ?? []].flat(), seller, ...search],
+    ...(query.category ? { category: query.category } : {}),
+    ...(query.price === "free" ? { pricePaise: 0 } : {}),
+    ...(query.price === "paid" ? { pricePaise: { gt: 0 } } : {}),
   };
   const popularIds =
     query.sort === "popular" ? await popularPageIds(where, query) : null;
   const [fetched, matching] = await Promise.all([
     prisma.digitalProduct.findMany({
+      relationLoadStrategy: "join",
       // The ranked ids still pass the visibility filter: a product can leave sale between the reads.
       where: popularIds ? { ...where, id: { in: popularIds } } : where,
       orderBy: productOrder(query.sort),
@@ -170,34 +334,44 @@ async function fetchPublicProductsPage(
             take: PRODUCTS_PER_PAGE,
             skip: (query.page - 1) * PRODUCTS_PER_PAGE,
           }),
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        subtitle: true,
-        category: true,
-        pricePaise: true,
-        coverImagePath: true,
-        _count: { select: { assets: { where: VERIFIED } } },
-        consultantProfile: {
-          select: { id: true, user: { select: { name: true } } },
-        },
-      },
+      select: { ...CARD_SELECT, ...SELLER_SELECT },
     }),
     prisma.digitalProduct.count({ where }),
   ]);
   const rows = popularIds
     ? popularIds.flatMap((id) => fetched.filter((row) => row.id === id))
     : fetched;
+  const ratings = await readProductRatings(rows.map((row) => row.id));
   return {
-    items: rows.map(({ _count, consultantProfile, ...row }) => ({
-      ...row,
-      fileCount: _count.assets,
-      creator: {
-        consultantProfileId: consultantProfile.id,
-        name: consultantProfile.user.name,
+    items: rows.flatMap(
+      ({
+        _count,
+        consultantProfile,
+        organization,
+        publishedAt,
+        priceChanges,
+        ...row
+      }) => {
+        const seller = sellerOf({ consultantProfile, organization });
+        return seller
+          ? {
+              ...row,
+              fileCount: _count.assets,
+              struckOffer: struckOfferOf({
+                ...row,
+                publishedAt,
+                priceChanges,
+              }),
+              rating: ratings.get(row.id) ?? null,
+              creator: {
+                kind: seller.kind,
+                name: seller.name,
+                href: seller.href,
+              },
+            }
+          : [];
       },
-    })),
+    ),
     total: popularIds ? Math.min(matching, POPULAR_RANK_CAP) : matching,
     page: query.page,
     perPage: PRODUCTS_PER_PAGE,
@@ -215,13 +389,21 @@ const cachedProductsPage = unstable_cache(
  * is its creator's field for now). Free-text searches are not cached: every
  * distinct term would be its own entry.
  */
-export function listPublicDigitalProducts(
+export async function listPublicDigitalProducts(
   query: ProductsQuery,
   domainId?: string,
 ): Promise<PublicProductsPage> {
-  return query.q
+  const stored = await (query.q
     ? fetchPublicProductsPage(query, domainId)
-    : cachedProductsPage(query, domainId);
+    : cachedProductsPage(query, domainId));
+  const now = new Date();
+  return {
+    ...stored,
+    items: stored.items.map(({ struckOffer, ...item }) => ({
+      ...item,
+      ...struckFields(struckOffer, now),
+    })),
+  };
 }
 
 export interface ProductTopic {
@@ -235,6 +417,7 @@ export const listProductTopics = unstable_cache(
   async (): Promise<ProductTopic[]> => {
     // One row per selling expert with a database count, so no product is left out.
     const experts = await prisma.consultantProfile.findMany({
+      relationLoadStrategy: "join",
       where: {
         deletedAt: null,
         digitalProducts: { some: digitalProductDiscoverableWhere() },
@@ -272,13 +455,7 @@ const PRODUCT_PAGE_SELECT = {
   pricePaise: true,
   coverImagePath: true,
   publishedAt: true,
-  consultantProfile: {
-    select: {
-      id: true,
-      headline: true,
-      user: { select: { name: true, image: true } },
-    },
-  },
+  ...SELLER_SELECT,
   assets: {
     where: VERIFIED,
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
@@ -290,39 +467,49 @@ const PRODUCT_PAGE_SELECT = {
       mimeType: true,
       sizeBytes: true,
       durationSeconds: true,
+      sectionId: true,
     },
   },
+  sections: {
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+    select: { id: true, title: true },
+  },
+  ...PRICE_HISTORY_SELECT,
 } as const satisfies Prisma.DigitalProductSelect;
 
 function findProductPage(where: Prisma.DigitalProductWhereInput) {
   return prisma.digitalProduct.findFirst({
+    relationLoadStrategy: "join",
     where,
     select: PRODUCT_PAGE_SELECT,
   });
 }
 
-/** File names keep each lineage's first stem, so a replacement changes at most the extension. */
+/**
+ * File names keep each lineage's first stem, so a replacement changes at most the extension.
+ * A row with no owner has no seller to show, so it does not load.
+ */
 async function toPublicProduct(
   row: NonNullable<Awaited<ReturnType<typeof findProductPage>>>,
-): Promise<PublicProduct> {
-  const { consultantProfile, assets, ...product } = row;
+): Promise<PublicProduct | null> {
+  const { consultantProfile, organization, assets, priceChanges, ...product } =
+    row;
+  const creator = sellerOf({ consultantProfile, organization });
+  if (!creator) return null;
   const nameOf = await lineageDisplayNames(prisma, assets);
   return {
     ...product,
     fileCount: assets.length,
+    ...struckFields(struckOfferOf({ ...product, priceChanges })),
     files: assets.map((a) => ({
       id: a.id,
       originalName: nameOf(a),
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
       durationSeconds: a.durationSeconds,
+      sectionId: a.sectionId,
     })),
-    creator: {
-      consultantProfileId: consultantProfile.id,
-      name: consultantProfile.user.name,
-      image: consultantProfile.user.image,
-      headline: consultantProfile.headline,
-    },
+    creator,
   };
 }
 
@@ -353,12 +540,26 @@ export const getEntitledDigitalProductBySlug = cache(
   },
 );
 
-/** The product page's product for this viewer: on sale, or one they hold off sale. */
+/** A product off sale, for its own seller: where a new-review bell on an archived product lands. */
+export const getManagedDigitalProductBySlug = cache(
+  async (slug: string, viewerId: string): Promise<PublicProduct | null> => {
+    const row = await findProductPage({
+      slug,
+      ...sellerOpensProductWhere(viewerId),
+    });
+    return row ? toPublicProduct(row) : null;
+  },
+);
+
+/** The product page's product for this viewer: on sale, one they hold off sale, or their own off sale. */
 export const getDigitalProductForViewer = cache(
   async (
     slug: string,
     viewerId: string | null,
   ): Promise<PublicProduct | null> =>
     (await getPublicDigitalProductBySlug(slug)) ??
-    (viewerId ? await getEntitledDigitalProductBySlug(slug, viewerId) : null),
+    (viewerId
+      ? ((await getEntitledDigitalProductBySlug(slug, viewerId)) ??
+        (await getManagedDigitalProductBySlug(slug, viewerId)))
+      : null),
 );

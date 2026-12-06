@@ -11,6 +11,7 @@ import {
   publicReviewSelect,
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
+import { publicCertificationSelect } from "@/lib/data/consultant-public";
 
 /**
  * Server-side data access for the expert detail page.
@@ -26,6 +27,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   // scaffolds). Add new fields here only if the public profile actually
   // renders them. Surfaced during May 2026 enterprise readiness audit.
   const consultant = await prisma.consultantProfile.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: consultantId,
       verificationStatus: "VERIFIED",
@@ -52,6 +54,10 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       twitterUrl: true,
       githubUrl: true,
       videoIntroUrl: true,
+      // Public URLs in the public `profile-media` bucket.
+      coverImagePath: true,
+      videoIntroPath: true,
+      videoIntroDurationSeconds: true,
       languages: true,
       toolsAndTechnologies: true,
       mentoringStyle: true,
@@ -91,6 +97,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
           },
           certifications: {
             orderBy: { issueDate: "desc" as const },
+            select: publicCertificationSelect,
           },
         },
       },
@@ -102,9 +109,15 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       // #1527 Q4 — this feeds ExpertPricing, the main buy surface: only plans
       // a buyer can purchase (not DRAFT, archived or ORG_ONLY). The page has
       // no owner preview; authors see drafts in their planner.
-      consultationPlans: { where: oneOnOnePlanDiscoverableWhere() },
+      // The pricing toggle opens on the first option, so both lists are ordered
+      // by the length it sorts on, with the id as the tie-break.
+      consultationPlans: {
+        where: oneOnOnePlanDiscoverableWhere(),
+        orderBy: [{ durationInHours: "asc" }, { id: "asc" }],
+      },
       subscriptionPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
+        orderBy: [{ durationInMonths: "asc" }, { id: "asc" }],
         include: {
           subscriptionContents: {
             orderBy: { order: "asc" as const },
@@ -131,7 +144,22 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
     },
   });
   if (!consultant) return null;
-  const fullyBooked = await planClientsFull(prisma, consultant.id);
+  const [fullyBooked, filed] = await Promise.all([
+    planClientsFull(prisma, consultant.id),
+    // Which certifications have a file: ids only, the private path is never read.
+    prisma.certification.findMany({
+      where: { userId: consultant.userId, fileStoragePath: { not: null } },
+      select: { id: true },
+    }),
+  ]);
+  const filedIds = new Set(filed.map((row) => row.id));
+  const user = {
+    ...consultant.user,
+    certifications: consultant.user.certifications.map((certification) => ({
+      ...certification,
+      documentOnFile: filedIds.has(certification.id),
+    })),
+  };
 
   // The Prisma client extension at lib/prisma.ts:121-124 converts BigInt
   // `price` → Number for all four plan models. But the rows returned by
@@ -143,8 +171,11 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   // formatInTimeZone / date-fns, so this is safe here.
   try {
     return JSON.parse(
-      JSON.stringify({ ...consultant, planClientsFull: fullyBooked }),
-    ) as typeof consultant & { planClientsFull: boolean };
+      JSON.stringify({ ...consultant, user, planClientsFull: fullyBooked }),
+    ) as Omit<typeof consultant, "user"> & {
+      user: typeof user;
+      planClientsFull: boolean;
+    };
   } catch (error) {
     // A throw here means the row picked up something non-JSON-safe (a
     // serialization regression, not a missing/empty result) — the public
@@ -157,6 +188,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
 export const getConsultantReviews = cache(
   async (consultantProfileId: string) => {
     const reviews = await prisma.consultantReview.findMany({
+      relationLoadStrategy: "join",
       // #693 — moderation-removed reviews stay hidden from the public page
       where: { consultantProfileId, deletedAt: null },
       take: 20,
@@ -166,7 +198,8 @@ export const getConsultantReviews = cache(
       // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole ConsulteeProfile
       // row into this page's client props.
       select: publicReviewSelect,
-      orderBy: { rating: "desc" },
+      // Ties on rating fall back to newest first, so the 20 shown do not depend on the plan.
+      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
     });
     // The reviewer chose to be unnamed; that has to hold in the payload.
     return sanitisePublicReviews(reviews);

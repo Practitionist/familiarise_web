@@ -23,10 +23,10 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import {
   EMAIL_BUDGET_MS,
-  refundOnItsWay,
   sendAppointmentCancelledEmail,
   sendRefundProcessedEmail,
 } from "@/lib/email";
+import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
   driveRefundOwed,
   stampOwedOrHeld,
@@ -451,12 +451,12 @@ export async function settleSessionNoShowRefund(
   report: { errors: string[]; failures: RunFailureReporter },
 ): Promise<{ refunded: boolean }> {
   if (held) return { refunded: false };
-  const { refundedPaise, succeeded } = await driveNoShowRefund(
+  const { succeeded, unannouncedPaise } = await driveNoShowRefund(
     sessionNoShowRefundOwed(refund),
     refund.consultationId,
     report,
   );
-  await notifyNoShowRefund(refund, refundedPaise);
+  await notifyNoShowRefund(refund, unannouncedPaise);
   return { refunded: succeeded };
 }
 
@@ -573,6 +573,21 @@ export async function claimNoShowTx(
   return { held };
 }
 
+/** What the learner is told of the no-show refund the drive just made. */
+type NoShowRefundNotice = {
+  refundedPaise: number;
+  /** Still settling at the gateway: the cancellation says it started, and its settlement announces it. */
+  pending: boolean;
+  /** What no settle path announces: a gateway refund answered with no settlement status. */
+  unannouncedPaise: number;
+};
+
+const NO_REFUND: NoShowRefundNotice = {
+  refundedPaise: 0,
+  pending: false,
+  unannouncedPaise: 0,
+};
+
 /**
  * Drives a full refund a no-show stamped, through the booking front door so
  * gateway, org-funded and credit rails each settle correctly. The key makes a
@@ -583,16 +598,22 @@ async function driveNoShowRefund(
   marker: RefundOwedMarker,
   consultationId: string,
   report: { errors: string[]; failures: RunFailureReporter },
-): Promise<{ refundedPaise: number; succeeded: boolean }> {
+): Promise<{ succeeded: boolean } & NoShowRefundNotice> {
   const claim = { consultationId, payment: { id: marker.paymentId } };
   const outcome = await driveRefundOwed(marker);
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
+    const { amountRefundedPaise, rail, status } = outcome.refund;
+    // A settled refund was announced by its settle; a PENDING one is announced when it settles.
+    const unannounced =
+      outcome.kind === "refunded" && rail === "GATEWAY" && !status;
     return {
-      refundedPaise: outcome.refund.amountRefundedPaise,
       succeeded: true,
+      refundedPaise: amountRefundedPaise,
+      pending: status === "PENDING",
+      unannouncedPaise: unannounced ? amountRefundedPaise : 0,
     };
   }
-  if (outcome.kind === "settled") return { refundedPaise: 0, succeeded: true };
+  if (outcome.kind === "settled") return { succeeded: true, ...NO_REFUND };
   const refundErr =
     outcome.kind === "failed"
       ? outcome.error
@@ -615,14 +636,15 @@ async function driveNoShowRefund(
     context: { paymentId: claim.payment.id },
     skipSentry: true,
   });
-  return { refundedPaise: 0, succeeded: false };
+  return { succeeded: false, ...NO_REFUND };
 }
 
-/** Awaited notifications (staged, then attempted): the cancellation to both, the refund to the learner. */
+/** Awaited notifications (staged, then attempted): the cancellation to both, an unannounced refund to the learner. */
 async function notifyNoShowParties(
   claim: NoShowClaim,
-  refundedPaise: number,
+  refund: NoShowRefundNotice,
 ): Promise<void> {
+  const { refundedPaise } = refund;
   const dashboardUrl = notificationHref(claim.organizationId, "appointments");
   const recipients = [claim.consultantUserId, claim.consulteeUserId];
   await notifyAppointmentCancelled(recipients, {
@@ -647,7 +669,11 @@ async function notifyNoShowParties(
       reason: "Consultant did not attend the scheduled session.",
       refundText:
         refundedPaise > 0
-          ? refundOnItsWay(refundedPaise, claim.payment.currency)
+          ? refundNoticeText(
+              refundedPaise,
+              claim.payment.currency,
+              refund.pending,
+            )
           : undefined,
       refundUserIds: [claim.consulteeUserId],
       dashboardUrl,
@@ -655,10 +681,10 @@ async function notifyNoShowParties(
     EMAIL_BUDGET_MS.JOB,
   ).catch((e) => console.error(`[no-show] cancellation email failed:`, e));
 
-  await notifyNoShowRefund(claim, refundedPaise);
+  await notifyNoShowRefund(claim, refund.unannouncedPaise);
 }
 
-/** The refund's bell and email to the learner, once money went back. */
+/** The refund's bell and email to the learner, for a refund no settle path announces. */
 async function notifyNoShowRefund(
   party: Pick<
     SessionNoShowRefund,
@@ -699,15 +725,15 @@ export async function settleClaimedNoShow(
   report: { errors: string[]; failures: RunFailureReporter },
 ): Promise<{ refunded: boolean }> {
   if (held) {
-    await notifyNoShowParties(claim, 0);
+    await notifyNoShowParties(claim, NO_REFUND);
     return { refunded: false };
   }
-  const { refundedPaise, succeeded } = await driveNoShowRefund(
+  const { succeeded, ...refund } = await driveNoShowRefund(
     noShowRefundOwed(claim.payment.id),
     claim.consultationId,
     report,
   );
-  await notifyNoShowParties(claim, refundedPaise);
+  await notifyNoShowParties(claim, refund);
   return { refunded: succeeded };
 }
 

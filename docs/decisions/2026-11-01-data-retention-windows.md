@@ -2,7 +2,7 @@
 
 - **Status**: Accepted on 2026-11-01 by the owner (Kaustav). Ships in the pull request that adds this record.
 - **Date**: 2026-11-01
-- **Amended**: 2026-11-02 by the owner: `EmailEvent` and `WebhookEvent` use calendar-year cutoffs, and `archive-webhook-events` deletes in whole batches (section 4). Also 2026-11-02: the CERT-In session trail moves to a `SessionAccessLog` row per session, and expired `Session` rows are deleted at expiry again; an app revocation inside a transaction stamps the log only after that transaction commits (section 7, issue #2506).
+- **Amended**: 2026-11-29: linked verification documents are deleted 180 days after the decision (section 10). 2026-11-02 by the owner: `EmailEvent` and `WebhookEvent` use calendar-year cutoffs, and `archive-webhook-events` deletes in whole batches (section 4). Also 2026-11-02: the CERT-In session trail moves to a `SessionAccessLog` row per session, and expired `Session` rows are deleted at expiry again; an app revocation inside a transaction stamps the log only after that transaction commits (section 7, issue #2506).
 - **Author**: Platform engineering
 - **Related**: [DPDP and privacy](../compliance/02-dpdp-and-privacy.md#retention-windows) (the retention table), [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md), [Admin background runs are durable requests](2026-11-01-admin-run-requests.md), issue #2496 (retention audit)
 
@@ -57,7 +57,7 @@ Unchanged: a stranded `RUNNING` run is closed after 6 hours, a failed-email body
 
 ### 3. State-bearing `SystemEvent` rows are kept
 
-A `SystemEvent` row is usually a finding that can age out. Some rows are state: the code reads "the newest event for this key" to decide what to do next. Pruning those at 400 days would silently flip the state back (a frozen wallet would thaw; a once-only alert would fire again). `prune-system-events` therefore keeps the newest event per `(correlationId, category)` for every correlation id starting with one of `STATE_BEARING_EVENT_PREFIXES`: `wallet-freeze:`, `class-reliability:`, `partial-credit:`, `partial-credit-closed:`, `held-paid-seat:`, `orphaned-payment:`, `orphan-escrow:`, `double-booking:`, `double-booking-blocked:` and `capture-unseated-seat:`.
+A `SystemEvent` row is usually a finding that can age out. Some rows are state: the code reads "the newest event for this key" to decide what to do next. Pruning those at 400 days would silently flip the state back (a frozen wallet would thaw; a once-only alert would fire again). `prune-system-events` therefore keeps the newest event per `(correlationId, category)` for every correlation id starting with one of `STATE_BEARING_EVENT_PREFIXES`: `wallet-freeze:`, `class-reliability:`, `partial-credit:`, `partial-credit-closed:`, `held-paid-seat:`, `orphaned-payment:`, `orphan-escrow:`, `double-booking:`, `double-booking-blocked:`, `capture-unseated-seat:` and `unapplied-capture:` (a parked capture stays on Stuck work until an operator settles it).
 
 The readers that depend on this are `isWalletFrozen` and `latestDriftFreezeIds` (`lib/payments/wallet-freeze.ts`), class reliability (`lib/booking/class-sessions.ts`, `lib/backoffice/class-series-read.ts` and the class-series reliability route), the needs-human lists (`lib/backoffice/needs-human.ts`), and the once-only guards in `scripts/alerts/alert-orphaned-payments.ts`, `scripts/payments/reconcile-orphaned-confirmations.ts`, `scripts/appointments/reconcile-occurrence-availability.ts`, `scripts/appointments/settle-cancelled-sessions.ts` and `lib/payments/webhooks/handlers.ts`. Expert strikes (`lib/booking/expert-reliability.ts`) read a 90-day window, standing findings a 24-hour window, and the unaccrued-earnings page a per-day key, so they need no exemption.
 
@@ -126,6 +126,17 @@ The hashed request and payer signals used for fraud review had no clock. The own
 
 The `Payment` row itself is still never pruned; only these two columns are cleared. The constants and predicates live in `lib/compliance/signal-retention.ts`.
 
+### 10. Verification documents (added 2026-11-29)
+
+Identity and credential documents an expert linked to a verification request had no end date. The owner decided they are deleted 180 days after the decision, inside the existing `sweep-verification` job rather than a new one:
+
+| Data                                    | Window                                                                                                                                                                                                                   | Driver                                                                                                                 | Enforced by                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `ProfileVerificationDocument`, linked   | 180 days after the request was decided `APPROVED` or `REJECTED`. The decision time is `reviewedAt`; the stale-request close keeps the reviewer's `reviewedAt` and moves `updatedAt`, so both must be older than 180 days | Minimisation. The verified status lives on `ConsultantProfile.verificationStatus`; no booking door reads the documents | `sweep-verification` (`decidedDocumentWhere`) |
+| `ProfileVerificationDocument`, unlinked | 7 days after upload                                                                                                                                                                                                      | Storage cost; an upload nobody submitted is not evidence                                                               | `sweep-verification` (`unlinkedUploadWhere`)  |
+
+Requests still `PENDING` or `NEEDS_INFO` keep their documents, and so do `SUPERSEDED` ones (a request that was answered or re-filed; its unflagged documents moved to the new request, and no window has been chosen for the flagged ones it keeps). Both arms delete the row first with the arm's own filter repeated, then, once that row went, the object through `removeObjects`, which confirms the key is gone (each commit publishes its own key, so no other row names it); a document linked meanwhile keeps both, and an object storage does not confirm is left to the storage reconciler's orphan sweep. Each run deletes at most five pages of 100 per arm and sends at most one Sentry event for all their failures. After the window, the admin review screen and the expert's status page show the request with no documents.
+
 ## Citations
 
 - DPDP Act 2023, s.8(7) and s.17(1)(a): <https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf>
@@ -151,6 +162,8 @@ The `Payment` row itself is still never pruned; only these two columns are clear
 | Keep `ActivityLog` with a one-year prune    | Rejected     | It has no reader and holds copied personal data that erasure never scrubbed.                                 |
 | Keep expired `Session` rows for 180 days    | Superseded   | The access log covers every session end; a kept row covered only sessions that lapsed unseen.                |
 | `deferSessionRefresh` to keep cookie rows   | Rejected     | It changes login behaviour; the `delete.after` hook records the expired-cookie delete instead.               |
+| Keep approved experts' documents for life   | Rejected     | Nothing reads them after the decision; `assertExpertVerified` reads the profile's status, not the documents. |
+| A new job for verification document expiry  | Rejected     | `sweep-verification` already runs daily over the same rows.                                                  |
 
 ## Consequences
 

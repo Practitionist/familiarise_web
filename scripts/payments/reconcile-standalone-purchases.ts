@@ -1,9 +1,9 @@
 /**
- * Recover standalone sales (digital products and replays) whose capture never
+ * Recover standalone sales (digital products) whose capture never
  * reached us: a PENDING purchase older than 15 minutes, or a FAILED one under
  * 7 days old, is checked against its Razorpay order and a captured payment is
  * routed to its handler exactly as the webhook would. PENDING and FAILED rows
- * have separate slices per rail, PENDING checked first. A PENDING order still
+ * have separate slices, PENDING checked first. A PENDING order still
  * empty 24 hours after creation is marked FAILED; REFUNDED is never read. Then
  * receipts still owed on settled digital product purchases are staged.
  */
@@ -21,7 +21,6 @@ import {
 } from "@/lib/digital-products/purchase-email";
 
 const STANDALONE_ORDER_TYPES: ReadonlySet<string> = new Set([
-  "recording_purchase",
   "digital_product_purchase",
 ]);
 
@@ -53,6 +52,8 @@ export async function recoverStandaloneOrder(
     orderId,
     notes: order.notes,
     amountPaise: holding.amountPaise,
+    // readRazorpayOrderHolding admits only an INR capture.
+    currency: "INR",
     gatewayPaymentId: holding.paymentId,
     method: holding.method,
   });
@@ -82,10 +83,8 @@ const EXPIRE_AFTER_MS = 24 * 60 * 60_000;
 /** A failed attempt's order can still capture a retry or a late authorisation. */
 export const FAILED_RECOVERY_MS = 7 * 24 * 60 * 60_000;
 
-type Rail = "digital" | "replay";
 type RecoverableStatus = "PENDING" | "FAILED";
 interface Candidate {
-  rail: Rail;
   id: string;
   orderId: string;
   status: RecoverableStatus;
@@ -109,7 +108,7 @@ function failedWhere(now: Date) {
   };
 }
 
-/** True when either rail has a recoverable purchase or a receipt is still owed. */
+/** True when a digital product purchase is recoverable or a receipt is still owed. */
 export async function hasStandalonePurchaseWork(
   db: PrismaLike,
   now: Date,
@@ -128,13 +127,7 @@ export async function hasStandalonePurchaseWork(
     },
     select,
   });
-  if (digital) return true;
-  if (outOfTime()) return true;
-  const replay = await db.recordingPurchase.findFirst({
-    where: { OR: [pendingWhere(now), failedWhere(now)] },
-    select,
-  });
-  return replay !== null;
+  return digital !== null;
 }
 
 async function recoverableCandidates(
@@ -150,7 +143,7 @@ async function recoverableCandidates(
   return [...toCandidates(pendingRows), ...toCandidates(failedRows)];
 }
 
-/** One status's slice of both rails, least recently checked first so failures rotate. */
+/** One status's slice, least recently checked first so failures rotate. */
 async function recoverableRows(
   where: { status: RecoverableStatus; createdAt: { lt: Date } | { gt: Date } },
   take: number,
@@ -165,38 +158,22 @@ async function recoverableRows(
     status: true,
     createdAt: true,
   } as const;
-  const [digital, replay] = await Promise.all([
-    prisma.digitalProductPurchase.findMany({
-      where: { ...where, ...paidOrderWhere },
-      orderBy,
-      take,
-      select,
-    }),
-    prisma.recordingPurchase.findMany({ where, orderBy, take, select }),
-  ]);
-  return { digital, replay };
+  const digital = await prisma.digitalProductPurchase.findMany({
+    where: { ...where, ...paidOrderWhere },
+    orderBy,
+    take,
+    select,
+  });
+  return { digital };
 }
 
 function toCandidates({
   digital,
-  replay,
 }: Awaited<ReturnType<typeof recoverableRows>>): Candidate[] {
   const candidates: Candidate[] = [];
   for (const row of digital) {
     if (row.gatewayOrderId && isRecoverable(row.status)) {
       candidates.push({
-        rail: "digital",
-        id: row.id,
-        orderId: row.gatewayOrderId,
-        status: row.status,
-        createdAt: row.createdAt,
-      });
-    }
-  }
-  for (const row of replay) {
-    if (isRecoverable(row.status)) {
-      candidates.push({
-        rail: "replay",
         id: row.id,
         orderId: row.gatewayOrderId,
         status: row.status,
@@ -213,17 +190,10 @@ function isRecoverable(status: string): status is RecoverableStatus {
 
 /** Whether the row reads SUCCEEDED after its capture was routed. */
 async function isSettled(candidate: Candidate): Promise<boolean> {
-  const select = { status: true } as const;
-  const row =
-    candidate.rail === "digital"
-      ? await prisma.digitalProductPurchase.findUnique({
-          where: { id: candidate.id },
-          select,
-        })
-      : await prisma.recordingPurchase.findUnique({
-          where: { id: candidate.id },
-          select,
-        });
+  const row = await prisma.digitalProductPurchase.findUnique({
+    where: { id: candidate.id },
+    select: { status: true },
+  });
   return row?.status === "SUCCEEDED";
 }
 
@@ -240,10 +210,7 @@ async function markChecked(
   const data = expire
     ? { status: "FAILED" as const, reconciledAt: now }
     : { reconciledAt: now };
-  const res =
-    candidate.rail === "digital"
-      ? await prisma.digitalProductPurchase.updateMany({ where, data })
-      : await prisma.recordingPurchase.updateMany({ where, data });
+  const res = await prisma.digitalProductPurchase.updateMany({ where, data });
   return expire && res.count === 1;
 }
 

@@ -35,6 +35,8 @@ import {
   sessionLookupFailedResponse,
 } from "@/lib/auth/session-lookup-error";
 import * as Sentry from "@sentry/nextjs";
+import { publishedConsultationWarnings } from "@/lib/api/plans/consultation-warnings";
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ consultationPlanId: string }> },
@@ -44,6 +46,7 @@ export async function GET(
     // #1527 Q4 — no booking rows: this GET is open to any caller, and neither
     // the editor nor checkout reads them.
     const consultationPlan = await prisma.consultationPlan.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: consultationPlanId },
       include: {
         consultantProfile: {
@@ -220,7 +223,11 @@ export async function PUT(
     });
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      {
+        data: transformTopicsToStrings(consultationPlan),
+        feasibilityWarnings:
+          await publishedConsultationWarnings(consultationPlan),
+      },
       { status: 200 },
     );
   } catch (error) {

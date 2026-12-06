@@ -17,13 +17,7 @@
 
 // Session-document erasure has its own suite; this one pins the vendors.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
-jest.mock("../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-}));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
 jest.mock("../../lib/documents/document-erasure", () => ({
   eraseUserSessionDocuments: jest.fn(async () => []),
 }));
@@ -67,6 +61,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
     removeObjects(bucket, paths),
 }));
 
+import "../fixtures/erasure-side-legs-free";
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
 

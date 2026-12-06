@@ -8,6 +8,7 @@
 import { Prisma } from "@prisma/client";
 import { createEarningsHoldStore } from "./earnings-hold-store";
 import { applyData, matchesWhere, type Row, type Where } from "./mem-db";
+import { priorLockTimeout } from "./capture-order-lock";
 
 export type { Row };
 
@@ -112,9 +113,14 @@ export const disputeApi = {
 
 const noPayouts = { updateMany: jest.fn(async () => ({ count: 0 })) };
 const txStub = {
+  // The capture's lock timeout and order lock; one test client never waits on them.
+  $executeRaw: async () => 1,
+  $queryRaw: priorLockTimeout,
   payment: paymentApi,
   refund: refundApi,
   dispute: disputeApi,
+  // This world parks no capture.
+  parkedCapture: { findUnique: async () => null },
   consultantEarnings: holdStore.db.consultantEarnings,
   organizationEarnings: holdStore.db.organizationEarnings,
   earningsHold: holdStore.db.earningsHold,
@@ -143,7 +149,6 @@ export const prismaStub = {
   user: { findFirst: async () => ({ id: "u-health" }) },
   payment: paymentApi,
   // The capture router's other rails: this world holds booking payments only.
-  recordingPurchase: { findUnique: async () => null },
   digitalProductPurchase: { findUnique: async () => null },
   organizationInvoice: { findFirst: async () => null },
   walletTopUp: { findMany: async () => [] },

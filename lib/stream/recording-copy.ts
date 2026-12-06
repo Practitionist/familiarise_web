@@ -22,7 +22,6 @@ export function keptUntilText(
   day: DayFormat,
 ): string | null {
   if (!label) return null;
-  if (label.kind === "NEVER") return "Kept permanently";
   if (label.kind === "WHILE_ACTIVE") return "Kept while the booking is active";
   return `Available until ${day(label.until)}`;
 }
@@ -34,6 +33,10 @@ export function whoCanWatchText(
   if (audience === "batch") return "Private to this batch's members";
   return "Only the two of you can watch";
 }
+
+/** A full refund ends a learner's seat entitlement, and with it their recordings (`getEventAttendeeIds`). */
+export const REFUND_ENDS_RECORDING_ACCESS =
+  "If this booking is refunded in full, you can no longer watch its recordings.";
 
 export function partLabel(part: Pick<SlotPart, "partNo" | "partCount">) {
   return part.partCount > 1 ? `Part ${part.partNo} of ${part.partCount}` : null;
@@ -176,8 +179,6 @@ export function retentionText(
   switch (retention.kind) {
     case "DATE":
       return `Available until ${day(retention.until)}`;
-    case "NEVER":
-      return "Never expires";
     case "WHILE_ACTIVE":
       return "Kept while the booking is active";
     case "SUBSCRIPTION_ACTIVE":

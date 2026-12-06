@@ -14,6 +14,7 @@ import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
 import { reportSentryError } from "@/lib/observability/report";
+import { reminderRunNeedsAttention } from "@/lib/digital-products/review-reminder-result";
 import type { FrozenWallet } from "@/lib/payments/wallet-freeze";
 import type { Tx } from "@/lib/prisma";
 import type {
@@ -651,7 +652,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "create-payout-batch",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { runCreatePayoutBatches } =
             await import("@/lib/payments/payouts/scheduled-runs");
           // An admin-started batch names its maker, so maker-checker keeps that admin off its approval.
@@ -659,6 +660,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             limit: parseLimitParamOrDefault(req, MAX_PAYOUT_BATCH_UNITS),
             windowStart: parseWindowStartParam(req),
             createdBy: adminActorId(),
+            startedAt,
           });
         },
         summarize: (r) => ({
@@ -907,7 +909,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire recordings",
       description:
-        "Queue recording retention, abandoned upload and recordings bucket cleanup",
+        "Queue recording retention, expiry notices, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
@@ -1635,6 +1637,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             (n, b) => n + b.deleted,
             0,
           ),
+          imageErasedOwnerDeleted: r.imageBuckets.reduce(
+            (n, b) => n + b.erasedOwnerDeleted,
+            0,
+          ),
           imageBucketsRefused: r.imageBuckets.filter((b) => b.refused).length,
           imageUnparseableReferences: r.imageBuckets.reduce(
             (n, b) => n + b.unparseableReferences,
@@ -1643,8 +1649,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           stagedUploadsDeleted: r.uploadStaging.deleted,
         }),
         needsAttention: (r) => r.missingFilesFound > 0,
+        // Private-bucket findings plus the objects the image and staging arms deleted.
         items: (r) => ({
-          processed: r.orphanedFilesFound + r.missingFilesFound,
+          processed:
+            r.orphanedFilesFound +
+            r.missingFilesFound +
+            r.imageBuckets.reduce((n, b) => n + b.deleted, 0) +
+            r.uploadStaging.deleted,
         }),
         failureMessage: "Failed to reconcile document storage",
       }),
@@ -2213,7 +2224,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover standalone purchases",
       description:
-        "Settle digital product and replay purchases whose capture never arrived; fail empty orders after 24 hours",
+        "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2260,7 +2271,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       alwaysRun:
-        "Compares objects in the R2 product bucket (R2_DIGITAL_PRODUCTS_BUCKET) with product file rows; vendor state.",
+        "Compares R2 product-bucket objects with product file rows; vendor state.",
     },
     build: () =>
       cleanupRoute({
@@ -2281,6 +2292,44 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           errors: r.failed,
         }),
         failureMessage: "Failed to reconcile digital product storage",
+      }),
+  },
+
+  // @cleanup-twin remind-product-reviews
+  "remind-product-reviews": {
+    meta: {
+      title: "Product review reminders",
+      description:
+        "Tell each buyer once that they can rate a product they opened 5 to 30 days ago and have not reviewed",
+      category: "Cleanup",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun:
+        "Hourly and bounded; its one read of due purchases is the probe.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "remind-product-reviews",
+        run: async (req) => {
+          const { remindProductReviews, REVIEW_REMINDER_BATCH } =
+            await import("@/lib/digital-products/review-reminders");
+          return remindProductReviews({
+            limit: parseLimitParamOrDefault(req, REVIEW_REMINDER_BATCH),
+          });
+        },
+        summarize: (r) => ({
+          scanned: r.scanned,
+          reminded: r.reminded,
+          failed: r.failed,
+          expired: r.expired,
+          expiredHasMore: r.expiredHasMore,
+          hasMore: r.hasMore,
+        }),
+        // A purchase that aged out unreminded is a lost reminder, flagged once per run.
+        needsAttention: reminderRunNeedsAttention,
+        items: (r) => ({ processed: r.reminded, errors: r.failed }),
+        failureMessage: "Failed to send product review reminders",
       }),
   },
 
@@ -2435,6 +2484,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             await import("@/lib/observability/ingest-alert");
           const { checkSentryQuota } =
             await import("@/lib/observability/quota-alert");
+          const { pingBetterStackHeartbeat } =
+            await import("@/lib/observability/heartbeat");
           // Fail-open: a read-only vendor probe whose repeat costs one stats read.
           return withCronLock(
             "sentry-ingest-canary",
@@ -2442,9 +2493,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             async () => {
               const check = await checkSentryIngest(token);
               const healthy = isIngestHealthy(check);
-              const alerted = healthy
-                ? false
-                : await sendSentryIngestAlert(check);
+              // An unreadable verdict sends no ping, so the heartbeat's grace window pages it.
+              const [alerted, heartbeat] = await Promise.all([
+                healthy ? false : sendSentryIngestAlert(check),
+                check.verdict === "stats-unreadable"
+                  ? null
+                  : pingBetterStackHeartbeat(
+                      process.env.BETTERSTACK_CANARY_HEARTBEAT_URL,
+                      healthy,
+                    ),
+              ]);
               // After the page: the 70% warning must not spend the ceiling ahead of it.
               const quota = await checkSentryQuota();
               return {
@@ -2453,6 +2511,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                 accepted: check.accepted,
                 rejections: check.rejections,
                 alerted,
+                heartbeat,
                 detail: describeIngest(check),
                 quota,
               };
@@ -2827,7 +2886,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2844,13 +2903,19 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
+          decidedDeleted: r.decidedDeleted,
+          objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
           errors: r.errors.length,
         }),
         status: (r) => statusFor(r, r.errors.length > 0),
         items: (r) => ({
-          processed: r.unlinkedDeleted + r.remindersSent + r.staleClosed,
+          processed:
+            r.unlinkedDeleted +
+            r.decidedDeleted +
+            r.remindersSent +
+            r.staleClosed,
         }),
         failureMessage: "Failed to sweep verification",
       }),

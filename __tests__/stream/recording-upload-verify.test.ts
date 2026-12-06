@@ -57,6 +57,32 @@ jest.mock("@/lib/stream/recording-handlers", () => ({
   stageAndSendRecordingReadyNotifications: (...a: unknown[]) =>
     announce(...(a as [])),
 }));
+/** The uploader's bells and emails as staged, each on the transaction that settled the upload. */
+const staged: Array<{
+  kind: "bell" | "email";
+  input: Record<string, unknown>;
+}> = [];
+jest.mock("@/lib/novu/stage-bell", () => ({
+  stageBell: async (_tx: unknown, input: Record<string, unknown>) => {
+    events.push("bell");
+    staged.push({ kind: "bell", input });
+  },
+}));
+jest.mock("@/lib/email/senders/booking", () => ({
+  ...jest.requireActual("@/lib/email/senders/booking"),
+  stageDocumentAndRecordingEmail: async (
+    _tx: unknown,
+    input: Record<string, unknown>,
+  ) => {
+    events.push("email");
+    staged.push({ kind: "email", input });
+  },
+}));
+jest.mock("@/lib/novu/humanize", () => ({
+  ...jest.requireActual("@/lib/novu/humanize"),
+  resolveRecipientTimezones: async () => new Map(),
+  formatNotificationDateTime: () => "28 Nov 2026, 2:30 pm",
+}));
 /** Runs while the appointment lock is taken, as a concurrent request committing meanwhile would. */
 const whileLocking = { run: null as null | (() => void) };
 jest.mock("@/lib/documents/upload-pipeline", () => ({
@@ -112,7 +138,14 @@ const tx = {
       return {};
     }),
   },
-  appointmentOccurrence: { findMany: async () => state.rows },
+  appointmentOccurrence: {
+    findMany: async () => state.rows,
+    findUnique: async () => ({
+      startsAt,
+      appointmentId: "apt-1",
+      appointment: { organizationId: null },
+    }),
+  },
   subscription: { findUnique: async () => null },
   multipartUpload: {
     findUnique: jest.fn(async () => {
@@ -159,6 +192,8 @@ jest.mock("@/lib/prisma", () => ({
 import { NextRequest } from "next/server";
 
 import { POST } from "@/app/api/stream/recordings/uploads/[uploadId]/verify/route";
+import type { UploadSession } from "@/lib/storage/multipart-upload";
+import { verifyRecordingUpload } from "@/lib/stream/recording-upload";
 
 const created = new Date("2026-11-28T09:00:00Z");
 const upload = (over: Record<string, unknown> = {}) => ({
@@ -245,6 +280,7 @@ beforeEach(() => {
   whileLocking.run = null;
   probe.signals.length = 0;
   probe.head = null;
+  staged.length = 0;
 });
 
 describe("the server probe's deadline", () => {
@@ -525,5 +561,114 @@ describe("verify under the appointment lock", () => {
     });
     expect(tx.recording.create).not.toHaveBeenCalled();
     expect(insideTx()).toContain("cas:ASSEMBLED->ABORTED");
+  });
+});
+
+describe("a refusal the sweep's verify settles tells the uploader", () => {
+  const session: UploadSession = {
+    id: "s-1",
+    purpose: "SESSION_RECORDING",
+    status: "ASSEMBLED",
+    storageKey: "recordings/r-1/upload-s-1.mp4",
+    r2UploadId: "u-1",
+    sizeBytes: file.bytes.length,
+    partSizeBytes: 16 * 1024 * 1024,
+    originalName: "talk.mp4",
+    occurrenceId: "occ-1",
+    recordingId: "r-1",
+    productAssetId: null,
+    uploadedById: "host-1",
+    rejectReason: null,
+    contentFingerprint: null,
+    expiresAt: new Date(Date.now() + 60_000),
+    createdAt: created,
+  };
+  const anotherHost = () => {
+    const row = gateRow();
+    return {
+      ...row,
+      appointment: {
+        ...row.appointment,
+        class: {
+          id: "cls-1",
+          classPlan: {
+            ...plan,
+            consultantProfileId: "cp-other",
+            collaborators: [],
+          },
+        },
+      },
+    };
+  };
+
+  it("stages one bell and one email with the refusal's reason, in the transaction of the ABORTED settle", async () => {
+    state.rows = [anotherHost()];
+    expect(
+      await verifyRecordingUpload(session, "host-1", { notifyUploader: true }),
+    ).toEqual({ kind: "refused", code: "FORBIDDEN" });
+    expect(insideTx()).toEqual([
+      "tx:begin",
+      "lock",
+      "cas:ASSEMBLED->ABORTED",
+      "bell",
+      "email",
+    ]);
+    const reason =
+      "You no longer host this session, so you can't add a recording to it.";
+    expect(staged).toEqual([
+      {
+        kind: "bell",
+        input: expect.objectContaining({
+          recipients: ["host-1"],
+          payload: expect.objectContaining({
+            fileName: "talk.mp4",
+            target: "your session on 28 Nov 2026, 2:30 pm",
+            outcome: "rejected",
+            reason,
+          }),
+          dedupeKey: "upload-closed:s-1",
+        }),
+      },
+      {
+        kind: "email",
+        input: expect.objectContaining({
+          userIds: ["host-1"],
+          kind: "UPLOAD_REJECTED",
+          reason,
+        }),
+      },
+    ]);
+  });
+
+  it("tells the uploader when a room started recording before the settle", async () => {
+    tx.meeting.create.mockImplementationOnce(async () => {
+      unlessAborted();
+      state.txAborted = true;
+      throw Object.assign(new Error("dup"), { code: "P2002" });
+    });
+    tx.meeting.findUnique.mockImplementationOnce(async () => {
+      unlessAborted();
+      return { id: "m-room", isRecording: true };
+    });
+    expect(
+      await verifyRecordingUpload(session, "host-1", { notifyUploader: true }),
+    ).toEqual({ kind: "refused", code: "RECORDING_IN_PROGRESS" });
+    const reason =
+      "This session was being recorded at the time. Upload the file again once that recording has ended.";
+    expect(staged).toEqual([
+      {
+        kind: "bell",
+        input: expect.objectContaining({
+          payload: expect.objectContaining({ outcome: "rejected", reason }),
+        }),
+      },
+      { kind: "email", input: expect.objectContaining({ reason }) },
+    ]);
+  });
+
+  it("the browser's own verify tells nobody: the page shows the refusal", async () => {
+    state.rows = [anotherHost()];
+    expect((await verify()).status).toBe(403);
+    expect(staged).toEqual([]);
   });
 });

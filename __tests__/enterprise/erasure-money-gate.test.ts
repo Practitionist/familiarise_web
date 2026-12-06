@@ -13,17 +13,7 @@
 
 // Digital product erasure has its own suite; these scrubs own no products.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
-jest.mock("../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-}));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
-}));
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 // Session-document erasure has its own suite; this one pins the money gate.
 jest.mock("../../lib/documents/document-erasure", () => ({
@@ -130,6 +120,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+import "../fixtures/erasure-side-legs-free";
+jest.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: jest.fn(async () => []),
+  purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";

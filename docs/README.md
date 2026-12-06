@@ -191,7 +191,7 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [12-error-handling.md](./stream/12-error-handling.md) - Error handling
 - [13-recording-webhooks.md](./stream/13-recording-webhooks.md) - Recording webhooks
 - [19-recordings-lifecycle-and-access.md](./stream/19-recordings-lifecycle-and-access.md) - Recording lifecycle, retention and shared-run access
-- [20-uploaded-recordings.md](./stream/20-uploaded-recordings.md) - (planned) Host upload of a recording, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing
+- [20-uploaded-recordings.md](./stream/20-uploaded-recordings.md) - Host upload of a recording, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
 - [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
@@ -288,9 +288,10 @@ The public reputation rail (`ConsultantReview`, `ConsultantReviewRevision`, the 
 
 Where every file lives, how it is keyed, who can read it and which job cleans it up.
 
-- [01-storage-map-and-buckets.md](./storage/01-storage-map-and-buckets.md) - Every bucket and R2 store, key conventions, who can read what, the cleanup jobs, and the planned presigned image path
-- [02-browser-multipart-upload.md](./storage/02-browser-multipart-upload.md) - (planned) Browser multipart upload to R2: the session, its state machine, the invariants and the R2 settings
-- [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - (planned) The storage rule, the eight owner decisions on files and media, the Elluminar boundary and what the replay research found
+- [01-storage-map-and-buckets.md](./storage/01-storage-map-and-buckets.md) - Every bucket and R2 store, key conventions, who can read what, the presigned image path, the cleanup jobs and the sweeps
+- [02-browser-multipart-upload.md](./storage/02-browser-multipart-upload.md) - Browser multipart upload to R2: the session, its state machine, the invariants and the R2 settings
+- [03-file-runbooks.md](./storage/03-file-runbooks.md) - Operator steps for a stuck upload, a recording that needs attention, a video that will not play and an erasure that left files
+- [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - The storage rule, the eight owner decisions on files and media, the Elluminar boundary, what the replay research found and what changed while building
 
 ---
 

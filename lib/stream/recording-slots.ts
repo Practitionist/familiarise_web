@@ -1,3 +1,4 @@
+import { seatJoinedAt, type SeatTimes } from "@/lib/booking/seat-session";
 import "server-only";
 
 import {
@@ -59,9 +60,7 @@ export type SlotMissingReason = Extract<
 >;
 
 export type RetentionLabelDTO =
-  | { kind: "DATE"; until: string }
-  | { kind: "WHILE_ACTIVE" }
-  | { kind: "NEVER" };
+  { kind: "DATE"; until: string } | { kind: "WHILE_ACTIVE" };
 
 export interface SlotPart {
   recordingId: string;
@@ -72,8 +71,8 @@ export interface SlotPart {
   durationInMinutes: number;
   makeUp: boolean;
   keptUntil: RetentionLabelDTO | null;
-  /** Hosts only: what the manage sheet needs. */
-  listing: { status: string; hasBuyers: boolean } | null;
+  /** Hosts only: the part is on the host's own run, so the manage sheet opens on it. */
+  manageable: boolean;
 }
 
 export interface RemovedPart {
@@ -153,12 +152,6 @@ const recordingSelect = {
   recordedAt: true,
   removedAt: true,
   removalReason: true,
-  listingStatus: true,
-  purchases: {
-    where: { status: { in: ["PENDING", "SUCCEEDED"] } },
-    select: { id: true },
-    take: 1,
-  },
 } satisfies Prisma.RecordingSelect;
 
 const sessionSelect = {
@@ -171,9 +164,13 @@ const sessionSelect = {
   meeting: {
     select: {
       endedAt: true,
-      recordings: { select: recordingSelect, orderBy: { recordedAt: "asc" } },
+      recordings: {
+        select: recordingSelect,
+        orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
+      },
       recordingConsents: {
         where: { decision: "DECLINED" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
         take: 1,
       },
@@ -489,12 +486,7 @@ function toParts(
           ? { kind: "DATE", until: label.until.toISOString() }
           : label
         : null,
-      listing: host
-        ? {
-            status: recording.listingStatus,
-            hasBuyers: recording.purchases.length > 0,
-          }
-        : null,
+      manageable: host,
     };
   });
 }
@@ -993,6 +985,7 @@ function viewerBookingSelect(userId: string) {
       select: {
         status: true,
         createdAt: true,
+        holdStartedAt: true,
         payment: { select: { createdAt: true } },
       },
     },
@@ -1059,31 +1052,20 @@ function unusedRelations(
     paths.push(["participants"]);
   }
   if (!canHost) {
-    // Co-hosts and replay buyers only matter on the host side.
+    // Co-hosts only matter on the host side.
     paths.push(
       ["webinar", "select", "webinarPlan", "select", "collaborators"],
       ["class", "select", "classPlan", "select", "collaborators"],
-      [
-        "occurrences",
-        "select",
-        "meeting",
-        "select",
-        "recordings",
-        "select",
-        "purchases",
-      ],
     );
   }
   return paths;
 }
 
-/** A late joiner's floor: the later of the seat and its payment, since a re-bought seat reuses its row. */
+/** A late joiner's floor: when the seat joined, as every seat-time reader dates it. */
 function seatFloor(
-  seat: { createdAt: Date; payment: { createdAt: Date } | null } | undefined,
+  seat: (SeatTimes & { payment: { createdAt: Date } | null }) | undefined,
 ): Date | null {
-  if (!seat) return null;
-  const paidAt = seat.payment?.createdAt;
-  return paidAt && paidAt > seat.createdAt ? paidAt : seat.createdAt;
+  return seat ? seatJoinedAt(seat, seat.payment) : null;
 }
 
 /** One read for the catch-up candidates of every (plan, ordinal) the page needs. */
@@ -1104,6 +1086,7 @@ async function readCatchUpRows(
   }
   if (byPlan.size === 0) return [];
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [...byPlan.values()].map(({ groupPlan, ordinals }) => ({
         ordinal: { in: [...ordinals] },
@@ -1117,10 +1100,9 @@ async function readCatchUpRows(
       },
     },
     orderBy: [{ endsAt: "desc" }, { appointmentId: "asc" }],
-    // Catch-up parts are learner-side and never 1:1: no buyers or consents needed.
+    // Catch-up parts are learner-side and never 1:1: no consents needed.
     select: withoutRelations(runRowSelect, [
       ["meeting", "select", "recordingConsents"],
-      ["meeting", "select", "recordings", "select", "purchases"],
     ]),
   });
 }
@@ -1155,12 +1137,12 @@ async function readSharedRows(
       : [],
   );
   if (pins.length === 0) return [];
-  // Shared parts are learner-side and never 1:1: no buyers or consents needed.
+  // Shared parts are learner-side and never 1:1: no consents needed.
   const select = withoutRelations(runRowSelect, [
     ["meeting", "select", "recordingConsents"],
-    ["meeting", "select", "recordings", "select", "purchases"],
   ]);
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: { OR: pins, deletedAt: null },
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
     select: {
@@ -1198,19 +1180,17 @@ function labelledRecordingIds(
 }
 
 async function readIdentity(userId: string): Promise<RecordingIdentity> {
-  const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.consulteeProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-  ]);
+  const user = await prisma.user.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: userId },
+    select: {
+      consultantProfile: { select: { id: true } },
+      consulteeProfile: { select: { id: true } },
+    },
+  });
   return {
-    consultantProfileId: consultant?.id ?? null,
-    consulteeProfileId: consultee?.id ?? null,
+    consultantProfileId: user?.consultantProfile?.id ?? null,
+    consulteeProfileId: user?.consulteeProfile?.id ?? null,
   };
 }
 
@@ -1231,6 +1211,7 @@ async function readPeople(
     return people;
   }
   const users = await prisma.user.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [
         { id: { in: declinerIds } },
@@ -1319,6 +1300,7 @@ export async function loadRecordingViews(
       ).map((k) => k.appointmentType),
     );
   const rows = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
     where: live,
     select: withoutRelations(
       viewerBookingSelect(userId),
@@ -1570,9 +1552,9 @@ function crossRunDecision(
 
 /**
  * Whether the viewer may play each recording as its host, a learner whose
- * slot lists it, a replay buyer, or through another run's catch-up or shared
- * slot. Reads the targets' bookings once, their purchases once and each
- * distinct run's other runs once. Operator and organisation roles are decided by the caller.
+ * slot lists it, or through another run's catch-up or shared slot. Reads the
+ * targets' bookings once and each distinct run's other runs once. Operator and
+ * organisation roles are decided by the caller.
  */
 export async function playbackAccess(
   userId: string,
@@ -1609,26 +1591,8 @@ export async function playbackAccess(
     }
     pending.push({ target, hiddenFromSeat });
   }
-  if (pending.length === 0) return decisions;
-
-  const bought = new Set(
-    (
-      await prisma.recordingPurchase.findMany({
-        where: {
-          recordingId: { in: pending.map((p) => p.target.id) },
-          buyerId: userId,
-          status: "SUCCEEDED",
-        },
-        select: { recordingId: true },
-      })
-    ).map((p) => p.recordingId),
-  );
   const otherRuns = new Map<string, RecordingBookingView[] | null>();
   for (const { target, hiddenFromSeat } of pending) {
-    if (bought.has(target.id)) {
-      decisions.set(target.id, { allowed: true });
-      continue;
-    }
     if (!otherRuns.has(target.appointmentId)) {
       otherRuns.set(
         target.appointmentId,
@@ -1650,7 +1614,7 @@ export async function playbackAccess(
   return decisions;
 }
 
-/** `playbackAccess` for one recording: the playback route and the replay page ask this. */
+/** `playbackAccess` for one recording: the playback route asks this. */
 export async function viewerPlaybackAccess(
   userId: string,
   recording: PlaybackTarget,

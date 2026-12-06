@@ -53,6 +53,7 @@ const mockDb = {
     count: jest.fn(async () => 60),
   },
   notificationOutbox: mockEmpty(),
+  parkedCapture: mockEmpty(),
 };
 // The refunded-live-bookings selection, empty here.
 const mockQueryRaw = jest.fn(async () => []);
@@ -83,14 +84,20 @@ it("shows each queue's total, its newest items beside the oldest, and disputes a
     (n, m) => n + m.findMany.mock.calls.length + m.count.mock.calls.length,
     mockQueryRaw.mock.calls.length,
   );
-  expect(statements).toBe(13);
+  expect(statements).toBe(14);
 
-  render(<NeedsAttentionInbox queues={queues} basePath="/dashboard/admin" />);
+  render(
+    <NeedsAttentionInbox
+      queues={queues}
+      basePath="/dashboard/admin"
+      canRefund
+    />,
+  );
   expect(screen.getByText("10 more in between")).toBeTruthy();
   expect(
     screen.getByText(/60 waiting; showing the oldest 25 and the newest 25/),
   ).toBeTruthy();
   expect(screen.getByText("overdue by 42 d 0 h")).toBeTruthy();
   expect(screen.getByText("due in 5 h 0 min")).toBeTruthy();
-  expect(screen.getAllByText(/^Listed when at any age\./)).toHaveLength(3);
+  expect(screen.getAllByText(/^Listed when at any age\./)).toHaveLength(4);
 });

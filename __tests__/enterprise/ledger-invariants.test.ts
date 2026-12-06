@@ -49,12 +49,12 @@ describe("#812 invariant — GST breakdown always nets", () => {
 });
 
 describe("#812 invariant — every ledger transaction balances", () => {
-  // A db stub whose findUnique short-circuits balanced postings before any
-  // write, so we only exercise the in-function balance assertion.
+  // A db stub that posts every balanced journal, so only the in-function balance assertion is exercised.
   const db = {
+    ledgerAccount: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue({ id: "existing", entries: [] }),
-      create: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: "posted" }),
     },
   } as never;
 

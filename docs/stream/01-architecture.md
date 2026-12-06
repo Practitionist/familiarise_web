@@ -232,7 +232,7 @@ have no independent schedules and currently require Netlify as active cron host.
 | `expire-recordings`             | 00:05, 01:05, 02:05 | Bounded lapsed-source recovery, retention, asset cleanup and transferred-source deletion with separate cursors. |
 | `expire-event-channels`         | 08:55, 09:55, 10:55 | Event/DM freeze and retention deletion requests, with confirmed absence separated from provider failure.        |
 | `stream-sync`                   | 08:50, 09:50, 10:50 | Up to five principal pages; request soft deletion for absent users and hard deletion for erased users.          |
-| `wind-down-deactivated-orgs`    | 03:55, 04:55, 05:55 | End tenant calls, freeze channels, unpublish and claim recordings before deletion; withhold incomplete markers. |
+| `wind-down-deactivated-orgs`    | 03:55, 04:55, 05:55 | End tenant calls, freeze channels and claim recordings before deletion; withhold incomplete markers.            |
 
 All these cores use fail-closed PostgreSQL leases. Completion health requires
 successful owned executions, with 60-minute transfer, 90-minute session and

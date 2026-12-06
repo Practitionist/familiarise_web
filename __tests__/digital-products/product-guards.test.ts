@@ -70,13 +70,32 @@ function makeTx() {
     },
     digitalProduct: {
       findUnique: async () => ({ status: state.status }),
-      findFirst: async () => (verified() > 0 ? { id: "dp_1" } : null),
+      findUniqueOrThrow: async () => ({
+        id: "dp_1",
+        status: state.status,
+        pricePaise: 9900,
+        publishedAt: new Date("2026-10-01T00:00:00Z"),
+        updatedAt: new Date(),
+      }),
+      findFirst: async () =>
+        verified() > 0
+          ? {
+              id: "dp_1",
+              consultantProfileId: "cp_owner",
+              organizationId: null,
+            }
+          : null,
       update: async ({ data }: { data: object }) => ({ id: "dp_1", ...data }),
       updateMany: async ({
         where,
       }: {
-        where: { status: { in: string[] } };
+        where: { status?: string | { in: string[] } };
       }) => {
+        // A listing edit: the owner's PATCH.
+        if (typeof where.status !== "object") {
+          purgesAtCommit = revalidatePath.mock.calls.length;
+          return { count: 1 };
+        }
         if (publishGate) await publishGate;
         if (!where.status.in.includes(state.status) || verified() === 0) {
           return { count: 0 };
@@ -87,6 +106,10 @@ function makeTx() {
     },
     digitalProductPurchase: {
       findFirst: async () => (state.sold ? { id: "dpp_1" } : null),
+    },
+    digitalProductPriceChange: {
+      findFirst: async () => null,
+      createMany: async () => ({ count: 1 }),
     },
     digitalProductAsset: {
       count: async ({ where }: { where: { id: { not: string } } }) =>
@@ -117,10 +140,6 @@ jest.mock("../../lib/prisma", () => ({
     },
     digitalProduct: {
       findFirst: async () => product(),
-      update: async () => {
-        purgesAtCommit = revalidatePath.mock.calls.length;
-        return { id: "dp_1", status: state.status, updatedAt: new Date() };
-      },
       updateMany: async () => {
         if (state.status === "ARCHIVED") return { count: 0 };
         state.status = "ARCHIVED";
@@ -210,7 +229,7 @@ it("orders a settle and a last-file removal on the product row lock", async () =
   const settling = prisma.$transaction(async (tx) => {
     const ok = await lockDeliverableDigitalProduct(tx, "dp_1");
     await new Promise<void>((r) => (commit = r));
-    state.sold = ok;
+    state.sold = ok === "DELIVERABLE";
   });
   await new Promise((r) => setImmediate(r));
   const removing = removeFile(req(), file);
@@ -227,7 +246,7 @@ it("orders a settle and a last-file removal on the product row lock", async () =
   expect((await removeFile(req(), file)).status).toBe(200);
   await expect(
     prisma.$transaction((tx) => lockDeliverableDigitalProduct(tx, "dp_1")),
-  ).resolves.toBe(false);
+  ).resolves.toBe("NO_DELIVERABLE");
 });
 
 it("refuses a draft category change its files do not fit", async () => {

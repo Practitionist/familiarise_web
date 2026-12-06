@@ -56,6 +56,7 @@ export async function GET(request: NextRequest) {
 
     const [subscriptionPlans, total] = await Promise.all([
       prisma.subscriptionPlan.findMany({
+        relationLoadStrategy: "join",
         where,
         include: {
           consultantProfile: { select: planConsultantSelect },

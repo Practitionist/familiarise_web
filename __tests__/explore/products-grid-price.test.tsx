@@ -28,7 +28,7 @@ const card = (id: string, pricePaise: number) => ({
   pricePaise,
   coverImagePath: null,
   fileCount: 2,
-  creator: { consultantProfileId: "c1", name: "Asha" },
+  creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });
 
 describe("ProductsGrid price", () => {
@@ -42,7 +42,7 @@ describe("ProductsGrid price", () => {
     delete process.env.PLATFORM_GSTIN;
     mockList.mockResolvedValue(page([card("a", 50000), card("b", 0)]));
     render(await ProductsGrid({ query: QUERY }));
-    expect(screen.getByText("₹500.00")).toBeTruthy();
+    expect(screen.getByText("₹500")).toBeTruthy();
     expect(screen.getByText("Free")).toBeTruthy();
   });
 
@@ -50,8 +50,26 @@ describe("ProductsGrid price", () => {
     process.env.PLATFORM_GSTIN = "06AAFCF1234Q1ZN";
     mockList.mockResolvedValue(page([card("a", 50000), card("b", 0)]));
     render(await ProductsGrid({ query: QUERY }));
-    expect(screen.getByText("₹590.00 incl. GST")).toBeTruthy();
+    expect(screen.getByText("₹590 incl. GST")).toBeTruthy();
     expect(screen.getByText("Free")).toBeTruthy();
+  });
+});
+
+describe("ProductsGrid rating", () => {
+  it("shows a rated product's average and count beside the price, and nothing for an unrated one", async () => {
+    mockList.mockResolvedValue(
+      page([
+        Object.assign(card("a", 50000), {
+          rating: { average: 4.6, count: 12 },
+        }),
+        Object.assign(card("b", 0), { rating: null }),
+      ]),
+    );
+    render(await ProductsGrid({ query: QUERY }));
+    expect(
+      screen.getByLabelText("Rated 4.6 out of 5 from 12 reviews"),
+    ).toBeTruthy();
+    expect(screen.queryAllByLabelText(/^Rated /)).toHaveLength(1);
   });
 });
 

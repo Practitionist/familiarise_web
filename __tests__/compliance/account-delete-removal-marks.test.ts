@@ -13,6 +13,12 @@ const mockScrub = jest.fn(async () => ({ vendorFailures: [] as string[] }));
 type Block = { kind: "held"; held: Record<string, number> };
 const mockBookingBlock = jest.fn(async (): Promise<null | Block> => null);
 const mockEndCollaborations = jest.fn(async () => []);
+const mockPurgeFootprint = jest.fn();
+const footprint = { profileId: "cp-1", orgSlugs: ["org-1"], hasReviews: false };
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
   derivePseudonym: () => "pseudo-1",
   eraseStreamPrincipalFootprint: jest.fn(async () => undefined),
@@ -24,6 +30,8 @@ jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
   },
   hasMoneyInFlight: () => false,
   moneyInFlightForUser: jest.fn(async () => ({})),
+  purgePublicFootprint: (f: unknown) => mockPurgeFootprint(f),
+  readPublicFootprint: async () => footprint,
   scrubUser: () => mockScrub(),
   soleOwnerOrganizationsForUser: jest.fn(async () => []),
 }));
@@ -110,6 +118,7 @@ it("erases a remover's account in place, keeping the user row the marks point at
   expect(await res.json()).toMatchObject({ softDeleted: true });
   expect(mockScrub).toHaveBeenCalled();
   expect(mockUserDelete).not.toHaveBeenCalled();
+  expect(mockPurgeFootprint).not.toHaveBeenCalled();
 });
 
 it("answers a mark written mid-delete with a clear 409, never a foreign-key 500", async () => {
@@ -119,6 +128,7 @@ it("answers a mark written mid-delete with a clear 409, never a foreign-key 500"
   expect(await res.json()).toMatchObject({
     code: "ERASURE_BLOCKED_RETAINED_RECORDS",
   });
+  expect(mockPurgeFootprint).not.toHaveBeenCalled();
 });
 
 it("still hard-deletes an account with nothing to keep", async () => {
@@ -128,6 +138,7 @@ it("still hard-deletes an account with nothing to keep", async () => {
     message: "User deleted successfully",
   });
   expect(mockUserDelete).toHaveBeenCalledTimes(1);
+  expect(mockPurgeFootprint).toHaveBeenCalledWith(footprint);
 });
 
 it("refuses a learner who still holds a class or webinar seat, with nothing erased", async () => {
@@ -142,6 +153,20 @@ it("refuses a learner who still holds a class or webinar seat, with nothing eras
     counts: { activeEventSeats: 1 },
   });
   expect(mockScrub).not.toHaveBeenCalled();
+  expect(mockUserDelete).not.toHaveBeenCalled();
+  expect(mockPurgeFootprint).not.toHaveBeenCalled();
+});
+
+it("tells a learner with a seat checkout still awaiting payment to finish it or let it lapse", async () => {
+  mockBookingBlock.mockResolvedValueOnce({
+    kind: "held",
+    held: { openSeatOrders: 1 },
+  });
+  const res = await del();
+  expect(res.status).toBe(409);
+  const body = await res.json();
+  expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
+  expect(body.error).toContain("still awaiting payment");
   expect(mockUserDelete).not.toHaveBeenCalled();
 });
 
@@ -159,4 +184,5 @@ it("a booking that lands after the check stops the hard delete before anything i
   });
   expect(mockEndCollaborations).not.toHaveBeenCalled();
   expect(mockUserDelete).not.toHaveBeenCalled();
+  expect(mockPurgeFootprint).not.toHaveBeenCalled();
 });

@@ -142,9 +142,28 @@ describe("sweepStuckWebhookEvents", () => {
       payload: { payment: { entity: { id: "pay_1" } } },
     });
     expect(typeof env.account_id).toBe("string");
-    expect(typeof env.created_at).toBe("number");
+    // A row that kept only its payload has no signed envelope time to give back.
+    expect(env.created_at).toBeUndefined();
     expect(evType).toBe("payment.captured");
     expect(evId).toBe("payment.captured:pay_1");
+  });
+
+  it("hands back a row stored whole as it was signed, envelope time included", async () => {
+    const signedEvent = {
+      entity: "event",
+      account_id: "acc_1",
+      event: "payment.captured",
+      contains: ["payment"],
+      created_at: 1_764_000_060,
+      payload: { payment: { entity: { id: "pay_1" } } },
+    };
+    mockWe.findMany.mockResolvedValue([stuckRow({ payload: signedEvent })]);
+    mockProcess.mockResolvedValue(undefined);
+    mockWe.findUnique.mockResolvedValue({ error: null, processed: true });
+
+    await sweepStuckWebhookEvents({ staleMinutes: 6 });
+
+    expect(mockProcess.mock.calls[0][0]).toEqual(signedEvent);
   });
 
   it("a re-drive that still errors counts as stillFailing, not recovered", async () => {

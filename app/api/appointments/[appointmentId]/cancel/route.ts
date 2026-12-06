@@ -93,7 +93,10 @@ import {
   creditCancelRefundReason,
   wholeEventCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
-import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
+import {
+  hasActiveDisputeForAppointment,
+  REFUND_WAITS_FOR_DISPUTE_TEXT,
+} from "@/lib/payments/dispute-guard";
 import {
   quoteBookingRefund,
   type BookingRefundQuote,
@@ -591,11 +594,14 @@ function attendeeEmailGroups(
   a: AttendeesByRail,
   isClass: boolean,
   failedPaymentIds: readonly string[],
+  disputedPaymentIds: readonly string[],
 ) {
-  const failed = new Set(
-    failedPaymentIds.flatMap((id) => a.payerOf.get(id) ?? []),
-  );
-  const ok = (ids: string[]) => uniq(ids).filter((id) => !failed.has(id));
+  const payers = (paymentIds: readonly string[]) =>
+    new Set(paymentIds.flatMap((id) => a.payerOf.get(id) ?? []));
+  const failed = payers(failedPaymentIds);
+  const disputed = payers(disputedPaymentIds);
+  const ok = (ids: string[]) =>
+    uniq(ids).filter((id) => !failed.has(id) && !disputed.has(id));
   const cash = isClass
     ? "Your refund for the sessions not yet held has started and usually reaches you in 5–7 working days."
     : "Your full refund for this event has started and usually reaches you in 5–7 working days.";
@@ -613,6 +619,10 @@ function attendeeEmailGroups(
     {
       userIds: Array.from(failed),
       refundText: "Your refund is being processed.",
+    },
+    {
+      userIds: Array.from(disputed),
+      refundText: REFUND_WAITS_FOR_DISPUTE_TEXT,
     },
     { userIds: uniq(a.free), refundText: undefined },
   ].filter((g) => g.userIds.length > 0);
@@ -1230,7 +1240,11 @@ export async function POST(
               // transaction and before it tombstones the sessions below, so the
               // series refunds exactly what was not delivered as of this commit.
               const seriesLedgers = appointment.class
-                ? await classSeriesLedgers(appointment.class.id, tx)
+                ? await classSeriesLedgers(
+                    appointment.class.id,
+                    tx,
+                    cancellationData.cancelledAt,
+                  )
                 : undefined;
               const eventPlans =
                 eventKind && eventId
@@ -1239,6 +1253,8 @@ export async function POST(
                       eventId,
                       reason: eventRefundReason,
                       ledgers: seriesLedgers,
+                      // Each seat is released below at this instant.
+                      releasedAt: cancellationData.cancelledAt,
                     })
                   : null;
 
@@ -1285,6 +1301,11 @@ export async function POST(
                   tx,
                   sweepScope,
                   "CANCELLED",
+                  {
+                    reason: "event_cancelled",
+                    actorUserId: session.user.id,
+                    at: cancellationData.cancelledAt,
+                  },
                 );
               } else {
                 await transitionParticipant(tx, sweepScope, "CANCELLED");
@@ -1434,13 +1455,13 @@ export async function POST(
     // were stamped owed in the cancel commit, and this drives a bounded bite of
     // them now, leaving the rest to the retry sweep.
     let eventRefund: WholeEventRefundSummary | null = null;
-    if (eventKind && eventId) {
+    if (eventKind && eventId && eventPlans) {
       eventRefund = await refundWholeEventPayments(
         eventKind,
         eventId,
         eventRefundReason,
         session.user.id,
-        { plans: eventPlans ?? undefined },
+        { plans: eventPlans },
       );
     }
 
@@ -1529,7 +1550,12 @@ export async function POST(
           ? attendeeEmailGroups(
               attendees,
               !!appointment.class,
-              eventRefund.failures.map((f) => f.paymentId),
+              eventRefund.failures
+                .filter((f) => !f.waitsForDispute)
+                .map((f) => f.paymentId),
+              eventRefund.failures
+                .filter((f) => f.waitsForDispute)
+                .map((f) => f.paymentId),
             )
           : [];
       const [bellResults, ...stagedEmailBatches] = await Promise.all([

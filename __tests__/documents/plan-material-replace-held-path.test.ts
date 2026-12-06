@@ -23,6 +23,8 @@ const PATH_FRESH = `${FOLDER}/cccccccc-2222-4333-8444-555555555555.png`;
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]);
 
 let mockRows: Row[];
+// The committing user's share lock reads no row once erasure has stamped them.
+let mockCommitterErased = false;
 const mockRemove = jest.fn(async (..._args: unknown[]) => ({
   data: [],
   error: null,
@@ -61,6 +63,7 @@ const byPath = (storagePath: unknown) =>
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
     planMaterial: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
         const found = byId(where.id);
@@ -92,7 +95,10 @@ jest.mock("@/lib/prisma", () => ({
       ),
     },
     $transaction: jest.fn(async (run: (tx: object) => Promise<unknown>) =>
-      run({ planMaterial: { updateMany: mockUpdateMany } }),
+      run({
+        $queryRaw: async () => (mockCommitterErased ? [] : [{ id: "expert" }]),
+        planMaterial: { updateMany: mockUpdateMany },
+      }),
     ),
   },
 }));
@@ -153,6 +159,7 @@ function replaceB(storagePath: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockRows = [row("material-a", PATH_A), row("material-b", PATH_B)];
+  mockCommitterErased = false;
   jest
     .spyOn(globalThis, "fetch")
     .mockImplementation(async () => new Response(PDF_BYTES));
@@ -207,4 +214,52 @@ it("still refuses a fresh upload whose bytes disagree with its type and deletes 
     ["upload-staging", claim],
   ]);
   expect(mockUpdateMany).not.toHaveBeenCalled();
+});
+
+/** PUT for material B with a fresh PDF, whose bytes match its type. */
+function replaceBWithPdf(storagePath: string) {
+  return handleReplaceMaterial(
+    new Request("http://localhost/api/plans/materials/material-b", {
+      method: "PUT",
+      body: JSON.stringify({
+        storagePath,
+        originalName: "swap.pdf",
+        mimeType: "application/pdf",
+        fileSize: 100,
+      }),
+    }),
+    "material-b",
+  );
+}
+
+const PATH_GRANT = `${FOLDER}/dddddddd-2222-4333-8444-555555555555.pdf`;
+
+it("swaps in a fresh upload for a live owner", async () => {
+  const response = await replaceBWithPdf(PATH_GRANT);
+  expect(response.status).toBe(200);
+  expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+  const [[, claim], [, published]] = mockCopy.mock.calls;
+  expect(byId("material-b")).toBeTruthy();
+  expect(mockUpdateMany.mock.calls[0][0]).toMatchObject({
+    data: { storagePath: published },
+  });
+  expect(deletePlanMaterial).toHaveBeenCalledWith(PATH_B);
+  expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", claim],
+    ["upload-staging", `documents/${PATH_GRANT}`],
+  ]);
+});
+
+it("attaches nothing when the committing owner is erased while the replace is in flight, and deletes its fresh copy and staged object", async () => {
+  mockCommitterErased = true;
+  const response = await replaceBWithPdf(PATH_GRANT);
+  expect(response.status).toBe(403);
+  expect(mockUpdateMany).not.toHaveBeenCalled();
+  const [[, claim], [, published]] = mockCopy.mock.calls;
+  expect(mockDeleteAsset.mock.calls).toEqual([
+    ["upload-staging", claim],
+    ["documents", published],
+    ["upload-staging", `documents/${PATH_GRANT}`],
+  ]);
+  expect(deletePlanMaterial).not.toHaveBeenCalled();
 });

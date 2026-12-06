@@ -32,7 +32,7 @@ import {
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
 import { seriesLedger } from "../../../lib/booking/class-series";
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 import {
@@ -232,12 +232,10 @@ describe("the learner's exit while a void's verdict is unconfirmed", () => {
       });
     }
     const exit = () =>
-      leaveEventSeat({
+      leaveAsShown({
         kind: "class",
         eventId: cls.classId,
         userId: buyer.userId,
-        actorUserId: buyer.userId,
-        isSelfLeave: true,
         exit: true,
       });
     const seatStatus = async () =>

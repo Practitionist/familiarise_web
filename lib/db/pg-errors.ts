@@ -73,6 +73,12 @@ export function isDeadlock(error: unknown): boolean {
   return sqlState(error) === "40P01" || message(error).includes("40P01");
 }
 
+/** Postgres 55P03 — a lock wait passed the transaction's `lock_timeout`, which rolls it back. */
+export function isLockTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return sqlState(error) === "55P03";
+}
+
 /**
  * Postgres rolled the transaction back on a write conflict (40001, or 40P01
  * once adapter-pg maps it), so replaying it is safe. A statement inside the
@@ -104,13 +110,29 @@ export function isTransactionExpired(error: unknown): boolean {
   );
 }
 
+/** Prisma's wording when an interactive transaction waited past `maxWait` to start. */
+const TRANSACTION_START_TIMEOUT =
+  "Unable to start a transaction in the given time";
+
+/** Prisma P2028 for an interactive transaction that never started within its `maxWait`; nothing ran. */
+export function isTransactionStartTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return (
+    (error as MaybePgError).code === "P2028" &&
+    message(error).includes(TRANSACTION_START_TIMEOUT)
+  );
+}
+
 /**
  * The transaction certainly did not commit: Postgres aborted it on a write
- * conflict or a deadlock, or Prisma rolled it back past its timeout.
+ * conflict or a deadlock, or Prisma never started it or rolled it back past its timeout.
  */
 export function isRolledBackTransaction(error: unknown): boolean {
   return (
-    isWriteConflict(error) || isDeadlock(error) || isTransactionExpired(error)
+    isWriteConflict(error) ||
+    isDeadlock(error) ||
+    isTransactionExpired(error) ||
+    isTransactionStartTimeout(error)
   );
 }
 
@@ -124,8 +146,8 @@ export function isQueryReadTimeout(error: unknown): boolean {
 
 /**
  * #1696 — the pool ran dry. Prisma P2024 is "timed out fetching a connection
- * from the pool"; the interactive-transaction twin has no code and only the
- * text "Unable to start a transaction in the given time". With PG_POOL_MAX=1
+ * from the pool"; the interactive-transaction twin is the P2028 start timeout,
+ * matched here by its text alone. With PG_POOL_MAX=1
  * on Netlify a burst turns straight into this, so it is tagged centrally
  * (`lib/observability/report.ts`) for an alert rule rather than per call site.
  */
@@ -134,7 +156,7 @@ export function isPoolExhaustion(error: unknown): boolean {
   if ((error as MaybePgError).code === "P2024") return true;
   const msg = message(error);
   return (
-    msg.includes("Unable to start a transaction in the given time") ||
+    msg.includes(TRANSACTION_START_TIMEOUT) ||
     msg.includes("Timed out fetching a new connection from the connection pool")
   );
 }

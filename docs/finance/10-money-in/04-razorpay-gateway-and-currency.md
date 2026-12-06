@@ -3,12 +3,12 @@ title: Razorpay gateway and currency
 type: reference
 audience: engineers and operators configuring or debugging the payment gateway
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-06
 ---
 
 # Razorpay gateway and currency
 
-This page states which payment gateway the platform runs, what is enforced about currency, how buyer country is decided, what environment variables configure the gateway, and what the display-currency feature does and does not do. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and a foreign currency on screen is a client-side estimate and nothing more.
+This page states which payment gateway the platform runs, what is enforced about currency, how buyer country is decided, how prices are shown, and what environment variables configure the gateway. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and every price on screen is that INR amount.
 
 ## 1. One gateway, INR only
 
@@ -39,11 +39,20 @@ Buyer country decides GST (18 % domestic, zero-rated export only under a valid L
 
 The payment records `buyerCountry` and `isInternational`. These are tax facts, not routing inputs.
 
-## 3. Display currency is an estimate
+## 3. Prices read in INR
 
-A buyer can switch the site to a supported foreign currency. The conversion happens in the browser from INR paise and is shown with a note under the total: "Estimated in USD. You will be charged ₹5,000.00 in INR by the payment gateway; your card issuer's rate applies." (`app/checkout/components/FxEstimateNote.tsx`). Two fields on `Payment` record what the buyer saw for audit: `displayCurrencyAtCheckout`, validated against `SUPPORTED_CURRENCY_CODES` in `lib/currency-codes.ts`, and `exchangeRateAtCheckout`. No stored amount is ever derived from either.
+Every price the site shows is the INR amount the buyer will be charged. There is no currency selector, no stored preference and no exchange-rate feed. Two forms of one formatter in `utils/formatting.ts` print it:
 
-Rates come from ExchangeRate-API's open endpoint, fixed in `lib/currency.ts` at `https://open.er-api.com/v6/latest/INR` with no environment override. `lib/currency.ts` keeps the last response for one hour in a per-instance variable and never serves one older than 24 hours; after that `getExchangeRates` throws, `/api/currency` answers 500, and the client falls back to INR and rupee symbols so the display degrades together. The CDN is the cache that matters: `/api/currency` sends `Cache-Control: public, s-maxage=3600, stale-while-revalidate=86400` and is limited to thirty requests a minute per IP (`currencyLimiter`), because the provider locks out abusive callers. The provider's licence requires visible attribution wherever its rates appear, which `RATE_PROVIDER_NAME` and `RATE_PROVIDER_URL` supply to every surface.
+- **Browse prices** (plan and product cards, buyer prices through `BuyerPriceProvider`, the expert profile price toggles, the explore filters and chips) use `formatCurrencyAmountDroppingZeroFraction`: a ₹1,500 session reads "₹1,500", and a ₹1,499.50 one reads "₹1,499.50". It never rounds.
+- **Money statements** (checkout totals, payments, refunds, invoices, emails, learner credit balances, back-office figures) use `formatCurrencyAmount` and always show paise: "₹1,500.00".
+
+The card is charged ₹1,500.00 either way. An overseas card's issuer converts the INR charge at its own rate, outside the platform.
+
+Plans are priced in INR only: the consultation, subscription, webinar and class create and update doors refuse any other `priceCurrency` at their body schemas in `schemas/plans.ts` ("Prices are in INR."), and an absent one defaults to INR. Checkout's `validatePlanCurrency` and `assertInrSettlement` stay as the last gates.
+
+The checkout body has no currency field. A stale page that still sends `displayCurrency` is not refused: `checkoutSchema` (`schemas/checkout.ts`) strips unknown keys, so the field never reaches `handleCheckout`. Checkout writes neither `Payment.displayCurrencyAtCheckout` nor `Payment.exchangeRateAtCheckout`, and a refund writes neither `Refund.displayCurrency` nor `Refund.exchangeRateAtRefund`. The four nullable columns remain in the schema until the pre-launch schema freeze drops them ([schema freeze](../../prisma/02-schema-freeze-and-migration-cutover.md), section 9).
+
+A capture in a foreign currency is a different matter and is still handled: the gateway can still capture a non-INR payment, and `lib/payments/webhooks/unapplied-capture.ts` parks it for an operator (reason `NOT_INR`) with its own currency and minor-unit amount (`ParkedCapture.currency`, `amountMinor`), to be refunded from there. It never confirms a booking.
 
 ## 4. Environment
 
@@ -85,7 +94,7 @@ Razorpay's fees, settlement cycle and international card availability are commer
 - `lib/payments/gateway-router.ts`, `lib/payments/constants.ts`, `lib/payments/validation/currency-guards.ts`, `lib/payments/validation/gateway-guards.ts`.
 - `lib/payments/core/razorpay.ts`: client, breaker, orders, customers, refunds.
 - `lib/payments/tax/buyer-country.ts`, `lib/payments/tax/tax-engine.ts`.
-- `lib/currency.ts`, `lib/currency-codes.ts`, `app/api/currency/route.ts`, `app/checkout/components/FxEstimateNote.tsx`.
+- `utils/formatting.ts`: `formatCurrencyAmount`, the one money formatter.
 
 ## Related
 
@@ -97,4 +106,5 @@ Razorpay's fees, settlement cycle and international card availability are commer
 
 Stripe was a live fallback gateway until it was removed in October 2026; its checkout-session code, webhook handler, forex-fee table and `createStripeCheckoutSession` guard call are gone, and the `STRIPE` enum value remains only as a refused label. International buyers were once described as routed to a separate rail at one percent with zero forex markup; that was a different Razorpay product the code never used. A "Future Phases" plan for multi-currency pricing, Wise payouts, EU VAT and Australian GST is not scheduled and is not code. Documents that listed `assertNoTestKeysInLiveProduction` as a function describe a guard that is now a module-load block. Delete any of these if found.
 
-- **`ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL`**: both env keys were removed. Mock payments follow `NODE_ENV=development` alone, and the rate source is a constant.
+- **`ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL`**: both env keys were removed. Mock payments follow `NODE_ENV=development` alone.
+- **Display currencies**: until December 2026 the navbar offered nine display currencies (INR, USD, EUR, GBP, AUD, CAD, SGD, AED, JPY). A choice was stored in the browser under `preferred-currency`, `useCurrency` converted INR paise with a rate from `/api/currency` (ExchangeRate-API's open endpoint, cached in `lib/currency.ts`, flushed by `/api/admin/exchange-rates`), checkout added an "Estimated in USD" note with the provider's attribution (`FxEstimateNote`), and the server recorded the shown currency and rate on the Payment and copied them to each Refund. It was removed for the India launch because the currency shown differed from the currency charged. Multi-currency may return as real charging in the gateway's international payments, which is a different feature. Delete any of `useCurrency`, `SUPPORTED_CURRENCY_CODES`, `RATE_PROVIDER_*`, `getExchangeRates`, `currencyLimiter` or a `displayCurrency` checkout field if found.

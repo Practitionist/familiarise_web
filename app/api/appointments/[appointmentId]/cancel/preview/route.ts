@@ -100,6 +100,8 @@ async function quoteWholeEventRefund(
     estimatedRefundPaise: quote.owedPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
+    /** Paid seats whose refund a person decides, because a refund on their payment records no purpose. */
+    supportSeatCount: quote.parkedSeats,
     currency: quote.currency,
   };
 }
@@ -272,6 +274,7 @@ async function wholeEventPreview(kind: "class" | "webinar", eventId: string) {
     fundingRail: null,
     wholeEvent: true,
     attendeeCount: quote.attendeeCount,
+    supportSeatCount: quote.supportSeatCount,
   };
 }
 
@@ -313,12 +316,15 @@ export async function GET(
     // back. It reads only the caller's seat, so it precedes the whole-event
     // cancel authorization, which an attendee never passes.
     const seatEvent = groupEventOf(appointment);
-    if (
-      seatEvent &&
-      new URL(request.url).searchParams.get("scope") === "seat"
-    ) {
+    const searchParams = new URL(request.url).searchParams;
+    if (seatEvent && searchParams.get("scope") === "seat") {
+      // `&mode=exit` quotes the class exit right, the plan its DELETE commits.
+      const exit =
+        seatEvent.kind === "class" && searchParams.get("mode") === "exit";
       return NextResponse.json(
-        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id),
+        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id, {
+          exit,
+        }),
         NO_STORE,
       );
     }

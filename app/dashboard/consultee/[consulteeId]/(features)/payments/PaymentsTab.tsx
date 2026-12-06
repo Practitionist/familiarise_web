@@ -18,8 +18,8 @@ import {
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
 import { useListParams } from "@/hooks/useListParams";
-import { useCurrency } from "@/hooks/useCurrency";
 import { creditSourceLabel } from "@/lib/labels/credit-source";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import type {
   ConsulteeCreditRow,
   ConsulteeCreditUsageRow,
@@ -109,12 +109,10 @@ async function fetchConsulteePayments(
   return json.data;
 }
 
-// Credits are INR; the viewer's display currency applies, as before (#1527 kept it).
-type FormatPrice = (paise: number) => string;
+// Credits are INR paise.
+const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
-const creditColumns = (
-  inr: FormatPrice,
-): ResponsiveColumn<ConsulteeCreditRow>[] => [
+const creditColumns: ResponsiveColumn<ConsulteeCreditRow>[] = [
   {
     key: "source",
     header: "Source",
@@ -185,9 +183,7 @@ const creditColumns = (
   },
 ];
 
-const creditUsageColumns = (
-  inr: FormatPrice,
-): ResponsiveColumn<ConsulteeCreditUsageRow>[] => [
+const creditUsageColumns: ResponsiveColumn<ConsulteeCreditUsageRow>[] = [
   {
     key: "source",
     header: "Source",
@@ -339,7 +335,6 @@ export function PaymentsTab({
 }
 
 function CreditsPanel({ data }: Readonly<{ data: ConsulteePaymentsPayload }>) {
-  const { formatPrice: inr } = useCurrency();
   return (
     <div className="space-y-6">
       {/* Balances come from the uncapped aggregate, not the listed rows. */}
@@ -360,7 +355,7 @@ function CreditsPanel({ data }: Readonly<{ data: ConsulteePaymentsPayload }>) {
         />
       ) : (
         <ResponsiveTable<ConsulteeCreditRow>
-          columns={creditColumns(inr)}
+          columns={creditColumns}
           rows={data.credits}
           getRowId={(c) => c.id}
         />
@@ -368,7 +363,7 @@ function CreditsPanel({ data }: Readonly<{ data: ConsulteePaymentsPayload }>) {
       {data.creditUsages.length > 0 && (
         <Section title="Usage history">
           <ResponsiveTable<ConsulteeCreditUsageRow>
-            columns={creditUsageColumns(inr)}
+            columns={creditUsageColumns}
             rows={data.creditUsages}
             getRowId={(u) => u.id}
           />

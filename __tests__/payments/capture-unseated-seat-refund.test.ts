@@ -73,8 +73,13 @@ const bookingUtilizationFindUnique = jest.fn().mockResolvedValue(null);
 const reverseCreditsForPayment = jest.fn();
 const notifyPaymentFailed = jest.fn();
 
+/** The buyer's own row, as the seat confirmation reads it under its share lock. */
+const buyerRowRead = jest.fn();
+
 const txStub = {
   $executeRaw: jest.fn(async () => 0),
+  // The capture lock's setting read and the seat confirmation's locked read of the buyer's row.
+  $queryRaw: (...a: unknown[]) => buyerRowRead(...a),
   payment: {
     findUnique: paymentFindUnique,
     update: paymentUpdate,
@@ -226,6 +231,7 @@ import {
   handlePaymentSuccess,
   refundLateCapture,
 } from "../../lib/payments/webhooks/handlers";
+import { resolvePaymentForEarnings } from "../../lib/payments/payouts";
 import prisma from "../../lib/prisma";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 
@@ -369,6 +375,7 @@ beforeEach(() => {
   // An event still on sale: its sessions are ahead and the buyer is free.
   occurrenceFindMany.mockResolvedValue([session(24, 1), session(48, 2)]);
   buyerConflictFindFirst.mockResolvedValue(null);
+  buyerRowRead.mockResolvedValue([{ erasedAt: null }]);
   appointmentFindUnique.mockResolvedValue(liveWebinarAppointment());
   paymentFindUnique.mockResolvedValue(pendingSeatPayment());
   (validateWebhookMetadata as jest.Mock).mockReturnValue(WEBINAR_METADATA);
@@ -654,6 +661,35 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
     );
   });
 
+  it("a buyer erased since checkout is not seated: the HELD seat is released, the capture refunded, and no earning is reached", async () => {
+    buyerRowRead.mockResolvedValue([{ erasedAt: new Date() }]);
+
+    const outcome = await handlePaymentSuccess(
+      "order-1",
+      WEBINAR_METADATA as unknown as Record<string, string>,
+      10000,
+    );
+
+    expect(outcome).toBe("confirmed");
+    expect(participantUpdateMany).toHaveBeenCalledWith(cancelledHeldSeat);
+    expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+    expect(refundBookingPayment).toHaveBeenCalledWith({
+      paymentId: "pay-1",
+      reason: "capture after seat release",
+      initiatedByUserId: null,
+      dedupeKey: "capture-unseated:pay-1",
+    });
+    expect(resolvePaymentForEarnings).not.toHaveBeenCalled();
+    expect(recordSystemErrorSafe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: txStub,
+        context: expect.objectContaining({
+          reason: expect.stringContaining("erased"),
+        }),
+      }),
+    );
+  });
+
   it("a redelivery for a seat already CONFIRMED on an ended event stays a no-op", async () => {
     occurrenceFindMany.mockResolvedValue([session(-3)]);
     participantUpdateMany.mockResolvedValue({ count: 0 });
@@ -734,13 +770,15 @@ describe("a capture the gateway took while the seat's hold was live", () => {
     });
     return new Date(Date.now() - 3 * MIN_MS);
   };
-  const capture = (gatewayCapturedAt?: Date) =>
+  const capture = (capturedAt?: Date) =>
     handlePaymentSuccess(
       "order-1",
       CLASS_METADATA as unknown as Record<string, string>,
       10000,
       "pay_gw_1",
-      gatewayCapturedAt ? { gatewayCapturedAt } : undefined,
+      capturedAt
+        ? { captureTime: { kind: "signed_event", at: capturedAt } }
+        : undefined,
     );
 
   it("seats a buyer who paid at 09:58 for a class that started at 10:00, processed at 10:01", async () => {
@@ -825,7 +863,7 @@ describe("a post-commit marker writer", () => {
     expect(markerSettle).not.toHaveBeenCalled();
   });
 
-  it("the late-capture refund replaces a pending marker by compare-and-set on it", async () => {
+  it("the late-capture refund settles a pending marker by compare-and-set on it, keeping its reason", async () => {
     markerRow.mockResolvedValue({ description: PENDING });
 
     await refundLateCapture({
@@ -837,9 +875,8 @@ describe("a post-commit marker writer", () => {
     expect(markerSettle).toHaveBeenCalledWith({
       where: { id: "pay-1", description: PENDING },
       data: {
-        description: expect.stringMatching(
-          /^Auto-refunded: capture landed after the hold was released \(payment EXPIRED\)/,
-        ),
+        description:
+          "Auto-refunded: capture landed on a EXPIRED payment whose hold was already released. Booking NOT confirmed.",
       },
     });
   });

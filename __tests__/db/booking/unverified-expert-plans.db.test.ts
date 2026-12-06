@@ -11,10 +11,11 @@ import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost, type SeededHost } from "./harness";
 
 const mockSession = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
-  getSession: async () =>
-    mockSession.current ? { user: mockSession.current } : null,
-}));
+jest.mock("../../../lib/auth-server", () => {
+  const viewerSession = async () =>
+    mockSession.current ? { user: mockSession.current } : null;
+  return { getSession: viewerSession, getOptionalSession: viewerSession };
+});
 jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../../lib/auth-helpers"),
   requireApiAuth: async () => ({ session: { user: mockSession.current } }),

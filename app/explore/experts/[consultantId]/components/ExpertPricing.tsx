@@ -30,7 +30,7 @@ const getSubscriptionDurationLabel = (durationInMonths: number): string => {
 };
 
 interface ExpertPricingProps {
-  userDetails: User;
+  userDetails: Pick<User, "image">;
   consultantDetails: ConsultantDetailData;
   handleConsultationBooking: (
     consultationPlanId: string,
@@ -145,7 +145,6 @@ export function ExpertPricing({
             plan.title ||
             `${plan.durationInHours} hour consultation`,
           price: plan.price,
-          priceCurrency: plan.priceCurrency || "INR",
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
           features: features,
@@ -161,7 +160,6 @@ export function ExpertPricing({
           description:
             plan.title || `${plan.durationInMonths} month subscription`,
           price: plan.price,
-          priceCurrency: plan.priceCurrency || "INR",
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
           durationInWeeks: plan.durationInWeeks,

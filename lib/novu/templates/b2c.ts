@@ -324,8 +324,8 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "payments",
     inApp: {
       subject:
-        "{% if payload.kind == 'REVERSED' %}Payout reversed{% else %}Payout needs attention{% endif %}",
-      body: "{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} The earnings are back in your balance for the next payout run.",
+        "{% if payload.delayed %}Payout delayed{% elsif payload.kind == 'REVERSED' %}Payout reversed{% else %}Payout needs attention{% endif %}",
+      body: "{% if payload.delayed %}Your payout of {{payload.amount}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} {% if payload.accountPaused %}The earnings are back in your balance and payouts to that account are paused: check its details or choose another account, then contact support to resume.{% else %}The earnings are back in your balance for the next payout run.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -625,6 +625,43 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
 
+  {
+    workflowId: W.PRODUCT_REVIEW_RECEIVED,
+    name: "New product review",
+    description:
+      "A digital product's seller: its expert, or its organisation's active catalogue managers, when a buyer first reviews it.",
+    category: "feedback",
+    inApp: {
+      subject: "New review",
+      body: "Your product {{payload.productTitle}} has a new review.",
+      redirect: "productUrl",
+    },
+  },
+  {
+    workflowId: W.PRODUCT_REVIEW_REPLIED,
+    name: "Reply to your review",
+    description:
+      "A product review's author, when the seller first replies to it.",
+    category: "feedback",
+    inApp: {
+      subject: "Reply to your review",
+      body: "The seller replied to your review of {{payload.productTitle}}.",
+      redirect: "productUrl",
+    },
+  },
+  {
+    workflowId: W.PRODUCT_REVIEW_REMINDER,
+    name: "Rate a product",
+    description:
+      "A buyer, once, some days after first opening a product they have not reviewed.",
+    category: "feedback",
+    inApp: {
+      subject: "Rate a product",
+      body: "You can rate {{payload.productTitle}} from your library.",
+      redirect: "libraryUrl",
+    },
+  },
+
   // ── Account & moderation (no opt-out) ───────────────────────────────────
   {
     workflowId: W.VERIFICATION_STATUS_CHANGED,
@@ -769,6 +806,30 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject: "Recording removed",
       body: '{{payload.consultantName}} removed the recording "{{payload.recordingTitle}}" from your session.',
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.RECORDING_EXPIRING,
+    name: "Recording expiring",
+    description:
+      "The host and the learners who can watch it, some days before a recording's retention ends.",
+    category: "appointments",
+    inApp: {
+      subject: "Recording expiring soon",
+      body: 'The recording "{{payload.recordingTitle}}" can be watched until {{payload.expiresOn}}. After that it is deleted.',
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.UPLOAD_CLOSED,
+    name: "Upload not finished",
+    description:
+      "The uploader, when a recording or product file upload expired or was rejected while they were away.",
+    category: "appointments",
+    inApp: {
+      subject: "Upload not finished",
+      body: "{% if payload.outcome == 'rejected' %}{{payload.fileName}} for {{payload.target}} could not be used{% if payload.reason %}: {{payload.reason}}{% else %}.{% endif %}{% else %}The upload of {{payload.fileName}} for {{payload.target}} stopped before it finished, so it was cancelled. Upload the file again to add it.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

@@ -6,8 +6,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import {
-  RecordingListingStatus,
-  RecordingPurchaseStatus,
   RecordingStatus,
   type RecordingRemovalReason,
   RecordingStorageType,
@@ -17,7 +15,6 @@ import { RecordingService } from "@/lib/stream/recording-service";
 import { getBestRecordingUrl } from "@/lib/stream/recording-storage";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
 import prisma from "@/lib/prisma";
-import { purgeRecordingSurfaces } from "@/lib/data/public-cache";
 import { streamLogger } from "@/lib/stream-logger";
 import {
   viewerPlaybackAccess,
@@ -60,8 +57,8 @@ function recordingGoneResponse(recording: {
 }
 
 /**
- * Every media URL is withheld, not only `playbackUrl`: a thumbnail is a frame of the session and the
- * preview clip a cut of it. `access.level` is what a consumer branches on, since a null URL alone is ambiguous.
+ * Every media URL is withheld, not only `playbackUrl`: a thumbnail is a frame of the session.
+ * `access.level` is what a consumer branches on, since a null URL alone is ambiguous.
  */
 function metadataOnlyResponse(
   metadata: Record<string, unknown>,
@@ -73,8 +70,6 @@ function metadataOnlyResponse(
         ...metadata,
         playbackUrl: null,
         thumbnailUrl: null,
-        previewClipUrl: null,
-        previewTranscript: null,
       },
       access: { level: "METADATA_ONLY" as const, reason },
     },
@@ -104,7 +99,7 @@ type PlaybackGrant =
   | { kind: "refused"; code: CatchUpRefusal };
 
 /**
- * Operator, then the shared viewer rule (host, own slot, purchase, catch-up);
+ * Operator, then the shared viewer rule (host, own slot, catch-up or shared slot);
  * organisation and staff roles get metadata only.
  */
 async function resolvePlaybackGrant(
@@ -184,7 +179,6 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
       status: recording.status,
       storageType: recording.storageType,
       resolution: recording.resolution,
-      previewClipDuration: recording.previewClipDuration,
       streamUrlExpiresAt: recording.streamUrlExpiresAt,
       createdAt: recording.createdAt,
     };
@@ -215,8 +209,6 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
           ...metadata,
           playbackUrl,
           thumbnailUrl: recording.thumbnailUrl,
-          previewClipUrl: recording.previewClipUrl,
-          previewTranscript: recording.previewTranscript ?? null,
         },
         access: { level: "FULL" as const },
       },
@@ -329,24 +321,6 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       return recordingGoneResponse(recording);
     }
 
-    // A PENDING or SUCCEEDED purchase blocks deletion whatever the listing status.
-    const livePurchase = {
-      status: {
-        in: [
-          RecordingPurchaseStatus.PENDING,
-          RecordingPurchaseStatus.SUCCEEDED,
-        ],
-      },
-    };
-    const findActivePurchase = () =>
-      prisma.recordingPurchase.findFirst({
-        where: { recordingId, ...livePurchase },
-        select: { id: true },
-      });
-
-    const activePurchase = await findActivePurchase();
-    if (activePurchase) return fileApiError("RECORDING_HAS_BUYERS");
-
     if (access.via === "operator") {
       await auditOperatorRecordingAccess({
         actorUserId: auth.session.user.id,
@@ -360,30 +334,13 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       });
     }
 
-    // Unpublish first to close the checkout window before deleting from storage.
-    if (recording.listingStatus === RecordingListingStatus.PUBLISHED) {
-      await prisma.recording.update({
-        where: { id: recordingId },
-        data: {
-          listingStatus: RecordingListingStatus.UNPUBLISHED,
-          unpublishedAt: new Date(),
-        },
-      });
-      purgeRecordingSurfaces();
-    }
-
-    // Expire before deleting; the claim refuses a raced status change or a purchase
-    // that landed after the check above. A failed delete is retried by expire-recordings.
+    // Expire before deleting; the claim refuses a raced status change. A failed
+    // delete is retried by expire-recordings.
     const [expired] = await prisma.recording.updateManyAndReturn({
-      where: {
-        id: recordingId,
-        status: recording.status,
-        purchases: { none: livePurchase },
-      },
+      where: { id: recordingId, status: recording.status },
       data: {
         status: RecordingStatus.EXPIRED,
         recordingUrl: "",
-        listingStatus: RecordingListingStatus.UNPUBLISHED,
         removedAt: new Date(),
         removalReason: REMOVAL_REASON[access.via],
       },
@@ -394,12 +351,7 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
         streamRecordingId: true,
       },
     });
-    if (!expired)
-      return fileApiError(
-        (await findActivePurchase())
-          ? "RECORDING_HAS_BUYERS"
-          : "RECORDING_CHANGED",
-      );
+    if (!expired) return fileApiError("RECORDING_CHANGED");
     // The row is already removed, so a failed notice must not fail the delete.
     await notifyAttendeesOfRemovedRecording({
       appointmentId: recording.meeting.occurrence.appointmentId,

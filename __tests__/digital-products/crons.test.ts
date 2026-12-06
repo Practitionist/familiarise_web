@@ -24,6 +24,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   }),
 }));
 jest.mock("../../lib/digital-products/purchase-email", () => ({
+  owedReceiptWhere: () => ({ receiptOwed: true }),
   stageOwedDigitalProductReceipts: async () => ({
     checked: 0,
     handled: 0,
@@ -52,7 +53,6 @@ const ago = (ms: number) => new Date(Date.now() - ms);
 const dpUpdate = jest.fn(async (_args: unknown) => ({ count: 1 }));
 const dpFindMany = jest.fn();
 const dpFindUnique = jest.fn();
-const rpUpdate = jest.fn(async () => ({ count: 1 }));
 const assetFindMany = jest.fn();
 const assetQueryRaw = jest.fn(
   async (..._a: unknown[]): Promise<{ id: string; storageKey: string }[]> => [],
@@ -63,6 +63,19 @@ const uploadFindMany = jest.fn(
   async (_args: unknown): Promise<{ storageKey: string }[]> => [],
 );
 const uploadUpdateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
+const assetRetire = jest.fn(
+  async (_args: unknown): Promise<{ id: string }[]> => [],
+);
+const mockStageNotice = jest.fn(async (_tx: unknown, _notice: unknown) => {});
+jest.mock("../../lib/storage/upload-closed-notice", () => ({
+  stageUploadClosedNotice: (tx: unknown, notice: unknown) =>
+    mockStageNotice(tx, notice),
+}));
+const mockTx = {
+  digitalProductAsset: {
+    updateManyAndReturn: (args: unknown) => assetRetire(args),
+  },
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -70,21 +83,6 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => dpFindMany(...a),
       findUnique: (...a: unknown[]) => dpFindUnique(...a),
       updateMany: (args: unknown) => dpUpdate(args),
-    },
-    recordingPurchase: {
-      findMany: async ({ where }: { where: { status: string } }) =>
-        where.status === "PENDING"
-          ? [
-              {
-                id: "rp_new",
-                gatewayOrderId: "order_rp",
-                status: "PENDING",
-                createdAt: ago(HOUR),
-              },
-            ]
-          : [],
-      findUnique: async () => ({ status: "PENDING" }),
-      updateMany: (...a: unknown[]) => rpUpdate(...(a as [])),
     },
     $queryRaw: (...a: unknown[]) => assetQueryRaw(...a),
     digitalProductAsset: {
@@ -96,10 +94,14 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (args: unknown) => uploadFindMany(args),
       updateMany: (args: unknown) => uploadUpdateMany(args),
     },
+    $transaction: (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx),
   },
 }));
 
-import { reconcileStandalonePurchases } from "../../scripts/payments/reconcile-standalone-purchases";
+import {
+  hasStandalonePurchaseWork,
+  reconcileStandalonePurchases,
+} from "../../scripts/payments/reconcile-standalone-purchases";
 import { reconcileDigitalProductStorage } from "../../lib/digital-products/storage-sweep";
 
 beforeEach(() => {
@@ -141,7 +143,7 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
   );
   const result = await reconcileStandalonePurchases({ limit: 5 });
   expect(result).toMatchObject({
-    scanned: 4,
+    scanned: 3,
     recovered: 1,
     expired: 1,
     errors: 0,
@@ -150,6 +152,7 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
     orderId: "order_cap",
     notes: { type: "digital_product_purchase" },
     amountPaise: 59_000,
+    currency: "INR",
     gatewayPaymentId: "pay_1",
   });
   expect(dpUpdate).toHaveBeenCalledWith({
@@ -158,11 +161,6 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
   });
   expect(dpUpdate).toHaveBeenCalledWith({
     where: { id: "dpp_live", status: "PENDING" },
-    data: { reconciledAt: expect.any(Date) },
-  });
-  // A young empty replay order is only stamped so it rotates.
-  expect(rpUpdate).toHaveBeenCalledWith({
-    where: { id: "rp_new", status: "PENDING" },
     data: { reconciledAt: expect.any(Date) },
   });
   // PENDING and FAILED (inside the recovery window) each get a slice; REFUNDED is never read.
@@ -293,9 +291,65 @@ it("never lets a page of dead FAILED rows block a PENDING capture, and counts on
 
   const result = await reconcileStandalonePurchases({ limit: 5 });
   expect(store[5].status).toBe("SUCCEEDED");
-  // The PENDING capture, two FAILED re-routes and the replay row (which stays PENDING).
-  expect(route).toHaveBeenCalledTimes(4);
-  expect(result).toMatchObject({ scanned: 4, recovered: 1, errors: 0 });
+  // The PENDING capture and two FAILED re-routes.
+  expect(route).toHaveBeenCalledTimes(3);
+  expect(result).toMatchObject({ scanned: 3, recovered: 1, errors: 0 });
+});
+
+it("reports idle work only for a digital product purchase", async () => {
+  const findFirst = jest.fn();
+  // No other purchase table: a read of one would throw.
+  const db = { digitalProductPurchase: { findFirst } } as never;
+  const now = new Date();
+
+  findFirst.mockResolvedValueOnce({ id: "dpp_1" });
+  await expect(hasStandalonePurchaseWork(db, now, () => false)).resolves.toBe(
+    true,
+  );
+  findFirst.mockResolvedValueOnce(null);
+  await expect(hasStandalonePurchaseWork(db, now, () => false)).resolves.toBe(
+    false,
+  );
+  expect(findFirst).toHaveBeenCalledTimes(2);
+});
+
+const deadRow = (id: string, storageKey: string, status: string) => ({
+  id,
+  storageKey,
+  status,
+  originalName: `${id}.pdf`,
+  product: {
+    id: "p",
+    title: "Interview guide",
+    organizationId: null,
+    consultantProfile: { userId: "expert_1" },
+  },
+  multipartUpload: null,
+});
+
+it("tells the uploader once that an abandoned product file upload was cancelled", async () => {
+  assetFindMany
+    .mockResolvedValueOnce([
+      deadRow("a_pend", "products/p/d/v1.pdf", "PENDING"),
+    ])
+    .mockResolvedValueOnce([
+      { id: "a_pend", storageKey: "products/p/d/v1.pdf" },
+    ]);
+  r2List.mockResolvedValueOnce({ keys: [], truncated: false, objects: [] });
+  assetRetire.mockResolvedValueOnce([{ id: "a_pend" }]);
+
+  await reconcileDigitalProductStorage({ limit: 25 });
+
+  expect(mockStageNotice).toHaveBeenCalledTimes(1);
+  expect(mockStageNotice).toHaveBeenCalledWith(mockTx, {
+    uploaderId: "expert_1",
+    entityId: "a_pend",
+    fileName: "a_pend.pdf",
+    target: "Interview guide",
+    outcome: "expired",
+    dashboardUrl: "/dashboard/go/expert/products",
+    organizationId: null,
+  });
 });
 
 it("purges old versions, retires a dead upload before deleting it and deletes only unnamed old objects", async () => {
@@ -304,15 +358,13 @@ it("purges old versions, retires a dead upload before deleting it and deletes on
   ]);
   assetFindMany
     .mockResolvedValueOnce([
-      { id: "a_rej", storageKey: "products/p/b/v1.zip", status: "REJECTED" },
-      { id: "a_pend", storageKey: "products/p/d/v1.pdf", status: "PENDING" },
+      deadRow("a_rej", "products/p/b/v1.zip", "REJECTED"),
+      deadRow("a_pend", "products/p/d/v1.pdf", "PENDING"),
     ])
     // A commit verified a_pend before the retire CAS, so only a_rej is retired.
     .mockResolvedValueOnce([{ id: "a_rej", storageKey: "products/p/b/v1.zip" }])
     .mockResolvedValueOnce([{ storageKey: "products/p/c/v1.pdf" }]);
-  assetUpdateMany
-    .mockResolvedValueOnce({ count: 1 })
-    .mockResolvedValueOnce({ count: 0 });
+  assetUpdateMany.mockResolvedValueOnce({ count: 1 });
   r2List.mockResolvedValueOnce({
     keys: [
       "products/p/c/v1.pdf",
@@ -350,10 +402,13 @@ it("purges old versions, retires a dead upload before deleting it and deletes on
     where: { id: { in: ["a_sup"] }, status: "SUPERSEDED", purgedAt: null },
     data: { purgedAt: expect.any(Date) },
   });
-  expect(assetUpdateMany).toHaveBeenCalledWith({
+  expect(assetRetire).toHaveBeenCalledWith({
     where: { id: { in: ["a_pend"] }, status: "PENDING" },
     data: { status: "REJECTED", rejectReason: "ABANDONED" },
+    select: { id: true },
   });
+  // The commit won the race, so nobody is told the upload was abandoned.
+  expect(mockStageNotice).not.toHaveBeenCalled();
   expect(assetDeleteMany).toHaveBeenCalledWith({
     where: { id: { in: ["a_rej"] }, status: "REJECTED" },
   });

@@ -11,6 +11,7 @@ import {
   readNoShowClaim,
 } from "../../../lib/booking/consultant-no-show";
 import { IllegalTransitionError } from "../../../lib/enterprise/transitions";
+import { readOverlappingOutages } from "../../../lib/booking/outage-windows";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
@@ -315,12 +316,13 @@ it("a second proposed session the pass cannot judge strong leaves the whole book
 it("a claim whose other proposed session no longer matches its guard rolls back whole: the booking, the strike session and the money are as they were", async () => {
   const room = await seedNoShow(14);
   const proposed = await propose(room);
+  // Near the strike session: a day earlier is the early-hours UTC band other suites leave incidents in.
   const sibling = await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: room.appointmentId,
       ordinal: 2,
-      startsAt: new Date(room.startsAt.getTime() - 24 * HOUR),
-      endsAt: new Date(room.endsAt.getTime() - 24 * HOUR),
+      startsAt: new Date(room.startsAt.getTime() - 2 * HOUR),
+      endsAt: new Date(room.endsAt.getTime() - 2 * HOUR),
       isTentative: false,
       consultantProfileId: proposed.consultantProfileId,
       completionStatus: "UNVERIFIED",
@@ -330,6 +332,8 @@ it("a claim whose other proposed session no longer matches its guard rolls back 
   });
   const claim = await readNoShowClaim(prisma, room.occurrenceId);
   expect(claim).not.toBeNull();
+  // The claim reaches the other session's CAS only when no outage covers its sessions.
+  expect(await readOverlappingOutages(prisma, claim!.windows)).toEqual([]);
 
   await expect(
     prisma.$transaction((tx) =>

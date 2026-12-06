@@ -16,11 +16,15 @@ const caller = {
 };
 const mockUserUpdate = jest.fn(async () => ({ id: "u-learner" }));
 const mockOpsCreate = jest.fn(async () => ({ id: "ops-1" }));
-const mockPersist = jest.fn(async () => undefined);
+const mockPersist = jest.fn(async () => ({ removedCertificateFiles: [] }));
 const tx = {
   user: { update: mockUserUpdate },
   opsActionLog: { create: mockOpsCreate },
 };
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -39,6 +43,9 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/data/user-details", () => ({ getUserDetails: jest.fn() }));
 jest.mock("../../utils/onboarding-server", () => ({
   persistProfessionalBackground: (...a: unknown[]) => mockPersist(...(a as [])),
+}));
+jest.mock("../../lib/profiles/certificate-file", () => ({
+  deleteRemovedCertificateFiles: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
 jest.mock("../../lib/novu/subscriber", () => ({}));

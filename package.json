@@ -99,13 +99,16 @@
     "next": "^15.5.29",
     "next-nprogress-bar": "^2.4.7",
     "pg": "^8.23.1",
+    "pg-connection-string": "^2.14.1",
     "qrcode.react": "4.2.0",
     "razorpay": "^2.9.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-email": "6.11.6",
     "react-hook-form": "^7.90.0",
+    "react-markdown": "^10.1.0",
     "recharts": "^2.15.4",
+    "rehype-sanitize": "^6.0.0",
     "resend": "^6.35.0",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
@@ -166,6 +169,9 @@
     "deepmerge-ts": "^8.0.2",
     "seroval": "^1.6.8",
     "source-map-js": "^1.2.2",
-    "effect": "^3.22.5"
+    "effect": "^3.22.5",
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    }
   }
 }

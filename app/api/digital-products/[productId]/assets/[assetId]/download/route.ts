@@ -3,12 +3,13 @@
  * an entitled buyer (or the owner, or an operator) to a 300 s presigned R2
  * GET. A buyer's first download ends the no-questions refund window. A link
  * to a replaced version serves its file's current one; a browser following a
- * link to a removed file is sent to the product page with a notice. A video
+ * link to a removed file, or refused, is sent back with a notice. A video
  * downloads only when the expert allows it; otherwise it is played in the app.
  */
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
+import { viewerManagesProduct } from "@/lib/digital-products/creator";
 import {
   applyRateLimit,
   digitalProductDownloadLimiter,
@@ -23,6 +24,7 @@ import {
   digitalProductsBucket,
 } from "@/lib/digital-products/storage";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
+import { goLibraryHref } from "@/lib/dashboard/go";
 import {
   fileGone,
   productPageNotice,
@@ -36,16 +38,29 @@ export async function GET(request: Request, { params }: RouteParams) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
   const user = auth.session.user;
-  const limited = await applyRateLimit(digitalProductDownloadLimiter, user.id);
-  if (limited) return limited;
-
   const { productId, assetId } = await params;
+  const browser = request.headers.get("accept")?.includes("text/html");
+  const limited = await applyRateLimit(digitalProductDownloadLimiter, user.id);
+  if (limited) {
+    const back = browser
+      ? await productPageNotice(request, productId, "too-many-downloads")
+      : null;
+    return back ?? limited;
+  }
+
   const { requested, asset } = await resolveDeliveredAsset(productId, assetId);
   if (!asset) {
     return fileGone(request, productId, requested?.status === "SUPERSEDED");
   }
   const operator = isPrivileged(user.role);
   if (asset.product.takenDownAt && !operator) {
+    // A taken-down product has no page for its buyers; the Library says why.
+    if (browser) {
+      return NextResponse.redirect(
+        new URL(goLibraryHref("purchases"), request.url),
+        303,
+      );
+    }
     return NextResponse.json(
       { error: "This product was taken down", code: "TAKEN_DOWN" },
       { status: 410 },
@@ -56,7 +71,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     isDigitalProductVideo(asset.mimeType) &&
     !asset.product.allowVideoDownload
   ) {
-    if (request.headers.get("accept")?.includes("text/html")) {
+    if (browser) {
       const redirect = await productPageNotice(
         request,
         productId,
@@ -83,9 +98,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     expiresInSeconds: DIGITAL_PRODUCT_DOWNLOAD_URL_TTL_SECONDS,
     responseContentDisposition: attachmentDisposition(nameOf(asset)),
   });
-  const isOwner =
-    Boolean(user.consultantProfileId) &&
-    user.consultantProfileId === asset.product.consultantProfileId;
+  const isOwner = await viewerManagesProduct(user, asset.product);
   if (!isOwner && !operator) {
     const recorded = await recordBuyerAccess({
       productId,
@@ -95,6 +108,10 @@ export async function GET(request: Request, { params }: RouteParams) {
       now: new Date(),
     });
     if (!recorded) {
+      const back = browser
+        ? await productPageNotice(request, productId, "not-entitled")
+        : null;
+      if (back) return back;
       return NextResponse.json(
         { error: "You do not own this product", code: "NOT_ENTITLED" },
         { status: 403 },

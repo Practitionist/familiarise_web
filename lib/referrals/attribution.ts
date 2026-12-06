@@ -55,6 +55,31 @@ export interface AttributionInput {
   now?: Date;
 }
 
+/**
+ * The buyer's stored relationship source with this expert, else OWN_LINK when the token
+ * verifies to this expert; null when neither applies.
+ */
+export async function resolveExpertSource(
+  db: PrismaLike,
+  input: {
+    buyerUserId: string;
+    consultantProfileId: string;
+    viaToken: string | null;
+  },
+): Promise<PaymentAttributionSource | null> {
+  const { buyerUserId, consultantProfileId } = input;
+  const owned = await db.expertCustomerRelationship.findUnique({
+    where: {
+      consultantProfileId_buyerUserId: { consultantProfileId, buyerUserId },
+    },
+    select: { source: true },
+  });
+  if (owned) return owned.source;
+  return verifyExpertVia(input.viaToken) === consultantProfileId
+    ? "OWN_LINK"
+    : null;
+}
+
 async function resolveSource(
   db: PrismaLike,
   input: AttributionInput,
@@ -67,17 +92,12 @@ async function resolveSource(
     return marketplace;
   }
 
-  const owned = await db.expertCustomerRelationship.findUnique({
-    where: {
-      consultantProfileId_buyerUserId: { consultantProfileId, buyerUserId },
-    },
-    select: { source: true },
+  const expertSource = await resolveExpertSource(db, {
+    buyerUserId,
+    consultantProfileId,
+    viaToken: input.viaToken,
   });
-  if (owned) return { source: owned.source, referralId: null };
-
-  if (verifyExpertVia(input.viaToken) === consultantProfileId) {
-    return { source: "OWN_LINK", referralId: null };
-  }
+  if (expertSource) return { source: expertSource, referralId: null };
 
   if (input.orgFunded || windowDays === null) return marketplace;
   const referral = await db.referral.findFirst({

@@ -44,14 +44,11 @@ jest.mock("../../lib/stream/recording-retention", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findUnique: jest.fn() },
-    consulteeProfile: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
-    recordingPurchase: { findMany: jest.fn(async () => []) },
     recording: { findMany: jest.fn(), count: jest.fn(async () => 0) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
-    user: { findMany: jest.fn(async () => []) },
+    user: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     organization: { findMany: jest.fn(async () => []) },
     membership: { findFirst: jest.fn(async () => null) },
   },
@@ -152,8 +149,6 @@ function occurrence(run: Run, session: Session) {
         recordedAt: new Date(startsAt.getTime() + 60_000),
         removedAt: r.removalReason ? at(-1) : null,
         removalReason: r.removalReason ?? null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };
@@ -273,17 +268,18 @@ interface OccurrenceArgs {
   };
 }
 
-const userIdOf = ({ where }: { where: { userId: string } }) => where.userId;
+const userIdOf = ({ where }: { where: { id: string } }) => where.id;
 
 // The loader's queries, answered from `world` the way Postgres would.
 function answerQueries() {
-  (prisma.consultantProfile.findUnique as jest.Mock).mockImplementation(
-    async (args: { where: { userId: string } }) =>
-      userIdOf(args) === "u-host" ? { id: "host" } : null,
-  );
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockImplementation(
-    async (args: { where: { userId: string } }) =>
-      userIdOf(args) === "u-host" ? null : { id: `cp-${userIdOf(args)}` },
+  (prisma.user.findUnique as jest.Mock).mockImplementation(
+    async (args: { where: { id: string } }) =>
+      userIdOf(args) === "u-host"
+        ? { consultantProfile: { id: "host" }, consulteeProfile: null }
+        : {
+            consultantProfile: null,
+            consulteeProfile: { id: `cp-${userIdOf(args)}` },
+          },
   );
   (prisma.appointment.findFirst as jest.Mock).mockImplementation(
     async ({ where }: { where: { id: string } }) => {
@@ -889,8 +885,6 @@ describe("the recordings list shows a preview exactly when the viewer could play
           createdAt: at(s.endsIn),
           organizationId: null,
           thumbnailUrl: `https://cdn.example/${r.id}.jpg`,
-          previewClipUrl: `https://cdn.example/${r.id}.mp4`,
-          previewClipDuration: 30,
           meeting: {
             id: `${run.appointmentId}-m-${s.ordinal}`,
             occurrence: {
@@ -909,7 +903,7 @@ describe("the recordings list shows a preview exactly when the viewer could play
     throw new Error(`no recording ${recordingId}`);
   }
 
-  /** Whether the viewer's list row for each recording carries its thumbnail and preview clip. */
+  /** Whether the viewer's list row for each recording carries its thumbnail. */
   async function previews(userId: string, recordingIds: string[]) {
     (prisma.recording.findMany as jest.Mock).mockResolvedValue(
       recordingIds.map(listRow),
@@ -919,10 +913,7 @@ describe("the recordings list shows a preview exactly when the viewer could play
       userId,
     });
     return Object.fromEntries(
-      items.map((item) => [
-        item.id,
-        Boolean(item.thumbnailUrl) && Boolean(item.previewClipUrl),
-      ]),
+      items.map((item) => [item.id, Boolean(item.thumbnailUrl)]),
     );
   }
 
@@ -998,6 +989,59 @@ describe("retention never reads the pin", () => {
     ]) {
       const source = readFileSync(join(process.cwd(), file), "utf8");
       expect(source).not.toMatch(/sharedRecordings/);
+    }
+  });
+});
+
+describe("a learner's recordings reads are joined, with nested lists ordered", () => {
+  const callsOf = (fn: unknown) =>
+    (fn as jest.Mock).mock.calls.map((c) => c[0]);
+
+  it("reads the bookings, shared rows, catch-up rows and names in one statement each", async () => {
+    world = plan("CLASS", "held_none", "available");
+    (prisma.appointment.findMany as jest.Mock).mockClear();
+    (prisma.appointmentOccurrence.findMany as jest.Mock).mockClear();
+    (prisma.user.findMany as jest.Mock).mockClear();
+    (prisma.user.findUnique as jest.Mock).mockClear();
+    expect((await slotOne("learner_b"))?.state).toBe("shared");
+    expect((await slotOne("learner_c"))?.state).toBe("catch_up");
+
+    const bookingReads = callsOf(prisma.appointment.findMany).filter(
+      (a) => a.where.id?.in && !a.distinct,
+    );
+    const occurrenceReads = callsOf(prisma.appointmentOccurrence.findMany);
+    // Shared rows once for B, catch-up rows once for C.
+    expect(occurrenceReads).toHaveLength(2);
+    for (const read of [
+      ...bookingReads,
+      ...occurrenceReads,
+      ...callsOf(prisma.user.findMany),
+      ...callsOf(prisma.user.findUnique),
+    ]) {
+      expect(read.relationLoadStrategy).toBe("join");
+    }
+
+    // The nested lists a consumer reads by position or part number are ordered.
+    const sessions = bookingReads[0].select.occurrences;
+    expect(sessions.orderBy).toEqual([{ ordinal: "asc" }, { startsAt: "asc" }]);
+    for (const select of [
+      sessions.select,
+      ...occurrenceReads.map((a) => a.select),
+    ]) {
+      expect(select.meeting.select.recordings.orderBy).toEqual([
+        { recordedAt: "asc" },
+        { id: "asc" },
+      ]);
+    }
+    expect(sessions.select.meeting.select.recordingConsents).toMatchObject({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 1,
+    });
+    for (const read of occurrenceReads) {
+      expect(read.select.appointment.select.occurrences).toMatchObject({
+        orderBy: { startsAt: "asc" },
+        take: 1,
+      });
     }
   });
 });

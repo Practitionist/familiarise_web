@@ -16,6 +16,7 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { POST as refundIssue } from "@/app/api/admin/refunds/issue/route";
 import { POST as legacyRefund } from "@/app/api/admin/refunds/route";
+import { POST as parkedCaptureRefund } from "@/app/api/admin/refunds/parked-capture/route";
 import { POST as invoiceVoid } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/void/route";
 import { POST as invoiceIssue } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/issue/route";
 import { POST as invoiceBankTransfer } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/payments/route";
@@ -24,12 +25,14 @@ import { PATCH as billingAccount } from "@/app/api/admin/organizations/[orgId]/b
 import { POST as orgPayoutApprove } from "@/app/api/admin/org-payouts/[id]/approve/route";
 import { POST as walletAdjustment } from "@/app/api/admin/billing-accounts/[billingAccountId]/wallet-adjustment/route";
 import { POST as walletRefundRemaining } from "@/app/api/admin/billing-accounts/[billingAccountId]/refund-remaining/route";
+import { POST as disputeDeduction } from "@/app/api/admin/disputes/[disputeId]/deduction/route";
 import { reviewSupportRefundDoor } from "@/lib/support/refund-door";
 
 const PROPOSABLE_DOORS: ReadonlyMap<string, ProposableOpsDoor> = new Map(
   [
     refundIssue,
     legacyRefund,
+    parkedCaptureRefund,
     invoiceVoid,
     invoiceIssue,
     invoiceBankTransfer,
@@ -39,6 +42,7 @@ const PROPOSABLE_DOORS: ReadonlyMap<string, ProposableOpsDoor> = new Map(
     walletAdjustment,
     walletRefundRemaining,
     reviewSupportRefundDoor,
+    disputeDeduction,
   ].map((door) => [door.proposalRoute, door]),
 );
 

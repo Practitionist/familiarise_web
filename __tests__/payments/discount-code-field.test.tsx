@@ -10,7 +10,10 @@ import {
   useDiscountCode,
 } from "@/app/checkout/plans/components/DiscountCodeField";
 
-type Harness = { refuse: (message: string, code?: string) => void };
+type Harness = {
+  refuse: (message: string, code?: string) => void;
+  requote: () => Promise<void>;
+};
 let harness: Harness | null = null;
 
 function Field() {
@@ -18,7 +21,7 @@ function Field() {
     amountPaise: 100000,
     consultantProfileId: "cp1",
   });
-  harness = { refuse: discount.refuse };
+  harness = { refuse: discount.refuse, requote: discount.requote };
   return (
     <DiscountCodeField
       discount={discount}
@@ -103,6 +106,45 @@ describe("DiscountCodeField", () => {
       (screen.getByPlaceholderText("Enter discount code") as HTMLInputElement)
         .value,
     ).toBe("SAVE5");
+  });
+});
+
+describe("an applied code being re-read", () => {
+  it("cannot be removed until the answer lands, so a late answer never undoes a removal", async () => {
+    mockValidate({
+      valid: true,
+      code: "SAVE5",
+      discountType: "PERCENTAGE",
+      discountValue: 5,
+      discountAmount: 5000,
+    });
+    render(<Field />);
+    await apply("save5");
+    let answer: (body: unknown) => void = () => undefined;
+    global.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          answer = (body) => resolve({ json: async () => body });
+        }),
+    ) as unknown as typeof fetch;
+
+    act(() => void harness?.requote());
+    const remove = screen.getByRole("button", { name: "Remove" });
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
+    expect(screen.getByText("SAVE5")).toBeTruthy();
+
+    await act(async () =>
+      answer({
+        valid: true,
+        code: "SAVE5",
+        discountType: "PERCENTAGE",
+        discountValue: 5,
+        discountAmount: 2500,
+      }),
+    );
+    expect(screen.getByText("₹25 off")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
   });
 });
 

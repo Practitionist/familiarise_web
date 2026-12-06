@@ -1,0 +1,203 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * A payout the bank returns after it completed freezes the account it was sent
+ * to, and only that account: the batch refuses a frozen account, so the same
+ * destination is not paid again until an admin lifts the freeze, while another
+ * verified account of the same expert stays payable. The expert is told the
+ * account is paused and how to resume.
+ */
+
+type Row = Record<string, unknown>;
+type Where = Record<string, unknown>;
+
+/** A Prisma double whose unstubbed members throw instead of reading undefined. */
+function strict<T extends object>(name: string, target: T): T {
+  return new Proxy(target, {
+    get(obj, key, receiver) {
+      if (typeof key !== "symbol" && key !== "then" && !(key in obj)) {
+        throw new Error(`${name}.${String(key)} is not stubbed`);
+      }
+      return Reflect.get(obj, key, receiver);
+    },
+  });
+}
+const matches = (row: Row, where: Where) =>
+  Object.entries(where).every(([k, v]) => {
+    if (v === null) return (row[k] ?? null) === null;
+    const op = v as { in?: unknown[] };
+    return Array.isArray(op.in) ? op.in.includes(row[k]) : row[k] === v;
+  });
+
+let mockPayout: Row;
+let mockAccounts: Row[];
+let mockEarnings: Row[];
+
+const mockDb = strict("prisma", {
+  consultantPayout: strict("prisma.consultantPayout", {
+    findFirst: jest.fn(async ({ where }: { where: Where }) =>
+      matches(mockPayout, where) ? { ...mockPayout } : null,
+    ),
+    updateMany: jest.fn(
+      async ({ where, data }: { where: Where; data: Row }) => {
+        if (!matches(mockPayout, where)) return { count: 0 };
+        Object.assign(mockPayout, data);
+        return { count: 1 };
+      },
+    ),
+  }),
+  consultantEarnings: strict("prisma.consultantEarnings", {
+    updateMany: jest.fn(
+      async ({ where, data }: { where: Where; data: Row }) => {
+        const rows = mockEarnings.filter((e) => matches(e, where));
+        for (const e of rows) Object.assign(e, data);
+        return { count: rows.length };
+      },
+    ),
+  }),
+  payoutAccount: strict("prisma.payoutAccount", {
+    updateMany: jest.fn(
+      async ({ where, data }: { where: Where; data: Row }) => {
+        const rows = mockAccounts.filter((a) => matches(a, where));
+        for (const a of rows) Object.assign(a, data);
+        return { count: rows.length };
+      },
+    ),
+  }),
+  consultantProfile: strict("prisma.consultantProfile", {
+    findUnique: jest.fn(async () => ({ userId: "user_1" })),
+  }),
+  // The bell outbox exists, so the notice is staged in the reversing transaction.
+  notificationOutbox: { upsert: jest.fn() },
+  user: {},
+  failedEmail: {},
+  $transaction: jest.fn(
+    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
+  ),
+});
+
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  get default(): unknown {
+    return mockDb;
+  },
+}));
+jest.mock("../../lib/redis", () => ({
+  acquireLock: jest.fn(async () => "tok"),
+  releaseLock: jest.fn(async () => undefined),
+  isMockRedis: () => false,
+  checkRedisHealth: async () => true,
+}));
+jest.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEventSafe: jest.fn(async () => undefined),
+  recordSystemErrorSafe: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
+}));
+jest.mock("../../lib/novu/service", () => ({
+  notifyPayoutFailed: jest.fn(),
+  notifyPayoutProcessed: jest.fn(),
+}));
+jest.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: jest.fn(async () => ({ id: "ltx_1" })),
+}));
+jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
+  clawbackRecoveredPaise: jest.fn(async () => 0),
+  releaseClawbackRecovery: jest.fn(async () => undefined),
+  voidClawbacksRaisedOnPayout: jest.fn(async () => ({
+    alreadyRecoveredPaise: 0,
+  })),
+}));
+
+import {
+  PAYOUT_ACCOUNT_PAUSED_NOTICE,
+  payoutNoticeReason,
+} from "../../lib/dashboard/earnings-state";
+import { payoutAccountHold } from "../../lib/payments/payouts/payout-requirements";
+import { markConsultantPayoutReversed } from "../../lib/payments/payouts/payout-service";
+
+const { notifyPayoutFailed } = jest.requireMock("../../lib/novu/service") as {
+  notifyPayoutFailed: jest.Mock;
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  // ₹1,000 paid to the old account on Monday; the expert has since made another account the default.
+  mockAccounts = ["pa_sent", "pa_other"].map((id) => ({
+    id,
+    consultantProfileId: "cprof_1",
+    isVerified: true,
+    isDefault: id === "pa_other",
+    payoutsAllowedAfter: null,
+    payoutsFrozenAt: null,
+  }));
+  mockPayout = {
+    id: "po_1",
+    consultantProfileId: "cprof_1",
+    providerPayoutId: "pout_1",
+    payoutAccountId: "pa_sent",
+    status: "COMPLETED",
+    amount: 100_000,
+    tdsDeducted: 0,
+    tdsCreditPaise: 0,
+    tdsRateAppliedBps: null,
+    tdsFinancialYear: null,
+    currency: "INR",
+    method: "BANK_TRANSFER",
+    failureReason: null,
+  };
+  mockEarnings = [{ id: "ce_1", payoutId: "po_1", status: "PAID" }];
+});
+
+it("freezes the account the returned payout was sent to, and no other account of the expert", async () => {
+  await markConsultantPayoutReversed("pout_1", "beneficiary account closed");
+
+  expect(mockPayout).toMatchObject({
+    status: "REVERSED",
+    failureReason: "beneficiary account closed",
+  });
+  expect(mockEarnings[0]).toMatchObject({ status: "READY", payoutId: null });
+  const [sent, other] = mockAccounts;
+  expect(sent.payoutsFrozenAt).toBeInstanceOf(Date);
+  expect(other.payoutsFrozenAt).toBeNull();
+  // What the batch reads before it mints: the returned account is refused, the other is payable.
+  expect(payoutAccountHold(sent)).toBe("PAYOUT_ACCOUNT_FROZEN");
+  expect(payoutAccountHold(other)).toBeNull();
+});
+
+it("tells the expert the account is paused and how to resume, never the bank's words", async () => {
+  await markConsultantPayoutReversed("pout_1", "beneficiary account closed");
+
+  expect(notifyPayoutFailed).toHaveBeenCalledWith(
+    "user_1",
+    expect.objectContaining({
+      payoutId: "po_1",
+      kind: "REVERSED",
+      accountPaused: true,
+      reason: PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT,
+    }),
+    expect.anything(),
+  );
+  expect(
+    payoutNoticeReason("REVERSED", PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT),
+  ).toBe(PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT);
+  expect(payoutNoticeReason("REVERSED", "beneficiary account closed")).toBe(
+    "the amount is back in your balance",
+  );
+});
+
+it("a second reversal event for the same payout changes nothing", async () => {
+  await markConsultantPayoutReversed("pout_1", "beneficiary account closed");
+  const frozenAt = mockAccounts[0].payoutsFrozenAt;
+
+  const again = await markConsultantPayoutReversed("pout_1", "duplicate");
+
+  expect(again.wasNoOp).toBe(true);
+  expect(mockAccounts[0].payoutsFrozenAt).toBe(frozenAt);
+  expect(notifyPayoutFailed).toHaveBeenCalledTimes(1);
+});

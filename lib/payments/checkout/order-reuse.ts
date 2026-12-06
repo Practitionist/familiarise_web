@@ -24,6 +24,7 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
+import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 
 /** Why a superseded open order's booking was cancelled (#1463). */
 export const SUPERSEDED_HOLD_NOTE =
@@ -448,6 +449,8 @@ async function classifyOpenOrders(
 export async function releaseSupersededHolds(params: {
   paymentIds: string[];
   userId: string;
+  /** The release transaction's limits; checkout shrinks them to the request's time left. */
+  txOptions?: { maxWait: number; timeout: number };
 }): Promise<void> {
   const holdNotices = await prisma.$transaction(async (tx: Tx) => {
     const claimWhere = {
@@ -564,6 +567,6 @@ export async function releaseSupersededHolds(params: {
       }
     }
     return notices;
-  });
+  }, params.txOptions ?? CHECKOUT_PRE_COMMIT_TX_OPTIONS);
   await flushBackupInterestNotices(holdNotices);
 }

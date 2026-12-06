@@ -10,13 +10,20 @@ const ERASURE_PURGE_BATCH = 500;
  * In the scrub transaction: take the erased creator's products off sale and
  * retire their files, and drop the erased buyer's download trail, free claims,
  * failed attempts and report text. Paid purchases stay with their Payment.
- * Answers the products it took off sale so the caller can purge them after commit.
+ * Answers the products it took off sale and those the user reviewed (their
+ * reviews stay, under "Deleted user"), for the caller to purge after commit.
  */
 export async function scrubDigitalProductsTx(
   tx: Tx,
   userId: string,
   now: Date,
-): Promise<{ consultantProfileId: string; slug: string }[]> {
+): Promise<
+  {
+    consultantProfileId: string | null;
+    slug: string;
+    organization?: { slug: string } | null;
+  }[]
+> {
   const ownProducts = { consultantProfile: { userId } };
   const onSale = await tx.digitalProduct.findMany({
     where: { ...ownProducts, status: { not: "ARCHIVED" } },
@@ -44,7 +51,19 @@ export async function scrubDigitalProductsTx(
     where: { reporterId: userId },
     data: { reason: "[erased]" },
   });
-  return onSale;
+  const reviewed = await tx.digitalProductReview.findMany({
+    where: { buyerId: userId },
+    select: {
+      product: {
+        select: {
+          consultantProfileId: true,
+          slug: true,
+          organization: { select: { slug: true } },
+        },
+      },
+    },
+  });
+  return [...onSale, ...reviewed.map((r) => r.product)];
 }
 
 /**

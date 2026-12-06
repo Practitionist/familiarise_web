@@ -1,6 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type PaymentAttributionSource } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import { isLockTimeout } from "@/lib/db/pg-errors";
 import { reportSentryError } from "@/lib/observability/report";
 import { readReferralProgramConfig, recordBudgetSpend } from "./program-config";
 
@@ -29,6 +30,22 @@ export async function firstLiveOccurrenceId(
     select: { id: true },
   });
   return occ?.id ?? null;
+}
+
+/** Records which source owns this buyer for this expert; the first paid sale wins. */
+export async function recordExpertCustomerRelationship(
+  tx: Tx,
+  row: {
+    consultantProfileId: string;
+    buyerUserId: string;
+    source: PaymentAttributionSource;
+    firstPaymentId: string;
+  },
+): Promise<void> {
+  await tx.expertCustomerRelationship.createMany({
+    data: [row],
+    skipDuplicates: true,
+  });
 }
 
 /**
@@ -66,16 +83,11 @@ export async function recordReferralCapture(
   // Only a gateway (cash) leg owns a relationship: never a ₹0, credit-only or org-funded sale.
   const cashPaise = payment.legs.reduce((sum, l) => sum + l.amountPaise, 0);
   if (cashPaise > 0) {
-    await tx.expertCustomerRelationship.createMany({
-      data: [
-        {
-          consultantProfileId: input.consultantProfileId,
-          buyerUserId: payment.userId,
-          source: payment.attributionSource ?? "MARKETPLACE",
-          firstPaymentId: payment.id,
-        },
-      ],
-      skipDuplicates: true,
+    await recordExpertCustomerRelationship(tx, {
+      consultantProfileId: input.consultantProfileId,
+      buyerUserId: payment.userId,
+      source: payment.attributionSource ?? "MARKETPLACE",
+      firstPaymentId: payment.id,
     });
   }
 
@@ -172,7 +184,7 @@ export async function recordReferralCapture(
 
 /**
  * The capture paths' entry: a referral fault must never undo a confirmed booking, so it
- * rolls back to its own savepoint; only a serialization failure retries the whole capture.
+ * rolls back to its own savepoint; a serialization failure or a lock timeout fails the whole capture.
  */
 export async function recordReferralCaptureInSavepoint(
   tx: Tx,
@@ -197,8 +209,9 @@ export async function recordReferralCaptureInSavepoint(
       () => undefined,
     );
     if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2034"
+      (err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2034") ||
+      isLockTimeout(err)
     ) {
       throw err;
     }

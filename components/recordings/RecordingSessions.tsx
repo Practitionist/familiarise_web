@@ -18,6 +18,7 @@ import { recordingKeys } from "@/lib/documents/query-keys";
 import {
   keptUntilText,
   partLabel,
+  REFUND_ENDS_RECORDING_ACCESS,
   whoCanWatchText,
 } from "@/lib/stream/recording-copy";
 import type {
@@ -150,7 +151,7 @@ export function RecordingSessions({
   const partOf = (id: string) =>
     flatParts.find((p) => p.part.recordingId === id);
   const manageButton = (part: SlotPart) =>
-    host && part.listing ? (
+    host && part.manageable ? (
       <Button
         type="button"
         size="sm"
@@ -176,6 +177,11 @@ export function RecordingSessions({
         <p className="text-xs text-muted-foreground">
           {whoCanWatchText(data.audience)}.
         </p>
+        {!host && (
+          <p className="text-xs text-muted-foreground">
+            {REFUND_ENDS_RECORDING_ACCESS}
+          </p>
+        )}
       </div>
 
       {host && data.instanceId && data.audience !== "one_to_one" && (
@@ -261,17 +267,10 @@ export function RecordingSessions({
         open={Boolean(managing)}
         onOpenChange={(open) => !open && setManaging(null)}
         recording={
-          managing?.listing
+          managing?.manageable
             ? {
                 id: managing.recordingId,
                 title: managing.title,
-                listingStatus:
-                  managing.listing.status === "PUBLISHED"
-                    ? "PUBLISHED"
-                    : managing.listing.status === "UNPUBLISHED"
-                      ? "UNPUBLISHED"
-                      : "DRAFT",
-                hasBuyers: managing.listing.hasBuyers,
                 whoCanWatch: whoCanWatchText(data.audience),
                 keptUntil: keptUntilText(managing.keptUntil, day),
                 sharedAcrossRuns: data.sharedAcrossRuns,

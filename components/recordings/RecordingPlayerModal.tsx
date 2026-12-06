@@ -3,15 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import {
-  Calendar,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Cloud,
-  ExternalLink,
-  FileText,
-} from "lucide-react";
+import { Calendar, Clock, Cloud, ExternalLink } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -41,7 +33,6 @@ export interface RecordingPlayerItem {
   recordedAt?: DateOrIsoString;
   resolution?: string | null;
   storageType?: string | null;
-  previewTranscript?: string | null;
   planType?: string | null;
   planTitle?: string | null;
   appointmentHref?: string | null;
@@ -50,7 +41,6 @@ export interface RecordingPlayerItem {
 export interface ResolvedPlaybackState {
   recordingId: string;
   url: string;
-  previewTranscript?: string | null;
 }
 
 export interface RecordingPlayerModalProps {
@@ -70,7 +60,6 @@ const PlaybackPayloadSchema = z.object({
   recording: z
     .object({
       playbackUrl: z.string().nullish(),
-      previewTranscript: z.string().nullish(),
     })
     .optional(),
   access: z
@@ -144,7 +133,7 @@ function computeStorageBadge(
   return null;
 }
 
-/** Fetches the recording's playback URL, keeping its transcript; refusals carry fixed copy. */
+/** Fetches the recording's playback URL; refusals carry fixed copy. */
 async function fetchRecordingPlayback(
   id: string,
   signal: AbortSignal,
@@ -170,14 +159,10 @@ async function fetchRecordingPlayback(
       !metadataOnly,
     );
   }
-  return {
-    recordingId: id,
-    url,
-    previewTranscript: payload.recording?.previewTranscript ?? null,
-  };
+  return { recordingId: id, url };
 }
 
-/** A recording in a dialog: its details and transcript around the shared `MediaPlayer`. */
+/** A recording in a dialog: its details around the shared `MediaPlayer`. */
 export function RecordingPlayerModal({
   open,
   onOpenChange,
@@ -187,7 +172,6 @@ export function RecordingPlayerModal({
 }: Readonly<RecordingPlayerModalProps>) {
   const [resolvedPlayback, setResolvedPlayback] =
     useState<ResolvedPlaybackState | null>(null);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const recordingId = recording?.id ?? null;
 
   const fetchPlaybackUrl = useCallback(
@@ -208,7 +192,6 @@ export function RecordingPlayerModal({
   // Each opening starts from the recording's own URL, as a fresh player does.
   useEffect(() => {
     setResolvedPlayback(null);
-    setTranscriptOpen(false);
   }, [open, recordingId]);
 
   if (!recording) return null;
@@ -221,13 +204,7 @@ export function RecordingPlayerModal({
     recording.durationMinutes ?? recording.durationInMinutes ?? null;
   const formattedDuration = formatDuration(durationMins);
   const storageBadge = computeStorageBadge(recording.storageType);
-  const fetchedTranscript =
-    resolvedPlayback?.recordingId === recording.id
-      ? (resolvedPlayback.previewTranscript ?? null)
-      : null;
-  const transcriptText =
-    recording.previewTranscript?.trim() || fetchedTranscript?.trim() || null;
-  const captionTrackSrc = buildCaptionTrackDataUri(transcriptText);
+  const captionTrackSrc = buildCaptionTrackDataUri();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -328,31 +305,6 @@ export function RecordingPlayerModal({
               </>
             )}
           />
-
-          {transcriptText && (
-            <div className="rounded-lg border border-border bg-muted/40">
-              <button
-                type="button"
-                onClick={() => setTranscriptOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-medium text-foreground hover:bg-muted/60"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                  Transcript / Notes
-                </span>
-                {transcriptOpen ? (
-                  <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                )}
-              </button>
-              {transcriptOpen && (
-                <div className="border-t border-border px-4 py-3 text-xs leading-relaxed text-muted-foreground whitespace-pre-line max-h-48 overflow-y-auto">
-                  {transcriptText}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </DialogContent>
     </Dialog>

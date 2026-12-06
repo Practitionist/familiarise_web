@@ -12,6 +12,7 @@ import {
   PaymentError,
   RefundError,
   GATEWAY_NOT_FOUND,
+  GatewayCallTimeoutError,
 } from "./types";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import { assertInrSettlement } from "@/lib/payments/validation/currency-guards";
@@ -244,8 +245,7 @@ function runWithTimeout<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () =>
-        reject(new Error(`Razorpay SDK ${op} timed out after ${timeoutMs}ms`)),
+      () => reject(new GatewayCallTimeoutError(op, timeoutMs)),
       timeoutMs,
     );
     try {
@@ -341,7 +341,8 @@ export function sanitizeRazorpayNotes(
 }
 
 /**
- * Create a Razorpay Order
+ * Create a Razorpay Order. `timeoutMs` is one wait for the whole call, the
+ * stale-customer second attempt included.
  */
 export async function createRazorpayOrder(
   {
@@ -379,7 +380,14 @@ export async function createRazorpayOrder(
   }
 
   const sanitizedNotes = sanitizeRazorpayNotes(metadata);
+  const waitEndsAt = Date.now() + timeoutMs;
   const submitOrder = (resolvedCustomerId?: string) => {
+    const wait = waitEndsAt - Date.now();
+    if (wait <= 0) {
+      return Promise.reject(
+        new GatewayCallTimeoutError("orders.create", timeoutMs),
+      );
+    }
     const call = () =>
       razorpayClient.orders.create({
         amount,
@@ -393,8 +401,23 @@ export async function createRazorpayOrder(
       });
     return Sentry.startSpan(
       { op: "http.client", name: "razorpay.createOrder" },
-      () => withRazorpaySdkTimeout("orders.create", call, timeoutMs),
+      () => withRazorpaySdkTimeout("orders.create", call, wait),
     );
+  };
+
+  const untilWaitEnds = async <T>(work: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cut = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new GatewayCallTimeoutError("orders.create", timeoutMs)),
+        Math.max(0, waitEndsAt - Date.now()),
+      );
+    });
+    try {
+      return await Promise.race([work, cut]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   try {
@@ -407,10 +430,13 @@ export async function createRazorpayOrder(
       // clear the stale customer pointer and retry order creation without customer_id.
       if (effectiveCustomerId && isUnknownOrderId(firstErr)) {
         const { default: prisma } = await import("@/lib/prisma");
-        await prisma.user.updateMany({
-          where: { razorpayCustomerId: effectiveCustomerId },
-          data: { razorpayCustomerId: null },
-        });
+        // The cleanup waits only within the order's one wait; a write still running then may finish on its own.
+        await untilWaitEnds(
+          prisma.user.updateMany({
+            where: { razorpayCustomerId: effectiveCustomerId },
+            data: { razorpayCustomerId: null },
+          }),
+        );
         effectiveCustomerId = undefined;
         order = await submitOrder(undefined);
       } else {
@@ -798,9 +824,12 @@ async function postRefund({
   }
   headers["X-Refund-Idempotency"] = idempotencyKey;
 
+  // Every refund asks for normal speed, so the dashboard's default refund speed and its instant fee never apply.
+  // A request keeps this key order: a resend under a seen key must be the same bytes.
   const body = JSON.stringify({
     ...(amount ? { amount } : {}),
     ...(receipt ? { receipt } : {}),
+    speed: "normal",
     notes,
   });
   const url = `${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}/refund`;

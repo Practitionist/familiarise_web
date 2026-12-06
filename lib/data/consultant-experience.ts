@@ -3,6 +3,10 @@ import "server-only";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import {
+  certificateFileView,
+  deleteRemovedCertificateFiles,
+} from "@/lib/profiles/certificate-file";
 import { recomputeProfileCompletion } from "@/lib/profiles/profile-completion";
 import {
   CertificationSchema,
@@ -83,6 +87,10 @@ export async function readConsultantExperience(
       expiryDate: true,
       credentialId: true,
       credentialUrl: true,
+      fileStoragePath: true,
+      fileOriginalName: true,
+      fileMimeType: true,
+      fileSize: true,
     },
   });
   const achievements = await prisma.achievement.findMany({
@@ -99,19 +107,43 @@ export async function readConsultantExperience(
   return {
     workExperiences: workExperiences.map(withoutNulls),
     educationHistory: educationHistory.map(withoutNulls),
-    certificationsList: certificationsList.map(withoutNulls),
+    // The owner sees the file's name and size, never its storage path.
+    certificationsList: certificationsList.map(
+      ({
+        fileStoragePath,
+        fileOriginalName,
+        fileMimeType,
+        fileSize,
+        ...cert
+      }) => ({
+        ...withoutNulls(cert),
+        file: certificateFileView({
+          fileStoragePath,
+          fileOriginalName,
+          fileMimeType,
+          fileSize,
+        }),
+      }),
+    ),
     achievements: achievements.map(withoutNulls),
   };
 }
 
-/** Replaces all four lists, then refreshes the completion score they feed. */
+/** Replaces all four lists, refreshes the completion score they feed, then deletes removed certifications' files. */
 export async function writeConsultantExperience(
   userId: string,
   consultantProfileId: string,
   body: ExperienceBody,
 ) {
-  await prisma.$transaction(async (tx) => {
-    await persistProfessionalBackground(userId, consultantProfileId, body, tx);
+  const { removedCertificateFiles } = await prisma.$transaction(async (tx) => {
+    const written = await persistProfessionalBackground(
+      userId,
+      consultantProfileId,
+      body,
+      tx,
+    );
     await recomputeProfileCompletion(tx, consultantProfileId);
+    return written;
   });
+  await deleteRemovedCertificateFiles(removedCertificateFiles);
 }

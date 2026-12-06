@@ -18,6 +18,7 @@ jest.mock("../../lib/prisma", () => ({
       count: (...a: unknown[]) => mockCount(...a),
     },
     digitalProductPurchase: { groupBy: (...a: unknown[]) => mockGroupBy(...a) },
+    digitalProductReview: { groupBy: async () => [] },
   },
 }));
 
@@ -33,6 +34,8 @@ const row = (id: string) => ({
   pricePaise: 0,
   coverImagePath: null,
   _count: { assets: 1 },
+  publishedAt: new Date("2026-11-01"),
+  priceChanges: [],
   consultantProfile: { id: "c1", user: { name: "Asha" } },
 });
 

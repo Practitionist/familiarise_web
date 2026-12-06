@@ -9,6 +9,7 @@
  * Without the flag, replace/reschedule semantics are preserved.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 import fs from "fs";

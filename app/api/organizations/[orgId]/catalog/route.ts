@@ -33,6 +33,7 @@ import {
   sessionDurationInHoursSchema,
   sessionsPerWeekSchema,
 } from "@/schemas/plans";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 const PlanKindSchema = z.enum(["WEBINAR", "CLASS"]);
 
@@ -252,6 +253,7 @@ export async function POST(
       return plan;
     });
 
+    await purgePlanSurfaces(created);
     return NextResponse.json(
       { plan: { ...created, price: created.price.toString() } },
       { status: 201 },
@@ -305,10 +307,16 @@ export async function DELETE(
   const archivedAt = restore ? null : new Date();
 
   try {
-    const count = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
       // Scoped by organizationId as well as id, so a stolen id from another
       // tenant matches nothing rather than touching their row.
       const scope = { id: { in: planIds }, organizationId: orgId };
+
+      const selectOwner = { consultantProfileId: true, organizationId: true };
+      const touched =
+        kind === "WEBINAR"
+          ? await tx.webinarPlan.findMany({ where: scope, select: selectOwner })
+          : await tx.classPlan.findMany({ where: scope, select: selectOwner });
 
       const { count: affected } =
         kind === "WEBINAR"
@@ -336,9 +344,11 @@ export async function DELETE(
         });
       }
 
-      return affected;
+      return { affected, touched };
     });
 
+    const { affected: count, touched } = outcome;
+    if (count > 0) await purgePlanSurfaces(touched);
     return NextResponse.json(
       restore ? { restored: count } : { archived: count },
     );

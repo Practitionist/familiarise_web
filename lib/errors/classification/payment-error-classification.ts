@@ -141,6 +141,8 @@ export const ErrorTypes = {
   CHECKOUT_BOOKING_ENDED: "CHECKOUT_BOOKING_ENDED",
   // A platform code on an order whose take cannot fund promo (fee waiver, host org).
   DISCOUNT_NOT_APPLICABLE: "DISCOUNT_NOT_APPLICABLE_ERROR",
+  // A code that no longer gives the total its order was priced at; the body carries the new total.
+  DISCOUNT_PRICE_CHANGED: "DISCOUNT_PRICE_CHANGED_ERROR",
   // Organisation-funded rails while the platform is not GST-registered.
   GST_REGISTRATION_REQUIRED: "GST_REGISTRATION_REQUIRED_ERROR",
   // PLATFORM_GSTIN set but unusable: pricing refuses instead of charging 0% GST.
@@ -416,13 +418,6 @@ const BUSINESS_ERROR_ENTRIES = [
     userMessage:
       "We couldn't process the refund automatically; support has been notified.",
   },
-  // #1584 P2-P0-02 — the replay-purchase mint lock; a second overlapping
-  // POST is told to retry instead of being handed a second payable order.
-  {
-    code: "RECORDING_PURCHASE_IN_PROGRESS",
-    errorType: ErrorTypes.LOCK_CONTENTION,
-    httpStatus: 409,
-  },
   // #1598 P4-P0-05 — erasure refused while payouts, earnings, invoices or
   // disputes are still moving for the user; the route answers the code with
   // the counts, registered for parity.
@@ -598,6 +593,8 @@ const BUSINESS_ERROR_ENTRIES = [
       // #1819 — class batch enrolment closed, or re-priced mid-checkout.
       "ENROLMENT_CLOSED",
       "CLASS_PRICE_CHANGED",
+      // A webinar whose session has started is no longer sold.
+      "WEBINAR_STARTED",
       // #1743 — subscription renewal already linked to an active successor.
       "ALREADY_RENEWED",
       // A refunded seat cannot be bought again yet; a paused or unverified expert takes no new booking.
@@ -715,6 +712,13 @@ const BUSINESS_ERROR_ENTRIES = [
     httpStatus: 409,
     userMessage:
       "This code can't be used on this expert's sessions. Remove it and try again — your card was not charged.",
+  },
+  {
+    code: "DISCOUNT_PRICE_CHANGED",
+    errorType: ErrorTypes.DISCOUNT_PRICE_CHANGED,
+    httpStatus: 409,
+    userMessage:
+      "The price changed because your discount code changed. Check the new total before you pay. Your card was not charged.",
   },
   {
     code: "GST_REGISTRATION_REQUIRED",

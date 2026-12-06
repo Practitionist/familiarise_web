@@ -23,15 +23,6 @@ jest.mock("@/hooks/useRememberedAuth", () => ({
       ? { mode: "authed", name: user.name ?? null, image: user.image ?? null }
       : { mode: "anonymous", name: null, image: null },
 }));
-jest.mock("@/hooks/useCurrency", () => ({
-  SUPPORTED_CURRENCIES: [{ code: "INR", label: "INR" }],
-  useCurrency: () => ({
-    currency: "INR",
-    symbol: "₹",
-    setCurrency: jest.fn(),
-    isEstimate: false,
-  }),
-}));
 jest.mock("@/providers/AnnouncementBarProvider", () => ({
   useAnnouncementBar: () => ({ isVisible: false }),
 }));
@@ -164,5 +155,18 @@ describe("Navbar account menu", () => {
     openMenu();
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
     now.mockRestore();
+  });
+});
+
+describe("Navbar currency", () => {
+  it("offers no currency control on desktop or in the mobile menu", () => {
+    mockUseSession.mockReturnValue({ data: null, isPending: false });
+    renderNavbar();
+    expect(screen.queryByRole("button", { name: /INR/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Navigation" }));
+    expect(screen.getAllByRole("button", { name: "Close menu" })).toBeTruthy();
+    expect(screen.queryByText("Currency")).toBeNull();
+    expect(screen.queryByRole("button", { name: /INR/ })).toBeNull();
   });
 });

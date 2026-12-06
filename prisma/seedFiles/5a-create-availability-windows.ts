@@ -4,63 +4,17 @@ import prisma from "../../lib/prisma";
 import { getTimezoneOffsetMinutes } from "../../utils/scheduling-engine/slotTimeUtils";
 import { weeklyRowLocalColumns } from "../../utils/schedule/weekly-projection";
 import { UserWithProfiles } from "./1a-create-users";
-
-const MAX_SLOT_DURATION = 6 * 2; // In 30-min intervals (12)
-const MIN_SLOT_DURATION = 1; // In 30-min intervals (1 = 30 mins)
-const MIN_BREAK_DURATION = 1; // In 30-min intervals (1 = 30 mins)
-const MAX_SLOTS_PER_DAY = 4;
+import {
+  SEED_BUSINESS_HOURS,
+  SEED_WINDOW_MINUTES,
+  seedWeekdayWindows,
+} from "./availability-window-shapes";
 
 /**
  * Convert hours and minutes to minutes since midnight UTC (0-1439)
  */
 function toMinutesSinceMidnight(hour: number, minute: number): number {
   return hour * 60 + minute;
-}
-
-function generateSlotTime(
-  existingSlots: Array<{ start: number; end: number }>, // start/end now in 30-min intervals from midnight
-) {
-  let attempts = 0;
-  while (attempts < 50) {
-    // Generate random start interval (0-47, representing 00:00, 00:30, ..., 23:30)
-    const startInterval = faker.number.int({ min: 0, max: 47 });
-
-    // Generate random duration between 1 and 12 (30 mins to 6 hours)
-    const durationInterval = faker.number.int({
-      min: MIN_SLOT_DURATION,
-      max: MAX_SLOT_DURATION,
-    });
-    const endInterval = startInterval + durationInterval;
-
-    // Verify overlap (intervals already include break)
-    const hasOverlap = existingSlots.some((slot) => {
-      return !(
-        endInterval + MIN_BREAK_DURATION <= slot.start ||
-        startInterval >= slot.end + MIN_BREAK_DURATION
-      );
-    });
-
-    if (!hasOverlap && endInterval <= 48) {
-      // Ensure slot doesn't go past midnight (interval 48)
-      return { start: startInterval, end: endInterval };
-    }
-
-    attempts++;
-  }
-  return null;
-}
-
-function generateDaySlots() {
-  const slots: Array<{ start: number; end: number }> = [];
-  const numSlots = faker.number.int({ min: 1, max: MAX_SLOTS_PER_DAY });
-
-  for (let i = 0; i < numSlots; i++) {
-    const slot = generateSlotTime(slots);
-    if (slot) {
-      slots.push(slot);
-    }
-  }
-  return slots.sort((a, b) => a.start - b.start);
 }
 
 export async function createSlotsOfAvailability(
@@ -89,15 +43,10 @@ export async function createSlotsOfAvailability(
         const weeklySlots = [];
 
         // Define business hours (9 AM - 6 PM)
-        const businessHours = [
-          { hour: 9, minute: 0 }, // 9:00 AM
-          { hour: 10, minute: 0 }, // 10:00 AM
-          { hour: 11, minute: 0 }, // 11:00 AM
-          { hour: 14, minute: 0 }, // 2:00 PM
-          { hour: 15, minute: 0 }, // 3:00 PM
-          { hour: 16, minute: 0 }, // 4:00 PM
-          { hour: 17, minute: 0 }, // 5:00 PM
-        ];
+        const businessHours = SEED_BUSINESS_HOURS.map((hour) => ({
+          hour,
+          minute: 0,
+        }));
 
         // Create slots for weekdays (Monday to Friday)
         const weekdays = [
@@ -116,18 +65,17 @@ export async function createSlotsOfAvailability(
             slotsPerDay,
           );
 
-          for (const timeSlot of selectedHours) {
-            const startMinutes = toMinutesSinceMidnight(
-              timeSlot.hour,
-              timeSlot.minute,
-            );
-
+          const starts = selectedHours.map((timeSlot) =>
+            toMinutesSinceMidnight(timeSlot.hour, timeSlot.minute),
+          );
+          for (const row of seedWeekdayWindows(starts, utcOffsetMinutes, () =>
+            faker.helpers.arrayElement(SEED_WINDOW_MINUTES),
+          )) {
             weeklySlots.push({
               consultantProfileId: consultant.consultantProfile.id,
               startDay: dayOfWeek,
-              endDay: dayOfWeek, // Same day since it's a 1-hour slot
-              startTimeUtc: startMinutes,
-              endTimeUtc: startMinutes + 60, // 1 hour duration (60 minutes)
+              endDay: dayOfWeek,
+              ...row,
               utcOffsetMinutes,
             });
           }
@@ -170,7 +118,11 @@ export async function createSlotsOfAvailability(
         });
       } else {
         // Create custom slots for the next 3 months
-        const customSlots = [];
+        const customSlots: {
+          consultantProfileId: string;
+          startsAt: Date;
+          endsAt: Date;
+        }[] = [];
         const startDate = new Date();
         const endDate = new Date(
           startDate.getTime() + 90 * 24 * 60 * 60 * 1000,
@@ -205,11 +157,18 @@ export async function createSlotsOfAvailability(
             // Set time in UTC to ensure consistent timezone handling
             slotDate.setUTCHours(timeSlot.hour, timeSlot.minute, 0, 0);
 
-            if (slotDate > startDate && slotDate < endDate) {
+            const endsAt = new Date(
+              slotDate.getTime() +
+                faker.helpers.arrayElement(SEED_WINDOW_MINUTES) * 60 * 1000,
+            );
+            const overlaps = customSlots.some(
+              (other) => other.startsAt < endsAt && slotDate < other.endsAt,
+            );
+            if (slotDate > startDate && slotDate < endDate && !overlaps) {
               customSlots.push({
                 consultantProfileId: consultant.consultantProfile.id,
                 startsAt: slotDate,
-                endsAt: new Date(slotDate.getTime() + 60 * 60 * 1000),
+                endsAt,
               });
             }
           }

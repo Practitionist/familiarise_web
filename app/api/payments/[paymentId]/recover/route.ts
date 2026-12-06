@@ -10,6 +10,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
 import { PaymentGateway, PaymentStatus, UserRole } from "@prisma/client";
 import { validateWebhookMetadata } from "@/schemas/webhooks/metadata";
 import { z, ZodError } from "zod";
@@ -161,6 +162,12 @@ const paymentReturned = () =>
     "This payment has a refund, an owed-refund marker or an open or lost dispute, so it cannot be booked.",
   );
 
+const captureInProgress = () =>
+  new OpsRefusal(
+    "CAPTURE_IN_PROGRESS",
+    "This payment's capture is still being confirmed: another door holds it, or Razorpay's signed capture event has not arrived. Retry in a few minutes.",
+  );
+
 const alreadyRecovered = () =>
   new OpsRefusal(
     "ALREADY_RECOVERED",
@@ -183,6 +190,7 @@ export const POST = withOpsAction(
           paymentGateway: true,
           paymentStatus: true,
           appointmentId: true,
+          createdAt: true,
         },
       });
       if (!payment) {
@@ -248,7 +256,11 @@ export const POST = withOpsAction(
           body.metadata,
           undefined,
           undefined,
-          { recover: true },
+          // This door reads no gateway time; it decides late on the same evidence wait as reconcile.
+          {
+            recover: true,
+            captureTime: { kind: "payment_started", decidesLate: true },
+          },
         );
       } catch (recoveryError) {
         if (
@@ -260,6 +272,9 @@ export const POST = withOpsAction(
             recoveryError.message,
             recoveryError.httpStatus,
           );
+        }
+        if (isCaptureDeferred(recoveryError)) {
+          throw captureInProgress();
         }
         throw recoveryError;
       }

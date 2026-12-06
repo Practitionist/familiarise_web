@@ -40,7 +40,11 @@ export const POST = withOpsAction(
       });
       const shown = await tx.digitalProduct.findUniqueOrThrow({
         where: { id: params.id },
-        select: { consultantProfileId: true, slug: true },
+        select: {
+          consultantProfileId: true,
+          slug: true,
+          organization: { select: { slug: true } },
+        },
       });
       return {
         afterCommit: () => purgeDigitalProductSurfaces(shown),

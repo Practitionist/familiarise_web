@@ -20,10 +20,13 @@ import {
 } from "@/lib/labels/org-labels";
 import type { Metadata } from "next";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import {
   buyerDisplayPricePaise,
   buyerPriceNote,
 } from "@/lib/payments/pricing/display-price";
+import { getOrganizationDigitalProducts } from "@/lib/data/digital-products-public";
+import { DigitalProductsSection } from "@/app/explore/experts/[consultantId]/components/DigitalProductsSection";
 import { fetchOrgBySlug } from "./org-reader";
 
 // ISR per orgSlug, not force-dynamic. The cache key is the org being viewed,
@@ -154,6 +157,7 @@ export default async function OrgProfilePage({
   const gstRegistered = isPlatformGstRegistered();
 
   if (!org) notFound();
+  const products = await getOrganizationDigitalProducts(org.id);
 
   // Lead with what the org *is* rather than its billing capability — "Hybrid"
   // is internal vocabulary that means nothing to a visitor. Falls back to the
@@ -283,6 +287,7 @@ export default async function OrgProfilePage({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 pb-16">
           {/* Main: Expert roster */}
           <div className="lg:col-span-2 space-y-6">
+            <DigitalProductsSection products={products} />
             {exclusiveExperts.length > 0 ? (
               <>
                 {/* The sidebar CTA targets #experts; nothing carried that id. */}
@@ -347,13 +352,10 @@ export default async function OrgProfilePage({
                         </Badge>
                         {plan.price > 0 && (
                           <span className="text-xs font-semibold text-muted-foreground">
-                            ₹
-                            {(
-                              buyerDisplayPricePaise(
-                                plan.price,
-                                gstRegistered,
-                              ) / 100
-                            ).toLocaleString("en-IN")}
+                            {formatCurrencyAmountDroppingZeroFraction(
+                              buyerDisplayPricePaise(plan.price, gstRegistered),
+                              "INR",
+                            )}
                             {buyerPriceNote(plan.price, gstRegistered) && (
                               <span className="ml-1 font-normal">
                                 {buyerPriceNote(plan.price, gstRegistered)}

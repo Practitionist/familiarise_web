@@ -10,13 +10,14 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recordingPurchase: { findMany: jest.fn(async () => []) },
     recording: { findMany: jest.fn(), count: jest.fn(async () => 1) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    consulteeProfile: { findUnique: jest.fn(async () => ({ id: "cp-l" })) },
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
     user: {
+      findUnique: jest.fn(async () => ({
+        consultantProfile: null,
+        consulteeProfile: { id: "cp-l" },
+      })),
       findMany: jest.fn(async () => [
         {
           id: "u-host",
@@ -123,8 +124,6 @@ function session(
         recordedAt: new Date(startsAt.getTime() + (r.minute ?? 0) * 60_000),
         removedAt: r.status === "EXPIRED" ? ago(1) : null,
         removalReason: r.status === "EXPIRED" ? "EXPERT_DELETED" : null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };
@@ -330,6 +329,31 @@ describe("the batched loader and library pages", () => {
     expect(loaded.get("b2")!.view.expertName).toBe("Ananya Anderson");
   });
 
+  it("dates a re-bought seat's floor from its paid hold, not its first attempt's rows", async () => {
+    // The first attempt's rows predate session 1; the hold that was paid began after it.
+    const rebought = {
+      ...classBooking("b4"),
+      participants: [
+        {
+          status: "CONFIRMED",
+          createdAt: ago(30),
+          holdStartedAt: ago(4),
+          payment: { createdAt: ago(30) },
+        },
+      ],
+      payment: [],
+      occurrences: [session(1, 5), session(2, 3, [{ id: "b4-rec" }])],
+    };
+    (prisma.appointment.findMany as jest.Mock)
+      .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
+      .mockResolvedValueOnce([rebought]);
+    const loaded = await loadRecordingViews(["b4"], "learner", NOW);
+    expect(loaded.get("b4")!.view.slots[0]!.state).toBe("before_you_joined");
+    const { select } = (prisma.appointment.findMany as jest.Mock).mock
+      .calls[1][0];
+    expect(select.participants.select).toMatchObject({ holdStartedAt: true });
+  });
+
   it("keeps the payment relation on a 1:1-only page and revokes a fully refunded learner", async () => {
     const row = {
       ...oneToOneBooking("b1"),
@@ -450,8 +474,9 @@ describe("co-host playback scope", () => {
     (prisma.appointment.findMany as jest.Mock)
       .mockReset()
       .mockResolvedValue([]);
-    (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue({
-      id: "host",
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      consultantProfile: { id: "host" },
+      consulteeProfile: { id: "cp-l" },
     });
 
     const webinarBooking = {
@@ -529,7 +554,10 @@ describe("the recordings list's 1:1 previews", () => {
     // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.
     (prisma.appointment.findMany as jest.Mock).mockReset();
     (prisma.appointment.findFirst as jest.Mock).mockReset();
-    (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      consultantProfile: null,
+      consulteeProfile: { id: "cp-l" },
+    });
     (prisma.appointment.findMany as jest.Mock).mockImplementation(
       async (args: { distinct?: unknown; select: Record<string, unknown> }) =>
         args.distinct
@@ -551,8 +579,6 @@ describe("the recordings list's 1:1 previews", () => {
         id: "rec",
         status: "AVAILABLE",
         thumbnailUrl: "https://cdn.example/rec.jpg",
-        previewClipUrl: "https://cdn.example/rec.mp4",
-        previewClipDuration: 30,
         meeting: {
           id: "m-1",
           occurrence: {
@@ -570,7 +596,7 @@ describe("the recordings list's 1:1 previews", () => {
       scope: { kind: "personal" },
       userId: "learner",
     });
-    return Boolean(items[0]?.thumbnailUrl && items[0]?.previewClipUrl);
+    return Boolean(items[0]?.thumbnailUrl);
   }
 
   it("hides a fully refunded 1:1 learner's preview and keeps a partially refunded one's, as before", async () => {

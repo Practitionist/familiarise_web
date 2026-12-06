@@ -63,8 +63,7 @@ retries, so a path that breaks the order times out; it never hangs.
 7. **One atomic slot batch**: every `slot-booking:` atom of every profile the
    write makes busy — the host, each ACCEPTED co-host, and the buyer's own
    profile when the buyer is an expert too.
-8. Leaves that never nest a booking key: `recording-purchase:`, payout and
-   support families.
+8. Leaves that never nest a booking key: payout and support families.
 
 The whole-event cancel takes `event-checkout:` before `appointment-lock:`, and
 the re-time door documents the same order at its head (`lib/booking/event-retime.ts`).
@@ -153,7 +152,8 @@ Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
 design. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
-allocation lock, the per-plan tranche lock), then row locks, then
+allocation lock, the per-plan tranche lock, the request and trial doors'
+per-expert `lockRequestCapInTx`), then row locks, then
 compare-and-set writes. Writer table, atom rules and limits:
 `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host time".
 

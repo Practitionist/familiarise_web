@@ -135,3 +135,21 @@ export function seatCheckoutInput(webinar: SeededWebinar, key: string) {
 }
 
 export type { SeededHost };
+
+/**
+ * The appointments a suite seats buyers on; when the suite ends, their orders it left unpaid are
+ * closed PENDING to FAILED, so a later suite's reconcile pass, which reads stale PENDING orders, never meets them.
+ */
+export function closeUnpaidSeatOrdersAfterAll(): string[] {
+  const appointmentIds: string[] = [];
+  afterAll(async () => {
+    await prisma.payment.updateMany({
+      where: {
+        appointmentId: { in: appointmentIds },
+        paymentStatus: "PENDING",
+      },
+      data: { paymentStatus: "FAILED" },
+    });
+  });
+  return appointmentIds;
+}

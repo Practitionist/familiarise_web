@@ -32,6 +32,8 @@ import { PaymentStatus, PaymentGateway, Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import { isParkedOutcome } from "@/lib/payments/webhooks/unapplied-capture";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
@@ -261,8 +263,10 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
-      /** The gateway's own time for the captured payment. */
-      gatewayCapturedAt?: Date;
+      /** The captured payment's currency; the booking writer parks anything but INR. */
+      currency?: string;
+      /** When the captured payment started; the gateway's payment record has no capture time. */
+      paymentStartedAt?: Date;
     }
   | { kind: "unknown_id"; detail: string }
   | { kind: "gateway_error"; detail: string };
@@ -349,7 +353,12 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
-            gatewayCapturedAt: gatewayPaymentTime(
+            currency: z
+              .string()
+              .optional()
+              .catch(undefined)
+              .parse(capturedPayment.currency),
+            paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
                 .optional()
@@ -378,6 +387,8 @@ const orderPaymentsSchema = z.object({
         id: z.string(),
         status: z.string(),
         amount: z.number().int().positive(),
+        // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
+        currency: z.string().optional(),
         amount_refunded: z.number().int().nonnegative().optional(),
         notes: razorpayNotesSchema,
       })
@@ -392,6 +403,7 @@ type ClosedOrderLookup =
       paymentId: string;
       notes: Record<string, string>;
       amountPaise: number;
+      currency: string | undefined;
       /** Refunded at the gateway already, for example from the Razorpay dashboard. */
       refundedPaise: number;
     }
@@ -418,6 +430,7 @@ async function readClosedOrder(
         paymentId: captured.id,
         notes: captured.notes,
         amountPaise: captured.amount,
+        currency: captured.currency,
         refundedPaise: captured.amount_refunded ?? 0,
       };
     }
@@ -436,7 +449,6 @@ async function readClosedOrder(
 const NON_BOOKING_CAPTURE_TYPES: ReadonlySet<string> = new Set([
   "credit_purchase",
   "invoice_payment",
-  "recording_purchase",
   "digital_product_purchase",
 ]);
 
@@ -458,7 +470,7 @@ async function refundClosedOrderCapture(
     held.notes,
     held.amountPaise,
     held.paymentId,
-    { deferLateCaptureRefund: true },
+    { deferLateCaptureRefund: true, currency: held.currency },
   );
   if (outcome !== "captured_after_release") return false;
   if (held.refundedPaise > 0) {
@@ -623,6 +635,8 @@ async function reconcilePaymentStatusUnlocked(
       break;
     }
     totalProcessed++;
+    // A closed order another door is confirming keeps its place for the next run.
+    let keepPlace = false;
     try {
       // #1861 P4b — every key is written each row ("none" when unknown), so a
       // captured error never carries a previous row's ids.
@@ -689,6 +703,13 @@ async function reconcilePaymentStatusUnlocked(
             skippedCount++;
           }
         } catch (err) {
+          // Another door holds the order's capture lock; the next run reads it again.
+          if (isCaptureDeferred(err)) {
+            console.log(`   Skipped: another door is confirming ${payment.id}`);
+            skippedCount++;
+            keepPlace = true;
+            continue;
+          }
           const msg = err instanceof Error ? err.message : String(err);
           errors.push(
             `Payment ${payment.id}: late capture not refunded: ${msg}`,
@@ -890,17 +911,39 @@ async function reconcilePaymentStatusUnlocked(
             continue;
           }
           try {
-            await routeCapturedPayment({
+            const disposition = await routeCapturedPayment({
               orderId: payment.paymentIntent,
               notes,
               amountPaise: gatewayStatus.amountPaise,
+              currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
-              gatewayCapturedAt: gatewayStatus.gatewayCapturedAt,
+              captureTime: {
+                kind: "payment_started",
+                at: gatewayStatus.paymentStartedAt,
+                decidesLate: true,
+              },
             });
+            // A parked capture leaves the row unconfirmed and out of later passes.
+            if (isParkedOutcome(disposition)) {
+              console.log(
+                `   Parked: ${payment.id}'s capture is held for an operator, not confirmed`,
+              );
+              skippedCount++;
+              continue;
+            }
             console.log(`   Confirmed via pipeline: ${payment.id}`);
             reconciledCount++;
             succeededCount++;
           } catch (err) {
+            // Another door holds the order, or its capture time is unproven; a
+            // later run reads it again and decides it late once the evidence wait has passed.
+            if (isCaptureDeferred(err)) {
+              console.log(
+                `   Skipped: ${payment.id} is not decided yet (${err.message})`,
+              );
+              skippedCount++;
+              continue;
+            }
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`   Pipeline failed for ${payment.id}: ${msg}`);
             errors.push(`Payment ${payment.id}: ${msg}`);
@@ -971,7 +1014,9 @@ async function reconcilePaymentStatusUnlocked(
     } finally {
       try {
         // Attempted timeouts rotate too; an unstarted candidate never reaches this block.
-        await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
+        if (!keepPlace) {
+          await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
+        }
       } catch (error) {
         errors.push(
           `Polling cursor Payment ${payment.id}: ${error instanceof Error ? error.message : String(error)}`,

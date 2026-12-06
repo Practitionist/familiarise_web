@@ -17,6 +17,7 @@ const mockMembership = jest.fn();
 
 jest.mock("@/lib/auth-server", () => ({
   getSession: () => mockSession(),
+  getOptionalSession: () => mockSession(),
 }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -29,9 +30,6 @@ jest.mock("@/lib/data/plan-details", () => ({
   getWebinarPlanDetail: (id: string) => mockReader(id),
   getSubscriptionPlanDetail: (id: string) => mockReader(id),
   getConsultationPlanDetail: (id: string) => mockReader(id),
-}));
-jest.mock("@/lib/data/recordings-explore", () => ({
-  getPublicRecordingBySlug: (id: string) => mockReader(id),
 }));
 jest.mock("@/lib/data/consultant-detail", () => ({
   getConsultantDetail: (id: string) => mockReader(id),
@@ -59,7 +57,6 @@ const SEGMENTS = [
     found: { user: {} },
   },
   { dir: "app/explore/products/[slug]", param: "slug", found: { id: "p" } },
-  { dir: "app/explore/recordings/[slug]", param: "slug", found: { id: "r" } },
   {
     dir: "app/explore/enterprise/organisations/[orgSlug]",
     param: "orgSlug",

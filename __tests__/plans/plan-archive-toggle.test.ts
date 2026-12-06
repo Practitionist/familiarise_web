@@ -9,6 +9,12 @@
  * userId all have to hold for every family or the test for that family fails.
  */
 
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 // jest.mock() specifiers are resolved by Jest's own resolver before SWC
 // rewrites "@/" imports, which is not aliased here (see the relative-path
 // pattern in __tests__/enterprise/consumer-org-routing.test.ts) — so these
