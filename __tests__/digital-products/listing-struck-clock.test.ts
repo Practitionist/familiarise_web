@@ -35,6 +35,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockFindMany(...a),
       count: async () => 1,
     },
+    digitalProductReview: { groupBy: async () => [] },
   },
 }));
 
@@ -95,6 +96,7 @@ it("applies the 30-day deadline when the cached cards are read, not when they we
       "fileCount",
       "id",
       "pricePaise",
+      "rating",
       "slug",
       "struckPricePaise",
       "struckUntil",
