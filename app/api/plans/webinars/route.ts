@@ -25,7 +25,7 @@ import {
   forbiddenResponse,
 } from "@/lib/auth-helpers";
 import { WebinarPlanSchema, maxParticipantsSchema } from "@/schemas/plans";
-import { purgeProgramSurfaces } from "@/lib/data/public-cache";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 const WebinarRecordingFlagsSchema = WebinarPlanSchema.pick({
   recordingEnabled: true,
@@ -201,7 +201,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    purgeProgramSurfaces();
+    await purgePlanSurfaces(newWebinarPlan);
     return NextResponse.json({ data: newWebinarPlan }, { status: 201 });
   } catch (error) {
     Sentry.captureException(

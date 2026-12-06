@@ -9,6 +9,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   purgeDigitalProductSurfaces,
   purgeExpertSurfaces,
+  purgePlanSurfaces,
   purgeProgramSurfaces,
 } from "@/lib/data/public-cache";
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -262,7 +263,14 @@ async function swapPlanCover(
           ? await prisma.classPlan.updateMany(args)
           : await prisma.webinarPlan.updateMany(args);
       if (count !== 1) return false;
-      purgeProgramSurfaces();
+      const where = { id: planId };
+      const select = { consultantProfileId: true, organizationId: true };
+      const owner =
+        planType === "class-plans"
+          ? await prisma.classPlan.findUnique({ where, select })
+          : await prisma.webinarPlan.findUnique({ where, select });
+      if (owner) await purgePlanSurfaces(owner);
+      else purgeProgramSurfaces();
       return true;
     }
     case "consultation-plans":

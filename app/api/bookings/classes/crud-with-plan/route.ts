@@ -76,7 +76,7 @@ import {
   CLASS_SCHEDULE_LOCKED_MESSAGE,
 } from "@/lib/events/schedule-lock";
 import { planTotalSessions } from "@/lib/booking/entitlement";
-import { purgeProgramSurfaces } from "@/lib/data/public-cache";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 // Schema for class content input (without Prisma-managed fields like createdAt, updatedAt, classPlanId)
 const ClassContentInputSchema = ClassContentSchema.omit({
   createdAt: true,
@@ -491,7 +491,7 @@ export async function POST(request: NextRequest) {
         }),
     );
 
-    purgeProgramSurfaces();
+    await purgePlanSurfaces(result.classPlan);
     // Transform topics to strings in response
     const transformedEvent = transformNestedPlanTopics(
       result.classEvent,
@@ -1320,7 +1320,7 @@ export async function PATCH(request: NextRequest) {
       "class-update.seat-opened",
     );
 
-    purgeProgramSurfaces();
+    await purgePlanSurfaces([existingPlan, result.classPlan]);
     // Return the appropriate response based on whether we had a class instance
     // Transform topics to strings in response
     let responseData;
