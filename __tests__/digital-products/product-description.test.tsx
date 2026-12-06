@@ -116,6 +116,37 @@ describe("ProductDescription", () => {
     );
   });
 
+  it("keeps the line breaks of an HTML block and of a list item's continuation line", () => {
+    const block = render("<div>\nFirst line\nSecond line\n</div>");
+    const shown = block.querySelector(".whitespace-pre-line");
+    expect(shown?.textContent).toBe("<div>\nFirst line\nSecond line\n</div>");
+    expectOnlyAllowedMarkup(block);
+
+    const list = render("- First line\n  Second line\n- **Bold**\n  *italic*");
+    const items = Array.from(list.querySelectorAll("li"));
+    expect(items.map((li) => li.textContent)).toEqual([
+      "First line\nSecond line",
+      "Bold\nitalic",
+    ]);
+    for (const li of items) {
+      expect(li.className).toContain("whitespace-pre-line");
+    }
+    expectOnlyAllowedMarkup(list);
+  });
+
+  it("adds no blank line between the blocks of a list", () => {
+    const root = render(
+      "- Parent\n  more\n  - child\n- Next\n\n1. a\n\n   b\n2. c",
+    );
+    const blankTexts = Array.from(root.querySelectorAll("ul, ol, li"))
+      .flatMap((el) => Array.from(el.childNodes))
+      .filter(
+        (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim(),
+      );
+    expect(blankTexts).toHaveLength(0);
+    expect(root.querySelector("li")?.textContent).toBe("Parent\nmorechild");
+  });
+
   it("shows HTML-looking text literally", () => {
     const root = render("Workshop materials include <draft> worksheets.");
     expect(root.querySelector("p")?.textContent).toBe(
@@ -174,12 +205,32 @@ describe("ProductDescription", () => {
     ["a relative address", "[click](/dashboard/settings)"],
     ["mailto:", "[click](mailto:someone@example.com)"],
     ["a reference definition", "[click]\n\n[click]: javascript:alert(1)"],
+    ["JAVASCRIPT: in capitals", "[click](JAVASCRIPT:alert(1))"],
+    ["an autolink with JAVASCRIPT:", "<JAVASCRIPT:alert(1)>"],
+    ["DATA: in capitals", "[click](DATA:text/html;base64,PHNjcmlwdD4=)"],
+    ["VBSCRIPT: in capitals", "[click](VBSCRIPT:msgbox(1))"],
+    ["MAILTO: in capitals", "[click](MAILTO:someone@example.com)"],
+    ["FTP:// in capitals", "[click](FTP://example.com/file)"],
+    ["HTTPS: without slashes", "[click](HTTPS:evil.example)"],
   ])("leaves no link for %s", (_name, markdown) => {
     const root = render(markdown);
     expect(root.querySelector("a")).toBeNull();
     expect(root.querySelector("[href]")).toBeNull();
     expectOnlyAllowedMarkup(root);
   });
+
+  it.each([
+    ["[Guide](HTTPS://example.com/guide)", "https://example.com/guide"],
+    ["[Guide](Http://example.com/Guide)", "http://example.com/Guide"],
+    ["<HTTPS://example.com/guide>", "https://example.com/guide"],
+  ])(
+    "keeps an http(s) link whatever the scheme's letter case: %s",
+    (markdown, href) => {
+      const root = render(markdown);
+      expect(root.querySelector("a")?.getAttribute("href")).toBe(href);
+      expectOnlyAllowedMarkup(root);
+    },
+  );
 
   it("keeps the text of a link it refuses", () => {
     expect(render("[click here](javascript:alert(1))").textContent).toBe(
@@ -205,6 +256,15 @@ describe("descriptionPlainText", () => {
     );
   });
 
+  it("keeps two arithmetic asterisks, which are not emphasis", () => {
+    expect(descriptionPlainText("5 * 3 pages and 4 * 2 rooms")).toBe(
+      "5 * 3 pages and 4 * 2 rooms",
+    );
+    expect(descriptionPlainText("2 ** 3 and 4 ** 2, *worked* **bold**")).toBe(
+      "2 ** 3 and 4 ** 2, worked bold",
+    );
+  });
+
   it("keeps HTML-looking text, which the meta tag escapes", () => {
     expect(
       descriptionPlainText("Workshop materials include <draft> worksheets."),
@@ -219,6 +279,34 @@ describe("applyDescriptionFormat", () => {
       selectionStart: 4,
       selectionEnd: 8,
     });
+  });
+
+  it.each([
+    ["bold", "a **fast** read"],
+    ["italic", "a *fast* read"],
+  ] as const)(
+    "puts %s markers inside the spaces at the selection's edges",
+    (format, expected) => {
+      const edit = applyDescriptionFormat("a fast read", 1, 7, format);
+      expect(edit.value).toBe(expected);
+      expect(edit.value.slice(edit.selectionStart, edit.selectionEnd)).toBe(
+        "fast",
+      );
+      expect(render(edit.value).querySelector("strong, em")?.textContent).toBe(
+        "fast",
+      );
+    },
+  );
+
+  it("still makes a working pair when only spaces are selected", () => {
+    const edit = applyDescriptionFormat("a  b", 1, 3, "bold");
+    expect(edit.value).toBe("a  **bold text**b");
+    expect(edit.value.slice(edit.selectionStart, edit.selectionEnd)).toBe(
+      "bold text",
+    );
+    expect(render(edit.value).querySelector("strong")?.textContent).toBe(
+      "bold text",
+    );
   });
 
   it("inserts placeholder text when nothing is selected", () => {
@@ -244,6 +332,18 @@ describe("applyDescriptionFormat", () => {
       applyDescriptionFormat("Arrays\nGraphs\nTrees", 2, 9, "list").value,
     ).toBe("- Arrays\n- Graphs\nTrees");
   });
+
+  it.each([
+    ["list", "- Arrays\nGraphs"],
+    ["heading", "## Arrays\nGraphs"],
+  ] as const)(
+    "leaves the next line alone when the selection ends at its start (%s)",
+    (format, expected) => {
+      expect(applyDescriptionFormat("Arrays\nGraphs", 0, 7, format).value).toBe(
+        expected,
+      );
+    },
+  );
 
   it("makes a link from the selection and selects the address", () => {
     const edit = applyDescriptionFormat("see the syllabus", 4, 16, "link");

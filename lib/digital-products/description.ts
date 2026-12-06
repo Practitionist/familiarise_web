@@ -39,8 +39,9 @@ export function descriptionPlainText(markdown: string): string {
         /^[ \t]{0,3}(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]?)/gm,
         "",
       )
-      .replace(/\*\*([^*]+)\*\*/g, "$1")
-      .replace(/\*([^*]+)\*/g, "$1")
+      // An emphasis asterisk touches its word, so `5 * 3` keeps its operator.
+      .replace(/\*\*(?!\s)([^*]+?)(?<!\s)\*\*/g, "$1")
+      .replace(/\*(?!\s)([^*]+?)(?<!\s)\*/g, "$1")
       // Underscores inside a word are part of the word.
       .replace(/(?<![A-Za-z0-9])__([^_]+)__(?![A-Za-z0-9])/g, "$1")
       .replace(/(?<![A-Za-z0-9])_([^_]+)_(?![A-Za-z0-9])/g, "$1")
@@ -67,13 +68,19 @@ function wrap(
   marker: string,
   fallback: string,
 ): DescriptionEdit {
-  const selected = value.slice(start, end) || fallback;
+  // Spaces at the selection's edges stay outside the markers; a marker against a space is not emphasis.
+  const raw = value.slice(start, end);
+  const word = raw.trim();
+  const open =
+    start + (word ? raw.length - raw.trimStart().length : raw.length);
+  const close = open + word.length;
+  const selected = word || fallback;
   const next =
-    value.slice(0, start) + marker + selected + marker + value.slice(end);
+    value.slice(0, open) + marker + selected + marker + value.slice(close);
   return {
     value: next,
-    selectionStart: start + marker.length,
-    selectionEnd: start + marker.length + selected.length,
+    selectionStart: open + marker.length,
+    selectionEnd: open + marker.length + selected.length,
   };
 }
 
@@ -85,7 +92,8 @@ function prefixLines(
   prefix: string,
 ): DescriptionEdit {
   const blockStart = value.lastIndexOf("\n", start - 1) + 1;
-  const newline = value.indexOf("\n", end);
+  // A selection ending just after a line break stops at that line.
+  const newline = value.indexOf("\n", end > start ? end - 1 : end);
   const blockEnd = newline === -1 ? value.length : newline;
   const lines = value
     .slice(blockStart, blockEnd)

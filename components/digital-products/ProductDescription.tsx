@@ -14,16 +14,53 @@ const SANITIZE_SCHEMA: Options = {
   strip: ["script", "style"],
 };
 
-type HastNode = { type: string; children?: HastNode[] };
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+};
 
-function rawToText(node: HastNode) {
-  if (node.type === "raw") node.type = "text";
-  for (const child of node.children ?? []) rawToText(child);
+const isBlock = (node?: HastNode) =>
+  node?.type === "element" &&
+  /^(?:p|h[1-6]|ul|ol|li)$/.test(node.tagName ?? "");
+// A whitespace-only text node at a list's edge or beside a block is source layout, not a line break.
+const isLayoutBreak = (node: HastNode, index: number, siblings: HastNode[]) =>
+  node.type === "text" &&
+  !node.value?.trim() &&
+  (index === 0 ||
+    index === siblings.length - 1 ||
+    isBlock(siblings[index - 1]) ||
+    isBlock(siblings[index + 1]));
+
+function prepare(node: HastNode) {
+  const href = node.properties?.href;
+  // The sanitizer matches schemes case-sensitively, so an http(s) scheme is lower-cased before it runs.
+  if (node.tagName === "a" && node.properties && typeof href === "string") {
+    node.properties.href = href.replace(/^https?:/i, (scheme) =>
+      scheme.toLowerCase(),
+    );
+  }
+  if (!node.children) return;
+  if (node.tagName === "ul" || node.tagName === "ol" || node.tagName === "li") {
+    node.children = node.children.filter(
+      (c, i, all) => !isLayoutBreak(c, i, all),
+    );
+  }
+  // HTML is shown as the seller typed it, never as an element; an HTML block reads as a paragraph.
+  node.children = node.children.map((child) => {
+    if (child.type !== "raw") return child;
+    const text = { type: "text", value: child.value };
+    return node.type === "root"
+      ? { type: "element", tagName: "p", properties: {}, children: [text] }
+      : text;
+  });
+  for (const child of node.children) prepare(child);
 }
 
-// HTML in a description is shown as the seller typed it; it never becomes an element.
-function rehypeRawAsText() {
-  return (tree: HastNode) => rawToText(tree);
+function rehypePrepare() {
+  return (tree: HastNode) => prepare(tree);
 }
 
 // The page's own h1 is the title, so a description's headings start at h2.
@@ -39,6 +76,8 @@ const COMPONENTS: Components = {
   ul: ({ children }) => (
     <ul className="list-disc space-y-1 pl-5">{children}</ul>
   ),
+  // A list item's continuation line stays a line break too.
+  li: ({ children }) => <li className="whitespace-pre-line">{children}</li>,
   ol: ({ start, children }) => (
     <ol start={start} className="list-decimal space-y-1 pl-5">
       {children}
@@ -68,7 +107,7 @@ export function ProductDescription({
       <Markdown
         allowedElements={DESCRIPTION_ELEMENTS}
         unwrapDisallowed
-        rehypePlugins={[rehypeRawAsText, [rehypeSanitize, SANITIZE_SCHEMA]]}
+        rehypePlugins={[rehypePrepare, [rehypeSanitize, SANITIZE_SCHEMA]]}
         urlTransform={descriptionLinkHref}
         components={COMPONENTS}
       >
