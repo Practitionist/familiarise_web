@@ -150,6 +150,7 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 - Razorpay Payments is activated, and the settlement bank account is the platform's current account with a beneficiary name that matches the registered entity exactly.
 - The platform GSTIN is recorded on Razorpay, so the monthly fee invoices carry input tax credit. This is separate from the consumer and organisation tax invoices the platform mints itself.
 - International cards, if you accept them, are enabled and the cross-border limits are understood. The platform still settles in INR only; see [the gateway page](../10-money-in/04-razorpay-gateway-and-currency.md).
+- The dashboard's Default Refund Speed no longer affects API refunds: every refund the app sends states `speed: "normal"` (`postRefund`, `lib/payments/core/razorpay.ts`), so no app refund pays the instant-refund fee.
 
 ### 1.2 Keys and the test-key guard
 

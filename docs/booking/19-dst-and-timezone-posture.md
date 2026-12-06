@@ -140,15 +140,39 @@ repeated time both take the first occurrence.
   03:00 EDT (07:00Z) comes before the moved 02:30 (03:30 EDT, 07:30Z), so a
   class with one session left takes 03:00.
 - **Two times a skip runs together are shown to the host and never saved.** A
-  collision is two rows of one day that are apart on the wall clock but whose
-  sessions overlap once the skipped one moves, measured with the session length.
-  With 30-minute sessions at 02:30 and 03:30 on Sun 2027-03-14, both would start
-  at 07:30Z. `projectPattern` returns each collision (the date, the time entered,
-  where it lands and the other time) and holds only one of the two. The
-  scheduler (`ClassPatternScheduler`) shows `patternCollisionCopy` ("On Sun 14
-  Mar 2027 the clocks go forward an hour, so 02:30 doesn't exist that day: the
-  02:30 session would move to 03:30 and run into the 03:30 session. Change one
-  of the two times.") and keeps Save off. If a client sends the same times
+  collision is two sessions of the pattern whose rows are at least a session
+  length apart on the wall clock but whose sessions overlap once the skipped one
+  moves, whatever their dates. With 30-minute sessions at 02:30 and 03:30 on Sun
+  2027-03-14, both would start at 07:30Z. A skip at midnight carries a session
+  into the next date: Nuuk jumps from Sat 2027-03-27 23:00 to Sunday 00:00, so a
+  Saturday 23:30 row and a Sunday 00:30 row both start at 01:30Z. The projection
+  orders every session by instant across midnight before taking the count, so a
+  Sunday 00:00 row (01:00Z) comes before that Saturday 23:30 (01:30Z).
+  `projectPattern` returns each collision (each session's own date and time as
+  entered, where the moved one lands, and the size of the jump from the zone's
+  offsets) and holds only one of the two. The scheduler
+  (`ClassPatternScheduler`) shows `patternCollisionCopy` and keeps Save off: "On
+  Sun, 14 Mar the clocks go forward an hour, so 2:30 am doesn't exist that day:
+  the 2:30 am session would move to 3:30 am and run into the 3:30 am session.
+  Change one of the two times." on one date, and "The clock change moves the
+  Sat, 27 Mar, 11:30 pm session to Sun, 28 Mar, 12:30 am, where it overlaps the
+  Sun, 28 Mar, 12:30 am session. Change one of the two times." across midnight.
+  Every date and time in the notice comes from the display helpers
+  (`formatDayLabel`, `formatClockTime`, `formatDateTimeLabel` in
+  `lib/time/display.ts`), so it reads like the session list beside it; a wall
+  time is printed at the UTC instant carrying its fields, which gives a time the
+  clocks skip a label too. The zone is not repeated: the scheduler states it. A collision
+  can also happen with neither start moving, when the skipped hour lies between
+  two sessions: Nuuk's Saturday 22:30 (00:30Z) and Sunday 01:00 (02:00Z) are 150
+  minutes apart on the wall clock but 90 apart in time, so two-hour sessions
+  overlap; so do New York's 01:30 EST (06:30Z) and 03:00 EDT (07:00Z) on
+  2027-03-14 with 90-minute sessions. The collision then records both sessions
+  as entered (`kind: "shortened"`) rather than a moved start, and the host reads
+  "The clocks skip an hour between the Sat, 27 Mar, 10:30 pm session and the
+  Sun, 28 Mar, 1:00 am session, so they are closer together than they look and
+  overlap. Change one of the two times." Rows that already overlap on the wall clock
+  (Saturday 22:30 and Sunday 00:00 with two-hour sessions) are not a clock-change
+  collision; the allocator refuses them on Save. If a client sends the same times
   anyway, manual allocation refuses the repeated half-hour with a 400
   `VALIDATION_ERROR` ("The same time was picked twice. Pick each time once.")
   and the series move refuses overlapping times with `EVENT_TIME_INVALID`
@@ -159,9 +183,12 @@ repeated time both take the first occurrence.
   2026-11-01. A months plan whose end lands on a repeated time ends at its first
   occurrence (`planEndOf` in `lib/booking/entitlement.ts`). A repeated time
   cannot cause a collision: taking the first occurrence only moves a session
-  earlier, so two rows are never closer than on the wall clock (01:00 and 01:30
-  on 2026-10-25 start at 00:00Z and 00:30Z; 01:30 and 02:00 at 00:30Z and
-  02:00Z).
+  earlier and never off its date, so two rows are never closer than on the wall
+  clock (01:00 and 01:30 on 2026-10-25 start at 00:00Z and 00:30Z; 01:30 and
+  02:00 at 00:30Z and 02:00Z). The same holds where the repeat touches midnight:
+  Santiago repeats Sat 2027-04-03 23:00–24:00, and Saturday 23:30 and Sunday
+  00:00 start at 02:30Z and 04:00Z; Havana repeats Sun 2026-11-01 00:00–01:00,
+  and Saturday 23:30 and Sunday 00:30 start at 03:30Z and 04:30Z.
 - **A first session the expert picked is kept exactly as picked.** The class
   create route builds the series with `seriesStartsFrom`, which keeps the picked
   instant as session 1 even when it is the second 01:30 (01:30Z on 2031-10-26),

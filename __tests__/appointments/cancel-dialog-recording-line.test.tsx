@@ -61,6 +61,9 @@ it("tells a learner leaving a paid seat, and not a seat that cannot be left or w
     remainingSessions: 3,
     currency: "INR",
     freeBooking: false,
+    paid: true,
+    creditRestoresInFull: false,
+    supportDecides: false,
   };
   const paid = open(seat, { mode: "leave", appointmentType: "Class" });
   await screen.findByText(/Leaving now refunds/);

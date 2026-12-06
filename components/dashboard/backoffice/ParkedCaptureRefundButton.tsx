@@ -9,7 +9,12 @@ import { useToast } from "@/hooks/use-toast";
 import type { ParkedCaptureRefundAction } from "@/lib/backoffice/needs-attention";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
 import { ReasonDialog } from "./money/ReasonDialog";
-import { callOpsDoor, isProposed, PROPOSED_TOAST } from "./money/ops-door";
+import {
+  callOpsDoor,
+  isProposed,
+  OpsDoorError,
+  PROPOSED_TOAST,
+} from "./money/ops-door";
 
 export const PARKED_CAPTURE_REFUND_URL = "/api/admin/refunds/parked-capture";
 
@@ -34,6 +39,23 @@ export function refundSentToast(data: Record<string, unknown>): string {
     return "This capture is already refunded";
   }
   return "Refund sent to the gateway";
+}
+
+/** A refusal's toast: a refund already pending at the gateway, or a request it has not answered, is not a failure. */
+function refundRefusedToast(err: unknown) {
+  const description = err instanceof Error ? err.message : String(err);
+  const code = err instanceof OpsDoorError ? err.code : null;
+  if (code === "REFUND_IN_PROGRESS") {
+    return { title: "Refund pending at the gateway", description };
+  }
+  if (code === "GATEWAY_UNANSWERED") {
+    return { title: "No answer from the gateway yet", description };
+  }
+  return {
+    title: "The refund didn't go through",
+    description,
+    variant: "destructive" as const,
+  };
 }
 
 /** The body the dialog posts: the gateway payment and the operator's reason. */
@@ -82,11 +104,7 @@ export function ParkedCaptureRefundButton({
       toast({ title: refundSentToast(data) });
       setOpen(false);
     } catch (err) {
-      toast({
-        title: "The refund didn't go through",
-        description: err instanceof Error ? err.message : String(err),
-        variant: "destructive",
-      });
+      toast(refundRefusedToast(err));
     } finally {
       setPending(false);
       router.refresh();
