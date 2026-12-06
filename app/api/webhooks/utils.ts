@@ -1153,10 +1153,12 @@ export async function handleRefundCreated(
                 await restoreOwedOnFailedRefund(tx, reservation.id);
                 await countOwedDriveFailure(tx, reservation.id);
               }
+              // A late success takes its given-back owed refund off first; the hold then reads what is left.
+              if (mappedNewStatus === "SUCCEEDED")
+                await resettleOwedOnLateSuccess(tx, reservation.id);
               if (revivesFailed)
                 await holdReleaseForRevivedRefundTx(tx, reservation.id);
               if (mappedNewStatus === "SUCCEEDED") {
-                await resettleOwedOnLateSuccess(tx, reservation.id);
                 await runRefundSideEffects(
                   payment.id,
                   status,

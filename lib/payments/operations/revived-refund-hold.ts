@@ -4,7 +4,11 @@ import { RefundStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { CLEARED_MARKER } from "./owed-refund-failure";
-import { namesSeatRelease, purposeRecorded } from "./refund-purpose";
+import {
+  isSeatReleaseStamp,
+  namesSeatRelease,
+  purposeRecorded,
+} from "./refund-purpose";
 import {
   LIVE_REFUND_STATUSES,
   PAYMENT_MONEY_SELECT,
@@ -66,7 +70,7 @@ export async function holdReleaseForRevivedRefundTx(
   const stampKey = payment.refundOwedKey;
   const stampUnsent =
     stampKey !== null &&
-    namesSeatRelease(stampKey) &&
+    isSeatReleaseStamp(stampKey) &&
     payment.refundOwedAt !== null &&
     payment.refundOwedAt > failedSince &&
     !payment.refunds.some((r) => r.dedupeKey === stampKey);

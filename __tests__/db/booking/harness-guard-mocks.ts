@@ -5,11 +5,10 @@
  * `harness-gates.ts`, which do nothing until a test arms one.
  */
 
-/** What the gateway answers the next refunds it is asked for; a processed refund once the queue is empty. */
-export const mockRefundAnswers: {
-  status: "FAILED" | "PENDING";
-  refundId: string;
-}[] = [];
+/** What the gateway answers the next refunds it is asked for, or the refusal code it throws; a processed refund once the queue is empty. */
+export const mockRefundAnswers: (
+  { status: "FAILED" | "PENDING"; refundId: string } | { refusal: string }
+)[] = [];
 
 jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("./harness-session").authAsSessionUser(),
@@ -31,6 +30,12 @@ jest.mock("../../../lib/payments/index", () => ({
   ...jest.requireActual("./harness-edges").orderGatewayMock(),
   createRefund: async (params: { amount: number }) => {
     const answer = mockRefundAnswers.shift();
+    if (answer && "refusal" in answer) {
+      const { RefundError } = jest.requireActual(
+        "../../../lib/payments/core/types",
+      );
+      throw new RefundError("refused by the gateway", answer.refusal);
+    }
     return {
       refundId:
         answer?.refundId ?? `rfnd_dbtier_${globalThis.crypto.randomUUID()}`,

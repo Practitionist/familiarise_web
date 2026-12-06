@@ -269,3 +269,61 @@ export async function gatewayReportsProcessed(
     "processed",
   );
 }
+
+/**
+ * A hand refund through the issue door that the gateway refuses outright: its
+ * reservation is failed under its `pending_` id, and what it settled of the
+ * payment's owed refund is given back. Answers the reservation's row id.
+ */
+export async function refusedHandRefund(
+  paymentId: string,
+  amountPaise: number,
+) {
+  mockRefundAnswers.push({ refusal: "BAD_REQUEST_ERROR" });
+  const res = await issue({ paymentId, amountPaise });
+  if (res.status === 200) throw new Error("the gateway was to refuse it");
+  const row = await prisma.refund.findFirstOrThrow({
+    where: {
+      paymentId,
+      status: "FAILED",
+      refundId: { startsWith: "pending_" },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  return row.id;
+}
+
+/** The gateway's webhook reports the reservation's refund processed after all, naming the reservation in its notes. */
+export async function gatewayReportsReservationProcessed(
+  paymentId: string,
+  reservationId: string,
+) {
+  const [payment, reservation] = await Promise.all([
+    prisma.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { paymentIntent: true },
+    }),
+    prisma.refund.findUniqueOrThrow({
+      where: { id: reservationId },
+      select: { amountPaise: true },
+    }),
+  ]);
+  await handleRefundCreated(
+    `rfnd_late_${randomUUID()}`,
+    payment.paymentIntent,
+    Number(reservation.amountPaise),
+    "INR",
+    "processed",
+    undefined,
+    { reservationId },
+  );
+}
+
+/** The warnings that a late success found its given-back owed refund moved on. */
+export const lateSuccessWarnings = (paymentId: string) =>
+  prisma.systemEvent.count({
+    where: {
+      message: { contains: `on payment ${paymentId} succeeded after its` },
+    },
+  });

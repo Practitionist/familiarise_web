@@ -13,8 +13,11 @@ import {
   declinedHandRefund,
   failNextDrive,
   gatewayReportsProcessed,
+  gatewayReportsReservationProcessed,
+  lateSuccessWarnings,
   realWriterEachTest,
   refundedPaise,
+  refusedHandRefund,
   seatShareRowKeys,
   stampOf,
   sweepNow,
@@ -107,6 +110,56 @@ describe("a hand refund failed at the ban that the gateway later reports process
       refundedInAllPaise: UNIT,
       stamp: null,
       rows: [seatShareRowKey(paymentId)],
+    });
+  });
+});
+
+describe("a hand refund that settled the ban's stamp, refused by the gateway and reported processed on its reservation", () => {
+  /** The ban's ₹6,000 stamped and unsent, then a hand refund of `handPaise` that settles it and is refused. */
+  async function settledThenRefused(handPaise: number) {
+    const { userId, paymentId } = await classSeat();
+    failNextDrive(paymentId);
+    await banLearner(userId);
+    const reservationId = await refusedHandRefund(paymentId, handPaise);
+    return { paymentId, reservationId };
+  }
+
+  it("₹1,000 settling ₹1,000 of the ₹6,000 records its purpose: the late success takes the ₹1,000 off the stamp again, ₹5,000 still owed, no row and no warning", async () => {
+    const { paymentId, reservationId } = await settledThenRefused(UNIT);
+    expect((await stampOf(paymentId))?.paise).toBe(UNDELIVERED);
+
+    await gatewayReportsReservationProcessed(paymentId, reservationId);
+
+    expect({
+      ...(await outcome(paymentId)),
+      warnings: await lateSuccessWarnings(paymentId),
+    }).toEqual({
+      refundedInAllPaise: UNIT,
+      stamp: {
+        key: expect.stringMatching(/^moderation:/),
+        paise: UNDELIVERED - UNIT,
+      },
+      rows: [],
+      warnings: 0,
+    });
+  });
+
+  it("₹7,000 settling all ₹6,000 gives it back under its restored key: the late success takes the give-back off again, ₹7,000 in all by the operator's hand, no row and no warning", async () => {
+    const { paymentId, reservationId } = await settledThenRefused(
+      UNDELIVERED + UNIT,
+    );
+    expect((await stampOf(paymentId))?.key).toMatch(/^moderation:.*:restored:/);
+
+    await gatewayReportsReservationProcessed(paymentId, reservationId);
+
+    expect({
+      ...(await outcome(paymentId)),
+      warnings: await lateSuccessWarnings(paymentId),
+    }).toEqual({
+      refundedInAllPaise: UNDELIVERED + UNIT,
+      stamp: null,
+      rows: [],
+      warnings: 0,
     });
   });
 });

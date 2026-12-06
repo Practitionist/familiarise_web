@@ -59,6 +59,11 @@ export function namesSeatRelease(dedupeKey: string): boolean {
   return SEAT_RELEASE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
+/** Whether an owed stamp is a seat-release door's own: never a failed hand refund's `:restored:` give-back, which its late success takes off. */
+export function isSeatReleaseStamp(owedKey: string): boolean {
+  return !owedKey.includes(":restored:") && namesSeatRelease(owedKey);
+}
+
 /** Whether a refund key names a known obligation, its `:restored:` form included. */
 export function namesKnownObligation(dedupeKey: string | null): boolean {
   if (!dedupeKey) return false;
