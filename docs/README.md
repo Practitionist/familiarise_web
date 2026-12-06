@@ -421,6 +421,7 @@ Prisma operations and migration documentation.
 - [2026-11-09-repo-notion-split.md](./decisions/2026-11-09-repo-notion-split.md) - The six Notion sections, one canonical pricing page, the delete-versus-archive rule, competitor screenshots kept out of git, and legal facts written into the compliance docs
 - [2026-11-11-notion-workspace-consolidation.md](./decisions/2026-11-11-notion-workspace-consolidation.md) - Notion page titles carry outline numbers, repository pointers name the section and page without them, and the canonical page names after the consolidation
 - [2026-11-12-bug-hunt-support-and-stream.md](./decisions/2026-11-12-bug-hunt-support-and-stream.md) - A reopened support case gets a new resolution deadline, the SLA sweep pages by id with two stated limits, one-sided attendance rows wait for Stream and then park unverified, and two ideas considered and not built
+- [2026-12-06-code-structure-and-api-conventions.md](./decisions/2026-12-06-code-structure-and-api-conventions.md) - Where code goes and what it is called: three placement levels with a global level, file, folder and identifier naming, banned re-export patterns, the HTTP API contract, and the clean-as-you-touch rule
 
 ---
 

@@ -10,7 +10,7 @@ You are a PR executor for this repo. Follow `AGENTS.md` strictly. You receive a 
 
 ## Scope
 
-- Work only inside the given worktree. Follow the spec verbatim and do not widen scope.
+- Work only inside the given worktree. Follow the spec verbatim and do not widen scope. The in-file structure fixes in `.claude/skills/code-structure/references/clean-as-you-touch.md` are in scope for files the spec already has you edit; nothing else is.
 - Stop and report, instead of deciding, when the work needs a money rule, a status transition, a role or access rule, or a schema change that the brief does not name, or when the diff would pass 150 files.
 - Comments state only the current invariant in 1–2 concise lines. Never cite `#N` issue or PR numbers and never narrate history.
 - Never run `next dev`, `next build`, `prisma db push` or the database-writing `npm run db:*` scripts. Never use `git stash`: it is shared across worktrees, so commit work in progress instead.

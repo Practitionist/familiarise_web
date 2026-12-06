@@ -64,3 +64,5 @@
    - Use the `coderabbit` CLI (`coderabbit review`; plain text is the default) for local review checks and follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging.
 6. **Email Delivery Guard**:
    - Every send goes through `deliver()`, or for the newsletter broadcast batch through `heldRecipientDomain()`, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
+7. **File Placement, Naming, Imports & API Design**: where a file, constant, type or route goes and what it is called: `.claude/skills/code-structure/SKILL.md`.
+8. **Clean As You Touch**: new and changed code follows that skill. In files a pull request already edits, also apply the skill's in-file structure fixes, in a separate `chore(structure)` commit. No file renames, no file moves and no edits to files the change does not otherwise touch.
