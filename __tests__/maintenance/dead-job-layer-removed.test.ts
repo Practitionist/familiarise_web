@@ -14,6 +14,8 @@ import path from "node:path";
 const root = path.resolve(__dirname, "../..");
 const read = (relative: string): string =>
   fs.readFileSync(path.join(root, relative), "utf8");
+const exists = (relative: string): boolean =>
+  fs.existsSync(path.join(root, relative));
 
 describe("dead job layer stays deleted", () => {
   const scripts = (
@@ -38,5 +40,9 @@ describe("dead job layer stays deleted", () => {
       expect(read(file)).not.toContain("runAllCleanupTasks");
       expect(read(file)).not.toContain("runReleaseTask");
     }
+  });
+
+  it("jobs/stream/transfer-recordings.ts is gone; the background function is the live path", () => {
+    expect(exists("jobs/stream/transfer-recordings.ts")).toBe(false);
   });
 });
