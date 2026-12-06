@@ -199,7 +199,7 @@ function makePayment(
 ) {
   return {
     id: overrides.id ?? PAYMENT_ID,
-    amountPaise: overrides.amount ?? 118_000,
+    amountPaise: overrides.amountPaise ?? 118_000,
     originalAmount: overrides.originalAmount ?? 100_000,
     taxAmount: overrides.taxAmount ?? 18_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
@@ -404,7 +404,7 @@ describe("#773 multi-party booking journal", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 99_999,
+        amountPaise: 99_999,
         originalAmount: 99_999,
         taxAmount: 0,
       }),

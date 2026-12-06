@@ -152,7 +152,12 @@ function txStub() {
         for (const r of state.refunds) {
           if (where.id && r.id !== where.id) continue;
           // cascadedAt: null matches an unset (undefined/null) stamp.
-          if (where.cascadedAt === null && r.cascadedAt != null) continue;
+          if (
+            where.cascadedAt === null &&
+            r.cascadedAt !== null &&
+            r.cascadedAt !== undefined
+          )
+            continue;
           Object.assign(r, data);
           count++;
         }
