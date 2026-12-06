@@ -157,6 +157,8 @@ const ownedAssetSchema = z.object({
   /** A verified video's length; null for any other file. */
   durationSeconds: z.number().nullable(),
   order: z.number(),
+  /** The section it is listed under; null for none. */
+  sectionId: z.string().nullable(),
   version: z.number(),
   status: z.nativeEnum(DigitalProductAssetStatus),
   rejectReason: z.string().nullable(),
@@ -170,6 +172,13 @@ const ownedAssetSchema = z.object({
     .nullable(),
 });
 export type OwnedProductAsset = z.infer<typeof ownedAssetSchema>;
+
+const ownedSectionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  order: z.number(),
+});
+export type OwnedProductSection = z.infer<typeof ownedSectionSchema>;
 
 const ownedProductSchema = z.object({
   id: z.string(),
@@ -185,6 +194,7 @@ const ownedProductSchema = z.object({
   takenDownAt: z.string().nullable(),
   takedownReason: z.string().nullable(),
   assets: z.array(ownedAssetSchema),
+  sections: z.array(ownedSectionSchema),
   /** SUCCEEDED and REFUNDED sales; any keeps the product from being deleted. */
   purchaseCount: z.number(),
   /** Buyers who hold access now. */

@@ -24,6 +24,7 @@ import type {
   BuyerFile,
   RemovedBuyerFile,
 } from "@/lib/digital-products/buyer-files";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
@@ -47,6 +48,7 @@ export type ProductViewer =
       refundable: boolean;
       files: BuyerFile[];
       removed: RemovedBuyerFile[];
+      sections: ProductSectionHeading[];
     };
 
 const orderSchema = z.object({
@@ -324,6 +326,7 @@ export function ProductPurchasePanel({
           productId={productId}
           files={viewer.files}
           removed={viewer.removed}
+          sections={viewer.sections}
           free={viewer.free}
           refundable={viewer.refundable}
         />
