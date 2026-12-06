@@ -7,6 +7,7 @@ import {
   type BuyerFile,
   type RemovedBuyerFile,
 } from "@/lib/digital-products/buyer-files";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 
 /** One owned product in the buyer's library, with the files they can download now. */
 export interface LibraryProduct {
@@ -28,6 +29,8 @@ export interface LibraryProduct {
   files: BuyerFile[];
   /** Files the buyer had that the creator removed. */
   removed: RemovedBuyerFile[];
+  /** The product's sections in order; the list shows only those holding a file. */
+  sections: ProductSectionHeading[];
 }
 
 /** Every product the user holds a SUCCEEDED purchase of, newest purchase first. */
@@ -62,7 +65,11 @@ export async function readDigitalProductLibrary(
   const views = await readBuyerFiles(purchases);
   return purchases.map(
     ({ id, createdAt, amountPaise, firstDownloadedAt, product }) => {
-      const { files, removed } = views.get(id) ?? { files: [], removed: [] };
+      const { files, removed, sections } = views.get(id) ?? {
+        files: [],
+        removed: [],
+        sections: [],
+      };
       return {
         purchaseId: id,
         productId: product.id,
@@ -82,6 +89,7 @@ export async function readDigitalProductLibrary(
         updated: files.some((f) => f.badge !== null),
         files,
         removed,
+        sections,
       };
     },
   );

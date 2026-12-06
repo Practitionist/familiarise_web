@@ -66,6 +66,7 @@ const product = {
   takenDownAt: null,
   takedownReason: null,
   assets: [],
+  sections: [],
   purchaseCount: 0,
   buyerCount: 0,
 };
