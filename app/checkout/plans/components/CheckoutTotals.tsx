@@ -3,7 +3,6 @@
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { EmiHint } from "@/app/checkout/components/CheckoutFlags";
-import { FxEstimateNote } from "@/app/checkout/components/FxEstimateNote";
 import { formatPercentage, type PricingBreakdown } from "../math";
 
 type TaxContextStatus = "loading" | "loaded" | "failed";
@@ -69,7 +68,7 @@ export function CheckoutTotals({
   );
 }
 
-/** The FX estimate and EMI hint for the total, shown only beside a loaded total. */
+/** The EMI hint for the total, shown only beside a loaded total. */
 export function CheckoutTotalNotes({
   totalPaise,
   organizationId,
@@ -80,10 +79,5 @@ export function CheckoutTotalNotes({
   taxContextStatus: TaxContextStatus;
 }>) {
   if (taxContextStatus !== "loaded") return null;
-  return (
-    <>
-      <FxEstimateNote totalPaise={totalPaise} organizationId={organizationId} />
-      <EmiHint totalPaise={totalPaise} organizationId={organizationId} />
-    </>
-  );
+  return <EmiHint totalPaise={totalPaise} organizationId={organizationId} />;
 }

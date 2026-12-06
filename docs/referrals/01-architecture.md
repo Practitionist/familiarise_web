@@ -19,10 +19,10 @@ The capture step runs inside its own database savepoint. A fault in referral cod
 
 Two first-party cookies carry attribution for 30 days, which equals the default qualify window.
 
-| Cookie    | Set by                                                                                                   | Contents                                                                                      | Used for                                                   |
-| --------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `fam_ref` | `app/r/[code]/route.ts`                                                                                  | The consumer referral code, validated against `^[A-Za-z0-9_-]{3,32}$` and an active code row. | Onboarding reads it and calls `POST /api/referrals/apply`. |
-| `fam_via` | The `rememberExpertVia` step of `middleware.ts`, on `/explore/experts/*` and `/explore/programs/plans/*` | `<consultantProfileId>.<issued-at seconds>.<HMAC>`, checked at the edge for shape only.       | Checkout verifies the HMAC and the 30-day age.             |
+| Cookie    | Set by                                                                                                                          | Contents                                                                                      | Used for                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `fam_ref` | `app/r/[code]/route.ts`                                                                                                         | The consumer referral code, validated against `^[A-Za-z0-9_-]{3,32}$` and an active code row. | Onboarding reads it and calls `POST /api/referrals/apply`. |
+| `fam_via` | The `rememberExpertVia` step of `middleware.ts`, on `/explore/experts/*`, `/explore/programs/plans/*` and `/explore/products/*` | `<consultantProfileId>.<issued-at seconds>.<HMAC>`, checked at the edge for shape only.       | Checkout verifies the HMAC and the 30-day age.             |
 
 The HMAC key is derived from `BETTER_AUTH_SECRET` with a fixed purpose string, so the token cannot be reused as any other credential. A token is rejected when it is malformed, forged, older than 30 days, or issued more than five minutes in the future. An expert obtains a freshly signed link from `GET /api/referrals/expert-link`.
 
@@ -40,6 +40,8 @@ The HMAC key is derived from `BETTER_AUTH_SECRET` with a fixed purpose string, s
 The take rate then comes from the active fee schedule: `ownLinkBps` for `OWN_LINK` and `marketplaceBps` for everything else. The schedule in force is the latest approved row whose `effectiveFrom` has passed. With no approved row, both rails use the marketplace constant. The chosen basis points are stamped on the `Payment` as `platformFeeBps`, so a later schedule change never reprices a sale that already exists.
 
 The first paid purchase with an expert fixes the relationship. At capture, a payment with a gateway (cash) leg writes the `ExpertCustomerRelationship` row with the payment's source, and an insert that already exists is ignored. A credit-only, zero-value or organisation-funded sale never creates a relationship.
+
+A paid digital product of an expert uses rules 1 to 3 only (`resolveExpertSource`, which `resolveCheckoutAttribution` calls for rules 2 and 3): the stored relationship, else `OWN_LINK` for a token that verifies to the product's expert, else `MARKETPLACE`. Products take no part in the consumer-referral programme, so a referee buying a product is `MARKETPLACE`, no referral is attached and no referral moves to `QUALIFYING`. The purchase route stores the source on the purchase row when it mints the order, the capture stamps it on the `Payment`, and the first paid sale writes the relationship through `recordExpertCustomerRelationship` (the same first-writer-wins insert bookings use). An organisation's product has no expert and stores no source.
 
 ## 4. Referral lifecycle
 

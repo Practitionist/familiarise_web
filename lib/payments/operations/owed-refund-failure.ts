@@ -17,6 +17,31 @@ import {
 /** Rupees with two decimals, for operator copy. */
 export const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 
+/** Every marker column as it reads once the marker is gone. */
+export const CLEARED_MARKER = {
+  refundOwedKey: null,
+  refundOwedPaise: null,
+  refundOwedReason: null,
+  refundOwedAt: null,
+  refundOwedAttempts: 0,
+  refundOwedNextAt: null,
+} as const;
+
+const RESTORED = ":restored:";
+
+/** The key a failed hand refund gives its settled owed refund back under; a give-back given back again nests. */
+export const restoredOwedKey = (settledKey: string, refundRowId: string) =>
+  `${settledKey}${RESTORED}${refundRowId}`;
+
+/** The refund whose give-back an owed key is (the last one to give it back), or null for a door's own key. */
+export function restoredOwedKeyOwner(owedKey: string): string | null {
+  const at = owedKey.lastIndexOf(RESTORED);
+  return at < 0 ? null : owedKey.slice(at + RESTORED.length);
+}
+
+/** The door's own key under any give-backs. */
+export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
+
 /** Failed drives after which an operator refunds by hand. */
 export const MAX_REFUND_OWED_ATTEMPTS = 3;
 
@@ -188,7 +213,7 @@ async function planOwedRestore(
   }
   const paise = Math.max(0, Math.min(settled.settledPaise, refundable));
   if (paise === 0) return { kind: "nothing" };
-  const key = `${settled.key}:restored:${refundRowId}`;
+  const key = restoredOwedKey(settled.key, refundRowId);
   const now = new Date();
   return {
     kind: "write",

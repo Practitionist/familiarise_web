@@ -226,10 +226,10 @@ FROM "ConsultantEarnings" e WHERE e."consultantProfileId" = :h1 GROUP BY e.statu
 
 **Why it matters:** a refund shown in a different currency or rate from the charge looks like lost money.
 
-**Setup:** a B2 (London) booking paid with a display currency other than INR if checkout offers one (`displayCurrency`); otherwise INR, and record that GBP isn't offered.
+**Setup:** a B2 (London) booking. Prices read in INR only; record that no currency selector is offered.
 
-**Steps:** cancel at ≥ 24 h. R-04 plus `Refund.displayCurrency`, `exchangeRateAtRefund`.
+**Steps:** cancel at ≥ 24 h. R-04 plus `Refund.displayCurrency`, `exchangeRateAtRefund` (both must be null).
 
-**Expect:** the charge and refund are in INR paise in the DB; the UI states amounts in one consistent currency per screen; if a display currency is shown, the refund line uses the checkout rate or says the bank's rate may differ (record the copy).
+**Expect:** the charge and refund are in INR paise in the DB, and every screen states them in INR.
 
 **Probe further:** does B2 see "₹" next to a GBP figure, or mixed symbols on one screen?

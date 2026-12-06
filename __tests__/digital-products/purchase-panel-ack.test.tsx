@@ -118,3 +118,22 @@ it("names the members-only refusal instead of saying the product is not availabl
     }),
   );
 });
+
+it("tells an off-sale product's own seller that no one can buy it, with no price", () => {
+  render(
+    <ProductPurchasePanel
+      productId="dp_1"
+      slug="guide-1"
+      title="Guide"
+      quote={quote}
+      viewer={{ kind: "owner", onSale: false }}
+    />,
+  );
+  expect(
+    screen.getByText(
+      "This product is not on sale, so no one can buy it here. Buyers who hold it keep their files.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/₹/)).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});

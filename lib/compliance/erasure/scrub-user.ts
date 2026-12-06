@@ -75,6 +75,8 @@ import type { Prisma } from "@prisma/client";
 import type { Db, PrismaLike } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
+  purgeExpertSurfaces,
+  purgeOrgSurfaces,
   purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -1000,6 +1002,50 @@ export function hasMoneyInFlight(counts: MoneyInFlight): boolean {
   return Object.values(counts).some((n) => n > 0);
 }
 
+/** What the public pages show of a user: their expert page, organisation pages and reviews. */
+export type PublicFootprint = {
+  profileId: string | null;
+  orgSlugs: string[];
+  hasReviews: boolean;
+};
+
+/** Read while the profile and membership rows still exist; the soft-delete scrub keeps them, a hard delete does not. */
+export async function readPublicFootprint(
+  db: Db,
+  userId: string,
+): Promise<PublicFootprint> {
+  const profile = await db.consultantProfile?.findFirst?.({
+    where: { userId },
+    select: { id: true },
+  });
+  const memberships =
+    (await db.membership?.findMany?.({
+      where: { userId },
+      select: { organization: { select: { slug: true } } },
+    })) ?? [];
+  const reviewCount =
+    (await db.consultantReview?.count?.({
+      where: {
+        OR: [
+          { consulteeProfile: { userId } },
+          { consultantProfile: { userId } },
+        ],
+      },
+    })) ?? 0;
+  return {
+    profileId: profile?.id ?? null,
+    orgSlugs: memberships.map((m) => m.organization.slug),
+    hasReviews: reviewCount > 0,
+  };
+}
+
+/** After the erasure commits: one purge for the expert, programs, product, review and organisation surfaces that showed the user. */
+export function purgePublicFootprint(footprint: PublicFootprint): void {
+  if (footprint.hasReviews) purgeReviewSurfaces(footprint.profileId);
+  else if (footprint.profileId) purgeExpertSurfaces(footprint.profileId);
+  if (footprint.orgSlugs.length > 0) purgeOrgSurfaces(...footprint.orgSlugs);
+}
+
 // #780 — extended client, not bare PrismaClient, so the itx client passed to
 // dispatchWebhookEvent satisfies PrismaLike.
 export async function scrubUser(
@@ -1081,8 +1127,7 @@ export async function scrubUser(
   // The collaborator intents written when no request owns an outbox.
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
-  let archivedProducts: { consultantProfileId: string | null; slug: string }[] =
-    [];
+  let productsToPurge: Awaited<ReturnType<typeof scrubDigitalProductsTx>> = [];
   let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
@@ -1177,7 +1222,7 @@ export async function scrubUser(
       data: { requestNotes: null },
     });
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
-    archivedProducts = await scrubDigitalProductsTx(tx, userId, now);
+    productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
     // The avatar URLs come from the read before this transaction; a later swap stays in the listed folder.
@@ -1478,8 +1523,8 @@ export async function scrubUser(
     supportAttachmentPathsToRemove,
     userId,
   );
-  // After commit: a cached listing would keep their products.
-  for (const product of archivedProducts) purgeDigitalProductSurfaces(product);
+  // After commit: a cached listing would keep their products, and a reviewed product's page their name.
+  for (const product of productsToPurge) purgeDigitalProductSurfaces(product);
   const productFileFailures = await purgeErasedCreatorFiles(
     prisma,
     userId,
@@ -1515,17 +1560,9 @@ export async function scrubUser(
   );
   vendorFailures.push(...notificationFailures);
 
-  // Last, so a purge failure cannot skip the steps above: cached testimonials carry the reviewer's and expert's names.
-  const reviewCount =
-    (await prisma.consultantReview?.count?.({
-      where: {
-        OR: [
-          { consulteeProfile: { userId } },
-          { consultantProfile: { userId } },
-        ],
-      },
-    })) ?? 0;
-  if (reviewCount > 0) purgeReviewSurfaces();
+  // Last, so a purge failure cannot skip the steps above. The scrub has committed: the profile
+  // is soft-deleted and the memberships erased, so the pages that showed this user are cleared now.
+  purgePublicFootprint(await readPublicFootprint(prisma, userId));
 
   return {
     scrubbed: true,

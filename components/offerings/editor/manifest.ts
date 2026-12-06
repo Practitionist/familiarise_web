@@ -31,6 +31,7 @@ export type EditorOfferingType = OfferingType | "digital-product";
 export type FieldKind =
   | "text"
   | "textarea"
+  | "markdown"
   | "number"
   | "price"
   | "select"

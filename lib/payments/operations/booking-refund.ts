@@ -1389,8 +1389,6 @@ async function refundInternalFundedPayment(
       currency: true,
       paymentStatus: true,
       paymentGateway: true,
-      displayCurrencyAtCheckout: true,
-      exchangeRateAtCheckout: true,
     },
   });
   if (!payment) {
@@ -1478,8 +1476,6 @@ async function refundInternalFundedPayment(
                 }
               : {}),
             paymentGateway: payment.paymentGateway,
-            exchangeRateAtRefund: payment.exchangeRateAtCheckout,
-            displayCurrency: payment.displayCurrencyAtCheckout,
             metadata: {
               initiatedByUserId: input.initiatedByUserId ?? null,
               source: "internal-funded",

@@ -205,6 +205,18 @@ describe("request shape", () => {
     expect(bodyOf().amount).toBe(5000);
   });
 
+  it("asks for normal speed on every refund, so the dashboard's default speed never applies", async () => {
+    fetchMock.mockResolvedValue(okResponse());
+
+    await createRazorpayRefund({
+      paymentIntentId: "order_1",
+      amount: 5000,
+      idempotencyKey: "clx3k2j9a0000abcd1234efgh",
+    });
+
+    expect(bodyOf().speed).toBe("normal");
+  });
+
   it("sends the amount in paise for a partial refund", async () => {
     fetchMock.mockResolvedValue(okResponse());
 
@@ -231,6 +243,12 @@ describe("409 concurrent duplicate", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Razorpay refuses a changed body under a key it has seen.
+    const sent = fetchMock.mock.calls.map(
+      (c) => (c[1] as { body: string }).body,
+    );
+    expect(sent[1]).toBe(sent[0]);
+    expect(bodyOf(1).speed).toBe("normal");
     expect(result.refundId).toBe("rfnd_original");
   });
 

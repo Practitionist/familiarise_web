@@ -2,7 +2,10 @@ import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import {
+  OWED_ALREADY_HELD_PREFIX,
+  topUpDoorKey,
+} from "@/lib/payments/operations/top-up-record";
 import {
   CLASS_END_UNRECORDED_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -40,7 +43,14 @@ import {
   INCIDENT_UNDATED_SEAT_PREFIX,
   INCIDENT_REFUND_KEY_PREFIX,
 } from "@/lib/booking/incident-keys";
-import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
+import {
+  DISPUTE_LOST_KEY_PREFIX,
+  returnsUndeliveredSessionsOf,
+} from "@/lib/booking/class-series";
+import {
+  liveSeatShareMessages,
+  seatShareRowKey,
+} from "@/lib/payments/operations/seat-share-row";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
@@ -716,17 +726,28 @@ function topUpRowCopy(s: TopUpStatus, now: Date): string {
   return `${topUp} The older refund of ${inr(s.older)} is still owed and a hand refund settles it first, so refund ${inr(s.owed + s.older)} in total.`;
 }
 
-function topUpItem(s: TopUpStatus, now: Date) {
+/** The copy of a held row whose session is inside a parked seat's refund, which a person sizes on the seat's row. */
+const INSIDE_PARKED_SEAT_COPY =
+  "This session is inside the seat's refund left to a person; size it there.";
+
+function topUpItem(s: TopUpStatus, now: Date, insideParkedSeat: boolean) {
   return {
     id: `owed-held:${s.ref}`,
-    message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s, now)}`,
+    message: `Payment ${s.paymentId} (${s.heldKey}): ${
+      insideParkedSeat && s.owed > 0
+        ? INSIDE_PARKED_SEAT_COPY
+        : topUpRowCopy(s, now)
+    }`,
     createdAt: s.createdAt,
     paymentId: s.paymentId,
     occurrenceId: null,
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
     amountPaise:
-      s.owed > 0 && !s.awaitsFigure && !followedDisputeShareKey(s, now)
+      s.owed > 0 &&
+      !s.awaitsFigure &&
+      !insideParkedSeat &&
+      !followedDisputeShareKey(s, now)
         ? s.owed + s.older
         : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
@@ -736,6 +757,26 @@ function topUpItem(s: TopUpStatus, now: Date) {
     caseId: null,
     creditPlan: false,
   };
+}
+
+/** Of these payments, those whose released seat's refund is left to a person, in one read. */
+async function parkedSeatPayments(
+  paymentIds: readonly string[],
+): Promise<Set<string>> {
+  if (paymentIds.length === 0) return new Set();
+  const rows = await prisma.systemEvent.findMany({
+    where: {
+      correlationId: { in: [...new Set(paymentIds)].map(seatShareRowKey) },
+    },
+    select: { correlationId: true },
+  });
+  return new Set(
+    rows.flatMap((r) =>
+      r.correlationId
+        ? [r.correlationId.slice(SEAT_SHARE_UNRECORDED_PREFIX.length)]
+        : [],
+    ),
+  );
 }
 
 /** Held top-ups older than this leave the list unless their hold is still active; the runbook's triage query finds the rest. */
@@ -767,11 +808,18 @@ export async function readOwedAlreadyHeld(
       return ctx.success ? [ctx.data.paymentId] : [];
     });
     const statuses = await topUpStatuses(prisma, paymentIds);
+    const parked = await parkedSeatPayments(paymentIds);
     for (const e of events) {
       const status = e.correlationId ? statuses.get(e.correlationId) : null;
       if (!status || seen.has(status.ref)) continue;
       seen.add(status.ref);
-      if (status.owed > 0 || status.holding) rows.push(topUpItem(status, now));
+      const doorKey = topUpDoorKey(status.ref, status.paymentId);
+      const insideParkedSeat =
+        parked.has(status.paymentId) &&
+        doorKey !== null &&
+        returnsUndeliveredSessionsOf(doorKey, status.paymentId);
+      if (status.owed > 0 || status.holding)
+        rows.push(topUpItem(status, now, insideParkedSeat));
     }
   };
   // A top-up whose hold is still active stays listed however old.
@@ -920,6 +968,8 @@ export async function readRefundNeedsHuman() {
       })),
     );
   }
+  // A parked seat's refunds and balance as they stand now, not as the door saw them.
+  const live = await liveSeatShareMessages(prisma, unrecordedShares);
   const stuck = await readStuckOwedRefunds();
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
@@ -929,7 +979,10 @@ export async function readRefundNeedsHuman() {
     ...held,
     ...incidentClaims.map((e) => toItem(e, "incident-no-show-claim")),
     ...undatedSeats.map((e) => toItem(e, "incident-undated-seat")),
-    ...unrecordedShares.map((e) => toItem(e, "seat-share-unrecorded")),
+    ...unrecordedShares.map((e) => ({
+      ...toItem(e, "seat-share-unrecorded"),
+      message: (e.correlationId && live.get(e.correlationId)) ?? e.message,
+    })),
     ...figureMismatches.map((e) => ({
       ...toItem(e, "dispute-figure-mismatch"),
       id: e.correlationId ?? e.id,

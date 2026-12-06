@@ -1764,6 +1764,60 @@ CREATE UNIQUE INDEX IF NOT EXISTS "digital_product_asset_one_verified_per_lineag
   ON "DigitalProductAsset" ("lineageId")
   WHERE "status" = 'VERIFIED';
 -- SPLIT
+-- A recorded price obeys the product's own rule: free, or at least Razorpay's ₹1 order floor.
+ALTER TABLE "DigitalProductPriceChange" DROP CONSTRAINT IF EXISTS "digital_product_price_change_free_or_min_paid";
+-- SPLIT
+ALTER TABLE "DigitalProductPriceChange" ADD CONSTRAINT "digital_product_price_change_free_or_min_paid"
+  CHECK ("pricePaise" = 0 OR "pricePaise" >= 100);
+-- SPLIT
+-- A rating is one to five stars, on the live review and on every kept version.
+ALTER TABLE "DigitalProductReview" DROP CONSTRAINT IF EXISTS "digital_product_review_rating_range";
+-- SPLIT
+ALTER TABLE "DigitalProductReview" ADD CONSTRAINT "digital_product_review_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "DigitalProductReviewRevision" DROP CONSTRAINT IF EXISTS "digital_product_review_revision_rating_range";
+-- SPLIT
+ALTER TABLE "DigitalProductReviewRevision" ADD CONSTRAINT "digital_product_review_revision_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+-- Staff removal always carries its reason; a reply, a report and their stamps travel together.
+ALTER TABLE "DigitalProductReview" DROP CONSTRAINT IF EXISTS "digital_product_review_state";
+-- SPLIT
+ALTER TABLE "DigitalProductReview" ADD CONSTRAINT "digital_product_review_state"
+  CHECK (("removedAt" IS NULL) = ("removalReason" IS NULL)
+      AND ("replyBody" IS NULL) = ("repliedAt" IS NULL)
+      AND ("replyRemovedAt" IS NULL OR "repliedAt" IS NOT NULL)
+      AND ("reportReason" IS NULL) = ("reportedAt" IS NULL)
+      AND ("reportResolvedAt" IS NULL OR "reportedAt" IS NOT NULL));
+-- SPLIT
+-- A review's purchase is the reviewer's own purchase of the reviewed product. A review
+-- with no purchase (its free claim was erased) is not checked.
+DROP TRIGGER IF EXISTS digital_product_review_purchase_matches ON "DigitalProductReview";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_digital_product_review_purchase_matches() RETURNS trigger AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM "DigitalProductPurchase" p
+    WHERE p."id" = NEW."purchaseId"
+      AND p."buyerId" = NEW."buyerId"
+      AND p."productId" = NEW."productId"
+  ) THEN
+    RAISE EXCEPTION
+      'digital_product_review_purchase_matches: purchase % is not buyer % purchase of product %',
+      NEW."purchaseId", NEW."buyerId", NEW."productId"
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER digital_product_review_purchase_matches
+  BEFORE INSERT OR UPDATE OF "purchaseId", "buyerId", "productId" ON "DigitalProductReview"
+  FOR EACH ROW
+  WHEN (NEW."purchaseId" IS NOT NULL)
+  EXECUTE FUNCTION assert_digital_product_review_purchase_matches();
+-- SPLIT
 -- Notify-me rows exist only for group events; NOTIFIED and BOOKED carry their timestamps.
 ALTER TABLE "AppointmentWaitlist" DROP CONSTRAINT IF EXISTS "appointment_waitlist_plan_kind_chk";
 -- SPLIT
@@ -1847,3 +1901,126 @@ ALTER TABLE "Webinar"
     CHECK ("sharedRecordingsFromId" IS NULL OR "sharedRecordingsFromId" <> "id") NOT VALID;
 -- SPLIT
 ALTER TABLE "Webinar" VALIDATE CONSTRAINT "webinar_shared_recordings_not_self";
+-- SPLIT
+-- ============================================================================
+-- Parked captures: what was captured never changes, refunds stay within it,
+-- and a row is closed exactly when its refunds returned all of it.
+-- ============================================================================
+ALTER TABLE "ParkedCapture" DROP CONSTRAINT IF EXISTS "parked_capture_amounts";
+-- SPLIT
+ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_amounts"
+  CHECK ("amountMinor" > 0 AND "refundedMinor" >= 0 AND "refundedMinor" <= "amountMinor");
+-- SPLIT
+ALTER TABLE "ParkedCapture" DROP CONSTRAINT IF EXISTS "parked_capture_closed_iff_refunded";
+-- SPLIT
+ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_closed_iff_refunded"
+  CHECK (("status" = 'REFUNDED') = ("refundedMinor" = "amountMinor")
+    AND ("status" = 'REFUNDED') = ("closedAt" IS NOT NULL));
+-- SPLIT
+ALTER TABLE "ParkedCapture" DROP CONSTRAINT IF EXISTS "parked_capture_claim";
+-- SPLIT
+-- A console reservation names its action, amount and time together, and holds only while a refund is pending.
+ALTER TABLE "ParkedCapture" ADD CONSTRAINT "parked_capture_claim"
+  CHECK (("claimOpsActionId" IS NULL) = ("claimedAt" IS NULL)
+    AND ("claimOpsActionId" IS NULL) = ("claimAmountMinor" IS NULL)
+    AND ("claimAmountMinor" IS NULL OR "claimAmountMinor" > 0)
+    AND ("claimOpsActionId" IS NULL OR "status" = 'REFUND_PENDING')
+    AND "consoleAttempts" >= 0);
+-- SPLIT
+ALTER TABLE "ParkedCaptureRefund" DROP CONSTRAINT IF EXISTS "parked_capture_refund_amount_positive";
+-- SPLIT
+ALTER TABLE "ParkedCaptureRefund" ADD CONSTRAINT "parked_capture_refund_amount_positive"
+  CHECK ("amountMinor" > 0);
+-- SPLIT
+DROP TRIGGER IF EXISTS parked_capture_identity_fixed ON "ParkedCapture";
+-- SPLIT
+-- A parked capture keeps the capture it was parked for and never reuses a console attempt; only a closed one may be deleted.
+CREATE OR REPLACE FUNCTION assert_parked_capture_identity_fixed() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD."status" = 'REFUNDED' THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'ParkedCapture % is not refunded and cannot be deleted', OLD."id";
+  END IF;
+  IF (NEW."gatewayPaymentId", NEW."gatewayOrderId", NEW."paymentId", NEW."reason",
+      NEW."currency", NEW."amountMinor", NEW."createdAt")
+     IS DISTINCT FROM
+     (OLD."gatewayPaymentId", OLD."gatewayOrderId", OLD."paymentId", OLD."reason",
+      OLD."currency", OLD."amountMinor", OLD."createdAt") THEN
+    RAISE EXCEPTION 'ParkedCapture % keeps the capture it was parked for', OLD."id";
+  END IF;
+  IF NEW."consoleAttempts" < OLD."consoleAttempts" THEN
+    RAISE EXCEPTION 'ParkedCapture % never reuses a console attempt', OLD."id";
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER parked_capture_identity_fixed
+  BEFORE UPDATE OR DELETE ON "ParkedCapture"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_parked_capture_identity_fixed();
+-- SPLIT
+DROP TRIGGER IF EXISTS parked_capture_refund_fixed ON "ParkedCaptureRefund";
+-- SPLIT
+-- A refund keeps its capture, gateway id and amount; a SUCCEEDED refund stays SUCCEEDED.
+CREATE OR REPLACE FUNCTION assert_parked_capture_refund_fixed() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'ParkedCaptureRefund % cannot be deleted', OLD."id";
+  END IF;
+  IF (NEW."parkedCaptureId", NEW."gatewayRefundId", NEW."amountMinor", NEW."createdAt")
+     IS DISTINCT FROM
+     (OLD."parkedCaptureId", OLD."gatewayRefundId", OLD."amountMinor", OLD."createdAt")
+     OR (OLD."status" = 'SUCCEEDED' AND NEW."status" <> 'SUCCEEDED') THEN
+    RAISE EXCEPTION 'ParkedCaptureRefund % keeps its capture, id, amount and a settled success', OLD."id";
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER parked_capture_refund_fixed
+  BEFORE UPDATE OR DELETE ON "ParkedCaptureRefund"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_parked_capture_refund_fixed();
+-- SPLIT
+DROP TRIGGER IF EXISTS parked_capture_refunded_sum ON "ParkedCapture";
+-- SPLIT
+DROP TRIGGER IF EXISTS parked_capture_refund_refunded_sum ON "ParkedCaptureRefund";
+-- SPLIT
+-- At COMMIT, a parked capture's refundedMinor equals the sum of its SUCCEEDED refunds.
+CREATE OR REPLACE FUNCTION assert_parked_capture_refunded_sum() RETURNS trigger AS $$
+DECLARE
+  capture_id text;
+  recorded bigint;
+  succeeded bigint;
+BEGIN
+  IF TG_TABLE_NAME = 'ParkedCapture' THEN
+    capture_id := NEW."id";
+  ELSE
+    capture_id := NEW."parkedCaptureId";
+  END IF;
+  SELECT "refundedMinor" INTO recorded FROM "ParkedCapture" WHERE "id" = capture_id;
+  SELECT COALESCE(SUM("amountMinor"), 0) INTO succeeded
+    FROM "ParkedCaptureRefund"
+   WHERE "parkedCaptureId" = capture_id AND "status" = 'SUCCEEDED';
+  IF recorded IS DISTINCT FROM succeeded THEN
+    RAISE EXCEPTION 'ParkedCapture % records % refunded but its refunds returned %',
+      capture_id, recorded, succeeded;
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE CONSTRAINT TRIGGER parked_capture_refunded_sum
+  AFTER INSERT OR UPDATE ON "ParkedCapture"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_parked_capture_refunded_sum();
+-- SPLIT
+CREATE CONSTRAINT TRIGGER parked_capture_refund_refunded_sum
+  AFTER INSERT OR UPDATE ON "ParkedCaptureRefund"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_parked_capture_refunded_sum();

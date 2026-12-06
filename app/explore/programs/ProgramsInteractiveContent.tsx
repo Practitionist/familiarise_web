@@ -11,7 +11,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { useCurrency } from "@/hooks/useCurrency";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
 import {
   buildProgramHeroStats,
@@ -74,7 +73,6 @@ export default function ProgramsInteractiveContent({
 }: ProgramsInteractiveContentProps) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const { formatPrice } = useCurrency();
 
   // All UI state lives in one hook so the orchestrator stays thin.
   const {
@@ -153,7 +151,6 @@ export default function ProgramsInteractiveContent({
     topics: topicsWithCount,
     selectedLevel,
     searchTerm: filters.search ?? "",
-    formatPrice,
     updateFilters,
     setSelectedLevel,
     clearSearch,

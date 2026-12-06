@@ -49,7 +49,6 @@ import {
   isQueryReadTimeout,
   isRolledBackTransaction,
 } from "@/lib/db/pg-errors";
-import { getExchangeRates } from "@/lib/currency";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { asWelcomeDiscountConflict } from "@/lib/referrals/attribution";
 import { WalletFrozenError } from "@/lib/payments/wallet-freeze";
@@ -259,20 +258,6 @@ export async function handleCheckout(
     ) {
       const exposure = await readInvoiceExposurePaise(prisma, organizationId);
       assertWithinInvoiceCreditLimit(exposure, amount, creditEffectiveLimit);
-    }
-
-    const displayCurrencyAtCheckout =
-      validatedData.displayCurrency?.toUpperCase() || currency;
-
-    // Snapshot the displayed exchange rate for auditability; a slow or failed read records none.
-    let exchangeRateAtCheckout: number | null = null;
-    if (displayCurrencyAtCheckout !== "INR") {
-      const rates = await withinChecks(
-        deadline,
-        () => getExchangeRates(),
-        null,
-      );
-      exchangeRateAtCheckout = rates?.[displayCurrencyAtCheckout] ?? null;
     }
 
     // Get plan data for consultant ID (needed for lock acquisition)
@@ -774,8 +759,6 @@ export async function handleCheckout(
         isOrgLicensedPayment,
         isOrgSponsoredPayment,
         isZeroAmountPayment,
-        displayCurrencyAtCheckout,
-        exchangeRateAtCheckout,
         exhaustedBell,
         priced,
         preparedSeatNotice,

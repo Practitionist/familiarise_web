@@ -1,5 +1,6 @@
 import type { Collaborator, CollaboratorStatus, Prisma } from "@prisma/client";
 import type { CollaborationLifecycleEvent } from "@/emails/collaborations/CollaborationLifecycleEmail";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 import type { Tx } from "@/lib/prisma";
@@ -154,6 +155,8 @@ export async function afterCollaborationEnded(
   const list = Array.isArray(ended) ? ended : [ended];
   if (list.length === 0) return;
   try {
+    // An accepted co-host leaves the explore Programs card; a declined invitation was never shown.
+    if (list.some((e) => e.wasOnTeam)) purgeProgramSurfaces();
     await flushNotificationsAfter(
       {
         bells: list.flatMap((e) => e.notices.bells ?? []),

@@ -1,6 +1,6 @@
 import { TAX_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { prorate } from "@/lib/payments/utils/money";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 /** The suffix shown beside a buyer price once the platform is GST-registered. */
 export const GST_INCLUSIVE_LABEL = "incl. GST";
@@ -45,7 +45,7 @@ export function buyerPriceLabelInr(
   gstRegistered: boolean,
 ): string {
   return withBuyerPriceNote(
-    formatCurrencyAmount(
+    formatCurrencyAmountDroppingZeroFraction(
       buyerDisplayPricePaise(listPricePaise, gstRegistered),
       "INR",
     ),

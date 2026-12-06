@@ -102,9 +102,15 @@ import {
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import {
+  applyParkedCaptureRefund,
+  consoleNotesOf,
+  findParkedCapture,
+} from "@/lib/payments/operations/parked-capture-refund";
+import {
   resettleOwedOnLateSuccess,
   makeOwedRefundDue,
 } from "@/lib/payments/operations/refund-owed";
+import { holdReleaseForRevivedRefundTx } from "@/lib/payments/operations/revived-refund-hold";
 import {
   restoreOwedOnFailedRefund,
   countOwedDriveFailure,
@@ -652,6 +658,19 @@ export async function handleRefundCreated(
         // A retried attempt must not inherit a bell staged by the aborted one.
         stagedNotification = null;
         unmatched = null;
+        // A refund of a parked capture is that capture's own, whatever row its order names.
+        const parked = providerPaymentId
+          ? await findParkedCapture(tx, providerPaymentId)
+          : null;
+        if (parked) {
+          await applyParkedCaptureRefund(tx, parked, {
+            gatewayRefundId: refundId,
+            amountMinor: amount,
+            status: mapGatewayRefundStatus(status),
+            ...consoleNotesOf(notes),
+          });
+          return;
+        }
         // Find the payment (B2C appointment path).
         //
         // #1353 — match on EITHER id. A refund webhook carries only the gateway's
@@ -1051,6 +1070,8 @@ export async function handleRefundCreated(
             if (newStatus === "SUCCEEDED") {
               // A row that was once failed gave its owed refund back; no-op otherwise.
               await resettleOwedOnLateSuccess(tx, existingRefund.id);
+              if (lateSuccess)
+                await holdReleaseForRevivedRefundTx(tx, existingRefund.id);
               await runRefundSideEffects(
                 payment.id,
                 status,
@@ -1132,8 +1153,12 @@ export async function handleRefundCreated(
                 await restoreOwedOnFailedRefund(tx, reservation.id);
                 await countOwedDriveFailure(tx, reservation.id);
               }
-              if (mappedNewStatus === "SUCCEEDED") {
+              // A late success takes its given-back owed refund off first; the hold then reads what is left.
+              if (mappedNewStatus === "SUCCEEDED")
                 await resettleOwedOnLateSuccess(tx, reservation.id);
+              if (revivesFailed)
+                await holdReleaseForRevivedRefundTx(tx, reservation.id);
+              if (mappedNewStatus === "SUCCEEDED") {
                 await runRefundSideEffects(
                   payment.id,
                   status,

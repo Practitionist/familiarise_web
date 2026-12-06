@@ -61,8 +61,6 @@ const order = (listPaise: number) =>
     isOrgLicensedPayment: false,
     isOrgSponsoredPayment: false,
     isZeroAmountPayment: true,
-    displayCurrencyAtCheckout: "INR",
-    exchangeRateAtCheckout: null,
     priced: { amount: 0, originalAmount: listPaise, currency: "INR" },
   }) as unknown as CheckoutCommitInput;
 

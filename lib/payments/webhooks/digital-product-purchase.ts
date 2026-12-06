@@ -12,6 +12,7 @@ import type {
   DigitalProductPurchaseStatus,
   DigitalProductStatus,
   OrgPlanVisibility,
+  PaymentAttributionSource,
   Prisma,
 } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/digital-products/purchase-email";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { lockDeliverableDigitalProduct } from "@/lib/digital-products/product-lock";
+import { recordExpertCustomerRelationship } from "@/lib/referrals/capture";
 import { DIGITAL_PRODUCT_SALE_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
   AUTO_REFUND_MARKERS,
@@ -68,6 +70,7 @@ const PURCHASE_SELECT = {
   amountPaise: true,
   status: true,
   gatewayPaymentId: true,
+  attributionSource: true,
   product: {
     select: {
       id: true,
@@ -87,6 +90,7 @@ interface SettlingPurchase {
   amountPaise: number;
   status: DigitalProductPurchaseStatus;
   gatewayPaymentId: string | null;
+  attributionSource: PaymentAttributionSource | null;
   product: {
     id: string;
     consultantProfileId: string | null;
@@ -277,6 +281,10 @@ async function settleProductSale(
         isInternational: charge.buyerCountry !== "IN",
       }
     : {};
+  // The source the order was minted under picks the fee rate; a row without one stamps nothing.
+  const attribution = purchase.attributionSource
+    ? { attributionSource: purchase.attributionSource }
+    : {};
   let payment: CreateEarningsParams["payment"];
   if (orderPayment) {
     const updatedLegs = await tx.paymentLeg.updateMany({
@@ -299,6 +307,7 @@ async function settleProductSale(
       taxAmount: charge.taxAmount,
       gstRegime: charge.gstRegime,
       ...buyerCountry,
+      ...attribution,
       paymentMethod,
       capturedAt: new Date(),
       description,
@@ -314,6 +323,7 @@ async function settleProductSale(
         taxAmount: charge.taxAmount,
         gstRegime: charge.gstRegime,
         ...buyerCountry,
+        ...attribution,
         currency: "INR",
         paymentMethod,
         paymentIntent: orderId,
@@ -356,6 +366,14 @@ async function settleProductSale(
   // A sale commits only with its earnings or booking journal; otherwise it rolls back and the webhook retries.
   if (!(await saleIsBooked(tx, payment.id))) {
     throw new UnbookedProductSaleError(payment.id);
+  }
+  if (owner.kind === "consultant") {
+    await recordExpertCustomerRelationship(tx, {
+      consultantProfileId: owner.consultantProfileId,
+      buyerUserId: purchase.buyerId,
+      source: purchase.attributionSource ?? "MARKETPLACE",
+      firstPaymentId: payment.id,
+    });
   }
   return { kind: "settled", paymentId: payment.id };
 }

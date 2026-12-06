@@ -83,6 +83,7 @@ jest.mock("../../lib/prisma", () => ({
     supportCase: { findMany: mockFindMany("supportCase", () => []) },
     opsActionLog: { findMany: mockFindMany("opsActionLog", () => []) },
     systemEvent: { findMany: mockFindMany("systemEvent", () => []) },
+    parkedCapture: { findMany: mockFindMany("parkedCapture", () => []) },
   },
 }));
 

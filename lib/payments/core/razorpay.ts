@@ -824,9 +824,12 @@ async function postRefund({
   }
   headers["X-Refund-Idempotency"] = idempotencyKey;
 
+  // Every refund asks for normal speed, so the dashboard's default refund speed and its instant fee never apply.
+  // A request keeps this key order: a resend under a seen key must be the same bytes.
   const body = JSON.stringify({
     ...(amount ? { amount } : {}),
     ...(receipt ? { receipt } : {}),
+    speed: "normal",
     notes,
   });
   const url = `${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}/refund`;

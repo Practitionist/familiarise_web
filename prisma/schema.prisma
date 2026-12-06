@@ -173,6 +173,7 @@ model User {
   recordingPurchases             RecordingPurchase[]              @relation("RecordingPurchaseBuyer")
   digitalProductPurchases        DigitalProductPurchase[]         @relation("DigitalProductPurchaseBuyer")
   digitalProductReports          DigitalProductReport[]           @relation("DigitalProductReporter")
+  digitalProductReviews          DigitalProductReview[]           @relation("DigitalProductReviewBuyer")
   // #1499 — cancellation-policy versions this OWNER published, for the audit trail.
   publishedCancellationPolicies  CancellationPolicy[]             @relation("CancellationPolicyPublisher")
   collaborationsEnded            Collaborator[]                   @relation("CollaboratorEndedBy")
@@ -6006,9 +6007,12 @@ model DigitalProduct {
   createdAt           DateTime               @default(now()) @db.Timestamptz
   updatedAt           DateTime               @updatedAt @db.Timestamptz
 
-  assets    DigitalProductAsset[]
-  purchases DigitalProductPurchase[]
-  reports   DigitalProductReport[]
+  assets       DigitalProductAsset[]
+  sections     DigitalProductSection[]
+  priceChanges DigitalProductPriceChange[]
+  purchases    DigitalProductPurchase[]
+  reports      DigitalProductReport[]
+  reviews      DigitalProductReview[]
 
   @@index([consultantProfileId, status])
   @@index([organizationId])
@@ -6029,6 +6033,9 @@ model DigitalProductAsset {
   sizeBytes       BigInt
   // A video file's length in seconds.
   durationSeconds Int?
+  // The heading this file sits under; null lists it outside any section.
+  section         DigitalProductSection?    @relation(fields: [sectionId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  sectionId       String?
   order           Int                       @default(0)
   version         Int                       @default(1)
   status          DigitalProductAssetStatus @default(PENDING)
@@ -6046,6 +6053,34 @@ model DigitalProductAsset {
   @@unique([lineageId, version])
   @@index([productId, status, order])
   @@index([status, supersededAt])
+  @@index([sectionId])
+}
+
+// A heading that groups a product's files; a product without sections lists its files flat.
+model DigitalProductSection {
+  id        String         @id @default(cuid())
+  product   DigitalProduct @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productId String
+  title     String
+  order     Int            @default(0)
+  createdAt DateTime       @default(now()) @db.Timestamptz
+  updatedAt DateTime       @updatedAt @db.Timestamptz
+
+  assets DigitalProductAsset[]
+
+  @@index([productId, order])
+}
+
+// The price a published product took from a moment on: one row at each publish and at
+// each price change while published. The struck-through earlier price is read from these.
+model DigitalProductPriceChange {
+  id            String         @id @default(cuid())
+  product       DigitalProduct @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productId     String
+  pricePaise    BigInt
+  effectiveFrom DateTime       @default(now()) @db.Timestamptz
+
+  @@index([productId, effectiveFrom])
 }
 
 // One purchase attempt. Entitlement = a SUCCEEDED row for (productId, buyerId),
@@ -6071,10 +6106,15 @@ model DigitalProductPurchase {
   reconciledAt               DateTime?                    @db.Timestamptz
   // Set when the receipt is staged or deliberately skipped; null on a SUCCEEDED row means it is still owed.
   receiptStagedAt            DateTime?                    @db.Timestamptz
+  // How the buyer reached the seller, fixed when the order is created; null prices the sale at the marketplace rate.
+  attributionSource          PaymentAttributionSource?
+  // Set when the one review reminder is staged or deliberately skipped.
+  reviewReminderSentAt       DateTime?                    @db.Timestamptz
   createdAt                  DateTime                     @default(now()) @db.Timestamptz
   updatedAt                  DateTime                     @updatedAt @db.Timestamptz
 
   downloads DigitalProductDownload[]
+  review    DigitalProductReview?
 
   @@index([productId, buyerId, status])
   @@index([buyerId])
@@ -6108,6 +6148,59 @@ model DigitalProductReport {
 
   @@index([productId, resolvedAt])
   @@index([reporterId])
+}
+
+// A buyer's rating of a product they have opened: one per buyer and product, kept
+// through a refund and through the buyer's erasure.
+model DigitalProductReview {
+  id               String                  @id @default(cuid())
+  product          DigitalProduct          @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  productId        String
+  buyer            User                    @relation("DigitalProductReviewBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  buyerId          String
+  // The purchase that earned the review; null once erasure deletes a free claim.
+  purchase         DigitalProductPurchase? @relation(fields: [purchaseId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  purchaseId       String?                 @unique
+  // 1 to 5 (digital_product_review_rating_range).
+  rating           Int                     @db.SmallInt
+  body             String?                 @db.Text
+  // Version of the live rating and text; 1 means never edited. Allocates the revision numbers.
+  revisionNo       Int                     @default(1)
+  editedAt         DateTime?               @db.Timestamptz
+  // The seller's one reply. A reply staff removed stays on the row and cannot be rewritten.
+  replyBody        String?                 @db.Text
+  repliedAt        DateTime?               @db.Timestamptz
+  replyRemovedAt   DateTime?               @db.Timestamptz
+  // The seller's one report of this review, and when staff settled it.
+  reportReason     String?                 @db.Text
+  reportedAt       DateTime?               @db.Timestamptz
+  reportResolvedAt DateTime?               @db.Timestamptz
+  // Staff removal for a policy breach, always with a reason; public reads filter on null.
+  removedAt        DateTime?               @db.Timestamptz
+  removalReason    String?
+  createdAt        DateTime                @default(now()) @db.Timestamptz
+  updatedAt        DateTime                @updatedAt @db.Timestamptz
+
+  revisions DigitalProductReviewRevision[]
+
+  @@unique([productId, buyerId])
+  @@index([productId, removedAt, createdAt])
+  @@index([buyerId])
+  @@index([reportedAt, reportResolvedAt])
+}
+
+// One row per superseded version of a review, written in the edit's transaction.
+model DigitalProductReviewRevision {
+  id           String               @id @default(cuid())
+  review       DigitalProductReview @relation(fields: [reviewId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  reviewId     String
+  // The version this snapshot was, taken from DigitalProductReview.revisionNo.
+  revisionNo   Int
+  rating       Int                  @db.SmallInt
+  body         String?              @db.Text
+  supersededAt DateTime             @default(now()) @db.Timestamptz
+
+  @@unique([reviewId, revisionNo])
 }
 
 // A session recording: Stream's 14-day copy until the transfer job copies it to the
@@ -6595,6 +6688,66 @@ enum RefundStatus {
   SUCCEEDED // Refund completed successfully
   FAILED // Refund failed
   CANCELLED // Refund cancelled
+}
+
+/// A gateway capture no booking can take, held until an operator refunds it to its source.
+/// One row per gateway payment; its currency and amount never change (prisma/sql/check-constraints.sql).
+model ParkedCapture {
+  id               String              @id @default(uuid())
+  gatewayPaymentId String              @unique
+  /// Empty when the capture named no order.
+  gatewayOrderId   String
+  /// The booking order a capture not in INR named; null when no row names the capture.
+  paymentId        String?
+  reason           ParkedCaptureReason
+  /// The code the gateway reported, kept as sent; every amount on this row and its refunds is in its minor units.
+  currency         String
+  amountMinor      BigInt
+  /// What SUCCEEDED refunds returned; equals amountMinor exactly when the row is REFUNDED.
+  refundedMinor    BigInt              @default(0)
+  status           ParkedCaptureStatus @default(OPEN)
+  closedAt         DateTime?           @db.Timestamptz
+  /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
+  consoleAttempts  Int                 @default(0)
+  /// The console action that reserved the attempt in flight; its requests name it. Set only while REFUND_PENDING.
+  claimOpsActionId String?
+  /// What the reserved attempt refunds, fixed when it was reserved, so every retry sends the same body.
+  claimAmountMinor BigInt?
+  claimedAt        DateTime?           @db.Timestamptz
+  createdAt        DateTime            @default(now()) @db.Timestamptz
+  updatedAt        DateTime            @updatedAt @db.Timestamptz
+
+  refunds ParkedCaptureRefund[]
+
+  @@index([status, createdAt])
+  @@index([paymentId])
+}
+
+/// One gateway refund of a parked capture, whoever started it.
+model ParkedCaptureRefund {
+  id              String        @id @default(uuid())
+  parkedCaptureId String
+  parkedCapture   ParkedCapture @relation(fields: [parkedCaptureId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  gatewayRefundId String        @unique
+  amountMinor     BigInt
+  status          RefundStatus
+  /// The console action that asked for it; null for a refund made at the gateway dashboard.
+  opsActionId     String?
+  createdAt       DateTime      @default(now()) @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @db.Timestamptz
+
+  @@index([parkedCaptureId, status])
+}
+
+enum ParkedCaptureReason {
+  NO_MATCHING_ORDER
+  NOT_INR
+}
+
+enum ParkedCaptureStatus {
+  OPEN // the money is held; an operator can refund it
+  REFUND_PENDING // a refund is in flight at the gateway
+  REFUNDED // every unit captured went back; closed
 }
 
 model Dispute {

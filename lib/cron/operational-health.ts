@@ -33,6 +33,7 @@ const WATCHED_TARGETS: ReadonlySet<Target> = new Set<Target>([
   "sweep-verification",
   "reconcile-document-storage",
   "reconcile-digital-product-storage",
+  "remind-product-reviews",
   "drain-admin-run-requests",
 ]);
 
