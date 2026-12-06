@@ -17,6 +17,18 @@ const read = (relative: string): string =>
 const exists = (relative: string): boolean =>
   fs.existsSync(path.join(root, relative));
 
+function sourcesUnder(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(path.join(root, dir), {
+    withFileTypes: true,
+  })) {
+    const relative = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...sourcesUnder(relative));
+    else if (/\.(ts|mts|tsx)$/.test(entry.name)) out.push(relative);
+  }
+  return out;
+}
+
 describe("dead job layer stays deleted", () => {
   const scripts = (
     JSON.parse(read("package.json")) as { scripts: Record<string, string> }
@@ -44,5 +56,19 @@ describe("dead job layer stays deleted", () => {
 
   it("jobs/stream/transfer-recordings.ts is gone; the background function is the live path", () => {
     expect(exists("jobs/stream/transfer-recordings.ts")).toBe(false);
+  });
+
+  it("job-sentry keeps init and flush only", () => {
+    const source = read("lib/observability/job-sentry.ts");
+    expect(source).not.toMatch(/runJob|markStepFailed|GITHUB_OUTPUT/);
+    expect(source).toContain("export function initJobSentry");
+    expect(source).toContain("export async function flushJobSentry");
+  });
+
+  it("jobs/** has no direct-run tail", () => {
+    const offenders = sourcesUnder("jobs").filter((file) =>
+      /require\.main === module/.test(read(file)),
+    );
+    expect(offenders).toEqual([]);
   });
 });
