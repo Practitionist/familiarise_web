@@ -140,7 +140,7 @@ git diff --name-only --diff-filter=A origin/dev... | grep -E '(^|/)index\.tsx?$'
 # 4. The declaring file of a symbol (rule 1, 2.5). Replace <Symbol>; import from the file it prints.
 git grep -nE "^export (const|function|async function|class|type|interface|enum) <Symbol>\b" -- app lib components utils hooks actions schemas types providers jobs emails
 #    No output means it is exported through an `export { … }` list; search for the declaration instead:
-git grep -nE "(function|const|class) <Symbol>\b" -- app lib components utils hooks actions schemas types providers jobs emails
+git grep -nE "(function|const|class|interface|type|enum) <Symbol>\b" -- app lib components utils hooks actions schemas types providers jobs emails
 # 5. Bare baseUrl specifiers (2.6).
 git grep -nE "from ['\"](app|lib|components|types|utils|hooks|schemas|actions|providers|emails|jobs|assets)/" -- '*.ts' '*.tsx'
 # 6. Three or more ../ (2.7).

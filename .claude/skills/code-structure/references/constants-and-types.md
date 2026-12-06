@@ -80,7 +80,7 @@ import { DAY_MS } from "@/constants/time";
 
 1. **A constants or types file that client code imports reads no `process.env`** (other than `NEXT_PUBLIC_` values), and imports no Prisma client, vendor SDK or `server-only` module. Models with no imports at all: `lib/company.ts`, `lib/currency-codes.ts`, `lib/ui/tone.ts`.
 2. **A type-only import does not break client safety.** `lib/enterprise/audit-actions.ts` uses `import type` from `@prisma/client`.
-3. **Values that need a secret, an environment read or the database go in a file that starts with `import "server-only"`.** A client import of it then fails the build. Model: `lib/data/consultant-experience.ts`.
+3. **Values that need a secret, an environment read or the database go in a file that starts with `import "server-only"`.** A client import of it then fails the build. Exception: a module that a `tsx` script or harness under `scripts/`, `tests/` or `prisma/` imports, directly or through other modules, carries no marker, because outside Next.js the package throws when it loads. Model: `lib/data/consultant-experience.ts`.
 4. **When one topic needs both, split it into two files.** The client-safe file holds the constants and types; the server file imports them. Model: `lib/time/viewer-zone.ts` and `lib/time/viewer-zone-server.ts`.
 5. **Every file in `types/` and the planned `constants/` is client-safe.** This is entry rule 2.
 

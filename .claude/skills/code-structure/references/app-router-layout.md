@@ -33,7 +33,7 @@ What may sit next to a `page`, `layout` or `route` file, and how page URL segmen
 ## 5. Server and client files
 
 1. **`"use client"` is the first statement of the file** and sits on the smallest leaf that needs it.
-2. **A module that reads secrets, Prisma or a vendor SDK starts with `import "server-only"`.** A client import of it then fails the build.
+2. **A module that reads secrets, Prisma or a vendor SDK starts with `import "server-only"`.** A client import of it then fails the build. A module that a `tsx` script or harness imports is the exception; see `constants-and-types.md` section 6.
 3. **A file that client code imports holds no `process.env` read** other than `NEXT_PUBLIC_` values.
 
 ## 6. Verify

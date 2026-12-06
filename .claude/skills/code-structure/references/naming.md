@@ -53,8 +53,8 @@ Use the Prisma model names for domain words (appointment, occurrence, availabili
 ## 5. Verify
 
 ```bash
-# New .ts files whose name is not kebab-case (camelCase, PascalCase or snake_case).
-git diff --name-only --diff-filter=A origin/dev... -- '*.ts' | grep -vE '(^|/)[a-z0-9]+(-[a-z0-9]+)*(\.[a-z]+)*\.ts$'
+# New .ts files whose name is not kebab-case, or that use a dot suffix other than the ones in section 1.
+git diff --name-only --diff-filter=A origin/dev... -- '*.ts' | grep -vE '(^|/)[a-z0-9]+(-[a-z0-9]+)*(\.(action|config|d|test|db\.test))?\.ts$'
 
 # New hook files that are not use-x.ts.
 git diff --name-only --diff-filter=A origin/dev... | grep -E '/use[A-Z][A-Za-z0-9]*\.tsx?$'

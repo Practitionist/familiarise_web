@@ -66,18 +66,19 @@ Each rule is marked **Current** (a named helper already does it; use the helper)
 4. **Three helpers do not send `code` yet**: `parseRequestBody` on a schema failure (section 9), the 400s that `withIdempotency` answers itself, and `apiError` for an error that is not a `Refusal`. Do not copy their bodies into new code.
 5. **Status codes** — Current practice:
 
-| Status | Use                                                                                 |
-| ------ | ----------------------------------------------------------------------------------- |
-| 200    | Success with a body                                                                 |
-| 201    | A resource was created                                                              |
-| 204    | Success with no body                                                                |
-| 400    | The request failed parsing or schema validation                                     |
-| 401    | Not signed in                                                                       |
-| 403    | Signed in, not allowed                                                              |
-| 404    | No such resource, or not visible to this caller                                     |
-| 409    | The resource is in a state that refuses the operation (the default for a `Refusal`) |
-| 429    | Rate limited; send `Retry-After`                                                    |
-| 503    | Temporarily unable; send `Retry-After`                                              |
+| Status | Use                                                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | Success with a body                                                                                                             |
+| 201    | A resource was created                                                                                                          |
+| 204    | Success with no body                                                                                                            |
+| 400    | The request failed parsing or schema validation                                                                                 |
+| 401    | Not signed in                                                                                                                   |
+| 403    | Signed in, not allowed                                                                                                          |
+| 404    | No such resource, or not visible to this caller                                                                                 |
+| 409    | The resource is in a state that refuses the operation (the default for a `Refusal`)                                             |
+| 422    | Only where an existing contract uses it, such as a reused idempotency key (`IDEMPOTENCY_KEY_REUSED`). Not for schema validation |
+| 429    | Rate limited; send `Retry-After`                                                                                                |
+| 503    | Temporarily unable; send `Retry-After`                                                                                          |
 
 ## 7. Pagination
 
