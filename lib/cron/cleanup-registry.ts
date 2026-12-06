@@ -2799,7 +2799,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Orphaned top-up captures",
       description:
-        "Credit wallet top-ups whose capture never reached the wallet",
+        "Credit wallet top-ups whose capture never reached the wallet, at the amount the gateway captured",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2822,8 +2822,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           recredited: r.recredited,
           stillFailing: r.stillFailing,
+          parked: r.parked,
         }),
-        status: (r) => (r.stillFailing > 0 ? 207 : 200),
+        status: (r) => (r.stillFailing > 0 || r.parked > 0 ? 207 : 200),
         failureMessage: "Failed to sweep captured top-ups",
       }),
   },

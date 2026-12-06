@@ -72,7 +72,7 @@ WHERE status = 'PENDING' AND "providerPaymentId" IS NOT NULL
 ORDER BY "capturedAt" ASC LIMIT 25;
 ```
 
-**Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) re-runs the idempotent `confirmTopUp` for rows captured at least 5 minutes ago and at most 30 days ago. Run it by hand to skip the wait. The abandoned-top-up job never deletes a row with `capturedAt` set, so the money is not lost. **Verify:** `status = 'CONFIRMED'` and the wallet shows the credit. A `207` from the sweep means a top-up is still not credited; read the `errors` list. See [wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md).
+**Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) reads each row's order at Razorpay and re-runs the idempotent `confirmTopUp` at the captured amount for rows captured at least 5 minutes ago and at most 30 days ago, when the captured payment and amount match the row. Run it by hand to skip the wait. The abandoned-top-up job never deletes a row with `capturedAt` set, so the money is not lost. **Verify:** `status = 'CONFIRMED'` and the wallet shows the credit. A `207` from the sweep means a top-up is still not credited (read the `errors` list) or that a capture was parked because its amount differs from the authorised one (the `parked` count). A parked row is never credited and the sweep never selects it again; find it with `notes LIKE '%capture amount mismatch, parked%'` and resolve it by hand: refund the capture at Razorpay, or credit the wallet with `adjustWallet`. See [wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md).
 
 ## 3. A refund is not landing
 

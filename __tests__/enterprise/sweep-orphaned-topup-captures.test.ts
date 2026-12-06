@@ -3,22 +3,30 @@
  */
 
 /**
- * #785 (task #23) — captured-but-uncredited wallet top-up reconciler. Re-runs the
- * idempotent confirmTopUp for top-ups whose confirm/ledger post rolled back
- * (capturedAt + providerPaymentId set outside the tx, still PENDING or FAILED). Pins the
- * query shape + the recredit/already-confirmed/failure accounting.
+ * The captured-but-uncredited wallet top-up sweep credits only the payment and
+ * amount Razorpay captured; a mismatch is parked, audited and never credited.
  */
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { walletTopUp: { findMany: jest.fn() } },
+  default: {
+    walletTopUp: { findMany: jest.fn(), updateMany: jest.fn() },
+    billingAccount: { findUnique: jest.fn() },
+    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
+  },
 }));
 jest.mock("../../lib/api/organizations/wallet", () => ({
   confirmTopUp: jest.fn(),
+  parseMintedOrderId: jest.requireActual("../../lib/api/organizations/wallet")
+    .parseMintedOrderId,
+}));
+jest.mock("../../lib/payments/core/razorpay", () => ({
+  readRazorpayOrderHolding: jest.fn(),
+}));
+jest.mock("../../lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
 }));
 
-// #476 — the sweep cores are now wrapped in withCronLock; pass through so
-// these unit tests exercise the sweep logic, not the lock (covered in
-// with-cron-lock.test.ts).
+// Pass the lock through so these tests exercise the sweep, not the lock.
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
     fn(),
@@ -30,40 +38,76 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 
 import prisma from "../../lib/prisma";
 import { confirmTopUp } from "../../lib/api/organizations/wallet";
+import { readRazorpayOrderHolding } from "../../lib/payments/core/razorpay";
+import { reportSentryError } from "../../lib/observability/report";
 import { sweepOrphanedTopupCaptures } from "../../scripts/cleanup/sweep-orphaned-topup-captures";
 
-const mockFindMany = (
-  prisma as unknown as { walletTopUp: { findMany: jest.Mock } }
-).walletTopUp.findMany;
+const db = prisma as unknown as {
+  walletTopUp: { findMany: jest.Mock; updateMany: jest.Mock };
+  billingAccount: { findUnique: jest.Mock };
+  orgAuditLog: { create: jest.Mock };
+};
+const mockFindMany = db.walletTopUp.findMany;
+const mockUpdateMany = db.walletTopUp.updateMany;
+const mockAudit = db.orgAuditLog.create;
 const mockConfirm = confirmTopUp as jest.Mock;
+const mockHolding = readRazorpayOrderHolding as jest.Mock;
+const mockReport = reportSentryError as jest.Mock;
+
+const NOTES = "Top-up initiated by membership m1; razorpay_order=order_A1";
+const PARK_NOTE = "capture amount mismatch, parked";
 
 const orphan = (o: Record<string, unknown> = {}) => ({
+  id: "wt_1",
+  billingAccountId: "ba_1",
+  notes: NOTES,
   providerOrderId: "we_1",
   providerPaymentId: "pay_1",
   amountPaise: 50000,
   ...o,
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockHolding.mockResolvedValue({
+    kind: "captured",
+    paymentId: "pay_1",
+    amountPaise: 50000,
+  });
+  mockAudit.mockResolvedValue({});
+  db.billingAccount.findUnique.mockResolvedValue({ ownerOrgId: "org_1" });
+});
 
-describe("sweepOrphanedTopupCaptures (#785)", () => {
-  it("re-credits a captured-but-uncredited top-up via the idempotent confirm", async () => {
+describe("sweepOrphanedTopupCaptures", () => {
+  it("credits a capture of the recorded payment at the captured amount", async () => {
     mockFindMany.mockResolvedValue([orphan()]);
     mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
 
     const r = await sweepOrphanedTopupCaptures({ graceMinutes: 5 });
 
-    expect(r).toMatchObject({ scanned: 1, recredited: 1, stillFailing: 0 });
+    expect(r).toMatchObject({
+      scanned: 1,
+      recredited: 1,
+      stillFailing: 0,
+      parked: 0,
+    });
+    expect(mockHolding).toHaveBeenCalledWith("order_A1");
     expect(mockConfirm).toHaveBeenCalledWith(expect.anything(), {
       providerOrderId: "we_1",
       providerPaymentId: "pay_1",
       amountPaise: 50000,
     });
-    // query: PENDING or FAILED + captured (capturedAt range, which excludes null) + paid id
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+    // PENDING or FAILED, captured (the range excludes null), paid id, not parked.
     const where = mockFindMany.mock.calls[0][0].where;
     expect(where.status).toEqual({ in: ["PENDING", "FAILED"] });
     expect(where.providerPaymentId).toEqual({ not: null });
     expect(where.capturedAt).toHaveProperty("lt");
+    expect(where.OR).toEqual([
+      { notes: null },
+      { NOT: { notes: { contains: PARK_NOTE } } },
+    ]);
   });
 
   it("already-CONFIRMED (confirmed=false) is not counted as recredited", async () => {
@@ -90,6 +134,143 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
     mockFindMany.mockResolvedValue([]);
     const r = await sweepOrphanedTopupCaptures();
     expect(r).toMatchObject({ scanned: 0, recredited: 0 });
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
+
+  it("parks a capture whose amount differs from the authorised one and never credits it", async () => {
+    mockFindMany.mockResolvedValue([orphan({ amountPaise: 100000 })]);
+    mockHolding.mockResolvedValue({
+      kind: "captured",
+      paymentId: "pay_1",
+      amountPaise: 80000,
+    });
+    mockUpdateMany.mockResolvedValue({ count: 1 });
+    mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ parked: 1, recredited: 0, stillFailing: 0 });
+    const park = mockUpdateMany.mock.calls[0][0];
+    expect(park.where).toEqual({
+      id: "wt_1",
+      status: { in: ["PENDING", "FAILED"] },
+      providerPaymentId: "pay_1",
+      notes: NOTES,
+    });
+    expect(park.data.notes).toContain(PARK_NOTE);
+    expect(park.data.notes).toContain("80000");
+    expect(mockAudit).toHaveBeenCalledTimes(1);
+    expect(mockAudit.mock.calls[0][0].data).toMatchObject({
+      organizationId: "org_1",
+      category: "WALLET",
+      action: "WALLET_TOPUP",
+      details: { gatewayAmountPaise: 80000 },
+    });
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(r.errors[0]).toContain("we_1");
+  });
+
+  it("two mismatches in one run send one Sentry report", async () => {
+    mockFindMany.mockResolvedValue([
+      orphan({ amountPaise: 100000 }),
+      orphan({
+        id: "wt_2",
+        providerOrderId: "we_2",
+        providerPaymentId: "pay_2",
+        amountPaise: 100000,
+        notes: "razorpay_order=order_B2",
+      }),
+    ]);
+    mockHolding
+      .mockResolvedValueOnce({
+        kind: "captured",
+        paymentId: "pay_1",
+        amountPaise: 80000,
+      })
+      .mockResolvedValueOnce({
+        kind: "captured",
+        paymentId: "pay_2",
+        amountPaise: 70000,
+      });
+    mockUpdateMany.mockResolvedValue({ count: 1 });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r.parked).toBe(2);
+    expect(mockAudit).toHaveBeenCalledTimes(2);
+    expect(mockReport).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lost park compare-and-set counts as stillFailing and reports nothing", async () => {
+    mockFindMany.mockResolvedValue([orphan({ amountPaise: 100000 })]);
+    mockHolding.mockResolvedValue({
+      kind: "captured",
+      paymentId: "pay_1",
+      amountPaise: 80000,
+    });
+    mockUpdateMany.mockResolvedValue({ count: 0 });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r).toMatchObject({ stillFailing: 1, parked: 0, recredited: 0 });
+    expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockReport).not.toHaveBeenCalled();
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
+
+  it("a failed gateway read leaves the row for the next run", async () => {
+    mockFindMany.mockResolvedValue([orphan()]);
+    mockHolding.mockRejectedValue(new Error("ETIMEDOUT"));
+    mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r).toMatchObject({ stillFailing: 1, recredited: 0, parked: 0 });
+    expect(r.errors[0]).toContain("ETIMEDOUT");
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it.each([{ kind: "empty", onlyFailed: false }, { kind: "live" }])(
+    "an order holding no capture (%o) is never credited",
+    async (holding) => {
+      mockFindMany.mockResolvedValue([orphan()]);
+      mockHolding.mockResolvedValue(holding);
+      mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
+
+      const r = await sweepOrphanedTopupCaptures();
+
+      expect(r).toMatchObject({ stillFailing: 1, recredited: 0, parked: 0 });
+      expect(mockConfirm).not.toHaveBeenCalled();
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a capture of a different payment is never credited", async () => {
+    mockFindMany.mockResolvedValue([orphan()]);
+    mockHolding.mockResolvedValue({
+      kind: "captured",
+      paymentId: "pay_OTHER",
+      amountPaise: 50000,
+    });
+    mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r).toMatchObject({ stillFailing: 1, recredited: 0, parked: 0 });
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
+
+  it("a row with no minted order id is never read or credited", async () => {
+    mockFindMany.mockResolvedValue([orphan({ notes: null })]);
+    mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r).toMatchObject({ stillFailing: 1, recredited: 0, parked: 0 });
+    expect(mockHolding).not.toHaveBeenCalled();
     expect(mockConfirm).not.toHaveBeenCalled();
   });
 });

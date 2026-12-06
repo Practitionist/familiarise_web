@@ -1,25 +1,27 @@
 /**
- * Captured-but-uncredited wallet top-up reconciler (#785, task #23).
- *
- * confirmTopUp's body is a single $transaction (claim PENDING→CONFIRMED + wallet
- * credit + ledger post). If the ledger post fails the whole tx rolls back, so a
- * gateway-CAPTURED top-up reverts to PENDING and the gateway won't resend. Before
- * #785 the abandoned-cleanup cron then hard-deleted it, losing the org's money.
- *
- * confirmTopUp now stamps `capturedAt` + `providerPaymentId` OUTSIDE the tx, so a
- * captured-but-uncredited top-up keeps those even after a rollback. This job finds
- * those rows and re-runs the (idempotent) confirm to land the credit.
+ * Re-drives `confirmTopUp` for top-ups captured at the gateway but never credited,
+ * using the payment and amount Razorpay actually captured. A capture whose amount
+ * differs from the authorised one is parked: noted on the row, audited, never credited.
  */
 import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { confirmTopUp } from "@/lib/api/organizations/wallet";
+import {
+  confirmTopUp,
+  parseMintedOrderId,
+} from "@/lib/api/organizations/wallet";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { readRazorpayOrderHolding } from "@/lib/payments/core/razorpay";
+import { reportSentryError } from "@/lib/observability/report";
+import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 export interface TopupCaptureSweepResult {
   success: boolean;
   scanned: number;
   recredited: number;
   stillFailing: number;
+  /** Captures whose amount differs from the authorised one; never credited. */
+  parked: number;
   errors: string[];
 }
 
@@ -34,6 +36,9 @@ export interface TopupCaptureSweepOptions {
 const DEFAULT_GRACE_MINUTES = 5;
 const DEFAULT_MAX_AGE_HOURS = 720; // 30 days
 
+/** Row-note marker of a parked capture; the sweep never selects such a row again. */
+const CAPTURE_MISMATCH_NOTE = "capture amount mismatch, parked";
+
 /** Shared by the sweep's query and the ticker's idle probe. */
 function orphanedTopupCaptureWhere(
   captureBefore: Date,
@@ -44,6 +49,11 @@ function orphanedTopupCaptureWhere(
     status: { in: ["PENDING", "FAILED"] },
     providerPaymentId: { not: null },
     capturedAt: { lt: captureBefore, gte: tooOld },
+    // The explicit null arm keeps null-notes rows: SQL `NOT (NULL LIKE ...)` is NULL.
+    OR: [
+      { notes: null },
+      { NOT: { notes: { contains: CAPTURE_MISMATCH_NOTE } } },
+    ],
   };
 }
 
@@ -92,6 +102,9 @@ async function sweepOrphanedTopupCapturesUnlocked(
   const orphans = await prisma.walletTopUp.findMany({
     where: orphanedTopupCaptureWhere(captureBefore, tooOld),
     select: {
+      id: true,
+      billingAccountId: true,
+      notes: true,
       providerOrderId: true,
       providerPaymentId: true,
       amountPaise: true,
@@ -101,15 +114,54 @@ async function sweepOrphanedTopupCapturesUnlocked(
   });
 
   const errors: string[] = [];
+  const parkedOrders: string[] = [];
   let recredited = 0;
   let stillFailing = 0;
 
   for (const t of orphans) {
     try {
+      const orderId = parseMintedOrderId(t.notes);
+      if (!orderId) {
+        stillFailing++;
+        errors.push(
+          `${t.providerOrderId}: no minted order id; capture cannot be verified`,
+        );
+        continue;
+      }
+      // A failed read throws before any write, so the row waits for the next run.
+      const holding = await readRazorpayOrderHolding(orderId);
+      if (holding.kind !== "captured") {
+        stillFailing++;
+        errors.push(
+          `${t.providerOrderId}: order ${orderId} holds no capture (${holding.kind})`,
+        );
+        continue;
+      }
+      if (holding.paymentId !== t.providerPaymentId) {
+        stillFailing++;
+        errors.push(
+          `${t.providerOrderId}: captured payment ${holding.paymentId} is not the recorded ${t.providerPaymentId}`,
+        );
+        continue;
+      }
+      if (holding.amountPaise !== t.amountPaise) {
+        if (await parkMismatch(t, holding)) {
+          parkedOrders.push(t.providerOrderId);
+          errors.push(
+            `${t.providerOrderId}: captured ${holding.amountPaise} paise, authorised ${t.amountPaise}; parked`,
+          );
+        } else {
+          stillFailing++;
+          errors.push(
+            `${t.providerOrderId}: changed while parking a capture mismatch`,
+          );
+        }
+        continue;
+      }
       const result = await confirmTopUp(prisma, {
         providerOrderId: t.providerOrderId,
-        providerPaymentId: t.providerPaymentId!,
-        amountPaise: t.amountPaise,
+        providerPaymentId: holding.paymentId,
+        amountPaise: holding.amountPaise,
       });
       // confirmed=false ⇒ a concurrent path already CONFIRMED it (not stuck).
       if (result.confirmed) {
@@ -123,11 +175,82 @@ async function sweepOrphanedTopupCapturesUnlocked(
     }
   }
 
+  // A parked row leaves the sweep, so each mismatch is reported once, in one event per run.
+  if (parkedOrders.length > 0) {
+    reportSentryError(
+      new Error(
+        `sweep-orphaned-topup-captures: ${parkedOrders.length} captured top-up(s) parked on an amount mismatch`,
+      ),
+      {
+        subsystem: "payments",
+        tags: { job: "sweep-orphaned-topup-captures" },
+        extra: { orders: parkedOrders.slice(0, 10) },
+        fingerprint: ["sweep-orphaned-topup-captures", "amount-mismatch"],
+      },
+    );
+  }
+
   return {
     success: true,
     scanned: orphans.length,
     recredited,
     stillFailing,
+    parked: parkedOrders.length,
     errors,
   };
+}
+
+/** Notes the mismatch on the row (CAS on its notes) and audits it; false when the row changed. */
+async function parkMismatch(
+  t: {
+    id: string;
+    billingAccountId: string;
+    notes: string | null;
+    providerOrderId: string;
+    amountPaise: number;
+  },
+  holding: { paymentId: string; amountPaise: number },
+): Promise<boolean> {
+  const parked = await prisma.walletTopUp.updateMany({
+    where: {
+      id: t.id,
+      status: { in: ["PENDING", "FAILED"] },
+      providerPaymentId: holding.paymentId,
+      notes: t.notes,
+    },
+    data: {
+      notes: `${t.notes}; ${CAPTURE_MISMATCH_NOTE}: captured ${holding.amountPaise} paise as ${holding.paymentId}`,
+    },
+  });
+  if (parked.count !== 1) return false;
+
+  const account = await prisma.billingAccount.findUnique({
+    where: { id: t.billingAccountId },
+    select: { ownerOrgId: true },
+  });
+  if (account) {
+    await prisma.orgAuditLog
+      .create({
+        data: {
+          organizationId: account.ownerOrgId,
+          actorMembershipId: null,
+          category: "WALLET",
+          action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
+          description: `Top-up amount mismatch: ${formatCurrencyAmount(t.amountPaise, "INR")} expected, ${formatCurrencyAmount(holding.amountPaise, "INR")} charged`,
+          details: {
+            walletEntryOrderId: t.providerOrderId,
+            providerPaymentId: holding.paymentId,
+            authorizedAmountPaise: t.amountPaise,
+            gatewayAmountPaise: holding.amountPaise,
+          },
+        },
+      })
+      .catch((err) =>
+        console.error(
+          `[sweep-orphaned-topup-captures] Failed to write the mismatch audit row for ${t.providerOrderId}:`,
+          err,
+        ),
+      );
+  }
+  return true;
 }
