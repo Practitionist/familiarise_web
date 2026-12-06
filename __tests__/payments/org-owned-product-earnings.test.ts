@@ -361,3 +361,35 @@ describe("a consultant-owned product sale (unchanged)", () => {
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
 });
+
+describe("a consultant-owned product sale on an approved fee schedule", () => {
+  const schedule = (
+    tx as unknown as { platformFeeSchedule: { findFirst: jest.Mock } }
+  ).platformFeeSchedule.findFirst;
+
+  it("charges the own-link rate when the Payment is stamped OWN_LINK, else the marketplace rate", async () => {
+    schedule.mockResolvedValue({
+      id: "fs-approved",
+      marketplaceBps: 2000,
+      ownLinkBps: 1000,
+    });
+    for (const [source, feePaise] of [
+      ["OWN_LINK", 5_000],
+      ["MARKETPLACE", 10_000],
+    ] as const) {
+      created.consultant = [];
+      const sale = productSale({ consultantProfileId: AUTHOR });
+      await createEarningsFromPayment({
+        ...sale,
+        payment: { ...sale.payment, attributionSource: source },
+      });
+      expect(created.consultant).toEqual([
+        expect.objectContaining({
+          platformFeePaise: feePaise,
+          consultantSharePaise: 50_000 - feePaise,
+        }),
+      ]);
+    }
+    schedule.mockResolvedValue(null);
+  });
+});

@@ -22,6 +22,10 @@ jest.mock("../../utils/contentValidation", () =>
 jest.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
+// The editor container imports the product list, whose share link reads the session.
+jest.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { id: "user_1" } } }),
+}));
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
