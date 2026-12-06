@@ -11,13 +11,13 @@ This page opens with an executive summary of the problems, the experiments and t
 
 ### 1.1 Today
 
-The 81 scheduled targets (`TARGETS` in `lib/cron/schedule.ts`) run from one Netlify Scheduled Function, `netlify/functions/cron-tick.mts`. Every five minutes it POSTs the due jobs, at most 12 per tick (`MAX_TARGETS_PER_TICK` in `lib/cron/schedule.ts`). Most land on Netlify functions in Singapore, and six land on Netlify Background Functions. Correctness comes from four things: state as the outbox, `withCronLock` leases (one run per job name, `lib/cron/with-cron-lock.ts`), compare-and-swap status writes, and the Postgres constraints and triggers in `prisma/sql/`.
+About 80 scheduled targets (`TARGETS` in `lib/cron/schedule.ts` is the exact list) run from one Netlify Scheduled Function, `netlify/functions/cron-tick.mts`. Every five minutes it POSTs the due jobs. The schedule keeps every tick under 12 (`MAX_TARGETS_PER_TICK` in `lib/cron/schedule.ts`; a test checks every tick over 400 simulated days), and the ticker enforces no cap: `capToTick` only drops `reconcile-ledgers` when more than 12 targets are due. Most land on Netlify functions in Singapore, and six land on Netlify Background Functions. Correctness comes from four things: state as the outbox, `withCronLock` leases (one run per job name, `lib/cron/with-cron-lock.ts`), compare-and-swap status writes, and the Postgres constraints and triggers in `prisma/sql/`.
 
 ### 1.2 The problems, in order of impact
 
 1. **Distance to the database (MEASURED).** 62–64 ms per statement from Singapore to Mumbai, and about 700 ms of row-lock hold for a ten-statement transaction.
 2. **One database connection per function.** The database path saturates at about 300–500 concurrent users (issue #2466).
-3. **Ticker capacity.** At most 12 jobs per tick with hand-packed offsets, backed by about 2,000 lines of slicing and packing machinery ([page 16](./16-job-machinery-and-portability.md)).
+3. **Ticker capacity.** The schedule keeps every tick under 12 jobs only through hand-packed offsets, backed by about 2,000 lines of slicing and packing machinery ([page 16](./16-job-machinery-and-portability.md)).
 4. **Time limits.** Roughly 26–30 s for synchronous functions. Few jobs are long: typical p50 durations are 79–490 ms and the worst tick took 18.5 s.
 5. **RazorpayX needs a static IP**, which today means the F1 egress proxy (`RAZORPAYX_EGRESS_PROXY_URL`).
 

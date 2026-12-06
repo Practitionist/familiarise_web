@@ -28,8 +28,8 @@ The review read the code at `dev` `169a9e228`. The labels are:
 
 MEASURED from `lib/cron/schedule.ts`, `netlify/functions/cron-tick.mts`, `lib/cron/with-cron-lock.ts` and `lib/cron/cleanup-registry.ts`:
 
-- `TARGETS` holds 81 scheduled targets. Six of them go to Background Functions.
-- A simulation of 30 days of five-minute ticks gives 88,163 scheduled dispatches before idle skips, with 9, 10 or 11 targets due on every tick against the cap of 12 (`MAX_TARGETS_PER_TICK`).
+- `TARGETS` held 81 scheduled targets when this review was written; `dev` has since added `remind-product-reviews`, so it holds 82. Six of them go to Background Functions.
+- A simulation of 30 days of five-minute ticks gives 88,163 scheduled dispatches before idle skips, with 9, 10 or 11 targets due on every tick against the design bound of 12 (`MAX_TARGETS_PER_TICK`, a bound the schedule test checks and the ticker does not enforce).
 - 20 targets run every 15 minutes, 9 every 30, 2 every 10, 33 hourly and 17 less often.
 - Correctness does not come from the scheduler. It comes from the row's own status as the queue, the Postgres lease in `withCronLock`, compare-and-swap status writes and the constraints in `prisma/sql/`. All four work on any host.
 
