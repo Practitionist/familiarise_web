@@ -93,7 +93,12 @@ describe("leaving a class while a session is under way", () => {
       "u-1",
       NOW,
     );
-    expect(plan).toEqual({ amountPaise: 700_000, sessions: 7 });
+    expect(plan).toEqual({
+      amountPaise: 700_000,
+      sessions: 7,
+      // The session under way is forfeited, so the share is told it is delivered.
+      deliveredHeld: 1,
+    });
   });
 
   it("forfeits the session under way mid-series too", async () => {
@@ -107,7 +112,11 @@ describe("leaving a class while a session is under way", () => {
       "u-1",
       NOW,
     );
-    expect(plan).toEqual({ amountPaise: 300_000, sessions: 3 });
+    expect(plan).toEqual({
+      amountPaise: 300_000,
+      sessions: 3,
+      deliveredHeld: 5,
+    });
   });
 });
 

@@ -80,6 +80,7 @@ const archived = {
   category: "DOCUMENT",
   fileCount: 1,
   files: [],
+  sections: [],
   slug: "workbook-1a2b",
   title: "Workbook",
   subtitle: "Sub",

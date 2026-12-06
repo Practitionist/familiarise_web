@@ -15,6 +15,7 @@ import {
   OfferingInUseError,
   UNTOUCHED_EVENT,
 } from "@/lib/booking/offering-delete";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 
 export async function GET(
   request: NextRequest,
@@ -153,6 +154,7 @@ export async function PUT(
       },
     });
 
+    purgeProgramSurfaces();
     return NextResponse.json({ data: classData }, { status: 200 });
   } catch (error) {
     if (
@@ -245,6 +247,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Class not found" }, { status: 404 });
     }
 
+    purgeProgramSurfaces();
     return NextResponse.json({ data: classData }, { status: 200 });
   } catch (error) {
     const refusal = offeringDeleteRefusal(error);

@@ -576,9 +576,11 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
         },
         {
           name: "description",
-          kind: "textarea",
+          kind: "markdown",
           label: "Description",
           placeholder: "What is inside, who it is for and how to use it.",
+          description:
+            "Select text and press a button to format it. Buyers see bold, italics, headings, lists and links.",
           required: true,
           span: 6,
         },

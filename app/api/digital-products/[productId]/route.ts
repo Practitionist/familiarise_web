@@ -38,6 +38,7 @@ const OWNER_ASSET_SELECT = {
   sizeBytes: true,
   durationSeconds: true,
   order: true,
+  sectionId: true,
   version: true,
   status: true,
   rejectReason: true,
@@ -101,6 +102,11 @@ export async function GET(_request: Request, { params }: RouteParams) {
       takedownReason: true,
       publishedAt: true,
       archivedAt: true,
+      // The editor's sections; the public answer leaves them out.
+      sections: {
+        orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+        select: { id: true, title: true, order: true },
+      },
     },
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
@@ -155,6 +161,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const {
     takedownReason: _reason,
     archivedAt: _archived,
+    sections: _sections,
     ...listing
   } = product;
   return NextResponse.json({

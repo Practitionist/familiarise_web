@@ -23,6 +23,20 @@ export const AUTO_REFUNDED_PREFIX = "Auto-refunded:";
  */
 export const AUTO_REFUND_STUCK_PREFIX = "Auto-refund stuck:";
 
+/** The reason of a capture that landed after its hold was released: it is refunded and never booked. */
+export const HOLD_RELEASED_NOTE = "whose hold was already released";
+
+/** The refund a capture's marker says is on its way or done, read as the checkout replay reads it; null for none. */
+export function autoRefundMoneyState(
+  description: string | null,
+): "REFUND_PENDING" | "REFUNDED" | null {
+  if (description?.startsWith(AUTO_REFUND_PENDING_PREFIX)) {
+    return "REFUND_PENDING";
+  }
+  if (description?.startsWith(AUTO_REFUNDED_PREFIX)) return "REFUNDED";
+  return null;
+}
+
 /** A settled digital product sale: appointment-less by design, so never an orphan. */
 export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 

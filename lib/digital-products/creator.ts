@@ -391,7 +391,12 @@ export async function reservePendingAsset(params: {
                 lineageId,
                 status: "VERIFIED",
               },
-              select: { id: true, lineageId: true, order: true },
+              select: {
+                id: true,
+                lineageId: true,
+                order: true,
+                sectionId: true,
+              },
             })
           : null;
         if (replacesAssetId && !current) return { refusal: "NOT_FOUND" };
@@ -405,6 +410,8 @@ export async function reservePendingAsset(params: {
 
         let version = 1;
         let order: number;
+        // A replacement keeps the replaced file's place: its order and its section.
+        const sectionId = current?.sectionId ?? null;
         if (current) {
           const lineage = await tx.digitalProductAsset.aggregate({
             where: { lineageId: current.lineageId },
@@ -430,6 +437,7 @@ export async function reservePendingAsset(params: {
             mimeType,
             sizeBytes,
             order,
+            sectionId,
             version,
             status: "PENDING",
           },

@@ -317,6 +317,7 @@ async function webinarTrendingRankUncached(
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const plansForRanking = await prisma.webinarPlan.findMany({
+    relationLoadStrategy: "join",
     where,
     select: {
       id: true,
@@ -364,6 +365,7 @@ async function classTrendingRankUncached(
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const plansForRanking = await prisma.classPlan.findMany({
+    relationLoadStrategy: "join",
     where,
     select: {
       id: true,

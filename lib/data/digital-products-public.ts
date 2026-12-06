@@ -10,6 +10,7 @@ import {
   PUBLIC_PRODUCTS_TAG,
 } from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import {
   struckPriceAt,
   struckPriceOffer,
@@ -48,6 +49,8 @@ export interface PublicProductFile {
   sizeBytes: number;
   /** A video's length; null for any other file. */
   durationSeconds: number | null;
+  /** The section it is listed under; null for none. */
+  sectionId: string | null;
 }
 
 /** Who sells a product: its expert, or the organisation that owns it. */
@@ -67,6 +70,8 @@ export interface PublicProduct extends PublicProductCard {
   publishedAt: Date | null;
   creator: ProductSeller;
   files: PublicProductFile[];
+  /** Every section in order; the page shows only those holding a file. */
+  sections: ProductSectionHeading[];
 }
 
 const SELLER_SELECT = {
@@ -403,6 +408,7 @@ export const listProductTopics = unstable_cache(
   async (): Promise<ProductTopic[]> => {
     // One row per selling expert with a database count, so no product is left out.
     const experts = await prisma.consultantProfile.findMany({
+      relationLoadStrategy: "join",
       where: {
         deletedAt: null,
         digitalProducts: { some: digitalProductDiscoverableWhere() },
@@ -452,7 +458,12 @@ const PRODUCT_PAGE_SELECT = {
       mimeType: true,
       sizeBytes: true,
       durationSeconds: true,
+      sectionId: true,
     },
+  },
+  sections: {
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+    select: { id: true, title: true },
   },
   ...PRICE_HISTORY_SELECT,
 } as const satisfies Prisma.DigitalProductSelect;
@@ -487,6 +498,7 @@ async function toPublicProduct(
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
       durationSeconds: a.durationSeconds,
+      sectionId: a.sectionId,
     })),
     creator,
   };

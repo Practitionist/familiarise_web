@@ -1791,6 +1791,33 @@ ALTER TABLE "DigitalProductReview" ADD CONSTRAINT "digital_product_review_state"
       AND ("reportReason" IS NULL) = ("reportedAt" IS NULL)
       AND ("reportResolvedAt" IS NULL OR "reportedAt" IS NOT NULL));
 -- SPLIT
+-- A review's purchase is the reviewer's own purchase of the reviewed product. A review
+-- with no purchase (its free claim was erased) is not checked.
+DROP TRIGGER IF EXISTS digital_product_review_purchase_matches ON "DigitalProductReview";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_digital_product_review_purchase_matches() RETURNS trigger AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM "DigitalProductPurchase" p
+    WHERE p."id" = NEW."purchaseId"
+      AND p."buyerId" = NEW."buyerId"
+      AND p."productId" = NEW."productId"
+  ) THEN
+    RAISE EXCEPTION
+      'digital_product_review_purchase_matches: purchase % is not buyer % purchase of product %',
+      NEW."purchaseId", NEW."buyerId", NEW."productId"
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER digital_product_review_purchase_matches
+  BEFORE INSERT OR UPDATE OF "purchaseId", "buyerId", "productId" ON "DigitalProductReview"
+  FOR EACH ROW
+  WHEN (NEW."purchaseId" IS NOT NULL)
+  EXECUTE FUNCTION assert_digital_product_review_purchase_matches();
+-- SPLIT
 -- Notify-me rows exist only for group events; NOTIFIED and BOOKED carry their timestamps.
 ALTER TABLE "AppointmentWaitlist" DROP CONSTRAINT IF EXISTS "appointment_waitlist_plan_kind_chk";
 -- SPLIT

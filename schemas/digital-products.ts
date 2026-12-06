@@ -5,6 +5,7 @@ import {
 } from "@/lib/storage/multipart-contract";
 import {
   DIGITAL_PRODUCT_MAX_FILES,
+  DIGITAL_PRODUCT_MAX_SECTIONS,
   DIGITAL_PRODUCT_MAX_UPLOAD_BYTES,
   DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES,
   DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
@@ -136,6 +137,33 @@ export const reorderAssetsSchema = z
       }),
   })
   .strict();
+
+/** A section's title, for creating and renaming it. */
+export const productSectionTitleSchema = z
+  .object({ title: z.string().trim().min(1).max(120) })
+  .strict();
+export type ProductSectionTitleBody = z.infer<typeof productSectionTitleSchema>;
+
+export const reorderProductSectionsSchema = z
+  .object({
+    sectionIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(DIGITAL_PRODUCT_MAX_SECTIONS)
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: "Duplicate section ids",
+      }),
+  })
+  .strict();
+export type ReorderProductSectionsBody = z.infer<
+  typeof reorderProductSectionsSchema
+>;
+
+/** Puts a file in a section of its product, or in none. */
+export const moveAssetSectionSchema = z
+  .object({ sectionId: z.string().min(1).nullable() })
+  .strict();
+export type MoveAssetSectionBody = z.infer<typeof moveAssetSectionSchema>;
 
 export const reportDigitalProductSchema = z
   .object({ reason: z.string().trim().min(10).max(2000) })
