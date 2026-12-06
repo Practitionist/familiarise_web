@@ -39,6 +39,46 @@ export function purgeProgramSurfaces(): void {
   revalidateTag(PROGRAMS_TAG);
 }
 
+export type PlanSurfaceRef = {
+  consultantProfileId: string | null;
+  organizationId: string | null;
+};
+
+/**
+ * A class or webinar plan write: clears the Programs tag, the owning experts'
+ * pages and the hosting organisations' pages, which list the plan and cache by
+ * path. Pass every plan row the write touched (the old and the new owner of a
+ * reassignment). The org slug read runs here, after the commit, and a failed
+ * read still purges everything else.
+ */
+export async function purgePlanSurfaces(
+  plans: PlanSurfaceRef | readonly PlanSurfaceRef[],
+): Promise<void> {
+  purgeProgramSurfaces();
+  const list: readonly PlanSurfaceRef[] = Array.isArray(plans)
+    ? plans
+    : [plans as PlanSurfaceRef];
+  for (const id of new Set(list.map((p) => p.consultantProfileId))) {
+    if (id) revalidatePath(`${EXPERTS_DIRECTORY}/${id}`);
+  }
+  const orgIds = [
+    ...new Set(list.map((p) => p.organizationId).filter(Boolean)),
+  ] as string[];
+  if (orgIds.length === 0) return;
+  // Loaded lazily so the client bundle that imports this module never pulls the database client.
+  const orgs = await import("@/lib/prisma")
+    .then(({ default: prisma }) =>
+      prisma.organization.findMany({
+        where: { id: { in: orgIds } },
+        select: { slug: true },
+      }),
+    )
+    .catch(() => []);
+  for (const { slug } of orgs) {
+    revalidatePath(`${ORGANISATIONS_DIRECTORY}/${slug}`);
+  }
+}
+
 /**
  * A consultant entered, left, or changed on the public surfaces — verification
  * flips, profile-content edits, soft/hard delete.
