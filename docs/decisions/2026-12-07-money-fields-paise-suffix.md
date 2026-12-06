@@ -20,19 +20,19 @@ The new name is the old name plus `Paise`, with two exceptions that drop the old
 
 ### The 30 fields
 
-| Model                                                               | Fields (old name, new name is old name + `Paise`)                   |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `Payment`                                                           | `amount`, `originalAmount`, `taxAmount`                             |
-| `ConsultantEarnings`                                                | `grossAmount`, `refundedShareAmount`                                |
-| `ConsultantPayout`                                                  | `amount`, `tdsDeducted`, `netAmount`                                |
-| `TDSRecord`                                                         | `cumulativeAmountCredited`, `tdsDeducted`                           |
-| `ConsultationPlan`, `SubscriptionPlan`, `WebinarPlan`, `ClassPlan`  | `price` (four models)                                               |
-| `BillingAccount`                                                    | `walletBalance`, `creditLimit`                                      |
-| `DiscountCode`                                                      | `maxDiscount`                                                       |
-| `ReferralCode`                                                      | `referrerReward`, `refereeReward`, `totalEarned`                    |
-| `Referral`                                                          | `referrerRewardAmount`, `refereeRewardAmount`                       |
-| `ReferralCredit`                                                    | `amount`, `usedAmount`, `remainingAmount`                           |
-| `ReferralCreditUsage`                                               | `amount`, `originalAmount`, `restoredAmount`                        |
+| Model                                                                | Fields (old name, new name is old name + `Paise`)                                        |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `Payment`                                                            | `amount`, `originalAmount`, `taxAmount`                                                  |
+| `ConsultantEarnings`                                                 | `grossAmount`, `refundedShareAmount`                                                     |
+| `ConsultantPayout`                                                   | `amount`, `tdsDeducted`, `netAmount`                                                     |
+| `TDSRecord`                                                          | `cumulativeAmountCredited`, `tdsDeducted`                                                |
+| `ConsultationPlan`, `SubscriptionPlan`, `WebinarPlan`, `ClassPlan`   | `price` (four models)                                                                    |
+| `BillingAccount`                                                     | `walletBalance`, `creditLimit`                                                           |
+| `DiscountCode`                                                       | `maxDiscount`                                                                            |
+| `ReferralCode`                                                       | `referrerReward`, `refereeReward`, `totalEarned`                                         |
+| `Referral`                                                           | `referrerRewardAmount`, `refereeRewardAmount`                                            |
+| `ReferralCredit`                                                     | `amount`, `usedAmount`, `remainingAmount`                                                |
+| `ReferralCreditUsage`                                                | `amount`, `originalAmount`, `restoredAmount`                                             |
 | `SubscriptionPlan`, `PlatformPricingConfig` (the two `InPaise` ones) | `trialPriceInPaise` to `trialPricePaise`, `minTrialPriceInPaise` to `minTrialPricePaise` |
 
 That is 28 fields from the brief plus the two trial fields.
@@ -66,12 +66,12 @@ A field that reaches the browser or the mobile app under a renamed model field i
 
 ## Alternatives not chosen
 
-| Alternative                              | Why it was rejected                                                                                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Keep `amount`                            | The same word names a gateway figure in rupees or paise depending on the vendor; the "₹NaN" and 100-times defects came from exactly this ambiguity.         |
-| Suffix `InPaise`                         | Longer, and the repository already had 90 fields ending `Paise`; two suffixes in one schema would keep the question alive.                                  |
-| Keep the JSON keys stable (map in the data layer) | It leaves two names for one number for the life of the code, and the mobile repository would read a name the model never declares. The owner chose one name end to end. |
-| Rename the column too                    | It needs `ALTER … RENAME` on a database that `dev`, previews and the `prod` deployment share, which breaks running code during the deploy. The data is mock, so the rename waits for the cutover rebuild. |
+| Alternative                                       | Why it was rejected                                                                                                                                                                                       |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep `amount`                                     | The same word names a gateway figure in rupees or paise depending on the vendor; the "₹NaN" and 100-times defects came from exactly this ambiguity.                                                       |
+| Suffix `InPaise`                                  | Longer, and the repository already had 90 fields ending `Paise`; two suffixes in one schema would keep the question alive.                                                                                |
+| Keep the JSON keys stable (map in the data layer) | It leaves two names for one number for the life of the code, and the mobile repository would read a name the model never declares. The owner chose one name end to end.                                   |
+| Rename the column too                             | It needs `ALTER … RENAME` on a database that `dev`, previews and the `prod` deployment share, which breaks running code during the deploy. The data is mock, so the rename waits for the cutover rebuild. |
 
 ## Deprecated & Superseded Approaches
 

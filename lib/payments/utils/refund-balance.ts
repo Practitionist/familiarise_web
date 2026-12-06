@@ -39,7 +39,7 @@ export function isPaymentEntitled(payment: {
   amountPaise: number;
   refunds: RefundLike[];
 }): boolean {
-  return refundedPaise(payment.refunds) < payment.amount;
+  return refundedPaise(payment.refunds) < payment.amountPaise;
 }
 
 /** A refund that moved or is moving value back; FAILED/CANCELLED never did. */
@@ -80,12 +80,12 @@ export function isFullyRefundedPurchase(
 ): boolean {
   const bought = payments.filter(
     (payment) =>
-      payment.amount > 0 || isFreeCreditIntent(payment.paymentIntent),
+      payment.amountPaise > 0 || isFreeCreditIntent(payment.paymentIntent),
   );
   return (
     bought.length > 0 &&
     bought.every((payment) =>
-      payment.amount > 0
+      payment.amountPaise > 0
         ? !isPaymentEntitled(payment)
         : payment.refunds.some(
             (refund) =>

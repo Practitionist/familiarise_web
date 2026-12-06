@@ -108,7 +108,11 @@ async function endedOrderTx(
     },
     select: {
       payment: {
-        select: { paymentIntent: true, amountPaise: true, originalAmount: true },
+        select: {
+          paymentIntent: true,
+          amountPaise: true,
+          originalAmount: true,
+        },
       },
     },
   });
@@ -768,7 +772,11 @@ export async function removalRejoinPathTx(
     select: {
       removedByUserId: true,
       payment: {
-        select: { paymentIntent: true, amountPaise: true, originalAmount: true },
+        select: {
+          paymentIntent: true,
+          amountPaise: true,
+          originalAmount: true,
+        },
       },
       appointment: {
         select: {

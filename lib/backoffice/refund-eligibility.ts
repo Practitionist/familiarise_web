@@ -25,7 +25,7 @@ import { OpsRefusal } from "./ops-refusal-error";
 export const REFUND_DOOR_SELECT = {
   paymentStatus: true,
   paymentIntent: true,
-  amount: true,
+  amountPaise: true,
   originalAmount: true,
   ...REFUNDABLE_BALANCE_SELECT,
   creditUsages: { select: { amount: true } },
@@ -60,12 +60,12 @@ const INACTIVE_DISPUTES: ReadonlySet<string> = new Set(
 export function isDiscountFreeBooking(
   p: Pick<
     RefundDoorPayment,
-    "paymentIntent" | "amount" | "originalAmount" | "creditUsages"
+    "paymentIntent" | "amountPaise" | "originalAmount" | "creditUsages"
   >,
 ): boolean {
   return (
     fundingRailForIntent(p.paymentIntent) === "CREDITS" &&
-    Number(p.amount) === 0 &&
+    Number(p.amountPaise) === 0 &&
     Number(p.originalAmount) > 0 &&
     p.creditUsages.length === 0
   );
@@ -87,7 +87,7 @@ export function refundDoorRefusal(
     if (
       isPriceFreePayment({
         paymentIntent: p.paymentIntent,
-        amountPaise: Number(p.amount),
+        amountPaise: Number(p.amountPaise),
         listPricePaise: Number(p.originalAmount),
       })
     ) {
@@ -117,7 +117,7 @@ export function refundDoorRefusal(
         }
       : null;
   }
-  if (refundableBalancePaise(Number(p.amount), p) <= 0) {
+  if (refundableBalancePaise(Number(p.amountPaise), p) <= 0) {
     return {
       code: "ALREADY_FULLY_REFUNDED",
       message: "Nothing is left to refund on this payment.",

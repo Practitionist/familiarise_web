@@ -580,7 +580,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     const result = await createApprovalPaymentIntent(mintParams());
 
     expect(result.paymentIntentId).toBe("order_new");
-    expect(result.amount).toBe(TAXED_PLAN_PAISE);
+    expect(result.amountPaise).toBe(TAXED_PLAN_PAISE);
     expect(mockedPaymentCreate).not.toHaveBeenCalled();
     const [{ where, data }] = mockedPaymentUpdate.mock.calls[0];
     // CodeRabbit r2 — the pre-read's status and intent ride the WHERE.
@@ -897,7 +897,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
 
     const result = await createApprovalPaymentIntent(mintParams());
 
-    expect(result.amount).toBe(118_000);
+    expect(result.amountPaise).toBe(118_000);
     const created = mockedPaymentCreate.mock.calls[0][0].data;
     expect(created).toMatchObject({
       amount: 118_000,

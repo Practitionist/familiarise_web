@@ -66,7 +66,11 @@ export async function readBookingOps(
           user: { select: { id: true, name: true } },
           removedByUserId: true,
           payment: {
-            select: { paymentIntent: true, amountPaise: true, originalAmount: true },
+            select: {
+              paymentIntent: true,
+              amountPaise: true,
+              originalAmount: true,
+            },
           },
         },
       },
@@ -117,7 +121,7 @@ export async function readBookingOps(
     payments: appt.payment.map((p) => ({
       id: p.id,
       status: p.paymentStatus,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       currency: p.currency,
       // Only settled refunds read as refunded; PENDING is still in flight.
       refundedPaise: sumRefunds(p.refunds, "SUCCEEDED"),

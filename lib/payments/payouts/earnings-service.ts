@@ -101,7 +101,7 @@ interface OrgEarningsSummary {
 // Decimal as number); the raw Payment model type still says bigint/Decimal.
 type PaymentRow = Omit<
   Payment,
-  | "amount"
+  | "amountPaise"
   | "originalAmount"
   | "taxAmount"
   | "exchangeRateAtCheckout"
@@ -1669,7 +1669,7 @@ async function resolveBookingJournalDebits(
     );
     pushDebit({ kind: "PLATFORM_PROMO" }, tallied.promo);
   } else {
-    pushDebit(gatewayCashAccount(), payment.amount);
+    pushDebit(gatewayCashAccount(), payment.amountPaise);
   }
 
   const fundingDebitTotal = debits.reduce((s, d) => s + d.amountPaise, 0);
@@ -1836,7 +1836,7 @@ async function postBookingLedgerJournal(
       hasWalletSurcharge,
     });
     const postings = [...debits, ...credits];
-    if (!bookingNeedsJournal(payment.amount, postings.length)) return;
+    if (!bookingNeedsJournal(payment.amountPaise, postings.length)) return;
     await postLedgerTxn(tx, {
       idempotencyKey: `booking:${payment.id}`,
       kind: "BOOKING",

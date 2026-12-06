@@ -28,7 +28,7 @@ export function seatCarriesMoney(payment: SeatMoney | null): boolean {
     !!payment &&
     !isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
+      amountPaise: Number(payment.amountPaise),
       listPricePaise: Number(payment.originalAmount ?? 0),
     })
   );

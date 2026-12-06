@@ -33,7 +33,7 @@ export async function tombstonePriorIntent(
 ): Promise<void> {
   const tombstone = await tx.payment.create({
     data: {
-      amountPaise: prior.amount,
+      amountPaise: prior.amountPaise,
       originalAmount: prior.originalAmount,
       taxAmount: prior.taxAmount,
       gstRegime: prior.gstRegime,
@@ -54,12 +54,12 @@ export async function tombstonePriorIntent(
     where: { paymentId: prior.id },
     data: { paymentId: tombstone.id },
   });
-  if (moved.count === 0 && prior.amount > 0) {
+  if (moved.count === 0 && prior.amountPaise > 0) {
     await tx.paymentLeg.create({
       data: {
         paymentId: tombstone.id,
         source: "CARD",
-        amountPaise: prior.amount,
+        amountPaise: prior.amountPaise,
         sourceRef: prior.paymentIntent,
       },
     });

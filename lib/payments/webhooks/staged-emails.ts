@@ -364,7 +364,7 @@ export async function stageBookedEmails(
 export interface PaymentFailedInput {
   id: string;
   appointmentId: string | null;
-  amount: number;
+  amountPaise: number;
   currency: string;
   user: { email: string | null; name: string | null };
   /** The gateway's reason (a code or its prose), never the plan description. */
@@ -433,7 +433,7 @@ export async function preparePaymentFailedEmail(
       name: payment.user.name || "User",
       consultantName,
       appointmentType,
-      amount: payment.amount,
+      amount: payment.amountPaise,
       currency: payment.currency,
       retryUrl,
       failureReason: sentence(failureReasonLabel(payment.failureReason)),

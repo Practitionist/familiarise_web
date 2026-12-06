@@ -263,11 +263,10 @@ async function run() {
         // Leg 2 mutates or finally cleans up the shared fixture.
         leg1Result = await pollWebhookProcessed(expectedEventId, 30);
       }
-      check(
-        "Leg 1 webhook settled before cleanup",
-        leg1Result.processed,
-        { orderId: leg1.paymentIntent, error: leg1Result.error },
-      );
+      check("Leg 1 webhook settled before cleanup", leg1Result.processed, {
+        orderId: leg1.paymentIntent,
+        error: leg1Result.error,
+      });
       if (leg1Result.processed) {
         const finalStatus = await pollPaymentTerminal(leg1.paymentId);
         check("leg1: payment never stays PENDING", finalStatus !== "PENDING", {

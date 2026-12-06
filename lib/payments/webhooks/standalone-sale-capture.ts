@@ -220,7 +220,7 @@ async function stageExistingCaptureRefund(
   }
   await postUnappliedReceipt(tx, {
     paymentId: existing.id,
-    capturedPaise: existing.amount,
+    capturedPaise: existing.amountPaise,
   });
   return {
     kind: "refund",

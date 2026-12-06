@@ -45,7 +45,12 @@ export async function GET(
       purchaseOrder: true,
       contract: { select: { id: true, status: true } },
       billedPayments: {
-        select: { id: true, amountPaise: true, currency: true, createdAt: true },
+        select: {
+          id: true,
+          amountPaise: true,
+          currency: true,
+          createdAt: true,
+        },
       },
       payment: true,
       // #1527 / #1836 — the org Billing detail sheet lists lines and the

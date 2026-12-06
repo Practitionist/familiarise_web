@@ -146,7 +146,10 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
       overageHeld(parent.id),
     );
 
-    await handleOverageMemberSuccess(side!.paymentIntent, Number(side!.amountPaise));
+    await handleOverageMemberSuccess(
+      side!.paymentIntent,
+      Number(side!.amountPaise),
+    );
 
     expect((await earningsOf(parent.id))[0]).toMatchObject(released);
   });
@@ -182,7 +185,10 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
       ...overageHeld(parent.id),
       holdUntil,
     });
-    await handleOverageMemberSuccess(side!.paymentIntent, Number(side!.amountPaise));
+    await handleOverageMemberSuccess(
+      side!.paymentIntent,
+      Number(side!.amountPaise),
+    );
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...released,
       holdUntil,
@@ -328,7 +334,10 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
   await prisma.$transaction((tx) =>
     settleSubscriptionCycle(tx, { appointmentId, now: new Date() }),
   );
-  await handleOverageMemberSuccess(side!.paymentIntent, Number(side!.amountPaise));
+  await handleOverageMemberSuccess(
+    side!.paymentIntent,
+    Number(side!.amountPaise),
+  );
 
   for (const tranche of await earningsOf(parent.id)) {
     expect(tranche).toMatchObject(released);
@@ -376,7 +385,10 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
     );
 
     await scheduleSecondCycle(appointmentId, host.consultantProfileId);
-    await handleOverageMemberSuccess(side!.paymentIntent, Number(side!.amountPaise));
+    await handleOverageMemberSuccess(
+      side!.paymentIntent,
+      Number(side!.amountPaise),
+    );
 
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...released,

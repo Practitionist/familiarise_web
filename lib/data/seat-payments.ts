@@ -51,11 +51,11 @@ export async function readSeatPayments(
   return Array.from(seatPaymentsByUser(rows).values()).map((p) => ({
     userId: p.userId,
     paymentStatus: paymentDisplayStatus(p),
-    amount: p.amount.toString(),
+    amountPaise: p.amountPaise.toString(),
     currency: p.currency,
     priceFree: isPriceFreePayment({
       paymentIntent: p.paymentIntent,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmount),
     }),
   }));

@@ -8,7 +8,10 @@ import fs from "fs";
 import path from "path";
 
 const root = path.join(__dirname, "..", "..");
-const schema = fs.readFileSync(path.join(root, "prisma", "schema.prisma"), "utf8");
+const schema = fs.readFileSync(
+  path.join(root, "prisma", "schema.prisma"),
+  "utf8",
+);
 const client = fs.readFileSync(
   path.join(root, "lib", "prisma-extensions.ts"),
   "utf8",

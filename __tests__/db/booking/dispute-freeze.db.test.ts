@@ -743,7 +743,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
           disputeId: plan.disputeId,
           amountPaise: Number(row.amountPaise),
           paymentId: row.paymentId,
-          payment: { amount: PRICE },
+          payment: { amountPaise: PRICE },
         },
         settledPaise,
       );

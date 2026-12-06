@@ -198,7 +198,7 @@ it("the closed-order arm reaches the order however many older closed orders othe
   const buyer = await seedSeatBuyer();
   const leftBehind = Array.from({ length: 60 }, (_, i) => ({
     id: `closed-left-behind-${seat0}-${i}`,
-    amount: BigInt(0),
+    amountPaise: BigInt(0),
     originalAmount: BigInt(0),
     paymentMethod: "card",
     paymentIntent: `order_left_behind_${seat0}_${i}`,

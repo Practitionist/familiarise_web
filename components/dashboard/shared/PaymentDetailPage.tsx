@@ -180,7 +180,7 @@ export function PaymentDetailPage({
             <div>
               <Label className="text-muted-foreground">Amount</Label>
               <p className="text-2xl font-bold text-foreground">
-                {formatCurrencyAmount(payment.amount, payment.currency)}
+                {formatCurrencyAmount(payment.amountPaise, payment.currency)}
               </p>
             </div>
             <div>

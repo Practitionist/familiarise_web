@@ -136,8 +136,8 @@ export async function createConsultantEarnings(): Promise<void> {
       // the same shape (and idempotencyKey) createEarningsFromPayment posts,
       // so a fresh seed reconciles with earningsPaymentsWithoutBookingTxn == 0
       // and zero EARNINGS_LEDGER_DRIFT. Seeded payments carry no PaymentLegs →
-      // legacy CASH funding of payment.amount; the DISCOUNT plug absorbs the
-      // seeded discount gap (gross + tax − amount), mirroring the service.
+      // legacy CASH funding of payment.amountPaise; the DISCOUNT plug absorbs the
+      // seeded discount gap (gross + tax − amountPaise), mirroring the service.
       // One tx — a row without its journal (or vice versa) would be drift.
       const taxPaise = payment.taxAmount ?? 0;
       const fundingPaise = payment.amountPaise;

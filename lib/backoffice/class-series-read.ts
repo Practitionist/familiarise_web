@@ -122,7 +122,7 @@ function seatValuePaise(
   rail: string | null,
 ): number {
   if (!pay) return 0;
-  if (rail !== "CREDITS") return Number(pay.amount);
+  if (rail !== "CREDITS") return Number(pay.amountPaise);
   return pay.creditUsages.reduce((s, u) => s + Number(u.originalAmount), 0);
 }
 

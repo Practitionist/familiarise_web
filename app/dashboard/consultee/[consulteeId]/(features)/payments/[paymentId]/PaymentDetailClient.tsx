@@ -37,7 +37,7 @@ function chargeFacts(detail: ConsulteePaymentDetail, money: Money) {
       ? [
           {
             label: neverCharged(detail) ? "Would have been" : "Amount",
-            value: money(row.amount),
+            value: money(row.amountPaise),
             hint:
               row.taxAmount > 0
                 ? `Includes ${money(row.taxAmount)} GST`

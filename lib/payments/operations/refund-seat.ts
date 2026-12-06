@@ -106,7 +106,11 @@ export async function settleRefundSeatTx(
       paymentId: true,
       metadata: true,
       payment: {
-        select: { amountPaise: true, userId: true, ...REFUNDABLE_BALANCE_SELECT },
+        select: {
+          amountPaise: true,
+          userId: true,
+          ...REFUNDABLE_BALANCE_SELECT,
+        },
       },
     },
   });

@@ -657,7 +657,10 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         where: { id: paymentId },
         select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
       });
-      const balance = refundableBalancePaise(Number(payment.amountPaise), payment);
+      const balance = refundableBalancePaise(
+        Number(payment.amountPaise),
+        payment,
+      );
       if (handPaise > balance) throw new Error("more than the balance");
       const settled = await settleOwedByHand(tx, paymentId, {
         kind: "amount",

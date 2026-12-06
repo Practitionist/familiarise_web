@@ -115,7 +115,7 @@ function isPriceFreeSeat(p: {
 }): boolean {
   return isPriceFreePayment({
     paymentIntent: p.paymentIntent,
-    amountPaise: Number(p.amount),
+    amountPaise: Number(p.amountPaise),
     listPricePaise: Number(p.originalAmount),
   });
 }
@@ -1054,7 +1054,7 @@ function sizeReleasedSeatFrom(
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
   const { refundPaise: unitsPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,
-    amountPaise: payment.amount,
+    amountPaise: payment.amountPaise,
     joinedAt,
     sessionsPurchased: seat?.sessionsPurchased,
     releasedAt: args.releasedAt,
@@ -1076,12 +1076,15 @@ function sizeReleasedSeatFrom(
       metadata,
       status,
     }));
-  const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
+  const balancePaise = refundableBalancePaise(
+    Number(payment.amountPaise),
+    payment,
+  );
   // With nothing delivered the share is the balance, whatever an earlier refund paid for.
   const nothingDelivered = delivered === 0;
   // The same balance the share is stamped on, so a dispute still waiting for its figure does not hide the question.
   if (
-    owedBalancePaise(Number(payment.amount), payment) > 0 &&
+    owedBalancePaise(Number(payment.amountPaise), payment) > 0 &&
     !nothingDelivered &&
     !refunds.every(purposeRecorded)
   ) {
@@ -1191,8 +1194,8 @@ async function classEndSharesTx(
       0,
     );
     const owedPaise = Math.min(
-      Number(classEndRefundPaise(ledger, payment.amount)) - paid,
-      owedBalancePaise(Number(payment.amount), balances),
+      Number(classEndRefundPaise(ledger, payment.amountPaise)) - paid,
+      owedBalancePaise(Number(payment.amountPaise), balances),
     );
     if (owedPaise <= 0) {
       shares.set(payment.id, { kind: "none" });
@@ -1202,7 +1205,10 @@ async function classEndSharesTx(
         ...seat,
         owedPaise,
         live,
-        balancePaise: refundableBalancePaise(Number(payment.amount), balances),
+        balancePaise: refundableBalancePaise(
+          Number(payment.amountPaise),
+          balances,
+        ),
       });
     } else {
       shares.set(payment.id, { kind: "owe", amountPaise: owedPaise });

@@ -219,7 +219,7 @@ function subscriptionSessionPrice(
     sessionsTotal: number | null;
     subscriptionPlan: { totalSessions: number; price: number } | null;
   },
-  orgPayment: { amount: number; originalAmount: number | null },
+  orgPayment: { amountPaise: number; originalAmount: number | null },
 ): SubscriptionSessionPrice {
   const totalPlanSessions = Math.max(
     1,
@@ -227,7 +227,7 @@ function subscriptionSessionPrice(
       subscription.subscriptionPlan?.totalSessions ??
       1,
   );
-  const basePaymentAmount = orgPayment.originalAmount ?? orgPayment.amount;
+  const basePaymentAmount = orgPayment.originalAmount ?? orgPayment.amountPaise;
   let unitPaise = Math.round(basePaymentAmount / totalPlanSessions);
   const planPricePaise = subscription.subscriptionPlan?.price ?? 0;
   if (unitPaise <= 0 && planPricePaise > 0) {

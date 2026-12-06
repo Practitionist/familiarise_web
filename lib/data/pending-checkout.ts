@@ -158,7 +158,7 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
     promoFeeBps: input.promoFeeBps,
   });
   const currentTotalPaise = rederived.amount;
-  if (currentTotalPaise !== input.amount) {
+  if (currentTotalPaise !== input.amountPaise) {
     quoteStaleReason ??= "TAX_CHANGED";
   }
 
@@ -248,12 +248,15 @@ export async function readPendingCheckout(args: {
   // amount = base − discount + GST − credits, so the discount is what is left.
   const discountPaise = Math.max(
     0,
-    payment.originalAmount + payment.taxAmount - creditsPaise - payment.amountPaise,
+    payment.originalAmount +
+      payment.taxAmount -
+      creditsPaise -
+      payment.amountPaise,
   );
 
   const { currentTotalPaise, quoteStaleReason } = await resolveQuoteFreshness({
     paymentStatus: payment.paymentStatus,
-    amount: payment.amountPaise,
+    amountPaise: payment.amountPaise,
     originalAmount: payment.originalAmount,
     buyerCountry: payment.buyerCountry,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),

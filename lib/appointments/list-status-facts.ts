@@ -104,7 +104,7 @@ export function listStatusFacts(
 > {
   const payments = appointment?.payment ?? [];
   const charged = payments.filter(
-    (p) => p.paymentStatus === "SUCCEEDED" && Number(p.amount ?? 0) > 0,
+    (p) => p.paymentStatus === "SUCCEEDED" && Number(p.amountPaise ?? 0) > 0,
   );
   const landed = charged.flatMap((p) => p.refunds ?? []);
   const refundedPaise = landed.reduce((t, r) => t + Number(r.amountPaise), 0);

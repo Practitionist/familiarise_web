@@ -1139,7 +1139,7 @@ type MemberOverageEventRow = {
   settledAt: Date | null;
   payment: {
     paymentStatus: string;
-    amount: number;
+    amountPaise: number;
     parentPaymentId: string | null;
     organizationId: string | null;
   } | null;
@@ -1160,7 +1160,7 @@ function inspectOverageEventLedgerState(
   const flag = (
     note: string,
     expected = ev.marginalPaise,
-    actual = ev.payment?.amount ?? 0,
+    actual = ev.payment?.amountPaise ?? 0,
   ) =>
     findings.push({
       kind: "OVERAGE_SETTLEMENT_MISMATCH",
@@ -1184,7 +1184,7 @@ function inspectOverageEventLedgerState(
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (ev.payment.amount !== ev.marginalPaise) {
+    } else if (ev.payment.amountPaise !== ev.marginalPaise) {
       flag("Side-payment amount diverges from the event's marginalPaise.");
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");

@@ -466,7 +466,7 @@ export function CaseWorkspace({
             <span className="inline-flex items-center gap-1.5">
               <span className="font-medium text-foreground">
                 {formatCurrencyAmount(
-                  data.payment.amount,
+                  data.payment.amountPaise,
                   data.payment.currency,
                 )}
               </span>

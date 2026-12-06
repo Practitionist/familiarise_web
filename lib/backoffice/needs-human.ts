@@ -654,7 +654,9 @@ export async function topUpStatuses(
     const unpaid = still.get(ref) ?? 0;
     const owed = Math.min(
       unpaid,
-      payment ? refundableBalancePaise(Number(payment.amountPaise), payment) : 0,
+      payment
+        ? refundableBalancePaise(Number(payment.amountPaise), payment)
+        : 0,
     );
     const older =
       payment?.refundOwedKey === t.heldKey && payment.refundOwedPaise !== null

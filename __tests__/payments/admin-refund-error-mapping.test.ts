@@ -86,7 +86,7 @@ const opsLog = jest.fn(async (_a: unknown) => ({ id: "ops_1" }));
 const doorPayment = jest.fn(async (_a: unknown): Promise<unknown> => ({
   paymentStatus: "SUCCEEDED",
   paymentIntent: "order_card_1",
-  amount: 250_000,
+  amountPaise: 250_000,
   originalAmount: 250_000,
   refunds: [],
   disputes: [],
@@ -201,7 +201,7 @@ describe("the door's own guards", () => {
     doorPayment.mockResolvedValueOnce({
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_seat_1",
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 0,
       refunds: [],
       disputes: [],
@@ -220,7 +220,7 @@ describe("the door's own guards", () => {
     doorPayment.mockResolvedValueOnce({
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_discount_1",
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 250_000,
       refunds: [],
       disputes: [],
@@ -395,7 +395,7 @@ describe("the credits rail's door rule", () => {
   const credit = (over: Record<string, unknown>) => ({
     paymentStatus: "SUCCEEDED" as const,
     paymentIntent: "free_1",
-    amount: 0,
+    amountPaise: 0,
     originalAmount: 50_000,
     refunds: [] as { amountPaise: number; status: string }[],
     disputes: [],

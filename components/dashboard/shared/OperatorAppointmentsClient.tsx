@@ -543,7 +543,7 @@ export function OperatorAppointmentsClient({
                                 {appointment.payment && !appointment.free && (
                                   <span>
                                     {formatCurrency(
-                                      appointment.payment.amount,
+                                      appointment.payment.amountPaise,
                                       appointment.payment.currency,
                                     )}{" "}
                                     •{" "}
@@ -730,7 +730,7 @@ export function OperatorAppointmentsClient({
                       <div>
                         <p className="text-lg font-bold">
                           {formatCurrency(
-                            selectedAppointment.payment.amount,
+                            selectedAppointment.payment.amountPaise,
                             selectedAppointment.payment.currency,
                           )}
                         </p>

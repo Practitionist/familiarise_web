@@ -302,7 +302,7 @@ async function settleProductSale(
       });
     }
     payment = await settleOrderPayment(tx, orderPayment, {
-      amount: chargedPaise,
+      amountPaise: chargedPaise,
       originalAmount: charge.originalAmount,
       taxAmount: charge.taxAmount,
       gstRegime: charge.gstRegime,
@@ -318,7 +318,7 @@ async function settleProductSale(
       data: {
         userId: purchase.buyerId,
         appointmentId: null,
-        amount: chargedPaise,
+        amountPaise: chargedPaise,
         originalAmount: charge.originalAmount,
         taxAmount: charge.taxAmount,
         gstRegime: charge.gstRegime,

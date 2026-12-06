@@ -388,7 +388,8 @@ async function stampSettledParentRefunds(
   const owedOf = ({ payment, seat }: Held) =>
     Math.min(
       Math.floor(
-        payment.amountPaise / settledParentSessions(occ, seat.sessionsPurchased),
+        payment.amountPaise /
+          settledParentSessions(occ, seat.sessionsPurchased),
       ),
       owedBalancePaise(payment.amountPaise, payment),
     );

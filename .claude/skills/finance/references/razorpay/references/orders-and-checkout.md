@@ -119,7 +119,7 @@ if (
 ### Why Signature Verification Alone Is Not Enough
 
 1. **The signature covers only `(order_id, payment_id)`** — it says nothing about the captured `amount`, `notes`, or whether the payment is `"captured"` vs still `"authorized"`.
-2. Therefore, `/api/checkout/verify-signature` fetches the authoritative payment from Razorpay (`await razorpayClient.payments.fetch(razorpay_payment_id)`), parses it through `razorpayFetchedPaymentSchema`, verifies `gatewayPayment.status === "captured"`, and passes `gatewayPayment.amount` and `gatewayPayment.notes` into `routeCapturedPayment`.
+2. Therefore, `/api/checkout/verify-signature` fetches the authoritative payment from Razorpay (`await razorpayClient.payments.fetch(razorpay_payment_id)`), parses it through `razorpayFetchedPaymentSchema`, verifies `gatewayPayment.status === "captured"`, and passes `gatewayPayment.amountPaise` and `gatewayPayment.notes` into `routeCapturedPayment`.
 3. Inside `handlePaymentSuccess`, the **capture-amount parity check** verifies that `capturedAmountPaise === payment.amount` before confirming the booking or crediting any wallet/invoice.
 
 ---

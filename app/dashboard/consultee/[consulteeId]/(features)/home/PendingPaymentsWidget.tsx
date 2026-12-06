@@ -111,7 +111,7 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
-          amount: payment.amount,
+          amountPaise: payment.amount,
           currency: payment.currency || "INR",
           createdAt: payment.approvedAt,
           expiresAt: payment.expiresAt,

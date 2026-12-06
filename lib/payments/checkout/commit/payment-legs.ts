@@ -82,7 +82,7 @@ export async function settleCheckoutLegs(
   tx: Tx,
   input: CheckoutCommitInput,
   carried: {
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
   },
 ) {
   const { userId, mintedOrder, isOrgSponsoredPayment } = input;

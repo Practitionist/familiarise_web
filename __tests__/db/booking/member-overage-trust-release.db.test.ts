@@ -92,7 +92,7 @@ async function seedTrustParkedParent() {
     select: { id: true },
   });
   const side = await seedUnpaidMemberOverage(
-    { id: parent.id, amount: Number(parent.amountPaise) },
+    { id: parent.id, amountPaise: Number(parent.amountPaise) },
     buyer.userId,
   );
   return {

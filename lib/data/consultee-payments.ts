@@ -365,7 +365,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
-    amount: p.amount,
+    amountPaise: p.amountPaise,
     taxAmount: p.taxAmount,
     currency: p.currency,
     createdAt: p.createdAt,
@@ -419,7 +419,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   };
   return {
     id: p.id,
-    amount: p.amount,
+    amountPaise: p.amountPaise,
     originalAmount: p.originalAmount,
     taxAmount: p.taxAmount,
     currency: p.currency,
@@ -496,7 +496,12 @@ export async function readConsulteePayments(args: {
         include: {
           credit: { select: { source: true } },
           payment: {
-            select: { id: true, amountPaise: true, currency: true, createdAt: true },
+            select: {
+              id: true,
+              amountPaise: true,
+              currency: true,
+              createdAt: true,
+            },
           },
         },
         orderBy: { createdAt: "desc" },

@@ -1494,7 +1494,7 @@ export async function handleDisputeCreated(
               tx,
               {
                 ...existingDispute,
-                payment: { amount: payment.amountPaise },
+                payment: { amountPaise: payment.amountPaise },
               },
               mapDisputeStatus(status),
               options?.amountDeductedPaise ?? null,
@@ -1572,7 +1572,7 @@ export async function handleDisputeCreated(
                 disputeId,
                 amountPaise: amount,
                 paymentId: payment.id,
-                payment: { amount: payment.amountPaise },
+                payment: { amountPaise: payment.amountPaise },
               },
               created.status,
               deducted,
@@ -1969,7 +1969,7 @@ export interface DisputeSettlementInput {
   disputeId: string;
   amountPaise: number;
   paymentId: string;
-  payment: { amount: number };
+  payment: { amountPaise: number };
 }
 
 export interface LostDisputeSettlement {
@@ -2078,11 +2078,11 @@ export async function settleLostDispute(
 
   // Floored per share on integers; a loss of the whole payment takes the whole share.
   const lostShareOf = (sharePaise: number): number =>
-    dispute.payment.amount > 0
+    dispute.payment.amountPaise > 0
       ? prorate(
           sharePaise,
-          Math.min(lostPaise, dispute.payment.amount),
-          dispute.payment.amount,
+          Math.min(lostPaise, dispute.payment.amountPaise),
+          dispute.payment.amountPaise,
         )
       : sharePaise;
 
@@ -2136,7 +2136,7 @@ export async function settleLostDispute(
         consultantProfileId: earning.consultantProfileId,
         earningsId: earning.id,
         refundAmountPaise: lostPaise,
-        paymentAmountPaise: dispute.payment.amount,
+        paymentAmountPaise: dispute.payment.amountPaise,
       });
     }
 

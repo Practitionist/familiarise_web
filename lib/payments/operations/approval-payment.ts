@@ -99,7 +99,7 @@ export interface ApprovalPaymentResult {
   paymentId: string;
   checkoutUrl: string;
   /** What the buyer is charged: list price plus GST (#1583 C-P0-01). */
-  amount: number;
+  amountPaise: number;
   currency: Currency;
   /** When the pay-link stops being payable; what the client is told. */
   expiresAt: Date;
@@ -365,7 +365,7 @@ export async function createApprovalPaymentIntent(
     const consumerStateCode =
       buyerCountry === "IN" && savedState.success ? savedState.data : null;
     const {
-      amount,
+      amountPaise: amount,
       originalAmount,
       taxAmount,
       isInternational,
@@ -407,7 +407,7 @@ export async function createApprovalPaymentIntent(
         }
         remintIntoPaymentId = existingPayment.id;
       } else if (
-        existingPayment.amount !== amount ||
+        existingPayment.amountPaise !== amount ||
         existingPayment.originalAmount !== originalAmount ||
         existingPayment.taxAmount !== taxAmount ||
         existingPayment.isInternational !== isInternational ||
@@ -431,7 +431,7 @@ export async function createApprovalPaymentIntent(
           paymentIntentId: existingPayment.paymentIntent,
           paymentId: existingPayment.id,
           checkoutUrl: existingPayment.paymentIntent,
-          amount: existingPayment.amount,
+          amountPaise: existingPayment.amountPaise,
           currency: existingPayment.currency,
           expiresAt:
             existingPayment.expiresAt ??
@@ -450,7 +450,7 @@ export async function createApprovalPaymentIntent(
     const description = `Payment for ${params.appointmentType.toLowerCase()} - ${plan.title}`;
     const preMintIntent = `${PRE_MINT_INTENT_PREFIX}${globalThis.crypto.randomUUID()}`;
     const pricing = {
-      amount,
+      amountPaise: amount,
       originalAmount,
       taxAmount,
       buyerCountry,
@@ -576,7 +576,7 @@ export async function createApprovalPaymentIntent(
       paymentIntentId: paymentResponse.id,
       paymentId,
       checkoutUrl: paymentResponse.client_secret,
-      amount,
+      amountPaise: amount,
       currency,
       expiresAt: holdExpiresAt,
     };
@@ -591,7 +591,7 @@ export async function createApprovalPaymentIntent(
 
 /** The figures a pre-mint row is written with, before its gateway order exists. */
 interface PreMintFields {
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
   buyerCountry: string;
@@ -626,7 +626,7 @@ async function createPreMintRow(
         data: {
           // `amount` carries GST like checkout; `originalAmount` stays the list
           // price, which is what earnings read as the base.
-          amountPaise: fields.amount,
+          amountPaise: fields.amountPaise,
           originalAmount: fields.originalAmount,
           taxAmount: fields.taxAmount,
           buyerCountry: fields.buyerCountry,
@@ -653,7 +653,7 @@ async function createPreMintRow(
           legs: {
             create: {
               source: "CARD",
-              amountPaise: fields.amount,
+              amountPaise: fields.amountPaise,
               sourceRef: fields.preMintIntent,
             },
           },
@@ -702,7 +702,7 @@ async function claimRowForRemint(
         paymentIntent: fields.preMintIntent,
         paymentStatus: PaymentStatus.PENDING,
         expiresAt: fields.holdExpiresAt,
-        amountPaise: fields.amount,
+        amountPaise: fields.amountPaise,
         originalAmount: fields.originalAmount,
         taxAmount: fields.taxAmount,
         buyerCountry: fields.buyerCountry,
@@ -766,7 +766,7 @@ async function claimRowForRemint(
       data: {
         paymentId: existing.id,
         source: "CARD",
-        amountPaise: fields.amount,
+        amountPaise: fields.amountPaise,
         sourceRef: fields.preMintIntent,
       },
     });
@@ -799,7 +799,7 @@ async function claimRowForRemint(
         paymentIntentId: fresh.paymentIntent,
         paymentId: fresh.id,
         checkoutUrl: fresh.paymentIntent,
-        amount: fresh.amountPaise,
+        amountPaise: fresh.amountPaise,
         currency: fresh.currency,
         expiresAt: fresh.expiresAt ?? fields.holdExpiresAt,
       },
@@ -833,7 +833,7 @@ async function expirePreMintRow(
 /** The taxed figure and its parts, derived exactly as checkout derives them. */
 interface ApprovalAmount {
   /** Charged to the buyer: list price plus tax. */
-  amount: number;
+  amountPaise: number;
   /** The list price, before tax — the consultant's earnings base. */
   originalAmount: number;
   taxAmount: number;
@@ -870,7 +870,11 @@ async function priceWithTax(
 ): Promise<
   Pick<
     ApprovalAmount,
-    "amount" | "originalAmount" | "taxAmount" | "isInternational" | "gstRegime"
+    | "amountPaise"
+    | "originalAmount"
+    | "taxAmount"
+    | "isInternational"
+    | "gstRegime"
   >
 > {
   const derived = await deriveCheckoutAmount({
@@ -883,7 +887,7 @@ async function priceWithTax(
     ),
   });
   return {
-    amount: derived.amount,
+    amountPaise: derived.amount,
     originalAmount: derived.originalAmount,
     taxAmount: derived.taxAmount,
     isInternational: derived.isInternational,
@@ -1125,7 +1129,7 @@ const EXISTING_PAYMENT_SELECT = {
   gatewayPaymentId: true,
   discountCodeId: true,
   paymentGateway: true,
-  amount: true,
+  amountPaise: true,
   originalAmount: true,
   taxAmount: true,
   isInternational: true,

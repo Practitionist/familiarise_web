@@ -229,7 +229,7 @@ export function releasedSeatOwedPaise(args: {
       args.undeliveredPaise -
         args.sessionsOwedPaise -
         (args.lessReturnedPaise ?? 0),
-      owedBalancePaise(Number(payment.amount), payment) -
+      owedBalancePaise(Number(payment.amountPaise), payment) -
         (args.unsentOwedPaise ?? 0),
     ),
   );

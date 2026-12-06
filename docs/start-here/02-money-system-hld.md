@@ -109,7 +109,7 @@ Four doors converge on `routeCapturedPayment()`, which picks the rail from the a
 
 ## 6. Payment legs and the funding-sum trigger
 
-A `Payment` is funded by `PaymentLeg` rows with source `CARD`, `WALLET`, `REFERRAL_CREDIT`, `INVOICE_ACCRUAL`, `OVERAGE_INVOICE_ACCRUAL`, `LICENSE`, and the two negative `*_REVERSAL` sources. The deferred constraint trigger `payment_legs_sum_to_amount` (`prisma/sql/payment-legs-triggers.sql`) rejects at COMMIT any payment whose non-reversal legs, excluding `REFERRAL_CREDIT` and `LICENSE`, do not sum to `Payment.amount`, or whose reversal exceeds its original sibling. Because Postgres enforces it, no application sweep re-verifies it. See [payment legs](../finance/20-ledger/03-payment-legs.md).
+A `Payment` is funded by `PaymentLeg` rows with source `CARD`, `WALLET`, `REFERRAL_CREDIT`, `INVOICE_ACCRUAL`, `OVERAGE_INVOICE_ACCRUAL`, `LICENSE`, and the two negative `*_REVERSAL` sources. The deferred constraint trigger `payment_legs_sum_to_amount` (`prisma/sql/payment-legs-triggers.sql`) rejects at COMMIT any payment whose non-reversal legs, excluding `REFERRAL_CREDIT` and `LICENSE`, do not sum to `Payment.amountPaise`, or whose reversal exceeds its original sibling. Because Postgres enforces it, no application sweep re-verifies it. See [payment legs](../finance/20-ledger/03-payment-legs.md).
 
 ## 7. The double-entry ledger
 

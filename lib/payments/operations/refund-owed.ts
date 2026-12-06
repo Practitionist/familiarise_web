@@ -861,7 +861,8 @@ async function topUpOwedPaise(
     select: { id: true },
   });
   const left =
-    owedBalancePaise(Number(payment.amountPaise), payment) - (sent ? 0 : held.paise);
+    owedBalancePaise(Number(payment.amountPaise), payment) -
+    (sent ? 0 : held.paise);
   return Math.max(0, Math.min(marker.amountPaise ?? left, left));
 }
 

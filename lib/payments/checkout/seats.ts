@@ -219,7 +219,8 @@ export function priorSeatStanding(prior: PriorSeatPayment): PriorSeatStanding {
     0,
   );
   // A zero-amount seat has no refund rows, so only a priced seat can read as refunded.
-  if (prior.amountPaise > 0 && refundedPaise >= prior.amountPaise) return "REFUNDED";
+  if (prior.amountPaise > 0 && refundedPaise >= prior.amountPaise)
+    return "REFUNDED";
   if (!released) return "ALREADY_REGISTERED";
   // Only a price-free seat left by its holder revives in place; its payment stays as it was.
   const priceFree =

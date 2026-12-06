@@ -90,7 +90,7 @@ const commit = (priced: Priced, request: CheckoutInput = checkout) =>
       isOrgSponsoredPayment: false,
       priced,
     } as unknown as CheckoutCommitInput,
-    { payment: { id: "pay-new", amount: priced.amount, expiresAt: null } },
+    { payment: { id: "pay-new", amountPaise: priced.amount, expiresAt: null } },
   );
 
 /** Prices the order with the code as `atPricing`, then stores `change` before the commit. */

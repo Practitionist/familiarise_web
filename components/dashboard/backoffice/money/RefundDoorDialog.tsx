@@ -117,7 +117,7 @@ export function RefundDoorDialog({
 
   const copy = COPY[door];
   const p = payment.data;
-  const remainder = p ? refundableBalancePaise(Number(p.amount), p) : null;
+  const remainder = p ? refundableBalancePaise(Number(p.amountPaise), p) : null;
   const money = (paise: number) =>
     formatCurrencyAmount(paise, p?.currency ?? "INR");
   const num = Number(value);
@@ -236,7 +236,7 @@ export function RefundDoorDialog({
         <p className="text-sm">
           Still refundable:{" "}
           <span className="font-medium tabular-nums">{money(remainder)}</span>{" "}
-          of {money(Number(p?.amount ?? 0))}
+          of {money(Number(p?.amountPaise ?? 0))}
         </p>
       )}
       {door !== "credits" && p?.digitalProductPurchase && (

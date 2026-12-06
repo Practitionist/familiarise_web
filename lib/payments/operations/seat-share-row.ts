@@ -267,7 +267,7 @@ export function paymentMoney(payment: {
     bankFigurePaise: disputes
       .filter((d) => !disputeAwaitsFigure(d))
       .reduce((sum, d) => sum + disputeReturnedPaise(d), 0),
-    balancePaise: refundableBalancePaise(Number(payment.amount), {
+    balancePaise: refundableBalancePaise(Number(payment.amountPaise), {
       refunds,
       disputes,
     }),

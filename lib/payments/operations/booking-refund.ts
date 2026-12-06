@@ -1428,7 +1428,8 @@ async function refundInternalFundedPayment(
           select: { amountPaise: true },
         });
         const refundable =
-          payment.amountPaise - priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
+          payment.amountPaise -
+          priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
         if (refundable <= 0) {
           throw new RefundValidationError(
             `Payment ${payment.id} has no refundable balance`,

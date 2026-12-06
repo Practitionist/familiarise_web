@@ -39,20 +39,22 @@ export function refundedPaise(row: Pick<SeatPaymentRow, "refunds">): number {
 
 /** Full refund wins over partial; only a captured payment can read as refunded. */
 export function paymentDisplayStatus(
-  row: Pick<SeatPaymentRow, "paymentStatus" | "amount" | "refunds">,
+  row: Pick<SeatPaymentRow, "paymentStatus" | "amountPaise" | "refunds">,
 ): PaymentDisplayStatus {
   const refunded = refundedPaise(row);
   if (row.paymentStatus === "SUCCEEDED" && refunded > 0) {
-    return refunded >= Number(row.amount) ? "REFUNDED" : "PARTIALLY_REFUNDED";
+    return refunded >= Number(row.amountPaise)
+      ? "REFUNDED"
+      : "PARTIALLY_REFUNDED";
   }
   return row.paymentStatus as PaymentDisplayStatus;
 }
 
 /** What the platform still holds of the row after refunds. */
 export function netPaise(
-  row: Pick<SeatPaymentRow, "amount" | "refunds">,
+  row: Pick<SeatPaymentRow, "amountPaise" | "refunds">,
 ): number {
-  return Math.max(0, Number(row.amount) - refundedPaise(row));
+  return Math.max(0, Number(row.amountPaise) - refundedPaise(row));
 }
 
 /** Money is in and stayed in: the row that answers "did this seat pay". */
@@ -139,11 +141,11 @@ export function summarizeSeatPayments(
 
 /** A seat's payment badge; a settled seat that cost nothing reads "Free", not "Paid". */
 export function seatPaymentBadge(
-  row: Pick<SeatPaymentRow, "paymentStatus" | "amount"> &
+  row: Pick<SeatPaymentRow, "paymentStatus" | "amountPaise"> &
     Partial<Pick<SeatPaymentRow, "refunds">>,
 ): StatusBadgeStyle {
   const status = paymentDisplayStatus({ ...row, refunds: row.refunds ?? [] });
-  if (status === "SUCCEEDED" && Number(row.amount) === 0) {
+  if (status === "SUCCEEDED" && Number(row.amountPaise) === 0) {
     return { label: "Free", ...toneClass("neutral") };
   }
   return paymentStatusBadge(status);

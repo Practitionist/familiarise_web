@@ -250,7 +250,7 @@ class TraceCollector {
 
 const PAYMENT_SELECT = {
   id: true,
-  amount: true,
+  amountPaise: true,
   currency: true,
   paymentStatus: true,
   paymentGateway: true,
@@ -365,7 +365,7 @@ async function readRootPayments(
 }
 
 function paymentRows(p: RootPayment): TraceRow[] {
-  const money = { amountPaise: p.amount, currency: p.currency };
+  const money = { amountPaise: p.amountPaise, currency: p.currency };
   return [
     ...makeRow("payment", p.id, "created", p.createdAt, {
       status: "Created",

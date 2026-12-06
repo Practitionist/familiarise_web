@@ -46,13 +46,14 @@ function paidReplayOutcome(row: {
   const refundedPaise = row.refunds
     .filter((r) => r.status === "SUCCEEDED")
     .reduce((sum, r) => sum + r.amountPaise, 0);
-  if (row.amount > 0 && refundedPaise >= row.amount) return "refunded";
+  if (row.amountPaise > 0 && refundedPaise >= row.amountPaise)
+    return "refunded";
   const live =
     row.appointment !== null &&
     row.appointment.deletedAt === null &&
     row.appointment.participants.length > 0;
   if (live) return "booked";
-  if (row.amount <= 0) return "ended";
+  if (row.amountPaise <= 0) return "ended";
   if (
     row.refundOwedKey !== null ||
     row.refunds.some((r) => r.status === "PENDING")
@@ -142,7 +143,7 @@ export async function replayByIdempotencyKey(
   if (existing.paymentStatus === "SUCCEEDED") {
     const outcome = paidReplayOutcome({
       ...existing,
-      amount: Number(existing.amountPaise),
+      amountPaise: Number(existing.amountPaise),
     });
     if (outcome !== "booked") {
       return NextResponse.json(

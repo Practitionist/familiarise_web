@@ -575,7 +575,7 @@ function deriveMoney(
   const coPayLine =
     coPay.length > 0
       ? ` + ${money(
-          coPay.reduce((s, x) => s + Number(x.amount), 0),
+          coPay.reduce((s, x) => s + Number(x.amountPaise), 0),
           coPay[0].currency,
         )} co-pay`
       : "";
@@ -607,12 +607,12 @@ function deriveMoney(
         ? build(
             "DISPUTED",
             "Under review",
-            `${money(paid.amount, paid.currency)} · under review by your bank · ${when}`,
+            `${money(paid.amountPaise, paid.currency)} · under review by your bank · ${when}`,
           )
         : build(
             "DISPUTED",
             "Disputed",
-            `${money(paid.amount, paid.currency)} · disputed · ${when}`,
+            `${money(paid.amountPaise, paid.currency)} · disputed · ${when}`,
           );
     }
     // Refunds: the same rule the seat roster and the Payments API use (#1627).
@@ -620,7 +620,7 @@ function deriveMoney(
     // gone, #1752); a partial one, settled or in flight, leaves it standing.
     const shown = paymentDisplayStatus({
       paymentStatus: "SUCCEEDED",
-      amount: paid.amount,
+      amountPaise: paid.amountPaise,
       refunds: input.refunds,
     });
     const sum = (status: string) =>
@@ -633,10 +633,10 @@ function deriveMoney(
       return build(
         "REFUNDED",
         "Refunded",
-        `${money(paid.amount, paid.currency)} refunded${rail ? ` · ${rail}` : ""}`,
+        `${money(paid.amountPaise, paid.currency)} refunded${rail ? ` · ${rail}` : ""}`,
       );
     }
-    if (pendingRefund > 0 && back + pendingRefund >= Number(paid.amount)) {
+    if (pendingRefund > 0 && back + pendingRefund >= Number(paid.amountPaise)) {
       return build(
         "REFUND_PENDING",
         "Refund pending",
@@ -644,7 +644,7 @@ function deriveMoney(
       );
     }
     if (shown === "PARTIALLY_REFUNDED" || pendingRefund > 0) {
-      const parts = [`${money(paid.amount, paid.currency)} paid`];
+      const parts = [`${money(paid.amountPaise, paid.currency)} paid`];
       if (back > 0) parts.push(`${money(back, paid.currency)} refunded`);
       if (pendingRefund > 0)
         parts.push(`${money(pendingRefund, paid.currency)} refund on its way`);
@@ -657,11 +657,11 @@ function deriveMoney(
       const org = input.sponsorOrgName ?? "the organisation";
       return build("SPONSORED", "Sponsored", `Sponsored by ${org}${coPayLine}`);
     }
-    if (Number(paid.amount) === 0) return build("FREE", "Free", "Free");
+    if (Number(paid.amountPaise) === 0) return build("FREE", "Free", "Free");
     return build(
       "PAID",
       "Paid",
-      `${money(paid.amount, paid.currency)}${rail ? ` · ${rail}` : ""} · ${when}${coPayLine}`,
+      `${money(paid.amountPaise, paid.currency)}${rail ? ` · ${rail}` : ""} · ${when}${coPayLine}`,
     );
   }
 
@@ -674,7 +674,7 @@ function deriveMoney(
     return build(
       "DUE",
       "Due",
-      `${money(pending.amount, pending.currency)} due${rail ? ` · ${rail}` : ""}${until}`,
+      `${money(pending.amountPaise, pending.currency)} due${rail ? ` · ${rail}` : ""}${until}`,
     );
   }
   // A held trial or checkout whose order is minted only on the pay page.
@@ -824,7 +824,7 @@ function deriveNext(
     if (booking === "AWAITING_PAYMENT" && moneyState.state === "DUE") {
       const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
       let amount = "";
-      if (pending) amount = money(pending.amount, pending.currency);
+      if (pending) amount = money(pending.amountPaise, pending.currency);
       else if (input.plan)
         amount = money(input.plan.pricePaise, input.plan.currency);
       return {
@@ -1101,7 +1101,7 @@ function refundTimeline(input: BookingPresentationInput): TimelineEvent[] {
       };
     }
     if (status === "SUCCEEDED") {
-      const partial = Number(r.amountPaise) < Number(paid.amount);
+      const partial = Number(r.amountPaise) < Number(paid.amountPaise);
       return {
         at,
         actor: "",

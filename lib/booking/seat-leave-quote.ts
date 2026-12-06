@@ -93,7 +93,7 @@ export async function sizeSeatLeaveTx(
   const share = args.write
     ? await releasedSeatShareTx(tx, seatArgs)
     : await previewReleasedSeatShare(tx, seatArgs);
-  const grossPaise = Number(payment.amount);
+  const grossPaise = Number(payment.amountPaise);
   const sessions = plan.sessions;
   if (share.kind === "owe" && share.amountPaise === null) {
     return {
@@ -177,7 +177,7 @@ async function creditSeatSizing(
       createdAt: seatJoinedAt(args.seat, payment),
       sessionsPurchased: args.seat.sessionsPurchased,
     },
-    payment.amount,
+    payment.amountPaise,
     args.at,
   );
   const delivered = plan.deliveredHeld ?? ledger.deliveredHeld;

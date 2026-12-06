@@ -120,7 +120,7 @@ export async function writeCheckoutPayment(
   }
 
   const paymentData = {
-    amount,
+    amountPaise: amount,
     originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
     taxAmount: isOrgLicensedPayment ? 0 : taxAmount,
@@ -188,7 +188,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount: priorSeatPayment.amountPaise,
+      amountPaise: priorSeatPayment.amountPaise,
       expiresAt: null,
       rejoined: true,
       reusedPaymentIntent: priorSeatPayment.paymentIntent,
@@ -247,7 +247,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount,
+      amountPaise: amount,
       expiresAt: paymentData.expiresAt,
       rejoined: false,
     };

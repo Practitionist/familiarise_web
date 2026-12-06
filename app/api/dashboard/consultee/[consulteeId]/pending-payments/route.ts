@@ -73,7 +73,7 @@ export async function GET(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         expiresAt: true,
       },
@@ -297,7 +297,8 @@ export async function GET(
           consultantName:
             consultation.consultationPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount: frozen?.amount ?? (consultation.consultationPlan?.price || 0),
+          amount:
+            frozen?.amountPaise ?? (consultation.consultationPlan?.price || 0),
           currency:
             (frozen?.currency ??
               consultation.consultationPlan?.priceCurrency) ||
@@ -333,7 +334,8 @@ export async function GET(
           consultantName:
             subscription.subscriptionPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount: frozen?.amount ?? (subscription.subscriptionPlan?.price || 0),
+          amount:
+            frozen?.amountPaise ?? (subscription.subscriptionPlan?.price || 0),
           currency:
             (frozen?.currency ??
               subscription.subscriptionPlan?.priceCurrency) ||

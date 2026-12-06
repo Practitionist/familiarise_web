@@ -166,8 +166,11 @@ function SubscriptionDetailSheet({
             <div className="flex items-center justify-between py-2.5">
               <span className="text-muted-foreground">Amount Paid</span>
               <span className="font-semibold tabular-nums">
-                {formatCurrency(subscription.amountPaise, subscription.currency)} (
-                {subscription.gateway})
+                {formatCurrency(
+                  subscription.amountPaise,
+                  subscription.currency,
+                )}{" "}
+                ({subscription.gateway})
               </span>
             </div>
 
