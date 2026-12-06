@@ -14,7 +14,7 @@ import { HOUR_MS, seedHost } from "./harness";
 import type { Tx } from "../../../lib/prisma";
 import { onClassSessionVoided } from "../../../lib/booking/class-sessions";
 import { transitionOccurrenceCompletion } from "../../../lib/booking/transitions";
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 import {
   CLASS_UNDER_WAY as SHAPE,
   hostCancels,
@@ -26,14 +26,7 @@ import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 refundOnRowsEachTest();
 
 const exit = (classId: string, userId: string) =>
-  leaveEventSeat({
-    kind: "class",
-    eventId: classId,
-    userId,
-    actorUserId: userId,
-    isSelfLeave: true,
-    exit: true,
-  });
+  leaveAsShown({ kind: "class", eventId: classId, userId, exit: true });
 
 it("an ops un-void withdraws an unused exit right; a used one stays final", async () => {
   const host = await seedHost();

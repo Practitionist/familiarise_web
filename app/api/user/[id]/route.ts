@@ -22,6 +22,8 @@ import {
   ErasureBlockedByBookingsError,
   hasMoneyInFlight,
   moneyInFlightForUser,
+  purgePublicFootprint,
+  readPublicFootprint,
   scrubUser,
   soleOwnerOrganizationsForUser,
   type ErasureBookingBlock,
@@ -490,6 +492,8 @@ async function executeUserHardDeleteOrFallbackScrub(
   const auditRetainedUntil = new Date(now);
   auditRetainedUntil.setUTCFullYear(auditRetainedUntil.getUTCFullYear() + 7);
   let endedSessions: EndedSessions[] = [];
+  // The delete cascades the profile and memberships, so what the public pages show is read first.
+  const footprint = await readPublicFootprint(prisma, id);
   const removedCollaborations = await prisma
     .$transaction(async (tx) => {
       // Read first, before any write: a booking or hosted session that
@@ -529,6 +533,7 @@ async function executeUserHardDeleteOrFallbackScrub(
       { status: 409 },
     );
   }
+  purgePublicFootprint(footprint);
   // After commit, so a failed access-log write never fails the deletion.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 

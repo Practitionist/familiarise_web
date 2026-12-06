@@ -551,7 +551,11 @@ export async function processRazorpayWebhookEvent(
           select: { id: true, status: true, metadata: true },
         });
         if (!existingRefund) {
-          deferred = true;
+          // A parked capture's refund keeps no speed; its event is handled once the capture is known as parked.
+          deferred = !(await prisma.parkedCapture.findUnique({
+            where: { gatewayPaymentId: speedEvent.payment_id },
+            select: { id: true },
+          }));
           break;
         }
         const prevMeta =

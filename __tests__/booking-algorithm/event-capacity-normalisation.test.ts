@@ -16,6 +16,12 @@ const mockTx = {
 
 const transaction = jest.fn();
 
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

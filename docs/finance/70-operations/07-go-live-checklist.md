@@ -28,6 +28,8 @@ These steps decide whether the live accounts can exist. They are owner and compa
 
 Four preconditions decide whether real money may move. Each is a gate, not a step: the work it names must be done, by the person named, and the check shown must pass before the step it blocks. Dates, amounts and names stay in Notion where the company prerequisites section says so.
 
+The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted to experts or learners in clock-changing zones until issue 3179 is closed) lifts with the fix for that issue: class times and plan weeks now resolve a clock-change day the same way on every host ([class patterns and plan weeks](../../booking/19-dst-and-timezone-posture.md#class-patterns-and-plan-weeks)).
+
 ### Gate 1: a separate production database, before the live Razorpay keys
 
 - **Precondition.** The database the production site reads and writes is a separate Postgres from the one that deploy previews, the `dev` branch deploy and local checkouts use, and it holds no test-mode money rows. Owner decision of 2026-12-01: the split is tied to turning on live keys, not to the arrival of customers. Today one Supabase project serves every environment ([the environment split](../../start-here/10-environment-split.md), [the database split plan](../../deployment/db-split-plan.md)).
@@ -148,6 +150,7 @@ Four preconditions decide whether real money may move. Each is a gate, not a ste
 - Razorpay Payments is activated, and the settlement bank account is the platform's current account with a beneficiary name that matches the registered entity exactly.
 - The platform GSTIN is recorded on Razorpay, so the monthly fee invoices carry input tax credit. This is separate from the consumer and organisation tax invoices the platform mints itself.
 - International cards, if you accept them, are enabled and the cross-border limits are understood. The platform still settles in INR only; see [the gateway page](../10-money-in/04-razorpay-gateway-and-currency.md).
+- The dashboard's Default Refund Speed no longer affects API refunds: every refund the app sends states `speed: "normal"` (`postRefund`, `lib/payments/core/razorpay.ts`), so no app refund pays the instant-refund fee.
 
 ### 1.2 Keys and the test-key guard
 
@@ -393,6 +396,16 @@ Every money clock (a sales cutoff, a refund window, a payout hold) is a stored i
 - [ ] Set the database time zone to UTC: `npm run db:push` applies it with the sidecars (`prisma/sql/database-settings.sql`), or run `npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --database-settings` on its own. On a tree without that script (the versioned-migration cutover removes it), the owner runs the statement itself, given in [step 4 of the split plan](../../deployment/db-split-plan.md#steps). It reaches new sessions only.
 - [ ] See the check pass through the pooled `DATABASE_URL`: `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` exits `0`; a time zone failure names the fix. Also run `SHOW timezone;` on a new session of `DIRECT_URL` and of the pooled `DATABASE_URL`: both answer `UTC`.
 - [ ] Verify the pooler's backends recycled, apart from that check: it samples one backend. On a project that had traffic before the setting, restart the pooler, then, as a role that sees every backend's details, confirm no client backend in `pg_stat_activity` started before a cutoff taken after the sidecar committed ([the database time zone](../../prisma/README.md#the-database-time-zone-is-utc) has the query).
+
+## Part 8: parked captures at the release that adds `ParkedCapture`
+
+Stuck work lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `system_events` row keyed `unapplied-capture:<pay_id>`), so until it has a row an operator does not see it on Stuck work; refund events and later deliveries of the capture are safe without it. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement). In order:
+
+1. [ ] The owner applies the tables and their sidecar rules.
+2. [ ] Run the read-only count, `SELECT count(DISTINCT "correlationId") AS findings, count(*) FILTER (WHERE ("context"->>'amount')::bigint <= 0) AS non_positive FROM "system_events" WHERE "correlationId" LIKE 'unapplied-capture:%' AND "context" ? 'reason';`, and expect `non_positive` to be `0`. Then run the backfill.
+3. [ ] Deploy.
+4. [ ] Run the backfill again: a capture the old code parked between step 2 and the deploy wrote only its finding, and this run gives it its row.
+5. [ ] Verify that no finding is left without a row; expect `0`: `SELECT count(*) FROM "system_events" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' AND NOT EXISTS (SELECT 1 FROM "ParkedCapture" p WHERE p."gatewayPaymentId" = substring(e."correlationId" FROM 19));`
 
 ## Where in code
 

@@ -63,6 +63,7 @@ export type BookingRuleCode =
   | "PAYMENT_BUSY"
   | "EVENT_NOT_FOUND"
   | "EVENT_CLOSED"
+  | "EVENT_STARTED"
   | "EVENT_NOT_FULL"
   | "WAITLIST_DISABLED"
   | "WAITLIST_FULL"

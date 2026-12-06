@@ -863,7 +863,7 @@ describe("a post-commit marker writer", () => {
     expect(markerSettle).not.toHaveBeenCalled();
   });
 
-  it("the late-capture refund replaces a pending marker by compare-and-set on it", async () => {
+  it("the late-capture refund settles a pending marker by compare-and-set on it, keeping its reason", async () => {
     markerRow.mockResolvedValue({ description: PENDING });
 
     await refundLateCapture({
@@ -875,9 +875,8 @@ describe("a post-commit marker writer", () => {
     expect(markerSettle).toHaveBeenCalledWith({
       where: { id: "pay-1", description: PENDING },
       data: {
-        description: expect.stringMatching(
-          /^Auto-refunded: capture landed after the hold was released \(payment EXPIRED\)/,
-        ),
+        description:
+          "Auto-refunded: capture landed on a EXPIRED payment whose hold was already released. Booking NOT confirmed.",
       },
     });
   });

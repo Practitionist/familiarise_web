@@ -7,7 +7,7 @@ import {
   DashboardContent,
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { readDigitalProductLibrary } from "@/lib/data/digital-product-library";
 import { readDocumentLibrary } from "@/lib/data/document-library";
 import { readRecordingLibrary } from "@/lib/data/recording-library";
@@ -159,23 +159,12 @@ async function LibraryPanel({
   );
 }
 
-/** Same rows the list shows while its own request loads, so the swap is flat. */
-function LibraryPanelFallback() {
-  return (
-    <output aria-busy="true" className="block space-y-3">
-      <span className="sr-only">Loading…</span>
-      {[0, 1, 2].map((i) => (
-        <Skeleton key={i} className="h-20 rounded-xl" />
-      ))}
-    </output>
-  );
-}
-
 /**
  * The one buyer Library for every role: URL tabs (`?tab=`) that navigate, so
  * the server renders and reads only the active tab. One tab hides the bar.
  * The header and tabs render without the panel's reads; the panel streams
- * behind a boundary keyed by tab so every tab switch shows the fallback. The
+ * behind a boundary keyed by tab, and the tab bar swaps in the same fallback
+ * the instant a tab is clicked, before the server answers. The
  * caller's access checks run before this renders, never inside the boundary.
  */
 export function LibraryPage({
@@ -193,6 +182,11 @@ export function LibraryPage({
   searchParams: SearchParams;
 }>) {
   const active = resolveLibraryTab(searchParams.tab, tabs);
+  const panel = (
+    <Suspense key={active} fallback={<PanelSkeleton />}>
+      <LibraryPanel owner={owner} tab={active} searchParams={searchParams} />
+    </Suspense>
+  );
   return (
     <>
       <DashboardHeader
@@ -200,22 +194,19 @@ export function LibraryPage({
         description={DESCRIPTION[owner.kind][active]}
       />
       <DashboardContent>
-        {tabs.length > 1 && (
+        {tabs.length > 1 ? (
           <LibraryTabNav
             title={title}
             basePath={basePath}
             tabs={tabs}
             active={active}
             carryScope={owner.kind === "org"}
-          />
+          >
+            {panel}
+          </LibraryTabNav>
+        ) : (
+          panel
         )}
-        <Suspense key={active} fallback={<LibraryPanelFallback />}>
-          <LibraryPanel
-            owner={owner}
-            tab={active}
-            searchParams={searchParams}
-          />
-        </Suspense>
       </DashboardContent>
     </>
   );

@@ -14,7 +14,7 @@ import {
 
 describe("projectPattern", () => {
   it("places Mon and Thu at 18:00 for six sessions, in order", () => {
-    const starts = projectPattern(
+    const { starts } = projectPattern(
       {
         startDate: "2026-12-01", // a Tuesday
         rows: [
@@ -23,7 +23,7 @@ describe("projectPattern", () => {
         ],
         zone: "Asia/Kolkata",
       },
-      6,
+      { count: 6 },
     );
     expect(
       starts.map((s) =>
@@ -41,13 +41,13 @@ describe("projectPattern", () => {
 
   it("keeps 18:00 local across a daylight-saving change", () => {
     // New York leaves DST on Sun 1 Nov 2026.
-    const starts = projectPattern(
+    const { starts } = projectPattern(
       {
         startDate: "2026-10-26",
         rows: [{ weekday: 1, startMinutes: 18 * 60 }],
         zone: "America/New_York",
       },
-      2,
+      { count: 2 },
     );
     expect(starts.map((s) => s.toISOString())).toEqual([
       "2026-10-26T22:00:00.000Z",
@@ -56,14 +56,13 @@ describe("projectPattern", () => {
   });
 
   it("skips a start before the lead instead of losing a session", () => {
-    const starts = projectPattern(
+    const { starts } = projectPattern(
       {
         startDate: "2026-12-07",
         rows: [{ weekday: 1, startMinutes: 9 * 60 }],
         zone: "UTC",
       },
-      2,
-      Date.parse("2026-12-07T10:00:00.000Z"),
+      { count: 2, notBeforeMs: Date.parse("2026-12-07T10:00:00.000Z") },
     );
     expect(starts.map((s) => s.toISOString())).toEqual([
       "2026-12-14T09:00:00.000Z",
@@ -81,7 +80,9 @@ describe("projectPattern", () => {
     });
     expect(patternProblem(at(18 * 60 + 15), 2)).toBeNull();
     expect(
-      projectPattern(at(18 * 60 + 15), 2).map((s) => s.toISOString()),
+      projectPattern(at(18 * 60 + 15), { count: 2 }).starts.map((s) =>
+        s.toISOString(),
+      ),
     ).toEqual(["2026-12-07T12:30:00.000Z", "2026-12-14T12:30:00.000Z"]);
     expect(patternProblem(at(18 * 60), 2)).toBe("OFF_GRID_TIME");
   });

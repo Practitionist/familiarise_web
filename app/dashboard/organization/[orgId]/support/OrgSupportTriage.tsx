@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Star, MessageSquareText, ShieldAlert } from "lucide-react";
 import { z } from "zod";
 
@@ -162,6 +162,7 @@ export function OrgSupportTriage({ orgId }: { orgId: string }) {
   const threads = useQuery({
     queryKey: supportKeys.orgThreads(orgId, status),
     enabled: allowed,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const params = new URLSearchParams({ pageSize: "30" });
       if (status) params.set("status", status);
@@ -222,7 +223,10 @@ export function OrgSupportTriage({ orgId }: { orgId: string }) {
     );
   else
     threadList = (
-      <ul className="divide-y divide-border rounded-lg border border-border">
+      <ul
+        aria-busy={threads.isFetching}
+        className={`divide-y divide-border rounded-lg border border-border transition-opacity ${threads.isFetching ? "opacity-60" : ""}`}
+      >
         {rows.map((t) => (
           <OrgThreadRow key={t.id} thread={t} orgId={orgId} />
         ))}
