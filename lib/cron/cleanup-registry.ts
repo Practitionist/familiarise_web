@@ -13,7 +13,6 @@ import { parseDateParam } from "@/lib/cron/date-param";
 import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
-import { reportSentryError } from "@/lib/observability/report";
 import { reminderRunNeedsAttention } from "@/lib/digital-products/review-reminder-result";
 import type { FrozenWallet } from "@/lib/payments/wallet-freeze";
 import type { Tx } from "@/lib/prisma";
