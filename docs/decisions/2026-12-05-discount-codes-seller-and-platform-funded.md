@@ -1,6 +1,6 @@
 # ADR: Discount codes: seller-funded and platform-funded, designed once, built for digital products first
 
-- **Status**: Proposed (5 December 2026). Nothing in this record is built. The owner approves it, or changes it, before any code. Three choices were made by the owner on 5 December and are marked "decided"; the rest are proposals, each with the alternative it rejects.
+- **Status**: Accepted (6 December 2026). Nothing in this record is built yet. Three choices were made by the owner on 5 December and are marked "decided"; the owner approved proposals P1 to P6 as written on 6 December. Each proposal still names the alternative it rejects.
 - **Date**: 2026-12-05
 - **Author**: Platform engineering
 - **Related**: issue #3223 (this design, then the product build); issue #3222 (the product page work it belongs to); issue #3225 (a seller shows a code on the product page, later); issue #3226 (a transaction charge or buyer fee, a separate decision).
@@ -40,7 +40,7 @@ Read from the code on 5 December 2026.
 
 Earlier decisions this record builds on (issue #3222): two tagged kinds; a platform-funded discount never exceeds the platform's fee on that sale; one discount per order; a code replaces the referral welcome discount; referral credits may still pay part of the total.
 
-## Proposed design
+## The design
 
 ### 1. A seller code lowers the price; a platform code is a discount on the price
 
@@ -111,7 +111,7 @@ A refund returns what the buyer paid. The credit note is proportional to the inv
 - The order "the buyer changes the code, the new order commits, then the payment on the old order arrives" follows from the same rule. If the old row can take a use back it settles and the buyer owns the product; a later payment on the new order is refunded by the existing already-owns check, or the new order expires and returns its use. If it cannot, the old payment is refunded and the buyer completes the new order. Two captures racing for the last returned use are serialised by the code row's lock. Either way no more sales settle at the discount than the code allows.
 - No per-buyer limit: a buyer can hold a product only once.
 
-### 6. Proposals that need the owner's yes
+### 6. The six proposals, approved by the owner on 6 December 2026
 
 | #   | Proposal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Why                                                                                                                                                                                                                                                                                    | Alternative                                                                                                                                                                              |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
