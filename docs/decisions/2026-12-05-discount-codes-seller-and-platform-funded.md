@@ -22,7 +22,7 @@ Vocabulary: the _list price_ is the price on the offering. The _net price_ is th
 Read from the code on 5 December 2026.
 
 1. **One pricing function.** `deriveCheckoutAmount()` in `lib/payments/pricing/derive-checkout-amount.ts` takes the list price and applies, in order: one pre-tax discount (a code, or the referee's welcome discount when there is no code), GST on the discounted base, then referral credits against the tax-inclusive total.
-2. **The platform pays, within a floor.** Every platform-funded stage together stays within `platformFundedCapPaise()` (`lib/payments/pricing/platform-funded-cap.ts`): the take on the list price less a worst-case gateway estimate of 3.54% of the amount charged. A code whose cap is zero is refused with `DISCOUNT_NOT_APPLICABLE`.
+2. **The platform pays, within a floor.** Every platform-funded stage together stays within `platformFundedCapPaise()` (`lib/payments/pricing/platform-funded-cap.ts`): the take on the list price less a worst-case gateway estimate of 3.54% of the largest amount the order can charge (the list price, plus GST when registered). A code whose cap is zero is refused with `DISCOUNT_NOT_APPLICABLE`.
 3. **The seller is paid on the list price.** `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` takes `Payment.originalAmount` (the list price) as the gross. The fee and the seller's share are both computed from it. No discount today reduces a seller's earnings.
 4. **The discount is not stored.** `Payment` stores `originalAmount`, `taxAmount`, `amount`, `discountCodeId` and `welcomeDiscountPaise`. Readers recover the discount by subtraction. The booking journal debits it to the `DISCOUNT` ledger account, and referral credits to `PLATFORM_PROMO`.
 5. **The invoice.** GST is charged on the discounted base. The tax invoice's taxable value is the discounted price, and the PDF shows a "Discount" line computed from `originalAmount` less the taxable value.
@@ -83,14 +83,14 @@ A ₹1,000 product, a seller code for 20%, a GST-registered platform, a buyer in
 | GST             | 18% of the net price                                   | ₹144.00   |
 | Buyer pays      | Net plus GST                                           | ₹944.00   |
 
-What each side keeps, by how the buyer arrived (the seeded schedule: 10% own link, 20% marketplace; the gateway figure is the code's worst-case estimate, 3.54% of ₹944):
+What each side keeps, by how the buyer arrived (illustrative rates: 10% own link, 20% marketplace; the approved rates are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register); the gateway figure is the code's worst-case estimate, 3.54% of ₹944):
 
 | Buyer arrived by      | Platform fee | Seller's share | Gateway, worst case | Left for the platform |
 | --------------------- | ------------ | -------------- | ------------------- | --------------------- |
 | The seller's own link | ₹80.00       | ₹720.00        | ₹33.42              | ₹46.58                |
 | The marketplace       | ₹160.00      | ₹640.00        | ₹33.42              | ₹126.58               |
 
-A seller-funded discount never turns a sale negative before storage, because the fee and the gateway cost both scale with the net price. Until the fee schedule is approved both rates are 20%.
+A seller-funded discount never turns a sale negative before storage while the fee rate exceeds the gateway rate, because the fee and the gateway cost both scale with the net price. A fee-waived sale loses the gateway cost with or without a code. Until the fee schedule is approved both rates are 20%.
 
 ### 4. GST, the invoice and the credit note
 
