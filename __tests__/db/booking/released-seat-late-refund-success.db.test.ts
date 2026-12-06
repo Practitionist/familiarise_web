@@ -167,6 +167,51 @@ describe("a hand refund that settled the ban's stamp, refused by the gateway and
   });
 });
 
+describe("refund A failed before the ban, refund B gives the ban's stamp back, then A goes through", () => {
+  /** A ₹1,000 with no purpose declined an hour ago, the ban's ₹6,000 stamped with its send failed, then B refused after settling all of it. */
+  async function givenBackByAnotherRefund() {
+    const seat = await classSeat();
+    const late = await declinedHandRefund(seat.paymentId);
+    failNextDrive(seat.paymentId);
+    await banLearner(seat.userId);
+    const b = await refusedHandRefund(seat.paymentId, UNDELIVERED);
+    return { ...seat, late, b };
+  }
+
+  it("B's give-back still carries the ban's ₹6,000: it is held for a person and the sweep sends nothing, ₹1,000 back", async () => {
+    const { paymentId, late, b } = await givenBackByAnotherRefund();
+    expect((await stampOf(paymentId))?.key).toMatch(
+      new RegExp(`^moderation:.*:restored:${b}$`),
+    );
+
+    await gatewayReportsProcessed(paymentId, late);
+    await sweepNow(paymentId);
+
+    expect(await outcome(paymentId)).toEqual({
+      refundedInAllPaise: UNIT,
+      stamp: null,
+      rows: [seatShareRowKey(paymentId)],
+    });
+  });
+
+  it("C then gives B's give-back back again, restored twice: the stamp is still the ban's ₹6,000 and is held, ₹1,000 back", async () => {
+    const { paymentId, late, b } = await givenBackByAnotherRefund();
+    const c = await refusedHandRefund(paymentId, UNDELIVERED);
+    expect((await stampOf(paymentId))?.key).toMatch(
+      new RegExp(`^moderation:.*:restored:${b}:restored:${c}$`),
+    );
+
+    await gatewayReportsProcessed(paymentId, late);
+    await sweepNow(paymentId);
+
+    expect(await outcome(paymentId)).toEqual({
+      refundedInAllPaise: UNIT,
+      stamp: null,
+      rows: [seatShareRowKey(paymentId)],
+    });
+  });
+});
+
 describe("a hand refund failed when the learner left or was removed, then reported processed", () => {
   type Seat = Awaited<ReturnType<typeof classSeat>>;
   const doors: [string, (seat: Seat) => Promise<void>, RegExp][] = [

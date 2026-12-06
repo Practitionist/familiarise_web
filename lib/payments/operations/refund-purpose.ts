@@ -9,6 +9,7 @@ import {
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { handRefundPaidSchema } from "./top-up-record";
+import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
 export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
@@ -58,15 +59,25 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "ops:credits:",
 ] as const;
 
-/** Whether a refund or marker key is a seat-release door's own, its `:restored:` form included. */
+/** Whether a refund or marker key is a seat-release door's own, its `:restored:` forms included. */
 export function namesSeatRelease(dedupeKey: string): boolean {
-  const key = dedupeKey.split(":restored:")[0];
+  const key = owedKeyBase(dedupeKey);
   return SEAT_RELEASE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-/** Whether an owed stamp is a seat-release door's own: never a failed hand refund's `:restored:` give-back, which its late success takes off. */
-export function isSeatReleaseStamp(owedKey: string): boolean {
-  return !owedKey.includes(":restored:") && namesSeatRelease(owedKey);
+/**
+ * Whether an owed stamp carries a seat-release door's obligation for a refund
+ * coming back from FAILED: any release stamp but that refund's own give-back,
+ * which its late success takes off.
+ */
+export function isSeatReleaseStamp(
+  owedKey: string,
+  revivingRefundId: string,
+): boolean {
+  return (
+    restoredOwedKeyOwner(owedKey) !== revivingRefundId &&
+    namesSeatRelease(owedKey)
+  );
 }
 
 /** Whether a refund key names a known obligation, its `:restored:` form included. */

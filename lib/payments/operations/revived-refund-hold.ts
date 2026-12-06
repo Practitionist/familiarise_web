@@ -70,7 +70,7 @@ export async function holdReleaseForRevivedRefundTx(
   const stampKey = payment.refundOwedKey;
   const stampUnsent =
     stampKey !== null &&
-    isSeatReleaseStamp(stampKey) &&
+    isSeatReleaseStamp(stampKey, refundRowId) &&
     payment.refundOwedAt !== null &&
     payment.refundOwedAt > failedSince &&
     !payment.refunds.some((r) => r.dedupeKey === stampKey);
