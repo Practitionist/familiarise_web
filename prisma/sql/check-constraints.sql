@@ -1764,6 +1764,60 @@ CREATE UNIQUE INDEX IF NOT EXISTS "digital_product_asset_one_verified_per_lineag
   ON "DigitalProductAsset" ("lineageId")
   WHERE "status" = 'VERIFIED';
 -- SPLIT
+-- A recorded price obeys the product's own rule: free, or at least Razorpay's ₹1 order floor.
+ALTER TABLE "DigitalProductPriceChange" DROP CONSTRAINT IF EXISTS "digital_product_price_change_free_or_min_paid";
+-- SPLIT
+ALTER TABLE "DigitalProductPriceChange" ADD CONSTRAINT "digital_product_price_change_free_or_min_paid"
+  CHECK ("pricePaise" = 0 OR "pricePaise" >= 100);
+-- SPLIT
+-- A rating is one to five stars, on the live review and on every kept version.
+ALTER TABLE "DigitalProductReview" DROP CONSTRAINT IF EXISTS "digital_product_review_rating_range";
+-- SPLIT
+ALTER TABLE "DigitalProductReview" ADD CONSTRAINT "digital_product_review_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "DigitalProductReviewRevision" DROP CONSTRAINT IF EXISTS "digital_product_review_revision_rating_range";
+-- SPLIT
+ALTER TABLE "DigitalProductReviewRevision" ADD CONSTRAINT "digital_product_review_revision_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+-- Staff removal always carries its reason; a reply, a report and their stamps travel together.
+ALTER TABLE "DigitalProductReview" DROP CONSTRAINT IF EXISTS "digital_product_review_state";
+-- SPLIT
+ALTER TABLE "DigitalProductReview" ADD CONSTRAINT "digital_product_review_state"
+  CHECK (("removedAt" IS NULL) = ("removalReason" IS NULL)
+      AND ("replyBody" IS NULL) = ("repliedAt" IS NULL)
+      AND ("replyRemovedAt" IS NULL OR "repliedAt" IS NOT NULL)
+      AND ("reportReason" IS NULL) = ("reportedAt" IS NULL)
+      AND ("reportResolvedAt" IS NULL OR "reportedAt" IS NOT NULL));
+-- SPLIT
+-- A review's purchase is the reviewer's own purchase of the reviewed product. A review
+-- with no purchase (its free claim was erased) is not checked.
+DROP TRIGGER IF EXISTS digital_product_review_purchase_matches ON "DigitalProductReview";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_digital_product_review_purchase_matches() RETURNS trigger AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM "DigitalProductPurchase" p
+    WHERE p."id" = NEW."purchaseId"
+      AND p."buyerId" = NEW."buyerId"
+      AND p."productId" = NEW."productId"
+  ) THEN
+    RAISE EXCEPTION
+      'digital_product_review_purchase_matches: purchase % is not buyer % purchase of product %',
+      NEW."purchaseId", NEW."buyerId", NEW."productId"
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- SPLIT
+CREATE TRIGGER digital_product_review_purchase_matches
+  BEFORE INSERT OR UPDATE OF "purchaseId", "buyerId", "productId" ON "DigitalProductReview"
+  FOR EACH ROW
+  WHEN (NEW."purchaseId" IS NOT NULL)
+  EXECUTE FUNCTION assert_digital_product_review_purchase_matches();
+-- SPLIT
 -- Notify-me rows exist only for group events; NOTIFIED and BOOKED carry their timestamps.
 ALTER TABLE "AppointmentWaitlist" DROP CONSTRAINT IF EXISTS "appointment_waitlist_plan_kind_chk";
 -- SPLIT

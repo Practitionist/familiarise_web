@@ -122,6 +122,7 @@ export const moneyResultExtensions = {
   recordingPurchase: { amountPaise: f("amountPaise") },
   multipartUpload: { sizeBytes: f("sizeBytes") },
   digitalProduct: { pricePaise: f("pricePaise") },
+  digitalProductPriceChange: { pricePaise: f("pricePaise") },
   digitalProductAsset: { sizeBytes: f("sizeBytes") },
   digitalProductPurchase: { amountPaise: f("amountPaise") },
   payment: {
