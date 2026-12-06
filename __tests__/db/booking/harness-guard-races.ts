@@ -19,6 +19,9 @@ import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { opsAdmin, refundDoor } from "./harness-edges";
 import { mockRefundAnswers } from "./harness-guard-mocks";
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
+import { DELETE as removeClassParticipant } from "../../../app/api/participants/class/[classId]/route";
+import { sessionUser } from "./harness-session";
+import { shownSeatTerms } from "./harness-seat-leave";
 
 /** ₹8,000 a seat, eight ₹1,000 sessions, two delivered: ₹6,000 undelivered. */
 export const CLASS = { price: 800_000, sessions: 8, delivered: 2 };
@@ -118,18 +121,22 @@ export const seatShareRowKeys = async (paymentId: string) =>
     })
   ).map((r) => r.correlationId);
 
-/** The payment whose next owed-refund drive fails before reaching the gateway, so its marker stays stamped. */
-const failingDrive: { paymentId: string | null } = { paymentId: null };
+/** The payment whose next door refunds fail before reaching the gateway, so its marker stays stamped. */
+const failingDrive: { paymentId: string | null; left: number } = {
+  paymentId: null,
+  left: 0,
+};
 
-/** The payment's next owed-refund drive fails once; other payments' drives go through. */
-export function failNextDrive(paymentId: string): void {
+/** The payment's next `times` door refunds (never an operator's hand refund) fail; other payments' go through. */
+export function failNextDrive(paymentId: string, times = 1): void {
   failingDrive.paymentId = paymentId;
+  failingDrive.left = times;
 }
 
 /**
  * For every test of the suite: the operator is a seeded admin, the gateway
  * answers each refund processed unless told otherwise, and every refund goes
- * through the real writer, a marker drive failing once where `failNextDrive` says.
+ * through the real writer, a door's refund failing where `failNextDrive` says.
  */
 export function realWriterEachTest(): void {
   const writer = jest.requireActual<
@@ -139,13 +146,17 @@ export function realWriterEachTest(): void {
     opsAdmin.id = (await seedUser("ADMIN")).userId;
   });
   beforeEach(() => {
-    failingDrive.paymentId = null;
+    failingDrive.left = 0;
     mockRefundAnswers.length = 0;
     refundDoor.refundBookingPayment.mockReset();
     refundDoor.refundBookingPayment.mockImplementation(
       async (input: Parameters<typeof writer.refundBookingPayment>[0]) => {
-        if (input.owedMarker && input.paymentId === failingDrive.paymentId) {
-          failingDrive.paymentId = null;
+        if (
+          !input.settlesOwedByHand &&
+          input.paymentId === failingDrive.paymentId &&
+          failingDrive.left > 0
+        ) {
+          failingDrive.left -= 1;
           throw new Error("gateway unavailable");
         }
         return writer.refundBookingPayment(input);
@@ -327,3 +338,82 @@ export const lateSuccessWarnings = (paymentId: string) =>
       message: { contains: `on payment ${paymentId} succeeded after its` },
     },
   });
+
+type ClassSeat = Awaited<ReturnType<typeof classSeat>>;
+
+/** The class's participant DELETE for the seat's learner, as the signed-in `actor` sends it. */
+async function deleteParticipant(
+  seat: ClassSeat,
+  actor: Record<string, unknown>,
+  opts: { exit?: boolean; body?: unknown },
+) {
+  sessionUser.current = actor;
+  const query = `userId=${seat.userId}${opts.exit ? "&mode=exit" : ""}`;
+  const res = await removeClassParticipant(
+    new NextRequest(
+      `http://localhost/api/participants/class/${seat.cls.classId}?${query}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+      },
+    ),
+    { params: Promise.resolve({ classId: seat.cls.classId }) },
+  );
+  if (res.status !== 200) throw new Error(`DELETE answered ${res.status}`);
+}
+
+/** The learner leaves the class, or takes its exit, bound to the terms the dialog showed. */
+export async function learnerLeaves(seat: ClassSeat, exit = false) {
+  const profile = await prisma.consulteeProfile.findFirstOrThrow({
+    where: { userId: seat.userId },
+    select: { id: true },
+  });
+  const body = await shownSeatTerms({
+    kind: "class",
+    eventId: seat.cls.classId,
+    userId: seat.userId,
+    exit,
+  });
+  await deleteParticipant(
+    seat,
+    {
+      id: seat.userId,
+      role: "CONSULTEE",
+      consulteeProfileId: profile.id,
+      consultantProfileId: null,
+      name: "Learner",
+    },
+    { exit, body },
+  );
+}
+
+/** The host removes the learner from the class. */
+export function organiserRemoves(seat: ClassSeat) {
+  return deleteParticipant(
+    seat,
+    {
+      id: seat.host.userId,
+      role: "CONSULTANT",
+      consultantProfileId: seat.host.consultantProfileId,
+      consulteeProfileId: null,
+      name: "Host",
+    },
+    {},
+  );
+}
+
+/** Sessions 3 to 5 voided as host-absent, confirmed, in the last three days: the seat has the class exit right. */
+export async function hostMissedThreeSessions(seat: ClassSeat) {
+  for (const [i, id] of seat.cls.occurrenceIds.slice(2, 5).entries()) {
+    await prisma.appointmentOccurrence.update({
+      where: { id },
+      data: {
+        completionStatus: "VOIDED",
+        voidedAt: new Date(Date.now() - (i + 1) * 86_400_000),
+        outcome: "HOST_ABSENT",
+        outcomeConfirmedAt: new Date(),
+      },
+    });
+  }
+}

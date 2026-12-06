@@ -16,8 +16,15 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
-/** Keys of the doors that release a paid class or webinar seat and size it as a released seat. */
+/**
+ * Keys of every door that stamps or sends a released class or webinar seat's
+ * refund: the learner's leave and the organiser's removal, the class exit, a
+ * ban, a lapsed conduct removal, a whole-event cancel, the admin event refund,
+ * class end and a lost dispute.
+ */
 export const SEAT_RELEASE_KEY_PREFIXES = [
+  "seat-leave:",
+  "seat-exit:",
   "moderation:",
   "conduct-removal:",
   "event-cancel:",
@@ -28,10 +35,8 @@ export const SEAT_RELEASE_KEY_PREFIXES = [
 
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
 export const KNOWN_OBLIGATION_KEY_PREFIXES = [
-  // One session, or the seat, of this payment.
+  // One session of this payment, or a platform incident's remedy.
   "occ:",
-  "seat-leave:",
-  "seat-exit:",
   INCIDENT_REFUND_KEY_PREFIX,
   // A door that released the seat or cancelled the booking.
   ...SEAT_RELEASE_KEY_PREFIXES,

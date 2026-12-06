@@ -15,6 +15,9 @@ import {
   gatewayReportsProcessed,
   gatewayReportsReservationProcessed,
   lateSuccessWarnings,
+  hostMissedThreeSessions,
+  learnerLeaves,
+  organiserRemoves,
   realWriterEachTest,
   refundedPaise,
   refusedHandRefund,
@@ -160,6 +163,72 @@ describe("a hand refund that settled the ban's stamp, refused by the gateway and
       stamp: null,
       rows: [],
       warnings: 0,
+    });
+  });
+});
+
+describe("a hand refund failed when the learner left or was removed, then reported processed", () => {
+  type Seat = Awaited<ReturnType<typeof classSeat>>;
+  const doors: [string, (seat: Seat) => Promise<void>, RegExp][] = [
+    ["the learner's leave", (seat) => learnerLeaves(seat), /^seat-leave:/],
+    [
+      "the class exit",
+      async (seat) => {
+        await hostMissedThreeSessions(seat);
+        await learnerLeaves(seat, true);
+      },
+      /^seat-exit:/,
+    ],
+    ["the organiser's removal", organiserRemoves, /^seat-leave:/],
+  ];
+
+  /** The seat after a declined ₹1,000 hand refund and `release`, whose refund is sent or fails twice (the door's send and its drive). */
+  async function releasedAfterDeclinedRefund(
+    release: (seat: Seat) => Promise<void>,
+    drive: "sent" | "failed",
+  ) {
+    const seat = await classSeat();
+    const late = await declinedHandRefund(seat.paymentId);
+    if (drive === "failed") failNextDrive(seat.paymentId, 2);
+    await release(seat);
+    return { ...seat, late };
+  }
+
+  it.each(doors)(
+    "%s stamped and not yet sent: the late ₹1,000 holds the stamp for a person and the sweep sends nothing, ₹1,000 back",
+    async (_, release, key) => {
+      const { paymentId, late } = await releasedAfterDeclinedRefund(
+        release,
+        "failed",
+      );
+      const stamp = await stampOf(paymentId);
+      expect(stamp?.key).toMatch(key);
+
+      await gatewayReportsProcessed(paymentId, late);
+      await sweepNow(paymentId);
+
+      expect({ stamped: stamp?.paise, ...(await outcome(paymentId)) }).toEqual({
+        stamped: UNDELIVERED,
+        refundedInAllPaise: UNIT,
+        stamp: null,
+        rows: [seatShareRowKey(paymentId)],
+      });
+    },
+  );
+
+  it("the learner's leave already sent: the late ₹1,000 asks a person, ₹7,000 back", async () => {
+    const { paymentId, late } = await releasedAfterDeclinedRefund(
+      (seat) => learnerLeaves(seat),
+      "sent",
+    );
+    expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
+
+    await gatewayReportsProcessed(paymentId, late);
+
+    expect(await outcome(paymentId)).toEqual({
+      refundedInAllPaise: UNDELIVERED + UNIT,
+      stamp: null,
+      rows: [seatShareRowKey(paymentId)],
     });
   });
 });
