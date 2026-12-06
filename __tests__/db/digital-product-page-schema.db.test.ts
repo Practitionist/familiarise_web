@@ -131,16 +131,63 @@ describe("digital product reviews", () => {
     ).resolves.toEqual({ revisionNo: 1 });
   }, 30_000);
 
-  it("holds one review per buyer and product, and one per purchase", async () => {
+  it("holds one review per buyer and product", async () => {
     const base = await seedReviewable();
     await review(base);
     await expect(review({ ...base, purchaseId: null })).rejects.toThrow(
       /Unique constraint/,
     );
+    await expect(review(base)).rejects.toThrow(/Unique constraint/);
+  }, 30_000);
+
+  it("takes only the reviewer's own purchase of the reviewed product", async () => {
+    const mine = await seedReviewable();
+    // Each mismatch names a fresh, unreviewed purchase, so only the purchase rule can refuse it.
+    const otherBuyer = await seedConsultee();
+    const sameProductOtherBuyer = await seedClaim(
+      mine.productId,
+      otherBuyer.userId,
+    );
     const otherProduct = await seedProduct();
+    const otherProductSameBuyer = await seedClaim(
+      otherProduct.id,
+      mine.buyerId,
+    );
+    const stranger = await seedReviewable();
+    for (const purchaseId of [
+      sameProductOtherBuyer.id,
+      otherProductSameBuyer.id,
+      stranger.purchaseId,
+    ]) {
+      await expect(review({ ...mine, purchaseId })).rejects.toThrow(
+        /digital_product_review_purchase_matches/,
+      );
+    }
     await expect(
-      review({ ...base, productId: otherProduct.id }),
-    ).rejects.toThrow(/Unique constraint/);
+      prisma.digitalProductReview.count({
+        where: { productId: mine.productId, buyerId: mine.buyerId },
+      }),
+    ).resolves.toBe(0);
+
+    const { id } = await review(mine);
+    await expect(
+      prisma.digitalProductReview.update({
+        where: { id },
+        data: { purchaseId: stranger.purchaseId },
+      }),
+    ).rejects.toThrow(/digital_product_review_purchase_matches/);
+    await expect(
+      prisma.digitalProductReview.update({
+        where: { id },
+        data: { buyerId: otherBuyer.userId },
+      }),
+    ).rejects.toThrow(/digital_product_review_purchase_matches/);
+    await expect(
+      prisma.digitalProductReview.findUniqueOrThrow({
+        where: { id },
+        select: { purchaseId: true, buyerId: true, productId: true },
+      }),
+    ).resolves.toEqual(mine);
   }, 30_000);
 
   it("keeps the review when its free claim is deleted", async () => {

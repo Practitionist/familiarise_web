@@ -6690,6 +6690,66 @@ enum RefundStatus {
   CANCELLED // Refund cancelled
 }
 
+/// A gateway capture no booking can take, held until an operator refunds it to its source.
+/// One row per gateway payment; its currency and amount never change (prisma/sql/check-constraints.sql).
+model ParkedCapture {
+  id               String              @id @default(uuid())
+  gatewayPaymentId String              @unique
+  /// Empty when the capture named no order.
+  gatewayOrderId   String
+  /// The booking order a capture not in INR named; null when no row names the capture.
+  paymentId        String?
+  reason           ParkedCaptureReason
+  /// The code the gateway reported, kept as sent; every amount on this row and its refunds is in its minor units.
+  currency         String
+  amountMinor      BigInt
+  /// What SUCCEEDED refunds returned; equals amountMinor exactly when the row is REFUNDED.
+  refundedMinor    BigInt              @default(0)
+  status           ParkedCaptureStatus @default(OPEN)
+  closedAt         DateTime?           @db.Timestamptz
+  /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
+  consoleAttempts  Int                 @default(0)
+  /// The console action that reserved the attempt in flight; its requests name it. Set only while REFUND_PENDING.
+  claimOpsActionId String?
+  /// What the reserved attempt refunds, fixed when it was reserved, so every retry sends the same body.
+  claimAmountMinor BigInt?
+  claimedAt        DateTime?           @db.Timestamptz
+  createdAt        DateTime            @default(now()) @db.Timestamptz
+  updatedAt        DateTime            @updatedAt @db.Timestamptz
+
+  refunds ParkedCaptureRefund[]
+
+  @@index([status, createdAt])
+  @@index([paymentId])
+}
+
+/// One gateway refund of a parked capture, whoever started it.
+model ParkedCaptureRefund {
+  id              String        @id @default(uuid())
+  parkedCaptureId String
+  parkedCapture   ParkedCapture @relation(fields: [parkedCaptureId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  gatewayRefundId String        @unique
+  amountMinor     BigInt
+  status          RefundStatus
+  /// The console action that asked for it; null for a refund made at the gateway dashboard.
+  opsActionId     String?
+  createdAt       DateTime      @default(now()) @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @db.Timestamptz
+
+  @@index([parkedCaptureId, status])
+}
+
+enum ParkedCaptureReason {
+  NO_MATCHING_ORDER
+  NOT_INR
+}
+
+enum ParkedCaptureStatus {
+  OPEN // the money is held; an operator can refund it
+  REFUND_PENDING // a refund is in flight at the gateway
+  REFUNDED // every unit captured went back; closed
+}
+
 model Dispute {
   id                  String         @id @default(uuid())
   amountPaise         BigInt // Disputed amount in paise

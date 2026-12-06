@@ -32,6 +32,11 @@ import {
 } from "@/components/events/RemoveParticipantDialog";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  SeatReleaseAnswerSchema,
+  seatReleaseSentence,
+  type SeatReleaseAnswer,
+} from "@/lib/events/removal-result";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { participantStatusBadge } from "@/lib/labels/session-labels";
 import {
@@ -107,23 +112,6 @@ type ParticipantsResponse = (
   waitingCount?: number;
 };
 
-/**
- * What the DELETE handler answers (#1003). `refund` is null when the seat was
- * never paid for, and `{ amountRefundedPaise: 0 }` when the policy tier
- * returned nothing — two different facts the toast has to keep apart.
- */
-type RemoveParticipantResult = {
-  removed: boolean;
-  refund: {
-    amountRefundedPaise: number;
-    refundPct: number;
-    /** Null when nothing moved. See the toast: only GATEWAY reaches them. */
-    rail?: "GATEWAY" | "INTERNAL" | "CREDITS" | null;
-    /** The seat was free: nothing was paid, so nothing was refunded. */
-    freeBooking?: true;
-  } | null;
-};
-
 const fetchParticipants = async (
   apiSegment: string,
   eventId: string,
@@ -141,8 +129,6 @@ class RemovalRefusedError extends Error {
   }
 }
 
-const FREE_SEAT_LINE = "Their seat was free, so there is nothing to refund.";
-
 const refusalBody = z.object({ error: z.string().min(1) });
 
 const removeParticipant = async ({
@@ -153,7 +139,7 @@ const removeParticipant = async ({
   apiSegment: string;
   eventId: string;
   userId: string;
-}): Promise<RemoveParticipantResult> => {
+}): Promise<SeatReleaseAnswer> => {
   const response = await fetch(
     `/api/participants/${apiSegment}/${eventId}?userId=${userId}`,
     { method: "DELETE" },
@@ -164,11 +150,9 @@ const removeParticipant = async ({
     if (body.success) throw new RemovalRefusedError(body.data.error);
   }
   if (!response.ok) throw new Error("Failed to remove participant");
-  // Only the class and webinar handlers are reachable (EVENT_KINDS admits no
-  // others) and both answer JSON — a refund summary since #1003. Both also
-  // answer 200 for an already-removed participant, so a repeat click still
-  // invalidates the roster rather than surfacing a failure.
-  return response.json();
+  // Both handlers answer 200 for an already-removed participant, so a repeat
+  // click still invalidates the roster rather than surfacing a failure.
+  return SeatReleaseAnswerSchema.parse(await response.json());
 };
 
 /** What the conduct removal answers: the support case it opened for the attendee. */
@@ -284,36 +268,7 @@ export default function EventParticipantsPage() {
       queryClient.invalidateQueries({
         queryKey: ["event-participants", eventType, eventId],
       });
-      let description: string;
-      if (!result.removed) {
-        description = "They were already off the roster — nothing changed.";
-      } else if (!result.refund) {
-        description =
-          "No payment was found for this seat, so nothing was refunded.";
-      } else if (result.refund.freeBooking) {
-        description = FREE_SEAT_LINE;
-      } else if (result.refund.amountRefundedPaise > 0) {
-        // INR: settlement is INR-only by design, and the refund summary
-        // carries no currency of its own.
-        const amount = formatCurrencyAmount(
-          result.refund.amountRefundedPaise,
-          "INR",
-        );
-        const pct = `${result.refund.refundPct}% of the seat`;
-        // Only the gateway rail reaches the attendee. An org-funded seat
-        // returns to the sponsor's wallet/accrual/licence and a credit-funded
-        // one to the buyer's referral balance — telling the organiser it lands
-        // on a card in 5–7 working days was false on both.
-        if (result.refund.rail === "INTERNAL") {
-          description = `${amount} (${pct}) went back to the sponsoring organisation's balance; nothing was charged to them.`;
-        } else if (result.refund.rail === "CREDITS") {
-          description = `${amount} (${pct}) was restored to their referral credit balance.`;
-        } else {
-          description = `${amount} refunded (${pct}). It reaches them in 5–7 working days.`;
-        }
-      } else {
-        description = `No refund was due under the cancellation policy (${result.refund.refundPct}%).`;
-      }
+      const description = seatReleaseSentence(result, "organiser");
       toast({ title: "Participant removed", description });
     },
     onError: (err, variables) => {

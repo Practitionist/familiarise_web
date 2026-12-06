@@ -52,6 +52,7 @@ import type { FieldSpec } from "./manifest";
 import { useWaitingCounts } from "./waiting-count";
 import { WaitlistSwitch } from "./WaitlistSwitch";
 import { SessionTimeField } from "./session-time-field";
+import { MarkdownTextarea } from "./MarkdownTextarea";
 
 /** Sections are a 6-column grid so halves and thirds both land cleanly. */
 const SPAN_CLASS: Record<NonNullable<FieldSpec["span"]>, string> = {
@@ -83,6 +84,8 @@ function renderControl<T extends FieldValues = FieldValues>(
           value={field.value ?? ""}
         />
       );
+    case "markdown":
+      return <MarkdownTextarea field={field} placeholder={spec.placeholder} />;
     case "number":
       return (
         <Input

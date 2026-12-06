@@ -27,6 +27,7 @@ import {
   isDigitalProductVideo,
 } from "@/lib/digital-products/constants";
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
+import { descriptionPlainText } from "@/lib/digital-products/description";
 import {
   contentsLine,
   groupFilesBySection,
@@ -41,6 +42,7 @@ import {
   publicBreadcrumbItems,
 } from "@/components/explore/PublicBreadcrumb";
 import { ReportProductButton } from "@/components/digital-products/ReportProductButton";
+import { ProductDescription } from "@/components/digital-products/ProductDescription";
 
 // Ownership is per viewer, so the page renders per request.
 export const dynamic = "force-dynamic";
@@ -108,7 +110,9 @@ export async function generateMetadata({
   const creator = product.creator.name;
   return {
     title: `${product.title}${creator ? ` by ${creator}` : ""} — Familiarise`,
-    description: product.subtitle ?? product.description.slice(0, 155),
+    description:
+      product.subtitle ??
+      descriptionPlainText(product.description).slice(0, 155),
   };
 }
 
@@ -302,9 +306,7 @@ export default async function DigitalProductPage({
       </aside>
 
       <div className="min-w-0 space-y-6 lg:col-start-1">
-        <p className="whitespace-pre-line break-words text-sm leading-relaxed">
-          {product.description}
-        </p>
+        <ProductDescription markdown={product.description} />
 
         {/* A buyer who holds it sees these files, with downloads, in the panel. */}
         {viewer.kind !== "owned" && (
