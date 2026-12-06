@@ -1538,11 +1538,3 @@ export async function hasAbandonedPaymentWork(
   });
   return subscription !== null;
 }
-
-/**
- * Disconnect from the database
- * Call this when done using the cleanup functions if not using runAllCleanupTasks
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
-}

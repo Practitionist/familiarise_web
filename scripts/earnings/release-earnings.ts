@@ -418,10 +418,3 @@ async function releaseEarningsFromHoldUnlocked(
 
   return result;
 }
-
-/**
- * Disconnect from the database
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
-}

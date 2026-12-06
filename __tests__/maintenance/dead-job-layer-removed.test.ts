@@ -78,4 +78,18 @@ describe("dead job layer stays deleted", () => {
     expect(source).toContain("export async function assertNotInMaintenance");
     expect(source).toContain("readMaintenancePhase");
   });
+
+  it("no scripts file exports disconnectDatabase", () => {
+    const offenders = sourcesUnder("scripts").filter((file) =>
+      read(file).includes("disconnectDatabase"),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("the abandoned-payments registry entry does not disconnect the shared client", () => {
+    expect(read("lib/cron/cleanup-registry.ts")).not.toMatch(/\$disconnect/);
+    expect(read("lib/cron/cleanup-registry.ts")).not.toContain(
+      "disconnectDatabase",
+    );
+  });
 });
