@@ -63,8 +63,6 @@ export async function writeCheckoutPayment(
     isOrgLicensedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
-    displayCurrencyAtCheckout,
-    exchangeRateAtCheckout,
   } = input;
   const {
     amount,
@@ -150,8 +148,6 @@ export async function writeCheckoutPayment(
     expiresAt: skipPayment ? null : holdExpiresAt,
     buyerCountry: detectedBuyerCountry,
     isInternational,
-    displayCurrencyAtCheckout,
-    exchangeRateAtCheckout,
     consumerStateCode:
       validatedData.consumerStateCode ?? consulteeBillingStateCode ?? null,
     organizationId,
