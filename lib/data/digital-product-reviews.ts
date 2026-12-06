@@ -87,12 +87,14 @@ function toReview(row: ReviewRow): ReviewForViewer {
   };
 }
 
-/** A page of rows; `more` says a read one past the page found another. */
-function toPage(rows: ReviewRow[], more: boolean): ProductReviewsPage {
-  const last = rows.at(-1);
+/** A page of rows; `last` is the page's last scanned review when a read one past the page found another. */
+function toPage(
+  rows: ReviewRow[],
+  last: { createdAt: Date; id: string } | undefined,
+): ProductReviewsPage {
   return {
     reviews: rows.map(toReview),
-    nextCursor: more && last ? `${last.createdAt.getTime()}~${last.id}` : null,
+    nextCursor: last ? `${last.createdAt.getTime()}~${last.id}` : null,
   };
 }
 
@@ -124,12 +126,10 @@ export async function readProductReviews(
       select: REVIEW_SELECT,
     }),
   ]);
+  const shown = rows.slice(0, PRODUCT_REVIEWS_SHOWN);
   return {
     rating: productRating(totals._avg.rating, totals._count._all),
-    ...toPage(
-      rows.slice(0, PRODUCT_REVIEWS_SHOWN),
-      rows.length > PRODUCT_REVIEWS_SHOWN,
-    ),
+    ...toPage(shown, rows.length > shown.length ? shown.at(-1) : undefined),
   };
 }
 
@@ -143,8 +143,8 @@ export async function readProductReviewsAfter(
   cursor: string,
 ): Promise<ProductReviewsPage> {
   const after = reviewCursorSchema.parse(cursor);
-  const ids = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT r."id" FROM "DigitalProductReview" r
+  const ids = await prisma.$queryRaw<{ id: string; createdAt: Date }[]>`
+    SELECT r."id", r."createdAt" FROM "DigitalProductReview" r
     WHERE r."productId" = ${productId} AND r."removedAt" IS NULL
       AND (r."createdAt", r."id") < (
         COALESCE(
@@ -156,16 +156,18 @@ export async function readProductReviewsAfter(
       )
     ORDER BY r."createdAt" DESC, r."id" DESC
     LIMIT ${PRODUCT_REVIEWS_SHOWN + 1}`;
-  const pageIds = ids.slice(0, PRODUCT_REVIEWS_SHOWN).map((r) => r.id);
+  const scanned = ids.slice(0, PRODUCT_REVIEWS_SHOWN);
+  const pageIds = scanned.map((r) => r.id);
   if (pageIds.length === 0) return { reviews: [], nextCursor: null };
   const rows = await prisma.digitalProductReview.findMany({
     where: { id: { in: pageIds }, ...liveReviews(productId) },
     select: REVIEW_SELECT,
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
+  // The cursor comes from the scan, so a review deleted before the second read never ends the list.
   return toPage(
     pageIds.flatMap((id) => byId.get(id) ?? []),
-    ids.length > PRODUCT_REVIEWS_SHOWN,
+    ids.length > scanned.length ? scanned.at(-1) : undefined,
   );
 }
 

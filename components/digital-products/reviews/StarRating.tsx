@@ -36,6 +36,7 @@ export function RatingBadge({
 }: Readonly<{ rating: { average: number; count: number } }>) {
   return (
     <span
+      role="img"
       className="inline-flex items-center gap-0.5 text-xs text-muted-foreground"
       aria-label={`Rated ${rating.average.toFixed(1)} out of 5 from ${rating.count} ${rating.count === 1 ? "review" : "reviews"}`}
     >

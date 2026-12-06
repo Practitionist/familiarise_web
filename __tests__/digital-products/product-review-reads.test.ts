@@ -5,7 +5,8 @@
 /**
  * What every reader of a product review returns: the reviewer's display name,
  * the cards' rating from one grouped read over the page's products, the
- * library's own review and permission from its select, and the seller line.
+ * library's own review and permission from its select, the seller line, and a
+ * later page's cursor, taken from the scan even when its reviews went away.
  */
 jest.mock("server-only", () => ({}));
 jest.mock("react", () => ({
@@ -23,6 +24,8 @@ jest.mock("../../lib/digital-products/buyer-files", () => ({
 
 const mockGroupBy = jest.fn();
 const mockPurchases = jest.fn();
+const mockScan = jest.fn();
+const mockReviewRows = jest.fn();
 const card = (id: string) => ({
   id,
   slug: id,
@@ -48,7 +51,11 @@ jest.mock("../../lib/prisma", () => ({
       findMany: async () => [card("dp_rated"), card("dp_new")],
       count: async () => 2,
     },
-    digitalProductReview: { groupBy: (...a: unknown[]) => mockGroupBy(...a) },
+    digitalProductReview: {
+      groupBy: (...a: unknown[]) => mockGroupBy(...a),
+      findMany: (...a: unknown[]) => mockReviewRows(...a),
+    },
+    $queryRaw: (...a: unknown[]) => mockScan(...a),
     digitalProductPurchase: {
       findMany: (...a: unknown[]) => mockPurchases(...a),
     },
@@ -66,6 +73,7 @@ import {
 } from "../../lib/data/digital-products-public";
 import { readDigitalProductLibrary } from "../../lib/data/digital-product-library";
 import { parseProductsQuery } from "../../lib/explore/products-query";
+import { readProductReviewsAfter } from "../../lib/data/digital-product-reviews";
 
 beforeEach(() => {
   mockGroupBy.mockReset();
@@ -181,5 +189,50 @@ describe("the seller line and the buyer state", () => {
       review: { rating: 3, body: null, removed: false },
       canReview: true,
     });
+  });
+});
+
+describe("a later page of reviews", () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 10, 30, 0, 0, 60 - i));
+  const scanned = Array.from({ length: 21 }, (_, i) => ({
+    id: `rv_${i + 1}`,
+    createdAt: at(i + 1),
+  }));
+  const row = (i: number) => ({
+    id: `rv_${i}`,
+    rating: 4,
+    body: null,
+    revisionNo: 1,
+    createdAt: at(i),
+    replyBody: null,
+    repliedAt: null,
+    replyRemovedAt: null,
+    reportedAt: null,
+    buyer: { name: "Priya Sharma", erasedAt: null },
+  });
+
+  it("keeps the cursor at the scan's last review when the page's reviews went away before they were read", async () => {
+    mockScan.mockResolvedValue(scanned);
+    mockReviewRows.mockResolvedValue([]);
+    const page = await readProductReviewsAfter("dp_1", `${Date.now()}~rv_0`);
+    expect(page.reviews).toEqual([]);
+    expect(page.nextCursor).toBe(`${at(20).getTime()}~rv_20`);
+  });
+
+  it("keeps the cursor at the scan's last review when only that one went away", async () => {
+    mockScan.mockResolvedValue(scanned);
+    mockReviewRows.mockResolvedValue(
+      Array.from({ length: 19 }, (_, i) => row(i + 1)),
+    );
+    const page = await readProductReviewsAfter("dp_1", `${Date.now()}~rv_0`);
+    expect(page.reviews).toHaveLength(19);
+    expect(page.nextCursor).toBe(`${at(20).getTime()}~rv_20`);
+  });
+
+  it("ends on the last page", async () => {
+    mockScan.mockResolvedValue(scanned.slice(0, 3));
+    mockReviewRows.mockResolvedValue([row(1), row(2), row(3)]);
+    const page = await readProductReviewsAfter("dp_1", `${Date.now()}~rv_0`);
+    expect(page.nextCursor).toBeNull();
   });
 });

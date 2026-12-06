@@ -3,7 +3,8 @@
  * with a cursor the route's schema accepts, appends it without repeating a
  * review, gives a managing viewer reply and report on the new rows, and goes
  * away on the last page. A seller's reply, reply delete or report on a loaded
- * row shows on that row at once.
+ * row shows on that row at once, and a reply that never reaches the server
+ * says so and keeps the editor open.
  */
 import {
   fireEvent,
@@ -17,8 +18,9 @@ jest.mock("server-only", () => ({}));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: jest.fn() }),
 }));
+const mockToast = jest.fn();
 jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+  useToast: () => ({ toast: mockToast }),
 }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
@@ -69,6 +71,7 @@ let mockManager = false;
 
 beforeEach(() => {
   mockFetch.mockClear();
+  mockToast.mockClear();
   // The seller's report is a responsive modal; jsdom has no media queries.
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
     matches: true,
@@ -158,4 +161,66 @@ it("shows a seller's reply, its deletion and a report on a loaded row", async ()
   fireEvent.click(within(report).getByRole("button", { name: "Send report" }));
   expect(await inRow.findByText("Reported")).toBeTruthy();
   expect(inRow.queryByRole("button", { name: "Report" })).toBeNull();
+});
+
+it("tells the seller a reply that never reached the server failed, and keeps the editor open", async () => {
+  mockManager = true;
+  mount(true);
+  fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
+  const row = (await screen.findByText("Text of rv_21")).closest("li");
+  if (!row) throw new Error("no row");
+  const inRow = within(row);
+
+  fireEvent.click(inRow.getByRole("button", { name: "Reply" }));
+  fireEvent.change(inRow.getByLabelText("Your reply"), {
+    target: { value: "Thanks" },
+  });
+  mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  fireEvent.click(inRow.getByRole("button", { name: "Save reply" }));
+  await waitFor(() =>
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Your reply wasn't saved",
+        variant: "destructive",
+      }),
+    ),
+  );
+  expect(inRow.getByDisplayValue("Thanks")).toBeTruthy();
+  expect(inRow.getByRole("button", { name: "Save reply" })).toHaveProperty(
+    "disabled",
+    false,
+  );
+});
+
+it("starts the continuation again when a refresh moves the first page's boundary", async () => {
+  mockManager = false;
+  const view = (ids: string[]) => ({
+    rating: { average: 4, count: ids.length + 1 },
+    reviews: ids.map(review),
+    nextCursor: `${at.getTime()}~${ids.at(-1)}`,
+  });
+  const { rerender } = render(
+    <ProductReviews
+      productId="dp_1"
+      sellerName="Asha"
+      managesProduct={false}
+      view={view(["rv_19", "rv_20"])}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
+  expect(await screen.findByText("Text of rv_21")).toBeTruthy();
+
+  // A new review pushes rv_20 off the first page; the refresh re-renders only that page.
+  rerender(
+    <ProductReviews
+      productId="dp_1"
+      sellerName="Asha"
+      managesProduct={false}
+      view={view(["rv_new", "rv_19"])}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
+  expect(await screen.findByText("Text of rv_20")).toBeTruthy();
+  expect(screen.getAllByText("Text of rv_20")).toHaveLength(1);
+  expect(screen.getAllByText("Text of rv_21")).toHaveLength(1);
 });

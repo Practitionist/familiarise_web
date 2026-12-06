@@ -44,7 +44,9 @@ export function ProductReviews({
         </ul>
       )}
       {view.nextCursor && (
+        // A refresh that moves the first page's last review starts the continuation again.
         <MoreProductReviews
+          key={view.nextCursor}
           productId={productId}
           sellerName={sellerName}
           firstIds={view.reviews.map((review) => review.id)}
