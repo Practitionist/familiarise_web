@@ -31,9 +31,19 @@ describe("buyer price currency", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText("₹1,500.00")).toBeTruthy();
+    expect(await screen.findByText("₹1,500")).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText(/\$/)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a price with paise exactly, never rounded to a rupee", () => {
+    render(
+      <BuyerPriceProvider gstRegistered={false}>
+        <BuyerPrice paise={149_950} />
+      </BuyerPriceProvider>,
+    );
+
+    expect(screen.getByText("₹1,499.50")).toBeTruthy();
   });
 });

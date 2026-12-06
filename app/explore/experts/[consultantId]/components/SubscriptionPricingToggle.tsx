@@ -24,7 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { firstCycleWindow, lastInstantBefore } from "@/lib/booking/entitlement";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { buyerDisplayPricePaise } from "@/lib/payments/pricing/display-price";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import { MonthGrid } from "@/components/scheduling/MonthGrid";
 import {
   calendarDateKey,
@@ -151,7 +151,7 @@ export default function SubscriptionPricingToggle({
   const trialCtaPrice = useMemo(() => {
     const paise = selectedPlanDetails?.trialPriceInPaise ?? 0;
     if (paise <= 0) return "Free";
-    const formatted = formatCurrencyAmount(
+    const formatted = formatCurrencyAmountDroppingZeroFraction(
       buyerDisplayPricePaise(paise, gstRegistered),
       selectedPlanDetails?.priceCurrency ?? "INR",
     );
@@ -382,7 +382,7 @@ export default function SubscriptionPricingToggle({
                   which relabelled the plan and disagreed with the trial line
                   two elements away. */}
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatCurrencyAmount(
+                  {formatCurrencyAmountDroppingZeroFraction(
                     buyerDisplayPricePaise(option.price, gstRegistered),
                     option.priceCurrency || "INR",
                   )}

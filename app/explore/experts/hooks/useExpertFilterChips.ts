@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import type { ActiveFilter } from "@/app/explore/components/FilterChips";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type { IExpertFilters, IExpertsMetaData } from "../utils";
 
 /**
@@ -151,8 +151,8 @@ export function useExpertFilterChips(
         min === 0 && max === 0
           ? "Free"
           : max === undefined
-            ? `${formatCurrencyAmount(min, "INR")}+`
-            : `${formatCurrencyAmount(min, "INR")} - ${formatCurrencyAmount(max, "INR")}`;
+            ? `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`
+            : `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} - ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
       out.push({
         key: encodeChipKey({ kind: "price" }),
         label: "Price",

@@ -7,7 +7,7 @@ import {
   withBuyerPriceNote,
 } from "@/lib/payments/pricing/display-price";
 import { cn } from "@/utils/tailwind";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 /**
  * Whether buyer prices are shown all-in. The server decides from
@@ -38,7 +38,7 @@ export function useBuyerPrice() {
   // Exact paise in INR, the currency charged: an all-in price is rarely a whole rupee.
   const formatBuyerPrice = useCallback(
     (listPricePaise: number) =>
-      formatCurrencyAmount(
+      formatCurrencyAmountDroppingZeroFraction(
         buyerDisplayPricePaise(listPricePaise, gstRegistered),
         "INR",
       ),

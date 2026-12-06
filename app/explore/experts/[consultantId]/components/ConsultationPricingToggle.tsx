@@ -45,7 +45,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { buyerDisplayPricePaise } from "@/lib/payments/pricing/display-price";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type { BookingMode } from "@prisma/client";
 import {
   CONSULTANT_PAUSED_HINT,
@@ -444,7 +444,7 @@ export default function ConsultationPricingToggle({
                 <span className="text-5xl font-bold tracking-tight text-white">
                   {option.priceCurrency &&
                   option.priceCurrency.toUpperCase() !== "INR"
-                    ? formatCurrencyAmount(
+                    ? formatCurrencyAmountDroppingZeroFraction(
                         buyerDisplayPricePaise(option.price, gstRegistered),
                         option.priceCurrency,
                       )

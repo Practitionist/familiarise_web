@@ -18,7 +18,7 @@ import {
 import { ChevronsUpDown, Search, X } from "lucide-react";
 import { TopicWithCount, ProgramFilters } from "@/lib/explore/programs";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import { PlanLevel } from "@prisma/client";
 import { memo, useState } from "react";
 
@@ -76,9 +76,10 @@ function AdvancedFiltersImpl({
   const rangeLabel = (min: number, max: number | undefined) => {
     if (max === 0) return "Free";
     if (min === 0 && max !== undefined)
-      return `Under ${formatCurrencyAmount(max, "INR")}`;
-    if (max === undefined) return `${formatCurrencyAmount(min, "INR")}+`;
-    return `${formatCurrencyAmount(min, "INR")} – ${formatCurrencyAmount(max, "INR")}`;
+      return `Under ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
+    if (max === undefined)
+      return `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`;
+    return `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} – ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
   };
 
   const handlePriceChange = (value: string) => {

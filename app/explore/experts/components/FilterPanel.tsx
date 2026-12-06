@@ -21,7 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type {
   AffiliationType,
   IExpertFilters,
@@ -470,11 +470,16 @@ function FilterPanelImpl({
           </div>
           <div>
             <div className="flex justify-between mb-3 text-sm font-medium text-muted-foreground">
-              <span>{formatCurrencyAmount(localRange[0], "INR")}</span>
+              <span>
+                {formatCurrencyAmountDroppingZeroFraction(localRange[0], "INR")}
+              </span>
               <span>
                 {localRange[1] === MAX_PRICE_PAISE
-                  ? `${formatCurrencyAmount(MAX_PRICE_PAISE, "INR")}+`
-                  : formatCurrencyAmount(localRange[1], "INR")}
+                  ? `${formatCurrencyAmountDroppingZeroFraction(MAX_PRICE_PAISE, "INR")}+`
+                  : formatCurrencyAmountDroppingZeroFraction(
+                      localRange[1],
+                      "INR",
+                    )}
               </span>
             </div>
             <Slider
@@ -487,8 +492,14 @@ function FilterPanelImpl({
               className="my-2"
             />
             <div className="flex justify-between mt-2 text-xs text-muted-foreground/70">
-              <span>{formatCurrencyAmount(0, "INR")}</span>
-              <span>{formatCurrencyAmount(MAX_PRICE_PAISE, "INR")}+</span>
+              <span>{formatCurrencyAmountDroppingZeroFraction(0, "INR")}</span>
+              <span>
+                {formatCurrencyAmountDroppingZeroFraction(
+                  MAX_PRICE_PAISE,
+                  "INR",
+                )}
+                +
+              </span>
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground/70 leading-tight">
               Prices shown in INR. Final price may vary based on your region and

@@ -92,13 +92,13 @@ describe("AdvancedFilters", () => {
 
   it("shows the active price band in rupees, not paise", () => {
     renderFilters({ filters: { minPrice: 50_000, maxPrice: 200_000 } });
-    expect(screen.getByText("₹500.00 – ₹2,000.00")).toBeInTheDocument();
+    expect(screen.getByText("₹500 – ₹2,000")).toBeInTheDocument();
   });
 
   it("shows a range that is no band as selected, not as 'Any price'", () => {
     // An old rupee-scale bookmark or a hand-edited URL still filters.
     renderFilters({ filters: { minPrice: 100, maxPrice: 500 } });
-    expect(screen.getByText("₹1.00 – ₹5.00")).toBeInTheDocument();
+    expect(screen.getByText("₹1 – ₹5")).toBeInTheDocument();
     expect(screen.queryByText("Any price")).toBeNull();
   });
 

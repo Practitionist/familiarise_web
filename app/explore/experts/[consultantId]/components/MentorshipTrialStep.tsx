@@ -30,7 +30,7 @@ import {
 } from "@/lib/payments/pricing/display-price";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { formatDateTimeLabel } from "@/lib/time/display";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 const profileAnswerSchema = z.object({
   data: z.object({ id: z.string() }).nullish(),
@@ -92,7 +92,7 @@ export function MentorshipTrialStep({
   const { gstRegistered } = useBuyerPrice();
   const priceLabel = isPaidTrial
     ? withBuyerPriceNote(
-        formatCurrencyAmount(
+        formatCurrencyAmountDroppingZeroFraction(
           buyerDisplayPricePaise(trialPriceInPaise, gstRegistered),
           trialCurrency,
         ),

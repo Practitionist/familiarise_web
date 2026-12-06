@@ -42,7 +42,7 @@ describe("ProductsGrid price", () => {
     delete process.env.PLATFORM_GSTIN;
     mockList.mockResolvedValue(page([card("a", 50000), card("b", 0)]));
     render(await ProductsGrid({ query: QUERY }));
-    expect(screen.getByText("₹500.00")).toBeTruthy();
+    expect(screen.getByText("₹500")).toBeTruthy();
     expect(screen.getByText("Free")).toBeTruthy();
   });
 
@@ -50,7 +50,7 @@ describe("ProductsGrid price", () => {
     process.env.PLATFORM_GSTIN = "06AAFCF1234Q1ZN";
     mockList.mockResolvedValue(page([card("a", 50000), card("b", 0)]));
     render(await ProductsGrid({ query: QUERY }));
-    expect(screen.getByText("₹590.00 incl. GST")).toBeTruthy();
+    expect(screen.getByText("₹590 incl. GST")).toBeTruthy();
     expect(screen.getByText("Free")).toBeTruthy();
   });
 });

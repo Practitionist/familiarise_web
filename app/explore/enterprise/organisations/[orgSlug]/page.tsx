@@ -20,6 +20,7 @@ import {
 } from "@/lib/labels/org-labels";
 import type { Metadata } from "next";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import {
   buyerDisplayPricePaise,
   buyerPriceNote,
@@ -351,13 +352,10 @@ export default async function OrgProfilePage({
                         </Badge>
                         {plan.price > 0 && (
                           <span className="text-xs font-semibold text-muted-foreground">
-                            ₹
-                            {(
-                              buyerDisplayPricePaise(
-                                plan.price,
-                                gstRegistered,
-                              ) / 100
-                            ).toLocaleString("en-IN")}
+                            {formatCurrencyAmountDroppingZeroFraction(
+                              buyerDisplayPricePaise(plan.price, gstRegistered),
+                              "INR",
+                            )}
                             {buyerPriceNote(plan.price, gstRegistered) && (
                               <span className="ml-1 font-normal">
                                 {buyerPriceNote(plan.price, gstRegistered)}

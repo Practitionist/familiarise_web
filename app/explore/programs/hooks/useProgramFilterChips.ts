@@ -3,7 +3,7 @@
 import { useCallback, useMemo } from "react";
 import type { ActiveFilter } from "../components/FilterChips";
 import type { ProgramFilters, TopicWithCount } from "@/lib/explore/programs";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 /**
  * Structured chip key. Replaces the old `topic-${id}` string encoding so
@@ -107,8 +107,8 @@ export function useProgramFilterChips({
         min === 0 && max === 0
           ? "Free"
           : max === undefined
-            ? `${formatCurrencyAmount(min, "INR")}+`
-            : `${formatCurrencyAmount(min, "INR")} - ${formatCurrencyAmount(max, "INR")}`;
+            ? `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`
+            : `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} - ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
       out.push({
         key: encodeChipKey({ kind: "price" }),
         label: "Price",
