@@ -18,7 +18,7 @@ This is the index for the finance domain: how money truth is written and proven 
 ## Non-negotiables
 
 - Write money truth in one Serializable transaction per event; guard every status transition with CAS-in-WHERE.
-- Show every price in INR, the currency charged, through `formatCurrencyAmount(paise, "INR")`. There is no display currency, rate feed or stored currency preference; multi-currency would be real charging through the gateway, a different feature (`docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`).
+- Show every price in INR, the currency charged: browse prices through `formatCurrencyAmountDroppingZeroFraction` ("₹1,500", never rounded), money statements through `formatCurrencyAmount` ("₹1,500.00"). There is no display currency, rate feed or stored currency preference; multi-currency would be real charging through the gateway, a different feature (`docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`).
 - Confirm gateway captures through the single confirmation pipeline, routed by `routeCapturedPayment`.
 - Let the deferred payment-leg trigger enforce the funding sum; exclude `REFERRAL_CREDIT`, which is already netted out of `Payment.amount`.
 - Show the payer's rail from the funding legs, never from `Payment.paymentMethod`, which is a fallback for a row with no legs only. Use `paymentRailLabel` and `paymentFundingBreakdown` in `lib/appointments/payment-display.ts`; do not add a second leg-wording map.
