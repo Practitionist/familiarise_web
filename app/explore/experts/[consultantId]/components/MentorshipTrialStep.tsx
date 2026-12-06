@@ -24,13 +24,8 @@ import {
   userMessageFrom,
 } from "@/lib/errors/client-refusal";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
-import {
-  buyerDisplayPricePaise,
-  withBuyerPriceNote,
-} from "@/lib/payments/pricing/display-price";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { formatDateTimeLabel } from "@/lib/time/display";
-import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 const profileAnswerSchema = z.object({
   data: z.object({ id: z.string() }).nullish(),
@@ -63,8 +58,6 @@ export interface MentorshipTrialStepProps {
   trialDurationMinutes: number;
   /** 0 is a free trial; anything above is charged. */
   trialPriceInPaise: number;
-  /** The plan's own currency; a trial has none of its own. */
-  trialCurrency: string;
   /** The viewer's zone, which every time is drawn in. */
   zone: string;
   onBack: () => void;
@@ -83,22 +76,14 @@ export function MentorshipTrialStep({
   planTitle,
   trialDurationMinutes,
   trialPriceInPaise,
-  trialCurrency,
   zone,
   onBack,
   onDone,
 }: Readonly<MentorshipTrialStepProps>) {
   const isPaidTrial = trialPriceInPaise > 0;
-  const { gstRegistered } = useBuyerPrice();
+  const { formatBuyerPriceLabel } = useBuyerPrice();
   const priceLabel = isPaidTrial
-    ? withBuyerPriceNote(
-        formatCurrencyAmountDroppingZeroFraction(
-          buyerDisplayPricePaise(trialPriceInPaise, gstRegistered),
-          trialCurrency,
-        ),
-        trialPriceInPaise,
-        gstRegistered,
-      )
+    ? formatBuyerPriceLabel(trialPriceInPaise)
     : FREE_TRIAL_LABEL;
   const { data: session } = useSession();
   const router = useRouter();

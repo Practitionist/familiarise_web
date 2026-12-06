@@ -48,6 +48,8 @@ Every price the site shows is the INR amount the buyer will be charged. There is
 
 The card is charged ₹1,500.00 either way. An overseas card's issuer converts the INR charge at its own rate, outside the platform.
 
+Plans are priced in INR only: the consultation, subscription, webinar and class create and update doors refuse any other `priceCurrency` at their body schemas in `schemas/plans.ts` ("Prices are in INR."), and an absent one defaults to INR. Checkout's `validatePlanCurrency` and `assertInrSettlement` stay as the last gates.
+
 The checkout body has no currency field. A stale page that still sends `displayCurrency` is not refused: `checkoutSchema` (`schemas/checkout.ts`) strips unknown keys, so the field never reaches `handleCheckout`. Checkout writes neither `Payment.displayCurrencyAtCheckout` nor `Payment.exchangeRateAtCheckout`, and a refund writes neither `Refund.displayCurrency` nor `Refund.exchangeRateAtRefund`. The four nullable columns remain in the schema until the pre-launch schema freeze drops them ([schema freeze](../../prisma/02-schema-freeze-and-migration-cutover.md), section 9).
 
 A capture in a foreign currency is a different matter and is still handled: the gateway can still capture a non-INR payment, and `lib/payments/webhooks/unapplied-capture.ts` parks it for an operator (reason `NOT_INR`) with its own currency and minor-unit amount (`ParkedCapture.currency`, `amountMinor`), to be refunded from there. It never confirms a booking.
