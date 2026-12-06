@@ -4,7 +4,10 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getOptionalSession } from "@/lib/auth-server";
 import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
-import { isOrgCatalogManager } from "@/lib/digital-products/seller";
+import {
+  isOrgCatalogManager,
+  sellerOpensProductWhere,
+} from "@/lib/digital-products/seller";
 import { jsonError } from "@/lib/digital-products/creator";
 import {
   readProductReviewsAfter,
@@ -20,7 +23,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     return jsonError(400, "INVALID_CURSOR", "Invalid cursor");
   }
   const user = (await getOptionalSession())?.user;
-  // The product page's own rule: on sale, or held off sale by this viewer.
+  // The product page's own rule: on sale, held off sale by this viewer, or theirs off sale.
   const opens: Prisma.DigitalProductWhereInput[] = [
     digitalProductDiscoverableWhere(),
   ];
@@ -30,6 +33,7 @@ export async function GET(request: Request, { params }: RouteParams) {
       takenDownAt: null,
       purchases: { some: { buyerId: user.id, status: "SUCCEEDED" } },
     });
+    opens.push(sellerOpensProductWhere(user.id));
   }
   const product = await prisma.digitalProduct.findFirst({
     where: { id: productId, OR: opens },

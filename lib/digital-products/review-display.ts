@@ -1,5 +1,11 @@
 /** Product review wording and shapes shared by the server readers and the client controls. */
 
+import { z } from "zod";
+import type {
+  ProductReviewsView,
+  ReviewForViewer,
+} from "@/lib/data/digital-product-reviews";
+
 /** The buyer's own review as their controls see it; a staff removal hides the form. */
 export interface OwnProductReview {
   rating: number;
@@ -74,3 +80,17 @@ export const REVIEW_NOT_OPENED_TEXT =
 export const REVIEW_REMOVED_TEXT = "Your review was removed by our team.";
 export const REVIEWS_SOURCE_TEXT =
   "Reviews come from buyers who have opened this product.";
+
+/** `?review=` on the product page, as a new-review bell writes it: a review id, or nothing. */
+export const pinnedReviewParamSchema = z.string().trim().min(1).max(100);
+
+/** The first page with the linked review on top when the page does not already hold it. */
+export function withPinnedReview(
+  view: ProductReviewsView,
+  pinned: ReviewForViewer | null,
+): ProductReviewsView {
+  if (!pinned || view.reviews.some((review) => review.id === pinned.id)) {
+    return view;
+  }
+  return { ...view, reviews: [pinned, ...view.reviews] };
+}

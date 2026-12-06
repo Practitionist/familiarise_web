@@ -273,5 +273,10 @@ export function digitalProductLibraryHref(user: {
     : null;
 }
 
+/** The one review reminder goes this many days after a buyer first opened the product, at the earliest… */
+export const REVIEW_REMINDER_MIN_DAYS = 5;
+/** …and never later than this, so an older purchase is never reminded. */
+export const REVIEW_REMINDER_MAX_DAYS = 30;
+
 /** Next data-cache tag of the public products listing. */
 export const PUBLIC_PRODUCTS_TAG = "digital-products";

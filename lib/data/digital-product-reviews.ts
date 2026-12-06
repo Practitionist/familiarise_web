@@ -133,6 +133,18 @@ export async function readProductReviews(
   };
 }
 
+/** One live review of this product, in the list's shape; null for a removed one or another product's. */
+export async function readProductReview(
+  productId: string,
+  reviewId: string,
+): Promise<ReviewForViewer | null> {
+  const row = await prisma.digitalProductReview.findFirst({
+    where: { id: reviewId, ...liveReviews(productId) },
+    select: REVIEW_SELECT,
+  });
+  return row ? toReview(row) : null;
+}
+
 /**
  * The page after the cursor's review, in the first page's order. Postgres compares the
  * cursor row's own microsecond timestamp; if that row is gone, the cursor's millisecond

@@ -8,10 +8,11 @@ import {
 } from "@/lib/digital-products/creator";
 import {
   clearReviewReply,
+  replyToReview,
   sellerReviewRefusal,
-  writeReviewReply,
 } from "@/lib/digital-products/reviews";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { productReviewReplySchema } from "@/schemas/digital-product-reviews";
 
 type RouteParams = { params: Promise<{ productId: string; reviewId: string }> };
@@ -28,13 +29,19 @@ export async function PUT(request: Request, { params }: RouteParams) {
   const body = await parseBody(request, productReviewReplySchema);
   if (!body.ok) return body.error;
 
-  const result = await writeReviewReply(prisma, {
+  const { result, bell } = await replyToReview({
     productId,
     reviewId,
     body: body.data.body,
   });
   const refused = sellerReviewRefusal(result);
   if (refused) return refused;
+  if (bell) {
+    await flushNotificationsAfter(
+      { bells: [bell] },
+      "digitalProduct.reviewReplied",
+    );
+  }
   purgeDigitalProductSurfaces(owned.product);
   return NextResponse.json({ data: { id: reviewId, replied: true } });
 }
