@@ -6,7 +6,6 @@
     "build": "npm run cron:coverage && npm run db:generate && next build --turbopack",
     "build:analyze": "npm run db:generate && ANALYZE=true next build",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev --name init",
     "db:pull": "prisma db pull",
     "db:push": "npm run db:push:schema && npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts",
     "db:push:schema": "npm run db:preflight && prisma db push && npm run db:sidecars",
