@@ -2,7 +2,8 @@
  * The recorded earlier price sits struck through beside the current one in the
  * same basis: the cards label both with `productPriceLabel`, and the purchase
  * panel shows both as quoted by `quoteDigitalProductForBuyer`, so GST is
- * included or left out of the two alike.
+ * included or left out of the two alike. Cards use the browse form ("₹800"),
+ * the panel the statement form ("₹800.00").
  */
 import { act, render, screen } from "@testing-library/react";
 
@@ -24,10 +25,6 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "buyer_1" } } }),
-}));
-// The expert section reads only `gstRegistered` from the buyer price context.
-jest.mock("@/hooks/useCurrency", () => ({
-  useCurrency: () => ({ formatPriceExact: String }),
 }));
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
@@ -66,8 +63,8 @@ const struckText = (container: HTMLElement) =>
   container.querySelector("s")?.textContent ?? null;
 
 describe.each([
-  ["registered", runAsRegisteredPlatform, "₹944.00 incl. GST", "₹944.00"],
-  ["unregistered", runAsUnregisteredPlatform, "₹800.00", "₹800.00"],
+  ["registered", runAsRegisteredPlatform, "₹944 incl. GST", "₹944.00"],
+  ["unregistered", runAsUnregisteredPlatform, "₹800", "₹800.00"],
 ])(
   "on a GST-%s platform",
   (_name, platform, cardEarlier: string, panelEarlier: string) => {
@@ -151,12 +148,12 @@ describe("the struck price's deadline in the browser", () => {
   it("drops the earlier price from a card still open when its deadline passes", () => {
     jest.useFakeTimers({ now: deadline - 60_000 });
     const { container } = sectionAt(new Date(deadline).toISOString());
-    expect(struckText(container)).toBe("₹800.00");
+    expect(struckText(container)).toBe("₹800");
     act(() => {
       jest.advanceTimersByTime(60_000);
     });
     expect(struckText(container)).toBeNull();
-    expect(screen.getByText("₹500.00")).toBeTruthy();
+    expect(screen.getByText("₹500")).toBeTruthy();
   });
 
   it("shows no earlier price on a page rendered before its deadline and opened after it", () => {
