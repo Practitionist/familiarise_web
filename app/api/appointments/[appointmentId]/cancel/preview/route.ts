@@ -45,6 +45,7 @@ const CANCEL_ACTOR_PLAN_SELECT = {
 /** Every Appointment field the quote reads. */
 async function loadPreviewAppointment(appointmentId: string) {
   return prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       id: true,

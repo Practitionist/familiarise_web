@@ -32,6 +32,7 @@ function notFound(): NextResponse {
 async function attendeeCalendar(appointmentId: string, userId: string) {
   if (!(await holdsCalendarSeat(prisma, appointmentId, userId))) return null;
   const appointment = await prisma.appointment.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: appointmentId,
       deletedAt: null,

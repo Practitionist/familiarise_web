@@ -9,10 +9,7 @@
  */
 
 import { NextRequest } from "next/server";
-
-type Call = { model: string; method: string; args: Record<string, unknown> };
-const calls: Call[] = [];
-const rows: Record<string, unknown> = {};
+import { calls, resetRecording, rows } from "../fixtures/recording-prisma";
 
 jest.mock("next/cache", () => ({ unstable_cache: <F>(fn: F) => fn }));
 jest.mock("react", () => ({
@@ -38,31 +35,11 @@ jest.mock("@/lib/auth-helpers", () => ({
   isPrivileged: jest.fn(),
   forbiddenResponse: jest.fn(),
 }));
-jest.mock("@/lib/prisma", () => {
-  const empty: Record<string, unknown> = {
-    findMany: [],
-    findFirst: null,
-    findUnique: null,
-    count: 0,
-    groupBy: [],
-  };
-  const model = (name: string) =>
-    new Proxy(
-      {},
-      {
-        get:
-          (_target, method: string) =>
-          async (args: Record<string, unknown>) => {
-            calls.push({ model: name, method, args });
-            return rows[`${name}.${method}`] ?? empty[method] ?? null;
-          },
-      },
-    );
-  return {
-    __esModule: true,
-    default: new Proxy({}, { get: (_target, name: string) => model(name) }),
-  };
-});
+jest.mock(
+  "@/lib/prisma",
+  () =>
+    jest.requireActual("../fixtures/recording-prisma").recordingPrismaModule,
+);
 
 import { GET as classList } from "@/app/api/plans/classes/route";
 import { GET as webinarList } from "@/app/api/plans/webinars/route";
@@ -222,10 +199,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
     ],
   ];
 
-beforeEach(() => {
-  calls.length = 0;
-  for (const key of Object.keys(rows)) delete rows[key];
-});
+beforeEach(resetRecording);
 
 it.each(
   reads.map(

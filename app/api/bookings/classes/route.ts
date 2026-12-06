@@ -193,6 +193,7 @@ export async function GET(request: NextRequest) {
       });
     } else if (consultantProfileId) {
       classes = await prisma.class.findMany({
+        relationLoadStrategy: "join",
         where: {
           classPlan: {
             consultantProfileId,
@@ -232,6 +233,7 @@ export async function GET(request: NextRequest) {
       });
     } else {
       classes = await prisma.class.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
           ...dateFilter,
