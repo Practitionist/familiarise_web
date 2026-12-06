@@ -191,6 +191,7 @@ const mockMoveMarker = jest.fn(
 function txStub() {
   return {
     user: { findMany: jest.fn(async () => []) },
+    parkedCapture: { findUnique: jest.fn(async () => null) },
     systemEvent: {
       findFirst: jest.fn(
         async ({ where }: { where: { correlationId: string } }) =>

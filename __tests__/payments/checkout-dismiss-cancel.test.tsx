@@ -40,6 +40,10 @@ async function openAndDismiss(
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
   const fetchMock = jest.fn(async (url: string) => ({
     ok: true,
+
+    status: 200,
+
+    headers: new Headers({ "content-type": "application/json" }),
     json: async () =>
       url === "/api/checkout"
         ? {
@@ -145,6 +149,10 @@ it("passes a resumed order's amount and currency to the price-change notice, ope
   Object.assign(window, { Razorpay });
   global.fetch = jest.fn(async () => ({
     ok: true,
+
+    status: 200,
+
+    headers: new Headers({ "content-type": "application/json" }),
     json: async () => ({
       success: true,
       reused: true,

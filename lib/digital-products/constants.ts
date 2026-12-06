@@ -5,6 +5,8 @@ const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
 export const DIGITAL_PRODUCT_MAX_FILES = 20;
+/** Sections per product; a product holds at most 20 files, so never more headings than files. */
+export const DIGITAL_PRODUCT_MAX_SECTIONS = 20;
 
 interface DigitalProductCaps {
   /** One file; the column's CHECK `digital_product_asset_size_cap` allows up to 2 GiB. */

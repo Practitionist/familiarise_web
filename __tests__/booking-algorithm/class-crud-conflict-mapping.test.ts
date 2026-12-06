@@ -29,6 +29,12 @@ const mockTx = {
 
 const transaction = jest.fn();
 
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -186,6 +192,36 @@ describe("#784 — class POST maps an overlap to 409", () => {
 
     expect(response.status).toBe(201);
     expect(transaction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("class POST stores the first session the expert picked", () => {
+  it("saves the second of London's two 01:30s as picked", async () => {
+    base.consultantProfile.findFirst.mockResolvedValue({
+      id: "cp-1",
+      userId: "user-1",
+      user: { timezone: "Europe/London" },
+    });
+    mockTx.class.create.mockResolvedValue({
+      id: "class-1",
+      classPlan: { topics: [], classContents: [] },
+      appointment: null,
+    });
+    // London repeats 01:00–02:00 on Sun 26 Oct 2031; 01:30Z is the second 01:30 (GMT).
+    const picked = "2031-10-26T01:30:00.000Z";
+
+    const response = await POST(
+      request({ ...VALID_POST_BODY, startDate: picked }),
+    );
+
+    expect(response.status).toBe(201);
+    const { data } = mockTx.class.create.mock.calls[0][0];
+    const starts = data.appointment.create.occurrences.create.map(
+      (o: { startsAt: Date }) => o.startsAt.toISOString(),
+    );
+    expect(data.schedulingPeriodStartsAt.toISOString()).toBe(picked);
+    expect(starts[0]).toBe(picked);
+    expect(starts).toHaveLength(4);
   });
 });
 

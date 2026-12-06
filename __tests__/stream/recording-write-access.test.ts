@@ -10,8 +10,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findFirst: jest.fn() },
-    consultantProfile: { findUnique: jest.fn() },
-    consulteeProfile: { findUnique: jest.fn(async () => null) },
+    user: { findUnique: jest.fn() },
     membership: { findFirst: jest.fn(async () => null) },
   },
 }));
@@ -60,9 +59,10 @@ async function access(
   manager = false,
 ) {
   (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(booking);
-  (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue(
-    profileId ? { id: profileId } : null,
-  );
+  (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+    consultantProfile: profileId ? { id: profileId } : null,
+    consulteeProfile: null,
+  });
   (prisma.membership.findFirst as jest.Mock).mockResolvedValue(
     manager ? { role: "MANAGER", organization: { name: "LearnPro" } } : null,
   );

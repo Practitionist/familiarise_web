@@ -11,7 +11,7 @@
  * Calendar dates travel as local-noon `Date`s (date-fns's week helpers need
  * them); only their year/month/day fields are read, never their instant.
  */
-import { fromZonedTime, getTimezoneOffset } from "date-fns-tz";
+import { getTimezoneOffset } from "date-fns-tz";
 
 import { DISPLAY_LOCALE } from "@/lib/time/display";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
@@ -58,11 +58,26 @@ export function calendarDateKey(day: Date): string {
   return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 }
 
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/** How far `zone`'s wall clock is ahead of UTC at a whole-minute instant. */
+function offsetMsAt(zone: string, atMs: number): number {
+  const wall = ScheduleCalculationService.wallClock(new Date(atMs), zone);
+  return (
+    Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) - atMs
+  );
+}
+
+/** Minutes `zone` is ahead of UTC at a whole-minute instant, read through Intl alone. */
+export function zoneOffsetMinutes(zone: string, at: Date): number {
+  return offsetMsAt(zone, at.getTime()) / MINUTE_MS;
+}
+
 /**
- * The instant at `hour:minute` on the calendar date of `day`, read in `zone`.
- * Built from a zone-less string, never a browser-local `Date`, so the
- * device's own DST cannot move it. A wall time inside a spring-forward gap
- * resolves to the earlier offset's instant.
+ * The instant at `hour:minute` on the calendar date of `day`, read in `zone`
+ * through Intl alone, so every host gives the same answer. A time the clocks
+ * skip moves forward by the gap; a time they repeat means its first occurrence.
  */
 export function cellInstant(
   day: Date,
@@ -70,32 +85,30 @@ export function cellInstant(
   minute: number,
   zone: string,
 ): Date {
-  return fromZonedTime(
-    `${calendarDateKey(day)}T${pad(hour)}:${pad(minute)}:00`,
-    zone,
+  const wallMs = Date.UTC(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate(),
+    hour,
+    minute,
   );
+  if (!Number.isFinite(wallMs)) return new Date(Number.NaN);
+  const before = offsetMsAt(zone, wallMs - DAY_MS);
+  const after = offsetMsAt(zone, wallMs + DAY_MS);
+  const exact = [wallMs - before, wallMs - after].filter(
+    (atMs) => offsetMsAt(zone, atMs) === wallMs - atMs,
+  );
+  // No offset reads back inside a gap: keep the pre-change offset, which lands past the gap.
+  return new Date(exact.length > 0 ? Math.min(...exact) : wallMs - before);
 }
-
-const MINUTE_MS = 60 * 1000;
 
 /**
  * The first instant of the calendar date `day` in `zone`. Where the clocks
  * spring forward at midnight (Santiago, Havana, Cairo) local 00:00 does not
- * exist, so this is the transition itself: the first minute whose wall date
- * is `day`.
+ * exist, so this is the transition itself; where midnight repeats, the first one.
  */
 export function dayStartInstant(day: Date, zone: string): Date {
-  const candidate = cellInstant(day, 0, 0, zone);
-  if (isOnCalendarDay(day, candidate, zone)) return candidate;
-  // The candidate fell on the previous evening; no zone skips more than 3 h.
-  let low = candidate.getTime();
-  let high = low + 3 * 60 * MINUTE_MS;
-  while (high - low > MINUTE_MS) {
-    const middle = low + Math.floor((high - low) / 2 / MINUTE_MS) * MINUTE_MS;
-    if (isOnCalendarDay(day, new Date(middle), zone)) high = middle;
-    else low = middle;
-  }
-  return new Date(high);
+  return cellInstant(day, 0, 0, zone);
 }
 
 function nextCalendarDay(day: Date): Date {

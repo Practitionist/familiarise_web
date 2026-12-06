@@ -18,6 +18,7 @@ import {
   ApiResponseError,
   OUTCOME_UNKNOWN_MESSAGE,
   actionFailureMessage,
+  isOutcomeUnknown,
   requireJsonResponse,
 } from "@/lib/fetch-helpers";
 
@@ -129,5 +130,58 @@ describe("requireJsonResponse", () => {
       status: 500,
       message: "Failed to load plan (HTTP 500)",
     });
+  });
+});
+
+describe("isOutcomeUnknown", () => {
+  it("is true for no answer at all and for an edge 5xx page, false for an abort and for any sentence the route wrote", async () => {
+    expect(isOutcomeUnknown(new TypeError("Failed to fetch"))).toBe(true);
+    expect(
+      isOutcomeUnknown(
+        await requireJsonResponse(htmlResponse(504)).catch((e: unknown) => e),
+      ),
+    ).toBe(true);
+    expect(
+      isOutcomeUnknown(
+        new DOMException("The operation was aborted.", "AbortError"),
+      ),
+    ).toBe(false);
+    const busy = await requireJsonResponse(
+      jsonResponse(503, {
+        error:
+          "The booking system is busy. Nothing was charged; try again in a moment.",
+        errorType: "DATABASE_BUSY",
+        retryAfter: 5,
+      }),
+    ).catch((e: unknown) => e);
+    expect(isOutcomeUnknown(busy)).toBe(false);
+  });
+  it("is true for any answer whose body cannot be read, false for a route's own JSON answer", async () => {
+    const cut = (status: number) =>
+      ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => {
+          throw new TypeError("network error");
+        },
+      }) as unknown as Response;
+    const read = (res: Response) =>
+      requireJsonResponse(res).then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+    expect(isOutcomeUnknown(await read(cut(200)))).toBe(true);
+    expect(isOutcomeUnknown(await read(cut(409)))).toBe(true);
+    expect(isOutcomeUnknown(await read(htmlResponse(404)))).toBe(true);
+    expect(
+      isOutcomeUnknown(await read(jsonResponse(429, { code: "RATE_LIMITED" }))),
+    ).toBe(false);
+    expect(
+      isOutcomeUnknown(
+        await read(jsonResponse(409, { error: "The price changed." })),
+      ),
+    ).toBe(false);
   });
 });

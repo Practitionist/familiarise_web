@@ -11,6 +11,7 @@ jest.mock("@/lib/enterprise/system-events", () => ({
 const tx = {
   payment: { updateMany: jest.fn(async () => ({ count: 1 })) },
   systemEvent: { findFirst: jest.fn(async () => null) },
+  parkedCapture: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
 
 it.each([[""], ["US$"]])(

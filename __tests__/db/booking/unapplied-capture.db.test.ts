@@ -1,16 +1,19 @@
 /**
  * A capture no booking can take is parked once, on Postgres: a ₹500 capture whose order no row names puts its
- * cash in UNAPPLIED_RECEIPTS under the gateway payment id, writes one operator finding keyed on that id, is
- * listed once on Stuck work, is never refunded, and a redelivery or the sweeper's re-drive writes nothing new.
+ * cash in UNAPPLIED_RECEIPTS under the gateway payment id, holds it in one ParkedCapture row, writes one operator
+ * finding keyed on that id, is listed once on Stuck work, is never refunded by itself, and a redelivery or the
+ * sweeper's re-drive writes nothing new.
  */
-import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
+  capturedOn,
   deliverSigned,
-  gatewayOrders,
+  gatewayId,
   redriveStored,
+  SEAT_PRICE,
   signWebhooksWithSuiteSecret,
   storedCaptureRows,
+  unappliedQueueItems,
 } from "./harness-webhook";
 
 jest.mock("next/server", () =>
@@ -23,41 +26,9 @@ jest.mock("../../../lib/payments/core/razorpay", () =>
   jest.requireActual("./harness-webhook").razorpayClientMock(),
 );
 
-import { readNeedsAttention } from "../../../lib/backoffice/needs-attention";
-
 signWebhooksWithSuiteSecret();
 
-const PRICE_PAISE = 50_000;
-const unixSeconds = (at: Date) => Math.floor(at.getTime() / 1000);
-const gatewayId = (prefix: string) =>
-  `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 14)}`;
-
-/** A signed `payment.captured` for a ₹500 payment on `orderId`, which the gateway also answers for. */
-function capturedOn(orderId: string, currency = "INR") {
-  const payment = {
-    id: gatewayId("pay"),
-    entity: "payment",
-    amount: PRICE_PAISE,
-    currency,
-    status: "captured",
-    order_id: orderId,
-    method: "card",
-    notes: {},
-    created_at: unixSeconds(new Date(Date.now() - 60_000)),
-  };
-  gatewayOrders.set(orderId, payment);
-  return {
-    payment,
-    event: {
-      entity: "event",
-      account_id: "acc_dbtier",
-      event: "payment.captured",
-      contains: ["payment"],
-      created_at: unixSeconds(new Date()),
-      payload: { payment: { entity: payment } },
-    },
-  };
-}
+const PRICE_PAISE = SEAT_PRICE;
 
 /** The journal parked under the gateway payment id, as account kind, direction and paise. */
 async function parkedJournal(gatewayPaymentId: string) {
@@ -90,14 +61,6 @@ const findings = (gatewayPaymentId: string) =>
     where: { correlationId: `unapplied-capture:${gatewayPaymentId}` },
     select: { category: true, severity: true, message: true, context: true },
   });
-
-async function listedUnapplied() {
-  const queue = (await readNeedsAttention()).find(
-    (q) => q.key === "unappliedCaptures",
-  );
-  if (!queue?.items) throw new Error("unappliedCaptures read failed");
-  return [...queue.items.oldest, ...queue.items.newest];
-}
 
 it("parks a ₹500 capture that matches no order once, lists it once, and never re-drives or refunds it", async () => {
   const orderId = gatewayId("order_unmatched");
@@ -137,12 +100,72 @@ it("parks a ₹500 capture that matches no order once, lists it once, and never 
   expect(
     await prisma.payment.count({ where: { gatewayPaymentId: payment.id } }),
   ).toBe(0);
+  // One row holds the capture for its refund to source, written with the journal and the finding.
+  const held = await prisma.parkedCapture.findMany({
+    where: { gatewayPaymentId: payment.id },
+    select: {
+      gatewayOrderId: true,
+      paymentId: true,
+      reason: true,
+      currency: true,
+      amountMinor: true,
+      refundedMinor: true,
+      status: true,
+    },
+  });
+  expect(held).toHaveLength(1);
+  expect(held).toMatchObject([
+    {
+      gatewayOrderId: orderId,
+      paymentId: null,
+      reason: "NO_MATCHING_ORDER",
+      currency: "INR",
+      amountMinor: PRICE_PAISE,
+      refundedMinor: 0,
+      status: "OPEN",
+    },
+  ]);
 
-  const listed = (await listedUnapplied()).filter((i) => i.id === payment.id);
+  const listed = (await unappliedQueueItems()).filter(
+    (i) => i.id === payment.id,
+  );
   expect(listed).toEqual([
     expect.objectContaining({
       state: "No order matches this capture",
       lastError: expect.stringContaining("₹500.00"),
     }),
   ]);
+});
+
+it("a capture the old code parked, with only its finding, gets its row on its next delivery and keeps one finding", async () => {
+  const orderId = gatewayId("order_unmatched");
+  const { payment, event } = capturedOn(orderId);
+  await prisma.systemEvent.create({
+    data: {
+      category: "PAYMENT",
+      severity: "ERROR",
+      message: `GATEWAY_CAPTURE_UNAPPLIED: ₹500.00 captured as ${payment.id} on order ${orderId} matches no booking order; parked in UNAPPLIED_RECEIPTS.`,
+      correlationId: `unapplied-capture:${payment.id}`,
+      context: {
+        gatewayPaymentId: payment.id,
+        orderId,
+        paymentId: null,
+        amount: PRICE_PAISE,
+        currency: "INR",
+        reason: "NO_MATCHING_ORDER",
+      },
+    },
+  });
+
+  await deliverSigned(event);
+
+  expect(await findings(payment.id)).toHaveLength(1);
+  expect(
+    await prisma.parkedCapture.count({
+      where: { gatewayPaymentId: payment.id },
+    }),
+  ).toBe(1);
+  expect(
+    await prisma.payment.count({ where: { gatewayPaymentId: payment.id } }),
+  ).toBe(0);
 });

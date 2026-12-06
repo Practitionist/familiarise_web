@@ -7,6 +7,7 @@ import prisma from "@/lib/prisma";
 import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { PUBLIC_PRODUCTS_TAG } from "@/lib/digital-products/constants";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import {
   PRODUCTS_PER_PAGE,
   type ProductsQuery,
@@ -35,6 +36,8 @@ export interface PublicProductFile {
   sizeBytes: number;
   /** A video's length; null for any other file. */
   durationSeconds: number | null;
+  /** The section it is listed under; null for none. */
+  sectionId: string | null;
 }
 
 /** Who sells a product: its expert, or the organisation that owns it. */
@@ -54,6 +57,8 @@ export interface PublicProduct extends PublicProductCard {
   publishedAt: Date | null;
   creator: ProductSeller;
   files: PublicProductFile[];
+  /** Every section in order; the page shows only those holding a file. */
+  sections: ProductSectionHeading[];
 }
 
 const SELLER_SELECT = {
@@ -130,6 +135,7 @@ async function readProductCards(
   where: Prisma.DigitalProductWhereInput,
 ): Promise<PublicProductCard[]> {
   const rows = await prisma.digitalProduct.findMany({
+    relationLoadStrategy: "join",
     where: { ...where, ...digitalProductDiscoverableWhere() },
     orderBy: { publishedAt: "desc" },
     take: 24,
@@ -252,6 +258,7 @@ async function fetchPublicProductsPage(
     query.sort === "popular" ? await popularPageIds(where, query) : null;
   const [fetched, matching] = await Promise.all([
     prisma.digitalProduct.findMany({
+      relationLoadStrategy: "join",
       // The ranked ids still pass the visibility filter: a product can leave sale between the reads.
       where: popularIds ? { ...where, id: { in: popularIds } } : where,
       orderBy: productOrder(query.sort),
@@ -322,6 +329,7 @@ export const listProductTopics = unstable_cache(
   async (): Promise<ProductTopic[]> => {
     // One row per selling expert with a database count, so no product is left out.
     const experts = await prisma.consultantProfile.findMany({
+      relationLoadStrategy: "join",
       where: {
         deletedAt: null,
         digitalProducts: { some: digitalProductDiscoverableWhere() },
@@ -371,7 +379,12 @@ const PRODUCT_PAGE_SELECT = {
       mimeType: true,
       sizeBytes: true,
       durationSeconds: true,
+      sectionId: true,
     },
+  },
+  sections: {
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+    select: { id: true, title: true },
   },
 } as const satisfies Prisma.DigitalProductSelect;
 
@@ -403,6 +416,7 @@ async function toPublicProduct(
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
       durationSeconds: a.durationSeconds,
+      sectionId: a.sectionId,
     })),
     creator,
   };

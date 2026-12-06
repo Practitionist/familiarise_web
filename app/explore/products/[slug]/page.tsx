@@ -27,6 +27,12 @@ import {
   isDigitalProductVideo,
 } from "@/lib/digital-products/constants";
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
+import { descriptionPlainText } from "@/lib/digital-products/description";
+import {
+  contentsLine,
+  groupFilesBySection,
+} from "@/lib/digital-products/sections";
+import { FileSectionHeading } from "@/components/digital-products/FileSectionHeading";
 import {
   ProductPurchasePanel,
   type ProductViewer,
@@ -36,6 +42,7 @@ import {
   publicBreadcrumbItems,
 } from "@/components/explore/PublicBreadcrumb";
 import { ReportProductButton } from "@/components/digital-products/ReportProductButton";
+import { ProductDescription } from "@/components/digital-products/ProductDescription";
 
 // Ownership is per viewer, so the page renders per request.
 export const dynamic = "force-dynamic";
@@ -57,17 +64,35 @@ const DOWNLOAD_NOTICES: Record<string, string> = {
     "Too many downloads in a few minutes. Wait a little, then try again.",
 };
 
-/** "4 videos · 1 h 12 min" for a video product, "3 files" for any other. */
-function contentsLine(files: readonly PublicProductFile[]): string {
-  const videos = files.filter((f) => isDigitalProductVideo(f.mimeType));
-  if (videos.length === 0) {
-    return `${files.length} ${files.length === 1 ? "file" : "files"}`;
-  }
-  const count = `${videos.length} ${videos.length === 1 ? "video" : "videos"}`;
-  const total = formatRunningTime(
-    videos.reduce((sum, v) => sum + (v.durationSeconds ?? 0), 0),
+const contentsEntry = (file: PublicProductFile) => ({
+  video: isDigitalProductVideo(file.mimeType),
+  durationSeconds: file.durationSeconds,
+});
+
+/** One row of "What you get". */
+function ProductFileItem({ file }: Readonly<{ file: PublicProductFile }>) {
+  return (
+    <li className="flex items-center gap-3 p-3">
+      {isDigitalProductVideo(file.mimeType) ? (
+        <PlayCircle
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+      ) : (
+        <FileText
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+      )}
+      <span className="min-w-0 flex-1 break-words" title={file.originalName}>
+        {file.originalName}
+      </span>
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {formatRunningTime(file.durationSeconds) ??
+          formatFileSize(file.sizeBytes)}
+      </span>
+    </li>
   );
-  return total ? `${count} · ${total}` : count;
 }
 
 export async function generateMetadata({
@@ -85,7 +110,9 @@ export async function generateMetadata({
   const creator = product.creator.name;
   return {
     title: `${product.title}${creator ? ` by ${creator}` : ""} — Familiarise`,
-    description: product.subtitle ?? product.description.slice(0, 155),
+    description:
+      product.subtitle ??
+      descriptionPlainText(product.description).slice(0, 155),
   };
 }
 
@@ -135,7 +162,11 @@ export default async function DigitalProductPage({
           refundable:
             entitlement.amountPaise > 0 &&
             entitlement.firstDownloadedAt === null,
-          ...(views.get(entitlement.id) ?? { files: [], removed: [] }),
+          ...(views.get(entitlement.id) ?? {
+            files: [],
+            removed: [],
+            sections: [],
+          }),
         };
       }
     }
@@ -215,7 +246,7 @@ export default async function DigitalProductPage({
         <div className="space-y-3">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
             {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]} ·{" "}
-            {contentsLine(product.files)}
+            {contentsLine(product.files.map(contentsEntry))}
           </span>
           <h1 className="break-words text-2xl font-bold tracking-tight">
             {product.title}
@@ -275,41 +306,40 @@ export default async function DigitalProductPage({
       </aside>
 
       <div className="min-w-0 space-y-6 lg:col-start-1">
-        <p className="whitespace-pre-line break-words text-sm leading-relaxed">
-          {product.description}
-        </p>
+        <ProductDescription markdown={product.description} />
 
         {/* A buyer who holds it sees these files, with downloads, in the panel. */}
         {viewer.kind !== "owned" && (
           <section className="space-y-2">
             <h2 className="text-sm font-semibold">What you get</h2>
-            <ul className="divide-y rounded-lg border text-sm">
-              {product.files.map((file) => (
-                <li key={file.id} className="flex items-center gap-3 p-3">
-                  {isDigitalProductVideo(file.mimeType) ? (
-                    <PlayCircle
-                      className="h-4 w-4 shrink-0 text-muted-foreground"
-                      aria-hidden
-                    />
-                  ) : (
-                    <FileText
-                      className="h-4 w-4 shrink-0 text-muted-foreground"
-                      aria-hidden
-                    />
-                  )}
-                  <span
-                    className="min-w-0 flex-1 break-words"
-                    title={file.originalName}
+            {groupFilesBySection(product.sections, product.files).map(
+              (group) => {
+                const list = (
+                  <ul
+                    key={group.sectionId ?? "unsectioned"}
+                    className="divide-y rounded-lg border text-sm"
                   >
-                    {file.originalName}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatRunningTime(file.durationSeconds) ??
-                      formatFileSize(file.sizeBytes)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                    {group.files.map((file) => (
+                      <ProductFileItem key={file.id} file={file} />
+                    ))}
+                  </ul>
+                );
+                return group.title === null ? (
+                  list
+                ) : (
+                  <div
+                    key={group.sectionId ?? "unsectioned"}
+                    className="space-y-1.5"
+                  >
+                    <FileSectionHeading
+                      title={group.title}
+                      entries={group.files.map(contentsEntry)}
+                    />
+                    {list}
+                  </div>
+                );
+              },
+            )}
           </section>
         )}
       </div>
