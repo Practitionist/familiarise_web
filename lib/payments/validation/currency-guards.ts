@@ -20,8 +20,8 @@ export function toCurrencyEnum(raw: string | null | undefined): Currency {
   if (up === "") {
     throw new Error("Unsupported currency code from gateway: <blank>");
   }
-  // The Currency enum is the settlement allowlist: a gateway code outside it
-  // throws so the caller dead-letters it, and never settles silently.
+  // The Currency enum is the settlement allowlist. A code outside it throws:
+  // webhook callers dead-letter it, and the order gate answers 422.
   if ((Object.values(Currency) as string[]).includes(up)) {
     return up as Currency;
   }
