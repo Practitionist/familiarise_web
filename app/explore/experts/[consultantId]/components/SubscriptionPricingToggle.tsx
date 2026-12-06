@@ -23,8 +23,6 @@ import { PricingOption } from "../defaults";
 import { useToast } from "@/hooks/use-toast";
 import { firstCycleWindow, lastInstantBefore } from "@/lib/booking/entitlement";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { buyerDisplayPricePaise } from "@/lib/payments/pricing/display-price";
-import { formatCurrencyAmount } from "@/utils/formatting";
 import { MonthGrid } from "@/components/scheduling/MonthGrid";
 import {
   calendarDateKey,
@@ -56,7 +54,6 @@ interface SubscriptionPlanDetails {
   // crosses the RSC boundary; the fetcher `include`s it, it was simply never
   // declared here and so never rendered (#1167).
   trialPriceInPaise?: number | null;
-  priceCurrency?: string | null;
   subscriptionContents?: SubscriptionContentItem[] | null;
   targetAudience?: string[];
   whatsIncluded?: string[];
@@ -98,7 +95,7 @@ export default function SubscriptionPricingToggle({
     session?.user?.id,
   );
   const { toast } = useToast();
-  const { gstRegistered, noteFor } = useBuyerPrice();
+  const { formatBuyerPrice, formatBuyerPriceLabel, noteFor } = useBuyerPrice();
   // Track the active plan by id so plans that share a duration (e.g. two
   // 3-month subscriptions) remain independently selectable and bookable.
   const [activeSubscriptionOption, setActiveSubscriptionOption] =
@@ -145,18 +142,10 @@ export default function SubscriptionPricingToggle({
     );
   }, [selectedOption, consultantDetails]);
 
-  // #1167 — the CTA names the price. `formatPrice` is not usable here: it takes
-  // INR paise and applies the viewer's FX rate, which would relabel a plan
-  // already denominated in another currency.
-  const trialCtaPrice = useMemo(() => {
-    const paise = selectedPlanDetails?.trialPriceInPaise ?? 0;
-    if (paise <= 0) return "Free";
-    const formatted = formatCurrencyAmount(
-      buyerDisplayPricePaise(paise, gstRegistered),
-      selectedPlanDetails?.priceCurrency ?? "INR",
-    );
-    return gstRegistered ? `${formatted} incl. GST` : formatted;
-  }, [selectedPlanDetails, gstRegistered]);
+  // The trial button names the trial's price.
+  const trialPaise = selectedPlanDetails?.trialPriceInPaise ?? 0;
+  const trialCtaPrice =
+    trialPaise > 0 ? formatBuyerPriceLabel(trialPaise) : "Free";
 
   // Check trial eligibility when plan changes
   useEffect(() => {
@@ -375,17 +364,8 @@ export default function SubscriptionPricingToggle({
               </div>
 
               <div className="flex items-end gap-2 my-5">
-                {/* #1396 — this is the headline price of a plan the server will
-                  charge, so it renders in the plan's own currency, exactly as
-                  the trial price above it does for the reason given at #1167.
-                  `formatPrice` took INR paise and applied the viewer's FX rate,
-                  which relabelled the plan and disagreed with the trial line
-                  two elements away. */}
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatCurrencyAmount(
-                    buyerDisplayPricePaise(option.price, gstRegistered),
-                    option.priceCurrency || "INR",
-                  )}
+                  {formatBuyerPrice(option.price)}
                 </span>
                 <span className="text-zinc-500 text-sm mb-1.5">
                   for {planDurationText(option)}
@@ -531,7 +511,6 @@ export default function SubscriptionPricingToggle({
                   selectedPlanDetails.trialDurationMinutes ?? 0
                 }
                 trialPriceInPaise={selectedPlanDetails.trialPriceInPaise ?? 0}
-                trialCurrency={selectedPlanDetails.priceCurrency ?? "INR"}
                 zone={timezone}
                 onBack={() => setStep("start")}
                 onDone={() => {

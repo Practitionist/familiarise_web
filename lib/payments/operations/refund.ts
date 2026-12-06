@@ -462,8 +462,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
-      displayCurrencyAtCheckout: true,
-      exchangeRateAtCheckout: true,
       organizationId: true,
       refunds: { select: { amountPaise: true, status: true } },
     },
@@ -683,8 +681,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                   }
                 : {}),
               paymentGateway: payment.paymentGateway,
-              exchangeRateAtRefund: payment.exchangeRateAtCheckout,
-              displayCurrency: payment.displayCurrencyAtCheckout,
               metadata: appMetadata() as Prisma.InputJsonValue,
             },
           });

@@ -165,10 +165,6 @@ jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: jest.fn(),
 }));
-jest.mock("../../lib/currency", () => ({
-  __esModule: true,
-  getExchangeRates: jest.fn(),
-}));
 jest.mock("../../lib/scheduling/schedulingTimezone", () => ({
   __esModule: true,
   resolveSchedulingTimezone: jest.fn(() => "Asia/Kolkata"),

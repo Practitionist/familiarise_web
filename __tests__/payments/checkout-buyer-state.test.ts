@@ -166,8 +166,6 @@ it("a free 1:1 marks the booker's overlapping wait BOOKED and leaves another lea
       isOrgLicensedPayment: false,
       isOrgSponsoredPayment: false,
       isZeroAmountPayment: true,
-      displayCurrencyAtCheckout: "INR",
-      exchangeRateAtCheckout: null,
       priced: { amount: 0, originalAmount: 0, currency: "INR" },
     } as never,
     {

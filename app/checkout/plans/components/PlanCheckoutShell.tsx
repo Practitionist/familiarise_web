@@ -27,7 +27,6 @@ import {
 } from "@/app/checkout/components/BillingStateSelect";
 import { useMaintenanceGuard } from "@/hooks/useMaintenanceGuard";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrency } from "@/hooks/useCurrency";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
   checkoutResponseSchema,
@@ -67,6 +66,9 @@ import {
   useDiscountCode,
 } from "./DiscountCodeField";
 
+/** Every checkout figure is the INR amount charged, to the paisa. */
+const formatInr = (paise: number) => formatCurrencyAmount(paise, "INR");
+
 export type CheckoutSearchParams = Record<
   string,
   string | string[] | undefined
@@ -77,7 +79,6 @@ export type CheckoutPlanFields = Omit<
   Parameters<typeof createCheckoutData>[0],
   | "paymentGateway"
   | "discountCode"
-  | "displayCurrency"
   | "useReferralCredits"
   | "organizationId"
   | "consumerStateCode"
@@ -385,7 +386,6 @@ export function PlanCheckoutShell({
   searchParams: CheckoutSearchParams;
 }>) {
   const router = useRouter();
-  const { formatPriceExact, currency } = useCurrency();
   const checkoutTaxContext = useCheckoutTaxContext();
   const {
     availableCredits: baseAvailableCredits,
@@ -614,7 +614,6 @@ export function PlanCheckoutShell({
         ...adapter.checkoutPlanFields,
         paymentGateway: gateway,
         discountCode: appliedDiscount?.code,
-        displayCurrency: currency,
         useReferralCredits:
           isFree || selectedOrganizationId ? false : useReferralCredits,
         organizationId: isFree
@@ -626,7 +625,6 @@ export function PlanCheckoutShell({
     [
       adapter.checkoutPlanFields,
       appliedDiscount?.code,
-      currency,
       isFree,
       selectedOrganizationId,
       useReferralCredits,
@@ -779,7 +777,7 @@ export function PlanCheckoutShell({
   const footerCtx: FooterContext = {
     pricing,
     taxContext: checkoutTaxContext,
-    formatPrice: formatPriceExact,
+    formatPrice: formatInr,
     purchaseFunding,
     selectedOrganizationId,
   };
@@ -817,7 +815,7 @@ export function PlanCheckoutShell({
         {/* The buyer changing the code ends a standing quote, so it cannot return for that code later. */}
         <DiscountCodeField
           discount={discount}
-          formatPrice={formatPriceExact}
+          formatPrice={formatInr}
           listPricePaise={adapter.basePricePaise}
           onBuyerEdit={() => setRequoted(null)}
         />
@@ -830,7 +828,7 @@ export function PlanCheckoutShell({
               creditsLoadFailed={creditsLoadFailed}
               useReferralCredits={useReferralCredits}
               onCheckedChange={setUseReferralCredits}
-              formatPrice={formatPriceExact}
+              formatPrice={formatInr}
             />
           </>
         )}
@@ -846,7 +844,7 @@ export function PlanCheckoutShell({
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <div>{adapter.feeLabel}</div>
-                <div>{formatPriceExact(adapter.basePricePaise)}</div>
+                <div>{formatInr(adapter.basePricePaise)}</div>
               </div>
               {adapter.includes.length > 0 && (
                 <div className="flex items-center justify-between">
@@ -867,7 +865,7 @@ export function PlanCheckoutShell({
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <div>Subtotal</div>
-                <div>{formatPriceExact(pricing.subtotal)}</div>
+                <div>{formatInr(pricing.subtotal)}</div>
               </div>
               {pricing.discountAmount > 0 && (
                 <div className="flex items-center justify-between text-green-600">
@@ -876,7 +874,7 @@ export function PlanCheckoutShell({
                     {pricing.discountPercent > 0 &&
                       `(${formatPercentage(pricing.discountPercent)})`}
                   </div>
-                  <div>-{formatPriceExact(pricing.discountAmount)}</div>
+                  <div>-{formatInr(pricing.discountAmount)}</div>
                 </div>
               )}
               {priceChange && (
@@ -936,7 +934,7 @@ export function PlanCheckoutShell({
               )}
               <CheckoutTotals
                 pricing={pricing}
-                formatPrice={formatPriceExact}
+                formatPrice={formatInr}
                 taxContext={checkoutTaxContext}
               />
               {!isFree && adapter.renderFooter(footerCtx)}
