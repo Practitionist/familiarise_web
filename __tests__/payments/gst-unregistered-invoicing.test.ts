@@ -30,7 +30,7 @@ it.each(["UNREGISTERED", null])(
       payment: {
         findUnique: async () => ({
           id: "pay_1",
-          amount: 100_000,
+          amountPaise: 100_000,
           taxAmount: 0,
           currency: "INR",
           paymentStatus: "SUCCEEDED",
@@ -178,7 +178,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentIntent: "order_live1",
         isMockPayment: false,
         capturedAt: sold,
-        amount: 118_000,
+        amountPaise: 118_000,
         taxAmount: 18_000,
       }),
       // Organisation wallet and invoice bookings, which checkout stores with the mock flag.
@@ -187,7 +187,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentMethod: "WALLET",
         paymentIntent: "org_wallet_1",
         isMockPayment: true,
-        amount: 59_000,
+        amountPaise: 59_000,
         taxAmount: 9_000,
       }),
       row({
@@ -195,7 +195,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentMethod: "INVOICE",
         paymentIntent: "org_invoice_1",
         isMockPayment: true,
-        amount: 23_600,
+        amountPaise: 23_600,
         taxAmount: 3_600,
       }),
       // A ₹300 booking paid wholly with referral credit.
@@ -204,7 +204,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentMethod: "CREDITS",
         paymentIntent: "free_1",
         isMockPayment: true,
-        amount: 0,
+        amountPaise: 0,
       }),
       // The dev Mock Pay button: no gateway, no sale.
       row({
@@ -212,7 +212,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentMethod: "CARD",
         paymentIntent: "order_mock_1",
         isMockPayment: true,
-        amount: 500_000,
+        amountPaise: 500_000,
       }),
     ],
     [{ paymentId: "credits", amount: 30_000 }],

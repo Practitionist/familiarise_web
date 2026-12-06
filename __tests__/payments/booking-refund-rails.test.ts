@@ -89,7 +89,7 @@ function settledRow(
     paymentId: "pay-1",
     metadata,
     payment: {
-      amount: 100_000,
+      amountPaise: 100_000,
       userId: "payer-1",
       refunds: refunds.map((amountPaise) => ({
         amountPaise,
@@ -219,7 +219,7 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
-    amount: 100_000,
+    amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",
@@ -579,7 +579,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
 
     expect(mockNotifyRefundProcessed.mock.calls[0][1]).toMatchObject({
-      amount: 40_000,
+      amountPaise: 40_000,
     });
     expect(mockStageRefundProcessedEmail.mock.calls[0][1]).toMatchObject({
       amountPaise: 40_000,

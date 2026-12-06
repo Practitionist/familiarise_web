@@ -351,7 +351,7 @@ function openSibling(overrides: Partial<ReuseRow> = {}): ReuseRow {
     deletedAt: null,
     isMockPayment: false,
     // #780 — extended-client reads surface bigint money as Number.
-    amount: 100000,
+    amountPaise: 100000,
     currency: "INR",
     appointmentId: "appt-w",
     appointment: {
@@ -422,7 +422,7 @@ beforeEach(() => {
       create: jest.fn(async ({ data }: { data: { amount: number } }) => ({
         id: "pay-new",
         // #780 — the extended client reads bigint money back as Number.
-        amount: data.amount,
+        amountPaise: data.amount,
       })),
       updateManyAndReturn: jest.fn(async () => []),
       // The buyer's prior seat payment on this event; none here.

@@ -69,7 +69,7 @@ it("never selects or returns the gateway's raw refund failure text", async () =>
   const at = new Date("2026-09-01T10:00:00Z");
   (prisma.payment.findFirst as jest.Mock).mockResolvedValue({
     id: "pay-1",
-    amount: 50000,
+    amountPaise: 50000,
     originalAmount: 50000,
     taxAmount: 0,
     currency: "INR",
@@ -123,7 +123,7 @@ it("never selects or returns the gateway's raw refund failure text", async () =>
 describe("the detail page when nothing was charged", () => {
   const record = (over: Record<string, unknown>) => ({
     id: "pay-1",
-    amount: 50000,
+    amountPaise: 50000,
     originalAmount: 50000,
     taxAmount: 0,
     currency: "INR",
@@ -178,7 +178,7 @@ describe("the detail page when nothing was charged", () => {
     const { detail, html } = await page({
       paymentStatus: "EXPIRED",
       paymentIntent: "premint_9f2c",
-      amount: 161_444,
+      amountPaise: 161_444,
       originalAmount: 161_444,
     });
     expect(detail.moneyState.line).toBe(
@@ -193,7 +193,7 @@ describe("the detail page when nothing was charged", () => {
     const { html } = await page({
       paymentStatus: "EXPIRED",
       paymentIntent: "order_Nx81",
-      amount: 161_444,
+      amountPaise: 161_444,
       originalAmount: 161_444,
     });
     expect(html).toContain(">Amount<");

@@ -149,7 +149,7 @@ function makeTx(opts: {
             data,
           }: {
             data: {
-              amount: number;
+              amountPaise: number;
               paymentIntent?: string;
               legs?: { create: Leg };
             };
@@ -174,7 +174,7 @@ function makeTx(opts: {
         ),
         findUnique: jest.fn<
           Promise<{
-            amount: number;
+            amountPaise: number;
             billingAccountId?: string | null;
             billableToOrgInvoiceId?: string | null;
           } | null>,
@@ -619,7 +619,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       overageBehavior: "CHARGE_ORG",
     });
     tx.payment.findUnique.mockResolvedValue({
-      amount: 100_000,
+      amountPaise: 100_000,
       billableToOrgInvoiceId: "inv_issued_1",
     });
 

@@ -220,7 +220,7 @@ describe("pricing levers invariants", () => {
       platformFundedCapPaise: 15_822,
       welcomeDiscountPaise: 15_822,
       taxAmount: 15_152,
-      amount: 99_330,
+      amountPaise: 99_330,
     });
   });
 });

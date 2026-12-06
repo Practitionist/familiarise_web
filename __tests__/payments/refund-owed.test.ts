@@ -9,7 +9,7 @@
 
 type Row = {
   id: string;
-  amount: number;
+  amountPaise: number;
   paymentIntent: string;
   refundOwedKey: string | null;
   refundOwedPaise: number | null;

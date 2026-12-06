@@ -441,7 +441,7 @@ it("resumes an order already minted with the code without reading the code again
     {
       id: "pay-open",
       paymentIntent: "order_open",
-      amount: priced.amount,
+      amountPaise: priced.amount,
       currency: "INR",
       isMockPayment: false,
       expiresAt: new Date(Date.now() + 20 * 60_000),

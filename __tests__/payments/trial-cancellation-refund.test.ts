@@ -89,7 +89,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn().mockResolvedValue({
         id: "pay-1",
         paymentIntent: "pi_test",
-        amount: BigInt(100000),
+        amountPaise: BigInt(100000),
         paymentStatus: "SUCCEEDED",
         deletedAt: null,
       }),

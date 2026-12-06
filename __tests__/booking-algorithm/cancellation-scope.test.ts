@@ -485,7 +485,7 @@ describe("resolveBookingRefundContext", () => {
       payment: [
         {
           id: "pay-1",
-          amount: 100_000,
+          amountPaise: 100_000,
           refunds: [
             { amountPaise: 20_000, status: "SUCCEEDED" },
             { amountPaise: 5_000, status: "PENDING" },
@@ -520,7 +520,7 @@ describe("resolveBookingRefundContext", () => {
       payment: [
         {
           id: "pay-1",
-          amount: 100_000,
+          amountPaise: 100_000,
           refunds: [{ amountPaise: 100_000, status: "SUCCEEDED" }],
           disputes: [{ amountPaise: 100_000, status: "LOST" }],
         },

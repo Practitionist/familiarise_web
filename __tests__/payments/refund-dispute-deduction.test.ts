@@ -49,7 +49,7 @@ type RefundWhere = {
 const PAYMENT = {
   id: "pay-1",
   userId: "payer",
-  amount: 10_000,
+  amountPaise: 10_000,
   currency: "INR",
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",

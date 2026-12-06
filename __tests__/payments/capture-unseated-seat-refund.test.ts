@@ -273,7 +273,7 @@ function pendingSeatPayment(over: Record<string, unknown> = {}) {
   return {
     id: "pay-1",
     paymentIntent: "order-1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: BUYER,
     currency: "INR",

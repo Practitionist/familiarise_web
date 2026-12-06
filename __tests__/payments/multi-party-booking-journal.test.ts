@@ -192,14 +192,14 @@ const mockedResolveRateCard = resolveEffectiveRateCard as jest.MockedFunction<
 function makePayment(
   overrides: Partial<{
     id: string;
-    amount: number;
+    amountPaise: number;
     originalAmount: number;
     taxAmount: number;
   }> = {},
 ) {
   return {
     id: overrides.id ?? PAYMENT_ID,
-    amount: overrides.amount ?? 118_000,
+    amountPaise: overrides.amount ?? 118_000,
     originalAmount: overrides.originalAmount ?? 100_000,
     taxAmount: overrides.taxAmount ?? 18_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
@@ -404,7 +404,7 @@ describe("#773 multi-party booking journal", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 99_999,
+        amountPaise: 99_999,
         originalAmount: 99_999,
         taxAmount: 0,
       }),
@@ -534,7 +534,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 258_326,
+        amountPaise: 258_326,
         originalAmount: 218_920,
         taxAmount: 39_406,
       }),
@@ -576,7 +576,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 125_000,
+        amountPaise: 125_000,
         originalAmount: 100_000,
         taxAmount: 0,
       }),
@@ -614,7 +614,7 @@ describe("a LICENSE-funded booking", () => {
     // Checkout writes taxAmount 0 for a licence booking.
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 118_000,
+        amountPaise: 118_000,
         originalAmount: 100_000,
         taxAmount: 0,
       }),

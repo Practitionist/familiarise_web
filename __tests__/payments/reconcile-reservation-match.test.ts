@@ -230,7 +230,7 @@ const capturedPayment = (over: Record<string, unknown> = {}) => ({
   id: "pay_cap1",
   order_id: "order_1",
   status: "captured",
-  amount: 10_000,
+  amountPaise: 10_000,
   currency: "INR",
   notes: {},
   ...over,
@@ -352,7 +352,7 @@ describe("reconcilePendingRefunds placeholder matching", () => {
     mockList.mockResolvedValueOnce([
       {
         refundId: "rfnd_other",
-        amount: 55_555,
+        amountPaise: 55_555,
         status: "processed",
         metadata: { reservationId: "res_someone_else" },
       },
@@ -653,7 +653,7 @@ describe("reconcilePendingRefunds real-id PENDING polling", () => {
       ]);
     mockGet.mockResolvedValueOnce({
       refundId: "rfnd_real",
-      amount: 10_000,
+      amountPaise: 10_000,
       currency: "INR",
       status: "SUCCEEDED", // mapper output, not the raw gateway string
       metadata: undefined,
@@ -704,7 +704,7 @@ describe("reconcilePendingRefunds real-id PENDING polling", () => {
     ]);
     mockGet.mockResolvedValueOnce({
       refundId: "rfnd_revived",
-      amount: 10_000,
+      amountPaise: 10_000,
       currency: "INR",
       status: "SUCCEEDED",
       metadata: undefined,
@@ -772,7 +772,7 @@ describe("reconcilePendingRefunds real-id PENDING polling", () => {
     ]);
     mockGet.mockResolvedValueOnce({
       refundId: "rfnd_real",
-      amount: 10_000,
+      amountPaise: 10_000,
       currency: "INR",
       status: "SUCCEEDED",
       metadata: undefined,
@@ -800,7 +800,7 @@ describe("reconcilePendingRefunds real-id PENDING polling", () => {
     ]);
     mockGet.mockResolvedValueOnce({
       refundId: "rfnd_real",
-      amount: 10_000,
+      amountPaise: 10_000,
       currency: "INR",
       status: "PENDING", // normal-speed refunds take 5–7 business days
       metadata: undefined,

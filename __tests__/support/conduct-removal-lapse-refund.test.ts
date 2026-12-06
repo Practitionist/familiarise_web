@@ -18,7 +18,7 @@ const mockStamp = jest.fn(
 );
 const mockMessages: string[] = [];
 const mockSeat = {
-  amount: 800_000,
+  amountPaise: 800_000,
   listPaise: 800_000,
   paymentIntent: "order_1",
   boughtAt: new Date(0),
@@ -56,7 +56,7 @@ const mockTx = {
   payment: {
     findFirst: jest.fn(async () => ({
       id: "pay-1",
-      amount: mockSeat.amount,
+      amountPaise: mockSeat.amount,
       originalAmount: mockSeat.listPaise,
       paymentIntent: mockSeat.paymentIntent,
       refundOwedKey: null,
@@ -168,7 +168,7 @@ async function lapse(opts: {
 }) {
   const lapseAt = new Date(opts.removedAt.getTime() + 72 * HOUR);
   Object.assign(mockSeat, {
-    amount: 800_000,
+    amountPaise: 800_000,
     listPaise: 800_000,
     paymentIntent: "order_1",
     boughtAt: new Date(FIRST.getTime() - 20 * DAY),

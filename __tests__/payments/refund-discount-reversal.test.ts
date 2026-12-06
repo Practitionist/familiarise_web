@@ -77,7 +77,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
   ];
   const payment = {
     id: PAYMENT_ID,
-    amount: legs[0].amountPaise,
+    amountPaise: legs[0].amountPaise,
     originalAmount: ORIGINAL,
     taxAmount: TAX,
     createdAt: new Date(),

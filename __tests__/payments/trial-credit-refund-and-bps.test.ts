@@ -180,7 +180,7 @@ const USER_ID = "user-1";
 /** ₹1,000 of referral credit bought this trial. `Payment.amount` is 0. */
 const creditFundedTrial = {
   id: PAYMENT_ID,
-  amount: BigInt(0),
+  amountPaise: BigInt(0),
   currency: "INR",
   paymentIntent: "free_abc123",
   refunds: [],
@@ -395,7 +395,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
     );
     givenPayment({
       ...creditFundedTrial,
-      amount: BigInt(99_999),
+      amountPaise: BigInt(99_999),
       paymentIntent: "pi_test",
     });
     mockAppointmentFindUnique.mockResolvedValue(startingInHours(72));
@@ -423,7 +423,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
       );
       givenPayment({
         ...creditFundedTrial,
-        amount: BigInt(123_457),
+        amountPaise: BigInt(123_457),
         paymentIntent: "pi_test",
       });
       mockAppointmentFindUnique.mockResolvedValue(startingInHours(72));
@@ -449,7 +449,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
     );
     givenPayment({
       ...creditFundedTrial,
-      amount: BigInt(100_000),
+      amountPaise: BigInt(100_000),
       paymentIntent: "pi_test",
     });
     // Inside the 50% rung's window, not merely inside the policy: the ladder
@@ -482,7 +482,7 @@ describe("quoteTrialRefund — a rebooked trial is quoted on its live session", 
     );
     givenPayment({
       ...creditFundedTrial,
-      amount: BigInt(50_000),
+      amountPaise: BigInt(50_000),
       paymentIntent: "pi_test",
     });
     const rows = [

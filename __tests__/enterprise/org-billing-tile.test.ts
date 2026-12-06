@@ -129,7 +129,7 @@ it.each([null, 0])(
     );
 
     expect((await res.json()).pendingCharges).toEqual({
-      amount: 0,
+      amountPaise: 0,
       paymentCount: 0,
     });
   },

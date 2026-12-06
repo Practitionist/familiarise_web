@@ -39,7 +39,7 @@ function paidSeat(refunds: { amountPaise: number; status: string }[]) {
     paymentId: "pay-1",
     payment: {
       paymentStatus: "SUCCEEDED",
-      amount: 118_000,
+      amountPaise: 118_000,
       paymentIntent: "order_1",
       refunds,
     },

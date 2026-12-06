@@ -158,7 +158,7 @@ describe("occurrenceRefundsPaise counts a class-end refund", () => {
 function classDb(count: number) {
   const payments = Array.from({ length: count }, (_, i) => ({
     id: `pay-${i}`,
-    amount: 10_000 + i * 37,
+    amountPaise: 10_000 + i * 37,
     userId: `u-${i}`,
     createdAt: new Date(JOINED.getTime() + (i % 3) * DAY),
     appointmentId: `appt-${i % 2}`,
@@ -238,7 +238,7 @@ it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1
 type SeatRow = {
   id: string;
   userId: string;
-  amount: number;
+  amountPaise: number;
   paymentIntent: string;
   refunds: { amountPaise: number; status: string }[];
   sessionsPurchased: number;

@@ -110,7 +110,7 @@ interface Run {
 
 interface Payment {
   userId: string;
-  amount: number;
+  amountPaise: number;
   paymentIntent: string;
   refunds: {
     amountPaise: number;
@@ -771,7 +771,7 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
     over: Partial<Payment> = {},
   ): Payment => ({
     userId: "u-b",
-    amount: 50_000,
+    amountPaise: 50_000,
     paymentIntent: "order_1",
     refunds,
     ...over,
@@ -865,7 +865,7 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
 describe("the recordings list shows a preview exactly when the viewer could play the recording", () => {
   const refundedInFull = (userId: string): Payment => ({
     userId,
-    amount: 50_000,
+    amountPaise: 50_000,
     paymentIntent: "order_1",
     refunds: [{ amountPaise: 50_000, status: "SUCCEEDED", metadata: null }],
   });

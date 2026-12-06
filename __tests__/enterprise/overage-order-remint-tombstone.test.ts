@@ -52,7 +52,7 @@ const sidePayment = {
   paymentStatus: "FAILED",
   paymentIntent: "order_old",
   gatewayPaymentId: "pay_old",
-  amount: 129_500,
+  amountPaise: 129_500,
   originalAmount: 125_000,
   taxAmount: 4_500,
   paymentGateway: "RAZORPAY",

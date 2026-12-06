@@ -46,7 +46,7 @@ const untitled = {
 const mockPayments = [
   {
     id: "pay-seat",
-    amount: 120_000,
+    amountPaise: 120_000,
     appointmentId: "appt-webinar",
     user: { name: null },
     appointment: {

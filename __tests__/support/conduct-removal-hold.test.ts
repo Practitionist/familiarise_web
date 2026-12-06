@@ -71,7 +71,7 @@ const hold = (tx: Tx) =>
     now: NOW,
   });
 const PAID = {
-  amount: 100_000,
+  amountPaise: 100_000,
   originalAmount: 100_000,
   paymentIntent: "order_1",
 };

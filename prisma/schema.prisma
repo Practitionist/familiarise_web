@@ -6491,7 +6491,7 @@ model Payment {
   // Stackable funding. A Payment may be split across multiple sources
   // — e.g. ₹500 referral credit + ₹1,500 card. When `legs.length > 0`,
   // sum(legs.amountPaise) over non-reversal, non-REFERRAL_CREDIT legs MUST
-  // equal `amountPaise` — the credit is already netted out of it (#1347).
+  // equal `amountPaise` — the credit is already netted out of it.
   // Single-source checkouts
   // leave `legs` empty (back-compat: old Payments had no legs and worked
   // off `amountPaise` + `paymentMethod` alone).

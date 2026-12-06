@@ -45,7 +45,7 @@ const mockSessionsLeft = jest.fn(
 const mockSeat = {
   events: [] as { webinarId: string | null; classId: string | null }[],
   upcoming: 0,
-  amount: 800_000,
+  amountPaise: 800_000,
   /** The seat's price before credits and discounts. */
   listPaise: 800_000,
   paymentIntent: "order_seat",
@@ -99,7 +99,7 @@ const mockTx = {
           ? null
           : {
               id: "pay-seat",
-              amount: mockSeat.amount,
+              amountPaise: mockSeat.amount,
               originalAmount: mockSeat.listPaise,
               paymentIntent: mockSeat.paymentIntent,
               createdAt: new Date(0),
@@ -130,7 +130,7 @@ const ENGAGEMENT = {
     payment: [
       {
         id: "pay-1",
-        amount: 3_600_000,
+        amountPaise: 3_600_000,
         paymentStatus: "SUCCEEDED",
         deletedAt: null,
       },
@@ -488,7 +488,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     Object.assign(mockSeat, {
       events: [{ webinarId: null, classId: "cls-1" }],
       upcoming: 1,
-      amount: 800_000,
+      amountPaise: 800_000,
       listPaise: 800_000,
       paymentIntent: "order_seat",
       totalSessions: 8,
@@ -524,7 +524,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
   it("a webinar that has not ended: the seat is refunded in full", async () => {
     learnerIsBanned({
       events: [{ webinarId: "web-1", classId: null }],
-      amount: 100_000,
+      amountPaise: 100_000,
       totalSessions: null,
       sessionsPurchased: null,
       occurrences: daily(1, 2 * DAY),

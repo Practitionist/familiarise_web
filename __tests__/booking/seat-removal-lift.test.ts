@@ -101,7 +101,7 @@ function mockTx() {
             ? { paymentIntent: "free_1", amount: 0, originalAmount: 0 }
             : {
                 paymentIntent: "order_1",
-                amount: 50_000,
+                amountPaise: 50_000,
                 originalAmount: 50_000,
               },
           appointment: {
