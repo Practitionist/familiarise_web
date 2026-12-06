@@ -5,7 +5,7 @@
  * Falls back to "en-IN" for unlisted currencies since 90%+ of our
  * users are Indian — Intl handles the currency symbol regardless of locale.
  */
-export const CURRENCY_LOCALE_MAP: Record<string, string> = {
+const CURRENCY_LOCALE_MAP: Record<string, string> = {
   INR: "en-IN",
   USD: "en-US",
   EUR: "de-DE",
