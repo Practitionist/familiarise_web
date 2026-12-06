@@ -12,7 +12,11 @@ const mockTx = {
   classPlan: { create: jest.fn(), update: jest.fn() },
   class: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
   classContent: { deleteMany: jest.fn() },
-  webinarPlan: { update: jest.fn(), updateMany: jest.fn() },
+  webinarPlan: {
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    findMany: jest.fn(),
+  },
   webinar: { findUnique: jest.fn(), updateMany: jest.fn() },
   appointment: { findMany: jest.fn().mockResolvedValue([]) },
   payment: { count: jest.fn().mockResolvedValue(0) },
@@ -51,6 +55,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     membership: { count: jest.fn().mockResolvedValue(0) },
+    organization: { findMany: jest.fn() },
   },
 }));
 
@@ -214,12 +219,21 @@ beforeEach(() => {
     status: "SCHEDULED",
     appointment: null,
   });
-  db.class.update.mockResolvedValue({ id: "class-1" });
+  db.class.update.mockResolvedValue({
+    id: "class-1",
+    classPlan: { consultantProfileId: "cp-1", organizationId: "org-1" },
+  });
+  db.organization.findMany.mockResolvedValue([{ slug: "acme" }]);
+  mockTx.webinarPlan.findMany.mockResolvedValue([
+    { consultantProfileId: "cp-1", organizationId: "org-1" },
+  ]);
   mockTx.classPlan.create.mockResolvedValue({
     id: "plan-1",
     title: "Advanced Pottery",
     topics: [],
     classContents: [],
+    consultantProfileId: "cp-1",
+    organizationId: "org-1",
     consultantProfile: { id: "cp-1" },
     faqs: [],
   });
@@ -307,6 +321,35 @@ describe("a successful plan write clears the programs tag", () => {
     expect(mockPurge.revalidateTag).toHaveBeenCalledWith("programs");
   });
 
+  // The owner archives and edits a plan with no org, so only the org writes ask for an org page.
+  const expertOnly = ([name]: [string, ...unknown[]]) =>
+    /plan archive|plan edit/.test(name);
+  it.each(WRITES.filter((w) => !expertOnly(w)))(
+    "%s clears the expert page and the org page",
+    async (_name, _status, run) => {
+      await run();
+
+      expect(mockPurge.revalidatePath).toHaveBeenCalledWith(
+        "/explore/experts/cp-1",
+      );
+      expect(mockPurge.revalidatePath).toHaveBeenCalledWith(
+        "/explore/enterprise/organisations/acme",
+      );
+    },
+  );
+
+  it.each(WRITES.filter(expertOnly))(
+    "%s clears the expert page only",
+    async (_name, _status, run) => {
+      await run();
+
+      expect(mockPurge.revalidatePath).toHaveBeenCalledWith(
+        "/explore/experts/cp-1",
+      );
+      expect(db.organization.findMany).not.toHaveBeenCalled();
+    },
+  );
+
   it("a refused write leaves the tag alone", async () => {
     db.classPlan.findUnique.mockResolvedValue({
       ...PLAN_ROW,
@@ -319,6 +362,7 @@ describe("a successful plan write clears the programs tag", () => {
 
     expect(response.status).toBe(403);
     expect(mockPurge.revalidateTag).not.toHaveBeenCalled();
+    expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
   });
 });
 
@@ -436,7 +480,7 @@ describe("writes whose handlers need a whole checkout to run", () => {
     "lib/storage/image-upload.ts",
     "lib/collaborators/service.ts",
   ])("%s calls purgeProgramSurfaces", (rel) => {
-    expect(read(rel)).toMatch(/\bpurgeProgramSurfaces\(\)/);
+    expect(read(rel)).toMatch(/\bpurge(Program|Plan)Surfaces\(/);
   });
 
   it("the scrub purges after its transaction, and the hard delete reads before and purges after", () => {

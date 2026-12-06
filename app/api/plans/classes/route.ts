@@ -26,7 +26,7 @@ import {
 import { maxParticipantsSchema, PlanCadenceSchema } from "@/schemas/plans";
 import { planTotalSessions } from "@/lib/booking/entitlement";
 import { reportSentryError } from "@/lib/observability/report";
-import { purgeProgramSurfaces } from "@/lib/data/public-cache";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 export async function GET(request: NextRequest) {
   try {
@@ -261,7 +261,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    purgeProgramSurfaces();
+    await purgePlanSurfaces(newClassPlan);
     return NextResponse.json({ data: newClassPlan }, { status: 201 });
   } catch (error) {
     reportSentryError(error, {
