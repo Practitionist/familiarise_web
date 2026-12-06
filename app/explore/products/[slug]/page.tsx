@@ -193,6 +193,14 @@ export default async function DigitalProductPage({
           pricePaise: product.pricePaise,
           buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
         });
+  // A prospective buyer sees the recorded earlier price, quoted as the current one is.
+  const earlierQuote =
+    quote && viewer.kind !== "owner" && product.struckPricePaise !== null
+      ? await quoteDigitalProductForBuyer({
+          pricePaise: product.struckPricePaise,
+          buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
+        })
+      : null;
 
   const seller = product.creator;
   const sellerName = sellerLabel(seller);
@@ -286,6 +294,8 @@ export default async function DigitalProductPage({
           title={product.title}
           quote={quote}
           viewer={viewer}
+          earlierTotalPaise={earlierQuote?.totalPaise ?? null}
+          earlierUntil={earlierQuote ? product.struckUntil : null}
         />
         {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
           <Link

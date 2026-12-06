@@ -29,6 +29,11 @@ import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
 import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
+import {
+  EARLIER_PRICE_NOTE,
+  PriceWithEarlier,
+  useEarlierPriceShown,
+} from "@/components/digital-products/StruckPrice";
 
 export type ProductViewer =
   | { kind: "signed-out" }
@@ -136,6 +141,8 @@ export function ProductPurchasePanel({
   title,
   quote,
   viewer,
+  earlierTotalPaise = null,
+  earlierUntil = null,
 }: Readonly<{
   productId: string;
   slug: string;
@@ -143,6 +150,10 @@ export function ProductPurchasePanel({
   /** Null for a free product; the server derives it as the purchase route would charge. */
   quote: DigitalProductQuote | null;
   viewer: ProductViewer;
+  /** The recorded earlier price as this buyer's total, struck through beside the current one. */
+  earlierTotalPaise?: number | null;
+  /** When the earlier price stops showing (ISO), so a tab left open drops it. */
+  earlierUntil?: string | null;
 }>) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -159,6 +170,11 @@ export function ProductPurchasePanel({
   /** A purchase checkout reported paid that is not confirmed yet. */
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const isFree = quote === null;
+  const earlierShown = useEarlierPriceShown(earlierUntil);
+  const earlierText =
+    earlierShown && earlierTotalPaise !== null
+      ? formatCurrencyAmount(earlierTotalPaise, "INR")
+      : null;
   const priceText = quote
     ? formatCurrencyAmount(quote.totalPaise, "INR")
     : "Free";
@@ -337,8 +353,13 @@ export function ProductPurchasePanel({
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-2xl font-semibold">{priceText}</p>
+        <p className="text-2xl font-semibold">
+          <PriceWithEarlier current={priceText} earlier={earlierText} />
+        </p>
         {quote && <PriceBreakdown quote={quote} />}
+        {earlierText !== null && (
+          <p className="text-xs text-muted-foreground">{EARLIER_PRICE_NOTE}</p>
+        )}
       </div>
       {viewer.kind === "signed-out" && (
         <Button asChild className="w-full">

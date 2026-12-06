@@ -77,6 +77,7 @@ function orgProduct() {
     organization: ORGANIZATION,
     assets: [],
     _count: { assets: 1 },
+    priceChanges: [],
   };
 }
 const findMany = jest.fn(async () => [mockProduct]);
