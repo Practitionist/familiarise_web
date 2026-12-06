@@ -92,4 +92,9 @@ describe("dead job layer stays deleted", () => {
       "disconnectDatabase",
     );
   });
+
+  it("the Directus webhook stub is gone", () => {
+    expect(exists("app/api/webhooks/directus/route.ts")).toBe(false);
+    expect(read(".env.sample")).not.toContain("DIRECTUS_WEBHOOK_SECRET");
+  });
 });
