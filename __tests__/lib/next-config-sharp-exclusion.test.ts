@@ -11,9 +11,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const src = readFileSync(path.join(process.cwd(), "next.config.mjs"), "utf8");
-const excludes = /outputFileTracingExcludes:\s*\{([\s\S]*?)\n\s{2}\},/.exec(
-  src,
-)?.[1];
+const excludes = /outputFileTracingExcludes:\s*\{([\s\S]*?)\n\s{2}\},/
+  .exec(src)?.[1]
+  ?.replace(/^\s*\/\/.*$/gm, "");
 
 describe("next.config.mjs sharp tracing exclusion", () => {
   it("finds the block it guards", () => {
