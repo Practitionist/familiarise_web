@@ -170,7 +170,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   expect(retried.status).toBe(200);
   const payments = await prisma.payment.findMany({
     where: { userId: buyer.userId },
-    select: { paymentStatus: true, amount: true, clientIdempotencyKey: true },
+    select: { paymentStatus: true, amountPaise: true, clientIdempotencyKey: true },
   });
   expect(payments).toHaveLength(1);
   expect(payments[0]).toMatchObject({

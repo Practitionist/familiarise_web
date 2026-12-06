@@ -283,7 +283,7 @@ async function refundBookingPaymentOnRail(
       paymentIntent: true,
       refundOwedKey: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
     },
   });
   if (!payment) {
@@ -444,7 +444,7 @@ async function refundFreeCreditPayment(
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
     },
   });
@@ -1385,7 +1385,7 @@ async function refundInternalFundedPayment(
       id: true,
       userId: true,
       organizationId: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentStatus: true,
       paymentGateway: true,

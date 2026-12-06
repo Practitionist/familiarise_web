@@ -162,7 +162,7 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       paymentIntent: true,
       currency: true,

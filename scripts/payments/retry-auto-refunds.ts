@@ -461,7 +461,7 @@ async function parkedRefundPaise(
   if (parked === null) return undefined;
   const row = await prisma.payment.findUnique({
     where: { id: paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   const refundable = row ? refundableBalancePaise(Number(row.amount), row) : 0;
   return Math.max(0, Math.min(parked, refundable));

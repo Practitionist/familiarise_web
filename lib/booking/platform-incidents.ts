@@ -325,7 +325,7 @@ async function stampSettledParentRefunds(
     select: {
       id: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       createdAt: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,

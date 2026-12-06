@@ -140,7 +140,7 @@ export async function createConsultantEarnings(): Promise<void> {
       // seeded discount gap (gross + tax − amount), mirroring the service.
       // One tx — a row without its journal (or vice versa) would be drift.
       const taxPaise = payment.taxAmount ?? 0;
-      const fundingPaise = payment.amount;
+      const fundingPaise = payment.amountPaise;
       const discountPaise = Math.max(0, grossAmount + taxPaise - fundingPaise);
       const postings: Posting[] = [];
       const push = (p: Posting) => {

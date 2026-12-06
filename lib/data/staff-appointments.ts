@@ -354,7 +354,7 @@ export async function getStaffAppointments(
             payment: {
               select: {
                 id: true,
-                amount: true,
+                amountPaise: true,
                 currency: true,
                 paymentStatus: true,
                 paymentGateway: true,

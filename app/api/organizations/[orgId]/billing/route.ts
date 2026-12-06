@@ -82,7 +82,7 @@ export async function GET(
   ] = await Promise.all([
     prisma.payment.aggregate({
       where: monthOrgSpend,
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       _count: { _all: true },
     }),
     prisma.refund.aggregate({
@@ -185,7 +185,7 @@ export async function GET(
     creditLimitPaise: billingAccount?.creditLimit ?? null,
     monthToDate: {
       net:
-        sumPaise(monthAgg._sum.amount) -
+        sumPaise(monthAgg._sum.amountPaise) -
         sumPaise(monthRefundAgg._sum.amountPaise),
       paymentCount: monthAgg._count._all,
     },

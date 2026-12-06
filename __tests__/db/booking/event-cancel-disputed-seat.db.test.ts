@@ -655,7 +655,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUniqueOrThrow({
         where: { id: paymentId },
-        select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+        select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
       });
       const balance = refundableBalancePaise(Number(payment.amount), payment);
       if (handPaise > balance) throw new Error("more than the balance");
@@ -808,7 +808,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     // The incident's unit is sized as its door sizes it, on what the dispute's refund left.
     const left = await prisma.payment.findUniqueOrThrow({
       where: { id: seat.paymentId },
-      select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
     const room = owedBalancePaise(Number(left.amount), left);
     expect(room).toBe(INCIDENT_OWED);
@@ -1096,7 +1096,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: seat.paymentId },
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         createdAt: true,
         ...REFUNDABLE_BALANCE_SELECT,

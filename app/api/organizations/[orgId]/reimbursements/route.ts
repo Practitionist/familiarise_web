@@ -129,7 +129,7 @@ export async function GET(
       where,
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         description: true,
         createdAt: true,
@@ -148,7 +148,7 @@ export async function GET(
     prisma.payment.findMany({
       where,
       select: {
-        amount: true,
+        amountPaise: true,
         refunds: succeededRefunds,
         user: { select: { id: true, name: true, email: true } },
       },

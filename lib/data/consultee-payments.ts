@@ -496,7 +496,7 @@ export async function readConsulteePayments(args: {
         include: {
           credit: { select: { source: true } },
           payment: {
-            select: { id: true, amount: true, currency: true, createdAt: true },
+            select: { id: true, amountPaise: true, currency: true, createdAt: true },
           },
         },
         orderBy: { createdAt: "desc" },
@@ -561,7 +561,7 @@ export async function readConsulteeMoneySummary(args: {
         paymentMethod: { notIn: ORG_FUNDED_PAYMENT_METHODS },
       },
       select: {
-        amount: true,
+        amountPaise: true,
         currency: true,
         refunds: {
           where: { deletedAt: null, status: "SUCCEEDED" },

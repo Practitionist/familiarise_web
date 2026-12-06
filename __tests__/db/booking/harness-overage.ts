@@ -119,7 +119,7 @@ export async function seedUnpaidMemberOverage(
   });
   const side = await prisma.payment.create({
     data: {
-      amount: BigInt(23_600),
+      amountPaise: BigInt(23_600),
       originalAmount: BigInt(20_000),
       taxAmount: BigInt(3_600),
       paymentMethod: "CARD",

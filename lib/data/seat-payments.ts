@@ -38,7 +38,7 @@ export async function readSeatPayments(
       userId: true,
       paymentStatus: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       currency: true,
       createdAt: true,

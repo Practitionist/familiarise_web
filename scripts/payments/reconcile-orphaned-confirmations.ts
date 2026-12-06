@@ -559,7 +559,7 @@ async function reconcileOrphanedPaymentsUnlocked(
     take: limit,
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       userId: true,
       createdAt: true,
@@ -589,7 +589,7 @@ async function reconcileOrphanedPaymentsUnlocked(
     take: limit,
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       userId: true,
       createdAt: true,

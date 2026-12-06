@@ -316,7 +316,7 @@ async function carveParentBaseForMemberOverage(
     });
     await tx.payment.update({
       where: { id: paymentId },
-      data: { amount: { decrement: basePaise } },
+      data: { amountPaise: { decrement: basePaise } },
     });
     return carvedOnly(basePaise);
   }
@@ -332,7 +332,7 @@ async function carveParentBaseForMemberOverage(
       });
       await tx.payment.update({
         where: { id: paymentId },
-        data: { amount: { decrement: lazyCarve } },
+        data: { amountPaise: { decrement: lazyCarve } },
       });
     }
     return carvedOnly(lazyCarve);
@@ -362,7 +362,7 @@ async function carveParentBaseForMemberOverage(
       });
       await tx.payment.update({
         where: { id: paymentId },
-        data: { amount: { decrement: carved } },
+        data: { amountPaise: { decrement: carved } },
       });
       const { ownerOrgId } = await walletCredit(tx, {
         billingAccountId: parentRow.billingAccountId,
@@ -516,7 +516,7 @@ async function recordMemberOverageCharge(
   // `appointmentId: null` avoids the @@unique([userId, appointmentId]) clash.
   const sideCharge = await tx.payment.create({
     data: {
-      amount: chargedPaise,
+      amountPaise: chargedPaise,
       originalAmount: effectiveMarginalPaise,
       taxAmount: taxPaise,
       gstRegime: currentGstRegime(),
@@ -613,7 +613,7 @@ async function mintChildOverageAccrualPayment(
   const amount = accrualPaise + taxPaise;
   const child = await tx.payment.create({
     data: {
-      amount,
+      amountPaise: amount,
       originalAmount: accrualPaise,
       taxAmount: taxPaise,
       gstRegime: currentGstRegime(),
@@ -881,7 +881,7 @@ async function recordOrgOverageCharge(
     await tx.payment.update({
       where: { id: paymentId },
       data: {
-        amount: { increment: amountDelta },
+        amountPaise: { increment: amountDelta },
         ...(taxPaise > 0 ? { taxAmount: { increment: taxPaise } } : {}),
       },
     });
@@ -1093,7 +1093,7 @@ async function recordWalletCollectedOrgOverage(
     await tx.payment.update({
       where: { id: args.paymentId },
       data: {
-        amount: { increment: totalSurchargePaise },
+        amountPaise: { increment: totalSurchargePaise },
         ...(taxPaise > 0 ? { taxAmount: { increment: taxPaise } } : {}),
       },
     });

@@ -1356,7 +1356,7 @@ export async function readTraceCandidates(
         take: TRACE_PAYMENT_CAP,
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           paymentStatus: true,
           createdAt: true,

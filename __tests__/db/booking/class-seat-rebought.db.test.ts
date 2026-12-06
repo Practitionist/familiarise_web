@@ -78,7 +78,7 @@ const capture = async (cls: Cls, userId: string, capturedAt: Date) => {
       planId: cls.classPlanId,
       eventId: cls.classId,
     },
-    Number(order.amount),
+    Number(order.amountPaise),
     undefined,
     { captureTime: { kind: "signed_event", at: capturedAt } },
   );
@@ -131,7 +131,7 @@ async function rebuyAfterSession1() {
   // 10:20: the lapsed buyer buys again, for session 2 only, and pays.
   await checkout(cls, lapsed.userId);
   const rebought = await orderOf(cls, lapsed.userId);
-  expect(Number(rebought.amount)).toBe(PRICE / 2);
+  expect(Number(rebought.amountPaise)).toBe(PRICE / 2);
   await capture(cls, lapsed.userId, new Date());
   return { cls, first, session1, lapsed, control };
 }

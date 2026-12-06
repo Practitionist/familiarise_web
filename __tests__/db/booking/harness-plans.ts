@@ -13,7 +13,7 @@ export function seedCardPayment(
   const amount = BigInt(pricePaise);
   return prisma.payment.create({
     data: {
-      amount,
+      amountPaise: amount,
       originalAmount: amount,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

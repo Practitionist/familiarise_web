@@ -422,7 +422,7 @@ async function casePlanRefund(
       deletedAt: null,
       appointment: { subscriptionId: { not: null } },
     },
-    select: { id: true, amount: true, paymentIntent: true },
+    select: { id: true, amountPaise: true, paymentIntent: true },
   });
   if (!payment || payment.paymentIntent.startsWith("free_")) return null;
   const basis = await planRefundBasis(prisma, payment.id);

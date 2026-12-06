@@ -542,7 +542,7 @@ async function eventAttendeesByRail(
         id: true,
         userId: true,
         paymentIntent: true,
-        amount: true,
+        amountPaise: true,
         originalAmount: true,
       },
     }),

@@ -271,7 +271,7 @@ export async function GET(req: NextRequest) {
         paymentId: s.id,
         appointmentId: s.appointment?.id ?? null,
         subscriptionId: subscription?.id ?? null,
-        amount: s.amount,
+        amount: s.amountPaise,
         currency: s.currency,
         gateway: s.paymentGateway,
         userId: s.user?.id ?? s.userId,

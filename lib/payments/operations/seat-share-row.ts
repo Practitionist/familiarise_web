@@ -276,7 +276,7 @@ export function paymentMoney(payment: {
 
 /** The payment's columns {@link paymentMoney} reads, with its live refunds oldest first. */
 export const PAYMENT_MONEY_SELECT = {
-  amount: true,
+  amountPaise: true,
   refunds: {
     where: { status: { in: LIVE_REFUND_STATUS_LIST } },
     orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],

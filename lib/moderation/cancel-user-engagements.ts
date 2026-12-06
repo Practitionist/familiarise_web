@@ -971,7 +971,7 @@ async function cancelGroupEvent(
     where: {
       appointment: isWebinar ? { webinarId: eventId } : { classId: eventId },
       paymentStatus: "SUCCEEDED",
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
     select: {
       userId: true,
@@ -1084,7 +1084,7 @@ async function removeAttendee(
         },
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           originalAmount: true,
           paymentIntent: true,
           createdAt: true,

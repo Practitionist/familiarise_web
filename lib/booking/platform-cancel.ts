@@ -75,7 +75,7 @@ export async function platformCancelCharges(
   if (appointment.webinarId || appointment.classId) {
     const payments = await prisma.payment.findMany({
       where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-      select: { id: true, amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
     const committed = await committedSupportPaiseByPayment(
       prisma,

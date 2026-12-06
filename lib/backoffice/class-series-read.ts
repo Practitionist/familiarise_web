@@ -145,7 +145,7 @@ async function readSeats(
       payment: {
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           paymentIntent: true,
           createdAt: true,
           creditUsages: { select: { originalAmount: true } },

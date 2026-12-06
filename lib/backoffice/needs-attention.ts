@@ -269,7 +269,7 @@ const findRefundedLivePayments = (ids: string[]) =>
     where: { id: { in: ids } },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       appointmentId: true,
       user: { select: { name: true } },
       appointment: { select: BOOKING_TITLE_SELECT },

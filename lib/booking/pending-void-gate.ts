@@ -41,7 +41,7 @@ export async function anySeatCarriesMoney(
 ): Promise<boolean> {
   const payments = await db.payment.findMany({
     where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-    select: { paymentIntent: true, amount: true, originalAmount: true },
+    select: { paymentIntent: true, amountPaise: true, originalAmount: true },
   });
   return payments.some(seatCarriesMoney);
 }

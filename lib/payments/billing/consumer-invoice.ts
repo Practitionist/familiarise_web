@@ -219,7 +219,7 @@ export const CREDIT_NOTE_REFUND_STATUSES: RefundStatus[] = [
 export const CONSUMER_INVOICEABLE_PAYMENT_WHERE = {
   billableToOrgInvoiceId: null,
   legs: { none: { source: { in: [...ORG_FUNDED_LEG_SOURCES] } } },
-  OR: [{ amount: { gt: 0 } }, { creditUsages: { some: {} } }],
+  OR: [{ amountPaise: { gt: 0 } }, { creditUsages: { some: {} } }],
   // Only a supply priced while registered gets a tax invoice; a null stamp predates it.
   gstRegime: "REGISTERED",
 } satisfies Prisma.PaymentWhereInput;
@@ -269,7 +269,7 @@ export async function mintConsumerInvoice(
     where: { id: params.paymentId },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       taxAmount: true,
       currency: true,
       paymentStatus: true,

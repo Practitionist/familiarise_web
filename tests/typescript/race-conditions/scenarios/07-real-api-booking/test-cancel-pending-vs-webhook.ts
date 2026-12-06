@@ -65,7 +65,7 @@ async function createPendingPayment(
   const paymentIntent = `order_chaos_cp_${tag}_${process.pid}_${Date.now()}`;
   const payment = await prisma.payment.create({
     data: {
-      amount: 10000,
+      amountPaise: 10000,
       originalAmount: 10000,
       paymentMethod: "card",
       paymentIntent,

@@ -81,7 +81,7 @@ async function seedApprovedCheckoutWithCredit(
   await prisma.$transaction([
     prisma.payment.update({
       where: { id: paymentId },
-      data: { amount: charged },
+      data: { amountPaise: charged },
     }),
     prisma.paymentLeg.updateMany({
       where: { paymentId },
@@ -201,7 +201,7 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
       where: { id: paymentId },
       select: {
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         discountCodeId: true,
       },

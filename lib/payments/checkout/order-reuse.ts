@@ -296,7 +296,7 @@ async function classifyOpenOrders(
     select: {
       id: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       isMockPayment: true,
       expiresAt: true,

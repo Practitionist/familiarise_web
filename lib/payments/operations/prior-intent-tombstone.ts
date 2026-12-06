@@ -33,7 +33,7 @@ export async function tombstonePriorIntent(
 ): Promise<void> {
   const tombstone = await tx.payment.create({
     data: {
-      amount: prior.amount,
+      amountPaise: prior.amount,
       originalAmount: prior.originalAmount,
       taxAmount: prior.taxAmount,
       gstRegime: prior.gstRegime,

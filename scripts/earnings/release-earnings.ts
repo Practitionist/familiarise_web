@@ -301,7 +301,7 @@ async function releaseEarningsFromHoldUnlocked(
                 user: { select: { name: true, email: true } },
               },
             },
-            payment: { select: { id: true, amount: true } },
+            payment: { select: { id: true, amountPaise: true } },
           },
           take: opts.limit,
         });

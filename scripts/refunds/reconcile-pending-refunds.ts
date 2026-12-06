@@ -365,7 +365,7 @@ async function reconcilePendingRefundsUnlocked(
           {
             paymentId,
             amountPaise: refund.amountPaise,
-            paymentAmountPaise: refund.payment.amount,
+            paymentAmountPaise: refund.payment.amountPaise,
             reason: refund.reason ?? "Gateway refund reconciled",
             userId: refund.payment.userId,
             organizationId: refund.payment.organizationId,
@@ -535,7 +535,7 @@ async function reconcilePendingRefundsUnlocked(
                 refund.payment.id,
                 tx,
                 refund.amountPaise,
-                refund.payment.amount,
+                refund.payment.amountPaise,
                 refund.id,
               );
               await settleRefundSeatTx(tx, refund.id);
@@ -954,7 +954,7 @@ async function redriveStrandedRefunds(
       amountPaise: true,
       reason: true,
       metadata: true,
-      payment: { select: { amount: true } },
+      payment: { select: { amountPaise: true } },
     },
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
   });

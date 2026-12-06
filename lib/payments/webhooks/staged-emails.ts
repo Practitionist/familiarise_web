@@ -256,7 +256,7 @@ export async function preparePaymentSuccessEmail(
       appointmentType: emailAppointmentTypeSchema.parse(
         appointmentType.toLowerCase(),
       ),
-      amount: payment.amount,
+      amount: payment.amountPaise,
       currency: payment.currency,
       dashboardUrl: `${getAppUrl()}${goHref("client", "appointments")}`,
       paymentReference: payment.id,
@@ -491,7 +491,7 @@ export async function stagePaymentSuccessBells(
     payment.userId,
     {
       ...scope,
-      amount: payment.amount,
+      amount: payment.amountPaise,
       currency: payment.currency,
       consultantName,
       appointmentType,

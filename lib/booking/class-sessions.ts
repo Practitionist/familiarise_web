@@ -1270,7 +1270,7 @@ async function skipUnderLock(args: {
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           createdAt: true,
           paymentIntent: true,
         },

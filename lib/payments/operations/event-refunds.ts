@@ -212,7 +212,7 @@ async function planEventSeats(
       userId: true,
       appointmentId: true,
       createdAt: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       currency: true,
       paymentIntent: true,
@@ -682,7 +682,7 @@ export async function classSeriesLedgers(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       userId: true,
       createdAt: true,
       appointmentId: true,
@@ -1419,7 +1419,7 @@ export async function refundRemovedAttendeeSeat(args: {
       },
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         originalAmount: true,
         paymentIntent: true,
         currency: true,

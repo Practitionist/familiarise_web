@@ -108,7 +108,7 @@ async function endedOrderTx(
     },
     select: {
       payment: {
-        select: { paymentIntent: true, amount: true, originalAmount: true },
+        select: { paymentIntent: true, amountPaise: true, originalAmount: true },
       },
     },
   });
@@ -427,7 +427,7 @@ function seatPayment(db: PrismaLike, appointmentId: string, userId: string) {
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       paymentIntent: true,
       refundOwedKey: true,
@@ -637,7 +637,7 @@ async function stampRemovalRefundTx(
     where: { ...where, paymentStatus: "SUCCEEDED" },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       paymentIntent: true,
       refundOwedKey: true,
@@ -696,7 +696,7 @@ export async function removalRefundOutstandingTx(
     where: { ...where, paymentStatus: "SUCCEEDED" },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -768,7 +768,7 @@ export async function removalRejoinPathTx(
     select: {
       removedByUserId: true,
       payment: {
-        select: { paymentIntent: true, amount: true, originalAmount: true },
+        select: { paymentIntent: true, amountPaise: true, originalAmount: true },
       },
       appointment: {
         select: {

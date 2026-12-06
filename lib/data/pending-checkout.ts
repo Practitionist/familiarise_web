@@ -180,7 +180,7 @@ export async function readPendingCheckout(args: {
     select: {
       id: true,
       paymentStatus: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       taxAmount: true,
       currency: true,

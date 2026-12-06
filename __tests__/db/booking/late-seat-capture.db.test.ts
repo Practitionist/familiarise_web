@@ -34,7 +34,7 @@ async function heldSeatOn(startsAt?: Date) {
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
+      amountPaise: price,
       originalAmount: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -119,7 +119,7 @@ async function heldSeatOnClassUnderWay() {
   const price = BigInt(CLASS_UNDER_WAY.price);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
+      amountPaise: price,
       originalAmount: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

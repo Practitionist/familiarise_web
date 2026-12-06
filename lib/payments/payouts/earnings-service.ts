@@ -2440,7 +2440,7 @@ export async function getConsultantEarnings(
         payment: {
           select: {
             id: true,
-            amount: true,
+            amountPaise: true,
             originalAmount: true,
             currency: true,
             createdAt: true,
@@ -2836,7 +2836,7 @@ export async function getOrgEarnings(
         payment: {
           select: {
             id: true,
-            amount: true,
+            amountPaise: true,
             originalAmount: true,
             currency: true,
             createdAt: true,

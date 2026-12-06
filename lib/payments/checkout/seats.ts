@@ -70,7 +70,7 @@ const PRIOR_SEAT_PAYMENT_SELECT = {
   userId: true,
   paymentIntent: true,
   gatewayPaymentId: true,
-  amount: true,
+  amountPaise: true,
   originalAmount: true,
   taxAmount: true,
   gstRegime: true,

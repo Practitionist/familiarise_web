@@ -30,7 +30,7 @@ export async function refundOnRows(args: RefundArgs) {
   }
   const payment = await prisma.payment.findUniqueOrThrow({
     where: { id: args.paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   const balance = refundableBalancePaise(Number(payment.amount), payment);
   if (balance <= 0) {

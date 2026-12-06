@@ -169,7 +169,7 @@ async function planOwedRestore(
   const payment = await tx.payment.findUnique({
     where: { id: paymentId },
     select: {
-      amount: true,
+      amountPaise: true,
       paymentStatus: true,
       deletedAt: true,
       refundOwedKey: true,

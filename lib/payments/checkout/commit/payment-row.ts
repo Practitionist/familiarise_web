@@ -258,7 +258,7 @@ export async function writeCheckoutPayment(
         userId: userId,
         appointmentId: createdAppointment?.id || null,
       },
-      select: { id: true, amount: true, expiresAt: true },
+      select: { id: true, amountPaise: true, expiresAt: true },
     });
     payment = { ...created, rejoined: false };
   }

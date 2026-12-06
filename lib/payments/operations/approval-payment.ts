@@ -626,7 +626,7 @@ async function createPreMintRow(
         data: {
           // `amount` carries GST like checkout; `originalAmount` stays the list
           // price, which is what earnings read as the base.
-          amount: fields.amount,
+          amountPaise: fields.amount,
           originalAmount: fields.originalAmount,
           taxAmount: fields.taxAmount,
           buyerCountry: fields.buyerCountry,
@@ -702,7 +702,7 @@ async function claimRowForRemint(
         paymentIntent: fields.preMintIntent,
         paymentStatus: PaymentStatus.PENDING,
         expiresAt: fields.holdExpiresAt,
-        amount: fields.amount,
+        amountPaise: fields.amount,
         originalAmount: fields.originalAmount,
         taxAmount: fields.taxAmount,
         buyerCountry: fields.buyerCountry,
@@ -781,7 +781,7 @@ async function claimRowForRemint(
       id: true,
       paymentStatus: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       expiresAt: true,
     },
@@ -1219,7 +1219,7 @@ export async function findExistingLivePayment(params: {
       gatewayPaymentId: payment.gatewayPaymentId,
       discountCodeId: payment.discountCodeId,
       paymentGateway: payment.paymentGateway,
-      amount: payment.amount,
+      amount: payment.amountPaise,
       originalAmount: payment.originalAmount,
       taxAmount: payment.taxAmount,
       isInternational: payment.isInternational,

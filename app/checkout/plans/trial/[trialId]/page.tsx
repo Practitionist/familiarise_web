@@ -96,7 +96,7 @@ export default async function TrialCheckoutPage({
               where: { deletedAt: null },
               orderBy: { createdAt: "asc" },
               take: 1,
-              select: { id: true, amount: true, currency: true },
+              select: { id: true, amountPaise: true, currency: true },
             },
           },
         },
@@ -128,7 +128,7 @@ export default async function TrialCheckoutPage({
             deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
-          select: { id: true, amount: true, currency: true },
+          select: { id: true, amountPaise: true, currency: true },
         })) ?? chargedPayment;
     }
   }

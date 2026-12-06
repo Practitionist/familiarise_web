@@ -673,7 +673,7 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
       reversedAt: true,
       payment: {
         select: {
-          amount: true,
+          amountPaise: true,
           refunds: { select: { amountPaise: true, status: true } },
         },
       },
@@ -840,7 +840,7 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
   const earningsPaymentRows = await ctx.db.consultantEarnings.groupBy({
     by: ["paymentId"],
     where: {
-      OR: [{ grossAmount: { gt: 0 } }, { payment: { amount: { gt: 0 } } }],
+      OR: [{ grossAmount: { gt: 0 } }, { payment: { amountPaise: { gt: 0 } } }],
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
@@ -1291,7 +1291,7 @@ async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
       payment: {
         select: {
           paymentStatus: true,
-          amount: true,
+          amountPaise: true,
           parentPaymentId: true,
           organizationId: true,
         },

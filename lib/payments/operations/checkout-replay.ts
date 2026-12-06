@@ -107,7 +107,7 @@ export async function replayByIdempotencyKey(
       paymentIntent: true,
       paymentStatus: true,
       paymentGateway: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       appointmentId: true,
       isMockPayment: true,

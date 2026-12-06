@@ -68,7 +68,7 @@ const SEAT_PAYMENT = {
   id: true,
   userId: true,
   createdAt: true,
-  amount: true,
+  amountPaise: true,
   currency: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },

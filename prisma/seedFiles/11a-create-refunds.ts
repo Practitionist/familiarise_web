@@ -60,7 +60,7 @@ export async function createRefunds(): Promise<void> {
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentGateway: true,
     },

@@ -585,7 +585,7 @@ export async function topUpStatuses(
     where: { id: { in: ids } },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       refundOwedKey: true,
       refundOwedPaise: true,
       ...REFUNDABLE_BALANCE_SELECT,

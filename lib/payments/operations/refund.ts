@@ -457,7 +457,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     select: {
       id: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -1307,7 +1307,7 @@ export async function applyRefundCascade(
   // window: every other returned refund and every LOST/CHARGE_REFUNDED dispute
   // bounds what this cascade may still reverse. Wallet credit, the *_REVERSAL
   // legs, the `refund:<id>` journal and the org CN all consume the clamped figure.
-  const remaining = refundableBalancePaise(payment.amount, {
+  const remaining = refundableBalancePaise(payment.amountPaise, {
     refunds: payment.refunds.filter((r) => r.id !== rawInput.refundId),
     disputes: payment.disputes,
   });
@@ -1351,14 +1351,14 @@ export async function applyRefundCascade(
     )
     .reduce((sum, r) => sum + r.amountPaise, 0);
   const completesFullRefund =
-    otherCascadedPaise + input.amountPaise >= payment.amount;
+    otherCascadedPaise + input.amountPaise >= payment.amountPaise;
 
   // A full refund of a standalone sale revokes its entitlement; a partial goodwill refund keeps access.
   if (payment.appointmentId === null && completesFullRefund) {
     await revokeStandaloneSaleEntitlement(tx, payment);
   }
 
-  if (payment.amount <= 0 || input.amountPaise <= 0) {
+  if (payment.amountPaise <= 0 || input.amountPaise <= 0) {
     // Zero-amount payments (LICENSE-only) have no money to refund, and a
     // cascade clamped to zero (#1582 C-P0-03: every rupee already returned or
     // charged back) must write nothing — a 0 reversal leg trips the
@@ -1406,7 +1406,7 @@ export async function applyRefundCascade(
   }
 
   const proportion = (original: number): number =>
-    prorate(original, input.amountPaise, payment.amount);
+    prorate(original, input.amountPaise, payment.amountPaise);
   // Floor share per refund; the refund that completes the payment takes the
   // whole remainder, so a split refund still ends every share at exactly zero.
   const shareReversal = (total: number, reversed: number): number =>
@@ -1428,7 +1428,7 @@ export async function applyRefundCascade(
     0,
   );
   const eligibleLegs =
-    totalPositivePaise > payment.amount
+    totalPositivePaise > payment.amountPaise
       ? positiveLegs.filter((l) => l.source !== "REFERRAL_CREDIT")
       : positiveLegs;
 
@@ -1589,7 +1589,7 @@ export async function applyRefundCascade(
       reason: input.reason,
       refundRatio: {
         refundAmountPaise: input.amountPaise,
-        paymentAmountPaise: payment.amount,
+        paymentAmountPaise: payment.amountPaise,
       },
     });
   }
@@ -1671,7 +1671,7 @@ export async function applyRefundCascade(
         consultantProfileId: earnings.consultantProfileId,
         earningsId: earnings.id,
         refundAmountPaise: input.amountPaise,
-        paymentAmountPaise: payment.amount,
+        paymentAmountPaise: payment.amountPaise,
         refundId: input.refundId,
       });
     }
@@ -2317,7 +2317,7 @@ export async function mintRefundCreditNote(
     where: { id: params.paymentId },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       taxAmount: true,
       createdAt: true,
       organizationId: true,

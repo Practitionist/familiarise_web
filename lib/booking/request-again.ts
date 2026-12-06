@@ -304,7 +304,7 @@ async function holdsCapture(
       ...keptCaptureWhere,
     },
     select: {
-      amount: true,
+      amountPaise: true,
       refunds: {
         where: { status: { in: REFUND_STATUSES_RETURNING_MONEY } },
         select: { amountPaise: true },

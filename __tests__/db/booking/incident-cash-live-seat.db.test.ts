@@ -219,7 +219,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
       where: { id: seat.paymentId },
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         createdAt: true,
         refundOwedKey: true,

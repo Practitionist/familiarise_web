@@ -230,7 +230,7 @@ export async function getOperatorInvoices(
       p.organizationInvoiceSettled?.invoiceNumber ??
       `INV-${p.id.slice(-8).toUpperCase()}`,
     paymentIntent: p.paymentIntent,
-    amount: p.amount,
+    amount: p.amountPaise,
     currency: p.currency,
     status: p.paymentStatus,
     gateway: p.paymentGateway,

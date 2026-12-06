@@ -181,7 +181,7 @@ async function stageExistingCaptureRefund(
     const claimed = await tx.payment.updateMany({
       where: { id: existing.id, paymentStatus: "PENDING" },
       data: {
-        amount: input.chargedPaise,
+        amountPaise: input.chargedPaise,
         originalAmount: input.charge.originalAmount,
         taxAmount: input.charge.taxAmount,
         paymentStatus: "SUCCEEDED",
@@ -243,7 +243,7 @@ export async function stageCaptureRefund(
     select: {
       id: true,
       description: true,
-      amount: true,
+      amountPaise: true,
       paymentStatus: true,
       gatewayPaymentId: true,
     },
@@ -255,7 +255,7 @@ export async function stageCaptureRefund(
     data: {
       userId: input.buyerId,
       appointmentId: null,
-      amount: input.chargedPaise,
+      amountPaise: input.chargedPaise,
       originalAmount: input.charge.originalAmount,
       taxAmount: input.charge.taxAmount,
       gstRegime: input.charge.gstRegime,

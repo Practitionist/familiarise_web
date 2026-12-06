@@ -360,11 +360,11 @@ async function settleOne(
       appointmentId: session.appointmentId,
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       userId: true,
       createdAt: true,
@@ -1265,7 +1265,7 @@ async function settlePlanPayments(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },

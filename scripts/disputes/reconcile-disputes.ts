@@ -96,7 +96,7 @@ async function resolveRazorpayDisputePayment(
   if (gatewayPaymentId) {
     const byGatewayId = await prisma.payment.findFirst({
       where: { gatewayPaymentId },
-      select: { id: true, amount: true },
+      select: { id: true, amountPaise: true },
     });
     if (byGatewayId) return byGatewayId;
     try {
@@ -110,7 +110,7 @@ async function resolveRazorpayDisputePayment(
       if (orderId) {
         const byOrder = await prisma.payment.findFirst({
           where: { paymentIntent: orderId },
-          select: { id: true, amount: true },
+          select: { id: true, amountPaise: true },
         });
         if (byOrder) return byOrder;
       }

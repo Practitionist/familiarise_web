@@ -131,7 +131,7 @@ export async function recordSubscriptionAllocationCap(
   // LICENSED_SEAT row carries the plan price once, on the first allocation.
   let priceAtBookingPaise = idsToDebit.length * sessionPrice.unitPaise;
   if (assignment.program?.type !== "CREDIT_POOL") {
-    priceAtBookingPaise = existingUtil ? 0 : orgPayment.amount;
+    priceAtBookingPaise = existingUtil ? 0 : orgPayment.amountPaise;
   }
 
   // Not captured here — this only runs from createAppointments, itself only

@@ -66,7 +66,7 @@ export async function readBookingOps(
           user: { select: { id: true, name: true } },
           removedByUserId: true,
           payment: {
-            select: { paymentIntent: true, amount: true, originalAmount: true },
+            select: { paymentIntent: true, amountPaise: true, originalAmount: true },
           },
         },
       },

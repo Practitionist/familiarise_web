@@ -192,7 +192,7 @@ export async function GET(
         // must not travel through a join-loaded read.
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           expiresAt: true,
           createdAt: true,
@@ -251,7 +251,7 @@ export async function GET(
           // A paid trial owns its Payment directly (Trial.paymentId);
           // it holds the frozen charge the same way (#1182). Free trials
           // have none and keep quoting the plan's trial price.
-          payment: { select: { amount: true, currency: true } },
+          payment: { select: { amountPaise: true, currency: true } },
         },
         orderBy: { updatedAt: "desc" },
       }),

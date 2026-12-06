@@ -571,7 +571,7 @@ export async function handleDigitalProductPurchaseSuccess(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         gatewayPaymentId: true,
       },
     }),

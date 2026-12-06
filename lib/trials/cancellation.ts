@@ -258,7 +258,7 @@ export async function quoteTrialRefund(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,

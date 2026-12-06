@@ -322,7 +322,7 @@ async function adoptPreMintRow(
 ): Promise<boolean> {
   const row = await tx.payment.findUnique({
     where: { id: adoption.paymentId },
-    select: { paymentIntent: true, amount: true, currency: true },
+    select: { paymentIntent: true, amountPaise: true, currency: true },
   });
   if (
     !row ||
@@ -336,7 +336,7 @@ async function adoptPreMintRow(
     where: {
       id: adoption.paymentId,
       paymentIntent: row.paymentIntent,
-      amount: adoption.amount,
+      amountPaise: adoption.amount,
     },
     data: { paymentIntent: adoption.orderId },
   });
@@ -425,7 +425,7 @@ export async function handlePaymentSuccess(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         gatewayPaymentId: true,
         appointment: { select: { appointmentType: true } },
       },
@@ -621,7 +621,7 @@ export async function handlePaymentSuccess(
           const parkCapture = () =>
             postUnappliedReceipt(tx, {
               paymentId: payment.id,
-              capturedPaise: gatewayAmountPaise ?? payment.amount,
+              capturedPaise: gatewayAmountPaise ?? payment.amountPaise,
             });
 
           const recoverable =
@@ -681,11 +681,11 @@ export async function handlePaymentSuccess(
           // still caught; remediation stays behind `!alreadyProcessed` so it never refunds twice.
           if (
             gatewayAmountPaise !== undefined &&
-            gatewayAmountPaise !== payment.amount
+            gatewayAmountPaise !== payment.amountPaise
           ) {
             reportSentryError(
               new Error(
-                `Capture amount mismatch for ${paymentIntentId}: gateway=${gatewayAmountPaise} expected=${payment.amount}`,
+                `Capture amount mismatch for ${paymentIntentId}: gateway=${gatewayAmountPaise} expected=${payment.amountPaise}`,
               ),
               {
                 subsystem: "payments",
@@ -711,7 +711,7 @@ export async function handlePaymentSuccess(
                   payment_intent: paymentIntentId,
                   user_id: payment.userId,
                   gateway_amount_paise: gatewayAmountPaise,
-                  expected_amount_paise: payment.amount,
+                  expected_amount_paise: payment.amountPaise,
                   action_required:
                     "already auto-refunded by the first delivery; re-verify no second refund is owed",
                   timestamp: new Date().toISOString(),
@@ -733,9 +733,9 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 description: autoRefundPendingDescription(
-                  gatewayAmountPaise > payment.amount
-                    ? `Over-capture surplus of ${gatewayAmountPaise - payment.amount}p on ${paymentIntentId} (capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amount}p)`
-                    : `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amount}p`,
+                  gatewayAmountPaise > payment.amountPaise
+                    ? `Over-capture surplus of ${gatewayAmountPaise - payment.amountPaise}p on ${paymentIntentId} (capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amountPaise}p)`
+                    : `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amountPaise}p`,
                 ),
               },
             });
@@ -745,7 +745,7 @@ export async function handlePaymentSuccess(
                 paymentId: payment.id,
                 orderId: paymentIntentId,
                 observedStatus: payment.paymentStatus,
-                reason: `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amount}p`,
+                reason: `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amountPaise}p`,
               });
             } else {
               await parkCapture();
@@ -758,7 +758,7 @@ export async function handlePaymentSuccess(
                 payment_intent: paymentIntentId,
                 user_id: payment.userId,
                 gateway_amount_paise: gatewayAmountPaise,
-                expected_amount_paise: payment.amount,
+                expected_amount_paise: payment.amountPaise,
                 action_required:
                   "auto-refund attempted; reconcile only if it failed",
                 timestamp: new Date().toISOString(),
@@ -768,7 +768,7 @@ export async function handlePaymentSuccess(
               outcome: "amount_mismatch",
               paymentId: payment.id,
               gatewayAmountPaise,
-              expectedAmount: payment.amount,
+              expectedAmount: payment.amountPaise,
             };
           }
 
@@ -886,7 +886,7 @@ export async function handlePaymentSuccess(
                   appointmentId: payment.appointmentId,
                   paymentIntent: paymentIntentId,
                   gatewayPaymentId: gatewayPaymentId ?? null,
-                  amountPaise: gatewayAmountPaise ?? payment.amount,
+                  amountPaise: gatewayAmountPaise ?? payment.amountPaise,
                   reason: refusal.reason,
                 },
                 correlationId: `parked-capture:${payment.id}`,
@@ -907,7 +907,7 @@ export async function handlePaymentSuccess(
                 payment_intent: paymentIntentId,
                 user_id: payment.userId,
                 user_email: payment.user.email,
-                amount: payment.amount,
+                amount: payment.amountPaise,
                 currency: payment.currency,
                 error: refusal.reason,
                 action_required: payment.appointmentId
@@ -1309,7 +1309,7 @@ export async function handlePaymentSuccess(
             appointmentType: metadata.appointmentType,
             userId: payment.userId,
             userName: payment.user.name,
-            amount: payment.amount,
+            amount: payment.amountPaise,
             currency: payment.currency,
             capturedAfterTerminal: confirmResult.capturedAfterTerminal,
             doubleBookingBlocked: confirmResult.doubleBookingBlocked ?? false,
@@ -1337,7 +1337,7 @@ export async function handlePaymentSuccess(
     if (!isExclusionViolation(err)) throw err;
     const loser = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      select: { id: true, paymentStatus: true, amount: true },
+      select: { id: true, paymentStatus: true, amountPaise: true },
     });
     if (!loser) throw err;
     const restamped = await prisma.$transaction(async (tx) => {
@@ -1810,7 +1810,7 @@ export async function handlePaymentFailure(
         id: true,
         paymentStatus: true,
         appointmentId: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
@@ -1846,7 +1846,7 @@ export async function handlePaymentFailure(
         paymentStatus: true,
         userId: true,
         appointmentId: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },

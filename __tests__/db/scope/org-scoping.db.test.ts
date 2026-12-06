@@ -90,7 +90,7 @@ async function seedRequest(
   if (args.payment) {
     await prisma.payment.create({
       data: {
-        amount: BigInt(100_000),
+        amountPaise: BigInt(100_000),
         originalAmount: BigInt(100_000),
         paymentMethod: args.payment.method,
         paymentIntent: `org_dbtier_${randomUUID()}`,

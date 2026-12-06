@@ -25,7 +25,7 @@ const FiltersSchema = z.object({
 /** Allowlist: the payer instrument hashes, metadata and refund-owed notes never leave the server. */
 const PAYMENT_LIST_SELECT = {
   id: true,
-  amount: true,
+  amountPaise: true,
   currency: true,
   paymentIntent: true,
   paymentGateway: true,

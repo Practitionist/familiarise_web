@@ -162,7 +162,7 @@ export async function createDisputes(): Promise<void> {
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentGateway: true,
     },

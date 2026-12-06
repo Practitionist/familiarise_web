@@ -112,7 +112,7 @@ async function checkFastPathSettledOverage(
     select: {
       id: true,
       paymentStatus: true,
-      amount: true,
+      amountPaise: true,
       gatewayPaymentId: true,
       overageEvents: { select: { chargeStatus: true } },
     },
@@ -233,7 +233,7 @@ async function settleOverageSidePaymentInTx(
     where: { paymentIntent: paymentIntentId },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       taxAmount: true,
       organizationId: true,
       paymentStatus: true,
