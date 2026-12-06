@@ -54,14 +54,14 @@ describe("buyer price note", () => {
   });
 
   it("labels INR listings all-in", () => {
-    expect(buyerPriceLabelInr(100_000, true)).toBe("₹1,180.00 incl. GST");
-    expect(buyerPriceLabelInr(100_000, false)).toBe("₹1,000.00");
+    expect(buyerPriceLabelInr(100_000, true)).toBe("₹1,180 incl. GST");
+    expect(buyerPriceLabelInr(100_000, false)).toBe("₹1,000");
   });
 
   it("labels a digital product, with Free staying Free", () => {
     expect(productPriceLabel(0, true)).toBe("Free");
-    expect(productPriceLabel(50_000, true)).toBe("₹590.00 incl. GST");
-    expect(productPriceLabel(50_000, false)).toBe("₹500.00");
+    expect(productPriceLabel(50_000, true)).toBe("₹590 incl. GST");
+    expect(productPriceLabel(50_000, false)).toBe("₹500");
   });
 });
 

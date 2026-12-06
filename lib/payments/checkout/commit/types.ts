@@ -32,8 +32,6 @@ export interface CheckoutCommitInput {
   isOrgLicensedPayment: boolean;
   isOrgSponsoredPayment: boolean;
   isZeroAmountPayment: boolean;
-  displayCurrencyAtCheckout: string;
-  exchangeRateAtCheckout: number | null;
   exhaustedBell: { programAssignmentId: string | null };
   priced: Awaited<ReturnType<typeof calculateAmountAndValidate>>;
   /** A free event seat's booked notice, rendered before the commit opens; null otherwise. */

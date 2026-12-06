@@ -120,11 +120,6 @@ jest.mock("../../lib/support/case-service", () => ({
 jest.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
 }));
-jest.mock("../../lib/currency", () => ({
-  getExchangeRateCacheInfo: () => ({ cachedAt: null, ageMs: null }),
-  invalidateExchangeRateCache: jest.fn(),
-  getExchangeRates: async () => ({ INR: 1 }),
-}));
 jest.mock("../../lib/newsletter/service", () => ({
   listSubscribers: async () => ({ subscribers: [], total: 0 }),
   exportSubscribersCsv: async () => "",
@@ -174,10 +169,6 @@ import { GET as settlementLinesGet } from "../../app/api/admin/settlements/lines
 import { GET as complianceReportGet } from "../../app/api/admin/support/compliance-report/route";
 import { GET as supportHealthGet } from "../../app/api/admin/support/health/route";
 import { GET as systemEventsGet } from "../../app/api/admin/system-events/route";
-import {
-  GET as exchangeRatesGet,
-  POST as exchangeRatesPost,
-} from "../../app/api/admin/exchange-rates/route";
 import { GET as newsletterGet } from "../../app/api/admin/newsletter/route";
 import { POST as broadcastPost } from "../../app/api/admin/newsletter/broadcast/route";
 import { GET as organizationsGet } from "../../app/api/admin/organizations/route";
@@ -372,8 +363,6 @@ const routes: Array<
     "systemJobs.manage",
     () => systemEventsGet(get("/api/admin/system-events")),
   ],
-  ["GET /api/admin/exchange-rates", "systemJobs.manage", exchangeRatesGet],
-  ["POST /api/admin/exchange-rates", "systemJobs.manage", exchangeRatesPost],
   [
     "GET /api/admin/newsletter",
     "newsletter.manage",

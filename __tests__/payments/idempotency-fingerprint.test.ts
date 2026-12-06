@@ -45,11 +45,8 @@ describe("checkout request fingerprint", () => {
         startsAt: "2030-01-01T12:00:00.000Z",
       }),
     ).not.toBe(fp);
-    // Notes and display currency do not change what is charged.
+    // Notes do not change what is charged.
     expect(checkoutRequestFingerprint({ ...base, notes: "hi" })).toBe(fp);
-    expect(
-      checkoutRequestFingerprint({ ...base, displayCurrency: "USD" }),
-    ).toBe(fp);
     expect(fp).toHaveLength(64);
   });
 

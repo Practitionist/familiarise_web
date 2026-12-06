@@ -27,7 +27,7 @@ The error it returns has three shapes, and the status is the contract (#1716). A
 
 Use this for every route under `/api/admin/**` and `/api/staff/**`. It is the only role gate a back-office route has: there is no helper that asks "is this an admin" or "is this an admin or staff" directly, so every grant is a key in the matrix. A refused role gets 403 with `code: "FORBIDDEN"`. A mutation that must leave an audit row uses `withOpsAction` (`lib/backoffice/ops-action-log.ts`), which calls this helper and then writes the `OpsActionLog` row with the operator's reason. The matrix, its policy and the list of routes on each key are in [the authorization matrices](../authorization/01-authorization-matrices.md).
 
-A route that has no back-office screen of its own still names a key with the same people. For example, `/api/admin/system-events`, `/api/admin/exchange-rates` and `/api/admin/support/health` ask for `systemJobs.manage`, and `/api/admin/support/compliance-report` asks for `compliance.manage`; both keys are ADMIN only.
+A route that has no back-office screen of its own still names a key with the same people. For example, `/api/admin/system-events` and `/api/admin/support/health` ask for `systemJobs.manage`, and `/api/admin/support/compliance-report` asks for `compliance.manage`; both keys are ADMIN only.
 
 An operator's own action that is not a back-office surface, such as recording their own consent at `POST /api/user/consent`, uses `requireApiAuth()` and then `isPrivileged(role)`, and answers 403 `FORBIDDEN` to anyone else.
 

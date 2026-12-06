@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import type { ActiveFilter } from "@/app/explore/components/FilterChips";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type { IExpertFilters, IExpertsMetaData } from "../utils";
 
 /**
@@ -101,9 +102,6 @@ export function useExpertFilterChips(
   metadata: IExpertsMetaData | null,
   updateFilters: (partial: Partial<IExpertFilters>) => void,
   clearFilters: () => void,
-  /** `useCurrency().formatPrice` takes paise (smallest currency unit) —
-   *  it divides by 100 internally for display. */
-  formatPrice: (amountInPaise: number) => string,
 ): UseExpertFilterChipsResult {
   const chips = useMemo<ActiveFilter[]>(() => {
     const out: ActiveFilter[] = [];
@@ -153,8 +151,8 @@ export function useExpertFilterChips(
         min === 0 && max === 0
           ? "Free"
           : max === undefined
-            ? `${formatPrice(min)}+`
-            : `${formatPrice(min)} - ${formatPrice(max)}`;
+            ? `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`
+            : `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} - ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
       out.push({
         key: encodeChipKey({ kind: "price" }),
         label: "Price",
@@ -219,7 +217,7 @@ export function useExpertFilterChips(
     }
 
     return out;
-  }, [filters, metadata, formatPrice]);
+  }, [filters, metadata]);
 
   const removeChip = useCallback(
     (encodedKey: string) => {

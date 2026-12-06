@@ -202,8 +202,6 @@ const REBUY = {
   isOrgLicensedPayment: false,
   isOrgSponsoredPayment: false,
   isZeroAmountPayment: false,
-  displayCurrencyAtCheckout: "INR",
-  exchangeRateAtCheckout: null,
   priced: { amount: 250_000, currency: "INR" },
 } as unknown as CheckoutCommitInput;
 

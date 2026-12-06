@@ -395,6 +395,30 @@ describe("refundBookingPayment", () => {
     });
   });
 
+  it("records no display currency or rate on its Refund row", async () => {
+    mockPaymentFindUnique
+      .mockResolvedValueOnce({
+        paymentIntent: "org_invoice_1_a",
+        userId: "payer-1",
+      })
+      .mockResolvedValueOnce({
+        ...orgFundedPayment("org_invoice_1_a"),
+        displayCurrencyAtCheckout: "USD",
+        exchangeRateAtCheckout: 0.012,
+      });
+
+    await refundBookingPayment({
+      paymentId: PAYMENT_ID,
+      reason: "cancellation",
+      initiatedByUserId: null,
+    });
+
+    const { data } = mockRefundCreate.mock.calls[0][0];
+    expect(data).toMatchObject({ currency: "INR" });
+    expect(data).not.toHaveProperty("displayCurrency");
+    expect(data).not.toHaveProperty("exchangeRateAtRefund");
+  });
+
   it("restores referral credits only after the row reads SUCCEEDED", async () => {
     // reverseCreditsForPayment derives its target from the cumulative SUCCEEDED
     // refund total, so running it before the flip under-restores.
