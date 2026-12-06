@@ -17,6 +17,8 @@ import {
   type RecordedPrice,
   type StruckPriceOffer,
 } from "@/lib/digital-products/sale-price";
+import { readProductRatings } from "@/lib/data/digital-product-reviews";
+import type { ProductRating } from "@/lib/digital-products/review-display";
 import {
   PRODUCTS_PER_PAGE,
   type ProductsQuery,
@@ -38,6 +40,8 @@ export interface PublicProductCard {
   fileCount: number;
   /** The recorded earlier price shown struck through after a reduction (`struckPricePaise`). */
   struckPricePaise: number | null;
+  /** The star average and count of its live reviews; null before the first. */
+  rating: ProductRating | null;
   /** When the struck price stops showing (ISO), so a cached page or an open tab drops it; null with no struck price. */
   struckUntil: string | null;
 }
@@ -65,7 +69,7 @@ export interface ProductSeller {
   href: string | null;
 }
 
-export interface PublicProduct extends PublicProductCard {
+export interface PublicProduct extends Omit<PublicProductCard, "rating"> {
   description: string;
   publishedAt: Date | null;
   creator: ProductSeller;
@@ -192,10 +196,12 @@ async function readProductCards(
     take: 24,
     select: CARD_SELECT,
   });
+  const ratings = await readProductRatings(rows.map((row) => row.id));
   return rows.map(({ _count, publishedAt, priceChanges, ...row }) => ({
     ...row,
     fileCount: _count.assets,
     ...struckFields(struckOfferOf({ ...row, publishedAt, priceChanges })),
+    rating: ratings.get(row.id) ?? null,
   }));
 }
 
@@ -334,6 +340,7 @@ async function fetchPublicProductsPage(
   const rows = popularIds
     ? popularIds.flatMap((id) => fetched.filter((row) => row.id === id))
     : fetched;
+  const ratings = await readProductRatings(rows.map((row) => row.id));
   return {
     items: rows.flatMap(
       ({
@@ -354,6 +361,7 @@ async function fetchPublicProductsPage(
                 publishedAt,
                 priceChanges,
               }),
+              rating: ratings.get(row.id) ?? null,
               creator: {
                 kind: seller.kind,
                 name: seller.name,

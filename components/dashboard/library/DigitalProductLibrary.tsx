@@ -6,14 +6,31 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { ReportProductButton } from "@/components/digital-products/ReportProductButton";
-import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
+import { BuyerFilesWithReview } from "@/components/digital-products/reviews/BuyerFilesWithReview";
+import { RateProductForm } from "@/components/digital-products/reviews/RateProductForm";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
-import type { LibraryProduct } from "@/lib/data/digital-product-library";
+import type {
+  LapsedProductReview,
+  LibraryProduct,
+} from "@/lib/data/digital-product-library";
 
-/** The buyer's purchased and claimed products, each with its current files. */
+/** The buyer's purchased and claimed products, each with its current files, then reviews of products they no longer hold. */
 export function DigitalProductLibrary({
   products,
-}: Readonly<{ products: LibraryProduct[] }>) {
+  lapsedReviews,
+}: Readonly<{
+  products: LibraryProduct[];
+  lapsedReviews: LapsedProductReview[];
+}>) {
+  return (
+    <div className="space-y-6">
+      <HeldProducts products={products} />
+      {lapsedReviews.length > 0 && <LapsedReviews reviews={lapsedReviews} />}
+    </div>
+  );
+}
+
+function HeldProducts({ products }: Readonly<{ products: LibraryProduct[] }>) {
   if (products.length === 0) {
     return (
       <EmptyState
@@ -61,27 +78,71 @@ export function DigitalProductLibrary({
                   )}
                 </div>
               </div>
-              {product.takenDown ? (
+              {product.takenDown && (
                 <p className="text-sm text-muted-foreground">
                   {product.free
                     ? "This product was taken down, so its files can no longer be downloaded."
                     : "This product was taken down, so its files can no longer be downloaded. Contact support about a refund."}
                 </p>
-              ) : (
-                <BuyerFileList
-                  productId={product.productId}
-                  files={product.files}
-                  removed={product.removed}
-                  sections={product.sections}
-                  free={product.free}
-                  refundable={product.refundable}
-                />
               )}
+              <BuyerFilesWithReview
+                productId={product.productId}
+                files={
+                  product.takenDown
+                    ? null
+                    : {
+                        files: product.files,
+                        removed: product.removed,
+                        sections: product.sections,
+                        free: product.free,
+                        refundable: product.refundable,
+                      }
+                }
+                review={{
+                  review: product.review,
+                  canReview: product.canReview,
+                }}
+              />
               <ReportProductButton productId={product.productId} />
             </CardContent>
           </Card>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The buyer's own reviews of products they no longer hold; the product page may not open for them. */
+function LapsedReviews({
+  reviews,
+}: Readonly<{ reviews: LapsedProductReview[] }>) {
+  return (
+    <section className="space-y-3" aria-labelledby="lapsed-reviews">
+      <div className="space-y-1">
+        <h2 id="lapsed-reviews" className="text-sm font-semibold">
+          Reviews of products you no longer have
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          After a refund your review stays on the product. You can still change
+          or delete it here.
+        </p>
+      </div>
+      <ul className="space-y-3">
+        {reviews.map((lapsed) => (
+          <li key={lapsed.productId}>
+            <Card>
+              <CardContent className="space-y-3 p-4">
+                <p className="font-medium">{lapsed.title}</p>
+                <RateProductForm
+                  productId={lapsed.productId}
+                  review={lapsed.review}
+                  canReview={lapsed.canReview}
+                />
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

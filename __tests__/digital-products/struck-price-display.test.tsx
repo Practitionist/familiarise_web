@@ -58,6 +58,7 @@ const card = (
   coverImagePath: null,
   fileCount: 2,
   struckPricePaise,
+  rating: null,
   struckUntil,
   creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });

@@ -8,6 +8,7 @@ const mockFindMany = jest.fn();
 const mockFindUnique = jest.fn();
 const mockCount = jest.fn();
 const mockAssetFindMany = jest.fn();
+const mockReviewFindMany = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -18,6 +19,9 @@ jest.mock("@/lib/prisma", () => ({
     },
     digitalProductAsset: {
       findMany: (...args: unknown[]) => mockAssetFindMany(...args),
+    },
+    digitalProductReview: {
+      findMany: (...args: unknown[]) => mockReviewFindMany(...args),
     },
   },
 }));
@@ -58,12 +62,14 @@ describe("productFiltersSchema", () => {
         category: "VIDEO",
         reported: "1",
         takenDown: "1",
+        reviewReported: "1",
       }),
     ).toEqual({
       status: "ARCHIVED",
       category: "VIDEO",
       reported: true,
       takenDown: true,
+      reviewReported: true,
     });
     expect(
       productFiltersSchema.parse({
@@ -76,6 +82,7 @@ describe("productFiltersSchema", () => {
       category: undefined,
       reported: false,
       takenDown: false,
+      reviewReported: false,
     });
   });
 });
@@ -89,6 +96,7 @@ describe("productsWhere", () => {
         category: "DOCUMENT",
         reported: true,
         takenDown: true,
+        reviewReported: true,
       }),
     ).toEqual({
       AND: [
@@ -96,6 +104,11 @@ describe("productsWhere", () => {
         { category: "DOCUMENT" },
         { reports: { some: { resolvedAt: null } } },
         { takenDownAt: { not: null } },
+        {
+          reviews: {
+            some: { reportedAt: { not: null }, reportResolvedAt: null },
+          },
+        },
       ],
     });
   });
@@ -160,6 +173,7 @@ describe("readProducts", () => {
 describe("readProductDetail", () => {
   beforeEach(() => {
     mockAssetFindMany.mockResolvedValue([]);
+    mockReviewFindMany.mockResolvedValue([]);
   });
 
   it("is null for a product that does not exist", async () => {
@@ -210,6 +224,7 @@ describe("readProductDetail", () => {
           reporter,
         },
       ],
+      reviews: [],
     });
     const detail = await readProductDetail("dp-1");
 
@@ -217,6 +232,13 @@ describe("readProductDetail", () => {
     expect(args.where).toEqual({ id: "dp-1" });
     expect(args.select.assets.take).toBe(PRODUCT_DETAIL_LIMIT);
     expect(args.select.reports.take).toBe(PRODUCT_DETAIL_LIMIT);
+    // Staff read the 100 newest reviews, removed ones and both reasons included.
+    expect(args.select.reviews).toMatchObject({
+      take: PRODUCT_DETAIL_LIMIT,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { reportReason: true, removalReason: true, removedAt: true },
+    });
+    expect(args.select.reviews).not.toHaveProperty("where");
     expect(args.select.assets.select).not.toHaveProperty("storageKey");
     expect(args.select.assets.select).not.toHaveProperty("sha256");
     expect(detail).toMatchObject({
@@ -252,6 +274,7 @@ describe("readProductDetail", () => {
         version(PRODUCT_DETAIL_LIMIT - i),
       ),
       reports: [],
+      reviews: [],
     });
     mockAssetFindMany.mockResolvedValue([
       { sizeBytes: 10, durationSeconds: 60 },
@@ -274,6 +297,42 @@ describe("readProductDetail", () => {
       videoSeconds: 3060,
     });
     expect(detail?.files).toHaveLength(PRODUCT_DETAIL_LIMIT);
+  });
+});
+
+describe("readProductDetail's reviews", () => {
+  it("lists every open report first, from its own read, then the newest others once each", async () => {
+    mockAssetFindMany.mockResolvedValue([]);
+    mockFindUnique.mockResolvedValue({
+      ...summary(),
+      takedownReason: null,
+      publishedAt: null,
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      assets: [],
+      reports: [],
+      reviews: [{ id: "rv-new" }, { id: "rv-open-recent" }],
+    });
+    mockReviewFindMany.mockResolvedValue([
+      { id: "rv-open-old" },
+      { id: "rv-open-recent" },
+    ]);
+    const detail = await readProductDetail("dp-1");
+    expect(mockReviewFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          productId: "dp-1",
+          reportedAt: { not: null },
+          reportResolvedAt: null,
+        },
+        orderBy: [{ reportedAt: "asc" }, { id: "asc" }],
+        take: PRODUCT_DETAIL_LIMIT,
+      }),
+    );
+    expect(detail?.reviews.map((r) => r.id)).toEqual([
+      "rv-open-old",
+      "rv-open-recent",
+      "rv-new",
+    ]);
   });
 });
 

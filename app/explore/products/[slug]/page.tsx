@@ -34,6 +34,13 @@ import {
 } from "@/lib/digital-products/sections";
 import { FileSectionHeading } from "@/components/digital-products/FileSectionHeading";
 import {
+  countSellerProductSales,
+  readProductReviews,
+} from "@/lib/data/digital-product-reviews";
+import { readOwnReviewState } from "@/lib/digital-products/reviews";
+import { sellerSalesText } from "@/lib/digital-products/review-display";
+import { ProductReviews } from "@/components/digital-products/reviews/ProductReviews";
+import {
   ProductPurchasePanel,
   type ProductViewer,
 } from "./ProductPurchasePanel";
@@ -186,6 +193,15 @@ export default async function DigitalProductPage({
     }
   }
 
+  // Issued together: the rating, the newest reviews, the seller's sales and a holder's own review.
+  const [reviews, sellerSales, ownReview] = await Promise.all([
+    readProductReviews(product.id),
+    countSellerProductSales(product.creator),
+    viewer.kind === "owned" && user?.id
+      ? readOwnReviewState(prisma, product.id, user.id)
+      : null,
+  ]);
+
   const quote =
     viewer.kind === "owned" || product.pricePaise === 0
       ? null
@@ -275,6 +291,7 @@ export default async function DigitalProductPage({
               <span className="font-medium text-foreground">{sellerName}</span>
             )}
             {seller.headline ? ` · ${seller.headline}` : ""}
+            {sellerSalesText(sellerSales)}
           </p>
         </div>
       </div>
@@ -295,6 +312,7 @@ export default async function DigitalProductPage({
           quote={quote}
           viewer={viewer}
           earlierTotalPaise={earlierQuote?.totalPaise ?? null}
+          review={ownReview}
           earlierUntil={earlierQuote ? product.struckUntil : null}
         />
         {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
@@ -352,6 +370,13 @@ export default async function DigitalProductPage({
             )}
           </section>
         )}
+
+        <ProductReviews
+          productId={product.id}
+          view={reviews}
+          sellerName={sellerName}
+          managesProduct={viewer.kind === "owner"}
+        />
       </div>
     </div>
   );
