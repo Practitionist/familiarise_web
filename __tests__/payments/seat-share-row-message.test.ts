@@ -1,4 +1,7 @@
 /**
+ * @jest-environment node
+ */
+/**
  * The parked seat row's sentences for a refund that went through after the
  * seat was released: an ₹8,000 seat whose ban sized ₹6,000 without a ₹1,000
  * hand refund, which failed at 09:00 and went through at 10:10.

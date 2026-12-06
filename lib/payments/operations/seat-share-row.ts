@@ -248,7 +248,7 @@ export function paymentMoney(payment: {
     deductedAmountPaise: number | bigint | null;
   }[];
 }) {
-  const refunds: RowRefund[] = payment.refunds.map((r) => ({
+  const refunds = payment.refunds.map((r) => ({
     id: r.id,
     dedupeKey: r.dedupeKey,
     amountPaise: Number(r.amountPaise),
