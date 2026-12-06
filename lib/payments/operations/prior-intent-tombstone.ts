@@ -13,7 +13,7 @@ export type PriorIntent = {
   userId: string;
   paymentIntent: string;
   gatewayPaymentId: string | null;
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
   currency: Currency;

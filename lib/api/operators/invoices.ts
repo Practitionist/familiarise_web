@@ -29,7 +29,7 @@ export type OperatorInvoice = {
   id: string;
   invoiceNumber: string;
   paymentIntent: string | null;
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: PaymentStatus;
   gateway: string;
@@ -230,7 +230,7 @@ export async function getOperatorInvoices(
       p.organizationInvoiceSettled?.invoiceNumber ??
       `INV-${p.id.slice(-8).toUpperCase()}`,
     paymentIntent: p.paymentIntent,
-    amount: p.amountPaise,
+    amountPaise: p.amountPaise,
     currency: p.currency,
     status: p.paymentStatus,
     gateway: p.paymentGateway,

@@ -267,7 +267,7 @@ export async function quoteTrialRefund(
 
   if (!payment) return null;
 
-  const grossPaise = Number(payment.amount);
+  const grossPaise = Number(payment.amountPaise);
   const refundablePaise = refundableBalancePaise(grossPaise, payment);
   // Same notice, ladder and clamp as every other booking; a trial with no
   // appointment yet has no session at all, which reads as full notice.

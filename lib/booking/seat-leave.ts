@@ -211,7 +211,7 @@ export function classSeatQuote(
         ? [next.startsAt.getTime()]
         : [],
     // What is already owed or paid, and the balance, are the released-seat share's.
-    refundablePaise: Number(payment.amount),
+    refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -283,7 +283,7 @@ export async function planSelfLeave(
       createdAt: joinedAt,
       sessionsPurchased: seat.sessionsPurchased,
     },
-    payment.amount,
+    payment.amountPaise,
     now,
   );
   const sessions = ledger.remaining.length + ledger.neverScheduled;
@@ -349,7 +349,7 @@ async function planSeriesExit(
       createdAt: joinedAt,
       sessionsPurchased: seat.sessionsPurchased,
     },
-    payment.amount,
+    payment.amountPaise,
     now,
   );
   return {
@@ -371,7 +371,7 @@ function fullUndeliveredQuote(
     unitPaise: ledger.unitPaise,
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
     neverScheduled: ledger.neverScheduled,
-    refundablePaise: Number(payment.amount),
+    refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),
   });
   return quote.refundPaise;
@@ -433,7 +433,7 @@ export async function quoteSeatLeave(
         payment !== null &&
         isPriceFreePayment({
           paymentIntent: payment.paymentIntent,
-          amountPaise: Number(payment.amount),
+          amountPaise: Number(payment.amountPaise),
           listPricePaise: Number(payment.originalAmount),
         }),
       paid: seatCarriesMoney(payment),
@@ -738,12 +738,12 @@ function seatRefundOwed(
   if (
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
+      amountPaise: Number(payment.amountPaise),
       listPricePaise: Number(payment.originalAmount),
     })
   )
     return null;
-  const balance = owedBalancePaise(Number(payment.amount), payment);
+  const balance = owedBalancePaise(Number(payment.amountPaise), payment);
   const amountPaise =
     "mode" in plan ? null : Math.min(plan.amountPaise, balance);
   if (amountPaise !== null && amountPaise <= 0) return null;

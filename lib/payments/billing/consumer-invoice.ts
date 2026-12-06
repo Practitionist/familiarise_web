@@ -344,7 +344,7 @@ export async function mintConsumerInvoice(
     (sum, usage) => sum + usage.originalAmount,
     0,
   );
-  const totalPaise = payment.amount + creditsAppliedPaise;
+  const totalPaise = payment.amountPaise + creditsAppliedPaise;
   if (totalPaise <= 0) return { consumerInvoiceId: null };
 
   const declaredStateCode = payment.consumerStateCode;

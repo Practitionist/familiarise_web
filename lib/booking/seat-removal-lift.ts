@@ -94,7 +94,7 @@ function rejoinPathOf(seat: RemovedSeat): RejoinPath {
   return p &&
     isPriceFreePayment({
       paymentIntent: p.paymentIntent,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmount),
     }) &&
     Number(plan?.price ?? 0) === 0

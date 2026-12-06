@@ -126,10 +126,10 @@ function mayRejoin(row: PriorSeatRow): boolean {
   const seats = row.appointmentParticipants;
   return (
     row.paymentStatus === PaymentStatus.SUCCEEDED &&
-    row.amount === 0 &&
+    row.amountPaise === 0 &&
     isPriceFreePayment({
       paymentIntent: row.paymentIntent,
-      amountPaise: row.amount,
+      amountPaise: row.amountPaise,
       listPricePaise: row.originalAmount,
     }) &&
     seats.length > 0 &&
@@ -219,14 +219,14 @@ export function priorSeatStanding(prior: PriorSeatPayment): PriorSeatStanding {
     0,
   );
   // A zero-amount seat has no refund rows, so only a priced seat can read as refunded.
-  if (prior.amount > 0 && refundedPaise >= prior.amount) return "REFUNDED";
+  if (prior.amountPaise > 0 && refundedPaise >= prior.amountPaise) return "REFUNDED";
   if (!released) return "ALREADY_REGISTERED";
   // Only a price-free seat left by its holder revives in place; its payment stays as it was.
   const priceFree =
-    prior.amount === 0 &&
+    prior.amountPaise === 0 &&
     isPriceFreePayment({
       paymentIntent: prior.paymentIntent,
-      amountPaise: prior.amount,
+      amountPaise: prior.amountPaise,
       listPricePaise: prior.originalAmount,
     });
   // A seat with no SEAT history left before history was kept, so it waits for a staff lift.

@@ -1291,7 +1291,7 @@ async function skipUnderLock(args: {
       createdAt: joinedAt,
       sessionsPurchased: seat.sessionsPurchased,
     },
-    payment.amount,
+    payment.amountPaise,
   );
   const pending = await pendingVoidRefusal(prisma, {
     appointmentId: args.appointmentId,

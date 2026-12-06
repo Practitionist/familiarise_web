@@ -567,7 +567,7 @@ async function eventAttendeesByRail(
     if (
       isPriceFreePayment({
         paymentIntent: p.paymentIntent,
-        amountPaise: Number(p.amount),
+        amountPaise: Number(p.amountPaise),
         listPricePaise: Number(p.originalAmount),
       })
     )

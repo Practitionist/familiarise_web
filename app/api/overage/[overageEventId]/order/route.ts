@@ -255,7 +255,7 @@ export async function POST(
         data: {
           paymentId: sidePayment.id,
           source: "CARD",
-          amountPaise: sidePayment.amount,
+          amountPaise: sidePayment.amountPaise,
           sourceRef: order.id,
         },
       });

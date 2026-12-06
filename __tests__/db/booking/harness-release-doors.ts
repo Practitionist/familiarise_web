@@ -77,7 +77,7 @@ export const handRefundSettlingOwed = (paymentId: string, handPaise: number) =>
       kind: "amount",
       handPaise,
       refundableBeforePaise: refundableBalancePaise(
-        Number(payment.amount),
+        Number(payment.amountPaise),
         payment,
       ),
     });

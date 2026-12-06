@@ -123,7 +123,7 @@ export async function settleRefundSeatTx(
       .filter((r) => r.status === RefundStatus.SUCCEEDED)
       .reduce((sum, r) => sum + r.amountPaise, 0) +
     payment.disputes.reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
-  const endsSeat = seatEndsLeaving(intent, payment.amount - returnedPaise);
+  const endsSeat = seatEndsLeaving(intent, payment.amountPaise - returnedPaise);
   const stamped = await tx.refund.updateMany({
     where: { id: refundRowId, status: RefundStatus.SUCCEEDED },
     data: { metadata: { ...jsonObject(row.metadata), endsSeat } },

@@ -130,7 +130,7 @@ export async function readBookingOps(
         !!seat.payment &&
         isPriceFreePayment({
           paymentIntent: seat.payment.paymentIntent,
-          amountPaise: Number(seat.payment.amount),
+          amountPaise: Number(seat.payment.amountPaise),
           listPricePaise: Number(seat.payment.originalAmount),
         });
       const conduct = conductStanding.has(seat.user.id);

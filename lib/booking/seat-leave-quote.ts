@@ -21,7 +21,7 @@ import type { SeatRefundPlan } from "./seat-leave";
 /** The seat payment fields the sizing reads: `seatPayment`'s select. */
 type SeatLeavePayment = Parameters<typeof releasedSeatShareTx>[1]["payment"] &
   NonNullable<Parameters<typeof seatCarriesMoney>[0]> & {
-    amount: number;
+    amountPaise: number;
   };
 
 export type SeatQuoteTerms = {

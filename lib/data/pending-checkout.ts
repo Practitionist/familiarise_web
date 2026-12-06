@@ -50,7 +50,7 @@ const planTitleSelect = { select: { title: true } } as const;
 
 interface QuoteFreshnessInput {
   paymentStatus: PaymentStatus;
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   buyerCountry: string | null;
   /** The held order's take that funded promo: 0 on a host-org sale. */
@@ -248,12 +248,12 @@ export async function readPendingCheckout(args: {
   // amount = base − discount + GST − credits, so the discount is what is left.
   const discountPaise = Math.max(
     0,
-    payment.originalAmount + payment.taxAmount - creditsPaise - payment.amount,
+    payment.originalAmount + payment.taxAmount - creditsPaise - payment.amountPaise,
   );
 
   const { currentTotalPaise, quoteStaleReason } = await resolveQuoteFreshness({
     paymentStatus: payment.paymentStatus,
-    amount: payment.amount,
+    amount: payment.amountPaise,
     originalAmount: payment.originalAmount,
     buyerCountry: payment.buyerCountry,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),
@@ -282,7 +282,7 @@ export async function readPendingCheckout(args: {
     discountCode: payment.discountCode?.code ?? null,
     taxPaise: payment.taxAmount,
     creditsPaise,
-    totalPaise: payment.amount,
+    totalPaise: payment.amountPaise,
     currentTotalPaise,
     quoteStaleReason,
     expiresAt: payment.expiresAt,

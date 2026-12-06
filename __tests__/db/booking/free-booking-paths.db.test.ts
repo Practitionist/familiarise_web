@@ -70,7 +70,7 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
     select: { id: true, paymentStatus: true, amountPaise: true },
   });
   expect(payment.paymentStatus).toBe("SUCCEEDED");
-  expect(Number(payment.amount)).toBe(0);
+  expect(Number(payment.amountPaise)).toBe(0);
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
     where: { appointmentId: webinar.appointmentId, userId: buyer.userId },
     select: { status: true, paymentId: true },

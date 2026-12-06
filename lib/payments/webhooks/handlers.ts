@@ -327,7 +327,7 @@ async function adoptPreMintRow(
   if (
     !row ||
     !isPreMintIntent(row.paymentIntent) ||
-    row.amount !== adoption.amount ||
+    row.amountPaise !== adoption.amount ||
     row.currency !== adoption.currency.toUpperCase()
   ) {
     return false;
@@ -441,7 +441,7 @@ export async function handlePaymentSuccess(
       existing?.paymentStatus === PaymentStatus.SUCCEEDED &&
       !notInr &&
       (gatewayAmountPaise === undefined ||
-        gatewayAmountPaise === existing.amount) &&
+        gatewayAmountPaise === existing.amountPaise) &&
       (!gatewayPaymentId ||
         !existing.gatewayPaymentId ||
         existing.gatewayPaymentId === gatewayPaymentId)
@@ -1355,7 +1355,7 @@ export async function handlePaymentSuccess(
       if (stamped.count === 1) {
         await postUnappliedReceipt(tx, {
           paymentId: loser.id,
-          capturedPaise: gatewayAmountPaise ?? loser.amount,
+          capturedPaise: gatewayAmountPaise ?? loser.amountPaise,
         });
       }
       return stamped;
@@ -1981,7 +1981,7 @@ export async function handlePaymentFailure(
     const bell = await notifyPaymentFailed(
       payment.userId,
       {
-        amount: payment.amount,
+        amount: payment.amountPaise,
         currency: payment.currency,
         consultantName,
         appointmentType,

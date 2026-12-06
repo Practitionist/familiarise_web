@@ -101,7 +101,7 @@ async function deriveBookingState(
           paymentGateway: payment.paymentGateway,
           receiptUrl: payment.receiptUrl,
           consumerInvoice: null,
-          amount: payment.amountPaise,
+          amountPaise: payment.amountPaise,
           taxAmount: payment.taxAmount,
           currency: payment.currency,
           createdAt: payment.createdAt,
@@ -421,7 +421,7 @@ export async function GET(req: NextRequest) {
             class: payment.appointment.class,
           }
         : null,
-      amount: payment.amountPaise,
+      amountPaise: payment.amountPaise,
       currency: payment.currency,
       createdAt: payment.createdAt,
     });

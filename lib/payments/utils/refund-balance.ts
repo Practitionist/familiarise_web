@@ -36,7 +36,7 @@ export function refundedPaise(refunds: RefundLike[]): number {
  * revocation (disputes LOST/CHARGE_REFUNDED) is deferred.
  */
 export function isPaymentEntitled(payment: {
-  amount: number;
+  amountPaise: number;
   refunds: RefundLike[];
 }): boolean {
   return refundedPaise(payment.refunds) < payment.amount;
@@ -73,7 +73,7 @@ type RefundWithMetadata = RefundLike & { metadata: Prisma.JsonValue | null };
  */
 export function isFullyRefundedPurchase(
   payments: readonly {
-    amount: number;
+    amountPaise: number;
     paymentIntent: string;
     refunds: RefundWithMetadata[];
   }[],

@@ -242,7 +242,7 @@ async function settleSubscriptionAllocationOverage(params: {
   sessionPrice: SubscriptionSessionPrice;
   orgPayment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     originalAmount?: number | null;
     currency?: Prisma.PaymentCreateInput["currency"] | null;
     organizationId: string | null;

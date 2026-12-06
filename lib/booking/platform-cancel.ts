@@ -83,7 +83,7 @@ export async function platformCancelCharges(
     );
     return payments.map((payment) => ({
       paymentId: payment.id,
-      newPaise: refundableBalancePaise(Number(payment.amount), payment),
+      newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
       priorPaise: committed.get(payment.id) ?? 0,
     }));
   }

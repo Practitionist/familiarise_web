@@ -20,7 +20,7 @@ import { toneClass } from "@/lib/ui/tone";
 export type SeatPaymentRow = {
   userId: string;
   paymentStatus: PaymentStatus | string;
-  amount: bigint | number | string;
+  amountPaise: bigint | number | string;
   currency: string;
   createdAt: Date | string;
   /** Succeeded refunds against the row, when the read selected them. */

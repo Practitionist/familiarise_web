@@ -516,10 +516,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   const chargedBack = await disputesReturnedPaise(prisma, input.paymentId);
   const alreadyRefunded = refundedSoFar + chargedBack;
 
-  const refundable = payment.amount - alreadyRefunded;
+  const refundable = payment.amountPaise - alreadyRefunded;
   if (refundable <= 0) {
     const err = new RefundValidationError(
-      `Payment ${input.paymentId} has no refundable balance (amount=${payment.amount}, ` +
+      `Payment ${input.paymentId} has no refundable balance (amount=${payment.amountPaise}, ` +
         `refunded=${refundedSoFar}, chargeback-reversed=${chargedBack}); the customer was ` +
         `already made whole — a chargeback returns money via the bank, not an app refund`,
       "ALREADY_FULLY_REFUNDED",
@@ -622,7 +622,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             0,
           );
           const remainingNow =
-            payment.amount -
+            payment.amountPaise -
             refundedNow -
             (await disputesReturnedPaise(tx, input.paymentId));
           if (requested > remainingNow) {
@@ -1077,7 +1077,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             input.paymentId,
             tx,
             requested,
-            payment.amount,
+            payment.amountPaise,
             boundRefundRowId,
           );
           if (restoredCredits > 0) {
@@ -2329,7 +2329,7 @@ export async function mintRefundCreditNote(
     !payment ||
     !payment.billableToOrgInvoiceId ||
     !payment.organizationId ||
-    payment.amount <= 0
+    payment.amountPaise <= 0
   ) {
     return { creditNoteId: null };
   }
@@ -2348,7 +2348,7 @@ export async function mintRefundCreditNote(
   // Proportional reversal of the invoice-accrual legs (no remainder-absorb —
   // a credit note is a tax document; strict proportion is correct).
   const proportion = (original: number): number =>
-    prorate(original, params.amountPaise, payment.amount);
+    prorate(original, params.amountPaise, payment.amountPaise);
   const invoicedReverse = payment.legs
     .filter(
       (l) =>
@@ -2390,7 +2390,7 @@ export async function mintRefundCreditNote(
   // The accrual legs are tax-inclusive (they sum to Payment.amount), so the
   // reversed slice carries the payment's own tax share.
   const taxShare = (paise: number): number =>
-    prorate(paise, payment.taxAmount ?? 0, payment.amount, "round");
+    prorate(paise, payment.taxAmount ?? 0, payment.amountPaise, "round");
   let cnTotal = invoicedReverse;
   let cnTax = taxShare(cnTotal);
   let cnSubtotal = cnTotal - cnTax;

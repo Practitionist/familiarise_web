@@ -120,7 +120,7 @@ async function checkFastPathSettledOverage(
   if (
     !existingSide ||
     existingSide.paymentStatus !== PaymentStatus.SUCCEEDED ||
-    (capturedPaise !== undefined && capturedPaise !== existingSide.amount) ||
+    (capturedPaise !== undefined && capturedPaise !== existingSide.amountPaise) ||
     !overageCharged(existingSide.overageEvents)
   ) {
     return false;
@@ -278,7 +278,7 @@ async function settleOverageSidePaymentInTx(
     }
     return null;
   }
-  if (capturedPaise !== side.amount) {
+  if (capturedPaise !== side.amountPaise) {
     const stamped = await tx.payment.updateMany({
       where: {
         id: side.id,
@@ -290,7 +290,7 @@ async function settleOverageSidePaymentInTx(
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
         description: autoRefundPendingDescription(
-          `capture amount ${capturedPaise}p != expected ${side.amount}p`,
+          `capture amount ${capturedPaise}p != expected ${side.amountPaise}p`,
         ),
       },
     });
@@ -341,7 +341,7 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentId: side.id,
         source: "CARD",
-        amountPaise: side.amount,
+        amountPaise: side.amountPaise,
         sourceRef: paymentIntentId,
       },
     });

@@ -579,7 +579,7 @@ export async function handleDigitalProductPurchaseSuccess(
   ]);
   if (
     existing?.paymentStatus === "SUCCEEDED" &&
-    (capturedPaise === undefined || capturedPaise === existing.amount) &&
+    (capturedPaise === undefined || capturedPaise === existing.amountPaise) &&
     (!gatewayPaymentId ||
       !existing.gatewayPaymentId ||
       existing.gatewayPaymentId === gatewayPaymentId)

@@ -111,7 +111,7 @@ export async function getOperatorDashboardStats(): Promise<OperatorDashboardStat
 
   const tile = (status: PaymentStatus) => {
     const row = paymentTiles.find((r) => r.paymentStatus === status);
-    return { count: row?._count._all ?? 0, value: sumPaise(row?._sum.amount) };
+    return { count: row?._count._all ?? 0, value: sumPaise(row?._sum.amountPaise) };
   };
   const succeeded = tile(PaymentStatus.SUCCEEDED);
   const pending = tile(PaymentStatus.PENDING);

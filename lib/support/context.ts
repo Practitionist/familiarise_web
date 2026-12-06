@@ -306,7 +306,7 @@ export async function buildSupportContext(
     refundPctIfCancelledNow,
     paymentId: appt.payment[0]?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.
-    paymentAmountPaise: appt.payment[0]?.amount ?? null,
+    paymentAmountPaise: appt.payment[0]?.amountPaise ?? null,
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??

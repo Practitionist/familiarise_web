@@ -314,7 +314,7 @@ async function holdsCapture(
   return paid.some(
     (p) =>
       p.refunds.reduce((sum, r) => sum + Number(r.amountPaise), 0) <
-      Number(p.amount),
+      Number(p.amountPaise),
   );
 }
 

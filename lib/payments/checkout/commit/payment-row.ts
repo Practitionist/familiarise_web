@@ -24,7 +24,7 @@ import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-r
 /** The checkout's payment; `rejoined` when a left free seat revived on its earlier payment. */
 export type CheckoutPaymentRow = {
   id: string;
-  amount: number;
+  amountPaise: number;
   expiresAt: Date | null;
 } & (
   | { rejoined: false }
@@ -188,7 +188,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount: priorSeatPayment.amount,
+      amount: priorSeatPayment.amountPaise,
       expiresAt: null,
       rejoined: true,
       reusedPaymentIntent: priorSeatPayment.paymentIntent,

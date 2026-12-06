@@ -1381,7 +1381,7 @@ export async function readTraceCandidates(
     name: user.name,
     payments: user.Payment.map((p) => ({
       id: p.id,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       currency: p.currency,
       status: p.paymentStatus,
       createdAt: p.createdAt.toISOString(),

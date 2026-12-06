@@ -94,7 +94,7 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
   }
   return (
     payment.discountCodeId !== null &&
-    payment.originalAmount + payment.taxAmount - payment.amount > 0
+    payment.originalAmount + payment.taxAmount - payment.amountPaise > 0
   );
 }
 

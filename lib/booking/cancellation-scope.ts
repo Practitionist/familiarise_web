@@ -278,11 +278,11 @@ export async function resolveBookingRefundContext(
   const paidPayment = payment
     ? {
         id: payment.id,
-        amountPaise: Number(payment.amount),
+        amountPaise: Number(payment.amountPaise),
         paymentIntent: payment.paymentIntent,
         listPricePaise: Number(payment.originalAmount),
         refundablePaise: refundableBalancePaise(
-          Number(payment.amount),
+          Number(payment.amountPaise),
           payment,
         ),
       }

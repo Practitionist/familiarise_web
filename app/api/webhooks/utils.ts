@@ -2287,7 +2287,7 @@ export async function settleLostDispute(
       paymentId: disputedPayment.id,
       disputeId,
       amountPaise: lostPaise,
-      paymentAmountPaise: disputedPayment.amount,
+      paymentAmountPaise: disputedPayment.amountPaise,
     });
   }
 

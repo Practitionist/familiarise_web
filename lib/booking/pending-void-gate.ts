@@ -18,7 +18,7 @@ import {
 
 type SeatMoney = {
   paymentIntent: string;
-  amount: bigint | number;
+  amountPaise: bigint | number;
   originalAmount: bigint | number | null;
 };
 

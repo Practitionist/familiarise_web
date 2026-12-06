@@ -12,4 +12,5 @@ Applies to `prisma/schema.prisma` and `prisma/sql/*.sql`. The root `AGENTS.md` s
    - **Schema changes** still go through `prisma/schema.prisma`, the sidecars and the human-run `db:push`. MCP DDL is only for an owner-approved emergency, mirrored in `prisma/schema.prisma` or `prisma/sql/*.sql` in the same PR, or the next `db push` drops or reverts it.
    - When a separate dev Supabase project exists, the hook can allow writes on that project ref without a prompt.
 6. **Every session runs in UTC.** `@prisma/adapter-pg` drops each timestamp's offset, so any other session zone shifts every instant. `prisma/sql/database-settings.sql` sets the database default (applied by `db:sidecars`; new sessions only) and `scripts/ci/check-db-sidecars.ts` fails when the session or the database setting is not UTC. Never issue `SET TIME ZONE` in code: through the transaction pooler it stays on the shared server connection and leaks to other clients.
-7. **Playbook**: `.claude/skills/schema/SKILL.md`.
+7. **Money field names**: every INR money field ends in `Paise`; `*Minor` only where the currency varies. Until the cutover a renamed field keeps its column with `@map("<old column>")`, so raw SQL and the sidecars still name the old column. Record: `docs/decisions/2026-12-07-money-fields-paise-suffix.md`.
+8. **Playbook**: `.claude/skills/schema/SKILL.md`.

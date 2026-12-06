@@ -166,7 +166,7 @@ function SubscriptionDetailSheet({
             <div className="flex items-center justify-between py-2.5">
               <span className="text-muted-foreground">Amount Paid</span>
               <span className="font-semibold tabular-nums">
-                {formatCurrency(subscription.amount, subscription.currency)} (
+                {formatCurrency(subscription.amountPaise, subscription.currency)} (
                 {subscription.gateway})
               </span>
             </div>
@@ -325,7 +325,7 @@ const SUBSCRIPTION_COLUMNS: ResponsiveColumn<EnrichedSubscriptionItem>[] = [
     header: "Amount",
     className: "font-medium",
     cell: (subscription) =>
-      formatCurrency(subscription.amount, subscription.currency),
+      formatCurrency(subscription.amountPaise, subscription.currency),
   },
   {
     key: "period",

@@ -657,7 +657,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         where: { id: paymentId },
         select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
       });
-      const balance = refundableBalancePaise(Number(payment.amount), payment);
+      const balance = refundableBalancePaise(Number(payment.amountPaise), payment);
       if (handPaise > balance) throw new Error("more than the balance");
       const settled = await settleOwedByHand(tx, paymentId, {
         kind: "amount",
@@ -810,7 +810,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: seat.paymentId },
       select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
-    const room = owedBalancePaise(Number(left.amount), left);
+    const room = owedBalancePaise(Number(left.amountPaise), left);
     expect(room).toBe(INCIDENT_OWED);
     await prisma.$transaction((tx) =>
       stampRefundOwed(tx, {

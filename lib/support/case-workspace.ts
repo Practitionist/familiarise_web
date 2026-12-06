@@ -210,7 +210,7 @@ function caseStatusFacts(
     payment: {
       paymentStatus: string;
       expiresAt: Date | null;
-      amount: number;
+      amountPaise: number;
       currency: string;
       refunds: { amountPaise: number; updatedAt: Date }[];
     }[];
@@ -271,7 +271,7 @@ export async function readPayment(
   return p
     ? {
         id: p.id,
-        amount: Number(p.amount),
+        amountPaise: Number(p.amountPaise),
         currency: p.currency,
         status: p.paymentStatus,
         createdAt: p.createdAt.toISOString(),

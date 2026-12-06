@@ -464,7 +464,7 @@ async function refundFreeCreditPayment(
   if (
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
+      amountPaise: Number(payment.amountPaise),
       listPricePaise: Number(payment.originalAmount),
     })
   ) {
@@ -1428,7 +1428,7 @@ async function refundInternalFundedPayment(
           select: { amountPaise: true },
         });
         const refundable =
-          payment.amount - priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
+          payment.amountPaise - priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
         if (refundable <= 0) {
           throw new RefundValidationError(
             `Payment ${payment.id} has no refundable balance`,
@@ -1506,7 +1506,7 @@ async function refundInternalFundedPayment(
           payment.id,
           tx,
           requested,
-          payment.amount,
+          payment.amountPaise,
           refundRow.id,
         );
 

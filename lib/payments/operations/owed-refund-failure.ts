@@ -178,7 +178,7 @@ async function planOwedRestore(
     },
   });
   if (!payment) return { kind: "nothing" };
-  const refundable = owedBalancePaise(Number(payment.amount), payment);
+  const refundable = owedBalancePaise(Number(payment.amountPaise), payment);
   const owedNow =
     payment.refundOwedPaise === null ? null : Number(payment.refundOwedPaise);
   if (payment.refundOwedKey === settled.key) {

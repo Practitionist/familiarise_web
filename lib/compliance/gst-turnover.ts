@@ -76,7 +76,7 @@ export async function checkGstRegistrationTurnover(
     _sum: { amountPaise: true },
   });
   const turnoverPaise =
-    sumPaise(charged._sum.amount) -
+    sumPaise(charged._sum.amountPaise) -
     sumPaise(charged._sum.taxAmount) +
     sumPaise(credits._sum.amount) -
     sumPaise(refunded._sum.amountPaise);

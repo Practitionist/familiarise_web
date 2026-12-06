@@ -1096,7 +1096,7 @@ async function removeAttendee(
         seatPayment &&
         !isPriceFreePayment({
           paymentIntent: seatPayment.paymentIntent,
-          amountPaise: Number(seatPayment.amount),
+          amountPaise: Number(seatPayment.amountPaise),
           listPricePaise: Number(seatPayment.originalAmount),
         })
           ? seatPayment

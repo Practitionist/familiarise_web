@@ -799,7 +799,7 @@ async function claimRowForRemint(
         paymentIntentId: fresh.paymentIntent,
         paymentId: fresh.id,
         checkoutUrl: fresh.paymentIntent,
-        amount: fresh.amount,
+        amount: fresh.amountPaise,
         currency: fresh.currency,
         expiresAt: fresh.expiresAt ?? fields.holdExpiresAt,
       },
@@ -1068,7 +1068,7 @@ export interface ExistingApprovalPayment {
   /** A checkout's code; a pay link applies none, so a re-mint drops it. */
   discountCodeId: string | null;
   paymentGateway: PaymentGateway;
-  amount: number;
+  amountPaise: number;
   /** The frozen pricing state; a live row is reused only when all of it matches. */
   originalAmount: number;
   taxAmount: number;
@@ -1219,7 +1219,7 @@ export async function findExistingLivePayment(params: {
       gatewayPaymentId: payment.gatewayPaymentId,
       discountCodeId: payment.discountCodeId,
       paymentGateway: payment.paymentGateway,
-      amount: payment.amountPaise,
+      amountPaise: payment.amountPaise,
       originalAmount: payment.originalAmount,
       taxAmount: payment.taxAmount,
       isInternational: payment.isInternational,

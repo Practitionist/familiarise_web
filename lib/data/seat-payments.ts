@@ -16,7 +16,7 @@ export type SeatPaymentWire = {
   /** The DISPLAY status — REFUNDED / PARTIALLY_REFUNDED are derived. */
   paymentStatus: string;
   /** Paise as a string — the row holds a BigInt. */
-  amount: string;
+  amountPaise: string;
   currency: string;
   /** Nothing was charged and nothing was owed (`isPriceFreePayment`). */
   priceFree: boolean;

@@ -432,7 +432,7 @@ async function casePlanRefund(
   );
   return {
     paymentId: payment.id,
-    amountPaise: Number(payment.amount),
+    amountPaise: Number(payment.amountPaise),
     refundablePaise: quote.refundablePaise,
     sessionsTotal: basis.sessionsTotal,
     sessionsRefunded: basis.sessionsRefunded,

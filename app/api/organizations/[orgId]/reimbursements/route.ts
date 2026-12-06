@@ -108,7 +108,7 @@ export async function GET(
 
   /** Gross, refunded and net for one payment, all in paise. */
   function netOf(payment: {
-    amount: bigint | number;
+    amountPaise: bigint | number;
     refunds: { amountPaise: bigint | number }[];
   }) {
     const grossPaise = sumPaise(payment.amount);
@@ -157,7 +157,7 @@ export async function GET(
 
   const items = pageRows.map(({ refunds, ...p }) => ({
     ...p,
-    ...netOf({ amount: p.amount, refunds }),
+    ...netOf({ amount: p.amountPaise, refunds }),
   }));
 
   let totalPaise = 0;

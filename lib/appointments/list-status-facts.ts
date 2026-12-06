@@ -70,7 +70,7 @@ export function listStatusFacts(
         payment?: ReadonlyArray<{
           paymentStatus: string;
           expiresAt?: Date | string | null;
-          amount?: number | string | bigint;
+          amountPaise?: number | string | bigint;
           currency?: string;
           refunds?: ReadonlyArray<{
             amountPaise: number | string | bigint;

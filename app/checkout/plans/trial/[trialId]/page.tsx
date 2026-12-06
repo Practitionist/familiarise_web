@@ -143,7 +143,7 @@ export default async function TrialCheckoutPage({
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amount ?? trial.subscriptionPlan.trialPriceInPaise,
+    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPriceInPaise,
   );
   const amountCurrency =
     chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;

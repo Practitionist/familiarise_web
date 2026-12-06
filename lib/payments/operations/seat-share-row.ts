@@ -233,7 +233,7 @@ export async function recordSeatShareRowsTx(
 
 /** A payment's live refunds, the bank's recorded figure and its refundable balance, from one read of it. */
 export function paymentMoney(payment: {
-  amount: number | bigint;
+  amountPaise: number | bigint;
   refunds: readonly {
     dedupeKey: string | null;
     amountPaise: number | bigint;

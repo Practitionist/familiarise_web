@@ -415,7 +415,7 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     payments: new Map(
       payments.flatMap((p) =>
         p.gatewayPaymentId
-          ? [[p.gatewayPaymentId, { id: p.id, amount: p.amount }] as const]
+          ? [[p.gatewayPaymentId, { id: p.id, amount: p.amountPaise }] as const]
           : [],
       ),
     ),

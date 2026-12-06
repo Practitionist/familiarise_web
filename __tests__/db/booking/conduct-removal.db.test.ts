@@ -1260,7 +1260,7 @@ describe("a removal's refund belongs to the order it ended", () => {
           planId: webinar.planId,
           eventId: webinar.webinarId,
         },
-        Number(reminted.amount),
+        Number(reminted.amountPaise),
       );
     return { webinar, userId, payment, first, capture };
   }

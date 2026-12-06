@@ -20,7 +20,7 @@ const leftFreeSeat: PriorSeatPayment = {
   userId: "u-1",
   paymentIntent: "free_first_registration",
   gatewayPaymentId: null,
-  amount: 0,
+  amountPaise: 0,
   originalAmount: 0,
   taxAmount: 0,
   gstRegime: null,

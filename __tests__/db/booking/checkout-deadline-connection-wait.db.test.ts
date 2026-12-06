@@ -178,7 +178,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
     clientIdempotencyKey: body.clientIdempotencyKey,
   });
   expect(await walletBalance(billingAccountId)).toBe(
-    1_000_000 - payments[0].amount,
+    1_000_000 - payments[0].amountPaise,
   );
   expect(await rostered()).toBe(1);
 });

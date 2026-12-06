@@ -101,7 +101,7 @@ async function heldTopUp(
       kind: "amount",
       handPaise: UNIT,
       refundableBeforePaise: refundableBalancePaise(
-        Number(payment.amount),
+        Number(payment.amountPaise),
         payment,
       ),
     });

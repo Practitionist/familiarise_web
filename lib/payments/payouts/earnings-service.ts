@@ -108,7 +108,7 @@ type PaymentRow = Omit<
   | "welcomeDiscountPaise"
   | "refundOwedPaise"
 > & {
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
   exchangeRateAtCheckout: number | null;

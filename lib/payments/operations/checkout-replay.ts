@@ -28,7 +28,7 @@ export type PaidReplayOutcome =
  * A zero-amount payment took no money, so its ended booking owes nothing back.
  */
 function paidReplayOutcome(row: {
-  amount: number;
+  amountPaise: number;
   description: string | null;
   refundOwedKey: string | null;
   refunds: { status: string; amountPaise: number }[];
@@ -142,7 +142,7 @@ export async function replayByIdempotencyKey(
   if (existing.paymentStatus === "SUCCEEDED") {
     const outcome = paidReplayOutcome({
       ...existing,
-      amount: Number(existing.amount),
+      amount: Number(existing.amountPaise),
     });
     if (outcome !== "booked") {
       return NextResponse.json(
@@ -189,7 +189,7 @@ export async function replayByIdempotencyKey(
       // The row the buyer's "Cancel checkout" releases.
       paymentId: existing.id,
       paymentIntent: { id: existing.paymentIntent, client_secret: null },
-      amount: Number(existing.amount),
+      amount: Number(existing.amountPaise),
       currency: existing.currency,
       isMockPayment: existing.isMockPayment,
       // #1861 L1 — Checkout's `timeout` is sized to the hold's end.

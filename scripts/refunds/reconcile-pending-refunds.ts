@@ -977,7 +977,7 @@ async function redriveStrandedRefunds(
               refund.paymentId,
               tx,
               refund.amountPaise,
-              refund.payment.amount,
+              refund.payment.amountPaise,
               refund.id,
             );
           },

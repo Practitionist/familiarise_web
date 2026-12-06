@@ -82,10 +82,10 @@ export async function createRefunds(): Promise<void> {
       // Refund amount: 70% full refund, 30% partial refund
       const isFullRefund = faker.datatype.boolean({ probability: 0.7 });
       const refundAmount = isFullRefund
-        ? payment.amount
+        ? payment.amountPaise
         : faker.number.int({
-            min: Math.floor(payment.amount * 0.2),
-            max: Math.floor(payment.amount * 0.8),
+            min: Math.floor(payment.amountPaise * 0.2),
+            max: Math.floor(payment.amountPaise * 0.8),
           });
 
       const reason = faker.helpers.arrayElement(REFUND_REASONS);

@@ -209,7 +209,7 @@ export function releasedSeatOwedPaise(args: {
   undeliveredPaise: number;
   sessionsOwedPaise: number;
   payment: {
-    amount: bigint | number;
+    amountPaise: bigint | number;
     refunds: { amountPaise: number; status: string }[];
     disputes: {
       amountPaise: number;

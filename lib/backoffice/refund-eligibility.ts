@@ -36,7 +36,7 @@ type AmountWithStatus = { amountPaise: number; status: string };
 export interface RefundDoorPayment {
   paymentStatus: PaymentStatus;
   paymentIntent: string;
-  amount: number | bigint;
+  amountPaise: number | bigint;
   originalAmount: number | bigint;
   refunds: AmountWithStatus[];
   disputes: AmountWithStatus[];

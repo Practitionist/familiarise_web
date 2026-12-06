@@ -116,7 +116,7 @@ export async function readClassSeries(
 /** A credit seat's value is the credit it consumed, not its ₹0 amount. */
 function seatValuePaise(
   pay: {
-    amount: number | bigint;
+    amountPaise: number | bigint;
     creditUsages: { originalAmount: number | bigint }[];
   } | null,
   rail: string | null,

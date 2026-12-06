@@ -32,7 +32,7 @@ export async function refundOnRows(args: RefundArgs) {
     where: { id: args.paymentId },
     select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  const balance = refundableBalancePaise(Number(payment.amount), payment);
+  const balance = refundableBalancePaise(Number(payment.amountPaise), payment);
   if (balance <= 0) {
     throw new RefundValidationError("nothing left", "ALREADY_FULLY_REFUNDED");
   }

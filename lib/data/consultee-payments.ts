@@ -55,7 +55,7 @@ export interface ConsulteePaymentRefund {
 
 export interface ConsulteePaymentRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
   currency: string;
@@ -107,7 +107,7 @@ export interface ConsulteeCreditUsageRow {
   credit: { source: string };
   payment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     currency: string;
     createdAt: Stamp;
   } | null;
@@ -577,7 +577,7 @@ export async function readConsulteeMoneySummary(args: {
   const byCurrency = new Map<string, number>();
   for (const p of paid) {
     const currency = p.currency || "INR";
-    const net = Number(p.amount) - refundedPaise(p);
+    const net = Number(p.amountPaise) - refundedPaise(p);
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + net);
   }
   return {

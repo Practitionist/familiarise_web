@@ -150,7 +150,7 @@ export type OccurrenceInput = {
 };
 
 export type PaymentInput = PaymentDisplayLike & {
-  amount: bigint | number | string;
+  amountPaise: bigint | number | string;
   taxAmount?: bigint | number | string | null;
   currency: string;
   createdAt: Date | string;

@@ -208,7 +208,7 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
     });
     expect(live.discountCodeId).toBeNull();
     expect(live.paymentStatus).toBe("PENDING");
-    expect(Number(live.amount)).toBeGreaterThanOrEqual(PRICE_PAISE);
+    expect(Number(live.amountPaise)).toBeGreaterThanOrEqual(PRICE_PAISE);
     expect(live.paymentIntent).not.toBe(seeded.oldIntent);
     const tombstone = await prisma.payment.findUniqueOrThrow({
       where: { paymentIntent: seeded.oldIntent },

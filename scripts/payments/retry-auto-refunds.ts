@@ -463,7 +463,7 @@ async function parkedRefundPaise(
     where: { id: paymentId },
     select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  const refundable = row ? refundableBalancePaise(Number(row.amount), row) : 0;
+  const refundable = row ? refundableBalancePaise(Number(row.amountPaise), row) : 0;
   return Math.max(0, Math.min(parked, refundable));
 }
 

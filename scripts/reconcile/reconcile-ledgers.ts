@@ -685,15 +685,15 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
       .filter((r) => r.status === "SUCCEEDED")
       .reduce((s, r) => s + r.amountPaise, 0);
     const fullyRefunded =
-      u.payment.amount > 0 && settledRefunds >= u.payment.amount;
+      u.payment.amountPaise > 0 && settledRefunds >= u.payment.amountPaise;
     const isReversed = u.reversedAt !== null;
     if (fullyRefunded && !isReversed) {
       ctx.findings.push({
         kind: "REFUND_BOOKING_COHERENCE",
         paymentId: u.paymentId,
-        expectedPaise: u.payment.amount,
+        expectedPaise: u.payment.amountPaise,
         actualPaise: settledRefunds,
-        deltaPaise: settledRefunds - u.payment.amount,
+        deltaPaise: settledRefunds - u.payment.amountPaise,
         details: {
           bookingUtilizationId: u.id,
           unit: "paise",
@@ -705,8 +705,8 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
         kind: "REFUND_BOOKING_COHERENCE",
         paymentId: u.paymentId,
         expectedPaise: 0,
-        actualPaise: u.payment.amount,
-        deltaPaise: u.payment.amount,
+        actualPaise: u.payment.amountPaise,
+        deltaPaise: u.payment.amountPaise,
         details: {
           bookingUtilizationId: u.id,
           unit: "paise",

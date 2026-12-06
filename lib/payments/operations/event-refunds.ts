@@ -110,7 +110,7 @@ const INLINE_BUDGET_MS = 10_000;
 
 function isPriceFreeSeat(p: {
   paymentIntent: string;
-  amount: number | bigint;
+  amountPaise: number | bigint;
   originalAmount: number | bigint;
 }): boolean {
   return isPriceFreePayment({
@@ -158,7 +158,7 @@ type EventSeatPayment = {
   userId: string;
   appointmentId: string | null;
   createdAt: Date;
-  amount: number | bigint;
+  amountPaise: number | bigint;
   paymentIntent: string;
 } & Pick<ReleasedSeatArgs["payment"], "refunds" | "disputes">;
 
@@ -310,7 +310,7 @@ async function planEventSeats(
       plans.set(p.id, { kind: "settled" });
       continue;
     }
-    const owed = owedBalancePaise(Number(p.amount), p);
+    const owed = owedBalancePaise(Number(p.amountPaise), p);
     plans.set(
       p.id,
       owed > 0
@@ -719,7 +719,7 @@ export async function classSeriesLedgers(
       p.id,
       seatLedgerFrom({
         N,
-        amountPaise: p.amount,
+        amountPaise: p.amountPaise,
         joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
         occurrences,
         now,
@@ -753,7 +753,7 @@ type ReleasedSeatArgs = {
   userId: string;
   payment: {
     id: string;
-    amount: bigint | number;
+    amountPaise: bigint | number;
     paymentIntent: string;
     createdAt: Date;
     refunds: { amountPaise: number; status: string }[];
@@ -1456,7 +1456,7 @@ export async function refundRemovedAttendeeSeat(args: {
       hoursUntilStart = await hoursUntilNextLive(eventFilter);
     }
 
-    const grossPaise = Number(payment.amount);
+    const grossPaise = Number(payment.amountPaise);
     const refundPct = seatRefundPct(args, grossPaise, () =>
       computeRefundPct(
         termsFromPolicyRow(payment.appointment?.cancellationPolicy),

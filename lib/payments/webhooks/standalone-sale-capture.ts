@@ -154,7 +154,7 @@ async function stageExistingCaptureRefund(
   existing: {
     id: string;
     description: string | null;
-    amount: number;
+    amountPaise: number;
     paymentStatus: string;
     gatewayPaymentId: string | null;
   },

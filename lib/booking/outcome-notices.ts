@@ -209,7 +209,7 @@ function seatRefundOf(
   let priorRefund: PriorRefund | null = null;
   if (spent.length > 0) priorRefund = moving ? "processing" : "refunded";
   const paise = owed.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amount), p),
+    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
   const currency = owed[0]?.currency;

@@ -200,7 +200,7 @@ async function refundableOf(appointmentId: string): Promise<number> {
     where: { appointmentId },
     select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return refundableBalancePaise(payment.amount, payment);
+  return refundableBalancePaise(payment.amountPaise, payment);
 }
 
 const pauseMarks = (appointmentId: string) =>
