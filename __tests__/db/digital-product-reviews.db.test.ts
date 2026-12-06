@@ -467,6 +467,39 @@ describe("every review stays in reach", () => {
     expect(seen).toHaveLength(45);
   });
 
+  it("keeps paging when a page's reviews are removed between its scan and its read", async () => {
+    const product = await seedProduct();
+    await seedManyReviews(product.id, 47);
+    const expected = await liveOrder(product.id);
+    const first = await readProductReviews(product.id);
+
+    const realQueryRaw = prisma.$queryRaw.bind(prisma);
+    const queryRaw = jest.spyOn(prisma, "$queryRaw").mockImplementation((async (
+      ...args: Parameters<typeof prisma.$queryRaw>
+    ) => {
+      const rows: unknown = await realQueryRaw(...args);
+      // Staff remove the whole scanned page before its reviews are read.
+      await prisma.digitalProductReview.updateMany({
+        where: { id: { in: expected.slice(20, 40) } },
+        data: { removedAt: new Date(), removalReason: "Spam link" },
+      });
+      return rows;
+    }) as typeof prisma.$queryRaw);
+    const emptied = await readProductReviewsAfter(
+      product.id,
+      first.nextCursor ?? "",
+    ).finally(() => queryRaw.mockRestore());
+    expect(emptied.reviews).toEqual([]);
+    expect(emptied.nextCursor).not.toBeNull();
+
+    const rest = await readProductReviewsAfter(
+      product.id,
+      emptied.nextCursor ?? "",
+    );
+    expect(rest.reviews.map((r) => r.id)).toEqual(expected.slice(40));
+    expect(rest.nextCursor).toBeNull();
+  });
+
   it("serves later pages without removed reviews, report or removal reasons, or seller state", async () => {
     const product = await seedProduct();
     await seedManyReviews(product.id, 23);

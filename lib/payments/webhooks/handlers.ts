@@ -76,6 +76,7 @@ import { refundPayment } from "@/lib/payments/operations/refund";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import {
   AUTO_REFUND_PENDING_PREFIX,
+  HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
   settledAutoRefundDescription,
@@ -86,11 +87,13 @@ import {
   postUnappliedReceipt,
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
-  BOOKING_CAPTURE_CURRENCY,
   captureCurrencyOf,
   isCaptureParked,
   isParkedNotInrCapture,
+  materialiseParkedCaptures,
+  notInrMarkerPayment,
   parkUnappliedCapture,
 } from "@/lib/payments/webhooks/unapplied-capture";
 import {
@@ -365,9 +368,9 @@ export function lateCaptureRefundKeys(gatewayPaymentId: string): {
 }
 
 /**
- * Refunds a capture that landed after its hold was released, keyed on the gateway payment, and marks the
- * payment Auto-refunded unless the gateway still holds the refund. Throws when the refund fails; the
- * `Auto-refund pending:` marker then stays for `retry-auto-refunds`.
+ * Refunds a capture that landed after its hold was released, keyed on the gateway payment, and settles the
+ * marker to Auto-refunded, keeping its reason, unless the gateway still holds the refund. Throws when the
+ * refund fails; the `Auto-refund pending:` marker then stays for `retry-auto-refunds`.
  */
 export async function refundLateCapture(input: {
   paymentId: string;
@@ -391,11 +394,7 @@ export async function refundLateCapture(input: {
       : {}),
   });
   if (outcome?.status !== "PENDING") {
-    await replacePendingAutoRefundMarker(
-      input.paymentId,
-      () =>
-        `Auto-refunded: capture landed after the hold was released (${input.releasedBy}). Booking NOT confirmed.`,
-    );
+    await settleAutoRefundMarker(input.paymentId);
   }
 }
 
@@ -565,10 +564,21 @@ export async function handlePaymentSuccess(
           if (
             payment &&
             !recovering &&
-            isParkedNotInrCapture(payment.description) &&
-            (!gatewayPaymentId || (await isCaptureParked(tx, gatewayPaymentId)))
+            isParkedNotInrCapture(payment.description)
           ) {
-            return { outcome: "parked_not_inr" };
+            if (!gatewayPaymentId) return { outcome: "parked_not_inr" };
+            const named = notInrMarkerPayment(payment.description);
+            // A capture parked before its table existed has only its finding: its row is written before deciding.
+            await materialiseParkedCaptures(tx, [
+              gatewayPaymentId,
+              ...(named ? [named] : []),
+            ]);
+            if (
+              named === gatewayPaymentId ||
+              (await isCaptureParked(tx, gatewayPaymentId))
+            ) {
+              return { outcome: "parked_not_inr" };
+            }
           }
           // A capture on an order no row names, or not in INR, is parked once and left; it never books.
           if ((!payment || notInr) && !recovering) {
@@ -643,7 +653,7 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: new Date(),
-                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment whose hold was already released. Booking NOT confirmed.`,
+                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
               },
             });
             if (claimed.count === 0) {

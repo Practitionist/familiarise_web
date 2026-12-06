@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import type { OrgAuditCategory } from "@prisma/client";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
@@ -126,6 +126,7 @@ export default function AuditLogPage({ params }: Readonly<PageProps>) {
       return (await r.json()) as AuditResponse;
     },
     enabled: allowed,
+    placeholderData: keepPreviousData,
   });
 
   if (isGateLoading) {
@@ -297,16 +298,21 @@ export default function AuditLogPage({ params }: Readonly<PageProps>) {
                 Loading…
               </p>
             ) : (
-              <ResponsiveTable<AuditRow>
-                columns={columns}
-                rows={rows}
-                getRowId={(row) => row.id}
-                empty={
-                  <p className="py-8 text-center text-sm text-muted-foreground">
-                    No audit rows match the current filters.
-                  </p>
-                }
-              />
+              <div
+                aria-busy={isFetching}
+                className={`transition-opacity ${isFetching ? "opacity-60" : ""}`}
+              >
+                <ResponsiveTable<AuditRow>
+                  columns={columns}
+                  rows={rows}
+                  getRowId={(row) => row.id}
+                  empty={
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      No audit rows match the current filters.
+                    </p>
+                  }
+                />
+              </div>
             )}
           </CardContent>
         </Card>

@@ -31,6 +31,7 @@ export function RateProductForm({
   const { toast } = useToast();
   const name = useId();
   const textId = useId();
+  const formId = useId();
   const [rating, setRating] = useState(review?.rating ?? 0);
   const [text, setText] = useState(review?.body ?? "");
   const [busy, setBusy] = useState(false);
@@ -68,6 +69,12 @@ export function RateProductForm({
       }
       toast({ title: "Thanks, your rating is saved" });
       router.refresh();
+    } catch {
+      toast({
+        title: "Your rating wasn't saved",
+        description: "Please check your connection and try again.",
+        variant: "destructive",
+      });
     } finally {
       setBusy(false);
     }
@@ -89,61 +96,70 @@ export function RateProductForm({
     router.refresh();
   };
 
+  // The Delete confirmation stays outside the form: its own submit would bubble into this one.
   return (
-    <form
-      className="space-y-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <fieldset>
-        <legend className="text-sm font-medium">Rate this product</legend>
-        {/* Native radios: arrow keys move between the stars. */}
-        <div className="mt-1 flex gap-1">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <label
-              key={n}
-              className="cursor-pointer rounded focus-within:ring-2 focus-within:ring-ring"
-            >
-              <input
-                type="radio"
-                name={name}
-                value={n}
-                checked={rating === n}
-                onChange={() => setRating(n)}
-                className="sr-only"
-              />
-              <span className="sr-only">
-                {n} {n === 1 ? "star" : "stars"}
-              </span>
-              <Star
-                aria-hidden
-                className={cn(
-                  "h-6 w-6",
-                  n <= rating
-                    ? "fill-amber-400 text-amber-400"
-                    : "text-muted-foreground/50",
-                )}
-              />
-            </label>
-          ))}
+    <div className="space-y-3">
+      <form
+        id={formId}
+        className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <fieldset>
+          <legend className="text-sm font-medium">Rate this product</legend>
+          {/* Native radios: arrow keys move between the stars. */}
+          <div className="mt-1 flex gap-1">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <label
+                key={n}
+                className="cursor-pointer rounded focus-within:ring-2 focus-within:ring-ring"
+              >
+                <input
+                  type="radio"
+                  name={name}
+                  value={n}
+                  checked={rating === n}
+                  onChange={() => setRating(n)}
+                  className="sr-only"
+                />
+                <span className="sr-only">
+                  {n} {n === 1 ? "star" : "stars"}
+                </span>
+                <Star
+                  aria-hidden
+                  className={cn(
+                    "h-6 w-6",
+                    n <= rating
+                      ? "fill-amber-400 text-amber-400"
+                      : "text-muted-foreground/50",
+                  )}
+                />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="space-y-1">
+          <label htmlFor={textId} className="text-sm text-muted-foreground">
+            Your review (optional)
+          </label>
+          <Textarea
+            id={textId}
+            value={text}
+            maxLength={MAX_TEXT_LENGTH}
+            rows={3}
+            onChange={(event) => setText(event.target.value)}
+          />
         </div>
-      </fieldset>
-      <div className="space-y-1">
-        <label htmlFor={textId} className="text-sm text-muted-foreground">
-          Your review (optional)
-        </label>
-        <Textarea
-          id={textId}
-          value={text}
-          maxLength={MAX_TEXT_LENGTH}
-          rows={3}
-          onChange={(event) => setText(event.target.value)}
-        />
-      </div>
+      </form>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={busy || rating === 0}>
+        <Button
+          type="submit"
+          form={formId}
+          size="sm"
+          disabled={busy || rating === 0}
+        >
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Save
         </Button>
@@ -155,13 +171,13 @@ export function RateProductForm({
               </Button>
             }
             title="Delete your review?"
-            description="Your rating and text are removed from the product page. You can write a new one later."
+            description="Your rating and text are removed from the product page."
             confirmLabel="Delete"
             tone="destructive"
             onConfirm={remove}
           />
         )}
       </div>
-    </form>
+    </div>
   );
 }

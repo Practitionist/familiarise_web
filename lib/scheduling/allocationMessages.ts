@@ -14,6 +14,7 @@ import {
   formatDayLabel,
   type DisplayOpts,
 } from "@/lib/time/display";
+import { calendarDayOf, dayStartInstant } from "@/lib/time/grid-zone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { REQUEST_INDETERMINATE_ERROR } from "./allocationService";
 import type { JustTakenReason } from "./week-grid-model";
@@ -56,6 +57,11 @@ export interface LimitBucket {
   timeZone: string;
 }
 
+/** The local-noon calendar date `days` after `day`. */
+function shiftCalendarDay(day: Date, days: number): Date {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 12);
+}
+
 export function schedulingDayBucket(
   at: Date,
   schedulingTimezone?: string,
@@ -63,13 +69,10 @@ export function schedulingDayBucket(
   const timeZone =
     schedulingTimezone ??
     ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;
-  const start = ScheduleCalculationService.startOfDayInTz(at, timeZone);
-  // +26h lands inside the NEXT bucket whatever DST did (a day is 23-25h),
-  // then snaps back to its start — so the end is exact, not start+24h.
-  const end = ScheduleCalculationService.startOfDayInTz(
-    new Date(start.getTime() + 26 * 3_600_000),
-    timeZone,
-  );
+  // First instant of the day to the next day's, so a 23- or 25-hour day keeps its length.
+  const day = calendarDayOf(at, timeZone);
+  const start = dayStartInstant(day, timeZone);
+  const end = dayStartInstant(shiftCalendarDay(day, 1), timeZone);
   return {
     kind: "day",
     start,
@@ -86,12 +89,11 @@ export function schedulingWeekBucket(
   const timeZone =
     schedulingTimezone ??
     ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;
-  const start = ScheduleCalculationService.startOfWeekSundayInTz(at, timeZone);
-  // 7 days + 2h: early into the following Sunday across any DST shift.
-  const end = ScheduleCalculationService.startOfWeekSundayInTz(
-    new Date(start.getTime() + 170 * 3_600_000),
-    timeZone,
-  );
+  // Sunday's first instant to the next Sunday's, in the scheduling zone.
+  const day = calendarDayOf(at, timeZone);
+  const sunday = shiftCalendarDay(day, -day.getDay());
+  const start = dayStartInstant(sunday, timeZone);
+  const end = dayStartInstant(shiftCalendarDay(sunday, 7), timeZone);
   return {
     kind: "week",
     start,

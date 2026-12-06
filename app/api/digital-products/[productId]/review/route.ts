@@ -58,9 +58,8 @@ export async function PUT(request: Request, { params }: RouteParams) {
       "digitalProduct.reviewReceived",
     );
   }
-  if (written.outcome !== "unchanged") {
-    await purgeReviewedProductSurfaces(productId);
-  }
+  // An unchanged save purges too, so retrying a write whose purge failed after the commit repairs the cache.
+  await purgeReviewedProductSurfaces(productId);
   return NextResponse.json(
     { data: { id: written.reviewId, outcome: written.outcome } },
     { status: written.outcome === "created" ? 201 : 200 },

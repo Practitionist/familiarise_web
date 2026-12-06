@@ -22,6 +22,7 @@ const video = {
   downloadable: true,
   badge: null,
   updatedAt: null,
+  sectionId: null,
 };
 const pdf = {
   id: "as_2",
@@ -31,6 +32,7 @@ const pdf = {
   downloadable: true,
   badge: null,
   updatedAt: null,
+  sectionId: null,
 };
 
 const followed: string[] = [];
@@ -62,6 +64,7 @@ it("asks before the first play of a refundable purchase, then never again", asyn
       productId="dp_1"
       files={[video, pdf]}
       removed={[]}
+      sections={[]}
       free={false}
       refundable
     />,
@@ -107,6 +110,7 @@ it("a first play whose request fails leaves the window open, so the next play as
       productId="dp_1"
       files={[video, pdf]}
       removed={[]}
+      sections={[]}
       free={false}
       refundable
     />,
@@ -133,6 +137,7 @@ it("holds the first download until it is confirmed, and Cancel downloads nothing
       productId="dp_1"
       files={[pdf]}
       removed={[]}
+      sections={[]}
       free={false}
       refundable
     />,
@@ -157,7 +162,13 @@ it("shows no note and asks nothing once the window has ended or for a free claim
     { free: true, refundable: false },
   ]) {
     const { unmount } = render(
-      <BuyerFileList productId="dp_1" files={[pdf]} removed={[]} {...props} />,
+      <BuyerFileList
+        productId="dp_1"
+        files={[pdf]}
+        removed={[]}
+        sections={[]}
+        {...props}
+      />,
     );
     expect(screen.queryByText(NOTE)).toBeNull();
     fireEvent.click(screen.getByLabelText("Download Guide.pdf"));

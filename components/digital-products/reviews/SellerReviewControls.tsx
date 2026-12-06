@@ -68,6 +68,12 @@ export function SellerReviewControls({
       onChanged?.({ reply: body.body.trim() });
       toast({ title: "Reply saved" });
       router.refresh();
+    } catch {
+      toast({
+        title: "Your reply wasn't saved",
+        description: "Please check your connection and try again.",
+        variant: "destructive",
+      });
     } finally {
       setBusy(false);
     }

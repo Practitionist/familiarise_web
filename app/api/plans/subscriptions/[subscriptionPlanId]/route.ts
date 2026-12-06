@@ -74,6 +74,7 @@ export async function GET(
     // #1527 Q4 — no booking rows: this GET is open to any caller, and neither
     // the editor nor checkout reads them.
     const subscriptionPlan = await prisma.subscriptionPlan.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: subscriptionPlanId },
       include: {
         consultantProfile: {

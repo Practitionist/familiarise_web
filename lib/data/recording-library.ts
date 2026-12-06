@@ -257,6 +257,7 @@ async function everyoneSummaries(
   appointmentIds: string[],
 ): Promise<Map<string, { count: number; minutes: number }>> {
   const rows = await prisma.recording.findMany({
+    relationLoadStrategy: "join",
     where: {
       status: { notIn: ["FAILED", "EXPIRED"] },
       meeting: { occurrence: { appointmentId: { in: appointmentIds } } },
@@ -354,6 +355,7 @@ export async function readRecordingLibrary(args: {
     const [total, rows] = await Promise.all([
       prisma.appointment.count({ where }),
       prisma.appointment.findMany({
+        relationLoadStrategy: "join",
         where,
         select: sessionSelect,
         orderBy: { createdAt: "desc" },

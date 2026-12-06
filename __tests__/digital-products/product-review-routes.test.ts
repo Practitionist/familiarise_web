@@ -98,7 +98,11 @@ type Review = {
   replyRemovedAt: Date | null;
   reportedAt: Date | null;
 };
-const mockState = { eligible: true, review: null as Review | null };
+const mockState = {
+  eligible: true,
+  review: null as Review | null,
+  failProductLookup: false,
+};
 
 function matchesProduct(
   row: Record<string, unknown>,
@@ -165,8 +169,10 @@ jest.mock("../../lib/prisma", () => {
     digitalProduct: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) =>
         Object.values(PRODUCTS).find((p) => matchesProduct(p, where)) ?? null,
-      findUnique: async ({ where }: { where: { id: string } }) =>
-        PRODUCTS[where.id] ?? null,
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        if (mockState.failProductLookup) throw new Error("connection reset");
+        return PRODUCTS[where.id] ?? null;
+      },
     },
     digitalProductReview: review,
     digitalProductReviewRevision: {
@@ -285,6 +291,7 @@ beforeEach(() => {
   mockEvents.length = 0;
   mockState.eligible = true;
   mockState.review = null;
+  mockState.failProductLookup = false;
   orgs.org_a = { status: "ACTIVE", canHost: true };
 });
 
@@ -357,11 +364,24 @@ describe("the buyer's own review", () => {
     expect(mockState.review).toMatchObject({ rating: 2, revisionNo: 2 });
   });
 
-  it("writes and purges nothing on an unchanged save", async () => {
+  it("writes nothing on an unchanged save but purges, so a retry repairs a purge that failed after the commit", async () => {
     mockState.review = existingReview();
-    const res = await PUT(json({ rating: 4, body: "Good" }), productParams());
+    mockState.failProductLookup = true;
+    await expect(
+      PUT(json({ rating: 2, body: "Changed" }), productParams()),
+    ).rejects.toThrow("connection reset");
+    expect(mockState.review).toMatchObject({ rating: 2, revisionNo: 2 });
+
+    mockState.failProductLookup = false;
+    mockEvents.length = 0;
+    const res = await PUT(
+      json({ rating: 2, body: "Changed" }),
+      productParams(),
+    );
     expect((await res.json()).data.outcome).toBe("unchanged");
-    expect(mockEvents).toEqual(["commit"]);
+    expect(mockEvents[0]).toBe("commit");
+    expect(mockEvents).toContain("purge /explore/products/cp-guide");
+    expect(mockEvents).not.toContain("write");
   });
 
   it("refuses an edit and a delete of a staff-removed review with 409", async () => {

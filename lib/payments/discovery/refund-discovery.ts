@@ -205,7 +205,10 @@ async function handOver(
   return row ? "imported" : "no-refund-row";
 }
 
-/** The page's refunds that already have a row, and the order of each payment row that holds a listed capture id. */
+/**
+ * The page's refunds that already have a row, the order of each payment row that holds a listed capture id, and
+ * the parked captures' refunds still pending.
+ */
 async function readPageRows(page: RazorpayListedRefund[]) {
   const known = new Set(
     (
@@ -228,7 +231,19 @@ async function readPageRows(page: RazorpayListedRefund[]) {
           })
         ).map((row) => [row.gatewayPaymentId, row.paymentIntent]),
   );
-  return { known, localOrders };
+  // A parked capture's refund still pending has no Refund row; its failure is handed over to reopen the capture.
+  const parkedPending = new Set(
+    (
+      await prisma.parkedCaptureRefund.findMany({
+        where: {
+          gatewayRefundId: { in: page.map((refund) => refund.id) },
+          status: RefundStatus.PENDING,
+        },
+        select: { gatewayRefundId: true },
+      })
+    ).map((row) => row.gatewayRefundId),
+  );
+  return { known, localOrders, parkedPending };
 }
 
 type RememberedRefund = Omit<DiscoveryState["deferred"][number], "id">;
@@ -339,6 +354,8 @@ function passOverRefund(
   listed: RazorpayListedRefund,
   known: boolean,
   localOrderId: string | undefined,
+  /** It fails a parked capture's pending refund, which only this hand-over can settle once its event is lost. */
+  failsParkedRefund = false,
 ): boolean {
   const { run, remembered } = pass;
   // Listed after all: the entry follows the listing again.
@@ -352,7 +369,10 @@ function passOverRefund(
     remembered.delete(listed.id);
     return true;
   }
-  if (mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED) {
+  if (
+    mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED &&
+    !failsParkedRefund
+  ) {
     run.gatewayFailed++;
     remembered.delete(listed.id);
     return true;
@@ -428,6 +448,11 @@ async function applyPendingRead(
   const status = mapGatewayRefundStatus(refund.status);
   if (status === RefundStatus.FAILED) {
     byId.delete(refund.id);
+    const { localOrders, parkedPending } = await readPageRows([refund]);
+    if (parkedPending.has(refund.id)) {
+      await handOverRefund(pass, refund, localOrders.get(refund.payment_id));
+      return;
+    }
     run.gatewayFailed++;
     return;
   }
@@ -493,10 +518,18 @@ async function handleRefundPage(
     pass.run.errors.push(`Refund lookup: ${errorMessageOf(error)}`);
     return "unread";
   }
-  const { known, localOrders } = rows;
+  const { known, localOrders, parkedPending } = rows;
   for (const [done, listed] of page.entries()) {
     const localOrderId = localOrders.get(listed.payment_id);
-    if (passOverRefund(pass, listed, known.has(listed.id), localOrderId)) {
+    if (
+      passOverRefund(
+        pass,
+        listed,
+        known.has(listed.id),
+        localOrderId,
+        parkedPending.has(listed.id),
+      )
+    ) {
       continue;
     }
     if (outOfTime()) return { cutAfter: done };
