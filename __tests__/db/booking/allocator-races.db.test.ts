@@ -18,7 +18,6 @@ import {
   seedConsultee,
   seedDualRole,
   seedHost,
-  type SeededConsultee,
   type SeededHost,
 } from "./harness";
 

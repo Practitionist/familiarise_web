@@ -24,7 +24,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       const topics = await prisma.topic.findMany({ take: 5 });
 
       // Create class plans with proper data structure
-      const classPlans = await Promise.all([
+      await Promise.all([
         prisma.classPlan.create({
           data: {
             consultantProfileId: consultant.consultantProfile.id,
