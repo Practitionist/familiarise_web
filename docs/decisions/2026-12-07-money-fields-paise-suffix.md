@@ -55,6 +55,16 @@ Each renamed field carries `@map("<old column>")`. The database does not change:
 
 A field that reaches the browser or the mobile app under a renamed model field is renamed in the same pull request, with its route, its zod schema or hand-written type and every caller. There is no alias and no mapping back to the old name. Payloads stored at or sent to a vendor keep the vendor's own names: the Razorpay `amount` request and response fields, webhook payload parsing, Novu payload keys and email template props. A key that mixes several sources in one list (the pending-payments list, where a row quotes a payment or a plan price) keeps its name until the group that renames the other source.
 
+### Group 5: stored billing-account requests
+
+Group 5 renames the request key of both billing-account PATCH doors from `creditLimit` to `creditLimitPaise`. Three rules cover data written before the deploy and clients still sending the old key:
+
+- A live request that names `creditLimit` is refused with 400 before anything is written. A stripped key would otherwise switch an organisation to INVOICE funding, or save its other settings, with the requested limit silently dropped. Only `creditLimitPaise` is accepted.
+- A second-approver proposal stored under `creditLimit` is read as `creditLimitPaise` when it is approved. The door declares the rename (`renamedBodyKeys` in `withOpsAction`), and it applies only to stored proposal bodies. A null limit (unlimited) and an absent key carry over unchanged.
+- An org audit row (`BILLING_ACCOUNT_UPDATED`) stored with `creditLimit` still prints its credit-limit change. The describer reads either key. A missing limit prints nothing, and null prints as unlimited.
+
+The reverse direction is accepted, not handled (owner decision, 2026-12-07). A proposal this build stores carries only `creditLimitPaise`, and a build from before group 5 ignores that key. If such a build approves the proposal, after a rollback or a failback to an older standby SHA, it switches the organisation to INVOICE with the previous limit. Writing both keys would be an alias, which the rule above rules out. So after any rollback, every billing-account proposal younger than 24 hours is rejected or re-proposed before anyone approves it. The step is in the [failback runbook](../deployment/emergency-failback-runbook.md), section 5.
+
 ### Left for the cutover on purpose
 
 - `CreditPoolConfig.creditBudgetPerCycle` becomes `creditBudgetPaise BigInt` at the cutover. It is an `Int` in rupees today, so the change is a unit change and a type change, not a rename; doing it with a `@map` would mislabel the stored unit.
