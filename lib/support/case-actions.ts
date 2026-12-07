@@ -1,3 +1,4 @@
+import { readMaintenancePhase } from "@/lib/maintenance-cron";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
@@ -1834,6 +1835,32 @@ export function caseActionSurface(input: CaseAction): BackofficeSurface {
   }
 }
 
+/** Overturning a conduct removal drives its owed refund after commit, so it waits out DEGRADED, OFFLINE and an unreadable phase. */
+async function assertRemovalRefundMayRun(caseId: string): Promise<void> {
+  const supportCase = await prisma.supportCase.findUnique({
+    where: { id: caseId },
+    select: { id: true, category: true, appealOfDecisionId: true },
+  });
+  if (!supportCase || !(await reviewedRemovalCaseId(prisma, supportCase)))
+    return;
+  const phase = await readMaintenancePhase("support-removal-overturn", {
+    bypassCache: true,
+  });
+  if (phase === null)
+    throw new CaseActionError(
+      "MAINTENANCE_STATE_UNREADABLE",
+      "Overturning a removal refunds the seat, which is paused because the maintenance status could not be read. Try again shortly.",
+      503,
+    );
+  if (phase !== "OFF")
+    throw new CaseActionError(
+      "MAINTENANCE",
+      "Overturning a removal refunds the seat, which is paused during maintenance.",
+      503,
+      { phase },
+    );
+}
+
 export async function performCaseAction(
   caseId: string,
   actor: CaseActor,
@@ -1845,6 +1872,8 @@ export async function performCaseAction(
       "This action is not available to your role.",
       403,
     );
+  if (input.action === "DECIDE" && input.outcome === "OVERTURNED")
+    await assertRemovalRefundMayRun(caseId);
   const result = await withSerializableRetry(() =>
     prisma.$transaction((tx) => performCaseActionTx(tx, caseId, actor, input), {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
