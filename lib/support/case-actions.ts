@@ -1,3 +1,4 @@
+import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
@@ -1835,6 +1836,24 @@ export function caseActionSurface(input: CaseAction): BackofficeSurface {
   }
 }
 
+/** Overturning a conduct removal drives its owed refund after commit, so it waits out DEGRADED, OFFLINE and an unreadable phase. */
+async function assertRemovalRefundMayRun(caseId: string): Promise<void> {
+  const supportCase = await prisma.supportCase.findUnique({
+    where: { id: caseId },
+    select: { id: true, category: true, appealOfDecisionId: true },
+  });
+  if (!supportCase || !(await reviewedRemovalCaseId(prisma, supportCase)))
+    return;
+  const refusal = await moneyEffectRefusal("support-removal-overturn");
+  if (refusal)
+    throw new CaseActionError(
+      refusal.code,
+      refusal.message,
+      503,
+      "phase" in refusal ? { phase: refusal.phase } : {},
+    );
+}
+
 export async function performCaseAction(
   caseId: string,
   actor: CaseActor,
@@ -1846,6 +1865,8 @@ export async function performCaseAction(
       "This action is not available to your role.",
       403,
     );
+  if (input.action === "DECIDE" && input.outcome === "OVERTURNED")
+    await assertRemovalRefundMayRun(caseId);
   const result = await withSerializableRetry(() =>
     prisma.$transaction((tx) => performCaseActionTx(tx, caseId, actor, input), {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,

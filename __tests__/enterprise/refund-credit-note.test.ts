@@ -101,7 +101,7 @@ function mockTx(opts: {
 const INVOICED_PAYMENT = {
   id: "p1",
   amountPaise: 1180,
-  taxAmount: 180,
+  taxAmountPaise: 180,
   organizationId: "org1",
   billableToOrgInvoiceId: "inv1",
   createdAt: new Date(),

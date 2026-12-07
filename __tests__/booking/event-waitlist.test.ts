@@ -170,7 +170,7 @@ function runningClass(seats: number, cutoff: number) {
       maxParticipants: null,
       classPlan: {
         ...plan(),
-        price: 100_000,
+        pricePaise: 100_000,
         totalSessions: 2,
         lateJoinUntilSession: cutoff,
       },
@@ -405,7 +405,7 @@ describe("joinEventWaitlist", () => {
       "removed",
       {
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         paymentIntent: "free_1",
         appointmentParticipants: [
           { status: "CANCELLED", removedByUserId: "host-1" },
@@ -442,7 +442,7 @@ describe("joinEventWaitlist", () => {
         paymentStatus: "SUCCEEDED",
         paymentIntent: "free_1",
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },
@@ -490,7 +490,7 @@ describe("the shared seat rule", () => {
     [
       {
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         paymentIntent: "free_1",
         appointmentParticipants: [
           { status: "CANCELLED", removedByUserId: "host-1" },
@@ -508,7 +508,7 @@ describe("the shared seat rule", () => {
   it("offers a seat to a learner who left a price-free seat, never to a removed one", () => {
     const free = {
       amountPaise: 0,
-      originalAmount: 0,
+      originalAmountPaise: 0,
       paymentIntent: "free_1",
       lastSeatReason: "self_leave",
     };

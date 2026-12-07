@@ -97,8 +97,8 @@ function payment(originalAmount: number) {
   return {
     id: PAYMENT_ID,
     amountPaise: Math.round(originalAmount * 1.18),
-    originalAmount,
-    taxAmount: Math.round(originalAmount * 0.18),
+    originalAmountPaise: originalAmount,
+    taxAmountPaise: Math.round(originalAmount * 0.18),
     appointmentId: APPOINTMENT_ID,
     organizationId: null,
     billingAccountId: null,

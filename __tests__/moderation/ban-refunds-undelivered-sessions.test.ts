@@ -100,7 +100,7 @@ const mockTx = {
           : {
               id: "pay-seat",
               amountPaise: mockSeat.amount,
-              originalAmount: mockSeat.listPaise,
+              originalAmountPaise: mockSeat.listPaise,
               paymentIntent: mockSeat.paymentIntent,
               createdAt: new Date(0),
               refunds: [],
@@ -115,7 +115,7 @@ const mockTx = {
   refund: { findMany: jest.fn(async () => []) },
   subscription: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
   referralCreditUsage: {
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   // No held top-up on the payment for the seat's share to settle.
   systemEvent: { findMany: jest.fn(async () => []) },

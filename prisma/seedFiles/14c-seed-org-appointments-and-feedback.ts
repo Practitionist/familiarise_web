@@ -93,8 +93,8 @@ async function seedCompletedOrgConsultation(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: args.totalPricePaise,
-      originalAmount: args.totalPricePaise,
-      taxAmount: 0,
+      originalAmountPaise: args.totalPricePaise,
+      taxAmountPaise: 0,
       currency: Currency.INR,
       paymentMethod: args.paymentMethod,
       paymentIntent: `pi_seed_${args.seedTag}_${shortAppointmentId}`,
@@ -270,10 +270,10 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       where: {
         consultantProfileId,
         organizationId: organizationId ?? null,
-        price: pricePaise,
+        pricePaise,
         archivedAt: null,
       },
-      select: { id: true, price: true },
+      select: { id: true, pricePaise: true },
     });
     if (existing) return existing;
     return await prisma.consultationPlan.create({
@@ -283,13 +283,13 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         title,
         description: "Enterprise coaching consultation session.",
         durationInHours: 1,
-        price: pricePaise,
+        pricePaise,
         priceCurrency: Currency.INR,
         language: "English",
         level: "ADVANCED",
         visibility: organizationId ? "ORG_AND_PUBLIC" : "PUBLIC",
       },
-      select: { id: true, price: true },
+      select: { id: true, pricePaise: true },
     });
   }
 
@@ -592,7 +592,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       });
       await prisma.billingAccount.update({
         where: { id: iitMadras.billingAccountId },
-        data: { walletBalance: { decrement: pricePaise } },
+        data: { walletBalancePaise: { decrement: pricePaise } },
       });
     }
 

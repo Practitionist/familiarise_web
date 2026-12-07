@@ -14,7 +14,7 @@ export function seedCardPayment(
   return prisma.payment.create({
     data: {
       amountPaise: amount,
-      originalAmount: amount,
+      originalAmountPaise: amount,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

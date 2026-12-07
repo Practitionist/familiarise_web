@@ -73,18 +73,18 @@ type ReferralCreditStateType = "PENDING" | "VESTED" | "EXPIRED" | "VOID";
 interface CreditUsageItem {
   id: string;
   paymentId: string;
-  amount: number;
-  originalAmount: number;
-  restoredAmount: number;
+  amountPaise: number;
+  originalAmountPaise: number;
+  restoredAmountPaise: number;
   createdAt: string;
 }
 
 export interface ReferralCreditItem {
   id: string;
   userId: string;
-  amount: number;
-  usedAmount: number;
-  remainingAmount: number;
+  amountPaise: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
   currency: string;
   source: CreditSourceType;
   state?: ReferralCreditStateType;
@@ -239,7 +239,7 @@ export function deriveCreditState(c: ReferralCreditItem): {
     c.state === "EXPIRED" ||
     (c.expiresAt &&
       new Date(c.expiresAt) <= new Date() &&
-      c.remainingAmount > 0)
+      c.remainingAmountPaise > 0)
   ) {
     return {
       label: CREDIT_STATE_LABEL.EXPIRED,
@@ -247,7 +247,7 @@ export function deriveCreditState(c: ReferralCreditItem): {
       tone: "warning",
     };
   }
-  if (c.remainingAmount <= 0) {
+  if (c.remainingAmountPaise <= 0) {
     return {
       label: CREDIT_STATE_LABEL.EXHAUSTED,
       status: "EXHAUSTED",
@@ -354,7 +354,7 @@ const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
     headClassName: "text-right",
     cell: (c) => (
       <span className="font-medium tabular-nums">
-        {formatCurrencyAmount(c.amount, c.currency)}
+        {formatCurrencyAmount(c.amountPaise, c.currency)}
       </span>
     ),
   },
@@ -365,7 +365,7 @@ const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
     headClassName: "text-right",
     cell: (c) => (
       <span className="tabular-nums text-muted-foreground">
-        {formatCurrencyAmount(c.usedAmount, c.currency)}
+        {formatCurrencyAmount(c.usedAmountPaise, c.currency)}
       </span>
     ),
   },
@@ -376,7 +376,7 @@ const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
     headClassName: "text-right",
     cell: (c) => (
       <span className="font-semibold tabular-nums">
-        {formatCurrencyAmount(c.remainingAmount, c.currency)}
+        {formatCurrencyAmount(c.remainingAmountPaise, c.currency)}
       </span>
     ),
   },
@@ -758,15 +758,18 @@ function ReverseCreditDialog({
           <p className="text-sm text-muted-foreground">
             This will zero out the remaining unused balance of{" "}
             <strong className="text-foreground">
-              {formatCurrencyAmount(credit.remainingAmount, credit.currency)}
+              {formatCurrencyAmount(
+                credit.remainingAmountPaise,
+                credit.currency,
+              )}
             </strong>{" "}
             for{" "}
             <strong className="text-foreground">
               {credit.user.email || credit.user.name || credit.userId}
             </strong>
             . Any portion already consumed on payments (
-            {formatCurrencyAmount(credit.usedAmount, credit.currency)}) remains
-            intact.
+            {formatCurrencyAmount(credit.usedAmountPaise, credit.currency)})
+            remains intact.
           </p>
 
           <div className="space-y-1.5">
@@ -846,19 +849,22 @@ function CreditDetailDialog({
             <div className="flex justify-between py-2">
               <span className="text-muted-foreground">Granted amount</span>
               <span className="font-medium">
-                {formatCurrencyAmount(credit.amount, credit.currency)}
+                {formatCurrencyAmount(credit.amountPaise, credit.currency)}
               </span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-muted-foreground">Used amount</span>
               <span className="font-medium">
-                {formatCurrencyAmount(credit.usedAmount, credit.currency)}
+                {formatCurrencyAmount(credit.usedAmountPaise, credit.currency)}
               </span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-muted-foreground">Remaining balance</span>
               <span className="font-semibold">
-                {formatCurrencyAmount(credit.remainingAmount, credit.currency)}
+                {formatCurrencyAmount(
+                  credit.remainingAmountPaise,
+                  credit.currency,
+                )}
               </span>
             </div>
             <div className="flex justify-between py-2">
@@ -920,13 +926,13 @@ function CreditDetailDialog({
                     </div>
                     <div className="text-right">
                       <p className="font-semibold">
-                        {formatCurrencyAmount(u.amount, credit.currency)}
+                        {formatCurrencyAmount(u.amountPaise, credit.currency)}
                       </p>
-                      {u.restoredAmount > 0 && (
+                      {u.restoredAmountPaise > 0 && (
                         <p className="text-emerald-600">
                           Restored:{" "}
                           {formatCurrencyAmount(
-                            u.restoredAmount,
+                            u.restoredAmountPaise,
                             credit.currency,
                           )}
                         </p>
@@ -1434,7 +1440,7 @@ function CreditsTabPanel({
 
   const renderRowActions = (c: ReferralCreditItem) => {
     const canReverse =
-      canManage && c.remainingAmount > 0 && c.reversedAt === null;
+      canManage && c.remainingAmountPaise > 0 && c.reversedAt === null;
     return (
       <div className="flex items-center justify-end gap-1">
         <Button

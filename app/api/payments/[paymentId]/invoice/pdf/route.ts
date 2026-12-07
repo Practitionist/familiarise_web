@@ -63,7 +63,7 @@ export async function GET(
           // #1819 — a class seat's line names the sessions it bought.
           payment: {
             select: {
-              originalAmount: true,
+              originalAmountPaise: true,
               appointment: {
                 select: {
                   class: {
@@ -100,7 +100,7 @@ export async function GET(
         taxableValuePaise: invoice.taxableValuePaise,
         discountPaise: Math.max(
           0,
-          invoice.payment.originalAmount - invoice.taxableValuePaise,
+          invoice.payment.originalAmountPaise - invoice.taxableValuePaise,
         ),
         cgstPaise: invoice.cgstPaise,
         sgstPaise: invoice.sgstPaise,

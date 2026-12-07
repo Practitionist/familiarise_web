@@ -200,7 +200,7 @@ describe("a webinar seat", () => {
     const payment = await prisma.payment.create({
       data: {
         amountPaise: BigInt(0),
-        originalAmount: BigInt(0),
+        originalAmountPaise: BigInt(0),
         paymentMethod: "free",
         paymentIntent: `free_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",

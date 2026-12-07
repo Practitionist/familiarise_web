@@ -80,7 +80,7 @@ beforeEach(() => {
   rzp.fetchMultipleRefund.mockResolvedValue({ items: [] });
   db.walletTopUp.findMany.mockResolvedValue([topUp]);
   db.billingAccount.findUniqueOrThrow.mockResolvedValue({
-    walletBalance: 150_000,
+    walletBalancePaise: 150_000,
     ownerOrgId: "org_speed_1",
   });
   db.ledgerEntry.groupBy.mockResolvedValue([]);

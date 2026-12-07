@@ -109,7 +109,7 @@ function occurrence(
 function txWith(
   occurrences: ReturnType<typeof occurrence>[],
   plan: {
-    price?: number;
+    pricePaise?: number;
     totalSessions?: number;
     lateJoinUntilSession?: number | null;
   } = {},
@@ -120,7 +120,7 @@ function txWith(
       findUnique: jest.fn().mockResolvedValue({
         id: "class-1",
         classPlan: {
-          price: 100_000,
+          pricePaise: 100_000,
           totalSessions: 4,
           lateJoinUntilSession: null,
           ...plan,
@@ -213,14 +213,14 @@ describe("#1819 — late join", () => {
       .data;
 
   it("prices an on-time join in full and stamps every session", async () => {
-    const tx = txWith(eight(0), { price: 99_999, totalSessions: 8 });
+    const tx = txWith(eight(0), { pricePaise: 99_999, totalSessions: 8 });
     expect((await buy(tx)).amount).toBe(99_999);
     expect(stamped(tx).sessionsPurchased).toBe(8);
   });
 
   it("prices a join before session 5 of 8 at 4/8, floored in the buyer's favour", async () => {
     const tx = txWith(eight(4), {
-      price: 99_999,
+      pricePaise: 99_999,
       totalSessions: 8,
       lateJoinUntilSession: 6,
     });
@@ -230,7 +230,7 @@ describe("#1819 — late join", () => {
 
   it("meters a late joiner for the sessions bought, not the whole batch", async () => {
     const tx = txWith(eight(4), {
-      price: 99_999,
+      pricePaise: 99_999,
       totalSessions: 8,
       lateJoinUntilSession: 6,
     });

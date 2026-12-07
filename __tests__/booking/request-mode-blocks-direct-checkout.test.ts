@@ -28,7 +28,7 @@ const slot = {
 function planFor(bookingMode: "REQUEST" | "INSTANT", price = 100_000) {
   return {
     id: "plan-1",
-    price,
+    pricePaise: price,
     priceCurrency: "INR",
     durationInHours: 1,
     archivedAt: null,

@@ -65,7 +65,7 @@ const quarterOff = {
   currentUses: 0,
   discountType: "PERCENTAGE",
   discountValue: 25,
-  maxDiscount: null as number | null,
+  maxDiscountPaise: null as number | null,
   currency: "INR",
 };
 type StoredCode = typeof quarterOff;
@@ -175,7 +175,7 @@ describe("a code edited so the buyer's total changes", () => {
   it.each<[string, Partial<StoredCode>, number]>([
     ["a flat ₹300, so ₹1,700", flat(30_000), 170_000],
     ["10%, so ₹1,800", { discountValue: 10 }, 180_000],
-    ["a ₹50 cap, so ₹1,950", { maxDiscount: 5_000 }, 195_000],
+    ["a ₹50 cap, so ₹1,950", { maxDiscountPaise: 5_000 }, 195_000],
   ])(
     "is refused when 25%% becomes %s, and its use is not spent",
     async (_label, change, newTotalPaise) => {
@@ -205,7 +205,7 @@ describe("a code edited so the buyer's total changes", () => {
     const withCredits = { ...checkout, useReferralCredits: true };
     beforeEach(() => {
       tx.referralCredit.findMany.mockResolvedValue([
-        { remainingAmount: 30_000 },
+        { remainingAmountPaise: 30_000 },
       ]);
     });
 
@@ -371,7 +371,7 @@ describe("a new total under the ₹1 gateway minimum", () => {
 describe("a code that gives the buyer the same total at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode>]>([
     ["an unchanged 25% code", {}, {}],
-    ["an unchanged code its own cap limits", { maxDiscount: 5_000 }, {}],
+    ["an unchanged code its own cap limits", { maxDiscountPaise: 5_000 }, {}],
     ["an unchanged fixed-amount code", flat(10_000), {}],
     [
       "a code whose expiry is still ahead",
@@ -418,7 +418,9 @@ describe("a code that gives the buyer the same total at the commit", () => {
 
   it("commits an unchanged code on an order that also spends referral credit", async () => {
     const withCredits = { ...checkout, useReferralCredits: true };
-    tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
+    tx.referralCredit.findMany.mockResolvedValue([
+      { remainingAmountPaise: 20_000 },
+    ]);
     const priced = await pricedThenChanged(
       { discountValue: 10 },
       {},

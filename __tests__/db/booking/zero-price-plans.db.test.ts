@@ -63,7 +63,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
   prisma.subscriptionPlan.create({
     data: {
       title,
-      price: BigInt(0),
+      pricePaise: BigInt(0),
       consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -166,7 +166,7 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Free consultation",
-      price: BigInt(0),
+      pricePaise: BigInt(0),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },
@@ -262,7 +262,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(9_000),
-      originalAmount: BigInt(0),
+      originalAmountPaise: BigInt(0),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

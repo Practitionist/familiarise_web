@@ -38,7 +38,7 @@ Netlify is the current verified compute host. Every commit merged to `dev` and `
 5. **Direct Browser Presigned Storage Uploads (`> 4 MB`) & Signed Redirect Downloads**:
    - Never buffer binary file uploads `> 4 MB` (`request.formData()`) or file downloads `> 4 MB` inside Next.js Route Handlers (breaks Vercel's unconfigurable `4.5 MB` cap and Netlify/AWS Lambda's `6 MB` sync payload cap). Issue scoped Supabase Storage `createSignedUploadUrl` tokens and `302` redirects to `createSignedUrl`.
 6. **Runtime Fleet Scheduler Preference (`ops:active_cron_platform`)**:
-   - Netlify reads the Upstash REST key once per five-minute tick with a one-second timeout. A different string skips dispatch; an absent or unreadable value fails open. The preference needs no rebuild, but does not start a tick, cancel in-flight work or guarantee exclusivity during Redis failure. A future host must implement and verify its own adapter before cutover; `/api/cron/tick` is not an existing shared endpoint. See the failback runbook for handoff and verification.
+   - Netlify reads the Upstash REST key once per five-minute tick with a one-second timeout. A different string skips dispatch; an absent or unreadable value fails open, and an unreadable one logs `cron-tick-fleet-switch-unreadable`. Operators set it through the audited `POST /api/admin/system-jobs/fleet-switch` route. The preference needs no rebuild, but does not start a tick, cancel in-flight work or guarantee exclusivity during Redis failure. A future host must implement and verify its own adapter before cutover; `/api/cron/tick` is not an existing shared endpoint. See the failback runbook for handoff and verification.
 
 ---
 

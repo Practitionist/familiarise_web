@@ -90,7 +90,7 @@ export interface ConsumerInvoiceTax {
 export function deriveConsumerInvoiceTax(params: {
   /** Tax-inclusive amount the buyer was charged, paise. */
   totalPaise: number;
-  /** The tax component of that amount, paise (`Payment.taxAmount`). */
+  /** The tax component of that amount, paise (`Payment.taxAmountPaise`). */
   taxAmountPaise: number;
   buyerStateCode: string | null;
   supplierStateCode: string | null;
@@ -270,7 +270,7 @@ export async function mintConsumerInvoice(
     select: {
       id: true,
       amountPaise: true,
-      taxAmount: true,
+      taxAmountPaise: true,
       currency: true,
       paymentStatus: true,
       deletedAt: true,
@@ -281,7 +281,7 @@ export async function mintConsumerInvoice(
       createdAt: true,
       userId: true,
       legs: { select: { source: true } },
-      creditUsages: { select: { originalAmount: true } },
+      creditUsages: { select: { originalAmountPaise: true } },
       digitalProductPurchase: {
         select: { product: { select: { category: true } } },
       },
@@ -341,7 +341,7 @@ export async function mintConsumerInvoice(
   // pre-credit consideration — a platform-issued credit is a discount we fund,
   // not a reduction of the value supplied. Reconstruct it exactly.
   const creditsAppliedPaise = payment.creditUsages.reduce(
-    (sum, usage) => sum + usage.originalAmount,
+    (sum, usage) => sum + usage.originalAmountPaise,
     0,
   );
   const totalPaise = payment.amountPaise + creditsAppliedPaise;
@@ -358,7 +358,7 @@ export async function mintConsumerInvoice(
 
   const tax = deriveConsumerInvoiceTax({
     totalPaise,
-    taxAmountPaise: payment.taxAmount,
+    taxAmountPaise: payment.taxAmountPaise,
     buyerStateCode,
     supplierStateCode,
     buyerCountry: payment.buyerCountry ?? "IN",

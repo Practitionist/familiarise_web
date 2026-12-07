@@ -81,7 +81,7 @@ jest.mock("../../lib/prisma", () => ({
               id: where.id,
               paymentStatus: "SUCCEEDED",
               amountPaise: 5_000,
-              originalAmount: 5_000,
+              originalAmountPaise: 5_000,
               // The spent refund counts against its own payment's balance.
               refunds:
                 mockStore.spent?.paymentId === where.id && !mockStore.failed
@@ -93,7 +93,7 @@ jest.mock("../../lib/prisma", () => ({
                     ]
                   : [],
               disputes: [],
-              creditUsages: [{ amount: 5_000 }],
+              creditUsages: [{ amountPaise: 5_000 }],
               refundOwedKey: null,
               appointmentId: "appt-1",
               appointment: { classId: "class-1", subscriptionId: null },

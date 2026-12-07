@@ -1992,7 +1992,8 @@ export async function applyRefundCascade(
       (payment.earnings.length > 0 || payment.organizationEarnings.length > 0)
     ) {
       const discountBack =
-        proportion(payment.originalAmount) + proportion(payment.taxAmount ?? 0);
+        proportion(payment.originalAmountPaise) +
+        proportion(payment.taxAmountPaise ?? 0);
       if (discountBack > 0) {
         credits.push({
           account: { kind: "DISCOUNT" },
@@ -2015,12 +2016,12 @@ export async function applyRefundCascade(
         (s, o) => s + (appliedByOrgEarning.get(o.id) ?? 0),
         0,
       );
-      // #812 — default a missing taxAmount to 0. A `null`/`undefined` here would
+      // Default a missing taxAmountPaise to 0. A `null`/`undefined` here would
       // make gstRev NaN → the platform plug NaN → the posting silently lose a leg
-      // and (now that the ledger blocks) roll the whole refund back. taxAmount
+      // and (now that the ledger blocks) roll the whole refund back. taxAmountPaise
       // defaults to 0 in the schema, but legacy/imported rows may lack it.
       // Past the s.34(2) cutoff the GST stays with the government and the platform bears it.
-      const taxPaise = payment.taxAmount ?? 0;
+      const taxPaise = payment.taxAmountPaise ?? 0;
       const cutoffSourceDate = linkedOrgInvoice?.issuedAt ?? payment.createdAt;
       const gstShare = completesFullRefund
         ? Math.max(0, taxPaise - basis.gstReversedPaise)
@@ -2318,7 +2319,7 @@ export async function mintRefundCreditNote(
     select: {
       id: true,
       amountPaise: true,
-      taxAmount: true,
+      taxAmountPaise: true,
       createdAt: true,
       organizationId: true,
       billableToOrgInvoiceId: true,
@@ -2390,7 +2391,7 @@ export async function mintRefundCreditNote(
   // The accrual legs are tax-inclusive (they sum to Payment.amountPaise), so the
   // reversed slice carries the payment's own tax share.
   const taxShare = (paise: number): number =>
-    prorate(paise, payment.taxAmount ?? 0, payment.amountPaise, "round");
+    prorate(paise, payment.taxAmountPaise ?? 0, payment.amountPaise, "round");
   let cnTotal = invoicedReverse;
   let cnTax = taxShare(cnTotal);
   let cnSubtotal = cnTotal - cnTax;

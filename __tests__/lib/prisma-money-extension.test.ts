@@ -49,10 +49,94 @@ describe("#780 money-boundary extension drift", () => {
     expect(missing).toEqual([]);
   });
 
+  it("names the four plan prices, the trial prices and the discount cap ...Paise on the unchanged columns", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    for (const model of [
+      "ConsultationPlan",
+      "SubscriptionPlan",
+      "WebinarPlan",
+      "ClassPlan",
+    ]) {
+      expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt\s+@map\("price"\)/m);
+      expect(body(model)).not.toMatch(/^\s*price\s+BigInt/m);
+    }
+    expect(body("SubscriptionPlan")).toMatch(
+      /^\s*trialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("trialPriceInPaise"\)/m,
+    );
+    expect(body("PlatformPricingConfig")).toMatch(
+      /^\s*minTrialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("minTrialPriceInPaise"\)/m,
+    );
+    expect(body("DiscountCode")).toMatch(
+      /^\s*maxDiscountPaise\s+BigInt\?\s+@map\("maxDiscount"\)/m,
+    );
+    expect(body("DiscountCode")).not.toMatch(/^\s*maxDiscount\s+BigInt/m);
+  });
+
   it("names Payment's charged amount amountPaise on the unchanged amount column", () => {
     const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
     expect(payment).toMatch(/^\s*amountPaise\s+BigInt\s+@map\("amount"\)/m);
     expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
     expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
+  });
+
+  it("names the referral money fields ...Paise on the unchanged columns", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    const mapped: Record<string, string[]> = {
+      ReferralCode: ["referrerReward", "refereeReward", "totalEarned"],
+      Referral: ["referrerRewardAmount", "refereeRewardAmount"],
+      ReferralCredit: ["amount", "usedAmount", "remainingAmount"],
+      ReferralCreditUsage: ["amount", "originalAmount", "restoredAmount"],
+    };
+    for (const [model, columns] of Object.entries(mapped)) {
+      for (const column of columns) {
+        expect(body(model)).toMatch(
+          new RegExp(
+            `^\\s*${column}Paise\\s+BigInt\\??.*@map\\("${column}"\\)`,
+            "m",
+          ),
+        );
+        expect(body(model)).not.toMatch(
+          new RegExp(`^\\s*${column}\\s+BigInt`, "m"),
+        );
+      }
+    }
+    expect(client).toMatch(
+      /referralCredit:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/,
+    );
+  });
+
+  it("names Payment's list price and GST ...Paise on the unchanged columns", () => {
+    const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(payment).toMatch(
+      /^\s*originalAmountPaise\s+BigInt\s+@map\("originalAmount"\)/m,
+    );
+    expect(payment).toMatch(
+      /^\s*taxAmountPaise\s+BigInt\s+@default\(0\)\s+@map\("taxAmount"\)/m,
+    );
+    expect(payment).not.toMatch(/^\s*(originalAmount|taxAmount)\s+BigInt/m);
+    expect(client).toMatch(
+      /originalAmountPaise:\s*f\("originalAmountPaise"\),\s*taxAmountPaise:\s*f\("taxAmountPaise"\)/,
+    );
+  });
+
+  it("names BillingAccount's wallet balance and credit limit ...Paise on the unchanged columns", () => {
+    const account =
+      /^model BillingAccount \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(account).toMatch(
+      /^\s*walletBalancePaise\s+BigInt\?\s+@map\("walletBalance"\)/m,
+    );
+    expect(account).toMatch(
+      /^\s*creditLimitPaise\s+BigInt\?\s+@map\("creditLimit"\)/m,
+    );
+    expect(account).not.toMatch(/^\s*(walletBalance|creditLimit)\s+BigInt/m);
+    expect(client).toMatch(
+      /billingAccount:\s*\{\s*walletBalancePaise:\s*fn\("walletBalancePaise"\),\s*creditLimitPaise:\s*fn\("creditLimitPaise"\)/,
+    );
   });
 });

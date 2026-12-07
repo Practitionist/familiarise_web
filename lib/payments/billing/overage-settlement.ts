@@ -517,8 +517,8 @@ async function recordMemberOverageCharge(
   const sideCharge = await tx.payment.create({
     data: {
       amountPaise: chargedPaise,
-      originalAmount: effectiveMarginalPaise,
-      taxAmount: taxPaise,
+      originalAmountPaise: effectiveMarginalPaise,
+      taxAmountPaise: taxPaise,
       gstRegime: currentGstRegime(),
       // The member's tax invoice places the supply exactly as the booking's.
       buyerCountry: ctx.buyerCountry,
@@ -614,8 +614,8 @@ async function mintChildOverageAccrualPayment(
   const child = await tx.payment.create({
     data: {
       amountPaise: amount,
-      originalAmount: accrualPaise,
-      taxAmount: taxPaise,
+      originalAmountPaise: accrualPaise,
+      taxAmountPaise: taxPaise,
       gstRegime: currentGstRegime(),
       currency,
       paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
@@ -827,7 +827,7 @@ async function recordOrgOverageCharge(
   }
 
   // The org is the payer: GST on the surcharge rides the tax-inclusive overage
-  // leg and the parent's taxAmount, so the booking journal and the rollup carry it.
+  // leg and the parent's taxAmountPaise, so the booking journal and the rollup carry it.
   const taxPaise = await orgSurchargeTaxPaise(
     tx,
     input.organizationId,
@@ -882,7 +882,7 @@ async function recordOrgOverageCharge(
       where: { id: paymentId },
       data: {
         amountPaise: { increment: amountDelta },
-        ...(taxPaise > 0 ? { taxAmount: { increment: taxPaise } } : {}),
+        ...(taxPaise > 0 ? { taxAmountPaise: { increment: taxPaise } } : {}),
       },
     });
   }
@@ -1040,7 +1040,7 @@ export async function settleFailedMemberOverageAsOrg(
  * platform's hands the moment the transaction commits. When a surcharge applies
  * (`surchargePaise > 0`), the surcharge plus its output GST (`taxPaise`) is
  * debited from the org's wallet and added to the WALLET leg, `Payment.amountPaise`,
- * and `Payment.taxAmount` so the leg-sum invariant (`Σ non-credit legs == Payment.amountPaise`)
+ * and `Payment.taxAmountPaise` so the leg-sum invariant (`Σ non-credit legs == Payment.amountPaise`)
  * and booking ledger stay balanced. The debit journals against the wallet's
  * owner: its own line once the parent's booking journal has posted, else in that journal.
  */
@@ -1094,7 +1094,7 @@ async function recordWalletCollectedOrgOverage(
       where: { id: args.paymentId },
       data: {
         amountPaise: { increment: totalSurchargePaise },
-        ...(taxPaise > 0 ? { taxAmount: { increment: taxPaise } } : {}),
+        ...(taxPaise > 0 ? { taxAmountPaise: { increment: taxPaise } } : {}),
       },
     });
   }

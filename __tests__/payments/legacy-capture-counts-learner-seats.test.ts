@@ -84,7 +84,7 @@ const payment = {
   id: "pay-1",
   organizationId: null,
   paymentMethod: null,
-  originalAmount: 0,
+  originalAmountPaise: 0,
   user: { id: BUYER, consulteeProfile: { id: "consultee-profile-1" } },
 } as unknown as Parameters<typeof createAppointmentFromWebhook>[2];
 

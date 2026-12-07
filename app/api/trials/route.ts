@@ -482,7 +482,7 @@ export async function POST(request: NextRequest) {
 
     // A paid trial holds its time until the capture confirms it; a free one
     // is confirmed with this request.
-    const isPaidTrial = Number(subscriptionPlan.trialPriceInPaise ?? 0) > 0;
+    const isPaidTrial = Number(subscriptionPlan.trialPricePaise ?? 0) > 0;
     const startsAt = new Date(slot.startsAt);
     const endsAt = new Date(slot.endsAt);
     try {
@@ -491,7 +491,7 @@ export async function POST(request: NextRequest) {
         startsAt,
         endsAt,
       );
-      assertRequestLeadFits(subscriptionPlan.trialPriceInPaise ?? 0, startsAt);
+      assertRequestLeadFits(subscriptionPlan.trialPricePaise ?? 0, startsAt);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
       throw error;
@@ -674,7 +674,7 @@ export async function POST(request: NextRequest) {
               // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
               const decidedAt = new Date();
               assertRequestLeadFits(
-                subscriptionPlan.trialPriceInPaise ?? 0,
+                subscriptionPlan.trialPricePaise ?? 0,
                 startsAt,
                 decidedAt,
               );
@@ -701,7 +701,7 @@ export async function POST(request: NextRequest) {
                 consulteeUserId,
                 consultantUserId,
                 paid: isPaidTrial,
-                agreedPricePaise: subscriptionPlan.trialPriceInPaise,
+                agreedPricePaise: subscriptionPlan.trialPricePaise,
                 startsAt,
                 endsAt,
                 now: decidedAt,

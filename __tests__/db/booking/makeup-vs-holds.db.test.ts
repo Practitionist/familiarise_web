@@ -35,7 +35,7 @@ async function seedMissedClass(host: SeededHost) {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(200_000),
+      pricePaise: BigInt(200_000),
       consultantProfileId: host.consultantProfileId,
     },
   });
@@ -198,7 +198,7 @@ describe("make-up × the attendee's free leave", () => {
     const payment = await prisma.payment.create({
       data: {
         amountPaise: price,
-        originalAmount: price,
+        originalAmountPaise: price,
         paymentMethod: "card",
         paymentIntent: `order_dbtier_makeup_${appointmentId}`,
         paymentGateway: "RAZORPAY",

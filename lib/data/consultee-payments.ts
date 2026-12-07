@@ -56,8 +56,8 @@ export interface ConsulteePaymentRefund {
 export interface ConsulteePaymentRow {
   id: string;
   amountPaise: number;
-  originalAmount: number;
-  taxAmount: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   currency: string;
   /** The raw `PaymentStatus`; the words a row shows come from the presentation. */
   status: string;
@@ -92,17 +92,17 @@ export interface ConsulteePaymentRow {
 
 export interface ConsulteeCreditRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   source: string;
-  usedAmount: number;
-  remainingAmount: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
   expiresAt: Stamp | null;
   createdAt: Stamp;
 }
 
 export interface ConsulteeCreditUsageRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   createdAt: Stamp;
   credit: { source: string };
   payment: {
@@ -127,7 +127,7 @@ export interface ConsulteePaymentsPayload {
 const planSelect = {
   select: {
     title: true,
-    price: true,
+    pricePaise: true,
     priceCurrency: true,
     consultantProfile: {
       select: { user: { select: { name: true } } },
@@ -308,7 +308,7 @@ export function paymentRowSelect(userId: string) {
             requestedAt: true,
             paymentDueAt: true,
             subscriptionPlan: {
-              select: { ...planSelect.select, trialPriceInPaise: true },
+              select: { ...planSelect.select, trialPricePaise: true },
             },
           },
         },
@@ -366,7 +366,7 @@ function toPaymentInput(
     legs: p.legs,
     refunds: p.refunds,
     amountPaise: p.amountPaise,
-    taxAmount: p.taxAmount,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
@@ -420,8 +420,8 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   return {
     id: p.id,
     amountPaise: p.amountPaise,
-    originalAmount: p.originalAmount,
-    taxAmount: p.taxAmount,
+    originalAmountPaise: p.originalAmountPaise,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     status: p.paymentStatus,
     paymentMethod: p.paymentMethod,
@@ -489,7 +489,11 @@ export async function readConsulteePayments(args: {
       // so total − used = remaining.
       prisma.referralCredit.aggregate({
         where: spendableCreditsWhere(userId),
-        _sum: { amount: true, usedAmount: true, remainingAmount: true },
+        _sum: {
+          amountPaise: true,
+          usedAmountPaise: true,
+          remainingAmountPaise: true,
+        },
       }),
       prisma.referralCreditUsage.findMany({
         where: { credit: { userId } },
@@ -521,9 +525,9 @@ export async function readConsulteePayments(args: {
     credits,
     creditUsages,
     creditSummary: {
-      total: sum(creditAgg._sum.amount),
-      used: sum(creditAgg._sum.usedAmount),
-      remaining: sum(creditAgg._sum.remainingAmount),
+      total: sum(creditAgg._sum.amountPaise),
+      used: sum(creditAgg._sum.usedAmountPaise),
+      remaining: sum(creditAgg._sum.remainingAmountPaise),
     },
   };
 }
@@ -576,7 +580,7 @@ export async function readConsulteeMoneySummary(args: {
     }),
     prisma.referralCredit.aggregate({
       where: spendableCreditsWhere(userId),
-      _sum: { remainingAmount: true },
+      _sum: { remainingAmountPaise: true },
     }),
   ]);
   const byCurrency = new Map<string, number>();
@@ -590,7 +594,7 @@ export async function readConsulteeMoneySummary(args: {
       currency,
       paise,
     })),
-    creditBalancePaise: Number(creditAgg._sum.remainingAmount ?? 0),
+    creditBalancePaise: Number(creditAgg._sum.remainingAmountPaise ?? 0),
   };
 }
 

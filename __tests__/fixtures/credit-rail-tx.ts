@@ -7,7 +7,7 @@
 export const CREDIT_FUNDED = {
   paymentIntent: "free_1730000000_abc",
   amountPaise: 0,
-  originalAmount: 100_000,
+  originalAmountPaise: 100_000,
 };
 
 /** The participant, credit-usage, revocation and refund delegates every credits-rail run touches. */
@@ -47,7 +47,7 @@ export function creditStillConsumed(usage: Record<string, jest.Mock>): void {
   if (!aggregate)
     throw new Error("the tx double has no referralCreditUsage.aggregate");
   aggregate.mockResolvedValue({
-    _sum: { amount: 118_000 },
+    _sum: { amountPaise: 118_000 },
     _count: { _all: 1 },
   });
 }

@@ -113,12 +113,12 @@ const mockDb = {
   },
   payment: {
     aggregate: jest.fn(async () => ({
-      _sum: { amountPaise: 0, taxAmount: 0 },
+      _sum: { amountPaise: 0, taxAmountPaise: 0 },
     })),
     findFirst: jest.fn(async () => null),
   },
   referralCreditUsage: {
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
   streamRevocationRetry: {

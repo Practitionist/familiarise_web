@@ -52,7 +52,7 @@ type Txn = { idempotencyKey: string; entries: { create: Entry[] } };
 function makeWorld(legPaise: number) {
   const txns: Txn[] = [];
   const leg = { source: "WALLET", amountPaise: legPaise };
-  const payment = { amountPaise: legPaise, taxAmount: TAX };
+  const payment = { amountPaise: legPaise, taxAmountPaise: TAX };
   const holds = createEarningsHoldStore();
   const overageCreate = jest.fn().mockResolvedValue({ id: "ev-1" });
   const tx = {
@@ -167,8 +167,8 @@ function makeWorld(legPaise: number) {
       payment: {
         id: PAYMENT_ID,
         amountPaise: payment.amountPaise,
-        originalAmount: ORIGINAL,
-        taxAmount: TAX,
+        originalAmountPaise: ORIGINAL,
+        taxAmountPaise: TAX,
         organizationId: ORG,
         billingAccountId: "ba-iitm",
         createdAt: new Date("2026-10-18T17:57:57Z"),

@@ -98,11 +98,15 @@ function mockTx() {
           appointmentId: APPT,
           removedByUserId: mockDb.marked ? "host-1" : null,
           payment: mockDb.priceFree
-            ? { paymentIntent: "free_1", amountPaise: 0, originalAmount: 0 }
+            ? {
+                paymentIntent: "free_1",
+                amountPaise: 0,
+                originalAmountPaise: 0,
+              }
             : {
                 paymentIntent: "order_1",
                 amountPaise: 50_000,
-                originalAmount: 50_000,
+                originalAmountPaise: 50_000,
               },
           appointment: {
             webinar: {
@@ -110,7 +114,7 @@ function mockTx() {
               webinarPlan: {
                 id: "plan-1",
                 title: "Intro to Python",
-                price: mockDb.eventPricePaise,
+                pricePaise: mockDb.eventPricePaise,
               },
             },
             class: null,

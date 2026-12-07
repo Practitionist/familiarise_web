@@ -639,8 +639,8 @@ describe("one copy of the CAS logic survives the generalisation", () => {
 /** ₹1,000 + ₹180 GST booking, fully covered by referral credits, org-only. */
 function orgOnlySettlement(rows: OrgRow[]) {
   return {
-    originalAmount: 100_000,
-    taxAmount: 18_000,
+    originalAmountPaise: 100_000,
+    taxAmountPaise: 18_000,
     createdAt: new Date(),
     legs: [{ source: "REFERRAL_CREDIT", amountPaise: 118_000 }],
     earnings: [],

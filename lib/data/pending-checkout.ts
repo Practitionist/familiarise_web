@@ -51,7 +51,7 @@ const planTitleSelect = { select: { title: true } } as const;
 interface QuoteFreshnessInput {
   paymentStatus: PaymentStatus;
   amountPaise: number;
-  originalAmount: number;
+  originalAmountPaise: number;
   buyerCountry: string | null;
   /** The held order's take that funded promo: 0 on a host-org sale. */
   promoFeeBps: number;
@@ -61,7 +61,7 @@ interface QuoteFreshnessInput {
   discountCode: {
     discountType: CheckoutDiscountInput["discountType"];
     discountValue: number | bigint;
-    maxDiscount: number | bigint | null;
+    maxDiscountPaise: number | bigint | null;
     isActive: boolean;
     expiresAt: Date | null;
     maxUses: number | null;
@@ -101,8 +101,10 @@ function resolveLiveCoupon(
     liveDiscount: {
       discountType: liveCode.discountType,
       discountValue: Number(liveCode.discountValue),
-      maxDiscount:
-        liveCode.maxDiscount !== null ? Number(liveCode.maxDiscount) : null,
+      maxDiscountPaise:
+        liveCode.maxDiscountPaise !== null
+          ? Number(liveCode.maxDiscountPaise)
+          : null,
     },
     staleReason: null,
   };
@@ -147,7 +149,7 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
     return { currentTotalPaise: null, quoteStaleReason };
   }
   const rederived = await deriveCheckoutAmount({
-    basePaise: input.originalAmount,
+    basePaise: input.originalAmountPaise,
     buyerCountry: input.buyerCountry ?? "IN",
     gstRegime,
     serviceType: input.appointmentType
@@ -181,8 +183,8 @@ export async function readPendingCheckout(args: {
       id: true,
       paymentStatus: true,
       amountPaise: true,
-      originalAmount: true,
-      taxAmount: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       currency: true,
       buyerCountry: true,
       platformFeeBps: true,
@@ -195,7 +197,7 @@ export async function readPendingCheckout(args: {
           code: true,
           discountType: true,
           discountValue: true,
-          maxDiscount: true,
+          maxDiscountPaise: true,
           isActive: true,
           expiresAt: true,
           maxUses: true,
@@ -204,7 +206,7 @@ export async function readPendingCheckout(args: {
       },
       creditUsages: {
         select: {
-          amount: true,
+          amountPaise: true,
           credit: { select: { state: true, expiresAt: true } },
         },
       },
@@ -235,7 +237,7 @@ export async function readPendingCheckout(args: {
   const creditsPaise =
     payment.creditUsages.length > 0
       ? payment.creditUsages.reduce(
-          (sum, usage) => sum + Number(usage.amount),
+          (sum, usage) => sum + Number(usage.amountPaise),
           0,
         )
       : Number(payment.legs?.[0]?.amountPaise ?? 0);
@@ -243,13 +245,13 @@ export async function readPendingCheckout(args: {
     const isSpendable =
       usage.credit.state === "VESTED" &&
       (usage.credit.expiresAt === null || usage.credit.expiresAt > now);
-    return isSpendable ? sum + Number(usage.amount) : sum;
+    return isSpendable ? sum + Number(usage.amountPaise) : sum;
   }, 0);
   // amount = base − discount + GST − credits, so the discount is what is left.
   const discountPaise = Math.max(
     0,
-    payment.originalAmount +
-      payment.taxAmount -
+    payment.originalAmountPaise +
+      payment.taxAmountPaise -
       creditsPaise -
       payment.amountPaise,
   );
@@ -257,7 +259,7 @@ export async function readPendingCheckout(args: {
   const { currentTotalPaise, quoteStaleReason } = await resolveQuoteFreshness({
     paymentStatus: payment.paymentStatus,
     amountPaise: payment.amountPaise,
-    originalAmount: payment.originalAmount,
+    originalAmountPaise: payment.originalAmountPaise,
     buyerCountry: payment.buyerCountry,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),
     welcomeDiscountPaise: payment.welcomeDiscountPaise,
@@ -280,10 +282,10 @@ export async function readPendingCheckout(args: {
       a?.trial?.subscriptionPlan?.title ??
       "Your booking",
     currency: payment.currency,
-    basePaise: payment.originalAmount,
+    basePaise: payment.originalAmountPaise,
     discountPaise,
     discountCode: payment.discountCode?.code ?? null,
-    taxPaise: payment.taxAmount,
+    taxPaise: payment.taxAmountPaise,
     creditsPaise,
     totalPaise: payment.amountPaise,
     currentTotalPaise,

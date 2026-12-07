@@ -92,7 +92,7 @@ This is what makes the money system auditable. There is one place to read when y
 
 Redis is deliberately kept off this path. An incident on 2026-09-21 showed why: with locks on Redis, a fleet of eighteen targets spent roughly 430,000 of the account's 500,000 monthly commands on locking alone. The lock now costs zero commands.
 
-A killed invocation does leak its lease until the next run sweeps it, which is why the lease has a time-to-live — 15 minutes by default, 35 for the payout and reconcile family.
+A killed invocation does leak its lease until the next run sweeps it, which is why the lease has a time-to-live: whatever a job requests (15 minutes by default, 35 for the payout and reconcile family), every host holds it for at most 90 seconds and a live run renews it every 30 seconds.
 
 ### 7. Money is an integer number of paise, everywhere
 
@@ -166,7 +166,7 @@ Reconcilers come in exactly two families, and telling them apart is the fastest 
 
 **Vendor-boundary reconcilers** compare a local row against the one external system that gets to disagree with us. The local row says `PENDING`; Razorpay, Stream or Supabase Storage says otherwise; the reconciler adopts the vendor's answer. `reconcile-payment-status`, `reconcile-payout-status`, `handle-stuck-payouts`, `reconcile-disputes`, `reconcile-refunds`, `reconcile-orphaned-recordings`, `reconcile-document-storage` and `sweep-stuck-webhook-events` are all of this kind. Their correctness depends entirely on an external contract, which is exactly why application code cannot do the job.
 
-**Internal-cache reconcilers** re-derive a value that this system computed and cached, from the authoritative source that computed it. `reconcile-ledgers` is the largest of these: it walks about seventeen derivation families and compares the result against the cached copy, writing a reconciliation report. `BillingAccount.walletBalance` exists only as a cache for an atomic debit guard, and is asserted against the ledger's own wallet balance by this sweep.
+**Internal-cache reconcilers** re-derive a value that this system computed and cached, from the authoritative source that computed it. `reconcile-ledgers` is the largest of these: it walks about seventeen derivation families and compares the result against the cached copy, writing a reconciliation report. `BillingAccount.walletBalancePaise` exists only as a cache for an atomic debit guard, and is asserted against the ledger's own wallet balance by this sweep.
 
 Neither family re-verifies a database invariant. A reconciler that did so would be the third layer standing in for the second, which is the waste the enforcement model is designed to avoid.
 

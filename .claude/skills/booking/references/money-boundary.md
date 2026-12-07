@@ -94,12 +94,12 @@ second production call site: `createApprovalPaymentIntent`
 (`lib/payments/operations/approval-payment.ts`) mints an approval pay-link
 through the same function, so a consultant-minted pay-link charges the same
 GST a direct checkout would, instead of the plan's raw pre-tax price with
-`taxAmount` frozen at 0. `buyerCountry` comes from `detectBuyerCountry({
+`taxAmountPaise` frozen at 0. `buyerCountry` comes from `detectBuyerCountry({
 userCountry: buyer.country })` rather than a request header, because the mint
 runs inside the consultant's approval action, not the buyer's own request; no
 `discount` and no `useReferralCredits` are passed, so a pay-link is tax-only —
 discount codes and referral credits on the approval rail are a deliberate
-follow-up, not an oversight. `originalAmount` stays the pre-tax list price
+follow-up, not an oversight. `originalAmountPaise` stays the pre-tax list price
 (what earnings read as the consultant's base) and the CARD leg carries the
 taxed `amount`, matching the leg-sum identity checkout already keeps. A
 re-mint always re-derives; it never copies a prior mint's frozen figure.
@@ -126,7 +126,7 @@ tax-inclusive total. It returns `originalAmount`, `discountPaise`,
 `discountedAmount`, `taxAmount`, `taxRate`, `isZeroRated`, `taxedAmount`,
 `creditsApplied`, `amount`, `isInternational` and `tax`. Its helpers
 `computeDiscountPaise` (which multiplies before dividing, and throws outright on
-a negative `discountValue` or `maxDiscount`, since either would raise the price
+a negative `discountValue` or `maxDiscountPaise`, since either would raise the price
 above list) and `isCreditRedemptionEligible` are exported only so the parity
 suite can drive them; neither has a production call site outside the module, and
 neither should be reimplemented.

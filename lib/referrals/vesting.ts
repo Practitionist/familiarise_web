@@ -472,10 +472,10 @@ async function vestConsumerReferral(
       source: "REFERRAL_BONUS",
       state: "PENDING",
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   if (!credit) return voidReferral(tx, r.id, "MISSING_CREDIT", now);
-  const reward = credit.amount;
+  const reward = credit.amountPaise;
 
   // Lifetime, yearly and weekly caps in one conditional update on the code row.
   const keys = capKeys(now);
@@ -491,7 +491,7 @@ async function vestConsumerReferral(
     },
     data: {
       successfulReferrals: { increment: 1 },
-      totalEarned: { increment: reward },
+      totalEarnedPaise: { increment: reward },
       yearRewardPaise: { increment: reward },
       weekVests: { increment: 1 },
     },
@@ -909,8 +909,8 @@ async function expireOneCredit(
     select: {
       state: true,
       expiresAt: true,
-      remainingAmount: true,
-      usedAmount: true,
+      remainingAmountPaise: true,
+      usedAmountPaise: true,
       vestedAt: true,
     },
   });
@@ -920,13 +920,13 @@ async function expireOneCredit(
     where: {
       id: creditId,
       state: "VESTED",
-      remainingAmount: credit.remainingAmount,
-      usedAmount: credit.usedAmount,
+      remainingAmountPaise: credit.remainingAmountPaise,
+      usedAmountPaise: credit.usedAmountPaise,
     },
     data: { state: "EXPIRED" },
   });
   if (moved.count === 0) return null;
-  if (!credit.vestedAt || credit.remainingAmount <= 0) return 0;
+  if (!credit.vestedAt || credit.remainingAmountPaise <= 0) return 0;
   await postLedgerTxn(tx, {
     idempotencyKey: `referral-breakage:${creditId}`,
     kind: "REFERRAL_CREDIT",
@@ -935,14 +935,14 @@ async function expireOneCredit(
       {
         account: { kind: "REFERRAL_CREDIT_LIABILITY" },
         direction: "DEBIT",
-        amountPaise: credit.remainingAmount,
+        amountPaise: credit.remainingAmountPaise,
       },
       {
         account: { kind: "PLATFORM_PROMO" },
         direction: "CREDIT",
-        amountPaise: credit.remainingAmount,
+        amountPaise: credit.remainingAmountPaise,
       },
     ],
   });
-  return credit.remainingAmount;
+  return credit.remainingAmountPaise;
 }

@@ -45,20 +45,24 @@ const SEAT_SELECT = {
   appointmentId: true,
   removedByUserId: true,
   payment: {
-    select: { paymentIntent: true, amountPaise: true, originalAmount: true },
+    select: {
+      paymentIntent: true,
+      amountPaise: true,
+      originalAmountPaise: true,
+    },
   },
   appointment: {
     select: {
       webinar: {
         select: {
           id: true,
-          webinarPlan: { select: { id: true, title: true, price: true } },
+          webinarPlan: { select: { id: true, title: true, pricePaise: true } },
         },
       },
       class: {
         select: {
           id: true,
-          classPlan: { select: { id: true, title: true, price: true } },
+          classPlan: { select: { id: true, title: true, pricePaise: true } },
         },
       },
     },
@@ -95,9 +99,9 @@ function rejoinPathOf(seat: RemovedSeat): RejoinPath {
     isPriceFreePayment({
       paymentIntent: p.paymentIntent,
       amountPaise: Number(p.amountPaise),
-      listPricePaise: Number(p.originalAmount),
+      listPricePaise: Number(p.originalAmountPaise),
     }) &&
-    Number(plan?.price ?? 0) === 0
+    Number(plan?.pricePaise ?? 0) === 0
     ? "REGISTER"
     : "SUPPORT";
 }

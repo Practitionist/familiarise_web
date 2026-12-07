@@ -38,7 +38,7 @@ function toPaymentInput(
     legs: "legs" in p ? p.legs : undefined,
     refunds: p.refunds,
     amountPaise: p.amountPaise,
-    taxAmount: p.taxAmount,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     createdAt: p.createdAt,
     expiresAt: "expiresAt" in p ? p.expiresAt : null,
@@ -83,7 +83,7 @@ export function detailEntitlement(
 }
 
 type Money = bigint | number | string;
-type Priced = { price: Money; priceCurrency: string };
+type Priced = { pricePaise: Money; priceCurrency: string };
 type Requested = {
   status: string;
   requestedAt?: Date | string | null;
@@ -100,7 +100,7 @@ export type LifecycleRows = {
   trial?:
     | (Requested & {
         subscriptionPlan?: {
-          trialPriceInPaise: Money;
+          trialPricePaise: Money;
           priceCurrency: string;
         } | null;
       })
@@ -180,7 +180,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     const p = a.trial.subscriptionPlan;
     return p
       ? {
-          pricePaise: p.trialPriceInPaise ?? 0,
+          pricePaise: p.trialPricePaise ?? 0,
           currency: p.priceCurrency,
           sessions: 1,
         }
@@ -189,7 +189,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
   if (a.subscription?.subscriptionPlan) {
     const p = a.subscription.subscriptionPlan;
     return {
-      pricePaise: p.price,
+      pricePaise: p.pricePaise,
       currency: p.priceCurrency,
       // #1766 — the entitlement frozen at purchase, not today's plan.
       sessions: sessionsTotalOf({
@@ -203,7 +203,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
   return p
-    ? { pricePaise: p.price, currency: p.priceCurrency, sessions: 1 }
+    ? { pricePaise: p.pricePaise, currency: p.priceCurrency, sessions: 1 }
     : null;
 }
 

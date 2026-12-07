@@ -40,7 +40,7 @@ const db = {
     findMany: async () => [
       {
         id: "ba_1",
-        walletBalance: 500,
+        walletBalancePaise: 500,
         ownerOrgId: "org_1",
         currency: "INR",
       },

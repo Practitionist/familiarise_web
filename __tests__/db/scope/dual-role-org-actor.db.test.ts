@@ -92,7 +92,7 @@ describe("related-party bookings", () => {
     const strangerPlan = await prisma.consultationPlan.create({
       data: {
         title: "Not related",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: stranger.consultantProfileId,
       },
     });
@@ -149,7 +149,7 @@ describe("related-party bookings", () => {
         await prisma.payment.create({
           data: {
             amountPaise: BigInt(100_000),
-            originalAmount: BigInt(100_000),
+            originalAmountPaise: BigInt(100_000),
             paymentMethod: "WALLET",
             paymentIntent: `org_dbtier_${randomUUID()}`,
             paymentGateway: "RAZORPAY",

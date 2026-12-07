@@ -39,7 +39,7 @@ export async function readSeatPayments(
       paymentStatus: true,
       paymentIntent: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       currency: true,
       createdAt: true,
       refunds: {
@@ -56,7 +56,7 @@ export async function readSeatPayments(
     priceFree: isPriceFreePayment({
       paymentIntent: p.paymentIntent,
       amountPaise: Number(p.amountPaise),
-      listPricePaise: Number(p.originalAmount),
+      listPricePaise: Number(p.originalAmountPaise),
     }),
   }));
 }

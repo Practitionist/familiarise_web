@@ -183,7 +183,7 @@ describe("an incident after the plan was settled", () => {
     const plan = await prisma.classPlan.create({
       data: {
         title: `Database tier class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(10_000),
+        pricePaise: BigInt(10_000),
         totalSessions: 10,
         consultantProfileId: host.consultantProfileId,
       },
@@ -210,7 +210,7 @@ describe("an incident after the plan was settled", () => {
       const payment = await prisma.payment.create({
         data: {
           amountPaise: BigInt(10_000),
-          originalAmount: BigInt(10_000),
+          originalAmountPaise: BigInt(10_000),
           paymentMethod: "card",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",

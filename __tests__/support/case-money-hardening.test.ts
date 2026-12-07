@@ -131,7 +131,7 @@ jest.mock("../../lib/prisma", () => {
     user: { count: jest.fn(async () => mockStore.admins) },
     referralCreditUsage: {
       aggregate: jest.fn(async () => ({
-        _sum: { amount: mockStore.creditUsedPaise },
+        _sum: { amountPaise: mockStore.creditUsedPaise },
       })),
     },
     $transaction: jest.fn(),
@@ -224,7 +224,7 @@ beforeEach(() => {
   mockStore.payment = {
     id: "pay-1",
     amountPaise: 1_000_000,
-    originalAmount: 1_000_000,
+    originalAmountPaise: 1_000_000,
     paymentIntent: "pi_1",
     paymentStatus: "SUCCEEDED",
     refunds: [],
@@ -324,9 +324,9 @@ describe("bounded staff refunds", () => {
     mockStore.payment = {
       ...mockStore.payment,
       amountPaise: 0,
-      originalAmount: 600_000,
+      originalAmountPaise: 600_000,
       paymentIntent: "free_1",
-      creditUsages: [{ amount: 600_000 }],
+      creditUsages: [{ amountPaise: 600_000 }],
     };
     mockStore.recommendations = [
       recommendation({ amountPaise: 0, payment: { paymentIntent: "free_1" } }),
@@ -745,7 +745,7 @@ describe("refund execution correctness", () => {
     mockStore.payment = {
       ...mockStore.payment,
       amountPaise: 0,
-      originalAmount: 500_000,
+      originalAmountPaise: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
     };
@@ -797,7 +797,7 @@ describe("refund execution correctness", () => {
     mockStore.payment = {
       ...mockStore.payment,
       amountPaise: 0,
-      originalAmount: 500_000,
+      originalAmountPaise: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
     };
@@ -824,7 +824,7 @@ describe("refund execution correctness", () => {
     mockStore.payment = {
       ...mockStore.payment,
       amountPaise: 0,
-      originalAmount: 500_000,
+      originalAmountPaise: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
     };
@@ -871,7 +871,7 @@ describe("refund execution correctness", () => {
     mockStore.payment = {
       ...mockStore.payment,
       amountPaise: 0,
-      originalAmount: 500_000,
+      originalAmountPaise: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
       refunds: [{ amountPaise: 0, status: "SUCCEEDED" }],
@@ -896,7 +896,7 @@ describe("refund execution correctness", () => {
     mockStore.payment = {
       ...mockStore.payment,
       amountPaise: 0,
-      originalAmount: 0,
+      originalAmountPaise: 0,
       paymentIntent: "free_seat",
       creditUsages: [],
     };

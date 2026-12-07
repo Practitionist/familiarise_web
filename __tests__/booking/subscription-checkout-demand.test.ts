@@ -29,7 +29,7 @@ const demandRoom = assertSubscriptionDemandRoom as jest.Mock;
 const START = new Date(Date.now() + 9 * 24 * 3600_000);
 const plan = {
   id: "plan-1",
-  price: 300_000,
+  pricePaise: 300_000,
   priceCurrency: "INR",
   sessionsPerWeek: 3,
   sessionDurationInHours: 1,

@@ -77,7 +77,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   tx.subscriptionPlan.findUnique.mockResolvedValue({
     id: "plan-1",
-    price: 299_047,
+    pricePaise: 299_047,
     priceCurrency: "INR",
     archivedAt: null,
     visibility: "PUBLIC",
@@ -95,7 +95,7 @@ beforeEach(() => {
   tx.payment.findMany.mockResolvedValue([]);
   tx.referralCredit.findMany.mockResolvedValue([]);
   tx.referralCreditUsage.aggregate.mockResolvedValue({
-    _sum: { amount: null },
+    _sum: { amountPaise: null },
   });
   tx.platformFeeSchedule.findFirst.mockResolvedValue({
     id: "fs-1",
@@ -110,7 +110,9 @@ beforeEach(() => {
 
 it("prices a start-now reload with credits like the first tab, so the open order is reused", async () => {
   const withCredits = { ...input, useReferralCredits: true };
-  tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
+  tx.referralCredit.findMany.mockResolvedValue([
+    { remainingAmountPaise: 20_000 },
+  ]);
   const first = await calculateAmountAndValidate(withCredits, "buyer");
   expect(first.creditsApplied).toBe(20_000);
 
@@ -119,7 +121,7 @@ it("prices a start-now reload with credits like the first tab, so the open order
   tx.referralCredit.findMany.mockResolvedValue([]);
   tx.payment.findMany.mockResolvedValue([held]);
   tx.referralCreditUsage.aggregate.mockResolvedValue({
-    _sum: { amount: BigInt(20_000) },
+    _sum: { amountPaise: BigInt(20_000) },
   });
   const reload = await calculateAmountAndValidate(withCredits, "buyer");
   expect(reload.amount).toBe(first.amount);
@@ -151,7 +153,7 @@ it("does not count or supersede a start-now order for a checkout with a chosen l
   };
   tx.payment.findMany.mockResolvedValue([openOrder(279_047)]);
   tx.referralCreditUsage.aggregate.mockResolvedValue({
-    _sum: { amount: BigInt(20_000) },
+    _sum: { amountPaise: BigInt(20_000) },
   });
   const priced = await calculateAmountAndValidate(later, "buyer");
   expect(priced.creditsApplied).toBe(0);
@@ -181,7 +183,7 @@ it("does not let the buyer's own open order exhaust a one-use code; another buye
     currentUses: 1,
     discountType: "PERCENTAGE",
     discountValue: 10,
-    maxDiscount: null,
+    maxDiscountPaise: null,
     currency: null,
   });
   const withCode = { ...input, discountCode: "once" };

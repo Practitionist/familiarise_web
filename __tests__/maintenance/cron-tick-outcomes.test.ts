@@ -353,6 +353,69 @@ describe("ticker execution outcomes", () => {
     expect(dispatched).toHaveLength(due.length);
   });
 
+  it("drill (e): an unreadable fleet switch still runs the tick, logs it and counts it in the summary", async () => {
+    process.env = {
+      ...process.env,
+      UPSTASH_REDIS_REST_URL: "https://redis.test",
+      UPSTASH_REDIS_REST_TOKEN: "tok",
+    };
+    const dispatched: string[] = [];
+    const fetchImpl = jest.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.host === "redis.test") {
+        return new Response(JSON.stringify({ error: "ERR" }), { status: 502 });
+      }
+      if (url.pathname.startsWith("/api/cleanup/")) {
+        dispatched.push(url.pathname.split("/").pop() ?? "");
+      }
+      return new Response("{}", {
+        status: url.pathname.includes("-background") ? 202 : 200,
+      });
+    });
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const body = await (
+      await load(fetchImpl).default(new Request("https://tick.test"))
+    ).json();
+
+    expect(body.fleetSwitch).toBe("unreadable");
+    expect(body.skipped).toBeUndefined();
+    expect(dispatched.length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalledWith(
+      JSON.stringify({
+        event: "cron-tick-fleet-switch-unreadable",
+        reason: "http",
+        status: 502,
+      }),
+    );
+  });
+
+  it("stands down and records a read switch when the key names another value", async () => {
+    process.env = {
+      ...process.env,
+      UPSTASH_REDIS_REST_URL: "https://redis.test",
+      UPSTASH_REDIS_REST_TOKEN: "tok",
+    };
+    const fetchImpl = jest.fn(async (input: string | URL | Request) =>
+      String(input).includes("redis.test")
+        ? new Response(JSON.stringify({ result: "paused-prelaunch" }))
+        : new Response("{}"),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+
+    const body = await (
+      await load(fetchImpl).default(new Request("https://tick.test"))
+    ).json();
+
+    expect(body).toEqual({
+      skipped: true,
+      otherPlatform: "paused-prelaunch",
+      fleetSwitch: "read",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the first failure when the retry meets the crashed call's lease", async () => {
     // A repeat tick of the hour, so the failure skips the Sentry alert path.
     jest.setSystemTime(new Date("2026-10-22T06:30:00Z"));
@@ -435,6 +498,7 @@ describe("ticker execution outcomes", () => {
       expect(payload.level).toBe("error");
       expect(payload.error).toMatch(/CRON_SECRET is not set/);
       expect(payload.pendingAgesUnknown).toBe(true);
+      expect(payload.fleetSwitch).toBe("unreadable");
     });
   });
 });

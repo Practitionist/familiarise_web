@@ -101,13 +101,13 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
    ```js
    await fetch("/api/plans/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" },
      body: JSON.stringify({ title: "qa-S-12 Two-month track", description: "qa-S-12 months fixture for QA",
-       durationInMonths: 2, durationInWeeks: null, price: 900000, sessionsPerWeek: 2, sessionDurationInHours: 1.5,
-       trialEnabled: true, trialDurationMinutes: 30, trialPriceInPaise: 10000,
+       durationInMonths: 2, durationInWeeks: null, pricePaise: 900000, sessionsPerWeek: 2, sessionDurationInHours: 1.5,
+       trialEnabled: true, trialDurationMinutes: 30, trialPricePaise: 10000,
        language: "English", level: "BEGINNER", topics: ["qa"], learningOutcomes: ["qa outcome"], status: "PUBLISHED" }) })
      .then(r => r.json().then(b => ({ status: r.status, b })));
    ```
 
-   The API takes paise (`price: 900000` = ₹9,000). If Zod refuses a field (level vocabulary, outcome shape), fix the field from the error and retry; record what you changed.
+   The API takes paise (`pricePaise: 900000` = ₹9,000). If Zod refuses a field (level vocabulary, outcome shape), fix the field from the error and retry; record what you changed.
 
 3. Open the plan in the editor (`…/offerings/subscription/[id]/edit`).
 

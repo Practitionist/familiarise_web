@@ -89,7 +89,8 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
   const charged = Number(payment.amountPaise);
   expect(cap).toBeGreaterThan(0);
   expect(
-    Number(payment.originalAmount) - (charged - Number(payment.taxAmount)),
+    Number(payment.originalAmountPaise) -
+      (charged - Number(payment.taxAmountPaise)),
   ).toBe(cap);
   expect(charged).toBeGreaterThan(0);
   expect(payment.paymentStatus).toBe("PENDING");
@@ -109,7 +110,7 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Free consultation",
-      price: BigInt(0),
+      pricePaise: BigInt(0),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },

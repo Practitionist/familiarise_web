@@ -14,8 +14,8 @@ export type PriorIntent = {
   paymentIntent: string;
   gatewayPaymentId: string | null;
   amountPaise: number;
-  originalAmount: number;
-  taxAmount: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   currency: Currency;
   paymentGateway: PaymentGateway;
   /** Copied so a late capture on the tombstone keeps the regime it was priced under. */
@@ -34,8 +34,8 @@ export async function tombstonePriorIntent(
   const tombstone = await tx.payment.create({
     data: {
       amountPaise: prior.amountPaise,
-      originalAmount: prior.originalAmount,
-      taxAmount: prior.taxAmount,
+      originalAmountPaise: prior.originalAmountPaise,
+      taxAmountPaise: prior.taxAmountPaise,
       gstRegime: prior.gstRegime,
       currency: prior.currency,
       paymentMethod: "CARD",

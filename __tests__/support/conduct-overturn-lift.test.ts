@@ -102,10 +102,10 @@ describe("what the overturn notice promises", () => {
           payment: {
             paymentIntent: "free_1",
             amountPaise: 0,
-            originalAmount: 0,
+            originalAmountPaise: 0,
           },
           appointment: {
-            webinar: { webinarPlan: { price: opts.eventPricePaise ?? 0 } },
+            webinar: { webinarPlan: { pricePaise: opts.eventPricePaise ?? 0 } },
             class: null,
           },
         }),

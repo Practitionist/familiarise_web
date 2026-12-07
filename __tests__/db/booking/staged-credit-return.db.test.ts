@@ -51,8 +51,8 @@ async function creditPayment(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(0),
-      originalAmount: BigInt(credit - taxPaise),
-      taxAmount: BigInt(taxPaise),
+      originalAmountPaise: BigInt(credit - taxPaise),
+      taxAmountPaise: BigInt(taxPaise),
       paymentMethod: "credits",
       paymentIntent: `free_${Date.now()}_${randomUUID().slice(0, 8)}`,
       paymentGateway: "RAZORPAY",
@@ -70,10 +70,10 @@ async function creditPayment(
   const row = await prisma.referralCredit.create({
     data: {
       userId,
-      amount: BigInt(credit),
+      amountPaise: BigInt(credit),
       source: "COMPENSATION",
-      usedAmount: BigInt(credit),
-      remainingAmount: BigInt(0),
+      usedAmountPaise: BigInt(credit),
+      remainingAmountPaise: BigInt(0),
       expiresAt: new Date(Date.now() + (expired ? -1 : 300) * DAY_MS),
       state: "VESTED",
       vestedAt: boughtAt,
@@ -84,8 +84,8 @@ async function creditPayment(
     data: {
       creditId: row.id,
       paymentId: payment.id,
-      amount: BigInt(credit),
-      originalAmount: BigInt(credit),
+      amountPaise: BigInt(credit),
+      originalAmountPaise: BigInt(credit),
       createdAt: boughtAt,
     },
     select: { id: true },
@@ -253,11 +253,11 @@ it("a seat paid by card is refused, with nothing written", async () => {
 async function creditOf(paymentId: string) {
   const usage = await prisma.referralCreditUsage.findMany({
     where: { paymentId },
-    select: { amount: true, restoredAmount: true },
+    select: { amountPaise: true, restoredAmountPaise: true },
   });
   return {
-    consumed: usage.reduce((sum, u) => sum + Number(u.amount), 0),
-    restored: usage.reduce((sum, u) => sum + Number(u.restoredAmount), 0),
+    consumed: usage.reduce((sum, u) => sum + Number(u.amountPaise), 0),
+    restored: usage.reduce((sum, u) => sum + Number(u.restoredAmountPaise), 0),
   };
 }
 
@@ -325,7 +325,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Database tier plan",
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       totalSessions: 3,
       sessionsPerWeek: 1,
       durationInMonths: 1,

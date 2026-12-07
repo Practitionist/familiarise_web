@@ -55,7 +55,7 @@ At most one leg of each source exists per payment (`@@unique([paymentId, source]
 | `INVOICE_ACCRUAL_REVERSAL`         | The refund cascade on a still-unbilled accrual                             | The original sibling's `sourceRef`                             | none; the refund journal carries it  |
 | `OVERAGE_INVOICE_ACCRUAL_REVERSAL` | The same, for the overage accrual                                          | The original sibling's `sourceRef`                             | none                                 |
 
-`resolveBookingJournalDebits` (`lib/payments/payouts/earnings-service.ts`) sums the legs by source and emits one debit per non-zero bucket, then adds a `DISCOUNT` debit for any gap between list price plus tax and the funding debits. A licensed booking's `taxAmount` is 0, because the licence invoice books the GST.
+`resolveBookingJournalDebits` (`lib/payments/payouts/earnings-service.ts`) sums the legs by source and emits one debit per non-zero bucket, then adds a `DISCOUNT` debit for any gap between list price plus tax and the funding debits. A licensed booking's `taxAmountPaise` is 0, because the licence invoice books the GST.
 
 ```mermaid
 flowchart LR

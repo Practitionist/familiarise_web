@@ -39,8 +39,8 @@ function dn<K extends string>(field: K) {
 export const moneyResultExtensions = {
   supportFinancialRecommendation: { amountPaise: f("amountPaise") },
   billingAccount: {
-    walletBalance: fn("walletBalance"),
-    creditLimit: fn("creditLimit"),
+    walletBalancePaise: fn("walletBalancePaise"),
+    creditLimitPaise: fn("creditLimitPaise"),
     minBalancePaise: fn("minBalancePaise"),
   },
   billingSubscription: {
@@ -105,15 +105,15 @@ export const moneyResultExtensions = {
     debitPaise: f("debitPaise"),
     creditPaise: f("creditPaise"),
   },
-  consultationPlan: { price: f("price") },
+  consultationPlan: { pricePaise: f("pricePaise") },
   consultation: { agreedPricePaise: fn("agreedPricePaise") },
   trial: { agreedPricePaise: fn("agreedPricePaise") },
   subscriptionPlan: {
-    price: f("price"),
-    trialPriceInPaise: f("trialPriceInPaise"),
+    pricePaise: f("pricePaise"),
+    trialPricePaise: f("trialPricePaise"),
   },
-  webinarPlan: { price: f("price") },
-  classPlan: { price: f("price") },
+  webinarPlan: { pricePaise: f("pricePaise") },
+  classPlan: { pricePaise: f("pricePaise") },
   recording: {
     fileSize: fn("fileSize"),
     // #366 marketplace — nullable sale price (set only when listed).
@@ -127,8 +127,8 @@ export const moneyResultExtensions = {
   digitalProductPurchase: { amountPaise: f("amountPaise") },
   payment: {
     amountPaise: f("amountPaise"),
-    originalAmount: f("originalAmount"),
-    taxAmount: f("taxAmount"),
+    originalAmountPaise: f("originalAmountPaise"),
+    taxAmountPaise: f("taxAmountPaise"),
     welcomeDiscountPaise: fn("welcomeDiscountPaise"),
     refundOwedPaise: fn("refundOwedPaise"),
     exchangeRateAtCheckout: dn("exchangeRateAtCheckout"),
@@ -191,7 +191,7 @@ export const moneyResultExtensions = {
     totalPaise: f("totalPaise"),
   },
   tdsAdjustment: { amountPaise: f("amountPaise") },
-  discountCode: { maxDiscount: fn("maxDiscount") },
+  discountCode: { maxDiscountPaise: fn("maxDiscountPaise") },
   referralProgramConfig: {
     monthlyBudgetPaise: f("monthlyBudgetPaise"),
     currentMonthSpentPaise: f("currentMonthSpentPaise"),
@@ -202,27 +202,27 @@ export const moneyResultExtensions = {
     expertReferralBudgetPaise: f("expertReferralBudgetPaise"),
   },
   platformPricingConfig: {
-    minTrialPriceInPaise: f("minTrialPriceInPaise"),
+    minTrialPricePaise: f("minTrialPricePaise"),
   },
   referralCode: {
-    referrerReward: fn("referrerReward"),
-    refereeReward: fn("refereeReward"),
-    totalEarned: f("totalEarned"),
+    referrerRewardPaise: fn("referrerRewardPaise"),
+    refereeRewardPaise: fn("refereeRewardPaise"),
+    totalEarnedPaise: f("totalEarnedPaise"),
     yearRewardPaise: f("yearRewardPaise"),
   },
   referral: {
-    referrerRewardAmount: fn("referrerRewardAmount"),
-    refereeRewardAmount: fn("refereeRewardAmount"),
+    referrerRewardAmountPaise: fn("referrerRewardAmountPaise"),
+    refereeRewardAmountPaise: fn("refereeRewardAmountPaise"),
   },
   referralCredit: {
-    amount: f("amount"),
-    usedAmount: f("usedAmount"),
-    remainingAmount: f("remainingAmount"),
+    amountPaise: f("amountPaise"),
+    usedAmountPaise: f("usedAmountPaise"),
+    remainingAmountPaise: f("remainingAmountPaise"),
   },
   referralCreditUsage: {
-    amount: f("amount"),
-    originalAmount: f("originalAmount"),
-    restoredAmount: f("restoredAmount"),
+    amountPaise: f("amountPaise"),
+    originalAmountPaise: f("originalAmountPaise"),
+    restoredAmountPaise: f("restoredAmountPaise"),
   },
   orgDataExportJob: { fileSizeBytes: fn("fileSizeBytes") },
   orgDataExportArtifact: { fileSizeBytes: fn("fileSizeBytes") },

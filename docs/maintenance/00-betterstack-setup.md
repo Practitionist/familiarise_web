@@ -69,6 +69,8 @@ Monitors check your URLs on a schedule and alert you when they go down.
    - **Alert via**: Email
 3. Click **"Create monitor"**
 
+> **What this monitor pages on.** `/api/health` is the readiness route: it answers **503** when the database probe fails, so this monitor pages on a database outage. A Redis-only fault answers 200 with `"status": "degraded"` and `redis.status` in the body, because jobs and the edge fall back without Redis; it does not page. The container `HEALTHCHECK` probes the separate liveness route `/api/health/live`, which reads no dependency. A healthy answer is cached for 30 seconds and never served stale, so a check made more than 30 seconds after the database fails gets the 503. Paging takes longer than that: the monitor checks every 3 minutes and waits its 1-minute confirmation period, so an outage can page a few minutes after it starts. See [the decision record](../decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md).
+
 > **Why 60s / 1 minute on this monitor (#1557).** This route runs in the
 > Next.js server handler, and a brand-new instance of that handler blocks its
 > event loop for 24–39 s before doing any work (#1124, platform-side, open).
@@ -241,6 +243,8 @@ Expected response:
   "timestamp": "2026-02-22T10:00:00.000Z"
 }
 ```
+
+The status code is 200 while the database answers and 503 when it does not; the body is the same shape either way. `curl -s -o /dev/null -w '%{http_code}' https://familiarisenow.com/api/health/live` should print 200 whenever the process runs, whatever the database does.
 
 If `betterstack.configured` is `false`, the `BETTERSTACK_API_KEY` env var is missing.
 If `betterstack.reachable` is `false`, the API key is wrong or BetterStack is unreachable.

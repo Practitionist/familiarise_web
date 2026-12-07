@@ -52,6 +52,10 @@ import {
   offProductionDeploy,
 } from "../../lib/cron/deploy-context";
 import {
+  ACTIVE_PLATFORM_KEY,
+  type FleetSwitchRead as FleetSwitch,
+} from "../../lib/cron/fleet-switch";
+import {
   emitTelemetryLog,
   pendingAgesSchema,
   type PendingAges,
@@ -82,7 +86,11 @@ interface TickBody {
   /** Queue gauges sampled by the finish report, with their sample time; absent when unknown. */
   oldestPendingAgeS?: PendingAges;
   pendingAgesSampledAt?: string;
+  /** How this tick read `ops:active_cron_platform`; `unreadable` ran the fleet by failing open. */
+  fleetSwitch: FleetSwitch;
 }
+
+type FleetSwitchRead = { platform: string | null; fleetSwitch: FleetSwitch };
 
 /**
  * #1686 — the HTTP status a tick answers, exported so a test can pin it.
@@ -546,25 +554,38 @@ async function sendCheckIn(
   }
 }
 
-const ACTIVE_PLATFORM_KEY = "ops:active_cron_platform";
 const THIS_PLATFORM = "netlify";
 const ACTIVE_PLATFORM_TIMEOUT_MS = 1_000;
 const activePlatformReply = z.object({ result: z.string().nullable() });
 
+type FleetSwitchUnreadable =
+  | { reason: "missing-credentials" | "timeout" | "unreadable" }
+  | { reason: "http"; status: number };
+
+/** One structured line per tick whose switch read failed open, so a bypassed pause is visible. */
+function fleetSwitchUnreadable(detail: FleetSwitchUnreadable): FleetSwitchRead {
+  console.warn(
+    JSON.stringify({ event: "cron-tick-fleet-switch-unreadable", ...detail }),
+  );
+  return { platform: null, fleetSwitch: "unreadable" };
+}
+
 /**
- * The platform that owns the fleet when it is not this one, else null. One
- * Upstash REST GET per tick; an absent key, missing credentials, a timeout, an
- * error or an unreadable reply all mean "run", because Netlify is the active
- * host unless the key says otherwise.
+ * The platform that owns the fleet when it is not this one, else null, and how
+ * the key was read. One Upstash REST GET per tick; an absent key, missing
+ * credentials, a timeout, an error or an unreadable reply all mean "run",
+ * because Netlify is the active host unless the key says otherwise.
  */
 export async function otherActivePlatform(
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch,
-): Promise<string | null> {
+): Promise<FleetSwitchRead> {
   const token = env.UPSTASH_REDIS_REST_TOKEN;
   let base = env.UPSTASH_REDIS_REST_URL ?? "";
   while (base.endsWith("/")) base = base.slice(0, -1);
-  if (!base || !token) return null;
+  if (!base || !token) {
+    return fleetSwitchUnreadable({ reason: "missing-credentials" });
+  }
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
@@ -578,13 +599,21 @@ export async function otherActivePlatform(
         signal: controller.signal,
       },
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return fleetSwitchUnreadable({ reason: "http", status: res.status });
+    }
     const parsed = activePlatformReply.safeParse(await res.json());
-    if (!parsed.success) return null;
+    if (!parsed.success) return fleetSwitchUnreadable({ reason: "unreadable" });
     const platform = parsed.data.result;
-    return platform === null || platform === THIS_PLATFORM ? null : platform;
+    if (platform === null) return { platform: null, fleetSwitch: "absent" };
+    return {
+      platform: platform === THIS_PLATFORM ? null : platform,
+      fleetSwitch: "read",
+    };
   } catch {
-    return null;
+    return fleetSwitchUnreadable({
+      reason: controller.signal.aborted ? "timeout" : "unreadable",
+    });
   } finally {
     clearTimeout(timer);
   }
@@ -785,12 +814,17 @@ export default async function cronTick(
   const slot = slotOf(started);
   const skewMs = started - slot.getTime();
   const tickId = tickIdForSlot(slot);
-  const otherPlatform = await otherActivePlatform();
+  const { platform: otherPlatform, fleetSwitch } = await otherActivePlatform();
   if (otherPlatform !== null) {
     console.log(
-      JSON.stringify({ event: "cron-tick", skipped: true, otherPlatform }),
+      JSON.stringify({
+        event: "cron-tick",
+        skipped: true,
+        otherPlatform,
+        fleetSwitch,
+      }),
     );
-    return jsonResponse({ skipped: true, otherPlatform }, 200);
+    return jsonResponse({ skipped: true, otherPlatform, fleetSwitch }, 200);
   }
 
   const secret = process.env.CRON_SECRET;
@@ -815,6 +849,7 @@ export default async function cronTick(
           skippedIdle: [],
           deferred: [],
           durationMs: Date.now() - started,
+          fleetSwitch,
         },
         error,
       ),
@@ -946,6 +981,7 @@ export default async function cronTick(
           pendingAgesSampledAt: sample.sampledAt,
         }
       : {}),
+    fleetSwitch,
   };
   console.log(JSON.stringify(body));
   // Check-in and alert waiting share the remaining ticker budget; aborts do not cancel target work.
@@ -985,6 +1021,7 @@ async function emitTickSummary(body: TickBody, error?: string): Promise<void> {
       skippedIdleCount: body.skippedIdle.length,
       pendingAgesUnknown: body.oldestPendingAgeS === undefined,
       deferred: body.deferred,
+      fleetSwitch: body.fleetSwitch,
       ...(body.oldestPendingAgeS && body.pendingAgesSampledAt
         ? {
             oldestPendingAgeS: body.oldestPendingAgeS,

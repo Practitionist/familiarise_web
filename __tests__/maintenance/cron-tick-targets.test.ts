@@ -62,6 +62,7 @@ function loadTicker(): Ticker {
     setTimeout,
     clearTimeout,
     AbortController,
+    console,
   });
   return mod.exports;
 }
@@ -651,41 +652,88 @@ describe("cron-tick fleet gate (ops:active_cron_platform)", () => {
       async (_url: string | URL | Request, _init?: RequestInit) =>
         new Response(JSON.stringify(body), { status }),
     );
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+  const unreadableLines = () =>
+    warn.mock.calls.map(([line]) => JSON.parse(String(line)));
 
-  it("runs when the key is absent", async () => {
+  it("runs when the key is absent, and says so", async () => {
     const fetchImpl = replying({ result: null });
-    await expect(otherActivePlatform(env, fetchImpl)).resolves.toBeNull();
+    await expect(otherActivePlatform(env, fetchImpl)).resolves.toEqual({
+      platform: null,
+      fleetSwitch: "absent",
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0][0]).toBe(
       "https://redis.test/get/ops%3Aactive_cron_platform",
     );
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("runs when the key says netlify", async () => {
     await expect(
       otherActivePlatform(env, replying({ result: "netlify" })),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ platform: null, fleetSwitch: "read" });
   });
 
-  it("skips and names the platform when the key says another host", async () => {
+  it("skips and names the platform when the key says another value", async () => {
     await expect(
-      otherActivePlatform(env, replying({ result: "vercel" })),
-    ).resolves.toBe("vercel");
+      otherActivePlatform(env, replying({ result: "paused-prelaunch" })),
+    ).resolves.toEqual({ platform: "paused-prelaunch", fleetSwitch: "read" });
   });
 
-  it("fails open on a fetch error, an error status, a malformed reply and missing credentials", async () => {
+  it("fails open on every unreadable read and logs one line naming why", async () => {
+    const unreadable = { platform: null, fleetSwitch: "unreadable" };
     const rejecting = jest.fn(async () => {
       throw new Error("network down");
     });
-    await expect(otherActivePlatform(env, rejecting)).resolves.toBeNull();
+    await expect(otherActivePlatform(env, rejecting)).resolves.toEqual(
+      unreadable,
+    );
     await expect(
       otherActivePlatform(env, replying({ error: "ERR" }, 500)),
-    ).resolves.toBeNull();
+    ).resolves.toEqual(unreadable);
     await expect(
       otherActivePlatform(env, replying({ result: 7 })),
-    ).resolves.toBeNull();
+    ).resolves.toEqual(unreadable);
     const unused = replying({ result: "vercel" });
-    await expect(otherActivePlatform({}, unused)).resolves.toBeNull();
+    await expect(otherActivePlatform({}, unused)).resolves.toEqual(unreadable);
     expect(unused).not.toHaveBeenCalled();
+
+    expect(unreadableLines()).toEqual([
+      { event: "cron-tick-fleet-switch-unreadable", reason: "unreadable" },
+      {
+        event: "cron-tick-fleet-switch-unreadable",
+        reason: "http",
+        status: 500,
+      },
+      { event: "cron-tick-fleet-switch-unreadable", reason: "unreadable" },
+      {
+        event: "cron-tick-fleet-switch-unreadable",
+        reason: "missing-credentials",
+      },
+    ]);
+  });
+
+  it("names a read that outlives its one-second budget a timeout", async () => {
+    // The ticker holds the real timer functions it was loaded with.
+    const hanging = jest.fn(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new Error("aborted")),
+          );
+        }),
+    );
+    await expect(otherActivePlatform(env, hanging)).resolves.toEqual({
+      platform: null,
+      fleetSwitch: "unreadable",
+    });
+    expect(unreadableLines()).toEqual([
+      { event: "cron-tick-fleet-switch-unreadable", reason: "timeout" },
+    ]);
   });
 });

@@ -116,16 +116,16 @@ export async function createPayments(users: UserWithProfiles[]) {
       let description = "";
 
       if (appointment.consultation?.consultationPlan) {
-        amount = appointment.consultation.consultationPlan.price;
+        amount = appointment.consultation.consultationPlan.pricePaise;
         description = `Payment for Consultation: ${appointment.consultation.consultationPlan.title}`;
       } else if (appointment.subscription?.subscriptionPlan) {
-        amount = appointment.subscription.subscriptionPlan.price;
+        amount = appointment.subscription.subscriptionPlan.pricePaise;
         description = `Payment for Subscription: ${appointment.subscription.subscriptionPlan.title}`;
       } else if (appointment.webinar?.webinarPlan) {
-        amount = appointment.webinar.webinarPlan.price;
+        amount = appointment.webinar.webinarPlan.pricePaise;
         description = `Payment for Webinar: ${appointment.webinar.webinarPlan.title}`;
       } else if (appointment.class?.classPlan) {
-        amount = appointment.class.classPlan.price;
+        amount = appointment.class.classPlan.pricePaise;
         description = `Payment for Class: ${appointment.class.classPlan.title}`;
       }
 
@@ -154,7 +154,7 @@ export async function createPayments(users: UserWithProfiles[]) {
       const paymentData: Prisma.PaymentCreateInput = {
         user: { connect: { id: userId } },
         amountPaise: finalAmount,
-        originalAmount: amount,
+        originalAmountPaise: amount,
         // INR, like every real payment. This used to pick a random foreign
         // currency, which is why 386 of 397 seeded payments were non-INR while
         // no plan has ever been priced in anything but INR. Dashboards then

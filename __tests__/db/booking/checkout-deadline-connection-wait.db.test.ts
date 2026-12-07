@@ -109,14 +109,14 @@ beforeEach(() => {
   Object.assign(commitWrites, { conflictFirst: false, written: [] });
 });
 
-const walletBalance = async (billingAccountId: string) =>
+const walletBalancePaise = async (billingAccountId: string) =>
   Number(
     (
       await prisma.billingAccount.findUniqueOrThrow({
         where: { id: billingAccountId },
-        select: { walletBalance: true },
+        select: { walletBalancePaise: true },
       })
-    ).walletBalance,
+    ).walletBalancePaise,
   );
 
 it("a ₹1,500 wallet booking whose connection arrives past the deadline answers the busy retry and debits nothing; its retry books once", async () => {
@@ -125,7 +125,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   const plan = await seedConsultationPlan(host, "Wallet consultation");
   await prisma.consultationPlan.update({
     where: { id: plan.id },
-    data: { price: BigInt(150_000) },
+    data: { pricePaise: BigInt(150_000) },
   });
   const buyer = await seedBuyer();
   const { orgId, billingAccountId } = await seedWalletMember(
@@ -157,7 +157,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
     retryAfter: 5,
   });
   expect(mockClock.attempts).toBe(1);
-  expect(await walletBalance(billingAccountId)).toBe(1_000_000);
+  expect(await walletBalancePaise(billingAccountId)).toBe(1_000_000);
   expect(await prisma.payment.count({ where: { userId: buyer.userId } })).toBe(
     0,
   );
@@ -181,7 +181,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
     paymentStatus: "SUCCEEDED",
     clientIdempotencyKey: body.clientIdempotencyKey,
   });
-  expect(await walletBalance(billingAccountId)).toBe(
+  expect(await walletBalancePaise(billingAccountId)).toBe(
     1_000_000 - payments[0].amountPaise,
   );
   expect(await rostered()).toBe(1);

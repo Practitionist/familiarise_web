@@ -9,6 +9,7 @@
  */
 
 import { z } from "zod";
+import { fleetSwitchReadSchema } from "@/lib/cron/fleet-switch";
 import { ENTITY_ID_PATTERN } from "@/lib/observability/entity-id";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 
@@ -68,6 +69,7 @@ const telemetryEventSchema = z
       .optional(),
     skippedIdleCount: count.optional(),
     deferred: targetNames.optional(),
+    fleetSwitch: fleetSwitchReadSchema.optional(),
     error: z.string().max(MESSAGE_MAX_CHARS).optional(),
     oldestPendingAgeS: pendingAgesSchema.optional(),
     pendingAgesSampledAt: z.string().datetime().optional(),

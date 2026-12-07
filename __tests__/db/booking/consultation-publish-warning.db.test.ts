@@ -42,7 +42,7 @@ const planBody = (host: SeededHost, status: "PUBLISHED" | "DRAFT") => ({
   title: "Career strategy session",
   description: "A focused conversation about your next career move.",
   durationInHours: 2,
-  price: 300_000,
+  pricePaise: 300_000,
   language: "English",
   topics: ["Career planning"],
   learningOutcomes: ["A written plan for the next quarter"],

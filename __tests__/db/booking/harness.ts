@@ -84,7 +84,7 @@ export async function seedOneToOne(
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Database tier consultation",
-        price,
+        pricePaise: price,
         consultantProfileId: host.consultantProfileId,
       },
     });
@@ -102,7 +102,7 @@ export async function seedOneToOne(
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Database tier subscription",
-        price,
+        pricePaise: price,
         consultantProfileId: host.consultantProfileId,
       },
     });
@@ -170,7 +170,7 @@ export async function seedOneToOne(
     ? await prisma.payment.create({
         data: {
           amountPaise: price,
-          originalAmount: price,
+          originalAmountPaise: price,
           paymentMethod: "card",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
@@ -226,7 +226,7 @@ export async function seedPaidSubscription(
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Database tier subscription",
-      price,
+      pricePaise: price,
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek,
       durationInMonths: 1,
@@ -271,7 +271,7 @@ export async function seedPaidSubscription(
   await prisma.payment.create({
     data: {
       amountPaise: price,
-      originalAmount: price,
+      originalAmountPaise: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

@@ -163,7 +163,7 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
     select: {
       id: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       currency: true,
       createdAt: true,
@@ -434,7 +434,7 @@ export async function quoteSeatLeave(
         isPriceFreePayment({
           paymentIntent: payment.paymentIntent,
           amountPaise: Number(payment.amountPaise),
-          listPricePaise: Number(payment.originalAmount),
+          listPricePaise: Number(payment.originalAmountPaise),
         }),
       paid: seatCarriesMoney(payment),
     };
@@ -739,7 +739,7 @@ function seatRefundOwed(
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
       amountPaise: Number(payment.amountPaise),
-      listPricePaise: Number(payment.originalAmount),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   )
     return null;

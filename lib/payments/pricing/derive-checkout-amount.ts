@@ -36,7 +36,7 @@ export interface CheckoutDiscountInput {
   /** Whole percent for PERCENTAGE, paise for FIXED_AMOUNT. */
   discountValue: number;
   /** Paise ceiling on a PERCENTAGE discount; null means uncapped. */
-  maxDiscount?: number | null;
+  maxDiscountPaise?: number | null;
 }
 
 export interface DeriveCheckoutAmountInput {
@@ -112,12 +112,12 @@ export function computeDiscountPaise(
   // A negative value or cap would RAISE the price above the list price.
   if (
     discount.discountValue < 0 ||
-    (discount.maxDiscount !== null &&
-      discount.maxDiscount !== undefined &&
-      discount.maxDiscount < 0)
+    (discount.maxDiscountPaise !== null &&
+      discount.maxDiscountPaise !== undefined &&
+      discount.maxDiscountPaise < 0)
   ) {
     throw new Error(
-      `Invalid discount code: negative value or cap (${discount.discountValue}, ${discount.maxDiscount ?? "no cap"})`,
+      `Invalid discount code: negative value or cap (${discount.discountValue}, ${discount.maxDiscountPaise ?? "no cap"})`,
     );
   }
 
@@ -129,7 +129,7 @@ export function computeDiscountPaise(
       );
     }
     const raw = prorate(basePaise, discount.discountValue, 100, "round");
-    const cap = discount.maxDiscount;
+    const cap = discount.maxDiscountPaise;
     return cap !== null && cap !== undefined && raw > cap ? cap : raw;
   }
 

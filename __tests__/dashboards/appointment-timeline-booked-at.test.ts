@@ -64,7 +64,7 @@ it("shows the booking's creation time after a move restarted the hold clock", as
     payment: [
       {
         ...payment("paid"),
-        taxAmount: 0,
+        taxAmountPaise: 0,
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
         capturedAt: later(-47 * HOUR),

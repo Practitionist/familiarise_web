@@ -278,7 +278,7 @@ export async function seatPaidWith(
   const row = await prisma.payment.create({
     data: {
       amountPaise: BigInt(payment.amount),
-      originalAmount: BigInt(payment.originalAmount),
+      originalAmountPaise: BigInt(payment.originalAmount),
       paymentMethod: payment.amount === 0 ? "credits" : "card",
       paymentIntent: payment.paymentIntent,
       paymentGateway: "RAZORPAY",
@@ -364,8 +364,8 @@ export async function creditPartlyReturned(paymentId: string, paise: number) {
   await prisma.referralCreditUsage.updateMany({
     where: { paymentId },
     data: {
-      amount: { decrement: BigInt(paise) },
-      restoredAmount: BigInt(paise),
+      amountPaise: { decrement: BigInt(paise) },
+      restoredAmountPaise: BigInt(paise),
     },
   });
   await prisma.refund.create({

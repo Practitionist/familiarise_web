@@ -26,7 +26,7 @@ A host-funded coupon changes the **sale price**. Every number that follows is co
 
 A ₹1,000 plan with a 10% host coupon sells at ₹900. At the 20% marketplace rate the fee is ₹180 and the expert earns ₹720. The worked example is variant D on the [pipeline page](./01-one-order-pipeline.md). Because the coupon is the one pre-tax modifier, a buyer who holds it gets no welcome discount on the same order.
 
-This is the opposite of a platform code, whose base stays the list price. The two must never be confused in code: a platform-funded reduction keeps `originalAmount` as the earnings base, and a host-funded one lowers it.
+This is the opposite of a platform code, whose base stays the list price. The two must never be confused in code: a platform-funded reduction keeps `Payment.originalAmountPaise` as the earnings base, and a host-funded one lowers it.
 
 ### The data
 

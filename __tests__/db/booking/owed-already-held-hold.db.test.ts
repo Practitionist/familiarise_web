@@ -46,7 +46,7 @@ async function seedHeldPayment(
   const plan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(PRICE),
+      pricePaise: BigInt(PRICE),
       totalSessions: 4,
       consultantProfileId: host.consultantProfileId,
     },
@@ -60,7 +60,7 @@ async function seedHeldPayment(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

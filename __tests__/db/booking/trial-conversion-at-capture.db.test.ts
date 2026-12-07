@@ -39,7 +39,7 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Trial conversion plan",
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,

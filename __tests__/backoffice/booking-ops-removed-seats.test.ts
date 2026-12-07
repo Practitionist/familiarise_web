@@ -27,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
         occurrences: [],
         _count: { occurrences: 0 },
         payment: [],
-        webinar: { webinarPlan: { price: mockConduct.price } },
+        webinar: { webinarPlan: { pricePaise: mockConduct.price } },
         class: null,
         participants: [
           ...(mockConduct.freeRemoved
@@ -39,7 +39,7 @@ jest.mock("../../lib/prisma", () => ({
                   payment: {
                     paymentIntent: "free_1",
                     amountPaise: 0,
-                    originalAmount: 0,
+                    originalAmountPaise: 0,
                   },
                 },
               ]
@@ -51,7 +51,7 @@ jest.mock("../../lib/prisma", () => ({
             payment: {
               paymentIntent: "order_1",
               amountPaise: 50_000,
-              originalAmount: 50_000,
+              originalAmountPaise: 50_000,
             },
           },
           {
@@ -61,7 +61,7 @@ jest.mock("../../lib/prisma", () => ({
             payment: {
               paymentIntent: "order_2",
               amountPaise: 50_000,
-              originalAmount: 50_000,
+              originalAmountPaise: 50_000,
             },
           },
         ],

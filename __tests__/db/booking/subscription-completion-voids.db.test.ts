@@ -64,7 +64,7 @@ async function seedPlan(opts: {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Weekly mentoring",
-      price: BigInt(PRICE),
+      pricePaise: BigInt(PRICE),
       totalSessions: 4,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -111,7 +111,7 @@ async function seedPlan(opts: {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

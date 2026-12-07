@@ -11,7 +11,7 @@ async function seedFundedMember(
   userId: string,
   funding: Pick<
     Prisma.BillingAccountUncheckedCreateInput,
-    "fundingSource" | "walletBalance"
+    "fundingSource" | "walletBalancePaise"
   > & { name: string; slug: string },
   program: Omit<Prisma.ProgramUncheckedCreateInput, "contractId">,
 ) {
@@ -89,7 +89,7 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
       name: "Wallet org",
       slug: "wallet",
       fundingSource: "WALLET",
-      walletBalance: BigInt(balancePaise),
+      walletBalancePaise: BigInt(balancePaise),
     },
     {
       type: "CREDIT_POOL",
@@ -120,8 +120,8 @@ export async function seedUnpaidMemberOverage(
   const side = await prisma.payment.create({
     data: {
       amountPaise: BigInt(23_600),
-      originalAmount: BigInt(20_000),
-      taxAmount: BigInt(3_600),
+      originalAmountPaise: BigInt(20_000),
+      taxAmountPaise: BigInt(3_600),
       paymentMethod: "CARD",
       paymentIntent: `overage:${parent.id}`,
       paymentGateway: "RAZORPAY",

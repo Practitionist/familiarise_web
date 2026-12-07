@@ -293,13 +293,16 @@ export async function handleOrgPaymentSuccess(
           where: { id: organizationId },
           select: {
             name: true,
-            billingAccount: { select: { walletBalance: true, currency: true } },
+            billingAccount: {
+              select: { walletBalancePaise: true, currency: true },
+            },
           },
         });
         if (orgRow) {
           const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
           const currency = orgRow.billingAccount?.currency ?? "INR";
-          const newBalancePaise = orgRow.billingAccount?.walletBalance ?? 0;
+          const newBalancePaise =
+            orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
             (await prisma.membership?.findMany({
               where: { organizationId, status: "ACTIVE", role: "OWNER" },
@@ -1013,7 +1016,7 @@ export async function handleRefundCreated(
           // transaction. A failure silently left a buyer's credits consumed against
           // a booking they were refunded for, with no actor to retry it. Rethrow
           // for the same reason the cascade above does: reverseCreditsForPayment is
-          // re-entrant (the partial path nets against `restoredAmount`, the full
+          // re-entrant (the partial path nets against `restoredAmountPaise`, the full
           // path deletes the usage row), so rolling back and re-driving is safe and
           // is strictly better than committing a partial refund.
           const restored = await reverseCreditsForPayment(

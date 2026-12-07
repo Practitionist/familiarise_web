@@ -227,8 +227,8 @@ export class WebinarService {
     const basePayload = {
       title: plan?.title ?? "",
       description: plan?.description ?? undefined,
-      // The form edits rupees; the DB stores paise (#780 money model).
-      price: priceToPaise(plan?.price),
+      // The form edits rupees; the API takes paise.
+      pricePaise: priceToPaise(plan?.price),
       priceCurrency: plan?.priceCurrency,
       durationInHours: plan?.durationInHours ?? 1,
       certificateProvided: plan?.certificateProvided,

@@ -111,12 +111,12 @@ const INLINE_BUDGET_MS = 10_000;
 function isPriceFreeSeat(p: {
   paymentIntent: string;
   amountPaise: number | bigint;
-  originalAmount: number | bigint;
+  originalAmountPaise: number | bigint;
 }): boolean {
   return isPriceFreePayment({
     paymentIntent: p.paymentIntent,
     amountPaise: Number(p.amountPaise),
-    listPricePaise: Number(p.originalAmount),
+    listPricePaise: Number(p.originalAmountPaise),
   });
 }
 
@@ -213,7 +213,7 @@ async function planEventSeats(
       appointmentId: true,
       createdAt: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       currency: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -1426,7 +1426,7 @@ export async function refundRemovedAttendeeSeat(args: {
       select: {
         id: true,
         amountPaise: true,
-        originalAmount: true,
+        originalAmountPaise: true,
         paymentIntent: true,
         currency: true,
         organizationId: true,
@@ -1644,7 +1644,7 @@ async function creditSeatStates(
   });
   const usages = await db.referralCreditUsage.findMany({
     where: { paymentId: { in: paymentIds } },
-    select: { paymentId: true, amount: true },
+    select: { paymentId: true, amountPaise: true },
   });
   const claimed = new Set(claims.map((c) => c.paymentId));
   return new Map(
@@ -1654,7 +1654,7 @@ async function creditSeatStates(
         claimed: claimed.has(id),
         stillUsedPaise: usages
           .filter((u) => u.paymentId === id)
-          .reduce((sum, u) => sum + Number(u.amount), 0),
+          .reduce((sum, u) => sum + Number(u.amountPaise), 0),
       },
     ]),
   );

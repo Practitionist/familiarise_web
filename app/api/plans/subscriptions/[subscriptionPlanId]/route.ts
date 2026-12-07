@@ -7,7 +7,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { SubscriptionPlanSchema } from "@/schemas/plans";
+import { SubscriptionPlanBodySchema } from "@/schemas/plans";
 import {
   planPublishFeasibility,
   type PlanFeasibilityOutcome,
@@ -182,7 +182,8 @@ export async function PUT(
     const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult = SubscriptionPlanSchema.partial().safeParse(body);
+    const validationResult =
+      SubscriptionPlanBodySchema.partial().safeParse(body);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -226,23 +227,23 @@ export async function PUT(
 
     // Only a short pack whose edit changes the stored price or terms is held to the pack floor.
     const storedTerms = {
-      price: existingPlan.price,
+      pricePaise: existingPlan.pricePaise,
       sessionDurationInHours: existingPlan.sessionDurationInHours,
       totalSessions: existingPlan.totalSessions,
       durationInWeeks: existingPlan.durationInWeeks,
     };
     const { terms, changed } = editedTerms(storedTerms, {
-      price:
-        validatedData.price === undefined
+      pricePaise:
+        validatedData.pricePaise === undefined
           ? undefined
-          : Math.round(validatedData.price),
+          : Math.round(validatedData.pricePaise),
       sessionDurationInHours: validatedData.sessionDurationInHours,
       totalSessions: derived?.totalSessions,
       durationInWeeks,
     });
     if (changed) {
       assertSubscriptionPlanFloor({
-        pricePaise: terms.price,
+        pricePaise: terms.pricePaise,
         sessionDurationInHours: terms.sessionDurationInHours,
         totalSessions: terms.totalSessions,
         durationInWeeks: terms.durationInWeeks,
@@ -290,11 +291,11 @@ export async function PUT(
       validatedData.trialEnabled ?? existingPlan.trialEnabled;
     if (
       effectiveTrialEnabled &&
-      (validatedData.trialPriceInPaise !== undefined ||
+      (validatedData.trialPricePaise !== undefined ||
         validatedData.trialEnabled === true)
     ) {
       const effectivePrice =
-        validatedData.trialPriceInPaise ?? existingPlan.trialPriceInPaise;
+        validatedData.trialPricePaise ?? existingPlan.trialPricePaise;
       const floor = await getMinTrialPriceInPaise();
       if (effectivePrice < floor) {
         return NextResponse.json(
@@ -330,8 +331,8 @@ export async function PUT(
 
     // Trials already requested keep the price they were requested at.
     const trialPriceChange =
-      validatedData.trialPriceInPaise !== undefined &&
-      validatedData.trialPriceInPaise !== existingPlan.trialPriceInPaise;
+      validatedData.trialPricePaise !== undefined &&
+      validatedData.trialPricePaise !== existingPlan.trialPricePaise;
 
     // Use transaction to ensure atomicity when updating subscription contents
     // This prevents data loss if the update fails after deleting old contents
@@ -345,7 +346,7 @@ export async function PUT(
             sessionsPerWeek: existingPlan.sessionsPerWeek,
             durationInMonths: existingPlan.durationInMonths,
           },
-          data: { price: terms.price },
+          data: { pricePaise: terms.pricePaise },
         }),
       );
       // If subscriptionContents is provided, delete existing and create new ones
@@ -369,9 +370,9 @@ export async function PUT(
           title: validatedData.title,
           description: validatedData.description,
           ...derived,
-          price:
-            validatedData.price !== undefined
-              ? Math.round(validatedData.price)
+          pricePaise:
+            validatedData.pricePaise !== undefined
+              ? Math.round(validatedData.pricePaise)
               : undefined,
           priceCurrency: validatedData.priceCurrency,
           sessionsPerWeek: validatedData.sessionsPerWeek,
@@ -391,7 +392,7 @@ export async function PUT(
           status: validatedData.status,
           trialEnabled: validatedData.trialEnabled,
           trialDurationMinutes: validatedData.trialDurationMinutes,
-          trialPriceInPaise: validatedData.trialPriceInPaise,
+          trialPricePaise: validatedData.trialPricePaise,
           ...topicsUpdate,
           subscriptionContents:
             subscriptionContents !== undefined

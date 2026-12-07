@@ -110,7 +110,7 @@ function subscriptionDetail(over: {
         subscriptionPlan: {
           id: "plan-1",
           title: "Comprehensive Subscription",
-          price: 600_000,
+          pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
           consultantProfile: {
@@ -201,7 +201,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
           id: "pay-1",
           userId: "u-rachel",
           amountPaise: 708_000,
-          taxAmount: 108_000,
+          taxAmountPaise: 108_000,
           currency: "INR",
           paymentStatus: "PENDING",
           paymentMethod: "CARD",
@@ -298,7 +298,7 @@ function confirmedOneOfFour(): TAppointmentDetail {
         id: "pay-1",
         userId: "u-rachel",
         amountPaise: 708_000,
-        taxAmount: 108_000,
+        taxAmountPaise: 108_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentMethod: "CARD",
@@ -368,7 +368,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
           id: "pay-1",
           paymentStatus: "SUCCEEDED",
           amountPaise: 708_000,
-          taxAmount: 108_000,
+          taxAmountPaise: 108_000,
           currency: "INR",
           paymentMethod: "RAZORPAY",
           paymentGateway: "RAZORPAY",
@@ -405,7 +405,7 @@ function hostedWebinarDetail(): TAppointmentDetail {
         webinarPlan: {
           id: "wp-1",
           title: "Expert Workshop Webinar",
-          price: 0,
+          pricePaise: 0,
           priceCurrency: "INR",
           consultantProfileId: "cp-1",
           consultantProfile: {
@@ -495,7 +495,7 @@ function endedConsultationDetail(): TAppointmentDetail {
         consultationPlan: {
           id: "plan-c",
           title: "Career strategy",
-          price: 150_000,
+          pricePaise: 150_000,
           priceCurrency: "INR",
           consultantProfile: {
             id: "cp-1",

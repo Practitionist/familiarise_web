@@ -298,7 +298,7 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
   const classPlan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       totalSessions: 4,
       consultantProfileId: classHost.consultantProfileId,
     },
@@ -366,7 +366,7 @@ it.each([
     const payment = await prisma.payment.create({
       data: {
         amountPaise: BigInt(0),
-        originalAmount: BigInt(30_000),
+        originalAmountPaise: BigInt(30_000),
         paymentMethod: "credits",
         paymentIntent: `free_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
@@ -377,18 +377,18 @@ it.each([
     await prisma.referralCredit.create({
       data: {
         userId,
-        amount: BigInt(30_000),
-        usedAmount: BigInt(stillUsed),
-        remainingAmount: BigInt(30_000 - stillUsed),
+        amountPaise: BigInt(30_000),
+        usedAmountPaise: BigInt(stillUsed),
+        remainingAmountPaise: BigInt(30_000 - stillUsed),
         source: "REFEREE_BONUS",
         state: "VESTED",
         vestedAt: new Date(),
         usages: {
           create: {
             paymentId: payment.id,
-            amount: BigInt(stillUsed),
-            originalAmount: BigInt(30_000),
-            restoredAmount: BigInt(30_000 - stillUsed),
+            amountPaise: BigInt(stillUsed),
+            originalAmountPaise: BigInt(30_000),
+            restoredAmountPaise: BigInt(30_000 - stillUsed),
           },
         },
       },

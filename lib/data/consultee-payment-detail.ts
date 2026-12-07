@@ -103,7 +103,7 @@ export async function readConsulteePaymentDetail(args: {
     },
     select: {
       ...paymentRowSelect(userId),
-      creditUsages: { select: { amount: true } },
+      creditUsages: { select: { amountPaise: true } },
     },
   });
   if (!payment) return null;
@@ -182,7 +182,7 @@ export async function readConsulteePaymentDetail(args: {
     })),
     coPays,
     creditHeldPaise: payment.creditUsages.reduce(
-      (sum, usage) => sum + Number(usage.amount),
+      (sum, usage) => sum + Number(usage.amountPaise),
       0,
     ),
     gatewayOrderMinted:

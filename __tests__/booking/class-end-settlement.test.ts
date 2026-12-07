@@ -315,7 +315,9 @@ function fakeTx(opts: {
       ]),
     },
     referralCreditUsage: {
-      findMany: jest.fn(async () => [{ paymentId: "pay-c", amount: 10_000 }]),
+      findMany: jest.fn(async () => [
+        { paymentId: "pay-c", amountPaise: 10_000 },
+      ]),
     },
     systemEvent: { create: systemEvent, findFirst: jest.fn(async () => null) },
     $executeRaw: executeRaw,

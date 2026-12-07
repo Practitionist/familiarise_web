@@ -30,7 +30,7 @@ async function dualRoleSeatOn(expiresAt: Date) {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: price,
-      originalAmount: price,
+      originalAmountPaise: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
@@ -134,7 +134,7 @@ async function consulteeWithSeat(shape: SeatShape) {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: price,
-      originalAmount: price,
+      originalAmountPaise: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

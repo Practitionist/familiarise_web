@@ -1,4 +1,5 @@
 import { getMaintenanceState } from "@/lib/maintenance-edge";
+import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
 import { OpsRefusal } from "./ops-refusal-error";
 
 /**
@@ -30,4 +31,16 @@ async function assertDoorsOpen(what: string): Promise<void> {
       503,
     );
   }
+}
+
+/** A door whose refunds run after its commit refuses before that commit, with the phase it read. */
+export async function assertMoneyEffectMayRun(caller: string): Promise<void> {
+  const refusal = await moneyEffectRefusal(caller);
+  if (refusal)
+    throw new OpsRefusal(
+      refusal.code,
+      refusal.message,
+      503,
+      "phase" in refusal ? { phase: refusal.phase } : undefined,
+    );
 }

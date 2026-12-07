@@ -48,6 +48,10 @@ jest.mock("../../lib/prisma", () => {
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
   );
+  // The overturn gate reads the case by id before the transaction: the same row.
+  Object.assign(db.supportCase, {
+    findUnique: jest.fn((args: unknown) => db.supportCase.findFirst(args)),
+  });
   return { __esModule: true, default: db };
 });
 

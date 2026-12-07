@@ -260,7 +260,7 @@ export function walletDriftFindings(scope: {
         },
         select: {
           id: true,
-          walletBalance: true,
+          walletBalancePaise: true,
           ownerOrgId: true,
           currency: true,
         },
@@ -277,7 +277,7 @@ export function walletDriftFindings(scope: {
       for (const acct of accounts) {
         const walletTotal =
           totals.get(`${acct.ownerOrgId}:${acct.currency}`) ?? 0;
-        const bal = acct.walletBalance ?? 0;
+        const bal = acct.walletBalancePaise ?? 0;
         if (walletTotal === bal) {
           inSync.push({
             billingAccountId: acct.id,
@@ -1095,12 +1095,12 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
   );
   const grossById = new Map<
     string,
-    { id: string; originalAmount: number; organizationId: string | null }
+    { id: string; originalAmountPaise: number; organizationId: string | null }
   >();
   for (let i = 0; i < paymentIdsWithCe.length; i += CHUNK) {
     const rows = await ctx.db.payment.findMany({
       where: { id: { in: paymentIdsWithCe.slice(i, i + CHUNK) } },
-      select: { id: true, originalAmount: true, organizationId: true },
+      select: { id: true, originalAmountPaise: true, organizationId: true },
     });
     for (const p of rows) grossById.set(p.id, p);
   }
@@ -1113,17 +1113,17 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
       sumPaise(row._sum.platformFeePaise) +
       sumPaise(row._sum.consultantSharePaise) +
       (oeByPayment.get(row.paymentId) ?? 0);
-    if (splitSum !== p.originalAmount) {
+    if (splitSum !== p.originalAmountPaise) {
       ctx.findings.push({
         kind: "SPLIT_SUM_MISMATCH",
         paymentId: p.id,
         organizationId: p.organizationId ?? undefined,
-        expectedPaise: p.originalAmount,
+        expectedPaise: p.originalAmountPaise,
         actualPaise: splitSum,
-        deltaPaise: splitSum - p.originalAmount,
+        deltaPaise: splitSum - p.originalAmountPaise,
         details: {
           unit: "paise",
-          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmount — a split leaked or minted paise (#778 §C).",
+          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
         },
       });
     }
@@ -1641,14 +1641,14 @@ async function stepReferralCreditLiability(ctx: StepCtx): Promise<void> {
   });
   const vested = await ctx.db.referralCredit.aggregate({
     where: { state: "VESTED", vestedAt: { not: null } },
-    _sum: { remainingAmount: true },
+    _sum: { remainingAmountPaise: true },
   });
   let ledgerOwed = 0;
   for (const row of sums) {
     const amt = sumPaise(row._sum.amountPaise);
     ledgerOwed += row.direction === "CREDIT" ? amt : -amt;
   }
-  const expected = sumPaise(vested._sum.remainingAmount);
+  const expected = sumPaise(vested._sum.remainingAmountPaise);
   if (expected !== ledgerOwed) {
     ctx.findings.push({
       kind: "REFERRAL_CREDIT_LIABILITY_DRIFT",

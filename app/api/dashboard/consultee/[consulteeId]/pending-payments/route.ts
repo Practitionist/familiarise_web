@@ -124,7 +124,7 @@ export async function GET(
           consultationPlan: {
             select: {
               title: true,
-              price: true,
+              pricePaise: true,
               priceCurrency: true,
               consultantProfile: PROFILE_WITH_USER_SELECT,
             },
@@ -152,7 +152,7 @@ export async function GET(
           subscriptionPlan: {
             select: {
               title: true,
-              price: true,
+              pricePaise: true,
               priceCurrency: true,
               consultantProfile: PROFILE_WITH_USER_SELECT,
             },
@@ -198,7 +198,7 @@ export async function GET(
           createdAt: true,
           creditUsages: {
             select: {
-              amount: true,
+              amountPaise: true,
               credit: {
                 select: { state: true, expiresAt: true, reversedAt: true },
               },
@@ -242,7 +242,7 @@ export async function GET(
           subscriptionPlan: {
             select: {
               title: true,
-              trialPriceInPaise: true,
+              trialPricePaise: true,
               priceCurrency: true,
               consultantProfile: PROFILE_WITH_USER_SELECT,
             },
@@ -297,8 +297,9 @@ export async function GET(
           consultantName:
             consultation.consultationPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount:
-            frozen?.amountPaise ?? (consultation.consultationPlan?.price || 0),
+          amountPaise:
+            frozen?.amountPaise ??
+            (consultation.consultationPlan?.pricePaise || 0),
           currency:
             (frozen?.currency ??
               consultation.consultationPlan?.priceCurrency) ||
@@ -334,8 +335,9 @@ export async function GET(
           consultantName:
             subscription.subscriptionPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount:
-            frozen?.amountPaise ?? (subscription.subscriptionPlan?.price || 0),
+          amountPaise:
+            frozen?.amountPaise ??
+            (subscription.subscriptionPlan?.pricePaise || 0),
           currency:
             (frozen?.currency ??
               subscription.subscriptionPlan?.priceCurrency) ||
@@ -370,9 +372,9 @@ export async function GET(
           consultantName:
             trial.subscriptionPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount:
+          amountPaise:
             frozen?.amountPaise ??
-            Number(trial.subscriptionPlan?.trialPriceInPaise ?? 0),
+            Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
           currency:
             (frozen?.currency ?? trial.subscriptionPlan?.priceCurrency) ||
             "INR",
@@ -417,11 +419,11 @@ export async function GET(
         type,
         title: planTitle,
         consultantName,
-        amount: payment.amountPaise,
+        amountPaise: payment.amountPaise,
         currency: payment.currency,
         referralCreditPaise: payment.creditUsages
           .filter((u) => returnsToBalanceOnBuyerCancel(u.credit, readAt))
-          .reduce((sum, u) => sum + Number(u.amount), 0),
+          .reduce((sum, u) => sum + Number(u.amountPaise), 0),
         paymentUrl: "",
         approvedAt: payment.createdAt.toISOString(),
         expiresAt: expiresAt.toISOString(),

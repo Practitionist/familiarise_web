@@ -31,7 +31,7 @@ it.each(["UNREGISTERED", null])(
         findUnique: async () => ({
           id: "pay_1",
           amountPaise: 100_000,
-          taxAmount: 0,
+          taxAmountPaise: 0,
           currency: "INR",
           paymentStatus: "SUCCEEDED",
           deletedAt: null,
@@ -76,11 +76,11 @@ function turnoverDb(sums: {
     payment: {
       aggregate: async (args: { where: unknown }) => {
         wheres.push(args.where);
-        return { _sum: { amountPaise: sums.charged, taxAmount: 0 } };
+        return { _sum: { amountPaise: sums.charged, taxAmountPaise: 0 } };
       },
     },
     referralCreditUsage: {
-      aggregate: async () => ({ _sum: { amount: sums.credits } }),
+      aggregate: async () => ({ _sum: { amountPaise: sums.credits } }),
     },
     refund: {
       aggregate: async () => ({ _sum: { amountPaise: sums.refunded } }),
@@ -166,7 +166,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
     deletedAt: null,
     capturedAt: null,
     createdAt: sold,
-    taxAmount: 0,
+    taxAmountPaise: 0,
     ...over,
   });
   const db = railsDb(
@@ -179,7 +179,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         isMockPayment: false,
         capturedAt: sold,
         amountPaise: 118_000,
-        taxAmount: 18_000,
+        taxAmountPaise: 18_000,
       }),
       // Organisation wallet and invoice bookings, which checkout stores with the mock flag.
       row({
@@ -188,7 +188,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentIntent: "org_wallet_1",
         isMockPayment: true,
         amountPaise: 59_000,
-        taxAmount: 9_000,
+        taxAmountPaise: 9_000,
       }),
       row({
         id: "invoice",
@@ -196,7 +196,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentIntent: "org_invoice_1",
         isMockPayment: true,
         amountPaise: 23_600,
-        taxAmount: 3_600,
+        taxAmountPaise: 3_600,
       }),
       // A ₹300 booking paid wholly with referral credit.
       row({
@@ -215,7 +215,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         amountPaise: 500_000,
       }),
     ],
-    [{ paymentId: "credits", amount: 30_000 }],
+    [{ paymentId: "credits", amountPaise: 30_000 }],
     [
       { paymentId: "wallet", status: "SUCCEEDED", amountPaise: 10_000 },
       { paymentId: "mock", status: "SUCCEEDED", amountPaise: 200_000 },

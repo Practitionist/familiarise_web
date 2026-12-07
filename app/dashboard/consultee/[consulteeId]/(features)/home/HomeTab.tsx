@@ -651,7 +651,7 @@ export default function HomeTab({
       ...deriveConsulteeActionItems({
         pendingPaymentCount: pendingPayments?.length ?? 0,
         pendingPaymentTotalPaise: (pendingPayments ?? []).reduce(
-          (sum, p) => sum + (p.amount ?? 0),
+          (sum, p) => sum + (p.amountPaise ?? 0),
           0,
         ),
         // startsAt/endsAt already describe the whole run here (#1061).

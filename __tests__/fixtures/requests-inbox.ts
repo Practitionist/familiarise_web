@@ -44,8 +44,8 @@ function wrapper(
     payment: (opts.payment ?? []).map((p, i) => ({
       id: `${id}-p${i}`,
       amountPaise: p.amount,
-      originalAmount: p.amount,
-      taxAmount: 0,
+      originalAmountPaise: p.amount,
+      taxAmountPaise: 0,
       currency: "INR",
       paymentStatus: p.status,
       paymentIntent: `order_${id}${i}`,
@@ -75,7 +75,7 @@ export const pendingConsultation = {
     id: "plan-c",
     title: "Career chat",
     durationInHours: 1,
-    price: 150000,
+    pricePaise: 150000,
     priceCurrency: "INR",
     consultantProfile: consultant,
   },
@@ -103,7 +103,7 @@ const subscriptionPlan = {
   durationInMonths: 3,
   sessionDurationInHours: 1,
   totalSessions: 24,
-  price: 2400000,
+  pricePaise: 2400000,
   priceCurrency: "INR",
   consultantProfile: consultant,
 };
@@ -127,7 +127,10 @@ export const awaitingConsultation = {
   requestedAt: hoursAgo(5),
   bookingSource: "REQUEST_SUBMITTED",
   requestNotes: null,
-  consultationPlan: { ...pendingConsultation.consultationPlan, price: 2400000 },
+  consultationPlan: {
+    ...pendingConsultation.consultationPlan,
+    pricePaise: 2400000,
+  },
   requestedBy: profile("ce-2", "Rahul Sen"),
   appointment: wrapper("a-c2", {
     occurrences: [
@@ -195,7 +198,7 @@ const awaitingTrial = {
     id: "plan-s",
     title: "Weekly coaching",
     trialDurationMinutes: 30,
-    trialPriceInPaise: 50000,
+    trialPricePaise: 50000,
     priceCurrency: "INR",
     consultantProfile: consultant,
   },

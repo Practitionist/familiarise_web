@@ -57,7 +57,7 @@ export interface MentorshipTrialStepProps {
   planTitle: string;
   trialDurationMinutes: number;
   /** 0 is a free trial; anything above is charged. */
-  trialPriceInPaise: number;
+  trialPricePaise: number;
   /** The viewer's zone, which every time is drawn in. */
   zone: string;
   onBack: () => void;
@@ -75,15 +75,15 @@ export function MentorshipTrialStep({
   subscriptionPlanId,
   planTitle,
   trialDurationMinutes,
-  trialPriceInPaise,
+  trialPricePaise,
   zone,
   onBack,
   onDone,
 }: Readonly<MentorshipTrialStepProps>) {
-  const isPaidTrial = trialPriceInPaise > 0;
+  const isPaidTrial = trialPricePaise > 0;
   const { formatBuyerPriceLabel } = useBuyerPrice();
   const priceLabel = isPaidTrial
-    ? formatBuyerPriceLabel(trialPriceInPaise)
+    ? formatBuyerPriceLabel(trialPricePaise)
     : FREE_TRIAL_LABEL;
   const { data: session } = useSession();
   const router = useRouter();

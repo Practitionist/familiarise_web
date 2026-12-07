@@ -101,7 +101,7 @@ const VALID_POST_BODY = {
   title: "Advanced Pottery",
   description: "A long enough description to satisfy the plan schema rules.",
   durationInMonths: 1,
-  price: 5000,
+  pricePaise: 5000,
   priceCurrency: "INR",
   maxParticipants: 10,
   language: "English",

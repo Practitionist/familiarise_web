@@ -37,6 +37,8 @@ import {
   PROTECTED_PAGE_PREFIXES,
 } from "@/lib/navigation/protected-routes";
 
+const LIVENESS_PATH = "/api/health/live";
+
 const URLS = {
   SIGNIN: "/auth/signin",
 };
@@ -114,6 +116,8 @@ function handleMaintenance(
       ),
     };
   }
+  // A job twin reads the Postgres window itself, so a stale unreadable phase never holds it here.
+  if (state.unreadable && matchesPrefix(pathname, "/api/cleanup/")) return null;
   if (state.phase === "OFF" || isMaintenanceExempt(pathname)) return null;
   if (validateBypass(req, state.bypassSecret)) return null;
 
@@ -304,7 +308,9 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   const clientIp = edgeClientIp(req.headers);
   const forwarded = forwardedHeaders(req, clientIp);
 
+  // Liveness reads no dependency, the maintenance mirror included.
   if (
+    pathname === LIVENESS_PATH ||
     pathname.startsWith("/_next/") ||
     pathname.startsWith("/favicon") ||
     HAS_FILE_EXTENSION.test(pathname)

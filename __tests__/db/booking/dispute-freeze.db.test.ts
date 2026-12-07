@@ -463,7 +463,7 @@ async function seedDisputableSeat() {
   const classPlan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(SEAT_PRICE),
+      pricePaise: BigInt(SEAT_PRICE),
       totalSessions: 8,
       consultantProfileId: host.consultantProfileId,
     },
@@ -494,7 +494,7 @@ async function seedDisputableSeat() {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(SEAT_PRICE),
-      originalAmount: BigInt(SEAT_PRICE),
+      originalAmountPaise: BigInt(SEAT_PRICE),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       gatewayPaymentId: chargeId,

@@ -29,7 +29,7 @@ async function pendingRecommendation() {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(PAYMENT_PAISE),
-      originalAmount: BigInt(PAYMENT_PAISE),
+      originalAmountPaise: BigInt(PAYMENT_PAISE),
       paymentMethod: "card",
       paymentIntent: `order_db_${randomUUID()}`,
       clientIdempotencyKey: randomUUID(),

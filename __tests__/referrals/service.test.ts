@@ -55,17 +55,17 @@ describe("REF-2 — reverseCreditsForPayment skips expired credits", () => {
           {
             id: "use-expired",
             creditId: "credit-expired",
-            amount: 500,
-            originalAmount: 500,
-            restoredAmount: 0,
+            amountPaise: 500,
+            originalAmountPaise: 500,
+            restoredAmountPaise: 0,
             credit: { expiresAt: past },
           },
           {
             id: "use-live",
             creditId: "credit-live",
-            amount: 300,
-            originalAmount: 300,
-            restoredAmount: 0,
+            amountPaise: 300,
+            originalAmountPaise: 300,
+            restoredAmountPaise: 0,
             credit: { expiresAt: future },
           },
         ]),
@@ -105,9 +105,9 @@ describe("REF-2 — reverseCreditsForPayment skips expired credits", () => {
           {
             id: "use-1",
             creditId: "credit-1",
-            amount: 200,
-            originalAmount: 200,
-            restoredAmount: 0,
+            amountPaise: 200,
+            originalAmountPaise: 200,
+            restoredAmountPaise: 0,
             credit: { expiresAt: null },
           },
         ]),
@@ -130,8 +130,8 @@ describe("applyCreditsToPayment — one REFERRAL_CREDIT leg per payment", () => 
     const tx = {
       referralCredit: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "c1", remainingAmount: 3000 },
-          { id: "c2", remainingAmount: 5000 },
+          { id: "c1", remainingAmountPaise: 3000 },
+          { id: "c2", remainingAmountPaise: 5000 },
         ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },

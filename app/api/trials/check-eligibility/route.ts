@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
         select: {
           trialEnabled: true,
           trialDurationMinutes: true,
-          trialPriceInPaise: true,
+          trialPricePaise: true,
           title: true,
           status: true,
           visibility: true,
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
 
       planTrialEnabled = plan.trialEnabled;
       planTrialDuration = plan.trialDurationMinutes;
-      planTrialPriceInPaise = plan.trialPriceInPaise;
+      planTrialPriceInPaise = plan.trialPricePaise;
       planNotPublished = planSaleRefusal(plan) !== null;
     }
 
@@ -114,7 +114,7 @@ export async function GET(request: NextRequest) {
         id: true,
         title: true,
         trialDurationMinutes: true,
-        trialPriceInPaise: true,
+        trialPricePaise: true,
       },
     });
 

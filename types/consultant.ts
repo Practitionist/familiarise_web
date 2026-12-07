@@ -88,14 +88,14 @@ export interface IConsultantCardData {
   consultationPlans?: Array<{
     id: string;
     title: string;
-    price: number;
+    pricePaise: number;
     priceCurrency: string;
     durationInHours: number;
   }>;
   subscriptionPlans?: Array<{
     id: string;
     title: string;
-    price: number;
+    pricePaise: number;
     priceCurrency: string;
     durationInMonths: number;
     sessionsPerWeek: number | null;
@@ -104,6 +104,6 @@ export interface IConsultantCardData {
     /** Whether this plan offers a trial at all. */
     trialEnabled: boolean;
     /** 0 = free intro call; >0 = paid trial. Drives the card's Trial CTA. */
-    trialPriceInPaise: number;
+    trialPricePaise: number;
   }>;
 }

@@ -20,8 +20,8 @@ export const orgDetailsInclude = {
       id: true,
       fundingSource: true,
       currency: true,
-      walletBalance: true,
-      creditLimit: true,
+      walletBalancePaise: true,
+      creditLimitPaise: true,
     },
   },
   payoutAccount: {
@@ -49,7 +49,10 @@ export const orgDetailsInclude = {
 } as const;
 
 type OrgMoneyShape = {
-  billingAccount: { walletBalance: unknown; creditLimit: unknown } | null;
+  billingAccount: {
+    walletBalancePaise: unknown;
+    creditLimitPaise: unknown;
+  } | null;
   payoutAccount: { accountNumberLast4: unknown; bankName: unknown } | null;
 };
 type NullFields<T, K extends PropertyKey> = T extends null
@@ -63,7 +66,7 @@ export type RedactedOrgDetails<T extends OrgMoneyShape> = Omit<
 > & {
   billingAccount: NullFields<
     T["billingAccount"],
-    "walletBalance" | "creditLimit"
+    "walletBalancePaise" | "creditLimitPaise"
   >;
   payoutAccount: NullFields<
     T["payoutAccount"],
@@ -83,7 +86,11 @@ export function redactOrgDetailsForRole<T extends OrgMoneyShape>(
 ): RedactedOrgDetails<T> {
   const billingAccount =
     org.billingAccount && !hasOrgPermission(role, "billing.read")
-      ? { ...org.billingAccount, walletBalance: null, creditLimit: null }
+      ? {
+          ...org.billingAccount,
+          walletBalancePaise: null,
+          creditLimitPaise: null,
+        }
       : org.billingAccount;
   const payoutAccount =
     org.payoutAccount && !hasOrgPermission(role, "payouts.read")

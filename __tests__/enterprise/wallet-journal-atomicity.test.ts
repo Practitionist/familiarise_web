@@ -152,7 +152,7 @@ describe("org wallet journal atomicity", () => {
       billingAccount: {
         findUniqueOrThrow: jest
           .fn()
-          .mockResolvedValue({ ownerOrgId: "org_1", walletBalance: 0 }),
+          .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 0 }),
         updateMany: jest
           .fn()
           .mockResolvedValueOnce({ count: 0 })
@@ -198,7 +198,7 @@ describe("org wallet journal atomicity", () => {
       billingAccount: {
         findUniqueOrThrow: jest
           .fn()
-          .mockResolvedValue({ ownerOrgId: "org_1", walletBalance: 700 }),
+          .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 700 }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       ledgerEntry: {
@@ -216,7 +216,7 @@ describe("org wallet journal atomicity", () => {
       amountPaise: 700,
     });
     expect(tx.billingAccount.updateMany.mock.calls[1][0].data).toEqual({
-      walletBalance: { increment: 700 },
+      walletBalancePaise: { increment: 700 },
     });
 
     tx.billingAccount.updateMany.mockClear();
@@ -253,7 +253,7 @@ describe("org wallet journal atomicity", () => {
 
   it("reserves a refund in flight on an older top-up before refunding a newer one", async () => {
     db.billingAccount.findUniqueOrThrow.mockResolvedValue({
-      walletBalance: 10_000,
+      walletBalancePaise: 10_000,
     });
     const topUp = (id: string) => ({
       id,
@@ -288,7 +288,7 @@ describe("org wallet journal atomicity", () => {
 
   it("returns only top-up money and leaves operator-granted credit in the wallet", async () => {
     db.billingAccount.findUniqueOrThrow.mockResolvedValue({
-      walletBalance: 10_000,
+      walletBalancePaise: 10_000,
       ownerOrgId: "org_1",
     });
     const granted = [
@@ -327,8 +327,14 @@ describe("org wallet journal atomicity", () => {
     // A grant committing after the first read raises balance and grant together: none of it leaves.
     (createRazorpayRefund as jest.Mock).mockClear();
     db.billingAccount.findUniqueOrThrow
-      .mockResolvedValueOnce({ walletBalance: 10_000, ownerOrgId: "org_1" })
-      .mockResolvedValueOnce({ walletBalance: 16_000, ownerOrgId: "org_1" });
+      .mockResolvedValueOnce({
+        walletBalancePaise: 10_000,
+        ownerOrgId: "org_1",
+      })
+      .mockResolvedValueOnce({
+        walletBalancePaise: 16_000,
+        ownerOrgId: "org_1",
+      });
     db.ledgerEntry.groupBy
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(granted);
