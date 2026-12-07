@@ -188,7 +188,7 @@ async function settleUnlocked(
       break;
     }
     try {
-      await settleAndStamp(session, result);
+      await settleAndStamp(session, result, signal);
     } catch (error) {
       result.errors += 1;
       firstError ??= error;
@@ -288,9 +288,10 @@ const planTitleOf = (s: CancelledSession) =>
 async function settleAndStamp(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<void> {
   await withAppointmentLock(session.appointmentId, async () => {
-    if (!(await settleOne(session, result))) return;
+    if (!(await settleOne(session, result, signal))) return;
     const claimed = await prisma.appointmentOccurrence.updateMany({
       where: { id: session.id, seatsSettledAt: null },
       data: { seatsSettledAt: new Date() },
@@ -310,7 +311,7 @@ export async function settleCancelledSessionForOne(
   return withCronLock(
     "settle-cancelled-sessions",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const now = new Date();
       // This run reads no plans, so it hands the scheduled run's cursor on.
       const result: SettleCancelledSessionsResult = {
@@ -332,7 +333,7 @@ export async function settleCancelledSessionForOne(
       if (!session) return result;
       result.scanned = 1;
       try {
-        await settleAndStamp(session, result);
+        await settleAndStamp(session, result, signal);
       } finally {
         runFailures.flush();
       }
@@ -345,6 +346,7 @@ export async function settleCancelledSessionForOne(
 async function settleOne(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<boolean> {
   // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
   const { class: cls, webinar, consultation } = session.appointment;
@@ -377,6 +379,8 @@ async function settleOne(
   });
   let pending = 0;
   for (const payment of payments) {
+    // Unstamped, the session stays due for the run that took the lease over.
+    if (signal.aborted) return false;
     const outcome = await settleSeat(session, payment);
     if (outcome === null) pending += 1;
     else if (outcome) result.refunded += 1;
