@@ -233,3 +233,41 @@ describe("session outcomes and incident rebooking at the edge", () => {
     }
   });
 });
+
+describe("the fleet-switch control during OFFLINE", () => {
+  const FLEET = "http://localhost/api/admin/system-jobs/fleet-switch";
+  beforeEach(() => fresh.mockResolvedValue({ ...OFF, phase: "OFFLINE" }));
+
+  it("reaches its route, which still checks the ADMIN surface and production", async () => {
+    const res = await middleware(
+      new NextRequest(FLEET, {
+        method: "POST",
+        headers: { cookie: "better-auth.session_token=signed-in" },
+      }),
+    );
+
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("still refuses a caller with no session", async () => {
+    const res = await middleware(new NextRequest(FLEET, { method: "POST" }));
+
+    expect(res.status).toBe(401);
+  });
+
+  it("exempts that exact path only", async () => {
+    for (const path of [
+      "/api/admin/system-jobs/run",
+      "/api/admin/system-jobs/fleet-switch/extra",
+      "/api/admin/system-jobs/fleet-switches",
+    ]) {
+      const res = await middleware(
+        new NextRequest(`http://localhost${path}`, {
+          method: "POST",
+          headers: { cookie: "better-auth.session_token=signed-in" },
+        }),
+      );
+      expect(res.status).toBe(503);
+    }
+  });
+});

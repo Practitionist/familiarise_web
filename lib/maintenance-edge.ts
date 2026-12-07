@@ -21,6 +21,9 @@ const EXEMPT_PREFIXES = [
   "/favicon",
 ];
 
+// Exact paths only: the audited fleet control must stay reachable in OFFLINE; its route checks ADMIN and production.
+const EXEMPT_PATHS = new Set(["/api/admin/system-jobs/fleet-switch"]);
+
 export interface MaintenanceState {
   phase: "OFF" | "DEGRADED" | "OFFLINE";
   reason: string | null;
@@ -131,7 +134,8 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
 export const HAS_FILE_EXTENSION = /\.\w{2,10}$/;
 
 export function isMaintenanceExempt(pathname: string): boolean {
-  if (HAS_FILE_EXTENSION.test(pathname)) return true;
+  if (HAS_FILE_EXTENSION.test(pathname) || EXEMPT_PATHS.has(pathname))
+    return true;
   return EXEMPT_PREFIXES.some((prefix) => {
     const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
     return pathname === base || pathname.startsWith(`${base}/`);
