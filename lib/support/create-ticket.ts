@@ -58,7 +58,7 @@ export interface CreateSupportTicketInput {
  */
 export async function createSupportTicket(
   input: CreateSupportTicketInput,
-): Promise<SupportCase> {
+): Promise<SupportCase & { reused: boolean }> {
   const result = await createOrReuseSupportCase({
     clientIntakeId: input.clientIntakeId,
     requesterUserId: input.userId,
@@ -84,8 +84,7 @@ export async function createSupportTicket(
         ]
       : undefined,
   });
-  const supportCase = result.supportCase;
-  return supportCase;
+  return { ...result.supportCase, reused: result.reused };
 }
 
 export async function findRecentOpenEscalation(
