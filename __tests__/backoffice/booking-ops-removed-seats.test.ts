@@ -120,7 +120,7 @@ it("offers a free seat on an event since priced the support path, as checkout wo
     standing: false,
     type: "WEBINAR",
     freeRemoved: true,
-    pricePaise: 50_000,
+    price: 50_000,
   });
   const view = await readBookingOps("appt-1");
   expect(view?.removedSeats).toEqual([
