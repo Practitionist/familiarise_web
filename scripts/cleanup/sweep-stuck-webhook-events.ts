@@ -14,6 +14,7 @@ import {
   gaveUpFailure,
   isNewWebhookFailure,
   isTerminalWebhookError,
+  priorWebhookFailure,
   SWEEP_FAILED_PREFIX,
   TERMINAL_ERROR_PREFIXES,
   type WebhookClaim,
@@ -190,7 +191,10 @@ async function dispatchClaimedStuckEvent(
         ev.eventId,
         { call_cid: callCid },
         claim,
-        { priorError: ev.error ?? null, callerReports: true },
+        {
+          priorError: priorWebhookFailure(ev.error ?? null),
+          callerReports: true,
+        },
       ),
     );
     return;
@@ -221,7 +225,10 @@ async function dispatchClaimedStuckEvent(
       ev.eventId,
       claim,
       ev.receivedAt,
-      { priorError: ev.error ?? null, callerReports: true },
+      {
+        priorError: priorWebhookFailure(ev.error ?? null),
+        callerReports: true,
+      },
     ),
   );
 }
@@ -388,7 +395,7 @@ async function giveUpErroredEvent(
   counts: SweepCounters,
 ): Promise<boolean> {
   const error = gaveUpFailure(
-    `still failing after ${giveUpAfterHours}h: ${ev.error}`,
+    `still failing after ${giveUpAfterHours}h: ${priorWebhookFailure(ev.error)}`,
   );
   const stamped = await prisma.webhookEvent.updateMany({
     where: {
@@ -424,6 +431,7 @@ async function processOneStuckEvent(
   const { reclaimed, claim } = await reclaimStaleProcessingWebhookEvent(
     ev.eventId,
     ev.claimedAt,
+    ev.error ?? null,
   );
   if (!reclaimed) {
     console.log(

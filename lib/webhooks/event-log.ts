@@ -88,12 +88,30 @@ export type WebhookRedrive = {
 /** The prefix the stuck-event sweeper writes when a re-drive itself throws. */
 export const SWEEP_FAILED_PREFIX = "sweep-failed: ";
 
-/** A failure's kind: its text without the sweep prefix, uuids, long hex ids and numbers. */
+/** Marks the failure a claimed row keeps while an attempt is in flight. */
+const IN_FLIGHT_PREFIX = "in flight after: ";
+
+/** The failure a claim keeps on its row, marked so a reader can tell it is mid-attempt. */
+export function inFlightFailure(error: string | null): string | null {
+  if (error === null || error.startsWith(IN_FLIGHT_PREFIX)) return error;
+  return `${IN_FLIGHT_PREFIX}${error}`.slice(0, 2000);
+}
+
+/** The row's last failure without the in-flight mark; null when it held none. */
+export function priorWebhookFailure(error: string | null): string | null {
+  if (error === null) return null;
+  return error.startsWith(IN_FLIGHT_PREFIX)
+    ? error.slice(IN_FLIGHT_PREFIX.length)
+    : error;
+}
+
+/** A failure's kind: its text without the in-flight and sweep prefixes, uuids, long hex ids and numbers. */
 export function webhookFailureKind(error: string): string {
+  const failure = priorWebhookFailure(error) ?? "";
   return (
-    error.startsWith(SWEEP_FAILED_PREFIX)
-      ? error.slice(SWEEP_FAILED_PREFIX.length)
-      : error
+    failure.startsWith(SWEEP_FAILED_PREFIX)
+      ? failure.slice(SWEEP_FAILED_PREFIX.length)
+      : failure
   )
     .replace(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
@@ -161,18 +179,11 @@ async function resolveExistingWebhookEvent(
     return { isNew: false, eventRecordId: existing.id };
   }
 
-  const STALE_THRESHOLD_MS = 5 * 60 * 1000;
-  const claimStamp = existing.claimedAt ?? existing.receivedAt;
-  const age = Date.now() - new Date(claimStamp).getTime();
-
-  if (existing.error !== null) {
-    // A claimed row keeps its last failure, so a fresh claim may be an attempt still in flight.
-    if (age <= STALE_THRESHOLD_MS) {
-      console.log(
-        `⚠️ Webhook event ${eventId} failed or was claimed under ${Math.round(age / 1000)}s ago, skipping`,
-      );
-      return { isNew: false, eventRecordId: existing.id };
-    }
+  // A finished failure is retried at once; a row whose failure is marked in flight waits out the lease.
+  if (
+    existing.error !== null &&
+    priorWebhookFailure(existing.error) === existing.error
+  ) {
     const claimedAt = new Date();
     const claimed = await prisma.webhookEvent.updateMany({
       where: {
@@ -187,6 +198,7 @@ async function resolveExistingWebhookEvent(
       data: {
         processed: false,
         processedAt: null,
+        error: inFlightFailure(existing.error),
         claimedAt,
         payload: toInputJson(payload),
       },
@@ -209,6 +221,9 @@ async function resolveExistingWebhookEvent(
     };
   }
 
+  const STALE_THRESHOLD_MS = 5 * 60 * 1000;
+  const claimStamp = existing.claimedAt ?? existing.receivedAt;
+  const age = Date.now() - new Date(claimStamp).getTime();
   if (age > STALE_THRESHOLD_MS) {
     const claimedAt = new Date();
     const claimed = await prisma.webhookEvent.updateMany({
@@ -220,7 +235,6 @@ async function resolveExistingWebhookEvent(
       data: {
         processed: false,
         processedAt: null,
-        error: null,
         claimedAt,
         payload: toInputJson(payload),
       },
@@ -239,7 +253,7 @@ async function resolveExistingWebhookEvent(
       eventRecordId: existing.id,
       claim: { claimedAt },
       receivedAt: existing.receivedAt,
-      priorError: null,
+      priorError: priorWebhookFailure(existing.error),
     };
   }
 

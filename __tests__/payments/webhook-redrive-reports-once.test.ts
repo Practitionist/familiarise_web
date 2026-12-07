@@ -325,8 +325,8 @@ describe("re-driving an unmatched capture", () => {
     storeRow({ error: reported });
 
     // Claimed, then the instance froze before writing any outcome.
-    await reclaimStaleProcessingWebhookEvent(EVENT_ID, null);
-    expect(store.row?.error).toBe(reported);
+    await reclaimStaleProcessingWebhookEvent(EVENT_ID, null, reported);
+    expect(store.row?.error).toBe(`in flight after: ${reported}`);
     const run = await tick();
 
     expect(sentryEvents()).toBe(0);

@@ -134,14 +134,16 @@ describe("the FAILED -> retry path", () => {
     const res = await logWebhookEvent("razorpay", "e1", "payment.captured", {});
 
     expect(res).toMatchObject({ isNew: true, priorError: "boom" });
-    expect(mockUpdateMany.mock.calls[0][0].data).not.toHaveProperty("error");
+    expect(mockUpdateMany.mock.calls[0][0].data.error).toBe(
+      "in flight after: boom",
+    );
   });
 
-  it("leaves a failed row claimed or failed under five minutes ago to its current attempt", async () => {
+  it("leaves a row whose kept failure is in flight to its attempt until the lease runs out", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
       processed: false,
-      error: "boom",
+      error: "in flight after: boom",
       receivedAt: SIX_MINUTES_AGO,
       claimedAt: ONE_MINUTE_AGO,
     });
