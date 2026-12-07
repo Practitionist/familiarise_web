@@ -61,6 +61,9 @@ import {
   userRepliedPatch,
 } from "./sla";
 
+/** What a repeated, word-for-word intake adds to the open case it lands on. */
+export const REPEATED_INTAKE_NOTE = "Customer sent the same request again.";
+
 const IST_OFFSET_MS = 330 * 60_000;
 const TWENTY_EIGHT_DAYS_MS = 28 * 24 * 3_600_000;
 const TWENTY_FOUR_HOURS_MS = 24 * 3_600_000;
@@ -383,13 +386,26 @@ async function appendOpenScopeTurn(
   input: CreateSupportCaseInput,
   now: Date,
 ) {
+  const authorUserId = input.initialAuthorUserId ?? input.submitterUserId;
+  const sender = input.initialSender ?? "USER";
+  // A repeated intake the case already holds word for word lands as a one-line note, not a second copy.
+  const repeated = await tx.supportCaseMessage.findFirst({
+    where: {
+      caseId: existingOpen.id,
+      authorUserId,
+      sender,
+      isInternal: false,
+      body: input.description,
+    },
+    select: { id: true },
+  });
   const result = await executeAppendTurnTx(
     tx,
     {
       caseId: existingOpen.id,
-      authorUserId: input.initialAuthorUserId ?? input.submitterUserId,
-      sender: input.initialSender ?? "USER",
-      body: input.description,
+      authorUserId,
+      sender,
+      body: repeated ? REPEATED_INTAKE_NOTE : input.description,
       isInternal: false,
       clientTurnId: input.clientIntakeId,
     },
