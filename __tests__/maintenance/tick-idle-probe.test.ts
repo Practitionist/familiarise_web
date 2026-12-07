@@ -72,7 +72,7 @@ beforeEach(() => {
 });
 
 describe("tick claim idle probe", () => {
-  it("claims the slot before any probe, then records the idle skips on the claim row", async () => {
+  it("claims the slot before any probe and answers the idle list, writing no skip evidence before its reply", async () => {
     probeOf("maintenance-booking-remediation")?.mockImplementationOnce(
       async () => {
         expect(create).toHaveBeenCalledTimes(1);
@@ -84,20 +84,12 @@ describe("tick claim idle probe", () => {
       claim: "owned",
       idle: ["maintenance-booking-remediation"],
     });
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "00000000-0000-8000-8000-000000000000",
-        jobName: "cron-tick",
-        durationMs: 0,
-      },
-      data: {
-        result: expect.objectContaining({
-          attempt: "11111111-1111-4111-8111-111111111111",
-          idle: ["maintenance-booking-remediation"],
-          idleCount: 1,
-        }),
-      },
+    expect(create.mock.calls[0][0].data.result).toMatchObject({
+      attempt: "11111111-1111-4111-8111-111111111111",
+      idle: [],
+      idleCount: 0,
     });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("records the host, both releases and the receipt skew on the claim row", async () => {
@@ -116,14 +108,6 @@ describe("tick claim idle probe", () => {
       tickerRelease: "deploy-42",
       appRelease: "app-sha",
       receiptSkewMs: 7_000,
-    });
-  });
-
-  it("dispatches every target when the idle list cannot be recorded", async () => {
-    updateMany.mockRejectedValueOnce(new Error("connection reset"));
-    expect(await (await call(due)).json()).toEqual({
-      claim: "owned",
-      idle: [],
     });
   });
 
@@ -153,7 +137,7 @@ describe("tick finish report", () => {
   const counts = {
     claim: "owned",
     admitted: 9,
-    idle: 3,
+    skippedIdle: ["release-earnings"],
     deferred: 0,
     ok: 7,
     accepted: 1,
@@ -189,7 +173,6 @@ describe("tick finish report", () => {
         id: "00000000-0000-8000-8000-000000000000",
         jobName: "cron-tick",
         durationMs: 0,
-        result: { path: ["idleCount"], equals: 2 },
       },
       data: {
         durationMs: 4_200,
@@ -197,10 +180,33 @@ describe("tick finish report", () => {
           reason: "tick-claim",
           slot: "2026-11-01T10:00:00.000Z",
           attempt: "11111111-1111-4111-8111-111111111111",
-          idleCount: 2,
-          dispatch: { ...counts, finishedAt: expect.any(String) },
+          idle: ["release-earnings"],
+          idleCount: 1,
+          dispatch: {
+            claim: "owned",
+            admitted: 9,
+            idle: 1,
+            deferred: 0,
+            ok: 7,
+            accepted: 1,
+            held: 0,
+            failed: 1,
+            durationMs: 4_200,
+            finishedAt: expect.any(String),
+          },
         },
       },
+    });
+  });
+
+  it("a claim whose reply was lost leaves no idle evidence: the uncertain dispatch skipped nothing", async () => {
+    await call(due);
+    await finish({ ...counts, claim: "uncertain", skippedIdle: [] });
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany.mock.calls[0][0].data.result).toMatchObject({
+      idle: [],
+      idleCount: 0,
+      dispatch: { claim: "uncertain", idle: 0, failed: 1 },
     });
   });
 

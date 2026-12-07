@@ -693,7 +693,8 @@ export async function reportTickFinish(
   report: {
     claim: "owned" | "uncertain";
     admitted: number;
-    idle: number;
+    /** The targets this dispatch skipped as idle: the only idle evidence freshness reads. */
+    skippedIdle: readonly string[];
     deferred: number;
     ok: number;
     accepted: number;
@@ -893,7 +894,7 @@ export default async function cronTick(
   const report = {
     claim: claim.claim,
     admitted: targets.length,
-    idle: skippedIdle.length,
+    skippedIdle,
     deferred: deferred.length,
     ok: ok.length,
     accepted: accepted.length,

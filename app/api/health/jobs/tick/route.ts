@@ -32,8 +32,8 @@ const claimSchema = z.object({
 /**
  * Claims one five-minute ticker slot, then probes its due targets for work. The
  * tick id is the row's primary key, so a second dispatch of the same slot is a
- * `duplicate` and probes nothing. `idle` lists the targets to skip; they are
- * recorded on the claim row before the answer, or none is skipped.
+ * `duplicate` and probes nothing. `idle` lists the targets to skip; the skips
+ * become evidence only when the claimer's finish report confirms them.
  */
 export async function POST(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -95,22 +95,7 @@ export async function POST(request: NextRequest) {
   const { idle } = await import("@/lib/cron/idle-probe")
     .then(({ probeTick }) => probeTick(due, prisma))
     .catch(() => ({ idle: [] }));
-  // `durationMs` stays 0 until the finish report, so a late idle write cannot erase it.
-  const recorded =
-    idle.length === 0 ||
-    (await prisma.systemJobExecution
-      .updateMany({
-        where: { id: tickId, jobName: TICK_CLAIM_JOB, durationMs: 0 },
-        data: {
-          result: { ...claim, [IDLE_RESULT_KEY]: idle, idleCount: idle.length },
-        },
-      })
-      .then(({ count }) => count === 1)
-      .catch(() => false));
-  return NextResponse.json(
-    { claim: "owned", idle: recorded ? idle : [] },
-    { headers: HEADERS },
-  );
+  return NextResponse.json({ claim: "owned", idle }, { headers: HEADERS });
 }
 
 const count = z.number().int().nonnegative();
@@ -118,7 +103,7 @@ const finishSchema = z
   .object({
     claim: z.enum(["owned", "uncertain"]),
     admitted: count,
-    idle: count,
+    skippedIdle: z.array(z.enum(TARGETS)).max(TARGETS.length),
     deferred: count,
     ok: count,
     accepted: count,
@@ -131,9 +116,7 @@ const finishQuerySchema = z.object({
   tickId: z.string().uuid(),
   attempt: z.string().uuid(),
 });
-const claimRowSchema = z
-  .object({ attempt: z.string(), idleCount: z.number() })
-  .catchall(z.unknown());
+const claimRowSchema = z.object({ attempt: z.string() }).catchall(z.unknown());
 
 /**
  * The tick's finish report: its dispatch counts join the claim row of the same
@@ -170,19 +153,17 @@ export async function PATCH(request: NextRequest) {
       const prior = claimRowSchema.safeParse(row?.result);
       if (!prior.success || prior.data.attempt !== attempt) return false;
       const { toInputJson } = await import("@/lib/webhooks/event-log");
-      // Matches only the unfinished row with the idle list this read saw.
+      const { skippedIdle, ...dispatch } = report.data;
+      // Idle evidence is only what the claimer confirms it skipped; `durationMs` 0 means unfinished.
       const { count: written } = await prisma.systemJobExecution.updateMany({
-        where: {
-          id: tickId,
-          jobName: TICK_CLAIM_JOB,
-          durationMs: 0,
-          result: { path: ["idleCount"], equals: prior.data.idleCount },
-        },
+        where: { id: tickId, jobName: TICK_CLAIM_JOB, durationMs: 0 },
         data: {
-          durationMs: Math.max(1, report.data.durationMs),
+          durationMs: Math.max(1, dispatch.durationMs),
           result: toInputJson({
             ...prior.data,
-            dispatch: { ...report.data, finishedAt },
+            [IDLE_RESULT_KEY]: skippedIdle,
+            idleCount: skippedIdle.length,
+            dispatch: { ...dispatch, idle: skippedIdle.length, finishedAt },
           }),
         },
       });

@@ -216,7 +216,7 @@ describe("ticker execution outcomes", () => {
     expect(reports[0]).toMatchObject({
       claim: "owned",
       admitted: dueTargets(new Date()).length,
-      idle: 0,
+      skippedIdle: [],
       deferred: 0,
     });
     expect(sampled.oldestPendingAgeS).toEqual(ages);
