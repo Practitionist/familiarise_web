@@ -197,7 +197,7 @@ export async function recordFailedEmail(
 }
 
 /**
- * #1654 — phase one: write the rendered message as a PENDING `EmailOutbox`
+ * Phase one: write the rendered message as a PENDING `EmailOutbox`
  * row BEFORE any send, so the email exists the moment the business change
  * commits. Inside a caller's transaction a failure propagates (the row and
  * the business write roll back together); outside one it is reported and

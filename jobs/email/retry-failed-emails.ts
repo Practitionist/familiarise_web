@@ -728,14 +728,9 @@ function buildResendSender(): RelaySender | null {
   return { emails: client.emails, batch: client.batch };
 }
 
-// #476 — no IN_FLIGHT soft lock on EmailOutbox, so the cron lock is the only
-// thing keeping two overlapping ticks from double-sending a row.
-// Wave-3 (#1230): flipped from fail-open to FAIL-CLOSED. The original rationale
-// ("a missing lock shouldn't block the sweep") predates #1179's ops-paging:
-// today a held/unavailable lock now fails the tick loudly and pages, whereas
-// fail-open silently allowed two replicas to send every failed email twice.
-// Deferred retries resume next tick once Redis recovers — no message loss,
-// just delay.
+// EmailOutbox has no IN_FLIGHT soft lock, so the cron lock is the only thing
+// keeping two overlapping ticks from double-sending a row. It fails closed: an
+// unavailable lock fails the tick loudly, and deferred rows resume next tick.
 export async function retryFailedEmails(opts?: {
   /** The ticker's bite; omitted, the run drains MAX_BATCH. */
   limit?: number;

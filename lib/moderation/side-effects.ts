@@ -933,12 +933,9 @@ export async function persistActionSideEffects(
   try {
     await write();
   } catch (first) {
-    // #1270 review — this row IS the outbox. `drain-vendor-revocations`
-    // selects on `sideEffects.stream === "failed"`, so losing this write does
-    // not merely lose a status field: it loses the queue entry, and a ban that
-    // never reached Stream is then never retried and never surfaced. Swallowing
-    // it, as this used to, made the one durable record of an unlanded
-    // enforcement the most disposable thing in the flow.
+    // This row IS the outbox: `drain-vendor-revocations` selects on
+    // `sideEffects.stream === "failed"`, so a lost write loses the queue entry
+    // and a ban that never reached Stream is never retried or surfaced.
     captureModerationError(first);
     try {
       await write();

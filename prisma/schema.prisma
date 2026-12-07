@@ -8639,7 +8639,7 @@ enum NotificationOutboxKind {
   BROADCAST
 }
 
-/// #1654 — deliberately shared by every outbox-shaped table (EmailOutbox, EmailBatchOutbox, NotificationOutbox).
+/// Deliberately shared by every outbox-shaped table (EmailOutbox, EmailBatchOutbox, NotificationOutbox).
 enum EmailDeliveryStatus {
   PENDING
   RETRY
