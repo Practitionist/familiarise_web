@@ -29,7 +29,7 @@ Each renamed model and enum carries `@@map("<old name>")`, and each renamed fiel
 
 ### Wire keys and routes are renamed end to end
 
-A JSON key or route path that carries an old word is renamed in the same pull request as the model, with its route, its zod schema or hand-written type and every caller. There is no alias and no redirect, the same rule as rename B. Each pull request posts an old-to-new table for the mobile repository in its body. URLs are not redirected: the platform is pre-launch.
+A JSON key or route path that carries an old word is renamed in the same pull request as the Prisma field or model it mirrors, with its route, its zod schema or hand-written type and every caller. There is no alias and no redirect, the same rule as rename B. Each pull request posts an old-to-new table for the mobile repository in its body. URLs are not redirected: the platform is pre-launch. Word 2 is the one exception to "the same pull request": its four pull requests rename each surface where the compiler forces it, so a wire key follows its Prisma field (relation and foreign-key keys in pull requests 2 and 3) and a route or URL follows in pull request 4.
 
 ### Vendor ids are renamed and re-synced by the owner
 

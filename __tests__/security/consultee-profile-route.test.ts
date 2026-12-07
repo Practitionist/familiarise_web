@@ -42,7 +42,7 @@ import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 const { DELETE, GET, PATCH } = route;
 
 const db = prisma as unknown as {
-  consulteeProfile: Record<"findUnique" | "update" | "delete", jest.Mock>;
+  learnerProfile: Record<"findUnique" | "update" | "delete", jest.Mock>;
   consultation: { count: jest.Mock };
 };
 
