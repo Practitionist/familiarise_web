@@ -43,14 +43,26 @@ it("drill (f): the second host cannot take a lease the first host holds", async 
 it("drill (f): two hosts racing for a free lease run the job once", async () => {
   const jobName = `fleet-drill-race-${randomUUID()}`;
   const ran = jest.fn();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  // Bounded: if both hosts were admitted, neither would settle on its own.
+  const failSafe = setTimeout(release, 10_000);
   const host = () =>
     withCronLock(jobName, LEASE, async () => {
       ran();
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await gate;
       return { success: true };
     });
 
-  const outcomes = await Promise.allSettled([host(), host()]);
+  const hosts = [host(), host()];
+  try {
+    // The refused host settles while the admitted one still holds the lease.
+    await Promise.race(hosts.map((p) => p.catch(() => undefined)));
+  } finally {
+    release();
+    clearTimeout(failSafe);
+  }
+  const outcomes = await Promise.allSettled(hosts);
 
   expect(ran).toHaveBeenCalledTimes(1);
   expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
