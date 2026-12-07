@@ -114,6 +114,8 @@ export const PATCH = withOpsAction(
   },
   {
     stepUp: true,
+    // A proposal held under the old key replays its limit; null (unlimited) and absence carry over.
+    renamedBodyKeys: { creditLimit: "creditLimitPaise" },
     secondApprover: {
       route: "/api/admin/organizations/[orgId]/billing-account",
       target: ({ params }) => ({ kind: "Organization", id: params.orgId }),

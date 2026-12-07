@@ -29,6 +29,7 @@ const tx = {
   purchaseOrder: { update: jest.fn() },
   orgAuditLog: { create: jest.fn() },
   opsActionLog: { create: jest.fn() },
+  opsActionProposal: { updateMany: jest.fn() },
 };
 const transaction = jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx));
 jest.mock("../../lib/prisma", () => ({
@@ -106,6 +107,7 @@ beforeEach(() => {
   tx.organizationInvoice.findUniqueOrThrow.mockResolvedValue({ id: "inv-1" });
   tx.orgAuditLog.create.mockResolvedValue({});
   tx.opsActionLog.create.mockResolvedValue({ id: "row" });
+  tx.opsActionProposal.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("tenant billing-account PATCH", () => {
@@ -207,6 +209,46 @@ describe("admin billing-account door", () => {
         }),
       }),
     );
+  });
+});
+
+describe("admin billing-account door, approving a proposal stored under the old body key", () => {
+  const approve = (stored: Record<string, unknown>) =>
+    adminPatchAccount.executeApproved({
+      proposal: {
+        id: "prop-1",
+        action: "billing-account.update",
+        requestBody: {
+          fundingSource: "INVOICE",
+          reason: "signed MSA with net-60",
+          ...stored,
+        },
+        routeParams: { orgId: "org-1" },
+        proposedById: "admin_1",
+      },
+      actor: { userId: "admin_2", role: "ADMIN" },
+    });
+
+  it.each([
+    ["a limit", { creditLimit: 5_00_000 }, { creditLimitPaise: 5_00_000 }],
+    ["unlimited (null)", { creditLimit: null }, { creditLimitPaise: null }],
+    ["no limit key", {}, {}],
+  ])("%s carries over to creditLimitPaise", async (_label, stored, limit) => {
+    await approve(stored);
+    expect(tx.billingAccount.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { fundingSource: "INVOICE", walletBalancePaise: null, ...limit },
+      }),
+    );
+  });
+
+  it("a live request still has to name creditLimitPaise", async () => {
+    const res = await adminPatchAccount(
+      req({ creditLimit: 5_00_000, reason: "signed MSA with net-60" }),
+      orgParams,
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("NOTHING_TO_CHANGE");
   });
 });
 
