@@ -117,7 +117,7 @@ const MON_0930 = "2025-01-06T09:30:00.000Z";
 const ORG_PAYMENT = {
   id: "pay-1",
   organizationId: "org-1",
-  amount: 500_000,
+  amountPaise: 500_000,
   createdAt: new Date("2024-12-01T00:00:00Z"),
 };
 

@@ -111,7 +111,7 @@ function makeFakeTx() {
         userId: "buyer-1",
         paymentIntent: "order_OLD",
         paymentStatus: "EXPIRED",
-        amount: 250_000,
+        amountPaise: 250_000,
         refunds: [],
       }),
       updateMany: async () => ({ count: 1 }),

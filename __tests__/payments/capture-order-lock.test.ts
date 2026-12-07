@@ -29,7 +29,7 @@ const transaction = jest.fn(async (fn: (tx: unknown) => unknown) =>
 const pendingRow = {
   id: "pay_lock",
   paymentIntent: "order_lock",
-  amount: 10_000,
+  amountPaise: 10_000,
   paymentStatus: "PENDING",
   gatewayPaymentId: null,
   userId: "u1",

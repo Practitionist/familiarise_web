@@ -90,7 +90,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
         payment: [
           {
             id: "pay-1",
-            amount: 10000,
+            amountPaise: 10000,
             paymentIntent: "pay_123",
             refunds: [],
             disputes: [],
@@ -143,7 +143,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
         payment: [
           {
             id: "pay-1",
-            amount: 10000,
+            amountPaise: 10000,
             paymentIntent: "pay_123",
             refunds: [],
             disputes: [],

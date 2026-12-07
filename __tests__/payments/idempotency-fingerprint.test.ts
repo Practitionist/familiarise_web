@@ -66,7 +66,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
     paymentIntent: "order_1",
     paymentStatus: "PENDING",
     paymentGateway: "RAZORPAY",
-    amount: 100_000,
+    amountPaise: 100_000,
     currency: "INR",
     appointmentId: "apt-1",
     isMockPayment: false,

@@ -64,7 +64,7 @@ function arrange(seatStatus: string) {
         userId: BUYER,
         paymentIntent: "order_lapsed",
         gatewayPaymentId: null,
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         taxAmount: 0,
         gstRegime: null,

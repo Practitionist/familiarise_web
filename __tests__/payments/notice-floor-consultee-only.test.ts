@@ -92,7 +92,7 @@ function fakeDb(args: {
         payment: [
           {
             id: "pay-1",
-            amount: 100_000,
+            amountPaise: 100_000,
             paymentIntent: "order_1",
             refunds: [],
             disputes: [],
