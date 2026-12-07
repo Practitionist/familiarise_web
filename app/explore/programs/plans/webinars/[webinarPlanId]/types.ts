@@ -3,8 +3,8 @@ import type { ICollaboratorInfo } from "../../types";
 import type { PlanFileIncluded } from "../../components/PlanDetailBody";
 import type { ConsultantPublicScalars } from "@/lib/data/consultant-public";
 
-// price is number at runtime via the extended client (#780)
-// consultantProfile is projected to the public allowlist (no statutory PII). (#946)
+// pricePaise is number at runtime via the extended client
+// consultantProfile is projected to the public allowlist (no statutory PII).
 export type TWebinarPlanData = Omit<
   Prisma.WebinarPlanGetPayload<{
     include: {
@@ -32,9 +32,9 @@ export type TWebinarPlanData = Omit<
       };
     };
   }>,
-  "price"
+  "pricePaise"
 > & {
-  price: number;
+  pricePaise: number;
   collaborators?: ICollaboratorInfo[];
   /** Names and types only, for the "Files included" card. */
   materials?: PlanFileIncluded[];

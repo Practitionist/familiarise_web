@@ -11,7 +11,7 @@ import { isWriteConflict } from "@/lib/db/pg-errors";
  * Every cash event posts ONE balanced LedgerTransaction: Σ(DEBIT) == Σ(CREDIT),
  * all amounts positive paise. Balances are DERIVED via `ledgerBalancePaise()` —
  * never stored, so postings to shared accounts (CASH, GST_PAYABLE) write no
- * common row and never serialize each other. `BillingAccount.walletBalance` survives only as a cache for the
+ * common row and never serialize each other. `BillingAccount.walletBalancePaise` survives only as a cache for the
  * atomic-debit guard, asserted against balance(WALLET) by the reconcile cron.
  *
  * Accounts resolve on demand to a DETERMINISTIC id

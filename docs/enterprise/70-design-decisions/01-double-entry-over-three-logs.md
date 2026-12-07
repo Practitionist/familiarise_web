@@ -94,7 +94,7 @@ The real cost we pay is write amplification. Every cash event now writes a
 balance snapshot is maintained: `postLedgerTxn` writes only those rows, and
 balances are summed from the journal when read. We also accept one
 principled exception to "balances are derived":
-`BillingAccount.walletBalance` survives as a cache so the booking
+`BillingAccount.walletBalancePaise` survives as a cache so the booking
 overdraft guard can be a single conditional
 `UPDATE … WHERE walletBalance >= amount`. The reconciler asserts it
 against `balance(WALLET)` via `WALLET_BALANCE_DRIFT`.

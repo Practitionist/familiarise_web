@@ -132,7 +132,7 @@ ongoing state of an earnings row after this booking — `PENDING` to `PAID` to
 [earnings-lifecycle](../../finance/40-payouts/02-earnings-lifecycle.md).
 
 > **Why the ledger posts after checkout rather than inside it.** The
-> `walletBalance` debit that happens during checkout moves only the cache. The
+> `walletBalancePaise` debit that happens during checkout moves only the cache. The
 > authoritative `Dr WALLET` leg is posted by `earnings-service` once the full
 > three-way split is known, so the journal balances in a single shot keyed on
 > `booking:<paymentId>`. A single-consultant booking posts its journal inline,
@@ -159,7 +159,7 @@ the journey — each entry links to the band doc that carries the full story.
 - **#771 / #772 — three single-entry logs → one double-entry journal.**
   `WalletEntry` + `FundingLedgerEntry` + `SettlementLedgerEntry` were
   replaced by `LedgerTransaction` / `LedgerEntry` / `LedgerAccount` +
-  `WalletTopUp`; `walletBalance` became a derived cache asserted by the
+  `WalletTopUp`; `walletBalancePaise` became a derived cache asserted by the
   reconciler. See [money-model-overview](../../finance/20-ledger/01-double-entry-model.md).
 - **#776 — v1 money core (+ #785 review hardening).** The reversal engine,
   credit notes, refund-cascade unification and idempotency keys (its O(1)
@@ -328,8 +328,8 @@ erDiagram
         string         ownerOrgId  UK
         FundingSource  fundingSource
         Currency       currency
-        bigint         walletBalance "paise (WALLET only); derived cache"
-        bigint         creditLimit   "paise (INVOICE only)"
+        bigint         walletBalancePaise "paise (WALLET only); derived cache"
+        bigint         creditLimitPaise   "paise (INVOICE only)"
         bigint         minBalancePaise "low-balance alert floor"
         datetime       autoTopUpLastFiredAt "alert cooldown stamp"
     }
@@ -556,7 +556,7 @@ erDiagram
 On the money model, the three single-entry logs (`WalletEntry`,
 `FundingLedgerEntry`, and `SettlementLedgerEntry`) were replaced in #772 by the
 double-entry journal — `LedgerTransaction`, `LedgerEntry`, and `LedgerAccount` —
-together with `WalletTopUp`. `BillingAccount.walletBalance` is now a derived cache
+together with `WalletTopUp`. `BillingAccount.walletBalancePaise` is now a derived cache
 of the org's `WALLET` account, asserted by the reconciler. See the
 [money and ledger band](../../finance/20-ledger/01-double-entry-model.md) for the
 full picture.
@@ -638,7 +638,7 @@ flowchart TD
         SsoProvider["SsoProvider"]
     end
     subgraph BILLING["Commercial / Sponsor Side"]
-        BA["BillingAccount\nfundingSource · walletBalance (cache)\nminBalancePaise · autoTopUpLastFiredAt"]
+        BA["BillingAccount\nfundingSource · walletBalancePaise (cache)\nminBalancePaise · autoTopUpLastFiredAt"]
         Contract["Contract\nkind (INITIAL|RENEWAL|AMENDMENT)\nstatus · autoRenew · supersededBy (chain)"]
         BillSub["BillingSubscription\nactiveSeatCount"]
         PO["PurchaseOrder"]
@@ -784,7 +784,7 @@ The customSession hook flattens each active membership into:
   canSponsor,
   canHost,
   fundingSource,       // FundingSource | null
-  walletBalance        // int paise | null
+  walletBalancePaise        // int paise | null
 }
 ```
 

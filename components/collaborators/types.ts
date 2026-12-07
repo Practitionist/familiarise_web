@@ -86,7 +86,7 @@ export interface Collaboration {
   webinarPlan?: {
     id: string;
     title: string;
-    price: number;
+    pricePaise: number;
     durationInHours: number;
     maxParticipants: number;
     language: string | null;
@@ -98,7 +98,7 @@ export interface Collaboration {
   classPlan?: {
     id: string;
     title: string;
-    price: number;
+    pricePaise: number;
     sessionDurationInHours: number;
     maxParticipants: number;
     sessionsPerWeek: number;
@@ -125,7 +125,7 @@ export type CollaborationWithPlan = Collaboration & {
 export interface HostedWebinarPlan {
   id: string;
   title: string;
-  price: number;
+  pricePaise: number;
   durationInHours: number;
   maxParticipants: number;
   language: string | null;
@@ -139,7 +139,7 @@ export interface HostedWebinarPlan {
 export interface HostedClassPlan {
   id: string;
   title: string;
-  price: number;
+  pricePaise: number;
   sessionDurationInHours: number;
   maxParticipants: number;
   sessionsPerWeek: number;
@@ -157,7 +157,7 @@ export interface HostedPlanEntry {
   planType: PlanType;
   planId: string;
   title: string;
-  price: number;
+  pricePaise: number;
   collaborators: TeamMember[];
   /** Set on the org-wide view, where the viewer is not the host. */
   host?: Person | null;
@@ -184,7 +184,7 @@ export interface WebinarPlanSchedule {
 }
 
 export interface ClassPlanSchedule {
-  price: number;
+  pricePaise: number;
   sessionDurationInHours: number;
   maxParticipants: number;
   sessionsPerWeek: number;

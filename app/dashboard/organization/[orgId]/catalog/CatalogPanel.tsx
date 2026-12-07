@@ -220,7 +220,7 @@ export function CatalogPanel({
       {
         key: "price",
         header: "Price",
-        cell: (r) => formatCurrencyAmount(Number(r.price), "INR"),
+        cell: (r) => formatCurrencyAmount(Number(r.pricePaise), "INR"),
       },
       {
         key: "visibility",

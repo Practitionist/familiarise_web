@@ -240,7 +240,7 @@ test("a failed wallet freeze retries the same page without duplicating drift evi
       id: "account-1",
       ownerOrgId: "org-1",
       currency: "INR",
-      walletBalance: 100,
+      walletBalancePaise: 100,
     },
   ]);
   const onWalletDrift = jest
@@ -528,7 +528,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
           id: "account-1",
           ownerOrgId: "org-1",
           currency: "INR",
-          walletBalance: 100,
+          walletBalancePaise: 100,
         },
       ];
     });

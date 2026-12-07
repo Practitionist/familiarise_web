@@ -49,9 +49,9 @@ import {
   searchParamsKey,
 } from "./shared";
 
-// price arrives as number: extended client + JSON serialization
-type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "price"> & {
-  price: number;
+// pricePaise arrives as number: extended client + JSON serialization
+type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
+  pricePaise: number;
   consultantProfile: ConsultantProfile & {
     user: {
       id: string;
@@ -416,7 +416,7 @@ export function useConsultationCheckout(
       </>
     ),
     groupDisclosure: false,
-    basePricePaise: eventData?.data?.price || 0,
+    basePricePaise: eventData?.data?.pricePaise || 0,
     pricingTitle: "Consultation Pricing",
     feeLabel: "Session Fee",
     includes: planIncludes(eventData?.data?.whatsIncluded, [

@@ -54,7 +54,7 @@ beforeEach(() => {
 const row = (id: string, archivedAt: string | null): CatalogRow => ({
   id,
   title: `Plan ${id}`,
-  price: "50000",
+  pricePaise: "50000",
   visibility: "PUBLIC",
   maxParticipants: 10,
   consultantProfileId: null,

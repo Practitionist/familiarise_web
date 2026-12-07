@@ -18,7 +18,7 @@ import {
   faqCreateNested,
   faqReplaceNested,
 } from "@/lib/api/plans/content";
-import { ClassPlanSchema, ClassContentSchema } from "@/schemas/plans";
+import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
@@ -84,9 +84,9 @@ const ClassContentInputSchema = ClassContentSchema.omit({
   classPlanId: true,
 });
 
-// Schema for POST request body based on ClassPlanSchema
+// Schema for POST request body based on ClassPlanBodySchema
 // Topics are now accepted as names (strings) - API handles finding/creating
-const PostClassWithPlanBodySchema = ClassPlanSchema.omit({
+const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   planType: true,
   consultantProfile: true,
   // The form's Date-valued field; this endpoint takes an ISO `startDate`
@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
       title,
       description,
       durationInMonths,
-      price,
+      pricePaise,
       priceCurrency,
       maxParticipants,
       refundWindowHours,
@@ -350,7 +350,7 @@ export async function POST(request: NextRequest) {
                   title,
                   description,
                   durationInMonths,
-                  price,
+                  pricePaise,
                   priceCurrency,
                   maxParticipants,
                   refundWindowHours,
@@ -590,7 +590,7 @@ export async function PATCH(request: NextRequest) {
     );
 
     // Grandfather legacy non-30-min session durations on unrelated PATCHes.
-    // ClassPlanSchema now rejects non-aligned values, but the planner often
+    // ClassPlanBodySchema now rejects non-aligned values, but the planner often
     // re-sends the full form — without this, editing title/price on a 0.75h
     // plan would 400 even though duration is unchanged (#1071 / PR #1091).
     if (
@@ -630,7 +630,7 @@ export async function PATCH(request: NextRequest) {
       title,
       description,
       durationInMonths,
-      price,
+      pricePaise,
       priceCurrency,
       certificateProvided,
       waitlistEnabled,
@@ -873,7 +873,8 @@ export async function PATCH(request: NextRequest) {
                     updateData.description = description;
                   if (durationInMonths !== undefined)
                     updateData.durationInMonths = durationInMonths;
-                  if (price !== undefined) updateData.price = price;
+                  if (pricePaise !== undefined)
+                    updateData.pricePaise = pricePaise;
                   if (priceCurrency !== undefined)
                     updateData.priceCurrency = priceCurrency;
                   if (certificateProvided !== undefined)

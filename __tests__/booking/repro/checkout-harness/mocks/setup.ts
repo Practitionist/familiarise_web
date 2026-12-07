@@ -79,7 +79,7 @@ const WEBINAR_START = new Date(Date.now() + 72 * 3600_000);
 /** A published, buyer-paid webinar plan owned by `cons-profile`. */
 export const webinarPlan = {
   id: "wplan-1",
-  price: 100_000,
+  pricePaise: 100_000,
   priceCurrency: "INR",
   maxParticipants: 50,
   refundWindowHours: 24,
@@ -138,14 +138,14 @@ export function orgMember(
       billingAccount: {
         id: "ba-1",
         fundingSource,
-        creditLimit: null,
-        walletBalance: 0,
+        creditLimitPaise: null,
+        walletBalancePaise: 0,
       },
     }),
     "billingAccount.findFirst": () => ({
       id: "ba-1",
       fundingSource,
-      creditLimit: null,
+      creditLimitPaise: null,
     }),
     "membership.findUnique": () => ({
       id: "m-1",

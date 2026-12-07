@@ -293,13 +293,16 @@ export async function handleOrgPaymentSuccess(
           where: { id: organizationId },
           select: {
             name: true,
-            billingAccount: { select: { walletBalance: true, currency: true } },
+            billingAccount: {
+              select: { walletBalancePaise: true, currency: true },
+            },
           },
         });
         if (orgRow) {
           const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
           const currency = orgRow.billingAccount?.currency ?? "INR";
-          const newBalancePaise = orgRow.billingAccount?.walletBalance ?? 0;
+          const newBalancePaise =
+            orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
             (await prisma.membership?.findMany({
               where: { organizationId, status: "ACTIVE", role: "OWNER" },

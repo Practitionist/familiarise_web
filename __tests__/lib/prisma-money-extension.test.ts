@@ -49,6 +49,32 @@ describe("#780 money-boundary extension drift", () => {
     expect(missing).toEqual([]);
   });
 
+  it("names the four plan prices, the trial prices and the discount cap ...Paise on the unchanged columns", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    for (const model of [
+      "ConsultationPlan",
+      "SubscriptionPlan",
+      "WebinarPlan",
+      "ClassPlan",
+    ]) {
+      expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt\s+@map\("price"\)/m);
+      expect(body(model)).not.toMatch(/^\s*price\s+BigInt/m);
+    }
+    expect(body("SubscriptionPlan")).toMatch(
+      /^\s*trialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("trialPriceInPaise"\)/m,
+    );
+    expect(body("PlatformPricingConfig")).toMatch(
+      /^\s*minTrialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("minTrialPriceInPaise"\)/m,
+    );
+    expect(body("DiscountCode")).toMatch(
+      /^\s*maxDiscountPaise\s+BigInt\?\s+@map\("maxDiscount"\)/m,
+    );
+    expect(body("DiscountCode")).not.toMatch(/^\s*maxDiscount\s+BigInt/m);
+  });
+
   it("names Payment's charged amount amountPaise on the unchanged amount column", () => {
     const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
     expect(payment).toMatch(/^\s*amountPaise\s+BigInt\s+@map\("amount"\)/m);
@@ -82,6 +108,21 @@ describe("#780 money-boundary extension drift", () => {
     }
     expect(client).toMatch(
       /referralCredit:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/,
+    );
+  });
+
+  it("names BillingAccount's wallet balance and credit limit ...Paise on the unchanged columns", () => {
+    const account =
+      /^model BillingAccount \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(account).toMatch(
+      /^\s*walletBalancePaise\s+BigInt\?\s+@map\("walletBalance"\)/m,
+    );
+    expect(account).toMatch(
+      /^\s*creditLimitPaise\s+BigInt\?\s+@map\("creditLimit"\)/m,
+    );
+    expect(account).not.toMatch(/^\s*(walletBalance|creditLimit)\s+BigInt/m);
+    expect(client).toMatch(
+      /billingAccount:\s*\{\s*walletBalancePaise:\s*fn\("walletBalancePaise"\),\s*creditLimitPaise:\s*fn\("creditLimitPaise"\)/,
     );
   });
 });

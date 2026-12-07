@@ -44,7 +44,7 @@ export const POST = withOpsAction(
       await assertMoneyOpsBudget(actor.userId);
       const account = await tx.billingAccount.findUnique({
         where: { id: params.billingAccountId },
-        select: { id: true, walletBalance: true },
+        select: { id: true, walletBalancePaise: true },
       });
       if (!account) {
         throw new OpsRefusal("NOT_FOUND", "Billing account not found.", 404);
@@ -58,7 +58,7 @@ export const POST = withOpsAction(
         });
         return {
           target: { kind: "BillingAccount", id: account.id },
-          before: { walletBalancePaise: account.walletBalance ?? 0 },
+          before: { walletBalancePaise: account.walletBalancePaise ?? 0 },
           after: {
             walletBalancePaise: result.balanceAfter,
             amountPaise: body.amountPaise,

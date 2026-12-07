@@ -40,6 +40,31 @@ const row = (
   createdAt: at,
 });
 
+/** A billing snapshot pair; rows written before the paise rename name the limit `creditLimit`. */
+const billingRow = (
+  id: string,
+  key: "creditLimitPaise" | "creditLimit",
+  from: number | null,
+  to: number | null,
+) => {
+  const snapshot = (limit: number | null) => ({
+    currency: "INR",
+    [key]: limit,
+    fundingSource: "INVOICE",
+    minBalancePaise: null,
+  });
+  return row(
+    id,
+    "INVOICE",
+    "BILLING_ACCOUNT_UPDATED",
+    "BillingAccount updated",
+    {
+      from: snapshot(from),
+      to: snapshot(to),
+    },
+  );
+};
+
 /** Stored rows as the shared database holds them. */
 const AUDIT_ROWS = [
   row(
@@ -84,20 +109,9 @@ const AUDIT_ROWS = [
     "Invoice WIPRO-2026-0007: ISSUED → VOID (FORGIVE)",
     { to: "VOID", from: "ISSUED", mode: "FORGIVE", invoiceId: INVOICE_VOID },
   ),
-  row("r6", "INVOICE", "BILLING_ACCOUNT_UPDATED", "BillingAccount updated", {
-    from: {
-      currency: "INR",
-      creditLimit: 1030000000,
-      fundingSource: "INVOICE",
-      minBalancePaise: null,
-    },
-    to: {
-      currency: "INR",
-      creditLimit: 1000000000,
-      fundingSource: "INVOICE",
-      minBalancePaise: null,
-    },
-  }),
+  billingRow("r6", "creditLimitPaise", 1030000000, 1000000000),
+  billingRow("r6-legacy", "creditLimit", 100000, 200000),
+  billingRow("r6-legacy-unlimited", "creditLimit", null, 200000),
   row("r7", "SETTINGS", "SETTINGS_CHANGED", "Organization record updated", {
     patch: { expectedVersion: 9, streamRecordingRetentionDays: null },
   }),
@@ -142,6 +156,8 @@ const EXPECTED = [
   "Bank transfer QA2240UTR2 of ₹708.00 recorded against invoice WIPRO-2026-0005",
   "Invoice WIPRO-2026-0007 for ₹1,180.00 voided and written off",
   "Billing settings changed: credit limit ₹1,03,00,000.00 → ₹1,00,00,000.00",
+  "Billing settings changed: credit limit ₹1,000.00 → ₹2,000.00",
+  "Billing settings changed: credit limit unlimited → ₹2,000.00",
   "Organisation settings changed: recording retention",
   "Aarav Anderson's role changed: Manager → Billing admin",
   "A member (Learner) was removed from the organisation",

@@ -2,11 +2,11 @@
 
 export type Kind = "WEBINAR" | "CLASS";
 
-/** Row as the API returns it — `price` is a paise string (BigInt on the wire). */
+/** Row as the API returns it — `pricePaise` is a paise string (BigInt on the wire). */
 export interface CatalogRow {
   id: string;
   title: string;
-  price: string;
+  pricePaise: string;
   visibility: "PUBLIC" | "ORG_ONLY" | "ORG_AND_PUBLIC";
   maxParticipants: number;
   consultantProfileId: string | null;

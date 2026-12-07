@@ -39,8 +39,8 @@ function dn<K extends string>(field: K) {
 export const moneyResultExtensions = {
   supportFinancialRecommendation: { amountPaise: f("amountPaise") },
   billingAccount: {
-    walletBalance: fn("walletBalance"),
-    creditLimit: fn("creditLimit"),
+    walletBalancePaise: fn("walletBalancePaise"),
+    creditLimitPaise: fn("creditLimitPaise"),
     minBalancePaise: fn("minBalancePaise"),
   },
   billingSubscription: {
@@ -105,15 +105,15 @@ export const moneyResultExtensions = {
     debitPaise: f("debitPaise"),
     creditPaise: f("creditPaise"),
   },
-  consultationPlan: { price: f("price") },
+  consultationPlan: { pricePaise: f("pricePaise") },
   consultation: { agreedPricePaise: fn("agreedPricePaise") },
   trial: { agreedPricePaise: fn("agreedPricePaise") },
   subscriptionPlan: {
-    price: f("price"),
-    trialPriceInPaise: f("trialPriceInPaise"),
+    pricePaise: f("pricePaise"),
+    trialPricePaise: f("trialPricePaise"),
   },
-  webinarPlan: { price: f("price") },
-  classPlan: { price: f("price") },
+  webinarPlan: { pricePaise: f("pricePaise") },
+  classPlan: { pricePaise: f("pricePaise") },
   recording: {
     fileSize: fn("fileSize"),
     // #366 marketplace — nullable sale price (set only when listed).
@@ -191,7 +191,7 @@ export const moneyResultExtensions = {
     totalPaise: f("totalPaise"),
   },
   tdsAdjustment: { amountPaise: f("amountPaise") },
-  discountCode: { maxDiscount: fn("maxDiscount") },
+  discountCode: { maxDiscountPaise: fn("maxDiscountPaise") },
   referralProgramConfig: {
     monthlyBudgetPaise: f("monthlyBudgetPaise"),
     currentMonthSpentPaise: f("currentMonthSpentPaise"),
@@ -202,7 +202,7 @@ export const moneyResultExtensions = {
     expertReferralBudgetPaise: f("expertReferralBudgetPaise"),
   },
   platformPricingConfig: {
-    minTrialPriceInPaise: f("minTrialPriceInPaise"),
+    minTrialPricePaise: f("minTrialPricePaise"),
   },
   referralCode: {
     referrerRewardPaise: fn("referrerRewardPaise"),

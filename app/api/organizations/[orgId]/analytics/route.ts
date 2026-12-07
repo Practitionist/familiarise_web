@@ -5,7 +5,7 @@
  * render every stat tile. Returns an object keyed by section so the client
  * can lay out cards without extra round-trips:
  *
- *   capabilities  { canSponsor, canHost, fundingSource, walletBalance }
+ *   capabilities  { canSponsor, canHost, fundingSource, walletBalancePaise }
  *   members       { total, active, byRole }
  *   programs      { total, active, activeAssignments }
  *   wallet        { balancePaise, recentTopUps, recentDebits } (WALLET only)

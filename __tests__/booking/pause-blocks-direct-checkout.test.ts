@@ -27,7 +27,7 @@ const pausedProfile = {
 };
 const plan = {
   id: "plan-1",
-  price: 100_000,
+  pricePaise: 100_000,
   priceCurrency: "INR",
   durationInHours: 1,
   archivedAt: null,

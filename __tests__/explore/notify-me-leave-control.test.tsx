@@ -35,7 +35,7 @@ function webinar(isWaiting: boolean) {
     <ClientWebinarRegistration
       webinarPlanId="plan-1"
       webinarId="web-1"
-      price={50_000}
+      pricePaise={50_000}
       nextSessionDate={startsAt}
       sessionStatus="Upcoming"
       isRegistered={false}
@@ -80,7 +80,7 @@ it("keeps the leave control on a class batch that has a seat again", () => {
       plan={
         {
           id: "plan-1",
-          price: 50_000,
+          pricePaise: 50_000,
           maxParticipants: 2,
           classes: [
             {

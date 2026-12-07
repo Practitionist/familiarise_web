@@ -103,7 +103,7 @@ export interface PlanWhereClause {
   consultantProfileId?: string;
   language?: string;
   level?: string;
-  price?: { gte?: number; lte?: number };
+  pricePaise?: { gte?: number; lte?: number };
   /** Free-text search: a plan matches when any one of these does. */
   OR?: PlanSearchMatch[];
   topics?: { some: { id: { in: string[] } } };
@@ -173,7 +173,7 @@ export function buildPlanWhereClause(
     const price: { gte?: number; lte?: number } = {};
     if (filters.minPrice !== undefined) price.gte = filters.minPrice;
     if (filters.maxPrice !== undefined) price.lte = filters.maxPrice;
-    where.price = price;
+    where.pricePaise = price;
   }
   if (filters.search) {
     // People search by what they want to learn or who teaches it, so the
@@ -208,7 +208,7 @@ export function buildPlanWhereClause(
  */
 export interface PlanOrderByClause {
   createdAt?: Prisma.SortOrder;
-  price?: Prisma.SortOrder;
+  pricePaise?: Prisma.SortOrder;
   title?: Prisma.SortOrder;
 }
 
@@ -219,8 +219,8 @@ export function buildPlanOrderBy(
   sort: string | null,
 ): PlanOrderByClause | undefined {
   if (sort === "newest") return { createdAt: "desc" };
-  if (sort === "price-asc") return { price: "asc" };
-  if (sort === "price-desc") return { price: "desc" };
+  if (sort === "price-asc") return { pricePaise: "asc" };
+  if (sort === "price-desc") return { pricePaise: "desc" };
   if (sort === "title-asc") return { title: "asc" };
   if (sort === "title-desc") return { title: "desc" };
   return undefined;

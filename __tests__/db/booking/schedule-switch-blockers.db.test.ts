@@ -58,7 +58,7 @@ async function seedClass(host: SeededHost, starts: Date[]) {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(10_000),
+      pricePaise: BigInt(10_000),
       totalSessions: Math.max(starts.length, 1),
       consultantProfileId: host.consultantProfileId,
     },

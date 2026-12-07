@@ -43,7 +43,7 @@ async function seedPlan(
   return prisma.subscriptionPlan.create({
     data: {
       title: "Train B plan",
-      price: BigInt(1_560_000),
+      pricePaise: BigInt(1_560_000),
       consultantProfileId: host.consultantProfileId,
       ...data,
     },

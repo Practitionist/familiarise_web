@@ -34,7 +34,7 @@ async function lockCodeStillPricingOrder(
       expiresAt: true,
       discountType: true,
       discountValue: true,
-      maxDiscount: true,
+      maxDiscountPaise: true,
       currency: true,
       maxUses: true,
       currentUses: true,

@@ -54,7 +54,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   tx.subscriptionPlan.findUnique.mockResolvedValue({
     id: "plan-1",
-    price: 100_000,
+    pricePaise: 100_000,
     priceCurrency: "INR",
     archivedAt: null,
     visibility: "PUBLIC",
@@ -77,7 +77,7 @@ beforeEach(() => {
     currentUses: 3,
     discountType: "PERCENTAGE",
     discountValue: 10,
-    maxDiscount: null,
+    maxDiscountPaise: null,
     currency: null,
   });
   tx.platformFeeSchedule.findFirst.mockResolvedValue({

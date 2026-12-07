@@ -41,9 +41,9 @@ import {
   searchParamsKey,
 } from "./shared";
 
-// price arrives as number: extended client + JSON serialization
-export type CheckoutClassPlanData = Omit<ClassPlan, "price"> & {
-  price: number;
+// pricePaise arrives as number: extended client + JSON serialization
+export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
+  pricePaise: number;
   consultantProfile:
     | (ConsultantProfile & {
         user: User & {
@@ -135,7 +135,7 @@ export function useClassCheckout(
   const batchPricePaise =
     batch?.enrolment.state === "open"
       ? batch.enrolment.basePaise
-      : planDetails?.price || 0;
+      : planDetails?.pricePaise || 0;
 
   // Periodic staleness check: all batches closed, or this one no longer open.
   useEffect(() => {

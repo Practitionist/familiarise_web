@@ -387,7 +387,7 @@ export async function fetchEventData(
           consultationPlan: {
             select: {
               durationInHours: true,
-              price: true,
+              pricePaise: true,
               consultantProfile: consultantProfileSelect,
             },
           },

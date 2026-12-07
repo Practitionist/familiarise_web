@@ -77,7 +77,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   tx.subscriptionPlan.findUnique.mockResolvedValue({
     id: "plan-1",
-    price: 299_047,
+    pricePaise: 299_047,
     priceCurrency: "INR",
     archivedAt: null,
     visibility: "PUBLIC",
@@ -183,7 +183,7 @@ it("does not let the buyer's own open order exhaust a one-use code; another buye
     currentUses: 1,
     discountType: "PERCENTAGE",
     discountValue: 10,
-    maxDiscount: null,
+    maxDiscountPaise: null,
     currency: null,
   });
   const withCode = { ...input, discountCode: "once" };

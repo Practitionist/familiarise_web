@@ -370,7 +370,11 @@ beforeEach(() => {
   classFindUnique.mockResolvedValue({
     status: "SCHEDULED",
     appointment: { id: APPOINTMENT, deletedAt: null },
-    classPlan: { price: 10000, totalSessions: 2, lateJoinUntilSession: null },
+    classPlan: {
+      pricePaise: 10000,
+      totalSessions: 2,
+      lateJoinUntilSession: null,
+    },
   });
   // An event still on sale: its sessions are ahead and the buyer is free.
   occurrenceFindMany.mockResolvedValue([session(24, 1), session(48, 2)]);
@@ -640,7 +644,11 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
     appointmentFindUnique.mockResolvedValue(classAppointment);
     classFindUnique.mockResolvedValue({
       status: "SCHEDULED",
-      classPlan: { price: 10000, totalSessions: 2, lateJoinUntilSession: 2 },
+      classPlan: {
+        pricePaise: 10000,
+        totalSessions: 2,
+        lateJoinUntilSession: 2,
+      },
     });
     occurrenceFindMany.mockResolvedValue([session(-0.5, 1), session(24, 2)]);
     expect(await confirm()).toEqual({ capturedAfterTerminal: false });

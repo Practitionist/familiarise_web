@@ -72,7 +72,10 @@ export function ClassDetails({
             </h1>
             <div className="flex items-center gap-4 text-white/80">
               <span className="text-2xl md:text-3xl font-bold text-white">
-                <BuyerPrice paise={plan.price} noteClassName="text-white/70" />
+                <BuyerPrice
+                  paise={plan.pricePaise}
+                  noteClassName="text-white/70"
+                />
               </span>
               <span className="text-white/60">•</span>
               <span>{plan.durationInMonths} months</span>

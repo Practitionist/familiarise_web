@@ -42,7 +42,7 @@ function trialDetail(paid: boolean): TScopedAppointmentDetail {
         requestedAt: new Date(NOW - 600_000),
         createdAt: new Date(NOW - 600_000),
         paymentDueAt: paid ? null : new Date(NOW + 23 * 3600_000),
-        subscriptionPlan: { trialPriceInPaise: 11_300, priceCurrency: "INR" },
+        subscriptionPlan: { trialPricePaise: 11_300, priceCurrency: "INR" },
       },
       payment: [
         {

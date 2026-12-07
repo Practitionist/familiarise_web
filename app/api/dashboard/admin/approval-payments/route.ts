@@ -166,7 +166,7 @@ export async function GET() {
           consulteeName:
             consultation.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: consultation.requestedBy?.user?.email || "",
-          amount: consultation.consultationPlan?.price || 0,
+          amountPaise: consultation.consultationPlan?.pricePaise || 0,
           currency: consultation.consultationPlan?.priceCurrency || "INR",
           paymentUrl: consultation.pendingPaymentUrl || "",
           approvedAt: consultation.updatedAt.toISOString(),
@@ -202,7 +202,7 @@ export async function GET() {
           consulteeName:
             subscription.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: subscription.requestedBy?.user?.email || "",
-          amount: subscription.subscriptionPlan?.price || 0,
+          amountPaise: subscription.subscriptionPlan?.pricePaise || 0,
           currency: subscription.subscriptionPlan?.priceCurrency || "INR",
           paymentUrl: subscription.pendingPaymentUrl || "",
           approvedAt: subscription.updatedAt.toISOString(),
@@ -233,7 +233,7 @@ export async function GET() {
           consulteeName:
             trial.consulteeProfile?.user?.name || "Unknown Consultee",
           consulteeEmail: trial.consulteeProfile?.user?.email || "",
-          amount: Number(trial.subscriptionPlan?.trialPriceInPaise ?? 0),
+          amountPaise: Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
           currency: trial.subscriptionPlan?.priceCurrency || "INR",
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),

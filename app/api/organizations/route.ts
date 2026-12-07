@@ -341,7 +341,7 @@ export async function POST(req: NextRequest) {
             billingEmail: body.billingEmail,
             currency: body.currency,
             fundingSource: body.fundingSource,
-            walletBalance: body.fundingSource === "WALLET" ? 0 : null,
+            walletBalancePaise: body.fundingSource === "WALLET" ? 0 : null,
             // New WALLET accounts start enrolled in low-balance alerts
             // (DEFAULT_WALLET_MIN_BALANCE_PAISE) so the first drain pages
             // billing admins instead of failing checkouts silently.

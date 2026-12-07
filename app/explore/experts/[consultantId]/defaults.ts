@@ -5,7 +5,7 @@ export interface PricingOption {
   id: string;
   title: string;
   description: string;
-  price: number;
+  pricePaise: number;
   duration: string;
   durationInHours?: number; // For consultation plans
   durationInMonths?: number; // For subscription plans

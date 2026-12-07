@@ -259,7 +259,7 @@ async function seedWipro(
       billingEmail: "ap@wipro.com",
       currency: Currency.INR,
       fundingSource: FundingSource.INVOICE,
-      creditLimit: 1_00_00_000 * 100, // ₹1 Cr in paise
+      creditLimitPaise: 1_00_00_000 * 100, // ₹1 Cr in paise
     },
   });
   await prisma.organization.update({
@@ -573,7 +573,7 @@ async function seedIit(params: {
       billingEmail: "dean-academics@iitm.ac.in",
       currency: Currency.INR,
       fundingSource: FundingSource.WALLET,
-      walletBalance: 0,
+      walletBalancePaise: 0,
     },
   });
   await prisma.organization.update({
@@ -612,7 +612,7 @@ async function seedIit(params: {
   });
 
   // #772 B3/B6 — wallet movements are double-entry journal postings; the org's
-  // WALLET LedgerAccount is the source of truth and walletBalance is its derived
+  // WALLET LedgerAccount is the source of truth and walletBalancePaise is its derived
   // cache. Seed 3 confirmed top-ups (Dr CASH / Cr WALLET) + 5 booking debits
   // (Dr WALLET / Cr PLATFORM_FEE) so reconcile sees a balanced journal whose
   // WALLET balance equals the cache.
@@ -672,7 +672,7 @@ async function seedIit(params: {
 
   await prisma.billingAccount.update({
     where: { id: billingAccount.id },
-    data: { walletBalance: TOPUP_PAISE * 3 - DEBIT_PAISE * 5 },
+    data: { walletBalancePaise: TOPUP_PAISE * 3 - DEBIT_PAISE * 5 },
   });
 
   // OWNER membership (dean / org admin; payoutRecipient=ORGANIZATION for internal salaried)

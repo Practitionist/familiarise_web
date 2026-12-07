@@ -88,7 +88,7 @@ const PLAN_SELECT = {
 
 const CLASS_PLAN_SELECT = {
   ...PLAN_SELECT,
-  price: true,
+  pricePaise: true,
   totalSessions: true,
   lateJoinUntilSession: true,
 } satisfies Prisma.ClassPlanSelect;
@@ -146,7 +146,7 @@ interface EventPlan {
 }
 
 interface ClassEventPlan extends EventPlan {
-  price: number | bigint;
+  pricePaise: number | bigint;
   totalSessions: number;
   lateJoinUntilSession: number | null;
 }
@@ -290,7 +290,7 @@ function classEnrolmentOpen(view: EventView, now: Date): boolean {
   if (view.kind !== "CLASS" || !("totalSessions" in view.plan)) return true;
   return (
     classEnrolmentFrom({
-      pricePaise: view.plan.price,
+      pricePaise: view.plan.pricePaise,
       N: view.plan.totalSessions,
       lateJoinUntilSession: view.plan.lateJoinUntilSession,
       sessions: view.appointment?.occurrences ?? [],

@@ -24,7 +24,7 @@ async function planListPricePaise(
       { organizationId: orgId },
     ],
   };
-  const select = { price: true } as const;
+  const select = { pricePaise: true } as const;
   switch (planType) {
     case "CONSULTATION":
       return (
@@ -33,7 +33,7 @@ async function planListPricePaise(
             where: { ...bookable, status: "PUBLISHED" },
             select,
           })
-        )?.price ?? null
+        )?.pricePaise ?? null
       );
     case "SUBSCRIPTION":
       return (
@@ -42,17 +42,17 @@ async function planListPricePaise(
             where: { ...bookable, status: "PUBLISHED" },
             select,
           })
-        )?.price ?? null
+        )?.pricePaise ?? null
       );
     case "WEBINAR":
       return (
         (await prisma.webinarPlan.findFirst({ where: bookable, select }))
-          ?.price ?? null
+          ?.pricePaise ?? null
       );
     case "CLASS":
       return (
         (await prisma.classPlan.findFirst({ where: bookable, select }))
-          ?.price ?? null
+          ?.pricePaise ?? null
       );
   }
 }
