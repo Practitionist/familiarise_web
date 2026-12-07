@@ -40,7 +40,7 @@ Serverless functions on Netlify have no built-in durable queue worker and freeze
    - On relay retries, `reconstructUnsubscribeHeaders(row)` (`lib/email/unsubscribe.ts`) statelessly rebuilds RFC 8058 `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers from persisted body URLs without persisting redundant JSON columns.
 3. **Phase-Staggered Netlify Scheduled Ticker (`netlify/functions/cron-tick.mts`).**
    - `cron-tick.mts` runs every 5 minutes (`*/5 * * * *`) and distributes 10-minute, 15-minute, and 30-minute targets across deterministic phase offsets (`TARGET_OFFSET_MINUTES`) so no 5-minute tick fires more than **8 targets** concurrently:
-     - `drain-email-outbox`: **every 15 minutes at offset `:00`** (`:00, :15, :30, :45`), `limit=20`, `20_000 ms` timeout, sequential `SEND_GAP_MS = 125 ms` pacing.
+     - `drain-email-outbox`: **every 15 minutes at offset `:05`** (`:05, :20, :35, :50`), `limit=20`, `20_000 ms` timeout, sequential `SEND_GAP_MS = 125 ms` pacing.
      - `drain-notification-outbox`: **every 10 minutes at offset `:05`** (`:05, :15, :25, :35, :45, :55`), `limit=100`, `24_000 ms` timeout, urgent workflows first, sequential probe + `DRAIN_CONCURRENCY = 5`, no wave started after 12 s.
    - Default target timeout is `15_000 ms` (`20_000 ms` for vendor round-trip sweeps), keeping every tick inside Netlify's 30-second ceiling.
 4. **Atomic Postgres Lease Lock (`withCronLock`) & Sidecar Partial Indexes (`prisma/sql/check-constraints.sql`).**
@@ -86,7 +86,7 @@ Serverless functions on Netlify have no built-in durable queue worker and freeze
 |              PHASE-STAGGERED CRON & LOCKING ENGINE (`netlify/functions/cron-tick.mts`)            |
 +===================================================================================================+
   Netlify `cron-tick.mts` (`*/5 * * * *`, max 8 concurrent targets per tick):
-  - `drain-email-outbox`: every 15m at offset `:00` (`limit=20`, `20s` timeout, `SEND_GAP_MS = 125ms`)
+  - `drain-email-outbox`: every 15m at offset `:05` (`limit=20`, `20s` timeout, `SEND_GAP_MS = 125ms`)
   - `drain-notification-outbox`: every 10m at offset `:05` (`limit=100`, `24s` timeout, urgent first, `DRAIN_CONCURRENCY = 5`)
    - Atomic Postgres lease lock (`SystemJobExecution_running_jobName_key` in `prisma/sql/check-constraints.sql`)
    - Per-tick aggregated Sentry alerts + `*.outbox.dead_letter` gauges + `postOpsChat` fallback alerts
@@ -112,7 +112,7 @@ flowchart TD
     subgraph Ticker["3. Phase-Staggered Ticker (netlify/functions/cron-tick.mts — */5 * * * *)"]
         Gate["Check ops:active_cron_platform & TARGET_OFFSET_MINUTES (<= 8 targets/tick)"]
         Lock["Acquire Fail-Closed Lease (withCronLock -> SystemJobExecution_running_jobName_key)"]
-        Offset00["Offset :00 (15m): drain-email-outbox & drain-webhook-outbox"]
+        Offset00["Offset :00 (15m): drain-webhook-outbox<br/>Offset :05 (15m): drain-email-outbox"]
         Offset05["Offset :05 (10m/15m): drain-notification-outbox & reconcile-orphaned-confirmations"]
         Offset10["Offset :10 (15m): retry-auto-refunds & domain sweepers"]
         Gate --> Lock
@@ -184,7 +184,7 @@ stateDiagram-v2
 | ------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Partner webhook delivery             | `WebhookOutbox`                                           | Emitting domain service before any POST                                            | `drain-webhook-outbox`, every 15m (offset `:00`, `limit=15`)              |
 | Stream chat channels after a capture | `Appointment.chatChannelEnsuredAt` (`NULL` until synced)  | Payment confirmation pipeline                                                      | `reconcile-orphaned-confirmations`, every 15m (offset `:05`, `limit=10`)  |
-| Transactional & batch email          | `EmailOutbox` / `EmailBatchOutbox` (`nextRetryAt = +60s`) | `stage()` in `lib/email/deliver.ts` inside caller `tx` where applicable            | `drain-email-outbox`, every 15m (offset `:00`, `limit=20`, `20s` timeout) |
+| Transactional & batch email          | `EmailOutbox` / `EmailBatchOutbox` (`nextRetryAt = +60s`) | `stage()` in `lib/email/deliver.ts` inside caller `tx` where applicable            | `drain-email-outbox`, every 15m (offset `:05`, `limit=20`, `20s` timeout) |
 | Novu in-app notifications            | `NotificationOutbox` (`nextRetryAt = now + 60s`)          | `stageBell()` (`lib/novu/stage-bell.ts`) / `stageTrigger()` (`lib/novu/outbox.ts`) | `drain-notification-outbox`, every 10m (offset `:05`, `limit=100`, `24s`) |
 | Capture-webhook auto-refunds         | `Payment.description` (`Auto-refund pending:` prefix)     | Capture webhook Phase 1 transaction across auto-refund branches                    | `retry-auto-refunds`, every 15m (offset `:10`, `limit=10`, `20s` timeout) |
 

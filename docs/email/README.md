@@ -288,7 +288,7 @@ The handler understands every event in the table below, but it only receives the
 
 ## 5. Pre-Launch Delivery Guard (`EMAIL_DELIVERY_MODE`) & DNS Authentication
 
-Enforced in `lib/email/delivery-guard.ts` across `stage()`, `attempt()`, `drain-email-outbox.ts`, and `heldRecipientDomain()`:
+Enforced in `lib/email/delivery-guard.ts` across `stage()`, `attempt()`, `jobs/email/retry-failed-emails.ts`, and `heldRecipientDomain()`:
 
 - **Mode**: Only `EMAIL_DELIVERY_MODE=live` disables the guard; any other value or unset defaults to `allowlist`.
 - **Allowlist Matching**: Permits recipients on `familiarisenow.com` (and its subdomains) or explicit entries in comma-separated `EMAIL_ALLOWLIST` (exact addresses or `@domain`/`domain`). If any recipient in `to`, `cc`, or `bcc` is disallowed, the entire message is held in `EmailOutbox` as `DEAD_LETTER` (`lastError = "held:pre-launch"`).

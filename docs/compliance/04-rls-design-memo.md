@@ -117,7 +117,7 @@ once in SQL).
 | `Membership`                                                        | Same as organizations                                              | service_role only |
 | `OrganizationInvoice`                                               | Org member where role ≥ MANAGER OR BILLING_ADMIN                   | service_role only |
 | `WebhookEndpoint`                                                   | Org member where role ≥ MANAGER OR BILLING_ADMIN                   | service_role only |
-| `WebhookOutbox`                                                     | Same as endpoint                                                   | service_role only |
+| `WebhookOutbox` (table `OutboundWebhookDelivery` until the cutover) | Same as endpoint                                                   | service_role only |
 | `ErasureRequest`                                                    | The requesting user OR platform ADMIN                              | service_role only |
 | `OrgDataExportJob`                                                  | Org member where role = OWNER OR BILLING_ADMIN                     | service_role only |
 | `users`                                                             | Self OR linked-membership operator                                 | service_role only |

@@ -354,9 +354,9 @@ To protect the 5,000/month Sentry error quota:
      +---> PATH B: Email (`lib/email/` -> Resend)
              - React SSR ran inside `Serializable` `tx` or blocked routes for 5-23s
                while holding Redis `lockConsulteeBooking` / `lockSlotBooking` mutexes.
-             - `EmailOutbox` stamped immediate `nextRetryAt: NOW()` (cron race) + hashed
+             - `FailedEmail` stamped immediate `nextRetryAt: NOW()` (cron race) + hashed
                `to+subject+html` (24h Resend idempotency cache dropped repeat notices).
-             - `drain-email-outbox` dropped RFC 8058 `List-Unsubscribe` headers on retry,
+             - `retry-failed-emails` dropped RFC 8058 `List-Unsubscribe` headers on retry,
                while `GET /api/waitlist/unsubscribe` mutated DB state on bot prefetch.
 ```
 
