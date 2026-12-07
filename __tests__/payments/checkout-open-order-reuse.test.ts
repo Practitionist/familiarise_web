@@ -419,10 +419,10 @@ beforeEach(() => {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     payment: {
-      create: jest.fn(async ({ data }: { data: { amount: number } }) => ({
+      create: jest.fn(async ({ data }: { data: { amountPaise: number } }) => ({
         id: "pay-new",
         // #780 — the extended client reads bigint money back as Number.
-        amountPaise: data.amount,
+        amountPaise: data.amountPaise,
       })),
       updateManyAndReturn: jest.fn(async () => []),
       // The buyer's prior seat payment on this event; none here.
