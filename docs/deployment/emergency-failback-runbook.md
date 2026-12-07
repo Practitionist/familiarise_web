@@ -25,6 +25,8 @@ curl --fail-with-body --silent --show-error -X POST "https://familiarisenow.com/
   -d '{"platform":"netlify","reason":"Resume the job fleet at go-live"}'
 ```
 
+Read the result as the audit row says, with two exceptions where only the key itself tells the truth. A row settled `FAILED` can still have changed the switch: when Redis applied the `SET` but its reply was lost, the route counts it as failed. A row left `REQUESTED` (the settle write after the `SET` failed) means the outcome is unknown. In both cases read the key back (`GET` on the same route, or the Upstash `GET` below) before retrying or reporting the change.
+
 Only the two documented values are accepted. A future host gets its own value in `FLEET_SWITCH_VALUES` (`lib/cron/fleet-switch.ts`) when its ticker adapter exists. When the app itself is down, the Upstash REST commands in the incident procedure below are the break-glass path; they leave no audit row, so record the change in the incident notes.
 
 The read timeout is one second. There is no CRON_SCHEDULER_ENABLED override in this implementation. This preference changes the next tick's admission without rebuilding; it cannot mute a running worker, revoke a vendor request or guarantee exclusive dispatch during a Redis outage. A key update also does not initiate a tick. Scheduled recovery can wait until the next five-minute slot, and calendar jobs may wait for their next eligible window.
