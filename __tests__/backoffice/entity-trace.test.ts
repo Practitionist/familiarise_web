@@ -27,7 +27,7 @@ const mockRefundRow = (i: number) => ({
 
 const mockPayment = (id: string, over: Record<string, unknown> = {}) => ({
   id,
-  amount: 50000,
+  amountPaise: 50000,
   currency: "INR",
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
