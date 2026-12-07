@@ -36,6 +36,7 @@ export async function GET(
     if (authz) return authz;
 
     const webinarData = await prisma.webinar.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: webinarId },
       include: {
         webinarPlan: {
