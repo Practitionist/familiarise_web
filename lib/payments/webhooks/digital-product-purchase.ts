@@ -303,8 +303,8 @@ async function settleProductSale(
     }
     payment = await settleOrderPayment(tx, orderPayment, {
       amountPaise: chargedPaise,
-      originalAmount: charge.originalAmount,
-      taxAmount: charge.taxAmount,
+      originalAmountPaise: charge.originalAmount,
+      taxAmountPaise: charge.taxAmount,
       gstRegime: charge.gstRegime,
       ...buyerCountry,
       ...attribution,
@@ -319,8 +319,8 @@ async function settleProductSale(
         userId: purchase.buyerId,
         appointmentId: null,
         amountPaise: chargedPaise,
-        originalAmount: charge.originalAmount,
-        taxAmount: charge.taxAmount,
+        originalAmountPaise: charge.originalAmount,
+        taxAmountPaise: charge.taxAmount,
         gstRegime: charge.gstRegime,
         ...buyerCountry,
         ...attribution,

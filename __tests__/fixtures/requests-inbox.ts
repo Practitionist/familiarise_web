@@ -44,8 +44,8 @@ function wrapper(
     payment: (opts.payment ?? []).map((p, i) => ({
       id: `${id}-p${i}`,
       amountPaise: p.amount,
-      originalAmount: p.amount,
-      taxAmount: 0,
+      originalAmountPaise: p.amount,
+      taxAmountPaise: 0,
       currency: "INR",
       paymentStatus: p.status,
       paymentIntent: `order_${id}${i}`,

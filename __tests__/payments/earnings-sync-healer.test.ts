@@ -86,7 +86,7 @@ function healablePayment(id: string, ageDays: number) {
   return {
     id,
     amountPaise: BigInt(500_000),
-    originalAmount: 500_000,
+    originalAmountPaise: 500_000,
     appointmentId: `appt-${id}`,
     organizationId: null,
     createdAt: new Date(Date.now() - ageDays * DAY),

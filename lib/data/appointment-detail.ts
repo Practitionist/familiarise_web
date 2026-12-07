@@ -103,7 +103,7 @@ const paymentDisplaySelect = {
   id: true,
   amountPaise: true,
   // #1675 — the pay-link copy names the base and the GST on top of it.
-  taxAmount: true,
+  taxAmountPaise: true,
   currency: true,
   paymentStatus: true,
   paymentMethod: true,

@@ -108,10 +108,10 @@ export async function createConsultantEarnings(): Promise<void> {
         continue;
       }
 
-      // Calculate revenue breakdown. #773 — gross is originalAmount (the
+      // Calculate revenue breakdown. Gross is originalAmountPaise (the
       // pre-discount plan price), the same basis createEarningsFromPayment
       // splits on; fee + share == gross by construction (floor + complement).
-      const grossAmount = payment.originalAmount;
+      const grossAmount = payment.originalAmountPaise;
       const platformFeePaise = calculatePlatformFee(grossAmount);
       const consultantSharePaise = calculateConsultantShare(grossAmount);
 
@@ -139,7 +139,7 @@ export async function createConsultantEarnings(): Promise<void> {
       // legacy CASH funding of payment.amountPaise; the DISCOUNT plug absorbs the
       // seeded discount gap (gross + tax − amountPaise), mirroring the service.
       // One tx — a row without its journal (or vice versa) would be drift.
-      const taxPaise = payment.taxAmount ?? 0;
+      const taxPaise = payment.taxAmountPaise ?? 0;
       const fundingPaise = payment.amountPaise;
       const discountPaise = Math.max(0, grossAmount + taxPaise - fundingPaise);
       const postings: Posting[] = [];

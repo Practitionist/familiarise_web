@@ -198,13 +198,13 @@ export interface PaymentDiscountBreakdown {
 
 /**
  * The pre-tax discounts on one Payment, from the stored fields alone.
- * `amount` = `originalAmount` - discounts + `taxAmount` - referral credit, so
+ * `amount` = `originalAmountPaise` - discounts + `taxAmountPaise` - referral credit, so
  * the code's share is what remains once the welcome discount and the credit
  * legs are accounted for. A row with no code never reports a code discount.
  */
 export function paymentDiscountBreakdown(p: {
-  originalAmount: PaiseLike;
-  taxAmount: PaiseLike;
+  originalAmountPaise: PaiseLike;
+  taxAmountPaise: PaiseLike;
   amountPaise: PaiseLike;
   welcomeDiscountPaise?: PaiseLike | null;
   hasDiscountCode: boolean;
@@ -218,8 +218,8 @@ export function paymentDiscountBreakdown(p: {
     .filter((l) => l.source === "REFERRAL_CREDIT")
     .reduce((sum, l) => sum + Number(l.amountPaise), 0);
   const totalDiscount =
-    Number(p.originalAmount) +
-    Number(p.taxAmount) -
+    Number(p.originalAmountPaise) +
+    Number(p.taxAmountPaise) -
     credits -
     Number(p.amountPaise);
   return {

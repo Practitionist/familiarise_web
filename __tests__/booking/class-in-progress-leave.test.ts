@@ -63,7 +63,7 @@ function fakeTx(occurrences: LedgerOccurrence[], retimeBy: Date | null = null) {
 const payment = {
   id: "pay-seat",
   amountPaise: SEAT_PAISE,
-  originalAmount: SEAT_PAISE,
+  originalAmountPaise: SEAT_PAISE,
   paymentIntent: "order_seat",
   currency: "INR" as const,
   createdAt: JOINED,

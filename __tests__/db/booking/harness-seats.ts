@@ -84,7 +84,7 @@ export async function seedHeldSeat(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: price,
-      originalAmount: price,
+      originalAmountPaise: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

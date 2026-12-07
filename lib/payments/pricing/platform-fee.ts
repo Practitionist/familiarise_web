@@ -78,8 +78,8 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
     where: { id: paymentId },
     select: {
       amountPaise: true,
-      originalAmount: true,
-      taxAmount: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       discountCodeId: true,
       welcomeDiscountPaise: true,
       legs: {
@@ -94,7 +94,8 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
   }
   return (
     payment.discountCodeId !== null &&
-    payment.originalAmount + payment.taxAmount - payment.amountPaise > 0
+    payment.originalAmountPaise + payment.taxAmountPaise - payment.amountPaise >
+      0
   );
 }
 

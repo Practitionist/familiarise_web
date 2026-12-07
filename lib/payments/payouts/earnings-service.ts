@@ -102,15 +102,15 @@ interface OrgEarningsSummary {
 type PaymentRow = Omit<
   Payment,
   | "amountPaise"
-  | "originalAmount"
-  | "taxAmount"
+  | "originalAmountPaise"
+  | "taxAmountPaise"
   | "exchangeRateAtCheckout"
   | "welcomeDiscountPaise"
   | "refundOwedPaise"
 > & {
   amountPaise: number;
-  originalAmount: number;
-  taxAmount: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   exchangeRateAtCheckout: number | null;
   welcomeDiscountPaise: number | null;
   refundOwedPaise: number | null;
@@ -1096,8 +1096,8 @@ async function resolvePlannedWalletAndOverage(
   db: Tx | typeof prisma,
   payment: {
     id: string;
-    originalAmount?: number;
-    taxAmount?: number | null;
+    originalAmountPaise?: number;
+    taxAmountPaise?: number | null;
     organizationId?: string | null;
     billingAccountId?: string | null;
   },
@@ -1126,7 +1126,8 @@ async function resolvePlannedWalletAndOverage(
   }
 
   let orgOverageSurchargePaise = 0;
-  const nominalTotal = (payment.originalAmount ?? 0) + (payment.taxAmount ?? 0);
+  const nominalTotal =
+    (payment.originalAmountPaise ?? 0) + (payment.taxAmountPaise ?? 0);
   if (
     typeof db.overageEvent?.findMany === "function" &&
     (overageAccrualPaise > 0 || wallet > nominalTotal)
@@ -1215,7 +1216,7 @@ export async function planEarningsForPayment(
     earningsAppointmentType: appointmentType,
     consultantProfileId,
   } = resolvedPayment;
-  const grossAmount = payment.originalAmount;
+  const grossAmount = payment.originalAmountPaise;
   const { planType, planId, scope } = resolvePlanScope(
     appointmentType,
     payment.appointment,
@@ -1645,7 +1646,8 @@ async function resolveBookingJournalDebits(
     const tallied = tallyPaymentLegsBySource(legs);
     overageAccrualPaise = tallied.overageAccrualPaise;
     hasWalletSurcharge =
-      tallied.wallet > payment.originalAmount + (payment.taxAmount ?? 0);
+      tallied.wallet >
+      payment.originalAmountPaise + (payment.taxAmountPaise ?? 0);
     pushDebit(gatewayCashAccount(), tallied.card);
 
     let walletLegOrgId = orgId;
@@ -1677,7 +1679,9 @@ async function resolveBookingJournalDebits(
     { kind: "DISCOUNT" },
     Math.max(
       0,
-      payment.originalAmount + (payment.taxAmount ?? 0) - fundingDebitTotal,
+      payment.originalAmountPaise +
+        (payment.taxAmountPaise ?? 0) -
+        fundingDebitTotal,
     ),
   );
   return { debits, overageAccrualPaise, hasWalletSurcharge };
@@ -1799,7 +1803,7 @@ async function resolveBookingJournalCredits(
     }
   }
 
-  pushCredit({ kind: "GST_PAYABLE" }, payment.taxAmount ?? 0);
+  pushCredit({ kind: "GST_PAYABLE" }, payment.taxAmountPaise ?? 0);
   return credits;
 }
 
@@ -2245,7 +2249,7 @@ export async function createEarningsFromPayment(
     return null;
   }
 
-  const grossAmount = payment.originalAmount;
+  const grossAmount = payment.originalAmountPaise;
   const anchor = hasPreplanned
     ? preplanned.anchor
     : await resolveEarningsAnchor(
@@ -2441,7 +2445,7 @@ export async function getConsultantEarnings(
           select: {
             id: true,
             amountPaise: true,
-            originalAmount: true,
+            originalAmountPaise: true,
             currency: true,
             createdAt: true,
             // #1675 PR-Y — the sponsor (legs are the funding truth, the method
@@ -2837,7 +2841,7 @@ export async function getOrgEarnings(
           select: {
             id: true,
             amountPaise: true,
-            originalAmount: true,
+            originalAmountPaise: true,
             currency: true,
             createdAt: true,
             appointment: {

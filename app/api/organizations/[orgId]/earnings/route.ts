@@ -100,7 +100,7 @@ export async function GET(
           select: {
             id: true,
             amountPaise: true,
-            originalAmount: true,
+            originalAmountPaise: true,
             currency: true,
             paymentStatus: true,
             appointmentId: true,

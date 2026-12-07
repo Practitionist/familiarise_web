@@ -206,7 +206,7 @@ export async function GET(
             select: {
               id: true,
               amountPaise: true,
-              taxAmount: true,
+              taxAmountPaise: true,
               currency: true,
               paymentStatus: true,
               paymentMethod: true,

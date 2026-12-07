@@ -54,8 +54,8 @@ function row(
   return {
     id,
     amountPaise: 150_000,
-    originalAmount: 150_000,
-    taxAmount: 0,
+    originalAmountPaise: 150_000,
+    taxAmountPaise: 0,
     currency: "INR",
     status,
     paymentMethod: paymentInput.paymentMethod,

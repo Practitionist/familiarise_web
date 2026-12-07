@@ -128,7 +128,7 @@ function payment() {
   return {
     id: PAYMENT_ID,
     amountPaise: 100_000,
-    originalAmount: 100_000,
+    originalAmountPaise: 100_000,
     createdAt: new Date("2026-07-30T00:00:00Z"),
     appointment: {
       consultantProfile: { id: EXPERT },

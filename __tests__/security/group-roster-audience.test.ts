@@ -142,7 +142,7 @@ function seedWebinar(
       paymentStatus: "SUCCEEDED",
       paymentIntent: "order_roster_a",
       amountPaise: BigInt(50000),
-      originalAmount: BigInt(50000),
+      originalAmountPaise: BigInt(50000),
       currency: "INR",
       createdAt: new Date("2026-11-01T00:00:00Z"),
       refunds: [],

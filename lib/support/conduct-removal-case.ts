@@ -111,7 +111,7 @@ async function endedOrderTx(
         select: {
           paymentIntent: true,
           amountPaise: true,
-          originalAmount: true,
+          originalAmountPaise: true,
         },
       },
     },
@@ -122,7 +122,7 @@ async function endedOrderTx(
     isPriceFreePayment({
       paymentIntent: order.paymentIntent,
       amountPaise: Number(order.amountPaise),
-      listPricePaise: Number(order.originalAmount),
+      listPricePaise: Number(order.originalAmountPaise),
     })
   ) {
     return null;
@@ -432,7 +432,7 @@ function seatPayment(db: PrismaLike, appointmentId: string, userId: string) {
     select: {
       id: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
     },
@@ -454,7 +454,7 @@ export async function holdSeatEarningsTx(
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
       amountPaise: Number(payment.amountPaise),
-      listPricePaise: Number(payment.originalAmount),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     return false;
@@ -642,7 +642,7 @@ async function stampRemovalRefundTx(
     select: {
       id: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
       createdAt: true,
@@ -654,7 +654,7 @@ async function stampRemovalRefundTx(
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
       amountPaise: Number(payment.amountPaise),
-      listPricePaise: Number(payment.originalAmount),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     return null;
@@ -701,7 +701,7 @@ export async function removalRefundOutstandingTx(
     select: {
       id: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -711,7 +711,7 @@ export async function removalRefundOutstandingTx(
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
       amountPaise: Number(payment.amountPaise),
-      listPricePaise: Number(payment.originalAmount),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     return null;
@@ -775,7 +775,7 @@ export async function removalRejoinPathTx(
         select: {
           paymentIntent: true,
           amountPaise: true,
-          originalAmount: true,
+          originalAmountPaise: true,
         },
       },
       appointment: {
@@ -801,7 +801,7 @@ export async function removalRejoinPathTx(
     isPriceFreePayment({
       paymentIntent: p.paymentIntent,
       amountPaise: Number(p.amountPaise),
-      listPricePaise: Number(p.originalAmount),
+      listPricePaise: Number(p.originalAmountPaise),
     }) &&
     Number(plan?.pricePaise ?? 0) === 0
     ? "REGISTER"

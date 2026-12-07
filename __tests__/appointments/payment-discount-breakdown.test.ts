@@ -1,6 +1,6 @@
 import { paymentDiscountBreakdown } from "@/lib/appointments/payment-display";
 
-const base = { originalAmount: 100_000, hasDiscountCode: true };
+const base = { originalAmountPaise: 100_000, hasDiscountCode: true };
 
 describe("paymentDiscountBreakdown", () => {
   it("reads a 10% code off a taxed order", () => {
@@ -8,7 +8,7 @@ describe("paymentDiscountBreakdown", () => {
     expect(
       paymentDiscountBreakdown({
         ...base,
-        taxAmount: 16_200,
+        taxAmountPaise: 16_200,
         amountPaise: 106_200,
       }),
     ).toEqual({ codeDiscountPaise: 10_000, welcomeDiscountPaise: 0 });
@@ -16,7 +16,11 @@ describe("paymentDiscountBreakdown", () => {
 
   it("reads a code off an order with no GST", () => {
     expect(
-      paymentDiscountBreakdown({ ...base, taxAmount: 0, amountPaise: 90_000 }),
+      paymentDiscountBreakdown({
+        ...base,
+        taxAmountPaise: 0,
+        amountPaise: 90_000,
+      }),
     ).toEqual({ codeDiscountPaise: 10_000, welcomeDiscountPaise: 0 });
   });
 
@@ -25,7 +29,7 @@ describe("paymentDiscountBreakdown", () => {
     expect(
       paymentDiscountBreakdown({
         ...base,
-        taxAmount: 16_200,
+        taxAmountPaise: 16_200,
         amountPaise: 86_200,
         legs: [
           { source: "CARD", amountPaise: 86_200 },
@@ -39,8 +43,8 @@ describe("paymentDiscountBreakdown", () => {
     // Welcome 17200 off 100000; GST 18% of 82800 = 14904; paid 97704.
     expect(
       paymentDiscountBreakdown({
-        originalAmount: 100_000,
-        taxAmount: 14_904,
+        originalAmountPaise: 100_000,
+        taxAmountPaise: 14_904,
         amountPaise: 97_704,
         welcomeDiscountPaise: 17_200,
         hasDiscountCode: false,
@@ -53,7 +57,7 @@ describe("paymentDiscountBreakdown", () => {
       paymentDiscountBreakdown({
         ...base,
         welcomeDiscountPaise: 5_000,
-        taxAmount: 15_300,
+        taxAmountPaise: 15_300,
         amountPaise: 100_300,
       }),
     ).toEqual({ codeDiscountPaise: 10_000, welcomeDiscountPaise: 5_000 });
@@ -62,15 +66,19 @@ describe("paymentDiscountBreakdown", () => {
   it("never reports a negative discount and accepts bigint or string paise", () => {
     expect(
       paymentDiscountBreakdown({
-        originalAmount: BigInt(100_000),
-        taxAmount: "18000",
+        originalAmountPaise: BigInt(100_000),
+        taxAmountPaise: "18000",
         amountPaise: 118_000,
         welcomeDiscountPaise: null,
         hasDiscountCode: true,
       }),
     ).toEqual({ codeDiscountPaise: 0, welcomeDiscountPaise: 0 });
     expect(
-      paymentDiscountBreakdown({ ...base, taxAmount: 0, amountPaise: 120_000 }),
+      paymentDiscountBreakdown({
+        ...base,
+        taxAmountPaise: 0,
+        amountPaise: 120_000,
+      }),
     ).toEqual({ codeDiscountPaise: 0, welcomeDiscountPaise: 0 });
   });
 });

@@ -53,8 +53,8 @@ const sidePayment = {
   paymentIntent: "order_old",
   gatewayPaymentId: "pay_old",
   amountPaise: 129_500,
-  originalAmount: 125_000,
-  taxAmount: 4_500,
+  originalAmountPaise: 125_000,
+  taxAmountPaise: 4_500,
   paymentGateway: "RAZORPAY",
 };
 

@@ -40,7 +40,7 @@ That is 28 fields from the brief plus the two trial fields.
 ### Five pull requests, grouped by model
 
 1. `Payment.amount` (this record's first pull request).
-2. `Payment.originalAmount` and `Payment.taxAmount`, and the referral fields.
+2. `Payment.originalAmount` and `Payment.taxAmount` (group 2a), and the referral fields (group 2b, its own pull request: the two together passed 150 files).
 3. Plan prices (four models), the two trial prices and `DiscountCode.maxDiscount`.
 4. Earnings, payouts and TDS.
 5. Organisation billing (`BillingAccount`).

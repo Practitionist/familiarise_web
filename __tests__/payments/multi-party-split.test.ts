@@ -305,8 +305,8 @@ function makeSplitPayment(opts: {
       ? { billingAccountId: opts.billingAccountId }
       : {}),
     amountPaise: opts.amount,
-    originalAmount: opts.amount,
-    taxAmount: 0,
+    originalAmountPaise: opts.amount,
+    taxAmountPaise: 0,
     currency: "INR",
     createdAt: new Date("2026-10-09T10:00:00Z"),
     appointmentId: opts.appointmentId,

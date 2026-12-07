@@ -159,8 +159,8 @@ const PAYMENT_ID = "pay-free-1";
 /** ₹1,000 + ₹180 GST booking, fully covered by referral credits. */
 function settlement(earnings: Earn[]) {
   return {
-    originalAmount: 100_000,
-    taxAmount: 18_000,
+    originalAmountPaise: 100_000,
+    taxAmountPaise: 18_000,
     createdAt: new Date(),
     legs: [{ source: "REFERRAL_CREDIT", amountPaise: 118_000 }],
     earnings,
