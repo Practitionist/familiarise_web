@@ -24,7 +24,7 @@ Read from the code on 5 December 2026.
 1. **One pricing function.** `deriveCheckoutAmount()` in `lib/payments/pricing/derive-checkout-amount.ts` takes the list price and applies, in order: one pre-tax discount (a code, or the referee's welcome discount when there is no code), GST on the discounted base, then referral credits against the tax-inclusive total.
 2. **The platform pays, within a floor.** Every platform-funded stage together stays within `platformFundedCapPaise()` (`lib/payments/pricing/platform-funded-cap.ts`): the take on the list price less a worst-case gateway estimate of 3.54% of the largest amount the order can charge (the list price, plus GST when registered). A code whose cap is zero is refused with `DISCOUNT_NOT_APPLICABLE`.
 3. **The seller is paid on the list price.** `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` takes `Payment.originalAmountPaise` (the list price) as the gross. The fee and the seller's share are both computed from it. No discount today reduces a seller's earnings.
-4. **The discount is not stored.** `Payment` stores `originalAmount`, `taxAmount`, `amount`, `discountCodeId` and `welcomeDiscountPaise`. Readers recover the discount by subtraction. The booking journal debits it to the `DISCOUNT` ledger account, and referral credits to `PLATFORM_PROMO`.
+4. **The discount is not stored.** `Payment` stores `originalAmountPaise`, `taxAmountPaise`, `amountPaise`, `discountCodeId` and `welcomeDiscountPaise`. Readers recover the discount by subtraction. The booking journal debits it to the `DISCOUNT` ledger account, and referral credits to `PLATFORM_PROMO`.
 5. **The invoice.** GST is charged on the discounted base. The tax invoice's taxable value is the discounted price, and the PDF shows a "Discount" line computed from `originalAmount` less the taxable value.
 6. **Uses.** A use is taken when the pending payment is created, under a row lock on the code, after the code is re-validated (`settleCheckoutLegs()` in `lib/payments/checkout/commit/payment-legs.ts`). It is returned when a pending payment expires or fails (`returnDiscountUse()`), and kept after a refund. There is one limit, `maxUses`, for all buyers together.
 7. **`DiscountCode` has no owner, no funding kind and no scope.** `code` is unique across the table.
@@ -51,12 +51,12 @@ This is the whole design in one sentence, and the rest follows from it.
 
 Why this shape:
 
-- **No change to earnings, the ledger, refunds or credit notes.** They all read `Payment.originalAmountPaise` and `Payment.amount`, and for a seller-coded sale those already hold the right numbers. `lib/payments/payouts/**`, `lib/payments/operations/refund.ts` and `app/api/webhooks/utils.ts` are not edited.
+- **No change to earnings, the ledger, refunds or credit notes.** They all read `Payment.originalAmountPaise` and `Payment.amountPaise`, and for a seller-coded sale those already hold the right numbers. `lib/payments/payouts/**`, `lib/payments/operations/refund.ts` and `app/api/webhooks/utils.ts` are not edited.
 - **The profitability floor holds by construction.** Any platform-funded stage on the same order (referral credits today, and whatever comes later) is capped by `platformFundedCapPaise()` on the base it is given, which is now the net price. Credits can never exceed the take actually earned.
 - **The fee waiver keeps working.** A waiver is refused on an order that carries platform promo. A seller-coded order carries none, and the existing test (`carriesPromo` in `lib/payments/pricing/platform-fee.ts`) reads it that way without a change.
 - **The product capture needs no new arithmetic.** The order's notes still carry a base and a tax that add up to the amount charged.
 
-Alternative rejected: keep `originalAmount` as the list price and teach earnings a second base. That edits the earnings service, the booking journal and the refund reversal for every offering, for the same numbers.
+Alternative rejected: keep `originalAmountPaise` as the list price and teach earnings a second base. That edits the earnings service, the booking journal and the refund reversal for every offering, for the same numbers.
 
 ### 2. What is stored
 
