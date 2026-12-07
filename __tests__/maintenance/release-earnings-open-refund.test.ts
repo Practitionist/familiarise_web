@@ -28,7 +28,7 @@ const organizationEarnings = prisma.organizationEarnings as unknown as Table;
 
 const payment: Row = {
   id: "pay_1",
-  amount: 100_000,
+  amountPaise: 100_000,
   appointmentId: null,
   refundOwedKey: null,
   refunds: [],

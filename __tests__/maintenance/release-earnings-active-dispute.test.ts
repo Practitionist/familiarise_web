@@ -32,7 +32,7 @@ import {
 const dispute: Row = { status: "NEEDS_RESPONSE" };
 const payment: Row = {
   id: "pay_1",
-  amount: 100_000,
+  amountPaise: 100_000,
   organizationId: "org_sponsor",
   appointmentId: null,
   refunds: [],
