@@ -1022,12 +1022,16 @@ async function processOrgPayoutClaim(
       ...(failure.wasNoOp ? {} : which),
     };
   }
-  // Unsent, a run that lost its lease leaves the claimed payout to the stuck-payout job.
-  if (atSend.kind === "moved" || signal?.aborted) {
+  if (atSend.kind === "moved") {
     return { status: "PROCESSING", submittedToGateway: false, claimed: true };
   }
   try {
-    await submitOrgPayoutToGateway(payoutId, atSend.destination);
+    const sdk = await loadPayoutSdk();
+    // Unsent, a run that lost its lease leaves the claimed payout to the stuck-payout job.
+    if (signal?.aborted) {
+      return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+    }
+    await submitOrgPayoutToGateway(sdk, payoutId, atSend.destination);
     return {
       status: "PROCESSING",
       submittedToGateway: true,
@@ -1308,13 +1312,18 @@ async function orgPayoutAccountRefusal(
 }
 
 /** Sends a claimed payout to the destination read just before it. */
+/** The RazorpayX client, loaded before a send so nothing awaits between the last lease check and the request. */
+async function loadPayoutSdk() {
+  const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
+  return getRazorpayPayoutsService();
+}
+
 async function submitOrgPayoutToGateway(
+  sdk: Awaited<ReturnType<typeof loadPayoutSdk>>,
   payoutId: string,
   destination: OrgPayoutDestination,
   deadlineAt?: number,
 ): Promise<string> {
-  const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
-  const sdk = getRazorpayPayoutsService();
   const idempotencyKey = sdk.generateIdempotencyKey(payoutId);
   const mode = sdk.determinePayoutMode(destination.amountPaise, "bank_account");
 
@@ -1613,6 +1622,7 @@ export async function retryStagedOrgPayout(
 
   try {
     const providerPayoutId = await submitOrgPayoutToGateway(
+      await loadPayoutSdk(),
       payoutId,
       decision.destination,
       opts.deadlineAt,
