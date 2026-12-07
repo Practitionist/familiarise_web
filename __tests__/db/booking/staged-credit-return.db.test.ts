@@ -51,8 +51,8 @@ async function creditPayment(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(0),
-      originalAmount: BigInt(credit - taxPaise),
-      taxAmount: BigInt(taxPaise),
+      originalAmountPaise: BigInt(credit - taxPaise),
+      taxAmountPaise: BigInt(taxPaise),
       paymentMethod: "credits",
       paymentIntent: `free_${Date.now()}_${randomUUID().slice(0, 8)}`,
       paymentGateway: "RAZORPAY",

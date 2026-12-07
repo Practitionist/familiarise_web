@@ -111,7 +111,7 @@ async function seedPlan(opts: {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

@@ -317,7 +317,9 @@ test("wallet surcharge GST pages whole payments without splitting one payment's 
         ]
       : [];
   });
-  reads.payment.findMany.mockResolvedValue([{ id: "pay-1", taxAmount: 1800 }]);
+  reads.payment.findMany.mockResolvedValue([
+    { id: "pay-1", taxAmountPaise: 1800 },
+  ]);
   const report = await runReconcileLedgers({ scope: "full" });
   expect(report.summary.status).toBe("COMPLETED");
   expect(report.findings).toEqual([

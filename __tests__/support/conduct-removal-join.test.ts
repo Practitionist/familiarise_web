@@ -64,7 +64,7 @@ function txFor(opts: { status: string; decided: boolean; closes?: number }) {
         payment: {
           paymentIntent: "order_B",
           amountPaise: 100_000,
-          originalAmount: 100_000,
+          originalAmountPaise: 100_000,
         },
       }),
     },

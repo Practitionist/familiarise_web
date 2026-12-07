@@ -67,8 +67,8 @@ function makeWorld() {
   const side = {
     id: SIDE,
     amountPaise: AMOUNT,
-    originalAmount: BASE + SURCHARGE,
-    taxAmount: TAX,
+    originalAmountPaise: BASE + SURCHARGE,
+    taxAmountPaise: TAX,
     organizationId: "org-iitm",
     paymentStatus: "PENDING",
     parentPaymentId: "parent-1",

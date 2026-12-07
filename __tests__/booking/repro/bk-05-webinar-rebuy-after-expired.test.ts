@@ -269,7 +269,7 @@ describe("rejoining a free webinar seat its holder left", () => {
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },
@@ -306,7 +306,7 @@ describe("rejoining a free webinar seat its holder left", () => {
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },
@@ -440,7 +440,7 @@ describe("a rejoin reads the event's price under the checkout lock", () => {
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },

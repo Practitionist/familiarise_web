@@ -198,7 +198,7 @@ describe("make-up × the attendee's free leave", () => {
     const payment = await prisma.payment.create({
       data: {
         amountPaise: price,
-        originalAmount: price,
+        originalAmountPaise: price,
         paymentMethod: "card",
         paymentIntent: `order_dbtier_makeup_${appointmentId}`,
         paymentGateway: "RAZORPAY",

@@ -91,7 +91,7 @@ export async function seedPaidTrialHold(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(20_000),
-      originalAmount: BigInt(20_000),
+      originalAmountPaise: BigInt(20_000),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

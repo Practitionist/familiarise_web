@@ -75,8 +75,8 @@ function wrapper(
           {
             id: `${id}-p0`,
             amountPaise: 2400000,
-            originalAmount: 2400000,
-            taxAmount: 0,
+            originalAmountPaise: 2400000,
+            taxAmountPaise: 0,
             currency: "INR",
             paymentStatus: "PENDING",
             paymentIntent: `order_${id}`,

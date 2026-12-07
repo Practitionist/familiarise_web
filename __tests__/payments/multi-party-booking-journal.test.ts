@@ -193,15 +193,15 @@ function makePayment(
   overrides: Partial<{
     id: string;
     amountPaise: number;
-    originalAmount: number;
-    taxAmount: number;
+    originalAmountPaise: number;
+    taxAmountPaise: number;
   }> = {},
 ) {
   return {
     id: overrides.id ?? PAYMENT_ID,
     amountPaise: overrides.amountPaise ?? 118_000,
-    originalAmount: overrides.originalAmount ?? 100_000,
-    taxAmount: overrides.taxAmount ?? 18_000,
+    originalAmountPaise: overrides.originalAmountPaise ?? 100_000,
+    taxAmountPaise: overrides.taxAmountPaise ?? 18_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
     appointment: {
       consultantProfile: { id: PRIMARY_PROFILE },
@@ -281,7 +281,7 @@ describe("#773 multi-party booking journal", () => {
     });
 
     // 100_000 pre-fee gross + 18_000 GST = 118_000 charged.
-    // Pre-fee gross slices sum to exact payment.originalAmount (100_000):
+    // Pre-fee gross slices sum to exact payment.originalAmountPaise (100_000):
     // - Owner (50_000 on 10/5/85 card): fee 5_000, org 2_500, consultant 42_500
     // - Hosted collab (30_000 on 10/5/85 card): fee 3_000, org 1_500, consultant 25_500
     // - Independent collab (20_000 on 20% B2C card): fee 4_000, consultant 16_000
@@ -405,8 +405,8 @@ describe("#773 multi-party booking journal", () => {
     await createEarningsFromPayment({
       payment: makePayment({
         amountPaise: 99_999,
-        originalAmount: 99_999,
-        taxAmount: 0,
+        originalAmountPaise: 99_999,
+        taxAmountPaise: 0,
       }),
       appointmentType: "WEBINAR",
       teamAt: new Date("2026-10-09T10:00:00Z"),
@@ -514,9 +514,9 @@ describe("#773 multi-party booking journal", () => {
 
 /**
  * #1458 / Sentry FAMILIARISE_WEB-28 — the BOOKING posting's credits are all
- * derived from `payment.originalAmount` (+ tax), while its debits are the
+ * derived from `payment.originalAmountPaise` (+ tax), while its debits are the
  * funding legs plus a DISCOUNT plug clamped at >= 0. The posting therefore
- * balances only while Σ(funding legs) <= originalAmount + tax; anything that
+ * balances only while Σ(funding legs) <= originalAmountPaise + tax; anything that
  * pushes a funding leg above the nominal price throws LedgerImbalanceError and
  * the booking commits with no journal entry at all.
  */
@@ -535,8 +535,8 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
     await createEarningsFromPayment({
       payment: makePayment({
         amountPaise: 258_326,
-        originalAmount: 218_920,
-        taxAmount: 39_406,
+        originalAmountPaise: 218_920,
+        taxAmountPaise: 39_406,
       }),
       appointmentType: "CONSULTATION",
       teamAt: new Date("2026-10-09T10:00:00Z"),
@@ -562,7 +562,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
   it("INVOICE + CHARGE_ORG with a surcharge: the surcharge is credited to PLATFORM_FEE", async () => {
     // #785's carve leaves INVOICE_ACCRUAL at 0 and OVERAGE_INVOICE_ACCRUAL at
     // base + surcharge, and bumps Payment.amount by the surcharge — which is
-    // real funding that sits OUTSIDE originalAmount. The surcharge is platform
+    // real funding that sits OUTSIDE originalAmountPaise. The surcharge is platform
     // revenue for exceeding the cap, so it credits PLATFORM_FEE.
     setMembershipMap({ [PRIMARY_PROFILE]: null });
     mockedCalculateSplit.mockResolvedValue([]);
@@ -577,8 +577,8 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
     await createEarningsFromPayment({
       payment: makePayment({
         amountPaise: 125_000,
-        originalAmount: 100_000,
-        taxAmount: 0,
+        originalAmountPaise: 100_000,
+        taxAmountPaise: 0,
       }),
       appointmentType: "CONSULTATION",
       teamAt: new Date("2026-10-09T10:00:00Z"),
@@ -611,12 +611,12 @@ describe("a LICENSE-funded booking", () => {
       { source: "LICENSE", amountPaise: 0 },
     ]);
 
-    // Checkout writes taxAmount 0 for a licence booking.
+    // Checkout writes taxAmountPaise 0 for a licence booking.
     await createEarningsFromPayment({
       payment: makePayment({
         amountPaise: 118_000,
-        originalAmount: 100_000,
-        taxAmount: 0,
+        originalAmountPaise: 100_000,
+        taxAmountPaise: 0,
       }),
       appointmentType: "CONSULTATION",
       teamAt: new Date("2026-10-09T10:00:00Z"),

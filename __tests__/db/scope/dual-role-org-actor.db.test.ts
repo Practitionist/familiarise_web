@@ -149,7 +149,7 @@ describe("related-party bookings", () => {
         await prisma.payment.create({
           data: {
             amountPaise: BigInt(100_000),
-            originalAmount: BigInt(100_000),
+            originalAmountPaise: BigInt(100_000),
             paymentMethod: "WALLET",
             paymentIntent: `org_dbtier_${randomUUID()}`,
             paymentGateway: "RAZORPAY",

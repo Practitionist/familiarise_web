@@ -28,7 +28,7 @@ const row = (over: Record<string, unknown>) => ({
   paymentStatus: "SUCCEEDED",
   paymentIntent: "free_abc",
   amountPaise: 0,
-  originalAmount: 0,
+  originalAmountPaise: 0,
   currency: "INR",
   createdAt: new Date("2026-11-01T00:00:00Z"),
   deletedAt: null,
@@ -46,7 +46,11 @@ it("a ₹0 seat is free, whatever the plan is listed at now", async () => {
 
 it("a paid seat is not free once the plan's price drops to ₹0", async () => {
   mockRows = [
-    row({ paymentIntent: "order_1", amount: 50_000, originalAmount: 50_000 }),
+    row({
+      paymentIntent: "order_1",
+      amount: 50_000,
+      originalAmountPaise: 50_000,
+    }),
   ];
   const [seat] = await readSeatPayments(["appt-1"], ["u-1"]);
   expect(seat.priceFree).toBe(false);

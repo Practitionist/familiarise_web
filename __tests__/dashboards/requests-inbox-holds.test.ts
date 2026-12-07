@@ -82,8 +82,8 @@ const inFlight = {
       {
         id: "p-checkout",
         amountPaise: 150000,
-        originalAmount: 150000,
-        taxAmount: 0,
+        originalAmountPaise: 150000,
+        taxAmountPaise: 0,
         currency: "INR",
         paymentStatus: "PENDING",
         paymentIntent: "order_checkout",

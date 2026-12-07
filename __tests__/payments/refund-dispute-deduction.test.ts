@@ -61,7 +61,7 @@ const PAYMENT = {
   billableToOrgInvoiceId: null,
   billingAccountId: null,
   refundOwedKey: null,
-  taxAmount: 0,
+  taxAmountPaise: 0,
 } as const;
 
 const mockDisputes: DisputeRow[] = [];

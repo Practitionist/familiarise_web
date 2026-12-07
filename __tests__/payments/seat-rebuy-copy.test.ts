@@ -26,8 +26,8 @@ const prior = (
   userId: "u-1",
   paymentIntent: over.amountPaise > 0 ? "order_1" : "free_1",
   gatewayPaymentId: over.amountPaise > 0 ? "pay_g" : null,
-  originalAmount: over.amountPaise,
-  taxAmount: 0,
+  originalAmountPaise: over.amountPaise,
+  taxAmountPaise: 0,
   gstRegime: null,
   currency: "INR",
   paymentGateway: "RAZORPAY",
@@ -63,7 +63,7 @@ const priceFreeRefundedRow = prior({
 // ₹0 at checkout because referral credit covered a ₹500 list price.
 const creditFundedLeft = prior({
   amountPaise: 0,
-  originalAmount: 50_000,
+  originalAmountPaise: 50_000,
   appointmentParticipants: [left],
 });
 const paidLeft = prior({

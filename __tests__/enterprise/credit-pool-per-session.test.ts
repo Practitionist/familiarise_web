@@ -100,7 +100,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
     id: "pay-1",
     organizationId: "org-1",
     amountPaise: parentLeg === "LICENSE" ? 0 : 1_200_000,
-    originalAmount: 1_200_000,
+    originalAmountPaise: 1_200_000,
     currency: "INR",
     paymentGateway: "RAZORPAY",
     createdAt: new Date(0),
