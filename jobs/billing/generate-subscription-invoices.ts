@@ -101,18 +101,18 @@ export async function runGenerateSubscriptionInvoices(opts: {
   return withCronLock(
     "generate-subscription-invoices",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => generateSubscriptionInvoices(opts),
+    ({ signal }) => generateSubscriptionInvoices(opts, signal),
   );
 }
 
-async function generateSubscriptionInvoices(opts: {
-  limit?: number;
-  windowStart?: Date;
-}): Promise<GenerateSubscriptionInvoicesResult> {
+async function generateSubscriptionInvoices(
+  opts: { limit?: number; windowStart?: Date },
+  signal: AbortSignal,
+): Promise<GenerateSubscriptionInvoicesResult> {
   const failures = createRunFailureReporter("jobs");
   const now = new Date();
   const asOf = opts.windowStart ?? now;
-  const remindersSent = await sendRenewalReminders(now, opts.limit);
+  const remindersSent = await sendRenewalReminders(now, opts.limit, signal);
 
   const dueSubs = await prisma.billingSubscription.findMany({
     where: dueSubscriptionWhere(asOf, now),
@@ -158,6 +158,7 @@ async function generateSubscriptionInvoices(opts: {
   const supplierState = supplierStateCode();
 
   for (const sub of dueSubs) {
+    if (signal.aborted) break;
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
     const subtotal =
@@ -444,6 +445,7 @@ async function reportSubscriptionFailure(
 async function sendRenewalReminders(
   now: Date,
   limit: number | undefined,
+  signal: AbortSignal,
 ): Promise<number> {
   const due = await prisma.billingSubscription.findMany({
     where: renewalReminderWhere(now),
@@ -460,6 +462,7 @@ async function sendRenewalReminders(
 
   let sent = 0;
   for (const sub of due) {
+    if (signal.aborted) break;
     const expectedTotalPaise =
       sub.model === "FLAT_FEE"
         ? (sub.flatFeePaise ?? 0)

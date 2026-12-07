@@ -95,7 +95,11 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _k: string,
+    _o: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 const mockOnLock = jest.fn();
 jest.mock("../../utils/appointmentlock", () => ({

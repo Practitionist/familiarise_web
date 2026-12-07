@@ -7,15 +7,22 @@ jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    (
+      _job: string,
+      _opts: unknown,
+      fn: (lease: { signal: AbortSignal }) => unknown,
+    ) => fn({ signal: new AbortController().signal }),
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
-  withSerializableRetry: jest.fn((fn: () => unknown) => fn()),
+  withSerializableRetry: jest.fn(
+    (fn: (lease: { signal: AbortSignal }) => unknown) =>
+      fn({ signal: new AbortController().signal }),
+  ),
 }));
 jest.mock("../../lib/appointments/occurrences", () => ({
   liveOccurrenceWhere: {},

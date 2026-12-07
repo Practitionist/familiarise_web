@@ -24,10 +24,15 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: true }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _options: unknown, run: () => unknown) => run(),
+  withCronLock: (
+    _name: string,
+    _options: unknown,
+    run: (lease: { signal: AbortSignal }) => unknown,
+  ) => run({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/db/serializable-retry", () => ({
-  withSerializableRetry: (run: () => unknown) => run(),
+  withSerializableRetry: (run: (lease: { signal: AbortSignal }) => unknown) =>
+    run({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: (...args: unknown[]) => mockReadHolding(...args),

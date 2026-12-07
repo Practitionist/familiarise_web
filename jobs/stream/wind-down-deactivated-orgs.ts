@@ -76,8 +76,8 @@ export async function windDownDeactivatedOrgs(): Promise<WindDownDeactivatedOrgs
   return withCronLock(
     "wind-down-deactivated-orgs",
     { failMode: "closed" },
-    async () => {
-      const failures = windDownFailureReporter();
+    async ({ signal }) => {
+      const failures = windDownFailureReporter(signal);
       try {
         return await windDownDeactivatedOrgsUnlocked(failures);
       } finally {
@@ -89,14 +89,17 @@ export async function windDownDeactivatedOrgs(): Promise<WindDownDeactivatedOrgs
 
 interface WindDownFailureReporter extends RunFailureReporter {
   deadlineMs: number;
+  /** The run's lease; once it aborts no further Stream call starts. */
+  signal: AbortSignal;
 }
 function assertRunBudget(failures: WindDownFailureReporter): void {
+  failures.signal.throwIfAborted();
   if (Date.now() >= failures.deadlineMs)
     throw new Error(
       "Stream wind-down time budget exhausted; unfinished work remains retryable",
     );
 }
-function windDownFailureReporter(): WindDownFailureReporter {
+function windDownFailureReporter(signal: AbortSignal): WindDownFailureReporter {
   let count = 0;
   let first: unknown;
   let billing = false;
@@ -106,6 +109,7 @@ function windDownFailureReporter(): WindDownFailureReporter {
   const sample: Record<string, unknown>[] = [];
   return {
     deadlineMs: Date.now() + 5 * 60 * 1000,
+    signal,
     add(operation, error, context, opts) {
       count++;
       if (count === 1 || (!billing && context?.reason === "stream.billing"))
@@ -259,6 +263,7 @@ async function windDownDeactivatedOrgsUnlocked(
   const orgs = await loadCandidateDeactivatedOrgs(now, progress.organization);
 
   for (const org of orgs) {
+    if (failures.signal.aborted) break;
     if (Date.now() >= failures.deadlineMs) {
       result.errors.push("Organization slice deferred after time budget");
       break;

@@ -124,6 +124,8 @@ export async function runNotificationDrainTick(params: {
   maxBatch?: number;
   /** Injectable attempt so the drain's own logic can be pinned without Novu. */
   attempt?: typeof attemptTrigger;
+  /** The run's lease; once it aborts no further wave starts. */
+  signal?: AbortSignal;
 }): Promise<NotificationDrainResult> {
   const runBody = async (
     span?: Sentry.Span,
@@ -230,7 +232,12 @@ export async function runNotificationDrainTick(params: {
       if (recordOutcome(firstRow, firstOutcome)) {
         const rest = dueRows.slice(1);
         for (let i = 0; i < rest.length; i += DRAIN_CONCURRENCY) {
-          if (Date.now() - startedAt > WAVE_START_BUDGET_MS) break;
+          if (
+            params.signal?.aborted ||
+            Date.now() - startedAt > WAVE_START_BUDGET_MS
+          ) {
+            break;
+          }
           const chunk = rest.slice(i, i + DRAIN_CONCURRENCY);
           const outcomes = await Promise.all(
             chunk.map((row) =>
@@ -337,8 +344,11 @@ export async function runNotificationDrainTick(params: {
 export async function drainNotificationOutbox(opts?: {
   limit?: number;
 }): Promise<NotificationDrainResult> {
-  return withCronLock("drain-notification-outbox", { failMode: "closed" }, () =>
-    runNotificationDrainTick({ prisma, maxBatch: opts?.limit }),
+  return withCronLock(
+    "drain-notification-outbox",
+    { failMode: "closed" },
+    ({ signal }) =>
+      runNotificationDrainTick({ prisma, maxBatch: opts?.limit, signal }),
   );
 }
 

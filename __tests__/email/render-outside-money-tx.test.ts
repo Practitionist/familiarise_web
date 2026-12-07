@@ -76,10 +76,15 @@ jest.mock("@/lib/novu/service", () => ({
   notifyPayoutProcessed: jest.fn(async () => null),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, run: () => unknown) => run(),
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    run: (lease: { signal: AbortSignal }) => unknown,
+  ) => run({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/db/serializable-retry", () => ({
-  withSerializableRetry: (run: () => unknown) => run(),
+  withSerializableRetry: (run: (lease: { signal: AbortSignal }) => unknown) =>
+    run({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: false }));
 jest.mock("@/lib/payments/core/razorpay", () => ({

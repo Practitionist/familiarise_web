@@ -63,7 +63,10 @@ jest.mock("@/lib/prisma", () => {
 jest.mock("@/lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => null,
-  withRazorpaySdkTimeout: (_op: string, fn: () => unknown) => fn(),
+  withRazorpaySdkTimeout: (
+    _op: string,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/payments/core/razorpay-disputes", () => ({
   ...jest.requireActual("@/lib/payments/core/razorpay-disputes"),
@@ -71,7 +74,11 @@ jest.mock("@/lib/payments/core/razorpay-disputes", () => ({
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _n: string,
+    _o: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/payments/discovery/dispute-discovery", () =>
   jest

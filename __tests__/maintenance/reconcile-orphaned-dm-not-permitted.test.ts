@@ -49,10 +49,16 @@ jest.mock("../../lib/prisma", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _key: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
-  withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
+  withSerializableRetry: (
+    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
   ensureChannelsForAppointment: jest.fn(),

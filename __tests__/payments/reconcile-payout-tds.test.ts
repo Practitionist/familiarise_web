@@ -21,7 +21,11 @@ const handlePayoutWebhook = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},

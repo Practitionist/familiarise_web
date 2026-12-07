@@ -142,12 +142,13 @@ export async function performStreamUserSync(
       failMode: "closed",
       ttlMs: SYNC_LOCK_TTL,
     },
-    () => performStreamUserSyncUnlocked(options),
+    ({ signal }) => performStreamUserSyncUnlocked(options, signal),
   );
 }
 
 async function performStreamUserSyncUnlocked(
-  options: SyncOptions = {},
+  options: SyncOptions,
+  signal: AbortSignal,
 ): Promise<SyncSummary> {
   const {
     pageLimit = 100,
@@ -213,6 +214,10 @@ async function performStreamUserSyncUnlocked(
   try {
     // Paginate through all Stream users (including deactivated/soft-deleted)
     for (let page = 0; page < MAX_PAGES_PER_RUN; page++) {
+      if (signal.aborted) {
+        hasMore = true;
+        break;
+      }
       console.log(
         `   Fetching users (after: ${lastStreamUserId || "start"})...`,
       );

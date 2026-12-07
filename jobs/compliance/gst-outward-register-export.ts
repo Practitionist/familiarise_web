@@ -73,6 +73,7 @@ async function ensureConsumerInvoicesForPeriod(
   periodStart: Date,
   periodEnd: Date,
   limit: number,
+  signal: AbortSignal,
 ): Promise<{ minted: number; skipped: number }> {
   const candidates = await prisma.payment.findMany({
     where: {
@@ -90,6 +91,7 @@ async function ensureConsumerInvoicesForPeriod(
   let minted = 0;
   let skipped = 0;
   for (const candidate of candidates) {
+    if (signal.aborted) break;
     try {
       const result = await prisma.$transaction((tx) =>
         mintConsumerInvoice(tx, { paymentId: candidate.id }),
@@ -361,14 +363,17 @@ export async function runGstOutwardRegisterExport(opts: {
   return await withCronLock(
     "gst-outward-register-export",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const { periodStart, periodEnd } = resolvePeriod(opts.period);
 
       const healed = await ensureConsumerInvoicesForPeriod(
         periodStart,
         periodEnd,
         opts.limit,
+        signal,
       );
+      // The run that took the lease over uploads and stamps the register.
+      signal.throwIfAborted();
       if (healed.minted > 0) {
         console.warn(
           `[gst-register] WARN minted ${healed.minted} consumer invoice(s) that checkout did not — ` +

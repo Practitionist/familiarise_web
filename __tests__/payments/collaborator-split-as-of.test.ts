@@ -29,12 +29,17 @@ jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   postUnappliedReceipt: jest.fn(),
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
-  withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
+  withSerializableRetry: (
+    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 const mockPostLedgerTxn = jest.fn(async (_tx: unknown, _input: unknown) => ({
   id: "journal-1",

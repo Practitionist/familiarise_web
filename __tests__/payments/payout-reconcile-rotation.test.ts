@@ -9,7 +9,11 @@
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/enterprise/system-events", () => ({

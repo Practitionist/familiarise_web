@@ -17,7 +17,11 @@ jest.mock("../../lib/storage/private-finance-object", () => ({
     mockUpload(a),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 // The export refuses to write without the platform's own supplier identity;
 // here it is configured, so the run proceeds.

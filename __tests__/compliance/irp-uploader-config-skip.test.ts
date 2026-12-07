@@ -11,7 +11,11 @@ jest.mock("../../lib/prisma", () => ({
   default: { organizationInvoice: { findMany: jest.fn() } },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: jest.fn(),

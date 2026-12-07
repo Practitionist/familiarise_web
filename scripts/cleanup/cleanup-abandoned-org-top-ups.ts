@@ -13,7 +13,7 @@
  * runs in its daily window from 03:00 UTC.
  */
 
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { LEAST_RECENTLY_RECONCILED } from "@/lib/payments/payouts/reconcile-cursor";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
@@ -87,7 +87,7 @@ export async function cleanupAbandonedOrgTopUps(
   return withCronLock(
     "cleanup-abandoned-org-top-ups",
     { failMode: "closed" },
-    () => cleanupAbandonedOrgTopUpsUnlocked(options),
+    ({ signal }) => cleanupAbandonedOrgTopUpsUnlocked(options, signal),
   );
 }
 
@@ -125,9 +125,10 @@ async function settleOne(c: {
 }
 
 async function cleanupAbandonedOrgTopUpsUnlocked(
-  options: AbandonedOrgTopUpCleanupOptions = {},
+  options: AbandonedOrgTopUpCleanupOptions,
+  signal: AbortSignal,
 ): Promise<AbandonedOrgTopUpCleanupResult> {
-  const pastDeadline = startDeadline(options.startedAt);
+  const pastDeadline = untilAborted(startDeadline(options.startedAt), signal);
   const graceHours = options.graceHours ?? DEFAULT_GRACE_HOURS;
   const cutoff = new Date(Date.now() - graceHours * 60 * 60 * 1000);
   const errors: string[] = [];

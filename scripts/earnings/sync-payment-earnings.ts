@@ -335,12 +335,13 @@ export async function syncPaymentEarnings(
   return withCronLock(
     "sync-payment-earnings",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => syncPaymentEarningsUnlocked(opts),
+    ({ signal }) => syncPaymentEarningsUnlocked(opts, signal),
   );
 }
 
 async function syncPaymentEarningsUnlocked(
-  opts: SyncPaymentEarningsOptions = {},
+  opts: SyncPaymentEarningsOptions,
+  signal: AbortSignal,
 ): Promise<PaymentEarningSyncResult> {
   const errors: string[] = [];
   let totalProcessed = 0;
@@ -363,7 +364,7 @@ async function syncPaymentEarningsUnlocked(
   let cursor: string | undefined;
   let hasMore = true;
 
-  while (hasMore && totalProcessed < maxPayments) {
+  while (hasMore && totalProcessed < maxPayments && !signal.aborted) {
     const take = Math.min(BATCH_SIZE, maxPayments - totalProcessed);
     // Fetch batch with cursor-based pagination
     const payments = await prisma.payment.findMany({
@@ -454,6 +455,7 @@ async function syncPaymentEarningsUnlocked(
     // EARNINGS_WITHOUT_BOOKING_TXN drift. Old payments get a fresh hold
     // window (the release cron flips them READY on schedule).
     for (const payment of payments) {
+      if (signal.aborted) break;
       if (existingPaymentIds.has(payment.id)) {
         skippedCount++;
         continue;

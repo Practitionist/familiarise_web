@@ -56,8 +56,12 @@ let auditReleases: Array<() => void> = [];
 // these unit tests exercise the sweep logic, not the lock (covered in
 // with-cron-lock.test.ts).
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    (
+      _job: string,
+      _opts: unknown,
+      fn: (lease: { signal: AbortSignal }) => unknown,
+    ) => fn({ signal: new AbortController().signal }),
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},

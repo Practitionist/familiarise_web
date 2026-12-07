@@ -9,7 +9,7 @@ import {
   refundNoticeKind,
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
@@ -250,17 +250,21 @@ export async function reconcilePendingRefunds(
   return withCronLock(
     "reconcile-pending-refunds",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePendingRefundsUnlocked(opts),
+    ({ signal }) => reconcilePendingRefundsUnlocked(opts, signal),
   );
 }
 
 async function reconcilePendingRefundsUnlocked(
-  opts: ReconcilePendingRefundsOptions = {},
+  opts: ReconcilePendingRefundsOptions,
+  signal: AbortSignal,
 ): Promise<RefundReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   // Reserve time for settled-cascade recovery and durable failure notices.
-  const pendingDeadline = () => Date.now() >= startedAt + 8_000;
+  const pendingDeadline = untilAborted(
+    () => Date.now() >= startedAt + 8_000,
+    signal,
+  );
   const limit = opts.limit ?? 10;
   const thresholdDate = new Date(Date.now() - RECONCILIATION_THRESHOLD_MS);
   const errors: string[] = [];
@@ -630,7 +634,7 @@ async function reconcilePendingRefundsUnlocked(
     ? { scanned: 0, redriven: 0, failed: 0, deadLettered: [] }
     : await redriveStrandedRefunds(
         limit,
-        () => Date.now() >= startedAt + 12_000,
+        untilAborted(() => Date.now() >= startedAt + 12_000, signal),
       );
   totalProcessed += backstop.scanned;
 
@@ -642,7 +646,9 @@ async function reconcilePendingRefundsUnlocked(
       errors: discoveryErrors,
       checkpoint: position,
       ...counts
-    } = await discoverGatewayRefunds(() => Date.now() >= startedAt + 14_000);
+    } = await discoverGatewayRefunds(
+      untilAborted(() => Date.now() >= startedAt + 14_000, signal),
+    );
     discovery = counts;
     checkpoint = position;
     errors.push(...discoveryErrors);
@@ -1087,7 +1093,8 @@ export async function notifyFailedRefunds(): Promise<FailedRefundNotifyResult> {
   return withCronLock(
     "reconcile-pending-refunds",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => notifyFailedRefundsUnlocked(),
+    ({ signal }) =>
+      notifyFailedRefundsUnlocked(10, untilAborted(startDeadline(), signal)),
   );
 }
 

@@ -72,7 +72,11 @@ jest.mock("@/lib/booking/event-waitlist", () => ({
   hasLapsedEventWaitlist: jest.fn(async () => false),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {

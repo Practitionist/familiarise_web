@@ -21,7 +21,7 @@ import prisma from "@/lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import type { ConfigSkip } from "@/lib/cron/config-skip";
 import { InvalidDateParamError } from "@/lib/cron/date-param";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
@@ -1241,6 +1241,7 @@ async function reconcileGatewaySettlements(
   now: Date,
   startedAt: number,
   manualDay: IstDay | null,
+  signal: AbortSignal,
 ): Promise<RunOutput> {
   const client = getRazorpayClient();
   if (!client) {
@@ -1253,7 +1254,7 @@ async function reconcileGatewaySettlements(
       findings: noFindings(),
     };
   }
-  const isPastDeadline = startDeadline(startedAt);
+  const isPastDeadline = untilAborted(startDeadline(startedAt), signal);
   return manualDay
     ? reconcileOneDay(client, manualDay, isPastDeadline)
     : reconcileFromContinuation(client, now, isPastDeadline);
@@ -1389,8 +1390,13 @@ export async function runReconcileGatewaySettlements(
   const result = await withCronLock(
     "reconcile-gateway-settlements",
     { failMode: "closed" },
-    async () => {
-      const run = await reconcileGatewaySettlements(now, startedAt, manualDay);
+    async ({ signal }) => {
+      const run = await reconcileGatewaySettlements(
+        now,
+        startedAt,
+        manualDay,
+        signal,
+      );
       findings = run.findings;
       return run.result;
     },

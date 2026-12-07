@@ -54,7 +54,11 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   // #1822 Q-2 — cleanup-route.ts now checks `instanceof CronLockUnavailableError`
   // too; without this export the check throws on `undefined`.
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _key: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 
 jest.mock("../../lib/maintenance-cron", () => ({

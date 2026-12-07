@@ -1025,6 +1025,8 @@ export async function processApprovedPayouts(
     triggeredByUserId?: string;
     /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
     limit?: number;
+    /** The run's lease; once it aborts no further disbursement starts. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<PayoutResult[]> {
   const startedAt = Date.now();
@@ -1094,6 +1096,7 @@ export async function processApprovedPayouts(
     // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
     let startedPaise = 0;
     for (const payout of disbursable) {
+      if (opts.signal?.aborted) break;
       if (
         opts.budgetMs !== undefined &&
         Date.now() - startedAt >= opts.budgetMs

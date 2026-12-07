@@ -315,9 +315,14 @@ const mockDeadline: { afterReports: number } = { afterReports: Infinity };
 jest.mock("../../lib/cron/run-deadline", () => ({
   startDeadline: () => () =>
     mockReportCalls.length >= mockDeadline.afterReports,
+  untilAborted: (deadline: () => boolean) => deadline,
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_n: string, _o: unknown, fn: () => Promise<unknown>) => fn(),
+  withCronLock: (
+    _n: string,
+    _o: unknown,
+    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => fn({ signal: new AbortController().signal }),
   readJobCheckpoint: async () => mockCheckpoint.value,
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
@@ -344,7 +349,10 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
       }),
     },
   }),
-  withRazorpaySdkTimeout: (_op: string, fn: () => Promise<unknown>) => fn(),
+  withRazorpaySdkTimeout: (
+    _op: string,
+    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/payments/ledger/post", () => ({
   ...jest.requireActual("../../lib/payments/ledger/post"),

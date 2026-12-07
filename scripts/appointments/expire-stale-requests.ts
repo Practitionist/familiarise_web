@@ -11,7 +11,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -1666,8 +1666,8 @@ export async function expireUnallocatedPaidSubscriptionForOne(
   return withCronLock(
     "expire-stale-requests",
     { failMode: "closed" },
-    async () => {
-      const pastDeadline = startDeadline();
+    async ({ signal }) => {
+      const pastDeadline = untilAborted(startDeadline(), signal);
       const cohort = unallocatedCohortWhere();
       const row = await prisma.subscription.findFirst({
         where: {
@@ -2447,8 +2447,11 @@ export async function expireStaleRequests(opts?: {
       opts?.limits?.maxSlotReleases ?? DEFAULT_RUN_LIMITS.maxSlotReleases,
   };
   const pastDeadline = startDeadline(opts?.startedAt);
-  return withCronLock("expire-stale-requests", { failMode: "closed" }, () =>
-    expireStaleRequestsUnlocked(limits, pastDeadline),
+  return withCronLock(
+    "expire-stale-requests",
+    { failMode: "closed" },
+    ({ signal }) =>
+      expireStaleRequestsUnlocked(limits, untilAborted(pastDeadline, signal)),
   );
 }
 

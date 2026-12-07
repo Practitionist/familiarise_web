@@ -50,8 +50,8 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _name: string,
     _options: unknown,
-    run: () => Promise<unknown>,
-  ) => run(),
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => run({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/observability/standing-finding", () => ({
   reportStandingFinding: jest.fn(async () => false),

@@ -20,6 +20,7 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadline,
   SWEEP_START_DEADLINE_MS,
+  untilAborted,
 } from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
@@ -83,10 +84,10 @@ export async function detectConsultantNoShows(opts?: {
   return withCronLock(
     "detect-consultant-no-shows",
     { failMode: "closed" },
-    () =>
+    ({ signal }) =>
       detectConsultantNoShowsUnlocked(
         maxCandidates,
-        pastDeadline,
+        untilAborted(pastDeadline, signal),
         settleDeadlineAt,
       ),
   );

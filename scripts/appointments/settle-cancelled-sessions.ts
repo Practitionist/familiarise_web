@@ -88,7 +88,7 @@ import {
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { notificationHref } from "@/lib/novu/resolve-href";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { subMonths } from "date-fns";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -144,13 +144,16 @@ const PLAN_LIVE_STATUSES: AppointmentStatus[] = [AppointmentStatus.APPROVED];
 export async function settleCancelledSessions(
   opts: { limit?: number } = {},
 ): Promise<SettleCancelledSessionsResult> {
-  return withCronLock("settle-cancelled-sessions", { failMode: "closed" }, () =>
-    settleUnlocked(opts.limit ?? DEFAULT_LIMIT),
+  return withCronLock(
+    "settle-cancelled-sessions",
+    { failMode: "closed" },
+    ({ signal }) => settleUnlocked(opts.limit ?? DEFAULT_LIMIT, signal),
   );
 }
 
 async function settleUnlocked(
   limit: number,
+  signal: AbortSignal,
 ): Promise<SettleCancelledSessionsResult> {
   const now = new Date();
   const result: SettleCancelledSessionsResult = {
@@ -166,7 +169,7 @@ async function settleUnlocked(
     checkpoint: await readJobCheckpoint(JOB_NAME),
   };
   // One deadline for the whole run: a slow gateway cuts it between rows.
-  const outOfTime = startDeadline();
+  const outOfTime = untilAborted(startDeadline(), signal);
   const due = await prisma.appointmentOccurrence.findMany({
     where: dueWhere(now),
     orderBy: { startsAt: "asc" },

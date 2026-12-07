@@ -1933,6 +1933,7 @@ function mergePageFindings(findings: Finding[], pageFindings: Finding[]): void {
 
 async function runReconcileLedgersUnlocked(
   opts: ReconcileScope,
+  signal: AbortSignal,
 ): Promise<ReconcileReport> {
   const invocationStartedAt = Date.now();
   const { row, completedToday } = await loadReconciliationReport(opts);
@@ -2018,7 +2019,10 @@ async function runReconcileLedgersUnlocked(
       if (!cursor) nextStep++;
       if (nextStep === STEPS.length) return save("COMPLETED");
       await save("RUNNING");
-    } while (Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS);
+    } while (
+      Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS &&
+      !signal.aborted
+    );
     return save("RUNNING");
   } catch (error) {
     try {
@@ -2044,6 +2048,6 @@ export async function runReconcileLedgers(
   return withCronLock(
     "reconcile-ledgers",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => runReconcileLedgersUnlocked(opts),
+    ({ signal }) => runReconcileLedgersUnlocked(opts, signal),
   );
 }

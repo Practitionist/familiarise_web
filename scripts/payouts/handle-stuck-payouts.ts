@@ -69,6 +69,7 @@ import {
   SWEEP_START_DEADLINE_MS,
   startDeadline,
   startDeadlineShare,
+  untilAborted,
   type RunDeadline,
 } from "@/lib/cron/run-deadline";
 import {
@@ -278,9 +279,13 @@ export async function handleStuckPayouts(
   return withCronLock(
     "handle-stuck-payouts",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    async () => {
+    async ({ signal }) => {
       try {
-        const result = await handleStuckPayoutsUnlocked(limit, startedAt);
+        const result = await handleStuckPayoutsUnlocked(
+          limit,
+          startedAt,
+          signal,
+        );
         if (result.failedCount > 0 || !result.success) {
           await recordSystemEvent({
             category: "PAYOUT",
@@ -316,11 +321,12 @@ const RUN_END_MS = SWEEP_START_DEADLINE_MS + 5_000;
 async function handleStuckPayoutsUnlocked(
   limit: number,
   startedAt: number,
+  signal: AbortSignal,
 ): Promise<StuckPayoutsResult> {
   // Each rail has half of the run's start budget: the rail that goes first stops starting rows at the
   // half, the second runs to the end and so inherits what the first left. They alternate by run.
-  const firstRail = startDeadlineShare(0.5, startedAt);
-  const secondRail = startDeadline(startedAt);
+  const firstRail = untilAborted(startDeadlineShare(0.5, startedAt), signal);
+  const secondRail = untilAborted(startDeadline(startedAt), signal);
   const orgFirst = Math.floor(startedAt / RUN_SLOT_MS) % 2 === 1;
   const runEndsAt = startedAt + RUN_END_MS;
   const errors: string[] = [];

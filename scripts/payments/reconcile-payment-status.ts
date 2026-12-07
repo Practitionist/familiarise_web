@@ -22,6 +22,7 @@ import { PRE_MINT_INTENT_PREFIX } from "@/lib/payments/pre-mint-intent";
 import {
   startDeadline,
   SWEEP_START_DEADLINE_MS,
+  untilAborted,
 } from "@/lib/cron/run-deadline";
 import {
   compareLeastRecentlyReconciled,
@@ -535,15 +536,16 @@ export async function reconcilePaymentStatus(
   return withCronLock(
     "reconcile-payment-status",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePaymentStatusUnlocked(opts),
+    ({ signal }) => reconcilePaymentStatusUnlocked(opts, signal),
   );
 }
 
 async function reconcilePaymentStatusUnlocked(
-  opts: ReconcilePaymentStatusOptions = {},
+  opts: ReconcilePaymentStatusOptions,
+  signal: AbortSignal,
 ): Promise<PaymentReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   const limit = opts.limit ?? 50;
   const errors: string[] = [];
   let reconciledCount = 0;

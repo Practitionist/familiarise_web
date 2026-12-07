@@ -65,8 +65,10 @@ export async function expireUnpaidTrials(opts?: {
     opts?.maxTrials && opts.maxTrials > 0
       ? Math.floor(opts.maxTrials)
       : BATCH_SIZE * MAX_BATCHES_PER_RUN;
-  return withCronLock("expire-unpaid-trials", { failMode: "closed" }, () =>
-    expireUnpaidTrialsUnlocked(maxTrials),
+  return withCronLock(
+    "expire-unpaid-trials",
+    { failMode: "closed" },
+    ({ signal }) => expireUnpaidTrialsUnlocked(maxTrials, signal),
   );
 }
 
@@ -314,6 +316,7 @@ export async function hasUnpaidTrialWork(
 
 async function expireUnpaidTrialsUnlocked(
   maxTrials: number,
+  signal: AbortSignal,
 ): Promise<ExpireUnpaidTrialsResult> {
   const errors: string[] = [];
   let trialsExpired = 0;
@@ -333,7 +336,7 @@ async function expireUnpaidTrialsUnlocked(
     // rotated behind the rest by `updatedAt`.
     let processed = 0;
     for (;;) {
-      if (processed >= maxTrials) break;
+      if (processed >= maxTrials || signal.aborted) break;
       // A null paymentDueAt on AWAITING_PAYMENT means the pay-link was never
       // minted after acceptance; holding a slot nobody can pay for is the worst case.
       const stale = await prisma.trial.findMany({
@@ -345,6 +348,7 @@ async function expireUnpaidTrialsUnlocked(
       if (stale.length === 0) break;
 
       for (const row of stale) {
+        if (signal.aborted) break;
         processed += 1;
         try {
           if (await expireOneTrial(row, now)) trialsExpired += 1;
@@ -365,7 +369,9 @@ async function expireUnpaidTrialsUnlocked(
   }
 
   try {
-    const repaired = await repairUntombstonedCancelledTrials();
+    const repaired = signal.aborted
+      ? 0
+      : await repairUntombstonedCancelledTrials();
     if (repaired > 0) console.log(`   Held calls re-tombstoned: ${repaired}`);
   } catch (error) {
     errors.push(`Repair arm failed: ${describe(error)}`);

@@ -247,6 +247,8 @@ export async function runEmailRetryTick(params: {
   resend?: RelaySender;
   now?: () => number;
   maxBatch?: number;
+  /** The run's lease; once it aborts no further send starts. */
+  signal?: AbortSignal;
 }): Promise<EmailRetryRunResult> {
   const runBody = async (span?: Sentry.Span): Promise<EmailRetryRunResult> => {
     const { prisma } = params;
@@ -284,6 +286,7 @@ export async function runEmailRetryTick(params: {
     const recheckFailures: RecheckFailures = { count: 0 };
 
     for (const [index, row] of dueRows.entries()) {
+      if (params.signal?.aborted) break;
       result.scanned += 1;
 
       // A recorded receipt means Resend accepted it; settle instead of sending again.
@@ -462,6 +465,7 @@ export async function runEmailRetryTick(params: {
       result,
       alerts,
       recheckFailures,
+      signal: params.signal,
     });
     if (recheckFailures.count > 0) {
       result.errors.push(
@@ -543,6 +547,7 @@ async function drainBatches(ctx: {
   result: EmailRetryRunResult;
   alerts: Map<string, DeadLetterAlert>;
   recheckFailures: RecheckFailures;
+  signal?: AbortSignal;
 }): Promise<void> {
   const { prisma, sender, now, result, alerts, recheckFailures } = ctx;
   const nowDate = new Date(now());
@@ -553,6 +558,7 @@ async function drainBatches(ctx: {
   });
 
   for (const [index, row] of dueBatches.entries()) {
+    if (ctx.signal?.aborted) break;
     result.batchesScanned += 1;
 
     if (row.sentAt) {
@@ -743,8 +749,11 @@ export async function retryFailedEmails(opts?: {
   /** #1654 — the ticker's bite; the Actions run omits it and drains MAX_BATCH. */
   limit?: number;
 }): Promise<EmailRetryRunResult> {
-  return withCronLock("retry-failed-emails", { failMode: "closed" }, () =>
-    runEmailRetryTick({ prisma, maxBatch: opts?.limit }),
+  return withCronLock(
+    "retry-failed-emails",
+    { failMode: "closed" },
+    ({ signal }) =>
+      runEmailRetryTick({ prisma, maxBatch: opts?.limit, signal }),
   );
 }
 

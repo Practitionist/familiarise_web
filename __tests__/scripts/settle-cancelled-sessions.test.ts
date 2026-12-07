@@ -18,12 +18,19 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...(a as [])),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _k: string,
+    _o: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
   readJobCheckpoint: async () => null,
 }));
 jest.mock("../../lib/novu/outbox", () => ({ stageTrigger: jest.fn() }));
 jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
+  withAppointmentLock: (
+    _id: string,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/booking/class-series", () => ({
   seatLedger: async () => ({ unitPaise: BigInt(10_000) }),

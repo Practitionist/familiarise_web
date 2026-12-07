@@ -35,7 +35,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 jest.mock("../../lib/redis", () => ({
-  createCircuitBreaker: () => ({ run: (run: () => Promise<unknown>) => run() }),
+  createCircuitBreaker: () => ({
+    run: (run: (lease: { signal: AbortSignal }) => Promise<unknown>) =>
+      run({ signal: new AbortController().signal }),
+  }),
 }));
 jest.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
@@ -76,8 +79,11 @@ jest.mock("../../lib/stream/batch", () => ({
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => run({ signal: new AbortController().signal }),
 }));
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingObject: (...args: unknown[]) =>

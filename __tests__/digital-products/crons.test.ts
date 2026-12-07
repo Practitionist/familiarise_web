@@ -9,7 +9,11 @@
  * an abandoned upload before its object is deleted.
  */
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
   readJobCheckpoint: jest.fn(async () => "products/a/x/v1.pdf"),
 }));
 jest.mock("../../lib/observability/report", () => ({

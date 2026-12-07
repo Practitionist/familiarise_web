@@ -1836,7 +1836,12 @@ function staleProcessingOrgPayoutWhere(
 
 /** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
 export async function processPendingOrgPayouts(
-  opts: { limit?: number; triggeredByUserId?: string } = {},
+  opts: {
+    limit?: number;
+    triggeredByUserId?: string;
+    /** The run's lease; once it aborts no further claim starts. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<OrgProcessingResult> {
   const result: OrgProcessingResult = { scanned: 0, advanced: 0, errors: [] };
 
@@ -1876,6 +1881,7 @@ export async function processPendingOrgPayouts(
   // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
   let claimedPaise = 0;
   for (const p of balance.ok ? disbursable : []) {
+    if (opts.signal?.aborted) break;
     if (
       opts.limit !== undefined &&
       result.advanced + result.errors.length >= opts.limit

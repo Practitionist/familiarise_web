@@ -941,12 +941,13 @@ export async function cleanupAbandonedPayments(
   return withCronLock(
     "cleanup-abandoned-payments",
     { failMode: "closed" },
-    () => cleanupAbandonedPaymentsUnlocked(opts),
+    ({ signal }) => cleanupAbandonedPaymentsUnlocked(opts, signal),
   );
 }
 
 async function cleanupAbandonedPaymentsUnlocked(
-  opts: CleanupAbandonedOptions = {},
+  opts: CleanupAbandonedOptions,
+  signal: AbortSignal,
 ): Promise<CleanupResult> {
   console.log("🧹 Starting abandoned payment cleanup...");
 
@@ -969,6 +970,7 @@ async function cleanupAbandonedPaymentsUnlocked(
 
     const liveSkips: string[] = [];
     for (const appointment of abandonedAppointments) {
+      if (signal.aborted) break;
       // #1464 — per appointment, so the gateway failures counted below belong
       // to this one and are not added again for the next.
       const failures: FailureSink = {
@@ -1045,12 +1047,13 @@ export async function cleanupExpiredApprovalPendingPayments(
   return withCronLock(
     "cleanup-abandoned-payments",
     { failMode: "closed" },
-    () => cleanupExpiredApprovalPendingPaymentsUnlocked(opts),
+    ({ signal }) => cleanupExpiredApprovalPendingPaymentsUnlocked(opts, signal),
   );
 }
 
 async function cleanupExpiredApprovalPendingPaymentsUnlocked(
-  opts: CleanupAbandonedOptions = {},
+  opts: CleanupAbandonedOptions,
+  signal: AbortSignal,
 ): Promise<CleanupResult> {
   console.log(
     "🧹 Starting cleanup of expired APPROVED_PENDING_PAYMENT requests...",
@@ -1114,6 +1117,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
     );
 
     for (const consultation of expiredConsultations) {
+      if (signal.aborted) break;
       await expireOneLapsedRequest(
         "consultation",
         consultation,
@@ -1122,6 +1126,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
       );
     }
     for (const subscription of expiredSubscriptions) {
+      if (signal.aborted) break;
       await expireOneLapsedRequest(
         "subscription",
         subscription,
@@ -1235,7 +1240,7 @@ export async function remindApprovalPaymentsDue(
   return withCronLock(
     "cleanup-abandoned-payments",
     { failMode: "closed" },
-    () => remindApprovalPaymentsDueUnlocked(opts),
+    ({ signal }) => remindApprovalPaymentsDueUnlocked(opts, signal),
   );
 }
 
@@ -1392,7 +1397,8 @@ async function alreadyReminded(paymentIds: string[]): Promise<Set<string>> {
 }
 
 async function remindApprovalPaymentsDueUnlocked(
-  opts: CleanupAbandonedOptions = {},
+  opts: CleanupAbandonedOptions,
+  signal: AbortSignal,
 ): Promise<CleanupResult> {
   console.log("⏰ Starting approval pay-link reminders...");
   const result: CleanupResult = {
@@ -1411,6 +1417,7 @@ async function remindApprovalPaymentsDueUnlocked(
     result.totalProcessed = candidates.length;
 
     for (const candidate of candidates) {
+      if (signal.aborted) break;
       try {
         if (reminded.has(candidate.payment.id)) {
           result.skippedCount++;

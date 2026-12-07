@@ -40,7 +40,10 @@ jest.mock("@/lib/prisma", () => {
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   captureMessage: jest.fn(),
-  startSpan: (_opts: unknown, fn: () => unknown) => fn(),
+  startSpan: (
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
   getCurrentScope: () => ({ setTag: jest.fn() }),
   metrics: { count: jest.fn() },
 }));
@@ -48,12 +51,17 @@ jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@/lib/redis", () => ({
   __esModule: true,
   default: {},
-  withCircuitBreaker: (fn: () => unknown) => fn(),
+  withCircuitBreaker: (fn: (lease: { signal: AbortSignal }) => unknown) =>
+    fn({ signal: new AbortController().signal }),
   checkRedisHealth: jest.fn().mockResolvedValue(true),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
-  withCronLock: (_n: string, _o: unknown, run: () => Promise<unknown>) => run(),
+  withCronLock: (
+    _n: string,
+    _o: unknown,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => run({ signal: new AbortController().signal }),
 }));
 jest.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({})),

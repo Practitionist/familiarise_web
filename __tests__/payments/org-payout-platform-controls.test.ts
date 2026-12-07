@@ -59,7 +59,11 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   // The job has recorded the debit account configured now.
   readJobCheckpoint: jest.fn(async () => "debit-account:test"),
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _n: string,
+    _o: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/redis", () => ({
