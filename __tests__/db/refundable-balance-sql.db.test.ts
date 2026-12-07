@@ -25,7 +25,7 @@ beforeAll(async () => {
   const fixtures: Record<string, Record<string, string>> = {
     Payment: {
       id: "text PRIMARY KEY",
-      amount: "bigint",
+      amountPaise: "bigint",
     },
     Refund: {
       paymentId: "text",
@@ -65,7 +65,7 @@ beforeEach(async () => {
 
 async function payment(id: string, amount: number) {
   await client.query(
-    `INSERT INTO ${physicalName("Payment")} (${physicalName("Payment", "id")}, ${physicalName("Payment", "amount")}) VALUES ($1, $2)`,
+    `INSERT INTO ${physicalName("Payment")} (${physicalName("Payment", "id")}, ${physicalName("Payment", "amountPaise")}) VALUES ($1, $2)`,
     [id, amount],
   );
 }
@@ -93,7 +93,7 @@ async function dispute(
 async function sqlBalance(): Promise<number> {
   const sql = Prisma.sql`SELECT ${refundableBalancePaiseSql(
     Prisma.sql`p.${Prisma.raw(physicalName("Payment", "id"))}`,
-    Prisma.sql`p.${Prisma.raw(physicalName("Payment", "amount"))}`,
+    Prisma.sql`p.${Prisma.raw(physicalName("Payment", "amountPaise"))}`,
   )} AS balance FROM ${Prisma.raw(physicalName("Payment"))} p WHERE p.${Prisma.raw(physicalName("Payment", "id"))} = 'a'`;
   const actual = await client.query<{ balance: string }>(sql.text, [
     ...sql.values,

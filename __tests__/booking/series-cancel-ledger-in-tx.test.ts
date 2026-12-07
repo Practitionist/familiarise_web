@@ -27,7 +27,7 @@ it("reads every seat's ledger only through the client it is given", async () => 
       findMany: jest.fn(async () => [
         {
           id: "pay-a",
-          amount: 10_000,
+          amountPaise: 10_000,
           userId: "u-a",
           createdAt: boughtAt,
           appointmentId: "appt-1",

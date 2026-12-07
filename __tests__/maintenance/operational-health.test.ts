@@ -184,6 +184,13 @@ describe("operational absence checks", () => {
     expect(groupBy).not.toHaveBeenCalled();
   });
 
+  it("refuses a bearer that only the removed VERCEL_CRON_SECRET would have accepted", async () => {
+    delete process.env.CRON_SECRET;
+    process.env.VERCEL_CRON_SECRET = "legacy-secret";
+    expect((await GET(request("legacy-secret"))).status).toBe(401);
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+
   it("answers 200 when every paging job ran within its budget, reading each only that far back", async () => {
     groupBy.mockResolvedValueOnce(groupRows());
     const response = await GET(request());

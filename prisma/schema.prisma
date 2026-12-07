@@ -4259,7 +4259,7 @@ model Subscription {
   subscriptionPlan   SubscriptionPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   subscriptionPlanId String
 
-  /// #1766 — entitlement frozen at purchase, like Payment.amount; plan edits
+  /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
   /// never move it. Nullable only for pre-#1766 rows (the resolver falls back
   /// to plan.totalSessions); NOT NULL + CHECK >= 1 staged in the
   /// check-constraints banner.
@@ -6367,7 +6367,7 @@ enum Platform {
 
 model Payment {
   id                   String         @id @default(uuid())
-  amount               BigInt // in paise — final amount charged to gateway (after discounts + tax - credits)
+  amountPaise          BigInt         @map("amount") // final amount charged to gateway (after discounts + tax - credits)
   originalAmount       BigInt // in paise — original plan price before discounts/credits/tax (for earnings)
   taxAmount            BigInt         @default(0) // in paise — GST amount charged
   currency             Currency       @default(INR)
@@ -6491,10 +6491,10 @@ model Payment {
   // Stackable funding. A Payment may be split across multiple sources
   // — e.g. ₹500 referral credit + ₹1,500 card. When `legs.length > 0`,
   // sum(legs.amountPaise) over non-reversal, non-REFERRAL_CREDIT legs MUST
-  // equal `amount` — the credit is already netted out of it (#1347).
+  // equal `amountPaise` — the credit is already netted out of it.
   // Single-source checkouts
   // leave `legs` empty (back-compat: old Payments had no legs and worked
-  // off `amount` + `paymentMethod` alone).
+  // off `amountPaise` + `paymentMethod` alone).
   legs PaymentLeg[]
 
   // #775 — CHARGE_MEMBER overage side-charge links back to the booking
@@ -6566,8 +6566,8 @@ enum PaymentAttributionSource {
 //   { source: WALLET,          amountPaise: 100000, sourceRef: <ProgramAssignment.id> }
 //
 // Invariant: sum(non-reversal, non-REFERRAL_CREDIT legs.amountPaise) ==
-// Payment.amount when legs are present (LICENSE legs contribute 0 so they
-// don't skew the total). REFERRAL_CREDIT is excluded because Payment.amount
+// Payment.amountPaise when legs are present (LICENSE legs contribute 0 so they
+// don't skew the total). REFERRAL_CREDIT is excluded because Payment.amountPaise
 // is already the post-credit gateway charge, so counting the leg would demand
 // the same credit twice (#1347).
 // *_REVERSAL legs are negative refund counter-entries netting against their

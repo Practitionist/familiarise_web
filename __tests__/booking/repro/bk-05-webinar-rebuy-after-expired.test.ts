@@ -183,7 +183,7 @@ describe("the other prior-row shapes on the same seat", () => {
   it("refuses a fully refunded seat with a typed 409 before any gateway order", async () => {
     Object.assign(payments[0], {
       paymentStatus: "SUCCEEDED",
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [{ amountPaise: 100_000 }],
     });
     const { error } = await run();
@@ -268,7 +268,7 @@ describe("rejoining a free webinar seat its holder left", () => {
         appointmentId: APPT,
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         refunds: [],
         appointmentParticipants: [
@@ -305,7 +305,7 @@ describe("rejoining a free webinar seat its holder left", () => {
         appointmentId: APPT,
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         refunds: [],
         appointmentParticipants: [
@@ -359,7 +359,7 @@ describe("a removal outlasts the removed seat's lapsed checkout", () => {
     async (status) => {
       Object.assign(payments[0], {
         paymentStatus: status,
-        amount: 100_000,
+        amountPaise: 100_000,
         refunds: [],
         appointmentParticipants: [removedSeat],
       });
@@ -379,7 +379,7 @@ describe("a removal outlasts the removed seat's lapsed checkout", () => {
 
   it("refuses an EXPIRED order on an unmarked seat whose conduct removal still stands", async () => {
     Object.assign(payments[0], {
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [],
       appointmentParticipants: [{ ...removedSeat, removedByUserId: null }],
     });
@@ -439,7 +439,7 @@ describe("a rejoin reads the event's price under the checkout lock", () => {
         appointmentId: APPT,
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         refunds: [],
         appointmentParticipants: [

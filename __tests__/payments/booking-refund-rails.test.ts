@@ -89,7 +89,7 @@ function settledRow(
     paymentId: "pay-1",
     metadata,
     payment: {
-      amount: 100_000,
+      amountPaise: 100_000,
       userId: "payer-1",
       refunds: refunds.map((amountPaise) => ({
         amountPaise,
@@ -219,7 +219,7 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
-    amount: 100_000,
+    amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",

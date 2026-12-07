@@ -77,17 +77,17 @@ const expected: Array<[string, string, unknown, unknown]> = [
   [
     "payment",
     "aggregate",
-    { _sum: { amount: true }, where: { paymentStatus: "SUCCEEDED" } },
-    { _sum: { amount: BigInt(12_345_600) } },
+    { _sum: { amountPaise: true }, where: { paymentStatus: "SUCCEEDED" } },
+    { _sum: { amountPaise: BigInt(12_345_600) } },
   ],
   [
     "payment",
     "aggregate",
     {
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       where: { paymentStatus: "SUCCEEDED", createdAt: { gte: monthStart } },
     },
-    { _sum: { amount: 99_900 } },
+    { _sum: { amountPaise: 99_900 } },
   ],
   [
     "refund",

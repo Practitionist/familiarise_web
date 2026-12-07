@@ -275,7 +275,7 @@ let bookingJournalMissing = false;
 function bookingJournal(paymentId: string) {
   if (bookingJournalMissing) return null;
   const payment = world.payments.find((p) => p.id === paymentId);
-  const amount = Number(payment?.amount ?? 0);
+  const amount = Number(payment?.amountPaise ?? 0);
   const share = holds.consultant
     .filter((e) => e.paymentId === paymentId)
     .reduce((s, e) => s + e.consultantSharePaise, 0);
@@ -413,7 +413,7 @@ function seedPayment(id: string, amount: number): void {
     gatewayPaymentId: `pay_gw_${id}`,
     paymentStatus: "SUCCEEDED",
     userId: "user_1",
-    amount,
+    amountPaise: amount,
     organizationId: null,
     billingAccountId: null,
     appointmentId: `appt_${id}`,

@@ -107,7 +107,7 @@ function seatPayment(over: Row = {}): Row {
   return {
     id: "pay-seat",
     userId: "u-buyer",
-    amount: SEAT,
+    amountPaise: SEAT,
     originalAmount: SEAT,
     taxAmount: 0,
     currency: "INR",

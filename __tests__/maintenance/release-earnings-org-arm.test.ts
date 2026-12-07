@@ -163,7 +163,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
         holdUntil: new Date("2026-06-01T00:00:00.000Z"),
         consultantSharePaise: 40_000,
         consultantProfile: { user: { name: "Asha", email: "a@x" } },
-        payment: { id: "pay-1", amount: 100_000 },
+        payment: { id: "pay-1", amountPaise: 100_000 },
       },
       {
         id: "ce_unstamped_tranche",
@@ -171,7 +171,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
         holdUntil: null,
         consultantSharePaise: 40_000,
         consultantProfile: { user: { name: "Asha", email: "a@x" } },
-        payment: { id: "pay-1", amount: 100_000 },
+        payment: { id: "pay-1", amountPaise: 100_000 },
       },
     ];
     const claimed: string[] = [];

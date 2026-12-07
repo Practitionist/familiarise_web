@@ -83,24 +83,24 @@ async function resolveRazorpayDisputePayment(
     disputeId: string;
     payment: {
       id: string;
-      amount: number;
+      amountPaise: number;
       gatewayPaymentId: string | null;
     } | null;
   },
   gatewayPaymentId: string | null,
-): Promise<{ id: string; amount: number } | null> {
+): Promise<{ id: string; amountPaise: number } | null> {
   const linked = dispute.payment;
   if (
     linked &&
     linked.gatewayPaymentId &&
     linked.gatewayPaymentId === gatewayPaymentId
   ) {
-    return { id: linked.id, amount: linked.amount };
+    return { id: linked.id, amountPaise: linked.amountPaise };
   }
   if (gatewayPaymentId) {
     const byGatewayId = await prisma.payment.findFirst({
       where: { gatewayPaymentId },
-      select: { id: true, amount: true },
+      select: { id: true, amountPaise: true },
     });
     if (byGatewayId) return byGatewayId;
     try {
@@ -114,7 +114,7 @@ async function resolveRazorpayDisputePayment(
       if (orderId) {
         const byOrder = await prisma.payment.findFirst({
           where: { paymentIntent: orderId },
-          select: { id: true, amount: true },
+          select: { id: true, amountPaise: true },
         });
         if (byOrder) return byOrder;
       }
@@ -267,7 +267,7 @@ async function reconcileDisputesUnlocked(
     dispute: (typeof disputesToReconcile)[number],
     newStatus: DisputeStatus,
     gatewayDispute: Awaited<ReturnType<typeof getRazorpayDispute>>,
-    payment: { id: string; amount: number },
+    payment: { id: string; amountPaise: number },
   ): Promise<boolean> {
     const verdicts = VERDICT_STATUSES.has(newStatus)
       ? await import("@/app/api/webhooks/utils")
@@ -300,7 +300,7 @@ async function reconcileDisputesUnlocked(
                   disputeId: dispute.disputeId,
                   amountPaise: dispute.amountPaise,
                   paymentId: payment.id,
-                  payment: { amount: payment.amount },
+                  payment: { amountPaise: payment.amountPaise },
                 },
                 newStatus,
                 gatewayDispute.amountDeductedPaise,
@@ -487,11 +487,4 @@ async function reconcileDisputesUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

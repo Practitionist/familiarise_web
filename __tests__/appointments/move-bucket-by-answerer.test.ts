@@ -62,7 +62,7 @@ const appointment = (initiatorRole: "CONSULTANT" | "CONSULTEE") => ({
     {
       id: "p-1",
       paymentStatus: "SUCCEEDED",
-      amount: 50_000,
+      amountPaise: 50_000,
       currency: "INR",
       refunds: [],
     },

@@ -28,7 +28,7 @@ import {
 function mockTx(opts: {
   payment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     organizationId: string | null;
     billableToOrgInvoiceId: string | null;
     createdAt?: Date;
@@ -100,7 +100,7 @@ function mockTx(opts: {
 // Tax-inclusive, as the leg-sum trigger forces: ₹10 base + ₹1.80 GST.
 const INVOICED_PAYMENT = {
   id: "p1",
-  amount: 1180,
+  amountPaise: 1180,
   taxAmount: 180,
   organizationId: "org1",
   billableToOrgInvoiceId: "inv1",

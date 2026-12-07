@@ -21,7 +21,7 @@
  *     in-ledger through the reversal engine's BOOKING source.
  *
  * #1161 — this IS the universal front door now. The third rail, a booking
- * fully covered by referral credits (`free_` intent, `Payment.amount === 0`),
+ * fully covered by referral credits (`free_` intent, `Payment.amountPaise === 0`),
  * settles here: no gateway leg, and no card money to move — but not nothing.
  * The booking-time posting debited PLATFORM_PROMO for the credit funding and
  * credited the consultant/org payables, GST and the platform fee, and
@@ -283,7 +283,7 @@ async function refundBookingPaymentOnRail(
       paymentIntent: true,
       refundOwedKey: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
     },
   });
   if (!payment) {
@@ -415,7 +415,7 @@ async function withDedupe(
 /**
  * #1161 — restore the referral credits behind a fully-credit-funded booking.
  *
- * There is no card money to move: `Payment.amount` is 0 and the value lives in
+ * There is no card money to move: `Payment.amountPaise` is 0 and the value lives in
  * the consumed `ReferralCreditUsage` rows. But the booking was not free — the
  * booking-time posting debited PLATFORM_PROMO and credited the payables, and
  * ConsultantEarnings accrued on the gross. So alongside the credit restoration
@@ -444,7 +444,7 @@ async function refundFreeCreditPayment(
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
     },
   });
@@ -464,7 +464,7 @@ async function refundFreeCreditPayment(
   if (
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
+      amountPaise: Number(payment.amountPaise),
       listPricePaise: Number(payment.originalAmount),
     })
   ) {
@@ -997,7 +997,7 @@ function assertReturnable(
  * In-ledger settlement of a fully-credit-funded cancellation (#1161).
  *
  * `applyRefundCascade` cannot serve this payment: its proportional machinery
- * divides by `Payment.amount`, which is 0 here (its zero-amount branch exists
+ * divides by `Payment.amountPaise`, which is 0 here (its zero-amount branch exists
  * precisely to short-circuit that, and only releases utilization). So this is
  * the ratio-1 special case, shaped like the cascade's Step 9 and mirroring —
  * leg for leg — how the credit funding was originally booked
@@ -1385,7 +1385,7 @@ async function refundInternalFundedPayment(
       id: true,
       userId: true,
       organizationId: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -1428,7 +1428,8 @@ async function refundInternalFundedPayment(
           select: { amountPaise: true },
         });
         const refundable =
-          payment.amount - priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
+          payment.amountPaise -
+          priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
         if (refundable <= 0) {
           throw new RefundValidationError(
             `Payment ${payment.id} has no refundable balance`,
@@ -1506,7 +1507,7 @@ async function refundInternalFundedPayment(
           payment.id,
           tx,
           requested,
-          payment.amount,
+          payment.amountPaise,
           refundRow.id,
         );
 

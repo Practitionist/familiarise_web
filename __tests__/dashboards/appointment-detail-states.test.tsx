@@ -200,7 +200,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
         {
           id: "pay-1",
           userId: "u-rachel",
-          amount: 708_000,
+          amountPaise: 708_000,
           taxAmount: 108_000,
           currency: "INR",
           paymentStatus: "PENDING",
@@ -297,7 +297,7 @@ function confirmedOneOfFour(): TAppointmentDetail {
       {
         id: "pay-1",
         userId: "u-rachel",
-        amount: 708_000,
+        amountPaise: 708_000,
         taxAmount: 108_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
@@ -367,7 +367,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
         {
           id: "pay-1",
           paymentStatus: "SUCCEEDED",
-          amount: 708_000,
+          amountPaise: 708_000,
           taxAmount: 108_000,
           currency: "INR",
           paymentMethod: "RAZORPAY",

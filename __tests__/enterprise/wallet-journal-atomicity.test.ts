@@ -141,7 +141,7 @@ describe("org wallet journal atomicity", () => {
 
     await expect(
       recordSynchronousEarnings(tx, input, {
-        payment: { id: "pmt_1", amount: 1000, expiresAt: null },
+        payment: { id: "pmt_1", amountPaise: 1000, expiresAt: null },
         skipPayment: true,
       }),
     ).rejects.toBeInstanceOf(WalletDebitUnjournaledError);

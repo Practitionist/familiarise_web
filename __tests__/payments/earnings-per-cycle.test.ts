@@ -96,7 +96,7 @@ import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-servi
 function payment(originalAmount: number) {
   return {
     id: PAYMENT_ID,
-    amount: Math.round(originalAmount * 1.18),
+    amountPaise: Math.round(originalAmount * 1.18),
     originalAmount,
     taxAmount: Math.round(originalAmount * 0.18),
     appointmentId: APPOINTMENT_ID,

@@ -8,7 +8,10 @@ import fs from "fs";
 import path from "path";
 
 const root = path.join(__dirname, "..", "..");
-const schema = fs.readFileSync(path.join(root, "prisma", "schema.prisma"), "utf8");
+const schema = fs.readFileSync(
+  path.join(root, "prisma", "schema.prisma"),
+  "utf8",
+);
 const client = fs.readFileSync(
   path.join(root, "lib", "prisma-extensions.ts"),
   "utf8",
@@ -44,5 +47,12 @@ describe("#780 money-boundary extension drift", () => {
       return !entry.test(client);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("names Payment's charged amount amountPaise on the unchanged amount column", () => {
+    const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(payment).toMatch(/^\s*amountPaise\s+BigInt\s+@map\("amount"\)/m);
+    expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
+    expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
   });
 });

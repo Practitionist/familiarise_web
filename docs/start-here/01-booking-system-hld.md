@@ -201,7 +201,7 @@ The one database constraint that protects time is `occurrence_no_confirmed_overl
 flowchart LR
   subgraph L0["Layer 0: Postgres Triggers & Constraints"]
     T1["ledger_txn_balanced (DEFERRABLE INITIALLY DEFERRED): Sum DEBIT == Sum CREDIT"]
-    T2["payment_legs_sum_to_amount: Sum funding legs == Payment.amount"]
+    T2["payment_legs_sum_to_amount: Sum funding legs == Payment.amountPaise"]
     T3["occurrence_no_confirmed_overlap (GiST): No overlapping non-tentative slots per consultant"]
     T4["~30 CHECK constraints: wallet_nonnegative, rate_card_bps_sum_is_whole, etc."]
   end

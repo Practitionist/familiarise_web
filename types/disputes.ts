@@ -35,7 +35,7 @@ export interface DisputeDetails {
     id: string;
     paymentIntent: string;
     paymentStatus: string;
-    amount: number;
+    amountPaise: number;
     currency: string;
     paymentMethod: string | null;
     createdAt: string;

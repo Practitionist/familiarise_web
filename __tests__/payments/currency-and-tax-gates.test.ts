@@ -356,7 +356,7 @@ describe("a payment with no declared state", () => {
       payment: {
         findUnique: jest.fn(async () => ({
           id: "pay_profile",
-          amount: 118_000,
+          amountPaise: 118_000,
           taxAmount: 18_000,
           currency: "INR",
           paymentStatus: "SUCCEEDED",
@@ -448,7 +448,7 @@ describe("the mint gate stays out of Sentry", () => {
     const create = jest.fn();
     const paymentRow = {
       id: "pay_unconfigured",
-      amount: 118_000,
+      amountPaise: 118_000,
       taxAmount: 18_000,
       currency: "INR",
       paymentStatus: "SUCCEEDED",

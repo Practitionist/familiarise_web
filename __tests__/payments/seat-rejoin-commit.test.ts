@@ -20,7 +20,7 @@ const leftFreeSeat: PriorSeatPayment = {
   userId: "u-1",
   paymentIntent: "free_first_registration",
   gatewayPaymentId: null,
-  amount: 0,
+  amountPaise: 0,
   originalAmount: 0,
   taxAmount: 0,
   gstRegime: null,
@@ -76,7 +76,7 @@ const write = (listPaise: number) =>
 it("revives the left free seat on its earlier payment and names that payment's stored intent", async () => {
   await expect(write(0)).resolves.toEqual({
     id: "pay-free",
-    amount: 0,
+    amountPaise: 0,
     expiresAt: null,
     rejoined: true,
     reusedPaymentIntent: "free_first_registration",

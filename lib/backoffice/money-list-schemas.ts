@@ -55,7 +55,7 @@ const offsetPagination = z.object({
 export const paymentListItemSchema = z.object({
   id: z.string(),
   /** Paise. */
-  amount: z.number(),
+  amountPaise: z.number(),
   currency: z.string(),
   paymentIntent: z.string(),
   paymentGateway: z.nativeEnum(PaymentGateway),

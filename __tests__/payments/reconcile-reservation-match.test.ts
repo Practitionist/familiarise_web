@@ -934,7 +934,7 @@ describe("reconcilePendingRefunds — stranded-refund backstop", () => {
           amountPaise: 4_000,
           reason: null,
           metadata: null,
-          payment: { amount: 10_000 },
+          payment: { amountPaise: 10_000 },
         },
         {
           id: "ref_broken",
@@ -942,7 +942,7 @@ describe("reconcilePendingRefunds — stranded-refund backstop", () => {
           amountPaise: 1_000,
           reason: null,
           metadata: { cascadeRedriveAttempts: 2 },
-          payment: { amount: 1_000 },
+          payment: { amountPaise: 1_000 },
         },
       ]);
     mockApplyRefundCascade

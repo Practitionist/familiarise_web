@@ -36,7 +36,7 @@ const claimSchema = z.object({
  * recorded on the claim row before the answer, or none is skipped.
  */
 export async function POST(request: NextRequest) {
-  const secret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+  const secret = process.env.CRON_SECRET;
   if (!secret || !bearerMatches(request.headers.get("authorization"), secret)) {
     return NextResponse.json(
       { error: "Unauthorized" },

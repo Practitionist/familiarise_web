@@ -212,7 +212,7 @@ export async function resolveBookingRefundContext(
         },
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           // #1161 — free_ detection: a fully-credit-funded payment refunds as
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
@@ -278,11 +278,11 @@ export async function resolveBookingRefundContext(
   const paidPayment = payment
     ? {
         id: payment.id,
-        amountPaise: Number(payment.amount),
+        amountPaise: Number(payment.amountPaise),
         paymentIntent: payment.paymentIntent,
         listPricePaise: Number(payment.originalAmount),
         refundablePaise: refundableBalancePaise(
-          Number(payment.amount),
+          Number(payment.amountPaise),
           payment,
         ),
       }

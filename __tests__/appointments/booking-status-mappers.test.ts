@@ -18,7 +18,7 @@ const payment = {
   id: "pay-1",
   paymentStatus: "PENDING",
   expiresAt: inFifteen,
-  amount: 50_000,
+  amountPaise: 50_000,
   currency: "INR",
   refunds: [],
 };

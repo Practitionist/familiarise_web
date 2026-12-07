@@ -269,7 +269,7 @@ const findRefundedLivePayments = (ids: string[]) =>
     where: { id: { in: ids } },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       appointmentId: true,
       user: { select: { name: true } },
       appointment: { select: BOOKING_TITLE_SELECT },
@@ -318,9 +318,9 @@ function refundedLiveSentence(
 ): string {
   const who = p.user.name?.trim() || "A buyer";
   const booking = p.appointment ? bookingTitleOf(p.appointment) : "a booking";
-  const total = formatCurrencyAmount(p.amount, "INR");
+  const total = formatCurrencyAmount(p.amountPaise, "INR");
   const refunded =
-    outsidePaise >= p.amount
+    outsidePaise >= p.amountPaise
       ? `${who} was refunded ${total} in full outside the app for ${booking}`
       : `${who} was refunded ${total} in full for ${booking}, ${formatCurrencyAmount(outsidePaise, "INR")} of it outside the app`;
   return p.appointment && SEAT_TYPES.has(p.appointment.appointmentType)

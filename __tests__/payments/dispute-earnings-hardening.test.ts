@@ -178,7 +178,7 @@ interface PaymentRow {
   /** #1353 — the gateway `pay_…` id; the second key the handlers match on. */
   gatewayPaymentId?: string | null;
   userId: string;
-  amount: number;
+  amountPaise: number;
   organizationId: string | null;
   billingAccountId: string | null;
 }
@@ -410,7 +410,7 @@ function seedPayment(amountPaise: number): void {
     id: "pay_db_1",
     paymentIntent: "order_ok",
     userId: "user_1",
-    amount: amountPaise,
+    amountPaise: amountPaise,
     organizationId: null,
     billingAccountId: null,
   });

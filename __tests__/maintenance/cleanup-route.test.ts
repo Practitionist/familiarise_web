@@ -208,12 +208,23 @@ describe("cleanupRoute", () => {
 
   it("rejects everyone when no cron secret is configured", async () => {
     delete process.env.CRON_SECRET;
-    delete process.env.VERCEL_CRON_SECRET;
     const run = jest.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     expect((await POST(request())).status).toBe(401);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bearer carrying the removed VERCEL_CRON_SECRET value, whether or not CRON_SECRET is set", async () => {
+    process.env.VERCEL_CRON_SECRET = "legacy-secret";
+    const run = jest.fn();
+    const { POST } = cleanupRoute({ job: "test-job", run });
+
+    expect((await POST(request("Bearer legacy-secret"))).status).toBe(401);
+    delete process.env.CRON_SECRET;
+    expect((await POST(request("Bearer legacy-secret"))).status).toBe(401);
+    expect(run).not.toHaveBeenCalled();
+    delete process.env.VERCEL_CRON_SECRET;
   });
 
   it("honours the route's status callback", async () => {

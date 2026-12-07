@@ -637,7 +637,7 @@ function TicketRequest({
             <ContextCard
               icon={CreditCard}
               title={formatCurrencyAmount(
-                data.payment.amount,
+                data.payment.amountPaise,
                 data.payment.currency,
               )}
               detail={day(data.payment.createdAt)}

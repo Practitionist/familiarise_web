@@ -143,7 +143,7 @@ interface PaymentRow {
   id: string;
   paymentIntent: string;
   userId: string;
-  amount: number;
+  amountPaise: number;
   organizationId: string | null;
   billingAccountId: string | null;
 }
@@ -325,7 +325,7 @@ function seedPayment(amountPaise: number): void {
     id: "pay_db_1",
     paymentIntent: "order_ok",
     userId: "user_1",
-    amount: amountPaise,
+    amountPaise: amountPaise,
     organizationId: null,
     billingAccountId: null,
   });

@@ -1,13 +1,10 @@
 /**
  * The cron-lock outcome types, kept in a LEAF module with no imports.
  *
- * They used to live in `with-cron-lock.ts`, which imports `lib/redis` — and
- * `lib/redis` throws at module load when the Upstash env vars are missing. That
- * meant a module wanting nothing more than an `instanceof` check inherited a
- * hard Upstash dependency at import time. `lib/observability/job-sentry.ts`
- * needs exactly that check and is imported by every job, so the classes moved
- * down here. `with-cron-lock.ts` re-exports them, so existing importers are
- * unaffected and `instanceof` identity is preserved. (#1066)
+ * `with-cron-lock.ts` imports `lib/redis`, which throws at module load when the
+ * Upstash env vars are missing, so a module wanting only an `instanceof` check
+ * imports the classes from here. `with-cron-lock.ts` re-exports them, so
+ * `instanceof` identity is preserved.
  */
 
 /** Another replica already holds the lock — the run is a clean skip, not a failure. */
@@ -29,7 +26,7 @@ export class CronLockHeldError extends Error {
  *
  * Deliberately NOT a subclass of CronLockHeldError: a job that cannot obtain a
  * lock has not been skipped by a healthy sibling, it has failed, and it must
- * still page. `runJobWithSentry` only treats CronLockHeldError as a skip.
+ * still page.
  */
 export class CronLockUnavailableError extends Error {
   readonly code = "CRON_LOCK_UNAVAILABLE" as const;

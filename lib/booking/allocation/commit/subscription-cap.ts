@@ -131,7 +131,7 @@ export async function recordSubscriptionAllocationCap(
   // LICENSED_SEAT row carries the plan price once, on the first allocation.
   let priceAtBookingPaise = idsToDebit.length * sessionPrice.unitPaise;
   if (assignment.program?.type !== "CREDIT_POOL") {
-    priceAtBookingPaise = existingUtil ? 0 : orgPayment.amount;
+    priceAtBookingPaise = existingUtil ? 0 : orgPayment.amountPaise;
   }
 
   // Not captured here — this only runs from createAppointments, itself only
@@ -219,7 +219,7 @@ function subscriptionSessionPrice(
     sessionsTotal: number | null;
     subscriptionPlan: { totalSessions: number; price: number } | null;
   },
-  orgPayment: { amount: number; originalAmount: number | null },
+  orgPayment: { amountPaise: number; originalAmount: number | null },
 ): SubscriptionSessionPrice {
   const totalPlanSessions = Math.max(
     1,
@@ -227,7 +227,7 @@ function subscriptionSessionPrice(
       subscription.subscriptionPlan?.totalSessions ??
       1,
   );
-  const basePaymentAmount = orgPayment.originalAmount ?? orgPayment.amount;
+  const basePaymentAmount = orgPayment.originalAmount ?? orgPayment.amountPaise;
   let unitPaise = Math.round(basePaymentAmount / totalPlanSessions);
   const planPricePaise = subscription.subscriptionPlan?.price ?? 0;
   if (unitPaise <= 0 && planPricePaise > 0) {
@@ -242,7 +242,7 @@ async function settleSubscriptionAllocationOverage(params: {
   sessionPrice: SubscriptionSessionPrice;
   orgPayment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     originalAmount?: number | null;
     currency?: Prisma.PaymentCreateInput["currency"] | null;
     organizationId: string | null;

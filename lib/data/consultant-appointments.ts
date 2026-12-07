@@ -473,7 +473,7 @@ export async function readConsultantAppointmentsPage(
         id: true,
         paymentStatus: true,
         expiresAt: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         createdAt: true,
       },

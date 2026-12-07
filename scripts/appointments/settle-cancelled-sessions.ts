@@ -365,11 +365,11 @@ async function settleOne(
       appointmentId: session.appointmentId,
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       userId: true,
       createdAt: true,
@@ -386,7 +386,7 @@ async function settleOne(
 
 type SeatPayment = {
   id: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   userId: string;
 };
@@ -459,7 +459,9 @@ async function capToBalance(payment: SeatPayment, unitPaise: number) {
     where: { id: payment.id },
     select: REFUNDABLE_BALANCE_SELECT,
   });
-  const left = balance ? refundableBalancePaise(payment.amount, balance) : 0;
+  const left = balance
+    ? refundableBalancePaise(payment.amountPaise, balance)
+    : 0;
   return Math.min(unitPaise, left);
 }
 
@@ -480,11 +482,11 @@ async function seatUnitPaise(
               createdAt: joinedAt,
               sessionsPurchased,
             },
-            payment.amount,
+            payment.amountPaise,
           )
         ).unitPaise,
       )
-    : payment.amount;
+    : payment.amountPaise;
 }
 
 /** #1834 — one needs-human row per held paid seat and session, deduped by key. */
@@ -573,7 +575,7 @@ async function stampSessionRefundWaiting(
         });
         const amountPaise = Math.min(
           unitPaise,
-          balance ? owedBalancePaise(payment.amount, balance) : 0,
+          balance ? owedBalancePaise(payment.amountPaise, balance) : 0,
         );
         if (amountPaise <= 0) return;
         await stampOwedOrHeld(tx, {
@@ -1275,7 +1277,7 @@ async function settlePlanPayments(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -1388,7 +1390,7 @@ export function planEndSettlement(
   total: number,
 ): { marker: RefundOwedMarker; review?: never } | { review: true } | null {
   if (unused <= 0 || total <= 0) return null;
-  if (payment.amount === 0 && isFreeCreditIntent(payment.paymentIntent)) {
+  if (payment.amountPaise === 0 && isFreeCreditIntent(payment.paymentIntent)) {
     if (unused < total) return { review: true };
     return {
       marker: {
@@ -1412,7 +1414,7 @@ export function planEndMarker(
   subscriptionId: string,
   payment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     refunds: { amountPaise: number; status: string }[];
     disputes: {
       amountPaise: number;
@@ -1424,9 +1426,11 @@ export function planEndMarker(
   total: number,
 ): RefundOwedMarker | null {
   if (unused <= 0 || total <= 0) return null;
-  const balance = owedBalancePaise(payment.amount, payment);
-  const returned = payment.amount - balance;
-  const share = Math.floor((payment.amount * Math.min(unused, total)) / total);
+  const balance = owedBalancePaise(payment.amountPaise, payment);
+  const returned = payment.amountPaise - balance;
+  const share = Math.floor(
+    (payment.amountPaise * Math.min(unused, total)) / total,
+  );
   const amountPaise = Math.min(share - returned, balance);
   if (amountPaise <= 0) return null;
   return {
@@ -1435,8 +1439,4 @@ export function planEndMarker(
     key: planEndRefundKey(subscriptionId, payment.id),
     reason: PLAN_END_REFUND_REASON,
   };
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

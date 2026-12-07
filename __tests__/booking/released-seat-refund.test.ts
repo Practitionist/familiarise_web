@@ -113,7 +113,7 @@ describe("a seat a lost payment dispute ended: 8 sessions for 800,000 paise, 2 d
     releasedSeatOwedPaise({
       undeliveredPaise,
       sessionsOwedPaise: 0,
-      payment: { amount: 800_000, refunds: [], disputes: [dispute] },
+      payment: { amountPaise: 800_000, refunds: [], disputes: [dispute] },
       lessReturnedPaise: lessDisputeReturn
         ? (dispute.deductedAmountPaise ?? 0)
         : 0,
@@ -167,7 +167,7 @@ describe("releasedSeatOwedPaise with nothing delivered", () => {
         undeliveredPaise: 800_000,
         sessionsOwedPaise: 100_000,
         payment: {
-          amount: 800_000,
+          amountPaise: 800_000,
           refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
           disputes: [],
         },

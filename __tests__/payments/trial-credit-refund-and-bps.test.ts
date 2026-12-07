@@ -180,7 +180,7 @@ const USER_ID = "user-1";
 /** ₹1,000 of referral credit bought this trial. `Payment.amount` is 0. */
 const creditFundedTrial = {
   id: PAYMENT_ID,
-  amount: BigInt(0),
+  amountPaise: BigInt(0),
   currency: "INR",
   paymentIntent: "free_abc123",
   refunds: [],
@@ -260,7 +260,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
 
     expect(mockPaymentFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.not.objectContaining({ amount: expect.anything() }),
+        where: expect.not.objectContaining({ amountPaise: expect.anything() }),
       }),
     );
   });
@@ -268,7 +268,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
   it("a `free_` payment with a NON-zero amount is a mixed payment, not a credit restore", async () => {
     // Both halves of the predicate are load-bearing: this one settles on the
     // money arm, and the credits rail would refuse it with INVALID_AMOUNT.
-    givenPayment({ ...creditFundedTrial, amount: BigInt(50_000) });
+    givenPayment({ ...creditFundedTrial, amountPaise: BigInt(50_000) });
     mockAppointmentFindUnique.mockResolvedValue(startingInHours(72));
 
     const quote = await quoteTrialRefund({
@@ -395,7 +395,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
     );
     givenPayment({
       ...creditFundedTrial,
-      amount: BigInt(99_999),
+      amountPaise: BigInt(99_999),
       paymentIntent: "pi_test",
     });
     mockAppointmentFindUnique.mockResolvedValue(startingInHours(72));
@@ -423,7 +423,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
       );
       givenPayment({
         ...creditFundedTrial,
-        amount: BigInt(123_457),
+        amountPaise: BigInt(123_457),
         paymentIntent: "pi_test",
       });
       mockAppointmentFindUnique.mockResolvedValue(startingInHours(72));
@@ -449,7 +449,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
     );
     givenPayment({
       ...creditFundedTrial,
-      amount: BigInt(100_000),
+      amountPaise: BigInt(100_000),
       paymentIntent: "pi_test",
     });
     // Inside the 50% rung's window, not merely inside the policy: the ladder
@@ -482,7 +482,7 @@ describe("quoteTrialRefund — a rebooked trial is quoted on its live session", 
     );
     givenPayment({
       ...creditFundedTrial,
-      amount: BigInt(50_000),
+      amountPaise: BigInt(50_000),
       paymentIntent: "pi_test",
     });
     const rows = [

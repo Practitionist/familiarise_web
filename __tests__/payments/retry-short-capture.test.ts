@@ -78,7 +78,7 @@ beforeEach(() => {
     .mockResolvedValueOnce([parked])
     .mockResolvedValue([]);
   mockPaymentFindUnique.mockReset().mockResolvedValue({
-    amount: 100_000,
+    amountPaise: 100_000,
     refunds: [],
     disputes: [],
   });

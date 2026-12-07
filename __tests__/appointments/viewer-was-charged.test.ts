@@ -8,7 +8,7 @@ import { viewerWasCharged } from "@/lib/appointments/payment-display";
 
 const sponsoredRow = {
   paymentStatus: "SUCCEEDED",
-  amount: 250_000,
+  amountPaise: 250_000,
   paymentMethod: "WALLET",
   legs: [{ source: "WALLET", amountPaise: 250_000 }],
   childPayments: [
@@ -16,7 +16,7 @@ const sponsoredRow = {
     {
       userId: "member-1",
       paymentStatus: "SUCCEEDED",
-      amount: 50_000,
+      amountPaise: 50_000,
       paymentMethod: "WALLET",
       legs: [{ source: "WALLET", amountPaise: 50_000 }],
     },
@@ -37,7 +37,7 @@ describe("viewerWasCharged", () => {
         {
           userId: "member-1",
           paymentStatus: "SUCCEEDED",
-          amount: 50_000,
+          amountPaise: 50_000,
           paymentMethod: "RAZORPAY",
           legs: [{ source: "CARD", amountPaise: 50_000 }],
         },

@@ -24,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         appointmentId: "apt-1",
         userId: "u-1",
-        amount: 80_000,
+        amountPaise: 80_000,
         createdAt: new Date("2026-10-01T00:00:00Z"),
         refunds: db.refunds,
         disputes: [],

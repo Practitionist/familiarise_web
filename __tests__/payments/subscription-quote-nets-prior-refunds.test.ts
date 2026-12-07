@@ -85,7 +85,7 @@ describe("subscription quote nets per-session refunds already paid", () => {
           payment: [
             {
               id: "pay-sub",
-              amount: GROSS,
+              amountPaise: GROSS,
               paymentIntent: "order_sub",
               refunds: [{ amountPaise: 100_000, status: "SUCCEEDED" }],
               disputes: [],

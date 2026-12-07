@@ -232,7 +232,7 @@ export async function getPayoutById(payoutId: string) {
       },
       earnings: {
         include: {
-          payment: { select: { id: true, amount: true, createdAt: true } },
+          payment: { select: { id: true, amountPaise: true, createdAt: true } },
         },
       },
     },

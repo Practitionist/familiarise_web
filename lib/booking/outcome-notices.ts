@@ -68,7 +68,7 @@ const SEAT_PAYMENT = {
   id: true,
   userId: true,
   createdAt: true,
-  amount: true,
+  amountPaise: true,
   currency: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
@@ -209,7 +209,7 @@ function seatRefundOf(
   let priorRefund: PriorRefund | null = null;
   if (spent.length > 0) priorRefund = moving ? "processing" : "refunded";
   const paise = owed.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amount), p),
+    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
   const currency = owed[0]?.currency;

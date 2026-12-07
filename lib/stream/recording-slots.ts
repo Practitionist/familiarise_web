@@ -992,7 +992,7 @@ function viewerBookingSelect(userId: string) {
     payment: {
       where: { userId, paymentStatus: "SUCCEEDED" as const, deletedAt: null },
       select: {
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         refunds: {
           select: { amountPaise: true, status: true, metadata: true },

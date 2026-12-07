@@ -100,7 +100,7 @@ const removedWrapper = {
   payment: [
     {
       id: "p1",
-      amount: 17_800,
+      amountPaise: 17_800,
       currency: "INR",
       paymentStatus: "EXPIRED",
       paymentGateway: "RAZORPAY",

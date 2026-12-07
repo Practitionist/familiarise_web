@@ -133,7 +133,7 @@ export async function readCaseBooking(
         select: {
           paymentStatus: true,
           expiresAt: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           // Landed refunds only, as the lists read them.
           refunds: {
@@ -210,7 +210,7 @@ function caseStatusFacts(
     payment: {
       paymentStatus: string;
       expiresAt: Date | null;
-      amount: number;
+      amountPaise: number;
       currency: string;
       refunds: { amountPaise: number; updatedAt: Date }[];
     }[];
@@ -261,7 +261,7 @@ export async function readPayment(
     where: { id: paymentId },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentStatus: true,
       createdAt: true,
@@ -271,7 +271,7 @@ export async function readPayment(
   return p
     ? {
         id: p.id,
-        amount: Number(p.amount),
+        amountPaise: Number(p.amountPaise),
         currency: p.currency,
         status: p.paymentStatus,
         createdAt: p.createdAt.toISOString(),

@@ -226,4 +226,21 @@ describe("tick finish report", () => {
   it("refuses a malformed report", async () => {
     expect((await finish({ ...counts, ok: -1 })).status).toBe(400);
   });
+
+  it("refuses a bearer that only the removed VERCEL_CRON_SECRET would have accepted", async () => {
+    delete process.env.CRON_SECRET;
+    process.env.VERCEL_CRON_SECRET = "legacy-secret";
+    const res = await POST(
+      new NextRequest(
+        `https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000&slot=2026-11-01T10:00:00.000Z&due=${due.join(",")}`,
+        {
+          method: "POST",
+          headers: { authorization: "Bearer legacy-secret" },
+        },
+      ),
+    );
+    delete process.env.VERCEL_CRON_SECRET;
+    expect(res.status).toBe(401);
+    expect(create).not.toHaveBeenCalled();
+  });
 });

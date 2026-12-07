@@ -216,7 +216,7 @@ it("settles a capture atomically and refunds mismatched and duplicate captures",
   });
   expect(mockTx.payment.create.mock.calls[0][0].data).toMatchObject({
     appointmentId: null,
-    amount: 59000,
+    amountPaise: 59000,
     originalAmount: 50000,
     taxAmount: 9000,
     paymentIntent: "order_1",
@@ -528,7 +528,7 @@ it("keeps the receipt obligation when the process dies after the settling commit
   mockPaymentLookup.mockResolvedValueOnce({
     id: "pay-order_1",
     paymentStatus: "SUCCEEDED",
-    amount: 59000,
+    amountPaise: 59000,
     gatewayPaymentId: "pay_A",
   });
   await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
@@ -565,7 +565,7 @@ it("recovers a capture on a failed attempt's order when the webhook never arrive
     paymentIntent: "order_f",
     paymentStatus: "SUCCEEDED",
     paymentMethod: "UPI",
-    amount: 59000,
+    amountPaise: 59000,
   });
   expect(mockRefund).not.toHaveBeenCalled();
 });

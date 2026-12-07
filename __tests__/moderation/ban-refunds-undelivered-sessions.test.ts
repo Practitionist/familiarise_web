@@ -94,12 +94,12 @@ const mockTx = {
   payment: {
     // Answers the lookup's own filter, as the database would.
     findFirst: jest.fn(
-      async ({ where }: { where: { amount?: { gt: number } } }) =>
-        where.amount && mockSeat.amount <= where.amount.gt
+      async ({ where }: { where: { amountPaise?: { gt: number } } }) =>
+        where.amountPaise && mockSeat.amount <= where.amountPaise.gt
           ? null
           : {
               id: "pay-seat",
-              amount: mockSeat.amount,
+              amountPaise: mockSeat.amount,
               originalAmount: mockSeat.listPaise,
               paymentIntent: mockSeat.paymentIntent,
               createdAt: new Date(0),
@@ -130,7 +130,7 @@ const ENGAGEMENT = {
     payment: [
       {
         id: "pay-1",
-        amount: 3_600_000,
+        amountPaise: 3_600_000,
         paymentStatus: "SUCCEEDED",
         deletedAt: null,
       },

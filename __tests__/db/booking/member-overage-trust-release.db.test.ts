@@ -51,7 +51,7 @@ async function seedTrustParkedParent() {
   });
   const parent = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
+      amountPaise: BigInt(PRICE),
       originalAmount: BigInt(PRICE),
       paymentMethod: "invoice",
       paymentIntent: `invoice_dbtier_${randomUUID()}`,
@@ -66,7 +66,7 @@ async function seedTrustParkedParent() {
       },
       expiresAt: null,
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   const matured = new Date(Date.now() - HOUR_MS);
   const consultantEarning = await prisma.consultantEarnings.create({
@@ -95,7 +95,7 @@ async function seedTrustParkedParent() {
     select: { id: true },
   });
   const side = await seedUnpaidMemberOverage(
-    { id: parent.id, amount: Number(parent.amount) },
+    { id: parent.id, amountPaise: Number(parent.amountPaise) },
     buyer.userId,
   );
   return {

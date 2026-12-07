@@ -28,7 +28,7 @@ export type PaidReplayOutcome =
  * A zero-amount payment took no money, so its ended booking owes nothing back.
  */
 function paidReplayOutcome(row: {
-  amount: number;
+  amountPaise: number;
   description: string | null;
   refundOwedKey: string | null;
   refunds: { status: string; amountPaise: number }[];
@@ -46,13 +46,14 @@ function paidReplayOutcome(row: {
   const refundedPaise = row.refunds
     .filter((r) => r.status === "SUCCEEDED")
     .reduce((sum, r) => sum + r.amountPaise, 0);
-  if (row.amount > 0 && refundedPaise >= row.amount) return "refunded";
+  if (row.amountPaise > 0 && refundedPaise >= row.amountPaise)
+    return "refunded";
   const live =
     row.appointment !== null &&
     row.appointment.deletedAt === null &&
     row.appointment.participants.length > 0;
   if (live) return "booked";
-  if (row.amount <= 0) return "ended";
+  if (row.amountPaise <= 0) return "ended";
   if (
     row.refundOwedKey !== null ||
     row.refunds.some((r) => r.status === "PENDING")
@@ -107,7 +108,7 @@ export async function replayByIdempotencyKey(
       paymentIntent: true,
       paymentStatus: true,
       paymentGateway: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       appointmentId: true,
       isMockPayment: true,
@@ -142,7 +143,7 @@ export async function replayByIdempotencyKey(
   if (existing.paymentStatus === "SUCCEEDED") {
     const outcome = paidReplayOutcome({
       ...existing,
-      amount: Number(existing.amount),
+      amountPaise: Number(existing.amountPaise),
     });
     if (outcome !== "booked") {
       return NextResponse.json(
@@ -189,7 +190,7 @@ export async function replayByIdempotencyKey(
       // The row the buyer's "Cancel checkout" releases.
       paymentId: existing.id,
       paymentIntent: { id: existing.paymentIntent, client_secret: null },
-      amount: Number(existing.amount),
+      amount: Number(existing.amountPaise),
       currency: existing.currency,
       isMockPayment: existing.isMockPayment,
       // #1861 L1 — Checkout's `timeout` is sized to the hold's end.

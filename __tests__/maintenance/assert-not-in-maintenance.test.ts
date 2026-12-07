@@ -4,10 +4,9 @@
 
 /**
  * The HTTP twins of the cron jobs live under `app/api/cleanup/**` and share the
- * job cores, but they run inside the Next server, where `abortIfMaintenance`'s
- * `process.exit(0)` would take the whole instance down with the request. They
- * call `assertNotInMaintenance` instead, which must apply exactly the same
- * phase rule and surface it as a 503-carrying error.
+ * job cores. They run inside the Next server, so they call
+ * `assertNotInMaintenance`, which surfaces the phase rule as a 503-carrying
+ * error instead of ending the process.
  *
  * These cases pin that rule: OFFLINE stops every job, DEGRADED stops only the
  * jobs on FINANCIAL_JOB_NAMES, and unreadable state refuses mutation.
@@ -28,10 +27,6 @@ jest.mock("../../lib/redis", () => ({
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-jest.mock("../../lib/observability/job-sentry", () => ({
-  flushJobSentry: jest.fn(),
-  runJob: jest.fn(),
 }));
 
 import {

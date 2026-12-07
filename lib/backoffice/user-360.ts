@@ -121,7 +121,7 @@ export async function readUser360(userId: string) {
       take: TAKE,
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         paymentStatus: true,
         paymentGateway: true,
