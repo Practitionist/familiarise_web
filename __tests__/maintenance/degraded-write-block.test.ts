@@ -307,6 +307,7 @@ describe("standalone-sale and payout-account money writes", () => {
     ["POST", "/api/admin/sessions/occ_1/confirm"],
     ["POST", "/api/admin/sessions/occ_1/outcome"],
     ["POST", "/api/incidents/remedies/rem_1/rebook"],
+    ["POST", "/api/bookings/bk_1/request-again"],
     ["POST", "/api/organizations/org_1/billing-account/wallet/top-ups"],
     ["POST", "/api/organizations/org_1/billing-account/invoices/inv_1/pay"],
     ["DELETE", "/api/organizations/org_1/billing-account/purchase-orders/po_1"],
@@ -327,5 +328,31 @@ describe("standalone-sale and payout-account money writes", () => {
     expect(
       isWriteBlockedInDegraded("/api/digital-products/prod_1", "PATCH"),
     ).toBe(false);
+  });
+});
+
+describe("trust-and-safety removals stay open (owner exception)", () => {
+  const removals = [
+    "/api/meetings/mtg_1/remove",
+    "/api/participants/class/cls_1/remove",
+    "/api/participants/webinar/web_1/remove",
+  ];
+
+  it.each(removals)(
+    "POST %s stays open in DEGRADED and when the phase is unreadable",
+    (path) => {
+      expect(isWriteBlockedInDegraded(path, "POST")).toBe(false);
+      expect(isFailClosedWhenUnreadable(path, "POST")).toBe(false);
+    },
+  );
+
+  it("keeps every other participant write blocked", () => {
+    for (const [method, path] of [
+      ["DELETE", "/api/participants/class/cls_1"],
+      ["POST", "/api/participants/class/cls_1/allow-back"],
+      ["POST", "/api/participants/webinar/web_1/allow-back"],
+    ]) {
+      expect(isWriteBlockedInDegraded(path, method)).toBe(true);
+    }
   });
 });

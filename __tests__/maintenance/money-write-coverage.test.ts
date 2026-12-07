@@ -19,7 +19,10 @@ const API_ROOT = path.join(__dirname, "..", "..", "app", "api");
 const MONEY_WORD =
   /checkout|payment|purchase|refund|payout|wallet|invoice|top-up|earning|dispute|capture|billing|overage|ledger|tds|credit|settlement/i;
 
-/** Money-named writes that move no money themselves; each reason is reviewed. */
+const REMOVAL =
+  "Trust-and-safety removal; releases a seat and holds earnings, moves no money out; any refund goes through the gated support case.";
+
+/** Reviewed writes that stay open in DEGRADED; each names why. */
 const EXEMPT: Record<string, string> = {
   "POST /api/payments/discounts/validate":
     "Validates a code and writes nothing; the checkout that spends it is blocked.",
@@ -31,16 +34,25 @@ const EXEMPT: Record<string, string> = {
     "Answers only when NODE_ENV is development; production refuses it.",
   "POST /api/admin/organizations/[orgId]/verify":
     "Verifying an org releases its sponsor trust park to READY or PENDING, which pays nobody; payouts stay held. Kept open by an earlier decision; flagged to the owner.",
+  "POST /api/admin/incidents":
+    "Records the incident window; its remedies and refunds run in the settle job, which DEGRADED and OFFLINE hold.",
+  "POST /api/meetings/[meetingId]/stage":
+    "Imports live-seat predicates only; moves a participant on or off stage.",
+  "POST /api/scheduling/event-waitlist":
+    "Joins a waitlist; the seat checks it imports only read.",
+  "DELETE /api/scheduling/event-waitlist":
+    "Leaves a waitlist; the seat checks it imports only read.",
+  "POST /api/meetings/[meetingId]/remove": REMOVAL,
+  "POST /api/participants/class/[classId]/remove": REMOVAL,
+  "POST /api/participants/webinar/[webinarId]/remove": REMOVAL,
   "PUT /api/organizations/[orgId]/cancellation-policy":
     "Imports the policy's tiers and validator only; saves terms and moves no money.",
 };
 
-/** Modules whose functions move money or change booking state; a write route importing one is a money write. */
-const WRITER_MODULES = [
-  /^lib\/payments\/(operations|payouts|webhooks|checkout)\//,
-  /^lib\/backoffice\/session-outcomes\.ts$/,
-  /^lib\/booking\/incident-rebook\.ts$/,
-];
+/** Payment modules whose functions move money or change its state. */
+const PAYMENT_WRITERS =
+  /^lib\/payments\/(operations|payouts|webhooks|checkout)\//;
+const SESSION_OUTCOMES = "lib/backoffice/session-outcomes.ts";
 
 function routeFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -75,15 +87,32 @@ function importedModules(file: string, source: string): string[] {
   });
 }
 
+/** A booking module that imports a payment writer directly is a writer too (request again, incident rebook, seat leave). */
+const BOOKING_WRITERS = new Set(
+  fs
+    .readdirSync(path.join(REPO_ROOT, "lib", "booking"))
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => path.join(REPO_ROOT, "lib", "booking", name))
+    .filter((file) =>
+      importedModules(file, fs.readFileSync(file, "utf8")).some((module) =>
+        PAYMENT_WRITERS.test(module),
+      ),
+    )
+    .map((file) => path.relative(REPO_ROOT, file).split(path.sep).join("/")),
+);
+
+const isWriterModule = (module: string) =>
+  PAYMENT_WRITERS.test(module) ||
+  module === SESSION_OUTCOMES ||
+  BOOKING_WRITERS.has(module);
+
 const moneyWrites = routeFiles(API_ROOT).flatMap((file) => {
   const route = `/api/${path
     .relative(API_ROOT, path.dirname(file))
     .split(path.sep)
     .join("/")}`;
   const source = fs.readFileSync(file, "utf8");
-  const writesMoney = importedModules(file, source).some((module) =>
-    WRITER_MODULES.some((writer) => writer.test(module)),
-  );
+  const writesMoney = importedModules(file, source).some(isWriterModule);
   if (!MONEY_WORD.test(route) && !writesMoney) return [];
   const url = route.replace(/\[[^\]]+\]/g, "seg1");
   return [...source.matchAll(WRITE_EXPORT)].map(([, method]) => ({
@@ -104,6 +133,7 @@ it("counts the session-outcome and incident-rebook writes, whose paths name no m
       "POST /api/admin/sessions/[occurrenceId]/confirm",
       "POST /api/admin/sessions/[occurrenceId]/outcome",
       "POST /api/incidents/remedies/[remedyId]/rebook",
+      "POST /api/bookings/[bookingId]/request-again",
     ]),
   );
 });
@@ -121,13 +151,18 @@ it("refuses every money write in DEGRADED, or lists it with a reason", () => {
   expect(unguarded).toEqual([]);
 });
 
-it("keeps no stale exemption", () => {
-  const live = new Map(moneyWrites.map((w) => [w.key, w]));
+it("keeps no stale exemption: each names a live write that stays open", () => {
   for (const key of Object.keys(EXEMPT)) {
-    const write = live.get(key);
-    expect(write).toBeDefined();
-    expect(write && isWriteBlockedInDegraded(write.url, write.method)).toBe(
-      false,
-    );
+    const [method, route] = key.split(" ");
+    const file = path.join(API_ROOT, route.replace(/^\/api\//, ""), "route.ts");
+    expect(fs.existsSync(file)).toBe(true);
+    expect(
+      [...fs.readFileSync(file, "utf8").matchAll(WRITE_EXPORT)].map(
+        ([, exported]) => exported,
+      ),
+    ).toContain(method);
+    expect(
+      isWriteBlockedInDegraded(route.replace(/\[[^\]]+\]/g, "seg1"), method),
+    ).toBe(false);
   }
 });

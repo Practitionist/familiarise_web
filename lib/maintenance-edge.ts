@@ -156,6 +156,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/bookings/classes",
   "/api/bookings/*/allocate",
   "/api/bookings/*/abandon",
+  "/api/bookings/*/request-again",
   "/api/trials",
   "/api/plans/*/materials",
   "/api/stream/meetings",
@@ -216,6 +217,13 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/organizations/*/invitations",
 ];
 
+// Trust-and-safety removals stay open under a blocked prefix: they release a seat and
+// hold earnings and move no money out; a refund waits for the gated support decision.
+const OPEN_IN_DEGRADED = [
+  "/api/participants/*/*/remove",
+  "/api/meetings/*/remove",
+];
+
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // Segment-wise prefix match; a `*` segment matches any one non-empty segment.
@@ -241,6 +249,10 @@ export function isWriteBlockedInDegraded(
     return true;
   }
   if (READ_ONLY_METHODS.has(method.toUpperCase())) return false;
+  if (
+    OPEN_IN_DEGRADED.some((pattern) => matchesBlockedPattern(pathname, pattern))
+  )
+    return false;
 
   return WRITE_BLOCKED_IN_DEGRADED.some((pattern) =>
     matchesBlockedPattern(pathname, pattern),
