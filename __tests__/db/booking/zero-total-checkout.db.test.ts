@@ -110,7 +110,7 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Free consultation",
-      price: BigInt(0),
+      pricePaise: BigInt(0),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },

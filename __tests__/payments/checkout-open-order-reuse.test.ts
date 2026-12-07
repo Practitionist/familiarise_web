@@ -308,7 +308,7 @@ function webinarRow() {
     status: "SCHEDULED",
     webinarPlan: {
       id: "wplan-1",
-      price: 100000,
+      pricePaise: 100000,
       priceCurrency: "INR",
       organizationId: null,
       // Storefront gates (E2E audit): the checkout transaction re-checks

@@ -12,7 +12,7 @@ const PUBLIC_PLAN_CARD_SELECT = {
   title: true,
   subtitle: true,
   description: true,
-  price: true,
+  pricePaise: true,
   priceCurrency: true,
 } as const;
 

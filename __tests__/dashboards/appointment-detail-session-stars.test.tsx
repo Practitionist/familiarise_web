@@ -121,7 +121,7 @@ function detail() {
         consultationPlan: {
           id: "plan-1",
           title: "Career consultation",
-          price: 150_000,
+          pricePaise: 150_000,
           priceCurrency: "INR",
           durationInHours: 1,
           consultantProfile: {

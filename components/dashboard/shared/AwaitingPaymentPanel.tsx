@@ -32,7 +32,7 @@ interface ApprovalPayment {
   consultantName: string;
   consulteeName: string;
   consulteeEmail: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentUrl: string;
   approvedAt: string;
@@ -110,7 +110,7 @@ export function AwaitingPaymentPanel({
       header: "Amount",
       cell: (p) => (
         <span className="tabular-nums">
-          {formatCurrencyAmount(p.amount, p.currency)}
+          {formatCurrencyAmount(p.amountPaise, p.currency)}
         </span>
       ),
     },
@@ -161,7 +161,7 @@ export function AwaitingPaymentPanel({
                   {
                     label: "Amount",
                     value: formatCurrencyAmount(
-                      request.amount,
+                      request.amountPaise,
                       request.currency,
                     ),
                   },

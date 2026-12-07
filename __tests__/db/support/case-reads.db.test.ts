@@ -298,7 +298,7 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
   const classPlan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       totalSessions: 4,
       consultantProfileId: classHost.consultantProfileId,
     },

@@ -140,7 +140,7 @@ jest.mock("../../lib/prisma", () => {
           consultantProfileId: state.planOwner,
           trialEnabled: true,
           trialDurationMinutes: 30,
-          trialPriceInPaise: 0,
+          trialPricePaise: 0,
           status: "PUBLISHED",
           visibility: "PUBLIC",
           organizationId: null,

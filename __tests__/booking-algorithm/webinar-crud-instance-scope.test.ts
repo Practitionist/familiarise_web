@@ -233,7 +233,7 @@ describe("webinar PATCH on an organisation's plan", () => {
     async (status) => {
       memberships.push(member(status));
       const response = await PATCH(
-        request({ id: "plan-1", price: 99_900, topics: ["new-topic"] }),
+        request({ id: "plan-1", pricePaise: 99_900, topics: ["new-topic"] }),
       );
       expect(response.status).toBe(403);
       expect((await response.json()).code).toBe("NOT_ACTIVE_ORG_EXPERT");

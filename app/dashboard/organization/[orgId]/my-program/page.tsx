@@ -572,7 +572,7 @@ export default async function MyProgramPage({
                   )}
                   <p className="text-xs font-semibold text-muted-foreground mt-2">
                     {formatCurrencyAmount(
-                      Number(plan.price),
+                      Number(plan.pricePaise),
                       plan.priceCurrency,
                     )}
                   </p>

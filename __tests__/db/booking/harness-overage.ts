@@ -11,7 +11,7 @@ async function seedFundedMember(
   userId: string,
   funding: Pick<
     Prisma.BillingAccountUncheckedCreateInput,
-    "fundingSource" | "walletBalance"
+    "fundingSource" | "walletBalancePaise"
   > & { name: string; slug: string },
   program: Omit<Prisma.ProgramUncheckedCreateInput, "contractId">,
 ) {
@@ -89,7 +89,7 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
       name: "Wallet org",
       slug: "wallet",
       fundingSource: "WALLET",
-      walletBalance: BigInt(balancePaise),
+      walletBalancePaise: BigInt(balancePaise),
     },
     {
       type: "CREDIT_POOL",

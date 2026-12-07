@@ -38,7 +38,7 @@ async function scheduledPaidTrial() {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Paid trial plan",
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -46,7 +46,7 @@ async function scheduledPaidTrial() {
       totalSessions: 4,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(PRICE),
+      trialPricePaise: BigInt(PRICE),
     },
   });
   const startsAt = futureAt(4, 10);

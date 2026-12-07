@@ -110,7 +110,7 @@ function subscriptionDetail(over: {
         subscriptionPlan: {
           id: "plan-1",
           title: "Comprehensive Subscription",
-          price: 600_000,
+          pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
           consultantProfile: {
@@ -405,7 +405,7 @@ function hostedWebinarDetail(): TAppointmentDetail {
         webinarPlan: {
           id: "wp-1",
           title: "Expert Workshop Webinar",
-          price: 0,
+          pricePaise: 0,
           priceCurrency: "INR",
           consultantProfileId: "cp-1",
           consultantProfile: {
@@ -495,7 +495,7 @@ function endedConsultationDetail(): TAppointmentDetail {
         consultationPlan: {
           id: "plan-c",
           title: "Career strategy",
-          price: 150_000,
+          pricePaise: 150_000,
           priceCurrency: "INR",
           consultantProfile: {
             id: "cp-1",

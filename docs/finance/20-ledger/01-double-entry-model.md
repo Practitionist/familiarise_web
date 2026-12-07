@@ -44,7 +44,7 @@ flowchart LR
 
 ## 3. Derived, but with checked caches
 
-Always deriving would make the wallet overdraft guard impossible, because two bookings must not both spend the last rupee, and the cheapest correct primitive for that is a conditional `UPDATE … WHERE walletBalance >= amount`. So `BillingAccount.walletBalance` is a stored cache of the organisation's `WALLET` account. The journal is the truth, the cache is what the hot path reads and decrements, and the scheduled reconciler compares them in bounded, resumable pages and raises `WALLET_BALANCE_DRIFT` on any difference. A difference is an incident, never something to patch by hand. The database adds a floor: `billing_account_wallet_nonnegative`.
+Always deriving would make the wallet overdraft guard impossible, because two bookings must not both spend the last rupee, and the cheapest correct primitive for that is a conditional `UPDATE … WHERE walletBalance >= amount`. So `BillingAccount.walletBalancePaise` is a stored cache of the organisation's `WALLET` account. The journal is the truth, the cache is what the hot path reads and decrements, and the scheduled reconciler compares them in bounded, resumable pages and raises `WALLET_BALANCE_DRIFT` on any difference. A difference is an incident, never something to patch by hand. The database adds a floor: `billing_account_wallet_nonnegative`.
 
 The same contract holds wherever a column mirrors a journal figure. Earnings amounts are caches the reconciler checks against the booking journal (`EARNINGS_LEDGER_DRIFT`), and the programme counters `ProgramAssignment.engagementsUsed` and `consumedPaise` are re-derived from `UsageLedgerEntry` (`PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT`, `CREDIT_POOL_CONSUMED_DRIFT`). A per-account stored balance was rejected on purpose, because one row updated by every booking would force every concurrent confirmation platform-wide to queue behind the last one under Serializable isolation.
 
@@ -67,7 +67,7 @@ IIT Madras tops up its prepaid wallet with ₹5,00,000 by card. The capture post
 | `GATEWAY_CLEARING`                   | DEBIT     | 50,000,000 | ₹5,00,000.00 |
 | `WALLET` (organisation `iit-madras`) | CREDIT    | 50,000,000 | ₹5,00,000.00 |
 
-Debits equal credits, so `ledger_txn_balanced` passes. `WALLET` is a liability: the platform now owes IIT Madras ₹5,00,000 of spending power, and `BillingAccount.walletBalance` rises by 50,000,000 in the same transaction. Later a ₹5,000 session with 18 % GST debits `WALLET` 590,000 and the cache falls by the same amount. If the two ever disagree, the reconciler reports `WALLET_BALANCE_DRIFT` and the wallet is frozen ([integrity and reconciliation](06-integrity-and-reconciliation.md)).
+Debits equal credits, so `ledger_txn_balanced` passes. `WALLET` is a liability: the platform now owes IIT Madras ₹5,00,000 of spending power, and `BillingAccount.walletBalancePaise` rises by 50,000,000 in the same transaction. Later a ₹5,000 session with 18 % GST debits `WALLET` 590,000 and the cache falls by the same amount. If the two ever disagree, the reconciler reports `WALLET_BALANCE_DRIFT` and the wallet is frozen ([integrity and reconciliation](06-integrity-and-reconciliation.md)).
 
 ## 6. Five different money flows
 

@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
       title,
       description,
       durationInMonths,
-      price,
+      pricePaise,
       sessionsPerWeek,
       sessionDurationInHours,
       emailSupport,
@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
     if (
       !title ||
       !durationInMonths ||
-      !price ||
+      !pricePaise ||
       !maxParticipants ||
       !consultantProfileId
     ) {
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
 
     if (
       durationInMonths <= 0 ||
-      price <= 0 ||
+      pricePaise <= 0 ||
       sessionsPerWeek < 0 ||
       (sessionDurationInHours && sessionDurationInHours <= 0) ||
       maxParticipants <= 0
@@ -224,7 +224,7 @@ export async function POST(request: NextRequest) {
         title,
         description,
         durationInMonths,
-        price,
+        pricePaise,
         sessionsPerWeek,
         sessionDurationInHours: sessionDurationInHours || 1,
         totalSessions,

@@ -46,7 +46,7 @@ describe("Billing: Needs you rows", () => {
     type: "consultation",
     title: "Career chat",
     consultantName: "Asha Rao",
-    amount: 279_050,
+    amountPaise: 279_050,
     currency: "INR",
     paymentUrl: "",
     approvedAt: new Date().toISOString(),

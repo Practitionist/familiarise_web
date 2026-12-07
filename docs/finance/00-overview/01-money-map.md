@@ -128,7 +128,7 @@ The first three pictures mix four layers that are best seen apart. Money truth i
 flowchart LR
   subgraph Truth["Money truth: one transaction"]
     T1["Payment, Refund, Payout rows<br/>status moves only by CAS-in-WHERE"]
-    T2["Journal: LedgerTransaction and LedgerEntry<br/>walletBalance is a reconciled cache"]
+    T2["Journal: LedgerTransaction and LedgerEntry<br/>walletBalancePaise is a reconciled cache"]
     T3["Database guards: payment_legs_sum_to_amount,<br/>ledger_txn_balanced, payment_refunds_within_amount, CHECKs"]
   end
   subgraph Audit["Audit trail: append only"]
@@ -183,7 +183,7 @@ flowchart TD
 | CAS-in-WHERE          | Every status move puts the expected prior status inside the `UPDATE … WHERE`, so a second writer racing the first matches zero rows                                                                         |
 | Single writer         | `handlePaymentSuccess` confirms a gateway card capture; no-gateway rails and side payments have their own writers, listed in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md) |
 | Payment legs          | `PaymentLeg` rows recording what funded a payment; non-reversal legs except referral credit and licence sum to `Payment.amountPaise`                                                                        |
-| Reconciled cache      | A stored figure such as `BillingAccount.walletBalance` that the reconciler checks against the journal; never a second source of truth                                                                       |
+| Reconciled cache      | A stored figure such as `BillingAccount.walletBalancePaise` that the reconciler checks against the journal; never a second source of truth                                                                  |
 | State-as-outbox       | A sweep that finds rows whose side effect never landed and re-drives that effect, instead of a separate queue table                                                                                         |
 | Transient vs terminal | A transient failure is retried by the next tick; a terminal one (Razorpay answering that it has no record of an id) is recorded once with a reason and not retried                                          |
 

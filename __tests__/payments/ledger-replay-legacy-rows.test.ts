@@ -49,7 +49,7 @@ function txWith(stored: ReturnType<typeof storedRow>) {
     billingAccount: {
       findUniqueOrThrow: jest
         .fn()
-        .mockResolvedValue({ ownerOrgId: "org_1", walletBalance: 50_000 }),
+        .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 50_000 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     ledgerAccount: { createMany: jest.fn() },

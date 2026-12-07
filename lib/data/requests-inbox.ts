@@ -162,7 +162,7 @@ const CONSULTATION_SELECT = {
       id: true,
       title: true,
       durationInHours: true,
-      price: true,
+      pricePaise: true,
       priceCurrency: true,
       consultantProfile: PROFILE_WITH_USER_SELECT,
     },
@@ -201,7 +201,7 @@ const SUBSCRIPTION_SELECT = {
       durationInMonths: true,
       sessionDurationInHours: true,
       totalSessions: true,
-      price: true,
+      pricePaise: true,
       priceCurrency: true,
       consultantProfile: PROFILE_WITH_USER_SELECT,
     },
@@ -222,7 +222,7 @@ const TRIAL_SELECT = {
       id: true,
       title: true,
       trialDurationMinutes: true,
-      trialPriceInPaise: true,
+      trialPricePaise: true,
       priceCurrency: true,
       consultantProfile: PROFILE_WITH_USER_SELECT,
     },
@@ -539,7 +539,7 @@ function consultationRow(
       },
       requestedAt: c.requestedAt,
       deadline,
-      amountPaise: money(c.consultationPlan.price),
+      amountPaise: money(c.consultationPlan.pricePaise),
       currency: c.consultationPlan.priceCurrency,
       presentation,
       names: presentation.names,
@@ -689,7 +689,7 @@ function subscriptionRow(
       },
       requestedAt: s.requestedAt,
       deadline,
-      amountPaise: money(s.subscriptionPlan.price),
+      amountPaise: money(s.subscriptionPlan.pricePaise),
       currency: s.subscriptionPlan.priceCurrency,
       presentation,
       names: presentation.names,
@@ -738,7 +738,7 @@ function trialRow(
     plan: planOf({ trial: t }),
     names: namesOf(t.consulteeProfile, t.subscriptionPlan.consultantProfile),
   };
-  const price = money(t.subscriptionPlan.trialPriceInPaise);
+  const price = money(t.subscriptionPlan.trialPricePaise);
   return finish(
     {
       id: t.id,

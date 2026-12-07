@@ -70,7 +70,7 @@ export default async function TrialCheckoutPage({
         subscriptionPlan: {
           select: {
             title: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
             trialDurationMinutes: true,
             priceCurrency: true,
             consultantProfile: {
@@ -88,7 +88,7 @@ export default async function TrialCheckoutPage({
             },
             // The amount the gateway will actually take. `createApprovalPaymentIntent`
             // froze it onto this row when the consultant accepted, and minted the
-            // pay-link for exactly that figure — while `SubscriptionPlan.trialPriceInPaise`
+            // pay-link for exactly that figure — while `SubscriptionPlan.trialPricePaise`
             // stays editable underneath. Quoting the plan meant a consultant who
             // repriced after accepting turned this page into a number the charge
             // would not honour.
@@ -143,7 +143,7 @@ export default async function TrialCheckoutPage({
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPriceInPaise,
+    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPricePaise,
   );
   const amountCurrency =
     chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;

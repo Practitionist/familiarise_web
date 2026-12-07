@@ -105,14 +105,14 @@ const put = (body: unknown) =>
 
 const monthPlan = {
   id: "plan-1",
-  price: 5_000_000,
+  pricePaise: 5_000_000,
   sessionsPerWeek: 2,
   sessionDurationInHours: 1,
   totalSessions: 8,
   durationInMonths: 1,
   durationInWeeks: null,
   trialEnabled: false,
-  trialPriceInPaise: 0,
+  trialPricePaise: 0,
   status: "PUBLISHED",
   consultantProfileId: "profile-1",
   consultantProfile: { userId: "owner" },
@@ -223,7 +223,7 @@ it("refuses a short pack priced under the pack floor in plain words, before any 
     ...monthPlan,
     durationInWeeks: 4,
   });
-  const res = await put({ price: 100_000 });
+  const res = await put({ pricePaise: 100_000 });
   expect(res.status).toBe(400);
   expect(await res.json()).toEqual({
     error: "A plan of 8 60-minute sessions must be priced at ₹5,994 or more.",
@@ -233,7 +233,7 @@ it("refuses a short pack priced under the pack floor in plain words, before any 
 });
 
 it("leaves a month-based plan unfloored", async () => {
-  const res = await put({ price: 100_000 });
+  const res = await put({ pricePaise: 100_000 });
   expect(res.status).toBe(200);
   expect(tx.subscriptionPlan.update).toHaveBeenCalled();
 });
@@ -241,12 +241,12 @@ it("leaves a month-based plan unfloored", async () => {
 it("lets a full-form save that re-sends a short pack's stored price and terms through", async () => {
   db.subscriptionPlan.findUnique.mockResolvedValueOnce({
     ...monthPlan,
-    price: 100_000,
+    pricePaise: 100_000,
     durationInWeeks: 4,
   });
   const res = await put({
     title: "Renamed sprint",
-    price: 100_000,
+    pricePaise: 100_000,
     sessionsPerWeek: 2,
     durationInWeeks: 4,
     sessionDurationInHours: 1,
@@ -257,7 +257,7 @@ it("lets a full-form save that re-sends a short pack's stored price and terms th
 
 it("answers 409 when the price or terms changed after this edit read them", async () => {
   guard.count = 0;
-  const res = await put({ price: 6_000_000 });
+  const res = await put({ pricePaise: 6_000_000 });
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({ code: "PLAN_CHANGED" });
   expect(tx.subscriptionPlan.update).not.toHaveBeenCalled();

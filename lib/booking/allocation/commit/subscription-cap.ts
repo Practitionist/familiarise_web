@@ -31,7 +31,7 @@ export async function recordSubscriptionAllocationCap(
   const subscription = await tx.subscription.findUnique({
     where: { id: subscriptionId },
     include: {
-      subscriptionPlan: { select: { totalSessions: true, price: true } },
+      subscriptionPlan: { select: { totalSessions: true, pricePaise: true } },
       appointment: {
         include: {
           payment: true,
@@ -217,7 +217,7 @@ interface SubscriptionSessionPrice {
 function subscriptionSessionPrice(
   subscription: {
     sessionsTotal: number | null;
-    subscriptionPlan: { totalSessions: number; price: number } | null;
+    subscriptionPlan: { totalSessions: number; pricePaise: number } | null;
   },
   orgPayment: { amountPaise: number; originalAmountPaise: number | null },
 ): SubscriptionSessionPrice {
@@ -230,7 +230,7 @@ function subscriptionSessionPrice(
   const basePaymentAmount =
     orgPayment.originalAmountPaise ?? orgPayment.amountPaise;
   let unitPaise = Math.round(basePaymentAmount / totalPlanSessions);
-  const planPricePaise = subscription.subscriptionPlan?.price ?? 0;
+  const planPricePaise = subscription.subscriptionPlan?.pricePaise ?? 0;
   if (unitPaise <= 0 && planPricePaise > 0) {
     unitPaise = Math.round(planPricePaise / totalPlanSessions);
   }

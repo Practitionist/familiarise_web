@@ -24,7 +24,7 @@ const trialDetail = {
       status: "SCHEDULED",
       subscriptionPlan: {
         title: "Mentorship",
-        trialPriceInPaise: 0,
+        trialPricePaise: 0,
         trialDurationMinutes: 30,
         consultantProfile: { id: "cp-1", user: { name: "Hannah" } },
       },

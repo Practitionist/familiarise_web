@@ -83,7 +83,7 @@ describe("unique violations by constraint (real Postgres)", () => {
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Ordinal clash",
-        price: BigInt(0),
+        pricePaise: BigInt(0),
         consultantProfileId: host.consultantProfileId,
         durationInHours: 1,
       },

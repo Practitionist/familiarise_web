@@ -60,7 +60,7 @@ The auditor emits the finding kinds in `RECONCILE_FINDING_KINDS`. Comparisons us
 
 | Finding kind                                                                           | Asserts                                                                                                                                                |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `WALLET_BALANCE_DRIFT`                                                                 | The cached `walletBalance` equals the owed balance of the `WALLET` account (credits less debits)                                                       |
+| `WALLET_BALANCE_DRIFT`                                                                 | The cached `walletBalancePaise` equals the owed balance of the `WALLET` account (credits less debits)                                                  |
 | `EARNINGS_LEDGER_DRIFT`                                                                | For a payment with a `BOOKING` journal, the cached earnings amounts equal the journal's `PLATFORM_FEE`, `CONSULTANT_PAYABLE` and `ORG_PAYABLE` credits |
 | `EARNINGS_WITHOUT_BOOKING_TXN`                                                         | Every payment that has earnings has a `BOOKING` journal                                                                                                |
 | `SPLIT_SUM_MISMATCH`                                                                   | A payment's platform fee plus consultant and organisation shares equal `Payment.originalAmountPaise`                                                   |
@@ -125,7 +125,7 @@ A payment with earnings and no BOOKING journal raises one `EARNINGS_WITHOUT_BOOK
 
 ## Wallet drift: freeze, repair, unfreeze
 
-`BillingAccount.walletBalance` is a reconciled cache of the organisation's WALLET journal. Every entry point freezes a drifting wallet immediately after its page, before checkpoint advancement, even when a finding is baselined. Freeze failures retain that page for retry. The freeze is an append-only `SystemEvent`, keyed `wallet-freeze:<billingAccountId>`, and the latest freeze/unfreeze event decides the state. An unreadable freeze log blocks discretionary spend; top-up credit and chargeback recovery remain separate flows.
+`BillingAccount.walletBalancePaise` is a reconciled cache of the organisation's WALLET journal. Every entry point freezes a drifting wallet immediately after its page, before checkpoint advancement, even when a finding is baselined. Freeze failures retain that page for retry. The freeze is an append-only `SystemEvent`, keyed `wallet-freeze:<billingAccountId>`, and the latest freeze/unfreeze event decides the state. An unreadable freeze log blocks discretionary spend; top-up credit and chargeback recovery remain separate flows.
 
 A drift is an incident, not something to patch by hand. The repair has three steps.
 

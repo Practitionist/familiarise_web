@@ -236,7 +236,7 @@ sequenceDiagram
         API->>DB: CREATE AppointmentOccurrence (startsAt, endsAt, isTentative=true)
     end
 
-    API->>GW: Create payment intent (amount from plan.price)
+    API->>GW: Create payment intent (amount from plan.pricePaise)
     API-->>FE: Return clientSecret + appointmentId
     FE->>GW: Display payment form, consultee completes payment
     GW-->>FE: Payment success (client-side)
@@ -343,7 +343,7 @@ sequenceDiagram
         API->>DB: CREATE placeholder Appointment (type=SUBSCRIPTION, NO slots)
     end
 
-    API->>GW: Create payment intent (amount from plan.price)
+    API->>GW: Create payment intent (amount from plan.pricePaise)
     API-->>FE: Return clientSecret + appointmentId
     FE->>GW: Display payment form, consultee completes payment
     GW->>WH: Webhook: payment.captured
@@ -646,7 +646,7 @@ Every participant status write goes through `transitionParticipant` in `lib/book
 
 ### 5e. Trial
 
-A trial is a 1:1 session tied to a subscription plan, either free or priced by the plan's `trialPriceInPaise`. The purpose is to let a consultee "try before they buy" -- experience a session with the consultant before committing to a subscription.
+A trial is a 1:1 session tied to a subscription plan, either free or priced by the plan's `trialPricePaise`. The purpose is to let a consultee "try before they buy" -- experience a session with the consultant before committing to a subscription.
 
 #### The learner picks the time; the expert is not asked
 

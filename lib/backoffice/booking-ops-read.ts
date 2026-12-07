@@ -36,8 +36,8 @@ export async function readBookingOps(
       classId: true,
       subscriptionId: true,
       _count: { select: PARKED_SESSIONS_COUNT },
-      webinar: { select: { webinarPlan: { select: { price: true } } } },
-      class: { select: { classPlan: { select: { price: true } } } },
+      webinar: { select: { webinarPlan: { select: { pricePaise: true } } } },
+      class: { select: { classPlan: { select: { pricePaise: true } } } },
       occurrences: {
         where: { deletedAt: null, isTentative: false },
         orderBy: { startsAt: "asc" },
@@ -93,7 +93,9 @@ export async function readBookingOps(
   // Checkout revives a free seat only on an event still free.
   const eventPriced =
     Number(
-      appt.webinar?.webinarPlan.price ?? appt.class?.classPlan.price ?? 0,
+      appt.webinar?.webinarPlan.pricePaise ??
+        appt.class?.classPlan.pricePaise ??
+        0,
     ) > 0;
   const decidedCases = await decidedRemovalCases(
     appt.id,

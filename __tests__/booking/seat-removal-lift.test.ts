@@ -114,7 +114,7 @@ function mockTx() {
               webinarPlan: {
                 id: "plan-1",
                 title: "Intro to Python",
-                price: mockDb.eventPricePaise,
+                pricePaise: mockDb.eventPricePaise,
               },
             },
             class: null,

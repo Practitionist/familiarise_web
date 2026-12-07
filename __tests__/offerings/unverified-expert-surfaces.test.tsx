@@ -40,7 +40,7 @@ const row = buildOfferingRows({
         id: "plan-1",
         title: "Career clarity",
         status: "PUBLISHED",
-        price: 150_000,
+        pricePaise: 150_000,
         priceCurrency: "INR",
         durationInHours: 1,
       },

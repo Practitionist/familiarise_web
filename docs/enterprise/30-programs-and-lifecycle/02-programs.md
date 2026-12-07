@@ -275,7 +275,7 @@ override (see `booking-to-earnings`).
 
 A credit debit moves money exactly like any other WALLET booking: the
 `BOOKING` `LedgerTransaction` debits the `WALLET(org)` journal account,
-and `walletDebit()` decrements the `BillingAccount.walletBalance`
+and `walletDebit()` decrements the `BillingAccount.walletBalancePaise`
 _cache_ in the same conditional UPDATE (see
 `ledger-and-postings` / `wallet-and-topups`). The
 CreditPool Program is the _policy_, not the storage.
