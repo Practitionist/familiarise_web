@@ -19,7 +19,7 @@ import {
 type SeatMoney = {
   paymentIntent: string;
   amountPaise: bigint | number;
-  originalAmount: bigint | number | null;
+  originalAmountPaise: bigint | number | null;
 };
 
 /** A seat's payment carries money unless it is price-free; a credit- or wallet-funded seat carries money. */
@@ -29,7 +29,7 @@ export function seatCarriesMoney(payment: SeatMoney | null): boolean {
     !isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
       amountPaise: Number(payment.amountPaise),
-      listPricePaise: Number(payment.originalAmount ?? 0),
+      listPricePaise: Number(payment.originalAmountPaise ?? 0),
     })
   );
 }
@@ -41,7 +41,11 @@ export async function anySeatCarriesMoney(
 ): Promise<boolean> {
   const payments = await db.payment.findMany({
     where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-    select: { paymentIntent: true, amountPaise: true, originalAmount: true },
+    select: {
+      paymentIntent: true,
+      amountPaise: true,
+      originalAmountPaise: true,
+    },
   });
   return payments.some(seatCarriesMoney);
 }

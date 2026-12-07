@@ -66,7 +66,7 @@ async function createPendingPayment(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: 10000,
-      originalAmount: 10000,
+      originalAmountPaise: 10000,
       paymentMethod: "card",
       paymentIntent,
       paymentGateway: "RAZORPAY",

@@ -92,7 +92,7 @@ const ORG = "org-1";
 
 /**
  * ₹10,000 licence booking. Consultant keeps 7,000, the host org 2,000, the
- * platform 1,000. Its taxAmount is 0: the licence invoice books the GST.
+ * platform 1,000. Its taxAmountPaise is 0: the licence invoice books the GST.
  */
 const GROSS = 1_000_000;
 const TAX = 0;
@@ -103,8 +103,8 @@ function paymentRow(overrides: Record<string, unknown> = {}) {
   return {
     id: PAYMENT_ID,
     amountPaise: GROSS,
-    originalAmount: GROSS,
-    taxAmount: TAX,
+    originalAmountPaise: GROSS,
+    taxAmountPaise: TAX,
     createdAt: new Date(),
     organizationId: ORG,
     billingAccountId: null,
@@ -474,8 +474,8 @@ describe("a past-cutoff refund of a taxed member overage side-payment", () => {
   it("reverses the capture's own credits; the platform bears the kept GST", async () => {
     payment = paymentRow({
       amountPaise: 29_500,
-      originalAmount: 25_000,
-      taxAmount: 4_500,
+      originalAmountPaise: 25_000,
+      taxAmountPaise: 4_500,
       createdAt: new Date("2020-01-01T00:00:00Z"),
       parentPaymentId: "parent-1",
       legs: [{ id: "leg-c", source: "CARD", amountPaise: 29_500 }],

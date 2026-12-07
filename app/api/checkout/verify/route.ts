@@ -102,7 +102,7 @@ async function deriveBookingState(
           receiptUrl: payment.receiptUrl,
           consumerInvoice: null,
           amountPaise: payment.amountPaise,
-          taxAmount: payment.taxAmount,
+          taxAmountPaise: payment.taxAmountPaise,
           currency: payment.currency,
           createdAt: payment.createdAt,
           expiresAt: payment.expiresAt,

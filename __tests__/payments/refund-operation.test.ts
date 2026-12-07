@@ -614,10 +614,10 @@ function seedSinglePartyWalletPayment({
   state.payments.set(paymentId, {
     id: paymentId,
     amountPaise: amount,
-    originalAmount: amount,
-    // #812 — realistic payments always carry taxAmount (0 here); omitting it made
+    originalAmountPaise: amount,
+    // Realistic payments always carry taxAmountPaise (0 here); omitting it made
     // the refund posting's gstRev NaN and the (now-blocking) ledger reject it.
-    taxAmount: 0,
+    taxAmountPaise: 0,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",
@@ -816,8 +816,8 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     state.payments.set("pay-mc", {
       id: "pay-mc",
       amountPaise: 10000,
-      originalAmount: 10000,
-      taxAmount: 0,
+      originalAmountPaise: 10000,
+      taxAmountPaise: 0,
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",
@@ -1200,8 +1200,8 @@ describe("refundPayment — multi-leg WALLET + REFERRAL_CREDIT", () => {
     state.payments.set("pay-2", {
       id: "pay-2",
       amountPaise: 10001, // odd amount forces a remainder
-      originalAmount: 10001,
-      taxAmount: 0, // #812 — realistic payments carry taxAmount
+      originalAmountPaise: 10001,
+      taxAmountPaise: 0, // realistic payments carry taxAmountPaise
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",
@@ -1393,7 +1393,7 @@ describe("refundPayment — validation guards", () => {
 });
 
 describe("refundPayment — #778 §C-1 negative platform plug posts, never skips", () => {
-  // Referral-credit shape: earnings were allocated off originalAmount (10000)
+  // Referral-credit shape: earnings were allocated off originalAmountPaise (10000)
   // while funding legs carry the post-credit amount (8000). On a full refund
   // the reversed shares (8500) exceed the funding credits (8000) → plug −500.
   // The pre-#812 code silently SKIPPED the journal here (EARNINGS_LEDGER_DRIFT
@@ -1403,8 +1403,8 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
     state.payments.set("pay-neg", {
       id: "pay-neg",
       amountPaise: 8000,
-      originalAmount: 10000,
-      taxAmount: 0,
+      originalAmountPaise: 10000,
+      taxAmountPaise: 0,
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",
@@ -1427,7 +1427,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
       id: "ce-neg",
       paymentId: "pay-neg",
       consultantProfileId: "cp-neg",
-      consultantSharePaise: 8500, // allocated off originalAmount
+      consultantSharePaise: 8500, // allocated off originalAmountPaise
       grossAmount: 10000,
       platformFeePaise: 1500,
       refundedShareAmount: 0,
@@ -1476,8 +1476,8 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
     state.payments.set("pay-inv", {
       id: "pay-inv",
       amountPaise: amount,
-      originalAmount: amount,
-      taxAmount: 0,
+      originalAmountPaise: amount,
+      taxAmountPaise: 0,
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",
@@ -1796,8 +1796,8 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
     state.payments.set("pay-fv", {
       id: "pay-fv",
       amountPaise: 11800,
-      originalAmount: 10000,
-      taxAmount: 1800,
+      originalAmountPaise: 10000,
+      taxAmountPaise: 1800,
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",

@@ -1095,12 +1095,12 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
   );
   const grossById = new Map<
     string,
-    { id: string; originalAmount: number; organizationId: string | null }
+    { id: string; originalAmountPaise: number; organizationId: string | null }
   >();
   for (let i = 0; i < paymentIdsWithCe.length; i += CHUNK) {
     const rows = await ctx.db.payment.findMany({
       where: { id: { in: paymentIdsWithCe.slice(i, i + CHUNK) } },
-      select: { id: true, originalAmount: true, organizationId: true },
+      select: { id: true, originalAmountPaise: true, organizationId: true },
     });
     for (const p of rows) grossById.set(p.id, p);
   }
@@ -1113,17 +1113,17 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
       sumPaise(row._sum.platformFeePaise) +
       sumPaise(row._sum.consultantSharePaise) +
       (oeByPayment.get(row.paymentId) ?? 0);
-    if (splitSum !== p.originalAmount) {
+    if (splitSum !== p.originalAmountPaise) {
       ctx.findings.push({
         kind: "SPLIT_SUM_MISMATCH",
         paymentId: p.id,
         organizationId: p.organizationId ?? undefined,
-        expectedPaise: p.originalAmount,
+        expectedPaise: p.originalAmountPaise,
         actualPaise: splitSum,
-        deltaPaise: splitSum - p.originalAmount,
+        deltaPaise: splitSum - p.originalAmountPaise,
         details: {
           unit: "paise",
-          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmount — a split leaked or minted paise (#778 §C).",
+          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
         },
       });
     }

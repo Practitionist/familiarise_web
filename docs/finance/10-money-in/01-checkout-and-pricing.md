@@ -76,13 +76,13 @@ Charlotte Brown, an independent marketplace consultee, books Hannah Anderson's c
 
 | Step                                                  |   Paise |    Rupees |
 | ----------------------------------------------------- | ------: | --------: |
-| List price (`Payment.originalAmount`)                 | 200,000 | ₹2,000.00 |
+| List price (`Payment.originalAmountPaise`)            | 200,000 | ₹2,000.00 |
 | Platform fee, 20 % of list                            |  40,000 |   ₹400.00 |
 | Gateway estimate, 3.54 % of ₹2,360 rounded up         |   8,355 |    ₹83.55 |
 | Profitability floor                                   |  31,645 |   ₹316.45 |
 | Discount, 10 %                                        |  20,000 |   ₹200.00 |
 | Discounted base                                       | 180,000 | ₹1,800.00 |
-| GST 18 % (`Payment.taxAmount`)                        |  32,400 |   ₹324.00 |
+| GST 18 % (`Payment.taxAmountPaise`)                   |  32,400 |   ₹324.00 |
 | Tax-inclusive total                                   | 212,400 | ₹2,124.00 |
 | Credit cap: 20 % of list, and what the floor has left |  11,645 |   ₹116.45 |
 | Credits applied (balance 50,000)                      |  11,645 |   ₹116.45 |
@@ -92,7 +92,7 @@ The credits stop at 11,645 because the code already spent 20,000 of the 31,645 f
 
 ### The platform fee is not a flat 20 %
 
-The fee on a business-to-consumer sale is `grossAmount × bps / 10,000`, where `grossAmount` is `Payment.originalAmount`, so discounts are funded by the platform, never reduce the consultant's share, and are capped by the profitability floor above. The bps come from `readActiveFeeSchedule` (`lib/payments/pricing/platform-fee.ts`): the latest `PlatformFeeSchedule` that has an approver and an `effectiveFrom` in the past, using `marketplaceBps` for a marketplace sale and `ownLinkBps` for a sale through an expert's own link (the `fam_via` cookie, which the middleware sets from a `?via=` token on the expert's page, a plan page or a product page). An expert's digital product is priced the same way: the purchase route stores the source on the purchase when it mints the order and the capture stamps it on the `Payment` (see [digital products, §5](../../digital-products/01-architecture.md#5-purchase-and-settlement)). A live `ConsultantFeeWaiver` makes the fee zero unless the order carries platform-funded promotion: a welcome discount, a `REFERRAL_CREDIT` leg, or a discount code that took something off the list price (`carriesPromo` in `consumeFeeWaiver`), so a waiver granted after checkout never leaves the platform funding a code from a zero fee. Twenty percent (`PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`) is only the fallback when no approved schedule exists. A new schedule needs a second administrator (`feeScheduleApprovalRefusal`); a sole administrator may approve their own schedule only after 24 hours. Bookings funded by an organisation use a rate card instead; see [rate cards and overage](../50-b2b/03-rate-cards-and-overage.md).
+The fee on a business-to-consumer sale is `grossAmount × bps / 10,000`, where `grossAmount` is `Payment.originalAmountPaise`, so discounts are funded by the platform, never reduce the consultant's share, and are capped by the profitability floor above. The bps come from `readActiveFeeSchedule` (`lib/payments/pricing/platform-fee.ts`): the latest `PlatformFeeSchedule` that has an approver and an `effectiveFrom` in the past, using `marketplaceBps` for a marketplace sale and `ownLinkBps` for a sale through an expert's own link (the `fam_via` cookie, which the middleware sets from a `?via=` token on the expert's page, a plan page or a product page). An expert's digital product is priced the same way: the purchase route stores the source on the purchase when it mints the order and the capture stamps it on the `Payment` (see [digital products, §5](../../digital-products/01-architecture.md#5-purchase-and-settlement)). A live `ConsultantFeeWaiver` makes the fee zero unless the order carries platform-funded promotion: a welcome discount, a `REFERRAL_CREDIT` leg, or a discount code that took something off the list price (`carriesPromo` in `consumeFeeWaiver`), so a waiver granted after checkout never leaves the platform funding a code from a zero fee. Twenty percent (`PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`) is only the fallback when no approved schedule exists. A new schedule needs a second administrator (`feeScheduleApprovalRefusal`); a sole administrator may approve their own schedule only after 24 hours. Bookings funded by an organisation use a rate card instead; see [rate cards and overage](../50-b2b/03-rate-cards-and-overage.md).
 
 ## 3. Locks, TTLs and the transaction
 

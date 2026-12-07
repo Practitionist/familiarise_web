@@ -119,7 +119,7 @@ beforeEach(() => {
 function issuingTx(opts: {
   payments?: Array<{
     id: string;
-    taxAmount: number;
+    taxAmountPaise: number;
     legs: Array<{ amountPaise: number }>;
   }>;
   overageEvents?: Array<{
@@ -137,7 +137,7 @@ function issuingTx(opts: {
       // Tax-inclusive, as the leg-sum trigger forces: ₹10 base + ₹1.80 GST.
       findMany: async () =>
         opts.payments ?? [
-          { id: "pay_1", taxAmount: 180, legs: [{ amountPaise: 1180 }] },
+          { id: "pay_1", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
         ],
       updateMany: async () => ({ count: 1 }),
     },
@@ -205,7 +205,7 @@ describe("rollupOrgInvoiceAccruals — supplier state", () => {
       fn({
         payment: {
           findMany: async () => [
-            { id: "pay_1", taxAmount: 180, legs: [{ amountPaise: 1180 }] },
+            { id: "pay_1", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
           ],
           updateMany: async () => ({ count: 1 }),
         },

@@ -7,7 +7,7 @@
 export const CREDIT_FUNDED = {
   paymentIntent: "free_1730000000_abc",
   amountPaise: 0,
-  originalAmount: 100_000,
+  originalAmountPaise: 100_000,
 };
 
 /** The participant, credit-usage, revocation and refund delegates every credits-rail run touches. */

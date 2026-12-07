@@ -112,7 +112,7 @@ describe("org invoice issue journal", () => {
     const paySpy = jest
       .spyOn(prismaClient.payment, "findMany")
       .mockResolvedValueOnce([
-        { id: "pay-wallet-1", taxAmount: 22_500 },
+        { id: "pay-wallet-1", taxAmountPaise: 22_500 },
       ] as never);
     const overageSpy = jest
       .spyOn(prismaClient.overageEvent, "findMany")

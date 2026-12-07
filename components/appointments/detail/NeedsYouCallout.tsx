@@ -93,7 +93,7 @@ export interface NeedsYouCalloutProps {
   /** The live pay link's row, for the amount and its GST split. */
   pending: {
     amountPaise: number | string;
-    taxAmount: number | string | null;
+    taxAmountPaise: number | string | null;
     currency: string;
   } | null;
   onPay?: () => void;
@@ -206,7 +206,7 @@ function countdownLabel(purpose: CountdownPurpose, minutesLeft: number) {
 function gstSplit(
   pending: NonNullable<NeedsYouCalloutProps["pending"]>,
 ): string {
-  const tax = Number(pending.taxAmount ?? 0);
+  const tax = Number(pending.taxAmountPaise ?? 0);
   const base = Number(pending.amountPaise) - tax;
   if (tax <= 0 || base <= 0) return "";
   const pct = Math.round((tax / base) * 100);

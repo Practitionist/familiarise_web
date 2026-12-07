@@ -308,7 +308,7 @@ const consumerInvoiceRow = {
   pdfStoragePath: null,
   pdfGeneratedAt: null,
   payment: {
-    originalAmount: 100_000,
+    originalAmountPaise: 100_000,
     appointment: null,
     appointmentParticipants: [],
   },

@@ -110,7 +110,7 @@ async function seatOn(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(seat.paise),
-      originalAmount: BigInt(seat.paise),
+      originalAmountPaise: BigInt(seat.paise),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

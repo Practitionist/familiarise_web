@@ -72,7 +72,7 @@ function makeTx(opts: {
         opts.baseSource === "LICENSE" ? 0 : (opts.baseLegPaise ?? opts.price),
     },
   ];
-  const payment = { amountPaise: opts.price, taxAmount: 0 };
+  const payment = { amountPaise: opts.price, taxAmountPaise: 0 };
   const children: { amount: number }[] = [];
   /** Σ legs each child Payment is created with: what the deferred leg-sum trigger sees. */
   const childLegSums: number[] = [];
@@ -169,9 +169,9 @@ function makeTx(opts: {
           async ({
             data,
           }: {
-            data: { amountPaise?: Step; taxAmount?: Step };
+            data: { amountPaise?: Step; taxAmountPaise?: Step };
           }) => {
-            payment.taxAmount += data.taxAmount?.increment ?? 0;
+            payment.taxAmountPaise += data.taxAmountPaise?.increment ?? 0;
             payment.amountPaise += data.amountPaise?.increment ?? 0;
             payment.amountPaise -= data.amountPaise?.decrement ?? 0;
           },
@@ -243,7 +243,7 @@ describe("recordOverageAtCheckout — CHARGE_ORG leg-sum invariant (#785)", () =
       { source: "OVERAGE_INVOICE_ACCRUAL", amountPaise: 129_500 },
     ]);
     expect(state.payment.amountPaise).toBe(129_500);
-    expect(state.payment.taxAmount).toBe(4_500); // the rollup bills it once, from taxAmount
+    expect(state.payment.taxAmountPaise).toBe(4_500); // the rollup bills it once, from taxAmountPaise
     expect(sum(state.legs)).toBe(state.payment.amountPaise);
   });
 
@@ -321,7 +321,7 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
     );
   });
 
-  it("WALLET + CHARGE_ORG with surcharge (#2005): debits surcharge + 18% GST from wallet, increments WALLET leg, amount, and taxAmount", async () => {
+  it("WALLET + CHARGE_ORG with surcharge: debits surcharge + 18% GST from wallet, increments WALLET leg, amount, and taxAmountPaise", async () => {
     const { walletDebit } = jest.requireMock(
       "../../lib/api/organizations/wallet",
     );
@@ -350,7 +350,7 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
     );
     expect(state.legs).toEqual([{ source: "WALLET", amountPaise: 129_500 }]);
     expect(state.payment.amountPaise).toBe(129_500);
-    expect(state.payment.taxAmount).toBe(4_500);
+    expect(state.payment.taxAmountPaise).toBe(4_500);
     expect(sum(state.legs)).toBe(state.payment.amountPaise);
     expect(tx.overageEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -386,7 +386,7 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
 
     expect(state.legs).toEqual([{ source: "WALLET", amountPaise: 129_500 }]);
     expect(state.payment.amountPaise).toBe(129_500);
-    expect(state.payment.taxAmount).toBe(4_500);
+    expect(state.payment.taxAmountPaise).toBe(4_500);
     expect(postLedgerTxn).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -508,7 +508,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     expect(state.childLegSums).toEqual([129_500]);
     expect(tx.payment.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ taxAmount: 4_500 }),
+        data: expect.objectContaining({ taxAmountPaise: 4_500 }),
       }),
     );
     // basePaise is collected once (from the member), never twice.

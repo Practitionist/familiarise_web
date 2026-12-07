@@ -93,8 +93,8 @@ export const FUNDING_LEG_SUMMARY_SELECT = {
 export const BUYER_PAYMENT_DISPLAY_SELECT = {
   id: true,
   amountPaise: true,
-  originalAmount: true,
-  taxAmount: true,
+  originalAmountPaise: true,
+  taxAmountPaise: true,
   welcomeDiscountPaise: true,
   currency: true,
   paymentStatus: true,
