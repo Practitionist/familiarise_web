@@ -301,7 +301,7 @@ this one.
 
 ## Related skills and documents
 
-`/maintenance` covers keeping the seed suite in sync with the schema, and the
+`/jobs` covers keeping the seed suite in sync with the schema, and the
 serverless failure modes that a schema change can trigger. `/booking` carries the
 standing prohibition on pushing against the shared project and the verification
 recipes to use instead. `/finance` covers the money invariants that the sidecars
