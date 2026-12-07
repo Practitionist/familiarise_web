@@ -46,20 +46,44 @@ features behind core recovery, safety and operator visibility.
 
 `lib/cron/schedule.ts` is the configured source for intervals, UTC phases,
 calendar windows, batch limits and HTTP aborts. The calendar test checks every
-five-minute tick over 400 days against the twelve-target design bound (the busiest tick holds 11, so every tick keeps one free slot). Adding a job needs a proven slot or an explicit
+five-minute tick over 400 days against the twelve-target design bound (the busiest tick holds 11, so every tick keeps one free slot). At runtime `capToTick` admits at most twelve and
+defers the rest by name (the ledger report first, then the catalog's tail), and the
+tick lists them under `deferred`. Adding a job needs a proven slot or an explicit
 capacity change; arbitrarily increasing the cap is not capacity evidence.
+
+Each tick leaves separate evidence of claim, timing and capacity. Its slot comes
+from `slotOf()`, so a delivery from one minute early to four minutes late serves
+the scheduled boundary, and the tick reports its `skewMs`. The claim row is
+inserted before any probe and records the host, the ticker's deploy, the app's
+build and the receipt skew; the claim answer is `owned`, `duplicate` or
+`uncertain`, and an uncertain claim still runs every target (the single-host
+fail-open policy) while saying so on the summary. After fan-out the tick writes its
+admitted, idle, deferred, ok, accepted, held and failed counts and `finishedAt` onto
+the claim row, so a claim row without that report is a tick that stopped before it
+finished. Before a second host may write, both hosts need one admission policy;
+until then interrupted work is recovered from durable due predicates on the next
+eligible tick.
 
 The ticker counts admission separately for background adapters. A core's
 Postgres lease and its domain claims protect different scopes. An expired
 lease, a platform timeout or an HTTP disconnect does not cancel a vendor call.
 On every host, job leases are capped at 90 seconds and renewed every third of
-the effective TTL, so two hosts on one database agree on when a run is stale. A failed renewal does not
-stop the core, so a replacement can overlap effects from a surviving old worker.
+the effective TTL, so two hosts on one database agree on when a run is stale. A renewal
+that finds the lease taken over aborts the run's lease signal, and each money and
+recovery core stops before its next row or vendor call. The row in flight still
+finishes, so a replacement can still overlap one effect from a surviving old worker.
 Different jobs still require compatible row-level CAS and durable obligations.
 Fleet selection may fail open, so it cannot supply exactly-once effects.
 
-`/api/health/jobs` checks successful completions for the current configured
-environment. Every budget is derived from the job's schedule
+`/api/health/jobs` checks activity for the current configured environment and
+publishes its kinds apart: `lastActivityAt` (the verdict's input: a completed run,
+a partial run or an idle skip), `lastCompletedAt` (completed runs only),
+`lastPartialAt`, `lastIdleAt` and `lastConfigSkipAt`. Repeated partial runs keep a
+job active, so backlog age is what escalates: the same response carries `backlog`,
+the eight queue gauges sampled uncached with their `sampledAt` and the gauges past
+their limit, or `status: "unknown"` when the sample fails. Backlog does not change
+the probe's status; it pages through the Better Stack gauge alerts on the tick
+summary, which now marks a missing sample `pendingAgesUnknown`. Every budget is derived from the job's schedule
 (`lib/cron/operational-health.ts`): export processing has 50 minutes for its
 10-minute cadence, stale-request processing 60 minutes for its 15-minute
 cadence, and retained-order invoice recovery 8.5 hours for its four-hour
@@ -207,3 +231,9 @@ Running the same money job from both Actions and a platform scheduler does not
 supply resilience by itself. Leases cannot cancel late effects, and retries
 cannot recover an obligation that was never recorded. Prefer one owning clock
 and durable, replay-safe recovery.
+
+A lease renewal that only logged a lost lease, a tick claim that could not tell
+a lost reply from an outage, and a freshness reading that folded partial runs and
+idle skips into "completed" are superseded by the lease signal, the owned,
+duplicate or uncertain claim with its finish report, and the separately
+published activity kinds and backlog sample.
