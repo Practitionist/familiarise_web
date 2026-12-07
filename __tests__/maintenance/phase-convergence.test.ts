@@ -31,7 +31,6 @@ const mockWriteError = { value: null as Error | null };
 // Fails only the mirror publish script, after the transition has committed.
 const mockPublishError = { value: null as Error | null };
 const mockAudit: { action: string; after: unknown }[] = [];
-const INTENT_KEY = "maintenance:intent";
 
 type Row = {
   id: string;
