@@ -32,11 +32,11 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: (...args: unknown[]) => updateJobs(...args),
       deleteMany: (...args: unknown[]) => deleteJobs(...args),
     },
-    failedEmail: {
+    emailOutbox: {
       findMany: (...args: unknown[]) => findEmails(...args),
       deleteMany: (...args: unknown[]) => deleteEmails(...args),
     },
-    failedEmailBatch: {
+    emailBatchOutbox: {
       findMany: (...args: unknown[]) => findBatches(...args),
       deleteMany: (...args: unknown[]) => deleteBatches(...args),
     },
@@ -59,7 +59,7 @@ jest.mock("../../lib/prisma", () => ({
         "newsletterMailingListMember",
         "meetingPresence",
         "meetingAttendance",
-        "streamRevocationRetry",
+        "streamRevocationOutbox",
       ].map((model) => [
         model,
         {
@@ -285,7 +285,7 @@ it("leaves the 180-day tier for a later run while no-op runs still drain", async
 
 it("prunes a settled access revocation 30 days after it settled, never an erasure or owed row", async () => {
   findSecondary.mockImplementation(async (model: string) =>
-    model === "streamRevocationRetry" ? [{ id: "revocation-1" }] : [],
+    model === "streamRevocationOutbox" ? [{ id: "revocation-1" }] : [],
   );
   deleteSecondary.mockResolvedValue({ count: 1 });
   const result = await pruneSystemJobExecutions();
@@ -295,10 +295,10 @@ it("prunes a settled access revocation 30 days after it settled, never an erasur
     completedAt: { lt: sentOutboxRetentionCutoff(NOW) },
   };
   expect(findSecondary).toHaveBeenCalledWith(
-    "streamRevocationRetry",
+    "streamRevocationOutbox",
     expect.objectContaining({ where: settled }),
   );
-  expect(deleteSecondary).toHaveBeenCalledWith("streamRevocationRetry", {
+  expect(deleteSecondary).toHaveBeenCalledWith("streamRevocationOutbox", {
     where: { ...settled, id: { in: ["revocation-1"] } },
   });
   expect(result.streamRevocationRetriesPruned).toBe(1);

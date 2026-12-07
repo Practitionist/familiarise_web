@@ -133,7 +133,7 @@ export async function releaseWrites(
       where: { entity: "SEAT", entityId: seat.id },
     }),
     refundOwedKey: payment.refundOwedKey,
-    accessIntents: await prisma.streamRevocationRetry.count({
+    accessIntents: await prisma.streamRevocationOutbox.count({
       where: { kind: "SEAT_ACCESS_REVOKE", planId: appointmentId, userId },
     }),
     refunded: await refundedPaise(paymentId),

@@ -107,7 +107,7 @@ export const UNREPORTED_BREACH_WHERE: Prisma.DataBreachWhereInput = {
  * and policy/suppression refusals are expected, not failures. `lastError: null`
  * stays in: SQL `<>` and `NOT LIKE` drop NULLs.
  */
-export const DEAD_LETTER_EMAIL_WHERE: Prisma.FailedEmailWhereInput = {
+export const DEAD_LETTER_EMAIL_WHERE: Prisma.EmailOutboxWhereInput = {
   status: "DEAD_LETTER",
   OR: [
     { lastError: null },

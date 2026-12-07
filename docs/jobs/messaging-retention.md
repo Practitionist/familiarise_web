@@ -7,7 +7,7 @@
 | `SystemJobExecution` without a renewed heartbeat   | `RUNNING` with `startedAt` older than six hours | Selected ID, still `RUNNING`, heartbeat still old; mark `FAILED`               |
 | No-op job history                                  | `startedAt` older than 14 days                  | Selected ID, still a no-op run (below), still outside retention                |
 | Other finished job history                         | `startedAt` older than 180 days                 | Selected ID, still outside retention, status is not `RUNNING`                  |
-| `FailedEmail` and `FailedEmailBatch` sent payloads | Scrub after seven days                          | Selected ID, still `SENT`, delivery timestamp still old, payload still present |
+| `EmailOutbox` and `EmailBatchOutbox` sent payloads | Scrub after seven days                          | Selected ID, still `SENT`, delivery timestamp still old, payload still present |
 | Sent email and batch outbox rows                   | Delete after 30 days                            | Selected ID, still `SENT`, delivery timestamp still old                        |
 | Dead-letter email, batch and notification rows     | Delete after 90 days                            | Selected ID, still `DEAD_LETTER`, `updatedAt` still old                        |
 | Sent `NotificationOutbox` rows                     | Delete after 30 days                            | Selected ID, still `SENT`, `updatedAt` still old                               |

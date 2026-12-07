@@ -375,7 +375,7 @@ Email and in-app notifications do not move money, but a wrong cutover silently d
 
 ### 4.3 Outbox recount and legacy-guard cleanup
 
-**Done on 2026-11-08.** The read-only recount (Step 7 of [the notifications checklist](../../notifications/05-pre-production-checklist.md#step-7-outbox-cutover-recount-no-backfill)) found 0 `PENDING` or `RETRY` rows in `FailedEmail`, `FailedEmailBatch` and `NotificationOutbox`, so no `firstAttemptAt` backfill was needed and the cleanup PR deleted the legacy cutover guards from `lib/novu/outbox.ts` together with the two one-time Novu scripts. Sentry also holds two source-map artifact bundles (7,036 and 735 files) for release `f3e67afb6`.
+**Done on 2026-11-08.** The read-only recount (Step 7 of [the notifications checklist](../../notifications/05-pre-production-checklist.md#step-7-outbox-cutover-recount-no-backfill)) found 0 `PENDING` or `RETRY` rows in `EmailOutbox`, `EmailBatchOutbox` and `NotificationOutbox`, so no `firstAttemptAt` backfill was needed and the cleanup PR deleted the legacy cutover guards from `lib/novu/outbox.ts` together with the two one-time Novu scripts. Sentry also holds two source-map artifact bundles (7,036 and 735 files) for release `f3e67afb6`.
 
 ## Part 5: GitHub plan and CI at launch
 

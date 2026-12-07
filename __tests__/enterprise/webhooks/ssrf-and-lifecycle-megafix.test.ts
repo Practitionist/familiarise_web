@@ -101,7 +101,7 @@ function makeWorkerPrisma(rows: Array<ReturnType<typeof makeDeliveryRow>>) {
 
   return {
     prisma: {
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         findMany: jest.fn().mockResolvedValue(rows),
         updateMany: jest.fn().mockImplementation((args) => {
           if (args.data?.status !== "IN_FLIGHT") {
@@ -243,7 +243,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     const claimCalls: Array<Record<string, unknown>> = [];
     const stub = makeWorkerPrisma([staleRow]);
-    stub.prisma.outboundWebhookDelivery.updateMany.mockImplementation(
+    stub.prisma.webhookOutbox.updateMany.mockImplementation(
       (args: Record<string, unknown>) => {
         const data = args.data as { status?: string };
         if (data?.status === "IN_FLIGHT") {
@@ -359,12 +359,12 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     }
   });
 
-  it("caps dispatch-outbound-webhooks batch limit at 15 in Netlify cron-tick", () => {
+  it("caps drain-webhook-outbox batch limit at 15 in Netlify cron-tick", () => {
     const cronTickSrc = readFileSync(
       path.resolve(process.cwd(), "lib/cron/schedule.ts"),
       "utf8",
     );
-    expect(cronTickSrc).toContain('"dispatch-outbound-webhooks": 15');
+    expect(cronTickSrc).toContain('"drain-webhook-outbox": 15');
   });
 
   it("includes role and previousStatus on DPDP scrubUser member.removed webhook payload", async () => {
@@ -408,7 +408,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       webhookEndpoint: {
         findMany: jest.fn().mockResolvedValue([{ id: "ep-1" }]),
       },
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         createMany: jest.fn().mockImplementation((args) => {
           dispatched.push(...args.data);
           return Promise.resolve({ count: args.data.length });

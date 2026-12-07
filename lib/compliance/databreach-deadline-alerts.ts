@@ -30,7 +30,7 @@ type BreachDigest = {
 };
 
 /** An unfinished digest's outbox marker. */
-const ACTIVE_DIGEST_WHERE: Prisma.FailedEmailWhereInput = {
+const ACTIVE_DIGEST_WHERE: Prisma.EmailOutboxWhereInput = {
   entityRef: { startsWith: ACTIVE_PREFIX },
 };
 
@@ -59,7 +59,7 @@ export async function hasDataBreachDeadlineWork(
   });
   if (breach) return true;
   if (outOfTime()) return true;
-  const marker = await db.failedEmail.findFirst({
+  const marker = await db.emailOutbox.findFirst({
     where: ACTIVE_DIGEST_WHERE,
     select: { id: true },
   });
@@ -168,7 +168,7 @@ async function stageOfficer(
     if (timedOut()) return false;
     if (
       user ||
-      (await prisma.failedEmail.findFirst({
+      (await prisma.emailOutbox.findFirst({
         where: { entityRef: ref, recipient: officer },
         select: { id: true },
       }))
@@ -223,7 +223,7 @@ async function completeDigest(
     if (Date.now() - startedAt < START_BUDGET_MS - 5_000)
       await postOpsChat(`${digest.title}. ${digest.dashboardUrl}`);
     if (timedOut()) return;
-    await prisma.failedEmail.updateMany({
+    await prisma.emailOutbox.updateMany({
       where: { entityRef: digest.ref },
       data: { entityRef: `${COMPLETE_PREFIX}${window}` },
     });
@@ -264,7 +264,7 @@ export async function runDataBreachDeadlineAlerts(
       };
       if (timedOut()) return result;
       const now = new Date();
-      const active = await prisma.failedEmail.findFirst({
+      const active = await prisma.emailOutbox.findFirst({
         where: ACTIVE_DIGEST_WHERE,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { entityRef: true },
@@ -279,7 +279,7 @@ export async function runDataBreachDeadlineAlerts(
       if (timedOut()) return result;
       if (
         !active &&
-        (await prisma.failedEmail.findFirst({
+        (await prisma.emailOutbox.findFirst({
           where: { entityRef: completeRef },
           select: { id: true },
         }))
@@ -301,7 +301,7 @@ export async function runDataBreachDeadlineAlerts(
       if (timedOut()) return result;
       if (candidates.length === 0) {
         if (active)
-          await prisma.failedEmail.updateMany({
+          await prisma.emailOutbox.updateMany({
             where: { entityRef: ref },
             data: { entityRef: completeRef },
           });

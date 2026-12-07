@@ -42,7 +42,7 @@ jest.mock("../../lib/prisma", () => ({
     // read INSIDE the per-window scan, ahead of the bell, so a mock without
     // this model throws there and no recipient is ever reached — which is how
     // this file failed while the sweep was being reordered.
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     $disconnect: jest.fn(),
   },
 }));
@@ -100,8 +100,8 @@ const bell = notifyAppointmentReminder as jest.Mock;
 const redisSet = (redis as unknown as { set: jest.Mock }).set;
 const redisDel = (redis as unknown as { del: jest.Mock }).del;
 const stagedEmails = (
-  prisma as unknown as { failedEmail: { findMany: jest.Mock } }
-).failedEmail;
+  prisma as unknown as { emailOutbox: { findMany: jest.Mock } }
+).emailOutbox;
 
 beforeEach(() => {
   // `clearMocks` clears call RECORDS, not implementations, so a resolved value
