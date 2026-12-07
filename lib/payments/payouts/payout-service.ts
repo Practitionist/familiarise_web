@@ -1113,7 +1113,7 @@ export async function processApprovedPayouts(
         break;
       }
       if (startedPaise + payout.amount > batchTotalPaise) continue;
-      const result = await processSinglePayout(payout, failures);
+      const result = await processSinglePayout(payout, failures, opts.signal);
       results.push(result);
       if (!result.skipped) startedPaise += payout.amount;
     }
@@ -1725,7 +1725,13 @@ async function processSinglePayout(
     [key: string]: unknown;
   },
   failures: RunFailureReporter,
+  signal?: AbortSignal,
 ): Promise<PayoutResult> {
+  // Nothing marks a row a run stops short of sending: the stuck-payout job finds it as it was.
+  const leaseLost = () =>
+    signal?.aborted
+      ? { payoutId: payout.id, success: false, skipped: true }
+      : null;
   let providerPayoutId: string | undefined;
   let submittedToGateway = false;
   const markSubmitted = () => {
@@ -1737,6 +1743,8 @@ async function processSinglePayout(
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
+      const stopped = leaseLost();
+      if (stopped) return stopped;
       const held = await holdRetriedPayoutTheGatewayHolds(payout.id);
       if (held) return held;
     }
@@ -1945,6 +1953,8 @@ async function processSinglePayout(
     }
 
     const payoutForGateway = { ...payout, amount: payoutAmountAfterTDS };
+    const stopped = leaseLost();
+    if (stopped) return stopped;
 
     if (payout.provider === PaymentGateway.RAZORPAY) {
       providerPayoutId = await processRazorpayPayout(

@@ -761,6 +761,7 @@ export async function processOrgPayout(
  */
 async function processOrgPayoutClaim(
   payoutId: string,
+  signal?: AbortSignal,
 ): Promise<OrgPayoutProcessOutcome> {
   const liveEnabled = process.env.ENABLE_LIVE_PAYOUTS === "true";
 
@@ -1021,7 +1022,8 @@ async function processOrgPayoutClaim(
       ...(failure.wasNoOp ? {} : which),
     };
   }
-  if (atSend.kind === "moved") {
+  // Unsent, a run that lost its lease leaves the claimed payout to the stuck-payout job.
+  if (atSend.kind === "moved" || signal?.aborted) {
     return { status: "PROCESSING", submittedToGateway: false, claimed: true };
   }
   try {
@@ -1890,7 +1892,7 @@ export async function processPendingOrgPayouts(
     }
     if (claimedPaise + p.amountPaise > checkedPaise) continue;
     try {
-      const out = await processOrgPayoutClaim(p.id);
+      const out = await processOrgPayoutClaim(p.id, opts.signal);
       if (out.claimed || out.accountRefusal) result.advanced++;
       if (out.claimed) claimedPaise += p.amountPaise;
       if (out.heldAtSend) {
@@ -1934,7 +1936,10 @@ export async function processPendingOrgPayouts(
   refusals.flush();
   if (opts.signal?.aborted) return result;
 
-  const redrive = await redriveStaleProcessingOrgPayouts(opts.limit);
+  const redrive = await redriveStaleProcessingOrgPayouts(
+    opts.limit,
+    opts.signal,
+  );
   result.scanned += redrive.scanned;
   result.advanced += redrive.advanced;
   result.errors.push(...redrive.errors);
@@ -2077,6 +2082,7 @@ export async function applyOrgGatewayStatus(
 
 async function redriveStaleProcessingOrgPayouts(
   limit = 100,
+  signal?: AbortSignal,
 ): Promise<OrgProcessingResult> {
   const result: OrgProcessingResult = { scanned: 0, advanced: 0, errors: [] };
   const staleBefore = new Date(Date.now() - ORG_PROCESSING_REDRIVE_AFTER_MS);
@@ -2092,6 +2098,7 @@ async function redriveStaleProcessingOrgPayouts(
     take: limit,
   });
   result.scanned = stale.length;
+  if (signal?.aborted) return result;
 
   // One report per run for the rows a read or an error left where they were.
   const held = createRunFailureReporter("payments");

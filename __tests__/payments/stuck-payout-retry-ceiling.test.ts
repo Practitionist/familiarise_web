@@ -207,11 +207,7 @@ jest.mock("../../lib/redis", () => ({
 const mockReadCheckpoint = jest.fn();
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
-  withCronLock: (
-    _n: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
@@ -762,6 +758,25 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       }),
       expect.anything(),
     );
+  });
+
+  it("a lease lost while the send is staged sends nothing and leaves the staged row for the stuck-payout job", async () => {
+    approvedUnsent();
+    const lease = new AbortController();
+    // The takeover lands while the run awaits the TDS plan, between the claim and the send.
+    mockPlanTds.mockImplementationOnce(async () => lease.abort());
+
+    const results = await processApprovedPayouts({ signal: lease.signal });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(results).toEqual([
+      { payoutId: "po_1", success: false, skipped: true },
+    ]);
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: null,
+    });
+    expect(linked()).toEqual(STILL_LINKED);
   });
 
   it("a shortfall found at the first send fails the payout and notifies", async () => {

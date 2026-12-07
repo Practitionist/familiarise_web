@@ -59,11 +59,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   // The job has recorded the debit account configured now.
   readJobCheckpoint: jest.fn(async () => "debit-account:test"),
-  withCronLock: (
-    _n: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/redis", () => ({
@@ -86,6 +82,7 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 }));
 jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  reportPayoutBalance: jest.fn(),
 }));
 const createPayout = jest.fn(async () => ({ id: "pout_1" }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
@@ -185,6 +182,7 @@ import { POST as verifyOrg } from "../../app/api/admin/organizations/[orgId]/ver
 import {
   createOrgPayoutBatches,
   processOrgPayout,
+  processPendingOrgPayouts,
 } from "../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
 
@@ -270,6 +268,47 @@ it("a platform hold blocks processing and its release unblocks it", async () => 
     submittedToGateway: true,
   });
   expect(createPayout).toHaveBeenCalledTimes(1);
+});
+
+it("a lease lost while the claim commits sends nothing and leaves the payout claimed for the stuck-payout job", async () => {
+  payout.status = "APPROVED";
+  const lease = new AbortController();
+  const write = db.organizationPayout.updateMany.getMockImplementation();
+  db.organizationPayout.updateMany.mockImplementationOnce(async (args) => {
+    lease.abort();
+    return write!(args);
+  });
+
+  await processPendingOrgPayouts({ signal: lease.signal });
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(payout.status).toBe("PROCESSING");
+  expect(payout.gatewayPayoutId ?? null).toBeNull();
+});
+
+it("a lease lost while the re-drive reads its batch looks up nothing", async () => {
+  Object.assign(payout, {
+    status: "PROCESSING",
+    gatewayPayoutId: "pout_9",
+    updatedAt: new Date(0),
+  });
+  const lease = new AbortController();
+  const read = db.organizationPayout.findMany.getMockImplementation();
+  // The stale batch read is the re-drive's; the takeover lands while it runs.
+  db.organizationPayout.findMany.mockImplementation(async (args) => {
+    if (!("updatedAt" in args.where)) return read!(args);
+    lease.abort();
+    return [payout];
+  });
+  const { getRazorpayPayoutStatus } = jest.requireMock(
+    "../../lib/payments/payouts/payout-gateway-lookup",
+  ) as { getRazorpayPayoutStatus: jest.Mock };
+
+  await processPendingOrgPayouts({ signal: lease.signal });
+
+  db.organizationPayout.findMany.mockImplementation(read!);
+  expect(getRazorpayPayoutStatus).not.toHaveBeenCalled();
+  expect(findByReference).not.toHaveBeenCalled();
 });
 
 it("verifying sponsor X releases only earnings whose payment X sponsored", async () => {
