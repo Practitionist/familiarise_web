@@ -23,7 +23,7 @@ jest.mock("@/lib/prisma", () => ({
     meeting: {
       findMany: jest.fn(async () => [{ id: "m-1", streamCallId: "call-1" }]),
     },
-    get streamRevocationRetry() {
+    get streamRevocationOutbox() {
       return mockRetry;
     },
   },

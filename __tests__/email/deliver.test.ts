@@ -27,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: (...args: unknown[]) => mockPolicyUser(...args) },
-    failedEmail: {
+    emailOutbox: {
       create: (...args: unknown[]) => mockCreate(...args),
       // A write filtered on status is a settle; an unfiltered one is the anchor stamp.
       updateMany: (args: { where?: { status?: unknown } }) =>
@@ -114,7 +114,7 @@ describe("stage + attempt (#1654)", () => {
   it("stages inside the caller's transaction, then a successful attempt marks SENT with the Resend id", async () => {
     const txCreate = jest.fn().mockResolvedValue({ id: "fe-tx" });
     const tx = {
-      failedEmail: { create: txCreate },
+      emailOutbox: { create: txCreate },
       // #1647 — the suppression read goes through the same transaction.
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
     } as never;

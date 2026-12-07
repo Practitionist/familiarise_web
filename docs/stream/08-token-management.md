@@ -781,4 +781,4 @@ async function logout(userId: string) {
 
 - **Tokens Minted Without `iat` Claims**: Superseded by explicit `iat = now - 60s` + `exp` claims (`lib/stream-client.ts`) so `revoke_tokens_issued_before` immediately invalidates prior tokens.
 - **Client-Only Token Fetching on Initial Page Load**: Superseded by server-rendered token seeding (`mintInitialStreamTokens`) eliminating cold-start server-action fetch stalls.
-- **Unbacked Moderation Token Revocations**: Superseded by persisted side-effect tracking (`ModerationAction.sideEffects` + `StreamRevocationRetry`).
+- **Unbacked Moderation Token Revocations**: Superseded by persisted side-effect tracking (`ModerationAction.sideEffects` + `StreamRevocationOutbox`).

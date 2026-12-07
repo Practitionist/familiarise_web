@@ -13,7 +13,7 @@ const mockPrisma = {
   subscription: { findMany: jest.fn() },
   notificationPreference: { findMany: jest.fn() },
   notificationOutbox: { findMany: jest.fn() },
-  failedEmail: { findMany: jest.fn() },
+  emailOutbox: { findMany: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -98,7 +98,7 @@ beforeEach(() => {
   ]);
   mockPrisma.notificationPreference.findMany.mockResolvedValue([]);
   mockPrisma.notificationOutbox.findMany.mockResolvedValue([]);
-  mockPrisma.failedEmail.findMany.mockResolvedValue([]);
+  mockPrisma.emailOutbox.findMany.mockResolvedValue([]);
   mockSendEmail.mockResolvedValue({ sent: 1, failed: 0 });
 });
 afterEach(() => jest.useRealTimers());

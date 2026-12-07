@@ -8,7 +8,7 @@
  * Public and unauthenticated by necessity — a prospect has no account yet — so
  * it carries the same protections as the other public write endpoints: a
  * per-IP rate limit, a honeypot, and strict length caps. Delivery failures fall
- * through to the FailedEmail retry worker rather than being swallowed.
+ * through to the EmailOutbox retry worker rather than being swallowed.
  */
 
 import { createHash, randomUUID } from "node:crypto";

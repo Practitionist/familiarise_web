@@ -4,7 +4,7 @@ import type { PrismaLike } from "@/lib/prisma";
 /**
  * Outbound webhook delivery worker.
  *
- * Drains `OutboundWebhookDelivery` rows whose status is PENDING (first
+ * Drains `WebhookOutbox` rows whose status is PENDING (first
  * attempt) or RETRY (any subsequent attempt whose `nextRetryAt` is now
  * or earlier). One worker tick:
  *
@@ -136,7 +136,7 @@ const IN_FLIGHT_STALE_MS = 10 * 60 * 1000;
 function dueDeliveryWhere(
   now: Date,
   inFlightStaleBefore: Date,
-): Prisma.OutboundWebhookDeliveryWhereInput {
+): Prisma.WebhookOutboxWhereInput {
   return {
     OR: [
       { status: "PENDING" },
@@ -153,7 +153,7 @@ export async function hasOutboundWebhookWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const row = await db.outboundWebhookDelivery.findFirst({
+  const row = await db.webhookOutbox.findFirst({
     where: dueDeliveryWhere(now, new Date(now.getTime() - IN_FLIGHT_STALE_MS)),
     select: { id: true },
   });
@@ -271,7 +271,7 @@ async function recordSucceededDelivery(args: {
   attemptNumber: number;
   nowDate: Date;
 }): Promise<void> {
-  await args.prisma.outboundWebhookDelivery.updateMany({
+  await args.prisma.webhookOutbox.updateMany({
     where: { id: args.row.id, status: "IN_FLIGHT" },
     data: {
       status: "SUCCESS",
@@ -335,7 +335,7 @@ async function recordRetryOrTerminalFailure(args: {
     httpStatusCode !== 429;
 
   if (isPermanentClientError) {
-    await prisma.outboundWebhookDelivery.updateMany({
+    await prisma.webhookOutbox.updateMany({
       where: { id: row.id, status: "IN_FLIGHT" },
       data: {
         status: "FAILED",
@@ -373,7 +373,7 @@ async function recordRetryOrTerminalFailure(args: {
       networkError ??
       `Exhausted retries; last status ${httpStatusCode ?? "n/a"}`;
     const resolvedStatus = httpStatusCode ?? null;
-    await prisma.outboundWebhookDelivery.updateMany({
+    await prisma.webhookOutbox.updateMany({
       where: { id: row.id, status: "IN_FLIGHT" },
       data: {
         status: "DEAD_LETTER",
@@ -419,7 +419,7 @@ async function recordRetryOrTerminalFailure(args: {
     BACKOFF_MS[Math.min(attemptNumber, BACKOFF_MS.length - 1)];
   const jitter = args.hasCustomClock ? 1 : 0.85 + randomInt(0, 3001) / 10_000;
   const backoff = Math.round(baseBackoff * jitter);
-  await prisma.outboundWebhookDelivery.updateMany({
+  await prisma.webhookOutbox.updateMany({
     where: { id: row.id, status: "IN_FLIGHT" },
     data: {
       status: "RETRY",
@@ -466,7 +466,7 @@ export async function runDispatchTick(params: {
 
   const nowDate = new Date(now());
   const inFlightStaleBefore = new Date(now() - IN_FLIGHT_STALE_MS);
-  const dueRows = await prisma.outboundWebhookDelivery.findMany({
+  const dueRows = await prisma.webhookOutbox.findMany({
     where: dueDeliveryWhere(nowDate, inFlightStaleBefore),
     orderBy: [{ nextRetryAt: { sort: "asc", nulls: "first" } }],
     take: batchLimit,
@@ -488,7 +488,7 @@ export async function runDispatchTick(params: {
   async function processOneDelivery(row: DeliveryRow): Promise<void> {
     result.scanned += 1;
     if (row.endpoint.status !== "ACTIVE") {
-      await prisma.outboundWebhookDelivery.updateMany({
+      await prisma.webhookOutbox.updateMany({
         where: {
           id: row.id,
           status: row.status,
@@ -506,7 +506,7 @@ export async function runDispatchTick(params: {
     }
 
     const nowMs = now();
-    const claim = await prisma.outboundWebhookDelivery.updateMany({
+    const claim = await prisma.webhookOutbox.updateMany({
       where: {
         id: row.id,
         status: row.status,

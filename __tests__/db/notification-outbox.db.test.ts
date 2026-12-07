@@ -254,7 +254,7 @@ describe("Novu step failure probe", () => {
 describe("email relay settles", () => {
   it("never overwrites a row the inline attempt marked SENT mid-send", async () => {
     const entityRef = `db-tier:${randomUUID()}`;
-    const { id } = await prisma.failedEmail.create({
+    const { id } = await prisma.emailOutbox.create({
       data: {
         recipient: `${randomUUID()}@example.test`,
         subject: "Race",
@@ -269,21 +269,21 @@ describe("email relay settles", () => {
     const store: FailedEmailStore = {
       user: prisma.user,
       emailSuppression: prisma.emailSuppression,
-      failedEmail: {
+      emailOutbox: {
         findMany: (args) =>
-          prisma.failedEmail.findMany({
+          prisma.emailOutbox.findMany({
             ...args,
             where: { AND: [args.where ?? {}, { entityRef }] },
           }),
-        updateMany: (args) => prisma.failedEmail.updateMany(args),
+        updateMany: (args) => prisma.emailOutbox.updateMany(args),
       },
-      failedEmailBatch: {
+      emailBatchOutbox: {
         findMany: async () => [],
-        updateMany: (args) => prisma.failedEmailBatch.updateMany(args),
+        updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
       },
     };
     const send = jest.fn(async () => {
-      await prisma.failedEmail.update({
+      await prisma.emailOutbox.update({
         where: { id },
         data: { status: "SENT", sentAt: new Date() },
       });
@@ -298,7 +298,7 @@ describe("email relay settles", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(result.retried).toBe(0);
-    const after = await prisma.failedEmail.findUniqueOrThrow({
+    const after = await prisma.emailOutbox.findUniqueOrThrow({
       where: { id },
       select: { status: true, lastError: true },
     });

@@ -228,7 +228,7 @@ async function stagedNotices(userIds: string[]) {
     prisma.notificationOutbox.count({
       where: { recipients: { hasSome: userIds } },
     }),
-    prisma.failedEmail.count({ where: { deliveryUserId: { in: userIds } } }),
+    prisma.emailOutbox.count({ where: { deliveryUserId: { in: userIds } } }),
   ]);
   return bells + emails;
 }

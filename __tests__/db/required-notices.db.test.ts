@@ -241,7 +241,7 @@ describe("each required kind reaches a recipient with every switch off", () => {
       expect.objectContaining({ to: muted }),
       expect.any(String),
     );
-    const emails = await prisma.failedEmail.findMany({
+    const emails = await prisma.emailOutbox.findMany({
       where: { entityRef, deliveryUserId: muted },
       select: { deliveryCategory: true },
     });
@@ -255,7 +255,7 @@ describe("each required kind reaches a recipient with every switch off", () => {
       const { bells, entityRef } = await stageKind(kind, muted, false);
       expect(bells).toHaveLength(0);
       expect(
-        await prisma.failedEmail.count({
+        await prisma.emailOutbox.count({
           where: { entityRef, deliveryUserId: muted },
         }),
       ).toBe(0);
@@ -270,6 +270,6 @@ describe("each required kind reaches a recipient with every switch off", () => {
       true,
     );
     expect(bells).toHaveLength(0);
-    expect(await prisma.failedEmail.count({ where: { entityRef } })).toBe(0);
+    expect(await prisma.emailOutbox.count({ where: { entityRef } })).toBe(0);
   });
 });

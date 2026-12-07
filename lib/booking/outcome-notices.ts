@@ -479,7 +479,7 @@ export async function prepareReviewedOutcomeNotices(
 
 /** Stages prepared notices on the writing transaction: one insert for the bells, one per email. */
 export async function stageOutcomeNotices(
-  tx: Pick<Tx, "notificationOutbox" | "failedEmail">,
+  tx: Pick<Tx, "notificationOutbox" | "emailOutbox">,
   prepared: PreparedOutcomeNotices,
 ): Promise<StagedOutcomeNotices> {
   const bells = await stagePreparedBells(tx, prepared.bells);

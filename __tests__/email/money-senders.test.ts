@@ -75,7 +75,7 @@ beforeEach(() => {
 
 it("stageRefundProcessedEmail reads and stages through tx, and never attempts", async () => {
   const txFindMany = jest.fn().mockResolvedValue([user("payer_1")]);
-  const tx = { user: { findMany: txFindMany }, failedEmail: {} };
+  const tx = { user: { findMany: txFindMany }, emailOutbox: {} };
   mockStage.mockResolvedValue({ id: "fe_1", idempotencyKey: "k" });
 
   const staged = await stageRefundProcessedEmail(tx as never, {
@@ -132,7 +132,7 @@ it("stageOrgInvoiceOverdueEmail stages through tx; a render failure stages a tra
     user: {
       findMany: jest.fn().mockResolvedValue([user("own_1"), user("own_2")]),
     },
-    failedEmail: {},
+    emailOutbox: {},
   };
   mockStage.mockReset().mockResolvedValue({ id: "fe_1", idempotencyKey: "k" });
   const args = {
