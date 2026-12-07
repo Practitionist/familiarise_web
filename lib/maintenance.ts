@@ -64,10 +64,11 @@ local current = tonumber(redis.call("GET", KEYS[1]) or "0")
 if tonumber(ARGV[1]) > current then redis.call("SET", KEYS[1], ARGV[1]) end
 return 1`;
 
-// Applies phase, config and revision only above the stored revision, so a late write never replaces a newer one.
+// Refuses only a lower revision, so a late write never replaces a newer transition; an equal
+// one is the same transition's content and may restore a missing key.
 const MIRROR_PUBLISH_SCRIPT = `-- maintenance-mirror-publish
 local current = tonumber(redis.call("GET", KEYS[3]) or "0")
-if tonumber(ARGV[3]) <= current then return 0 end
+if tonumber(ARGV[3]) < current then return 0 end
 redis.call("MSET", KEYS[1], ARGV[1], KEYS[2], ARGV[2], KEYS[3], ARGV[3])
 return 1`;
 
@@ -99,8 +100,8 @@ async function mirrorCall<T>(what: string, call: () => Promise<T>): Promise<T> {
 
 /**
  * Copy the committed platform window to the Redis mirror the edge reads, with the newest
- * transition's revision, both read under the transition lock. The script refuses a revision
- * not above the stored one, so a copy that lands late cannot replace a newer transition.
+ * transition's revision, both read under the transition lock. The script refuses a lower
+ * revision than the stored one, so a copy that lands late cannot replace a newer transition.
  */
 export async function publishMaintenanceMirror(): Promise<{
   revision: number;

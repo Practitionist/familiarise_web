@@ -191,7 +191,7 @@ export class MockRedis {
 
   /**
    * Direct handler for the atomic Lua scripts used in the repository, including the
-   * revision-guarded maintenance mirror publish and these three:
+   * maintenance intent and the revision-guarded mirror publish, and these three:
    * 1. compare-and-del (distributed lock release)
    * 2. compare-and-pexpire (distributed lock renewal)
    * 3. INCR + PEXPIRE (fixed-window rate-limit counter)
@@ -208,8 +208,13 @@ export class MockRedis {
       }
       return [];
     }
+    if (script.includes("-- maintenance-intent")) {
+      if (Number(args[0]) > Number(this.getValidValue(keys[0]) ?? "0"))
+        this.store.set(keys[0], { value: String(args[0]) });
+      return 1;
+    }
     if (script.includes("-- maintenance-mirror-publish")) {
-      if (Number(args[2]) <= Number(this.getValidValue(keys[2]) ?? "0"))
+      if (Number(args[2]) < Number(this.getValidValue(keys[2]) ?? "0"))
         return 0;
       keys.forEach((key, i) => this.store.set(key, { value: String(args[i]) }));
       return 1;

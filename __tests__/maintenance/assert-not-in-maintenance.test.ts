@@ -27,6 +27,10 @@ jest.mock("../../lib/maintenance", () => ({
   getMaintenanceState: () => mockPostgresState(),
   publishMaintenanceMirror: () => mockPublishMirror(),
 }));
+const mockCapture = jest.fn();
+jest.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: (...args: unknown[]) => mockCapture(...args),
+}));
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -154,6 +158,28 @@ describe("assertNotInMaintenance", () => {
     const error = await assertNotInMaintenance(PLAIN_JOB).catch((e) => e);
     expect(error).toBeInstanceOf(MaintenanceActiveError);
     expect(error.phase).toBe("OFFLINE");
+  });
+
+  it("refuses when Postgres is unreadable and the mirror is behind its recorded intent", async () => {
+    mockPostgresState.mockRejectedValue(new Error("connection refused"));
+    mockMget.mockResolvedValue(["OFF", null, "4", "5"]);
+
+    await expect(assertNotInMaintenance(FINANCIAL_JOB)).rejects.toBeInstanceOf(
+      MaintenanceUnavailableError,
+    );
+  });
+
+  it("reports a mirror its repair cannot catch up to the recorded intent", async () => {
+    mockPostgresState.mockResolvedValue({ phase: "OFF", ...NO_CONFIG });
+    mockMget.mockResolvedValue(["OFF", null, "4", "5"]);
+    mockPublishMirror.mockResolvedValue({ revision: 4, applied: false });
+
+    await assertNotInMaintenance(PLAIN_JOB);
+    expect(mockCapture).toHaveBeenCalledWith(
+      "maintenance-cron:mirror-behind-intent",
+      expect.any(Error),
+      expect.objectContaining({ subsystem: "maintenance" }),
+    );
   });
 
   it("drill (b): refuses with a 503 when Postgres and Redis are both unreadable", async () => {

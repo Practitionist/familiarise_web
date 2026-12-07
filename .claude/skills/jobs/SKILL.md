@@ -92,7 +92,8 @@ mirror together; the window decides and a disagreeing mirror is rewritten throug
 (a counter, never a clock), stores it in its audit row, and records it as
 `maintenance:intent` before commit; if the intent cannot be written the transition rolls
 back. Write the mirror only through `publishMaintenanceMirror()`: the
-`-- maintenance-mirror-publish` script refuses a revision not above the stored one. The edge
+`-- maintenance-mirror-publish` script refuses a revision below the stored
+one (an equal one is the same transition and may restore a missing key). The edge
 and the money gate treat a mirror behind its intent (`mirrorBehindIntent`) as unreadable, so
 money and booking writes stay closed until a publish confirms it. Keep Redis calls on
 `maintenanceRedis`, never put Upstash's error text in a log (it echoes the bypass secret),

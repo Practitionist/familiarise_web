@@ -167,7 +167,7 @@ jest.mock("../../lib/redis", () => ({
       });
     },
     // The two scripts: the intent raises the stored intent; the publish applies phase,
-    // config and revision only above the stored revision.
+    // config and revision unless the stored revision is higher.
     eval: async (script: string, keys: string[], args: string[]) => {
       if (script.includes("-- maintenance-intent")) {
         mockRedisCall("intent");
@@ -180,7 +180,7 @@ jest.mock("../../lib/redis", () => ({
       if (!script.includes("-- maintenance-mirror-publish"))
         throw new Error("unexpected script");
       return mockMirrorWrite(() => {
-        if (Number(args[2]) <= Number(mockStore.get(keys[2]) ?? "0")) return 0;
+        if (Number(args[2]) < Number(mockStore.get(keys[2]) ?? "0")) return 0;
         keys.forEach((key, i) => mockStore.set(key, args[i]));
         return 1;
       });
@@ -500,4 +500,19 @@ it("a failed mirror write never reports the bypass secret", async () => {
     .catch((e: unknown) => e);
   expect(error).toBeInstanceOf(Error);
   expect(String((error as Error).message)).not.toContain("bypass-secret-123");
+});
+
+it("a Node read restores a mirror key that went missing, at the same revision", async () => {
+  const edge = loadEdge();
+  const node = loadNode();
+  const writer = loadNode();
+  await writer.maintenance.setMaintenanceState("OFFLINE", {
+    actor,
+    reason: "Database upgrade",
+  });
+  mockStore.delete(PHASE_KEY);
+
+  expect(await phasesAt(T0 + BOUND_MS, [], [node])).toEqual(["OFFLINE"]);
+  expect(mockStore.get(PHASE_KEY)).toBe("OFFLINE");
+  expect(await phasesAt(T0 + 2 * BOUND_MS, [edge], [])).toEqual(["OFFLINE"]);
 });

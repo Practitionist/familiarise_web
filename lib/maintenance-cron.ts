@@ -125,7 +125,7 @@ function mirrorMatchesWindow(
   );
 }
 
-// The maintenance client aborts the read after 1 s with no retry, so nothing stays in flight.
+// The maintenance client aborts the read after 1 s with no retry, so the caller never waits past it.
 function readMirrorFromRedis(): Promise<unknown[]> {
   return maintenanceRedis.mget<unknown[]>(
     REDIS_KEYS.PHASE,
@@ -171,14 +171,26 @@ async function readWindowPhase(jobName: string): Promise<{
         published !== null &&
         published.applied &&
         !mirrorBehindIntent(published.revision, intent);
+      // An intent no committed transition reached (its transaction failed after recording it)
+      // keeps money and booking writes closed until the next transition; tell a person.
+      if (published && mirrorBehindIntent(published.revision, intent))
+        captureThrottled(
+          "maintenance-cron:mirror-behind-intent",
+          new Error(
+            "Maintenance mirror is behind an intent no committed transition reached; retry the maintenance control",
+          ),
+          { subsystem: "maintenance", expected: false },
+        );
     } catch (error) {
       reportPhaseReadFailure(jobName, "mirror repair", error);
     }
     return { phase: state.phase, fromWindow: true, mirrorCurrent };
   }
 
+  // Without Postgres, a mirror behind its recorded intent may show a superseded phase.
   const mirrorPhase =
-    mirrorResult.status === "fulfilled"
+    mirrorResult.status === "fulfilled" &&
+    !mirrorBehindIntent(mirrorResult.value[2], mirrorResult.value[3])
       ? phaseSchema.safeParse(mirrorResult.value[0])
       : null;
   const phase = mirrorPhase?.success ? mirrorPhase.data : null;
