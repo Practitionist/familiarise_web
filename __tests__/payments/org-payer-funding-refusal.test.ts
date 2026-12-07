@@ -78,8 +78,8 @@ describe("checkout preview fundingRefusal", () => {
       billingAccount: {
         id: "ba_1",
         fundingSource: "WALLET",
-        creditLimit: null,
-        walletBalance: 100_000,
+        creditLimitPaise: null,
+        walletBalancePaise: 100_000,
       },
     } as never);
     db.membership.findUnique.mockResolvedValue({

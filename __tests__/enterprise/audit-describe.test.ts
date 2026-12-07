@@ -87,13 +87,13 @@ const AUDIT_ROWS = [
   row("r6", "INVOICE", "BILLING_ACCOUNT_UPDATED", "BillingAccount updated", {
     from: {
       currency: "INR",
-      creditLimit: 1030000000,
+      creditLimitPaise: 1030000000,
       fundingSource: "INVOICE",
       minBalancePaise: null,
     },
     to: {
       currency: "INR",
-      creditLimit: 1000000000,
+      creditLimitPaise: 1000000000,
       fundingSource: "INVOICE",
       minBalancePaise: null,
     },

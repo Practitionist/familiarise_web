@@ -74,7 +74,7 @@ it("reports pendingCharges net of refund reversal legs, the figure the credit-li
   (prisma.billingAccount.findFirst as jest.Mock).mockResolvedValueOnce({
     id: "ba-1",
     fundingSource: "INVOICE",
-    creditLimit: null,
+    creditLimitPaise: null,
   });
   (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
     _sum: { amount: 0 },
@@ -110,7 +110,7 @@ it.each([null, 0])(
     (prisma.billingAccount.findFirst as jest.Mock).mockResolvedValueOnce({
       id: "ba-1",
       fundingSource: "INVOICE",
-      creditLimit: null,
+      creditLimitPaise: null,
     });
     (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
       _sum: { amount: 0 },

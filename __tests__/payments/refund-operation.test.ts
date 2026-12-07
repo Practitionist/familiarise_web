@@ -391,13 +391,15 @@ function txStub() {
       update: jest.fn(async ({ where, data, select }: any) => {
         const a = state.billingAccounts.get(where.id);
         if (!a) throw new Error("billingAccount not found");
-        if (data.walletBalance?.increment !== undefined) {
-          a.walletBalance =
-            ((a.walletBalance as number) ?? 0) + data.walletBalance.increment;
+        if (data.walletBalancePaise?.increment !== undefined) {
+          a.walletBalancePaise =
+            ((a.walletBalancePaise as number) ?? 0) +
+            data.walletBalancePaise.increment;
         }
-        if (data.walletBalance?.decrement !== undefined) {
-          a.walletBalance =
-            ((a.walletBalance as number) ?? 0) - data.walletBalance.decrement;
+        if (data.walletBalancePaise?.decrement !== undefined) {
+          a.walletBalancePaise =
+            ((a.walletBalancePaise as number) ?? 0) -
+            data.walletBalancePaise.decrement;
         }
         return select ? projectSelect(a, select) : a;
       }),
@@ -406,24 +408,27 @@ function txStub() {
         const a = state.billingAccounts.get(where.id);
         if (!a) return { count: 0 };
         if (
-          where.walletBalance?.gte !== undefined &&
-          ((a.walletBalance as number) ?? -1) < where.walletBalance.gte
+          where.walletBalancePaise?.gte !== undefined &&
+          ((a.walletBalancePaise as number) ?? -1) <
+            where.walletBalancePaise.gte
         ) {
           return { count: 0 };
         }
-        if (data.walletBalance?.decrement !== undefined) {
-          a.walletBalance =
-            ((a.walletBalance as number) ?? 0) - data.walletBalance.decrement;
+        if (data.walletBalancePaise?.decrement !== undefined) {
+          a.walletBalancePaise =
+            ((a.walletBalancePaise as number) ?? 0) -
+            data.walletBalancePaise.decrement;
         }
-        if (data.walletBalance?.increment !== undefined) {
-          a.walletBalance =
-            ((a.walletBalance as number) ?? 0) + data.walletBalance.increment;
+        if (data.walletBalancePaise?.increment !== undefined) {
+          a.walletBalancePaise =
+            ((a.walletBalancePaise as number) ?? 0) +
+            data.walletBalancePaise.increment;
         }
         return { count: 1 };
       }),
     },
     $executeRaw: jest.fn(async (..._parts: any[]) => {
-      // walletCredit: increments BillingAccount.walletBalance.
+      // walletCredit: increments BillingAccount.walletBalancePaise.
       // We parse the template-literal to know which account by reading
       // the parameter list — Prisma passes interpolated values as
       // sequential args after the template-strings array. For our
@@ -436,7 +441,8 @@ function txStub() {
       const baId = args[1] as string;
       const acct = state.billingAccounts.get(baId);
       if (!acct) return 0;
-      acct.walletBalance = ((acct.walletBalance as number) ?? 0) + amount;
+      acct.walletBalancePaise =
+        ((acct.walletBalancePaise as number) ?? 0) + amount;
       return 1;
     }),
   };
@@ -582,7 +588,7 @@ function seedSinglePartyWalletPayment({
   billingAccountId = "ba-1",
   organizationId = "org-1" as string | null,
   ownerOrgId = "org-1",
-  walletBalance = 50000,
+  walletBalancePaise = 50000,
   withOrgEarnings = true,
   orgEarningsStatus = "PENDING" as const,
 }: Partial<{
@@ -596,7 +602,7 @@ function seedSinglePartyWalletPayment({
   // Payment row — the #835 invisible path.
   organizationId: string | null;
   ownerOrgId: string;
-  walletBalance: number;
+  walletBalancePaise: number;
   withOrgEarnings: boolean;
   orgEarningsStatus: "PENDING" | "PAID";
 }>) {
@@ -651,7 +657,7 @@ function seedSinglePartyWalletPayment({
   }
   state.billingAccounts.set(billingAccountId, {
     id: billingAccountId,
-    walletBalance,
+    walletBalancePaise,
     currency: "INR",
     ownerOrgId,
   });
@@ -690,7 +696,7 @@ describe("refundPayment — full single-leg WALLET refund", () => {
     expect(result.clawbackInitiated).toBe(false);
 
     // Wallet credited.
-    expect(state.billingAccounts.get("ba-1")?.walletBalance).toBe(60000);
+    expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(60000);
     // ConsultantEarnings fully refunded.
     const ce = state.consultantEarnings.get("ce-1");
     expect(ce?.refundedShareAmount).toBe(8000);
@@ -847,7 +853,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     }
     state.billingAccounts.set("ba-mc", {
       id: "ba-mc",
-      walletBalance: 50000,
+      walletBalancePaise: 50000,
       currency: "INR",
     });
   }
@@ -909,7 +915,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
       expect(state.consultantEarnings.get(id)?.status).toBe("PENDING");
     }
     // Wallet credit reversed — balance back to the seeded 50000.
-    expect(state.billingAccounts.get("ba-mc")?.walletBalance).toBe(50000);
+    expect(state.billingAccounts.get("ba-mc")?.walletBalancePaise).toBe(50000);
     // No wallet-credit entry persisted.
     expect(state.walletEntries).toHaveLength(0);
     // No leg reversal persisted — only the original WALLET leg remains.
@@ -1024,7 +1030,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.cascadedAt ?? null).toBeNull();
     // No money-side effects ran.
     expect(state.consultantEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
-    expect(state.billingAccounts.get("ba-1")?.walletBalance).toBe(50000);
+    expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(50000);
     expect(state.paymentLegs).toHaveLength(1);
   });
 
@@ -1171,7 +1177,7 @@ describe("refundPayment — partial 50% refund proportional split", () => {
     });
 
     expect(result.amountRefundedPaise).toBe(5000);
-    expect(state.billingAccounts.get("ba-1")?.walletBalance).toBe(55000);
+    expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(55000);
 
     const ce = state.consultantEarnings.get("ce-1");
     expect(ce?.refundedShareAmount).toBe(4000); // 50% of 8000
@@ -1221,7 +1227,7 @@ describe("refundPayment — multi-leg WALLET + REFERRAL_CREDIT", () => {
     );
     state.billingAccounts.set("ba-2", {
       id: "ba-2",
-      walletBalance: 0,
+      walletBalancePaise: 0,
       currency: "INR",
       ownerOrgId: "org-1",
     });
@@ -1238,7 +1244,7 @@ describe("refundPayment — multi-leg WALLET + REFERRAL_CREDIT", () => {
     // chronologically but the cascade picks up the *last* positive leg
     // for the remainder, which is the REFERRAL_CREDIT leg. So the
     // wallet credit is exactly floor(7001 * 10001 / 10001) = 7001.
-    expect(state.billingAccounts.get("ba-2")?.walletBalance).toBe(7001);
+    expect(state.billingAccounts.get("ba-2")?.walletBalancePaise).toBe(7001);
     // #835 — exactly one WALLET audit row: the REFERRAL_CREDIT leg must
     // not produce one.
     expect(
@@ -1424,7 +1430,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
     });
     state.billingAccounts.set("ba-neg", {
       id: "ba-neg",
-      walletBalance: 50000,
+      walletBalancePaise: 50000,
       currency: "INR",
     });
 
@@ -1509,7 +1515,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
     });
     state.billingAccounts.set("ba-1", {
       id: "ba-1",
-      walletBalance: 0,
+      walletBalancePaise: 0,
       currency: "INR",
     });
   }
@@ -1632,7 +1638,8 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
       status: "SUCCEEDED",
       refundId: "rfnd_late",
     });
-    const before = state.billingAccounts.get("ba-1")!.walletBalance as number;
+    const before = state.billingAccounts.get("ba-1")!
+      .walletBalancePaise as number;
 
     await applyRefundCascade(tx, {
       paymentId: "pay-1",
@@ -1642,7 +1649,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
     });
 
     // The WALLET leg was credited the clamped figure, not the requested one.
-    expect(state.billingAccounts.get("ba-1")!.walletBalance).toBe(
+    expect(state.billingAccounts.get("ba-1")!.walletBalancePaise).toBe(
       before + 4000,
     );
     expect(tx.systemEvent.create).toHaveBeenCalledWith(
@@ -1671,7 +1678,8 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
       status: "SUCCEEDED",
       refundId: "rfnd_late",
     });
-    const before = state.billingAccounts.get("ba-1")!.walletBalance as number;
+    const before = state.billingAccounts.get("ba-1")!
+      .walletBalancePaise as number;
     const legsBefore = state.paymentLegs.length;
 
     const result = await applyRefundCascade(tx, {
@@ -1683,7 +1691,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
 
     expect(result.legsReversed).toBe(0);
     expect(state.paymentLegs.length).toBe(legsBefore);
-    expect(state.billingAccounts.get("ba-1")!.walletBalance).toBe(before);
+    expect(state.billingAccounts.get("ba-1")!.walletBalancePaise).toBe(before);
   });
 });
 
@@ -1815,7 +1823,7 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
     });
     state.billingAccounts.set("ba-1", {
       id: "ba-1",
-      walletBalance: 0,
+      walletBalancePaise: 0,
       currency: "INR",
     });
     state.organizationInvoices.set("inv-void", {

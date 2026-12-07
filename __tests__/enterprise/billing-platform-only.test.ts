@@ -36,7 +36,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: (fn: (t: typeof tx) => unknown) => transaction(fn),
     // The second-approval read: one active admin, so the raise runs directly.
-    billingAccount: { findFirst: async () => ({ creditLimit: 1_00_000 }) },
+    billingAccount: { findFirst: async () => ({ creditLimitPaise: 1_00_000 }) },
     user: { count: async () => 1 },
   },
 }));
@@ -78,9 +78,9 @@ const ACCOUNT = {
   id: "ba-1",
   ownerOrgId: "org-1",
   fundingSource: "WALLET",
-  walletBalance: 0,
+  walletBalancePaise: 0,
   currency: "INR",
-  creditLimit: 1_00_000,
+  creditLimitPaise: 1_00_000,
   minBalancePaise: null,
 };
 
@@ -110,8 +110,8 @@ beforeEach(() => {
 
 describe("tenant billing-account PATCH", () => {
   it.each([
-    ["raise", { creditLimit: 2_00_000 }, "CREDIT_LIMIT_PLATFORM_ONLY"],
-    ["remove", { creditLimit: null }, "CREDIT_LIMIT_PLATFORM_ONLY"],
+    ["raise", { creditLimitPaise: 2_00_000 }, "CREDIT_LIMIT_PLATFORM_ONLY"],
+    ["remove", { creditLimitPaise: null }, "CREDIT_LIMIT_PLATFORM_ONLY"],
     [
       "switch to INVOICE",
       { fundingSource: "INVOICE" },
@@ -125,11 +125,14 @@ describe("tenant billing-account PATCH", () => {
   });
 
   it("lets a tenant lower its credit limit", async () => {
-    const res = await patchAccount(req({ creditLimit: 50_000 }), orgParams);
+    const res = await patchAccount(
+      req({ creditLimitPaise: 50_000 }),
+      orgParams,
+    );
     expect(res.status).toBe(200);
     expect(tx.billingAccount.updateMany).toHaveBeenCalledWith({
-      where: { id: "ba-1", creditLimit: 1_00_000 },
-      data: { creditLimit: 50_000 },
+      where: { id: "ba-1", creditLimitPaise: 1_00_000 },
+      data: { creditLimitPaise: 50_000 },
     });
   });
 });
@@ -168,7 +171,7 @@ describe("admin billing-account door", () => {
   it("writes the account and an OpsActionLog row in one transaction", async () => {
     const res = await adminPatchAccount(
       req({
-        creditLimit: null,
+        creditLimitPaise: null,
         fundingSource: "INVOICE",
         reason: "signed MSA with net-60",
       }),
@@ -185,13 +188,13 @@ describe("admin billing-account door", () => {
       where: {
         id: "ba-1",
         fundingSource: "WALLET",
-        walletBalance: 0,
-        creditLimit: 1_00_000,
+        walletBalancePaise: 0,
+        creditLimitPaise: 1_00_000,
       },
       data: {
         fundingSource: "INVOICE",
-        walletBalance: null,
-        creditLimit: null,
+        walletBalancePaise: null,
+        creditLimitPaise: null,
       },
     });
     expect(tx.opsActionLog.create).toHaveBeenCalledWith(
@@ -208,7 +211,7 @@ describe("admin billing-account door", () => {
 });
 
 it.each([
-  ["tenant", () => patchAccount(req({ creditLimit: 50_000 }), orgParams)],
+  ["tenant", () => patchAccount(req({ creditLimitPaise: 50_000 }), orgParams)],
   [
     "admin",
     () =>
