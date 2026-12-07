@@ -16,7 +16,7 @@
  *   Profile files (avatar, display image, cover, intro video, certificate
  *   files, verification documents, departing plans' materials) → deleted;
  *   see ./profile-files.ts
- *   ConsulteeProfile.goals → NULL (#1598 P4-P0-05)
+ *   LearnerProfile.goals → NULL
  *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
  *
  *   BetterAuth Session + Account rows → hard-deleted (forces sign-out
@@ -1209,7 +1209,7 @@ export async function scrubUser(
 
     // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
     // notes and consultation request notes are what they wrote about themselves.
-    await tx.consulteeProfile.updateMany({
+    await tx.learnerProfile.updateMany({
       where: { userId },
       data: { goals: null },
     });

@@ -1,11 +1,11 @@
 /**
- * Lazy-create a `ConsulteeProfile` for the given user and link it via
+ * Lazy-create a `LearnerProfile` for the given user and link it via
  * `user.consulteeProfileId`. Idempotent: safe to call on every booking /
  * invite-accept / onboarding step — if the profile already exists, this
  * returns the existing id without writing.
  *
  * Before this helper, the BetterAuth `user.create.after` hook force-
- * created a ConsulteeProfile for every signup (see lib/auth.ts). That
+ * created a LearnerProfile for every signup (see lib/auth.ts). That
  * meant pure org-operators (UserRole.ORG_WORKSPACE) and consultants dragged
  * around a dangling consumer profile they never used. We now create on
  * first consumer action instead.
@@ -15,7 +15,7 @@
  * the same atomic unit (booking + profile creation either both commit
  * or neither do).
  *
- * A racing create is safe: `ConsulteeProfile.userId` is unique, so the loser's
+ * A racing create is safe: `LearnerProfile.userId` is unique, so the loser's
  * upsert takes the `update: {}` branch and returns the same id.
  */
 
@@ -26,7 +26,7 @@ export async function ensureConsulteeProfile(
   userId: string,
 ): Promise<string> {
   // The common case, a linked profile, is one joined read and no write.
-  const existing = await db.consulteeProfile.findUnique({
+  const existing = await db.learnerProfile.findUnique({
     where: { userId },
     relationLoadStrategy: "join",
     select: { id: true, user: { select: { consulteeProfileId: true } } },
@@ -35,7 +35,7 @@ export async function ensureConsulteeProfile(
     return existing.id;
   }
 
-  const profile = await db.consulteeProfile.upsert({
+  const profile = await db.learnerProfile.upsert({
     where: { userId },
     create: { userId },
     update: {},

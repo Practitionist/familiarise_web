@@ -59,7 +59,7 @@ model User {
   // Relations
   consultantProfile     ConsultantProfile?
   consultantProfileId   String?              @unique
-  consulteeProfile      ConsulteeProfile?
+  consulteeProfile      LearnerProfile?
   consulteeProfileId    String?              @unique
   staffProfile          StaffProfile?
   staffProfileId        String?              @unique
@@ -1472,7 +1472,7 @@ model Membership {
 
   // Profile FKs (at most one set, depending on role + org capability).
   consulteeProfileId String?
-  consulteeProfile   ConsulteeProfile? @relation("ConsulteeMembership", fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  consulteeProfile   LearnerProfile? @relation("ConsulteeMembership", fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   consultantProfileId String?
   consultantProfile   ConsultantProfile? @relation("ConsultantMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -3508,7 +3508,7 @@ model ConsultantReview {
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
-  consulteeProfile   ConsulteeProfile @relation(fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  consulteeProfile   LearnerProfile @relation(fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consulteeProfileId String
 
   // #705 — PROVENANCE, not subject. The review is about the consultant and
@@ -3646,7 +3646,7 @@ model ConsultantReviewRevision {
   @@index([reviewId, supersededAt])
 }
 
-model ConsulteeProfile {
+model LearnerProfile {
   id                String  @id @default(uuid())
   aboutMe           String? @db.Text
   preferredLanguage String?
@@ -3681,6 +3681,7 @@ model ConsulteeProfile {
 
   @@index([userId])
   @@index([careerStage])
+  @@map("ConsulteeProfile")
 }
 
 model StaffProfile {
@@ -3720,7 +3721,7 @@ model AdminProfile {
 /// org, and surfaced to the UI via user.orgWorkspaceProfileId. The
 /// "Personal Dashboard" link in the org sidebar resolves here first
 /// (priority order: orgWorkspace > consultant > consultee), so an org-owner
-/// no longer gets routed into the consumer ConsulteeProfile surface by
+/// no longer gets routed into the consumer LearnerProfile surface by
 /// default.
 model OrgWorkspaceProfile {
   id String @id @default(uuid())
@@ -3903,7 +3904,7 @@ model Education {
   activities        String?
   description       String? @db.Text
 
-  // Consolidated to User level (was ConsultantProfile/ConsulteeProfile)
+  // Consolidated to User level (was ConsultantProfile/LearnerProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
 
@@ -4075,7 +4076,7 @@ model Consultation {
   consultationPlanId String
 
   status                AppointmentStatus   @default(PENDING) @map("requestStatus")
-  requestedBy           ConsulteeProfile    @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  requestedBy           LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
   requestedById         String
   requestedAt           DateTime            @default(now()) @db.Timestamptz
   requestNotes          String?
@@ -4238,7 +4239,7 @@ model Subscription {
   schedulingTimezone       String    @default("Asia/Kolkata")
 
   status             AppointmentStatus   @default(PENDING) @map("requestStatus")
-  requestedBy        ConsulteeProfile    @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  requestedBy        LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
   requestedById      String
   requestedAt        DateTime            @default(now()) @db.Timestamptz
   requestNotes       String?
@@ -4383,7 +4384,7 @@ model Trial {
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
-  consulteeProfile   ConsulteeProfile @relation(fields: [consulteeProfileId], references: [id])
+  consulteeProfile   LearnerProfile @relation(fields: [consulteeProfileId], references: [id])
   consulteeProfileId String
 
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id])

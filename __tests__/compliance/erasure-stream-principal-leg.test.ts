@@ -75,7 +75,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findFirst: jest.fn(async () => null),
   },
-  consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  learnerProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
   trial: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     count: jest.fn(async () => 0),

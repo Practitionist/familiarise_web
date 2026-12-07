@@ -144,7 +144,7 @@ async function run() {
           status: true,
           cancellationNotes: true,
           cancelledAt: true,
-          // requestedBy is the ConsulteeProfile; the login + Payment.userId
+          // requestedBy is the LearnerProfile; the login + Payment.userId
           // need the underlying User.
           requestedBy: {
             select: { user: { select: { id: true, email: true } } },

@@ -44,7 +44,7 @@ export default async function PaymentsPage({
   // needs the profile row to find whose payments to read.
   let userId = access.userId;
   if (access.isInspecting) {
-    const profile = await prisma.consulteeProfile.findUnique({
+    const profile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     });

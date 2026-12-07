@@ -13,7 +13,7 @@
  * `consultantProfileId` null forever.
  *
  * Behavior:
- *   - LEARNER → ensure ConsulteeProfile (lazy-create if missing); clear
+ *   - LEARNER → ensure LearnerProfile (lazy-create if missing); clear
  *     `consultantProfileId`; default `payoutRecipient = SELF`.
  *   - EXPERT  → ensure ConsultantProfile (lazy-create with the "General"
  *     placeholder domain + WEEKLY schedule, mirroring the existing

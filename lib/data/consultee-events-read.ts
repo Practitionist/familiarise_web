@@ -130,7 +130,7 @@ export async function readConsulteeEvents(
   scope: Scope,
 ): Promise<TConsulteeEventsResponse> {
   // Get the userId from the consultee profile to match slot membership
-  const consulteeProfile = await prisma.consulteeProfile.findUnique({
+  const consulteeProfile = await prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   });
