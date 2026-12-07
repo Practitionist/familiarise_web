@@ -248,7 +248,7 @@ export function assertQuoteUnchanged(
 
 /**
  * A moved quote whose key already holds a SUCCEEDED or PENDING refund (a double-click) answers that refund
- * as a replay would; with none, the refusal stands. Read only: a FAILED key is left for the writer to release.
+ * as a replay would; with none, or a FAILED or CANCELLED one, the refusal stands. Read only: the writer releases keys.
  */
 export async function refundUnderKeyOr(
   err: unknown,
