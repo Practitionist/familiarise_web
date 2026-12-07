@@ -27,6 +27,7 @@ import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
+import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
 // PROJECT is reserved in the Prisma enum for v2 project-billing; the
 // API layer rejects it so callers can't quietly land a BillingAccount
@@ -49,6 +50,7 @@ const PatchBodySchema = z
     currency: CurrencySchema.optional(),
     fundingSource: FundingSourceSchema.optional(),
     creditLimitPaise: z.coerce.number().int().min(0).nullable().optional(),
+    creditLimit: RetiredCreditLimitKeySchema,
     minBalancePaise: z.coerce.number().int().min(0).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, {

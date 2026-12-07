@@ -241,16 +241,38 @@ describe("admin billing-account door, approving a proposal stored under the old 
       }),
     );
   });
-
-  it("a live request still has to name creditLimitPaise", async () => {
-    const res = await adminPatchAccount(
-      req({ creditLimit: 5_00_000, reason: "signed MSA with net-60" }),
-      orgParams,
-    );
-    expect(res.status).toBe(400);
-    expect((await res.json()).code).toBe("NOTHING_TO_CHANGE");
-  });
 });
+
+it.each([
+  [
+    "admin",
+    () =>
+      adminPatchAccount(
+        req({
+          creditLimit: 5_00_000,
+          fundingSource: "INVOICE",
+          reason: "signed MSA with net-60",
+        }),
+        orgParams,
+      ),
+  ],
+  [
+    "tenant",
+    () =>
+      patchAccount(
+        req({ creditLimit: 50_000, billingEmail: "ap@acme.test" }),
+        orgParams,
+      ),
+  ],
+])(
+  "%s live request naming the old creditLimit key is refused",
+  async (_door, call) => {
+    const res = await call();
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toMatch(/creditLimitPaise/);
+    expect(tx.billingAccount.updateMany).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["tenant", () => patchAccount(req({ creditLimitPaise: 50_000 }), orgParams)],

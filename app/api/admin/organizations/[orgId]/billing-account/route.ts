@@ -16,12 +16,14 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
 import { assertVerifiedDomainOrThrow } from "@/lib/enterprise/governance";
+import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
 export const PATCH = withOpsAction(
   "invoices.manage",
   "billing-account.update",
   {
     creditLimitPaise: z.number().int().min(0).nullable().optional(),
+    creditLimit: RetiredCreditLimitKeySchema,
     fundingSource: z.literal("INVOICE").optional(),
   },
   {
