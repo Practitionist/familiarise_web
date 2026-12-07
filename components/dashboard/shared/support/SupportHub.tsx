@@ -96,7 +96,13 @@ export function byRelevantOccurrence(
 export function SupportHub({
   requestsBase,
   appointmentsHref,
-}: Readonly<{ requestsBase: string; appointmentsHref?: string }>) {
+  extraAction,
+}: Readonly<{
+  requestsBase: string;
+  appointmentsHref?: string;
+  /** Rendered last in the action row (the personal page's Guided help). */
+  extraAction?: ReactNode;
+}>) {
   const { data: session } = useSession();
   const list = useListParams<"context" | "status">({
     filterKeys: ["context", "status"],
@@ -270,6 +276,7 @@ export function SupportHub({
             Get help with an appointment
           </Button>
         )}
+        {extraAction}
       </div>
       {pickAppointment && (
         <section

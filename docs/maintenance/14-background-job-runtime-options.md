@@ -1226,7 +1226,7 @@ The table lists the repository locations that this page's claims rest on.
 
 The layered view of the same evidence, with the compatibility rules and eleven coherent stacks, is [the layer matrix](./15-job-runtime-layer-matrix.md), the target architecture proposal is [page 17](./17-target-architecture-and-roadmap.md), and the job machinery and portability analysis is [page 16](./16-job-machinery-and-portability.md).
 
-The longer research this page draws on is in [scale path research](../infrastructure/01-scale-path-research.md), [system-design pictures](../infrastructure/07-job-runtime-system-designs.md) and [runtime strategy review](../infrastructure/02-runtime-strategy-review.md). Agents read the short versions in `.claude/skills/maintenance/references/job-runtime-options.md` and `.claude/skills/deployment/netlify/job-runtime-options.md`.
+The longer research this page draws on is in [scale path research](../infrastructure/01-scale-path-research.md), [system-design pictures](../infrastructure/07-job-runtime-system-designs.md) and [runtime strategy review](../infrastructure/02-runtime-strategy-review.md). Agents read the short versions in `.claude/skills/jobs/references/job-runtime-options.md` and `.claude/skills/deployment/netlify/job-runtime-options.md`.
 
 ## Related issues
 
