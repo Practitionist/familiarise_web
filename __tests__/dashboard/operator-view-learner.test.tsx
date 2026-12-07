@@ -50,7 +50,7 @@ import {
 } from "../../lib/dashboard/operator-view";
 
 /** What `/api/user/consultees/[id]` answers STAFF: the public-field select. */
-type StaffProfileRead = Prisma.ConsulteeProfileGetPayload<{
+type StaffProfileRead = Prisma.LearnerProfileGetPayload<{
   select: {
     id: true;
     userId: true;

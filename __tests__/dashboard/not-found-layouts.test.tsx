@@ -33,7 +33,7 @@ jest.mock("@/lib/prisma", () => ({
     consultantProfile: {
       findUnique: (args: unknown) => mockConsultantProfile(args),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: (args: unknown) => mockConsulteeProfile(args),
     },
     membership: { count: () => mockWorkspaceCount() },

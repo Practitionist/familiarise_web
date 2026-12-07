@@ -119,9 +119,9 @@ erDiagram
     Payment }o--o| Appointment : "links to"
     Payment }o--|| User : "belongs to"
 
-    Consultation }o--|| ConsulteeProfile : "requested by"
-    Subscription }o--|| ConsulteeProfile : "requested by"
-    Trial }o--|| ConsulteeProfile : "requested by"
+    Consultation }o--|| LearnerProfile : "requested by"
+    Subscription }o--|| LearnerProfile : "requested by"
+    Trial }o--|| LearnerProfile : "requested by"
     Trial }o--o| Subscription : "converts to"
 
 

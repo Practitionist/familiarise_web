@@ -37,7 +37,7 @@ const mockTrial = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
+    learnerProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     trial: { findUnique: (...a: unknown[]) => mockTrial(...a) },
   },
 }));

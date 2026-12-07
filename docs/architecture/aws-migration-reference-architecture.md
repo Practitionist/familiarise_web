@@ -207,7 +207,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │                                             │   │                                        │ │
 │  │  "public" schema (Spring Data JPA):         │   │  • Session cache                      │ │
 │  │    User, ConsultantProfile,                 │   │  • Rate limiting counters              │ │
-│  │    ConsulteeProfile, StaffProfile,          │   │  • Slot lock (distributed locking)     │ │
+│  │    LearnerProfile, StaffProfile,          │   │  • Slot lock (distributed locking)     │ │
 │  │    AdminProfile, Organization,              │   │  • API response cache                  │ │
 │  │    OrgMember, Consultation,                 │   │  • Consultant availability cache       │ │
 │  │    Subscription, Payment, Payout,           │   │  • User online presence                │ │

@@ -81,7 +81,7 @@ export async function revalidateInsideLock(
       include: {
         consulteeProfile: true,
         // For the self-booking guard below. A user may hold both profiles —
-        // ConsultantProfile and ConsulteeProfile are independent 1:1s and
+        // ConsultantProfile and LearnerProfile are independent 1:1s and
         // deliberately not mutually exclusive (ADR 18, and the roles doc says
         // so outright), which is exactly what makes the guard necessary.
         consultantProfile: { select: { id: true } },

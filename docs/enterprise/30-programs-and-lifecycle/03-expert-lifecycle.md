@@ -62,7 +62,7 @@ fixed.
 
 Two facts trip up new readers: there is **no org-side "approve" step** (the
 membership is `ACTIVE` the instant the invite is accepted), and the review that
-*does* gate visibility is **platform** verification of the underlying
+_does_ gate visibility is **platform** verification of the underlying
 `ConsultantProfile`, not anything the org does. So the journey has two
 independent axes — org membership status, and platform verification status —
 plus the settlement fork that decides whose books an earning lands on:
@@ -186,7 +186,7 @@ at the API (`409 ROLE_TRANSITION_BLOCKED`, see
    existing row (sets `status = REMOVED`, retains the row for audit).
 2. `POST /api/organizations/[orgId]/invitations` with the new role.
 3. The user accepts the invite. A fresh Membership lands with the
-   right profile FKs — `ConsulteeProfile` for LEARNER (lazy-created on
+   right profile FKs — `LearnerProfile` for LEARNER (lazy-created on
    accept) or the user's existing `ConsultantProfile` for EXPERT
    (`NOT_A_CONSULTANT` if they have none yet — they onboard as a
    consultant first). Audit rows show the

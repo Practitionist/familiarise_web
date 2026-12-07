@@ -238,7 +238,7 @@ flowchart TD
     I -->|No| K[Remains COMPLETED]
 ```
 
-**Data model**: `Trial` links to `ConsulteeProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
+**Data model**: `Trial` links to `LearnerProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
 
 For full details see [09-trials.md](./09-trials.md).
 

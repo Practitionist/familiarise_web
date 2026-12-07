@@ -45,7 +45,7 @@ export async function GET(
     }
 
     // Fetch consultee profile to get their userId
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const consulteeProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { id: true, userId: true },
     });

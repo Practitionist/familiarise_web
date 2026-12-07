@@ -36,7 +36,7 @@ Key characteristics:
 | `id`                        | `String` (cuid)    | auto     | Primary key                                                                 |
 | `status`                    | `TrialStatus`      | none     | Written at request: `SCHEDULED` (free) or `AWAITING_PAYMENT` (paid)         |
 | `notes`                     | `String?` (Text)   | null     | Consultee's questions or goals for the trial                                |
-| `consulteeProfileId`        | `String`           | required | FK to ConsulteeProfile                                                      |
+| `consulteeProfileId`        | `String`           | required | FK to LearnerProfile                                                        |
 | `consultantProfileId`       | `String`           | required | FK to ConsultantProfile                                                     |
 | `subscriptionPlanId`        | `String`           | required | FK to SubscriptionPlan (must have trial enabled)                            |
 | `agreedPricePaise`          | `BigInt?`          | null     | Trial price agreed at request; null reads the plan (rows before the column) |

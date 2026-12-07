@@ -92,7 +92,7 @@ describe("fall-through 2 — the consultee events read", () => {
     jest.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        consulteeProfile: {
+        learnerProfile: {
           findUnique: jest.fn(async () => ({ userId: USER })),
         },
         consultation: { findMany },
