@@ -38,7 +38,7 @@ function toPaymentInput(
     legs: "legs" in p ? p.legs : undefined,
     refunds: p.refunds,
     amountPaise: p.amountPaise,
-    taxAmount: p.taxAmount,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     createdAt: p.createdAt,
     expiresAt: "expiresAt" in p ? p.expiresAt : null,

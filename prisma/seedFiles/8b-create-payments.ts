@@ -154,7 +154,7 @@ export async function createPayments(users: UserWithProfiles[]) {
       const paymentData: Prisma.PaymentCreateInput = {
         user: { connect: { id: userId } },
         amountPaise: finalAmount,
-        originalAmount: amount,
+        originalAmountPaise: amount,
         // INR, like every real payment. This used to pick a random foreign
         // currency, which is why 386 of 397 seeded payments were non-INR while
         // no plan has ever been priced in anything but INR. Dashboards then

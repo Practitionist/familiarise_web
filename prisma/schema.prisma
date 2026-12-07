@@ -6368,8 +6368,8 @@ enum Platform {
 model Payment {
   id                   String         @id @default(uuid())
   amountPaise          BigInt         @map("amount") // final amount charged to gateway (after discounts + tax - credits)
-  originalAmount       BigInt // in paise — original plan price before discounts/credits/tax (for earnings)
-  taxAmount            BigInt         @default(0) // in paise — GST amount charged
+  originalAmountPaise  BigInt         @map("originalAmount") // original plan price before discounts/credits/tax (for earnings)
+  taxAmountPaise       BigInt         @default(0) @map("taxAmount") // GST amount charged
   currency             Currency       @default(INR)
   description          String?
   receiptUrl           String?

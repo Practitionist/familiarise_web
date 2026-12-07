@@ -543,7 +543,7 @@ async function eventAttendeesByRail(
         userId: true,
         paymentIntent: true,
         amountPaise: true,
-        originalAmount: true,
+        originalAmountPaise: true,
       },
     }),
     prisma.appointmentParticipant.findMany({
@@ -568,7 +568,7 @@ async function eventAttendeesByRail(
       isPriceFreePayment({
         paymentIntent: p.paymentIntent,
         amountPaise: Number(p.amountPaise),
-        listPricePaise: Number(p.originalAmount),
+        listPricePaise: Number(p.originalAmountPaise),
       })
     )
       continue;

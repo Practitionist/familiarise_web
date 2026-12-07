@@ -69,7 +69,7 @@ export async function readBookingOps(
             select: {
               paymentIntent: true,
               amountPaise: true,
-              originalAmount: true,
+              originalAmountPaise: true,
             },
           },
         },
@@ -135,7 +135,7 @@ export async function readBookingOps(
         isPriceFreePayment({
           paymentIntent: seat.payment.paymentIntent,
           amountPaise: Number(seat.payment.amountPaise),
-          listPricePaise: Number(seat.payment.originalAmount),
+          listPricePaise: Number(seat.payment.originalAmountPaise),
         });
       const conduct = conductStanding.has(seat.user.id);
       if (!seat.removedByUserId && !conduct) {

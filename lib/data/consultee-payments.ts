@@ -56,8 +56,8 @@ export interface ConsulteePaymentRefund {
 export interface ConsulteePaymentRow {
   id: string;
   amountPaise: number;
-  originalAmount: number;
-  taxAmount: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   currency: string;
   /** The raw `PaymentStatus`; the words a row shows come from the presentation. */
   status: string;
@@ -366,7 +366,7 @@ function toPaymentInput(
     legs: p.legs,
     refunds: p.refunds,
     amountPaise: p.amountPaise,
-    taxAmount: p.taxAmount,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
@@ -420,8 +420,8 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   return {
     id: p.id,
     amountPaise: p.amountPaise,
-    originalAmount: p.originalAmount,
-    taxAmount: p.taxAmount,
+    originalAmountPaise: p.originalAmountPaise,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     status: p.paymentStatus,
     paymentMethod: p.paymentMethod,

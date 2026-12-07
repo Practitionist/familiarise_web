@@ -219,7 +219,7 @@ function subscriptionSessionPrice(
     sessionsTotal: number | null;
     subscriptionPlan: { totalSessions: number; price: number } | null;
   },
-  orgPayment: { amountPaise: number; originalAmount: number | null },
+  orgPayment: { amountPaise: number; originalAmountPaise: number | null },
 ): SubscriptionSessionPrice {
   const totalPlanSessions = Math.max(
     1,
@@ -227,7 +227,8 @@ function subscriptionSessionPrice(
       subscription.subscriptionPlan?.totalSessions ??
       1,
   );
-  const basePaymentAmount = orgPayment.originalAmount ?? orgPayment.amountPaise;
+  const basePaymentAmount =
+    orgPayment.originalAmountPaise ?? orgPayment.amountPaise;
   let unitPaise = Math.round(basePaymentAmount / totalPlanSessions);
   const planPricePaise = subscription.subscriptionPlan?.price ?? 0;
   if (unitPaise <= 0 && planPricePaise > 0) {
@@ -243,7 +244,7 @@ async function settleSubscriptionAllocationOverage(params: {
   orgPayment: {
     id: string;
     amountPaise: number;
-    originalAmount?: number | null;
+    originalAmountPaise?: number | null;
     currency?: Prisma.PaymentCreateInput["currency"] | null;
     organizationId: string | null;
     paymentGateway?: Prisma.PaymentCreateInput["paymentGateway"] | null;

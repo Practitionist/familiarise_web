@@ -51,7 +51,7 @@ const planTitleSelect = { select: { title: true } } as const;
 interface QuoteFreshnessInput {
   paymentStatus: PaymentStatus;
   amountPaise: number;
-  originalAmount: number;
+  originalAmountPaise: number;
   buyerCountry: string | null;
   /** The held order's take that funded promo: 0 on a host-org sale. */
   promoFeeBps: number;
@@ -147,7 +147,7 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
     return { currentTotalPaise: null, quoteStaleReason };
   }
   const rederived = await deriveCheckoutAmount({
-    basePaise: input.originalAmount,
+    basePaise: input.originalAmountPaise,
     buyerCountry: input.buyerCountry ?? "IN",
     gstRegime,
     serviceType: input.appointmentType
@@ -181,8 +181,8 @@ export async function readPendingCheckout(args: {
       id: true,
       paymentStatus: true,
       amountPaise: true,
-      originalAmount: true,
-      taxAmount: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       currency: true,
       buyerCountry: true,
       platformFeeBps: true,
@@ -248,8 +248,8 @@ export async function readPendingCheckout(args: {
   // amount = base − discount + GST − credits, so the discount is what is left.
   const discountPaise = Math.max(
     0,
-    payment.originalAmount +
-      payment.taxAmount -
+    payment.originalAmountPaise +
+      payment.taxAmountPaise -
       creditsPaise -
       payment.amountPaise,
   );
@@ -257,7 +257,7 @@ export async function readPendingCheckout(args: {
   const { currentTotalPaise, quoteStaleReason } = await resolveQuoteFreshness({
     paymentStatus: payment.paymentStatus,
     amountPaise: payment.amountPaise,
-    originalAmount: payment.originalAmount,
+    originalAmountPaise: payment.originalAmountPaise,
     buyerCountry: payment.buyerCountry,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),
     welcomeDiscountPaise: payment.welcomeDiscountPaise,
@@ -280,10 +280,10 @@ export async function readPendingCheckout(args: {
       a?.trial?.subscriptionPlan?.title ??
       "Your booking",
     currency: payment.currency,
-    basePaise: payment.originalAmount,
+    basePaise: payment.originalAmountPaise,
     discountPaise,
     discountCode: payment.discountCode?.code ?? null,
-    taxPaise: payment.taxAmount,
+    taxPaise: payment.taxAmountPaise,
     creditsPaise,
     totalPaise: payment.amountPaise,
     currentTotalPaise,

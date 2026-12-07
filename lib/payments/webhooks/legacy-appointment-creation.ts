@@ -116,7 +116,7 @@ export async function createAppointmentFromWebhook(
         notes,
         consulteeProfileId,
         userId,
-        agreedPricePaise: payment.originalAmount,
+        agreedPricePaise: payment.originalAmountPaise,
       });
       break;
     case AppointmentsType.SUBSCRIPTION:

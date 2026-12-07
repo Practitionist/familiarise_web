@@ -121,9 +121,9 @@ export async function writeCheckoutPayment(
 
   const paymentData = {
     amountPaise: amount,
-    originalAmount,
+    originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
-    taxAmount: isOrgLicensedPayment ? 0 : taxAmount,
+    taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
     currency,
     paymentMethod: isOrgWalletPayment
       ? "WALLET"

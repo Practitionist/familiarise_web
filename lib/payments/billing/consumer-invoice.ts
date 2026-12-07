@@ -90,7 +90,7 @@ export interface ConsumerInvoiceTax {
 export function deriveConsumerInvoiceTax(params: {
   /** Tax-inclusive amount the buyer was charged, paise. */
   totalPaise: number;
-  /** The tax component of that amount, paise (`Payment.taxAmount`). */
+  /** The tax component of that amount, paise (`Payment.taxAmountPaise`). */
   taxAmountPaise: number;
   buyerStateCode: string | null;
   supplierStateCode: string | null;
@@ -270,7 +270,7 @@ export async function mintConsumerInvoice(
     select: {
       id: true,
       amountPaise: true,
-      taxAmount: true,
+      taxAmountPaise: true,
       currency: true,
       paymentStatus: true,
       deletedAt: true,
@@ -358,7 +358,7 @@ export async function mintConsumerInvoice(
 
   const tax = deriveConsumerInvoiceTax({
     totalPaise,
-    taxAmountPaise: payment.taxAmount,
+    taxAmountPaise: payment.taxAmountPaise,
     buyerStateCode,
     supplierStateCode,
     buyerCountry: payment.buyerCountry ?? "IN",

@@ -1085,7 +1085,7 @@ async function removeAttendee(
         select: {
           id: true,
           amountPaise: true,
-          originalAmount: true,
+          originalAmountPaise: true,
           paymentIntent: true,
           createdAt: true,
           ...REFUNDABLE_BALANCE_SELECT,
@@ -1097,7 +1097,7 @@ async function removeAttendee(
         !isPriceFreePayment({
           paymentIntent: seatPayment.paymentIntent,
           amountPaise: Number(seatPayment.amountPaise),
-          listPricePaise: Number(seatPayment.originalAmount),
+          listPricePaise: Number(seatPayment.originalAmountPaise),
         })
           ? seatPayment
           : null;

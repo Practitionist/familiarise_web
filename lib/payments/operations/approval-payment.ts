@@ -408,8 +408,8 @@ export async function createApprovalPaymentIntent(
         remintIntoPaymentId = existingPayment.id;
       } else if (
         existingPayment.amountPaise !== amount ||
-        existingPayment.originalAmount !== originalAmount ||
-        existingPayment.taxAmount !== taxAmount ||
+        existingPayment.originalAmountPaise !== originalAmount ||
+        existingPayment.taxAmountPaise !== taxAmount ||
         existingPayment.isInternational !== isInternational ||
         existingPayment.buyerCountry !== buyerCountry ||
         (existingPayment.gstRegime ?? gstRegime) !== gstRegime
@@ -627,8 +627,8 @@ async function createPreMintRow(
           // `amount` carries GST like checkout; `originalAmount` stays the list
           // price, which is what earnings read as the base.
           amountPaise: fields.amountPaise,
-          originalAmount: fields.originalAmount,
-          taxAmount: fields.taxAmount,
+          originalAmountPaise: fields.originalAmount,
+          taxAmountPaise: fields.taxAmount,
           buyerCountry: fields.buyerCountry,
           isInternational: fields.isInternational,
           gstRegime: fields.gstRegime,
@@ -703,8 +703,8 @@ async function claimRowForRemint(
         paymentStatus: PaymentStatus.PENDING,
         expiresAt: fields.holdExpiresAt,
         amountPaise: fields.amountPaise,
-        originalAmount: fields.originalAmount,
-        taxAmount: fields.taxAmount,
+        originalAmountPaise: fields.originalAmount,
+        taxAmountPaise: fields.taxAmount,
         buyerCountry: fields.buyerCountry,
         isInternational: fields.isInternational,
         gstRegime: fields.gstRegime,
@@ -1074,8 +1074,8 @@ export interface ExistingApprovalPayment {
   paymentGateway: PaymentGateway;
   amountPaise: number;
   /** The frozen pricing state; a live row is reused only when all of it matches. */
-  originalAmount: number;
-  taxAmount: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   isInternational: boolean;
   /** Place of supply on the invoice; two countries can carry one tax figure. */
   buyerCountry: string | null;
@@ -1130,8 +1130,8 @@ const EXISTING_PAYMENT_SELECT = {
   discountCodeId: true,
   paymentGateway: true,
   amountPaise: true,
-  originalAmount: true,
-  taxAmount: true,
+  originalAmountPaise: true,
+  taxAmountPaise: true,
   isInternational: true,
   buyerCountry: true,
   gstRegime: true,
@@ -1224,8 +1224,8 @@ export async function findExistingLivePayment(params: {
       discountCodeId: payment.discountCodeId,
       paymentGateway: payment.paymentGateway,
       amountPaise: payment.amountPaise,
-      originalAmount: payment.originalAmount,
-      taxAmount: payment.taxAmount,
+      originalAmountPaise: payment.originalAmountPaise,
+      taxAmountPaise: payment.taxAmountPaise,
       isInternational: payment.isInternational,
       buyerCountry: payment.buyerCountry,
       gstRegime: payment.gstRegime,
