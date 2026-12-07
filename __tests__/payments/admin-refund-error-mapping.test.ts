@@ -399,7 +399,7 @@ describe("the credits rail's door rule", () => {
     originalAmount: 50_000,
     refunds: [] as { amountPaise: number; status: string }[],
     disputes: [],
-    creditUsages: [] as { amount: number }[],
+    creditUsages: [] as { amountPaise: number }[],
     ...over,
   });
 
@@ -414,10 +414,10 @@ describe("the credits rail's door rule", () => {
       message: "This booking was already ended, so nothing is left to refund.",
     });
     expect(
-      refundDoorRefusal(credit({ creditUsages: [{ amount: 50_000 }] })),
+      refundDoorRefusal(credit({ creditUsages: [{ amountPaise: 50_000 }] })),
     ).toBeNull();
     expect(
-      refundDoorRefusal(credit({ creditUsages: [{ amount: 0 }] })),
+      refundDoorRefusal(credit({ creditUsages: [{ amountPaise: 0 }] })),
     ).toEqual({
       code: "ALREADY_FULLY_REFUNDED",
       message: "The credits behind this booking were already returned.",

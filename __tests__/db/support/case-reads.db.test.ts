@@ -377,18 +377,18 @@ it.each([
     await prisma.referralCredit.create({
       data: {
         userId,
-        amount: BigInt(30_000),
-        usedAmount: BigInt(stillUsed),
-        remainingAmount: BigInt(30_000 - stillUsed),
+        amountPaise: BigInt(30_000),
+        usedAmountPaise: BigInt(stillUsed),
+        remainingAmountPaise: BigInt(30_000 - stillUsed),
         source: "REFEREE_BONUS",
         state: "VESTED",
         vestedAt: new Date(),
         usages: {
           create: {
             paymentId: payment.id,
-            amount: BigInt(stillUsed),
-            originalAmount: BigInt(30_000),
-            restoredAmount: BigInt(30_000 - stillUsed),
+            amountPaise: BigInt(stillUsed),
+            originalAmountPaise: BigInt(30_000),
+            restoredAmountPaise: BigInt(30_000 - stillUsed),
           },
         },
       },

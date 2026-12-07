@@ -427,7 +427,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
   it("refuses a credit booking whose credit already all came back, but reverses a 100% discount that spent none", async () => {
     creditPayment({});
     tx.referralCreditUsage.aggregate.mockResolvedValueOnce({
-      _sum: { amount: 0 },
+      _sum: { amountPaise: 0 },
       _count: { _all: 1 },
     });
     await expect(
@@ -437,7 +437,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
 
     creditPayment({});
     tx.referralCreditUsage.aggregate.mockResolvedValueOnce({
-      _sum: { amount: null },
+      _sum: { amountPaise: null },
       _count: { _all: 0 },
     });
     await expect(
@@ -727,7 +727,7 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
     .mockResolvedValueOnce(seatPayment)
     .mockResolvedValueOnce(seatPayment);
   tx.referralCreditUsage.findMany.mockResolvedValue([
-    { amount: 118_000, originalAmount: 118_000 },
+    { amountPaise: 118_000, originalAmountPaise: 118_000 },
   ]);
   tx.appointmentParticipant.findFirst.mockResolvedValue({
     createdAt: start(-30),
@@ -816,7 +816,7 @@ it("returns the undelivered sessions of a cancelled credit-funded subscription",
     .mockResolvedValueOnce(subPayment)
     .mockResolvedValueOnce(subPayment);
   tx.referralCreditUsage.findMany.mockResolvedValue([
-    { amount: 120_000, originalAmount: 120_000 },
+    { amountPaise: 120_000, originalAmountPaise: 120_000 },
   ]);
   tx.appointment.findUnique.mockResolvedValue({
     subscription: {

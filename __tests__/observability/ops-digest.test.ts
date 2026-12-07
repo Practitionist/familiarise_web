@@ -118,7 +118,7 @@ const mockDb = {
     findFirst: jest.fn(async () => null),
   },
   referralCreditUsage: {
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
   streamRevocationRetry: {

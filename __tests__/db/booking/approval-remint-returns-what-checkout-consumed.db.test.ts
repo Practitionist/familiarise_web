@@ -91,9 +91,9 @@ async function seedApprovedCheckoutWithCredit(
   const credit = await prisma.referralCredit.create({
     data: {
       userId: consultee.userId,
-      amount: BigInt(CREDIT_PAISE),
-      usedAmount: BigInt(CREDIT_PAISE),
-      remainingAmount: BigInt(0),
+      amountPaise: BigInt(CREDIT_PAISE),
+      usedAmountPaise: BigInt(CREDIT_PAISE),
+      remainingAmountPaise: BigInt(0),
       source: "REFEREE_BONUS",
       state: "VESTED",
       vestedAt: new Date(),
@@ -106,8 +106,8 @@ async function seedApprovedCheckoutWithCredit(
     data: {
       creditId: credit.id,
       paymentId,
-      amount: BigInt(CREDIT_PAISE),
-      originalAmount: BigInt(CREDIT_PAISE),
+      amountPaise: BigInt(CREDIT_PAISE),
+      originalAmountPaise: BigInt(CREDIT_PAISE),
     },
   });
   // A PENDING order's use is still counted; a dead one gave it back when it ended.
@@ -170,14 +170,14 @@ const usesOf = async (codeId: string) =>
 async function creditBalance(creditId: string) {
   const credit = await prisma.referralCredit.findUniqueOrThrow({
     where: { id: creditId },
-    select: { remainingAmount: true, usedAmount: true },
+    select: { remainingAmountPaise: true, usedAmountPaise: true },
   });
   const usages = await prisma.referralCreditUsage.count({
     where: { creditId },
   });
   return {
-    remaining: Number(credit.remainingAmount),
-    used: Number(credit.usedAmount),
+    remaining: Number(credit.remainingAmountPaise),
+    used: Number(credit.usedAmountPaise),
     usages,
   };
 }

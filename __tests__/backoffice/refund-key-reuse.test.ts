@@ -93,7 +93,7 @@ jest.mock("../../lib/prisma", () => ({
                     ]
                   : [],
               disputes: [],
-              creditUsages: [{ amount: 5_000 }],
+              creditUsages: [{ amountPaise: 5_000 }],
               refundOwedKey: null,
               appointmentId: "appt-1",
               appointment: { classId: "class-1", subscriptionId: null },

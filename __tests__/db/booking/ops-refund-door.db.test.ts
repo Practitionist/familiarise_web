@@ -159,9 +159,9 @@ async function creditSeat(webinar: SeededWebinar, restored: boolean) {
   const credit = await prisma.referralCredit.create({
     data: {
       userId: buyer.userId,
-      amount: BigInt(50_000),
-      usedAmount: BigInt(restored ? 0 : 50_000),
-      remainingAmount: BigInt(restored ? 50_000 : 0),
+      amountPaise: BigInt(50_000),
+      usedAmountPaise: BigInt(restored ? 0 : 50_000),
+      remainingAmountPaise: BigInt(restored ? 50_000 : 0),
       source: "REFEREE_BONUS",
       state: "VESTED",
       vestedAt: new Date(),
@@ -172,9 +172,9 @@ async function creditSeat(webinar: SeededWebinar, restored: boolean) {
     data: {
       creditId: credit.id,
       paymentId: payment.id,
-      amount: BigInt(restored ? 0 : 50_000),
-      originalAmount: BigInt(50_000),
-      restoredAmount: BigInt(restored ? 50_000 : 0),
+      amountPaise: BigInt(restored ? 0 : 50_000),
+      originalAmountPaise: BigInt(50_000),
+      restoredAmountPaise: BigInt(restored ? 50_000 : 0),
     },
   });
   await seatEndedOrLive(webinar, buyer.userId, payment.id, restored);

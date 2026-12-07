@@ -160,7 +160,7 @@ describe("Referrals: a programme taking no new referrals", () => {
         customCode: null,
         totalReferrals: 0,
         successfulReferrals: 0,
-        totalEarned: 0,
+        totalEarnedPaise: 0,
         isActive: true,
         maxReferrals: 50,
       },

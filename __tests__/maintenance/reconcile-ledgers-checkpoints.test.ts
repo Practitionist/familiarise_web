@@ -48,7 +48,7 @@ const reads = Object.fromEntries(
       findMany: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
       groupBy: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
       aggregate: jest.fn(async (_args: unknown) => ({
-        _sum: { remainingAmount: 0 },
+        _sum: { remainingAmountPaise: 0 },
       })),
     },
   ]),

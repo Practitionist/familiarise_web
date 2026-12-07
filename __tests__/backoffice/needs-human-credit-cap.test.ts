@@ -57,7 +57,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     refund: { findMany: async () => [] },
     referralCreditUsage: {
-      findMany: async () => [{ paymentId: "pay-open", amount: 59_000 }],
+      findMany: async () => [{ paymentId: "pay-open", amountPaise: 59_000 }],
     },
     payment: { findMany: async () => [] },
     // No decided dispute is waiting for its figure.

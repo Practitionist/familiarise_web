@@ -55,4 +55,33 @@ describe("#780 money-boundary extension drift", () => {
     expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
     expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
   });
+
+  it("names the referral money fields ...Paise on the unchanged columns", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    const mapped: Record<string, string[]> = {
+      ReferralCode: ["referrerReward", "refereeReward", "totalEarned"],
+      Referral: ["referrerRewardAmount", "refereeRewardAmount"],
+      ReferralCredit: ["amount", "usedAmount", "remainingAmount"],
+      ReferralCreditUsage: ["amount", "originalAmount", "restoredAmount"],
+    };
+    for (const [model, columns] of Object.entries(mapped)) {
+      for (const column of columns) {
+        expect(body(model)).toMatch(
+          new RegExp(
+            `^\\s*${column}Paise\\s+BigInt\\??.*@map\\("${column}"\\)`,
+            "m",
+          ),
+        );
+        expect(body(model)).not.toMatch(
+          new RegExp(`^\\s*${column}\\s+BigInt`, "m"),
+        );
+      }
+    }
+    expect(client).toMatch(
+      /referralCredit:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/,
+    );
+  });
 });

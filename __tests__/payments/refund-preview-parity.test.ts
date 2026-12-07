@@ -620,7 +620,7 @@ beforeEach(() => {
     { id: "slot-2" },
   ]);
   txStub.rescheduleRequest.findMany.mockResolvedValue([]);
-  mockCreditUsage.mockResolvedValue({ _sum: { amount: 50_000 } });
+  mockCreditUsage.mockResolvedValue({ _sum: { amountPaise: 50_000 } });
   mockPaymentFindMany.mockResolvedValue([]);
   mockPaymentFindFirst.mockResolvedValue({
     currency: "INR",
@@ -1207,7 +1207,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
   });
 
   it("a plan paid by a 100% discount has no credit to return: no review, tranches held", async () => {
-    mockCreditUsage.mockResolvedValue({ _sum: { amount: null } });
+    mockCreditUsage.mockResolvedValue({ _sum: { amountPaise: null } });
     const events = jest.requireMock("../../lib/enterprise/system-events") as {
       recordSystemEvent: jest.Mock;
     };

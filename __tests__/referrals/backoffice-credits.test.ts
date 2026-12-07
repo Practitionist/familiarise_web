@@ -116,9 +116,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
         {
           id: "rc_1",
           userId: "u_1",
-          amount: 50000,
-          usedAmount: 20000,
-          remainingAmount: 30000,
+          amountPaise: 50000,
+          usedAmountPaise: 20000,
+          remainingAmountPaise: 30000,
           currency: "INR",
           source: "REFERRAL_BONUS",
           referralId: "ref_1",
@@ -141,9 +141,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
             {
               id: "rcu_1",
               paymentId: "pay_1",
-              amount: 20000,
-              originalAmount: 20000,
-              restoredAmount: 0,
+              amountPaise: 20000,
+              originalAmountPaise: 20000,
+              restoredAmountPaise: 0,
               createdAt: new Date("2026-04-02T00:00:00.000Z"),
             },
           ],
@@ -167,7 +167,7 @@ describe("#1839 — Backoffice Referral Credits API", () => {
               { source: "REFERRAL_BONUS" },
               expect.objectContaining({
                 reversedAt: null,
-                remainingAmount: { gt: 0 },
+                remainingAmountPaise: { gt: 0 },
               }),
             ]),
           }),
@@ -239,9 +239,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       mockReferralCreditCreate.mockResolvedValue({
         id: "rc_new",
         userId: "u_1",
-        amount: 50000,
-        usedAmount: 0,
-        remainingAmount: 50000,
+        amountPaise: 50000,
+        usedAmountPaise: 0,
+        remainingAmountPaise: 50000,
         currency: "INR",
         source: "COMPENSATION",
         idempotencyKey: "idem_ticket_101",
@@ -276,9 +276,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
         expect.objectContaining({
           data: expect.objectContaining({
             userId: "u_1",
-            amount: 50000,
-            usedAmount: 0,
-            remainingAmount: 50000,
+            amountPaise: 50000,
+            usedAmountPaise: 0,
+            remainingAmountPaise: 50000,
             currency: "INR",
             source: "COMPENSATION",
             idempotencyKey: "idem_ticket_101",
@@ -360,9 +360,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       const existingMatchingCredit = {
         id: "rc_existing",
         userId: "u_1",
-        amount: 50000,
-        usedAmount: 0,
-        remainingAmount: 50000,
+        amountPaise: 50000,
+        usedAmountPaise: 0,
+        remainingAmountPaise: 50000,
         currency: "INR",
         source: "MANUAL",
         expiresAt: null,
@@ -452,7 +452,7 @@ describe("#1839 — Backoffice Referral Credits API", () => {
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
           ...existingMatchingCredit,
-          amount: 99000,
+          amountPaise: 99000,
         });
       mockReferralCreditCreate.mockRejectedValueOnce({
         code: "P2002",
@@ -502,13 +502,13 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       expect(mockReferralCreditUpdateMany).not.toHaveBeenCalled();
     });
 
-    it("reverses unused balance via CAS updateMany while preserving usedAmount to satisfy referral_credit_balance_consistent", async () => {
+    it("reverses unused balance via CAS updateMany while preserving usedAmountPaise to satisfy referral_credit_balance_consistent", async () => {
       mockReferralCreditFindUnique.mockResolvedValue({
         id: "rc_1",
         userId: "u_1",
-        amount: 50000,
-        usedAmount: 20000,
-        remainingAmount: 30000,
+        amountPaise: 50000,
+        usedAmountPaise: 20000,
+        remainingAmountPaise: 30000,
         currency: "INR",
         reversedAt: null,
         state: "VESTED",
@@ -518,9 +518,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       mockReferralCreditFindUniqueOrThrow.mockResolvedValue({
         id: "rc_1",
         userId: "u_1",
-        amount: 20000,
-        usedAmount: 20000,
-        remainingAmount: 0,
+        amountPaise: 20000,
+        usedAmountPaise: 20000,
+        remainingAmountPaise: 0,
         currency: "INR",
         reversedAt: new Date("2026-04-10T00:00:00.000Z"),
         reversedBy: "admin_1",
@@ -552,12 +552,12 @@ describe("#1839 — Backoffice Referral Credits API", () => {
             id: "rc_1",
             reversedAt: null,
             state: "VESTED",
-            usedAmount: 20000,
-            remainingAmount: 30000,
+            usedAmountPaise: 20000,
+            remainingAmountPaise: 30000,
           },
           data: expect.objectContaining({
-            amount: 20000,
-            remainingAmount: 0,
+            amountPaise: 20000,
+            remainingAmountPaise: 0,
             reversedBy: "admin_1",
             reversedReason: "Clawback of unused promotional portion",
             reversedAt: expect.any(Date),
@@ -576,9 +576,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       mockReferralCreditFindUnique.mockResolvedValueOnce({
         id: "rc_already",
         userId: "u_1",
-        amount: 0,
-        usedAmount: 0,
-        remainingAmount: 0,
+        amountPaise: 0,
+        usedAmountPaise: 0,
+        remainingAmountPaise: 0,
         reversedAt: new Date("2026-04-05T00:00:00.000Z"),
       });
 
@@ -601,9 +601,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       mockReferralCreditFindUnique.mockResolvedValueOnce({
         id: "rc_exhausted",
         userId: "u_1",
-        amount: 50000,
-        usedAmount: 50000,
-        remainingAmount: 0,
+        amountPaise: 50000,
+        usedAmountPaise: 50000,
+        remainingAmountPaise: 0,
         reversedAt: null,
       });
 
@@ -627,9 +627,9 @@ describe("#1839 — Backoffice Referral Credits API", () => {
       mockReferralCreditFindUnique.mockResolvedValueOnce({
         id: "rc_race",
         userId: "u_1",
-        amount: 50000,
-        usedAmount: 10000,
-        remainingAmount: 40000,
+        amountPaise: 50000,
+        usedAmountPaise: 10000,
+        remainingAmountPaise: 40000,
         reversedAt: null,
       });
       mockReferralCreditUpdateMany.mockResolvedValueOnce({ count: 0 });

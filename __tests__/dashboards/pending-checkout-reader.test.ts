@@ -77,7 +77,7 @@ const ROWS: Array<Record<string, unknown>> = [
     amount: 6800,
     appointmentId: "apt-4",
     creditUsages: [
-      { amount: 5000, credit: { state: "VESTED", expiresAt: null } },
+      { amountPaise: 5000, credit: { state: "VESTED", expiresAt: null } },
     ],
     legs: [{ amountPaise: 5000 }],
   }),
@@ -87,7 +87,7 @@ const ROWS: Array<Record<string, unknown>> = [
     appointmentId: "apt-5",
     creditUsages: [
       {
-        amount: 5000,
+        amountPaise: 5000,
         credit: {
           state: "VESTED",
           expiresAt: new Date("2020-01-01T00:00:00Z"),
