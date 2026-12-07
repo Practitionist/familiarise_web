@@ -5,7 +5,10 @@
  */
 export const BATCH_KINDS_EXTRA = "failureKinds";
 
-/** A failure's kind: its text without uuids, long hex ids and numbers. */
+/**
+ * A failure's kind: its text without uuids, long hex ids and numbers. An
+ * HTTP error status (400 to 599) is kept, so a 503 and a 401 are two kinds.
+ */
 export function failureKind(text: string): string {
   return text
     .replace(
@@ -13,5 +16,5 @@ export function failureKind(text: string): string {
       "#",
     )
     .replace(/\b[0-9a-f]{8,}\b/gi, "#")
-    .replace(/\d+/g, "#");
+    .replace(/\d+/g, (digits) => (/^[45]\d\d$/.test(digits) ? digits : "#"));
 }

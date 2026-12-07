@@ -330,14 +330,10 @@ async function retryRefundsOwed(
       result.owed.settled += 1;
     } else if (outcome.kind === "failed") {
       result.owed.failed += 1;
-      // A permanent failure already paged once through its stuck alert; the
-      // attempt count is the row's memory, so only a first failed drive pages.
+      // A permanent failure already paged once through its stuck alert. Other
+      // doors drive owed refunds too, so the attempt count says nothing about paging.
       if (!outcome.permanent) {
-        failures.push({
-          id: marker.paymentId,
-          error: outcome.error,
-          isNew: (marker.attempts ?? 0) === 0,
-        });
+        failures.push({ id: marker.paymentId, error: outcome.error });
       }
       if (outcome.stuck) result.owed.stuck.push(marker.paymentId);
     }

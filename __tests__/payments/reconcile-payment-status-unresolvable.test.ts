@@ -951,21 +951,20 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
   });
 
   it("pages a closed order's refund failure once across three ticks and counts the two repeats", async () => {
-    const findings: Array<{ context: unknown }> = [];
+    const findings: Array<{ correlationId: string }> = [];
     recordSystemEvent.mockImplementation(
-      async (event: { context: unknown }) => {
-        findings.push({ context: event.context });
+      async (event: { correlationId: string }) => {
+        findings.push(event);
       },
     );
     (prisma.systemEvent.findMany as jest.Mock).mockImplementation(
       async () => findings,
     );
     const lateCapturePages = () =>
-      (Sentry.captureException as jest.Mock).mock.calls.filter(
-        ([, ctx]) => ctx?.tags?.op === "reconcile-payment-status",
-      ).length +
-      mockCaptureMessage.mock.calls.filter(([message]) =>
-        String(message).includes("late capture"),
+      mockCaptureMessage.mock.calls.filter(
+        ([message]) =>
+          String(message).includes("late capture") ||
+          String(message).includes("failing in a new way"),
       ).length;
 
     const runs = [];

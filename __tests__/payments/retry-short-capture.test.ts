@@ -12,7 +12,7 @@ const mockPaymentFindMany = jest.fn();
 const mockPaymentFindUnique = jest.fn();
 const mockLedgerEntryFindMany = jest.fn();
 /** The standing-finding rows recorded so far; the ledger a fresh process reads. */
-const mockFindingRows: Array<{ context: unknown }> = [];
+const mockFindingRows: Array<{ correlationId: string }> = [];
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -46,6 +46,7 @@ jest.mock("@/lib/enterprise/system-events", () => ({
 }));
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
@@ -60,7 +61,7 @@ jest.mock("@/lib/trials/cancellation", () => ({
 
 import { retryAutoRefunds } from "@/scripts/payments/retry-auto-refunds";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { reportSentryError } from "@/lib/observability/report";
+import { reportSentryMessage } from "@/lib/observability/report";
 
 const parked = {
   id: "pay-short",
@@ -127,10 +128,10 @@ describe("auto-refund retry of a short capture", () => {
 describe("a refund row that keeps failing", () => {
   it("pages its failure once across three ticks and counts the two repeats", async () => {
     mockFindingRows.length = 0;
-    (reportSentryError as jest.Mock).mockClear();
+    (reportSentryMessage as jest.Mock).mockClear();
     (recordSystemEvent as jest.Mock).mockImplementation(
-      async (event: { context: unknown }) => {
-        mockFindingRows.push({ context: event.context });
+      async (event: { correlationId: string }) => {
+        mockFindingRows.push(event);
       },
     );
     mockLedgerEntryFindMany.mockRejectedValue(
@@ -149,7 +150,7 @@ describe("a refund row that keeps failing", () => {
     ];
 
     expect(runs.map((r) => r.errors)).toEqual([1, 1, 1]);
-    expect(reportSentryError).toHaveBeenCalledTimes(1);
+    expect(reportSentryMessage).toHaveBeenCalledTimes(1);
     expect(runs.map((r) => r.repeatFailures)).toEqual([0, 1, 1]);
     expect(runs.reduce((sum, r) => sum + (r.repeatFailures ?? 0), 0)).toBe(2);
   });

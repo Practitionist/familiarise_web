@@ -317,6 +317,7 @@ jest.mock("../../lib/enterprise/system-events", () => ({
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
@@ -1156,6 +1157,28 @@ describe("a hand refund during the backoff", () => {
 });
 
 describe("retry-auto-refunds: the owed cohort", () => {
+  it("pages an owed refund's first failure in this sweep even when another door already counted an attempt", async () => {
+    seat("p1", 10_000);
+    marker("p1", 4_000);
+    // The expiry job drove it once, counted the attempt and paged nothing.
+    mockRows.get("p1")!.refundOwedAttempts = 1;
+    mockRefundBookingPayment.mockRejectedValue(new Error("gateway 503"));
+    const report = jest.requireMock("../../lib/observability/report") as {
+      reportSentryError: jest.Mock;
+      reportSentryMessage: jest.Mock;
+    };
+    report.reportSentryError.mockClear();
+    report.reportSentryMessage.mockClear();
+
+    await retryAutoRefunds();
+
+    const pages = [
+      ...report.reportSentryError.mock.calls,
+      ...report.reportSentryMessage.mock.calls,
+    ].filter(([, opts]) => String(opts?.op).startsWith("retry-auto-refunds"));
+    expect(pages).toHaveLength(1);
+  });
+
   it("starts a settled trial refund's earnings hold", async () => {
     seat("t1", 0, "free_abc");
     Object.assign(mockRows.get("t1")!, {
