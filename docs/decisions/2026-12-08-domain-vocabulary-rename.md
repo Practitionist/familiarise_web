@@ -27,9 +27,9 @@ The order of the words is newsletter, consultee, subscription, consultant. The n
 
 Each renamed model and enum carries `@@map("<old name>")`, and each renamed field carries `@map("<old column>")` where a column name changes. The database does not change: a schema-to-schema `prisma migrate diff` between `dev` and the branch prints an empty migration, so no migration and no `db push` ships with a word. Sidecar SQL in `prisma/sql/`, `$queryRaw` strings and the `@@map` strings keep the old names, because the shared database still has them. At the cutover to versioned migrations the maps are removed and the baseline is written with the real names. No snake_case is introduced.
 
-### Wire keys and routes are renamed end to end
+### Wire keys move with their schema fields; URLs wait for the sweep
 
-A JSON key or route path that carries an old word is renamed in the same pull request as the Prisma field or model it mirrors, with its route, its zod schema or hand-written type and every caller. There is no alias and no redirect, the same rule as rename B. Each pull request posts an old-to-new table for the mobile repository in its body. URLs are not redirected: the platform is pre-launch. Word 2 is the one exception to "the same pull request": its pull requests rename each surface where the compiler forces it, so a wire key follows its Prisma field (relation keys in pull request 2, `consulteeProfileId` keys in pull request 3, role values in pull request 4), and route paths and URLs wait for the post-cutover sweep described below.
+For every word, a JSON or query key that mirrors a Prisma field, enum value or model is renamed in the same pull request as that schema-visible name, with its zod schema or hand-written type and every caller; where one word spans several pull requests, each key moves with its own field. URL paths and route params (`consulteeId`, `/dashboard/consultee/...`) are not schema-visible and wait for the post-cutover sweep. There is no alias and no redirect, the same rule as rename B, and URLs are not redirected: the platform is pre-launch. Each pull request posts an old-to-new table for the mobile repository in its body.
 
 ### Vendor ids are renamed and re-synced by the owner
 
