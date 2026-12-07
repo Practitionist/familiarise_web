@@ -55,7 +55,7 @@ describe("invitation-accept guards", () => {
 // smoke owns; these pins stop the gates from drifting between surfaces).
 // Rule: identity creation requires the user's OWN action. Invitation
 // accept is the user's consenting click, so LEARNER lazy-creates the
-// lightweight ConsulteeProfile there (lib/auth.ts sanctions exactly this)
+// lightweight LearnerProfile there (lib/auth.ts sanctions exactly this)
 // while EXPERT stays strict. There is no admin direct-add any more (#1846).
 describe("who-is-acting identity gates (#819)", () => {
   // __dirname-relative so the pins survive jest being invoked from any cwd.
@@ -80,7 +80,7 @@ describe("who-is-acting identity gates (#819)", () => {
     expect(src).toContain('existing?.status === "ERASED"');
   });
 
-  it("accepting as LEARNER lazy-creates and links the ConsulteeProfile", async () => {
+  it("accepting as LEARNER lazy-creates and links the LearnerProfile", async () => {
     expect(read("app/api/organizations/invitations/accept/route.ts")).toContain(
       "applyMembershipRoleEffects(tx",
     );
@@ -89,7 +89,7 @@ describe("who-is-acting identity gates (#819)", () => {
     const updateMany = jest.fn(async () => ({ count: 1 }));
     const tx = {
       // No profile yet: the joined read misses, so the helper creates and links one.
-      consulteeProfile: { findUnique: jest.fn(async () => null), upsert },
+      learnerProfile: { findUnique: jest.fn(async () => null), upsert },
       user: { updateMany },
     } as unknown as PrismaLike;
 

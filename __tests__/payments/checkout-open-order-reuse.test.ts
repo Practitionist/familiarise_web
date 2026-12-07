@@ -415,7 +415,7 @@ beforeEach(() => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     bookingStatusHistory: { createMany: jest.fn(async () => ({ count: 1 })) },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     payment: {

@@ -104,7 +104,7 @@ async function seat(
   status: ParticipantStatus = "CONFIRMED",
 ) {
   const { userId } = await seedUser("CONSULTEE");
-  await prisma.consulteeProfile.create({ data: { userId } });
+  await prisma.learnerProfile.create({ data: { userId } });
   await prisma.appointmentParticipant.create({
     data: { appointmentId, userId, role: "CONSULTEE", status },
   });

@@ -1,6 +1,6 @@
 # ADR: The domain vocabulary rename (rename C): one name per concept in the schema, the code and the wire, with the database names kept until the cutover
 
-- **Status**: Accepted (owner decisions 2026-12-07). Built one word at a time; word 1 (the newsletter list) is the first pull request, and each later word flips its own section when it merges.
+- **Status**: Accepted (owner decisions 2026-12-07). Built one word at a time; word 1 (the newsletter list) was the first pull request, and each later word fills its own section when it merges. Word 2 (the learner) is split into four pull requests by Prisma surface.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
 - **Related**: issue #3034 (the vocabulary rename); issue #3265 (the infrastructure tracker); issue #3156 (the mobile repository, which reads our JSON); `docs/decisions/2026-12-07-money-fields-paise-suffix.md` (rename B, whose mechanism this record reuses); `prisma/AGENTS.md`
@@ -16,7 +16,7 @@ Several models carry names from an older product. The schema says `Subscription`
 | Old name                             | New name                                                    | Notes                                         |
 | ------------------------------------ | ----------------------------------------------------------- | --------------------------------------------- |
 | `NewsletterSubscriber` and its enums | `NewsletterMailingListMember`, with `…Status` and `…Source` | Word 1. Built in this pull request.           |
-| `ConsulteeProfile`                   | `LearnerProfile`                                            | Word 2.                                       |
+| `ConsulteeProfile`                   | `LearnerProfile`                                            | Word 2, in four pull requests.                |
 | `Subscription`                       | `Mentorship`, `MentorshipPlan`, `MentorshipContent`         | Word 3.                                       |
 | `ConsultantX` (nine models)          | `ExpertX`                                                   | Word 4.                                       |
 | `UserRole` and `MemberRole`          | `PlatformRole` and `OrgRole`                                | Inside rename C, with no change in behaviour. |
@@ -61,6 +61,35 @@ No vendor-facing identifier contains the word. The newsletter sends through the 
 ### Copy
 
 The back-office page still says "Subscribers" for the people on the list, because that is the plain word for them. The model name is the only place the new word is required.
+
+## Word 2: the learner
+
+Word 2 renames `ConsulteeProfile` to `LearnerProfile` and every other name that means a consultee. It touches about 1,400 files and 8,000 occurrences, so the owner split it by Prisma surface into four pull requests. Each is compiler-atomic and green on its own; they do not stack, and each branches from `dev` after the one before merged.
+
+| Pull request | Surface                                                                                                                                                                                                                               | State |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names                                                         | Built |
+| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile`, `Trial.consulteeProfile` become `learnerProfile`, and the session's `consulteeProfileId` becomes `learnerProfileId` | Next  |
+| 3            | The foreign-key fields: `consulteeProfileId` and `consulteeId` become `learnerProfileId` and `learnerId`, each with `@map` to the old column                                                                                          | After |
+| 4            | Everything else: the `CONSULTEE` role values, URLs and route segments (no redirect), components, functions, constants, file and folder names, vendor names, copy and the remaining docs                                               | Last  |
+
+### Pull request 1: what changed
+
+| Kind                          | Old                                                                                | New                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Model (table kept by `@@map`) | `ConsulteeProfile` (table `"ConsulteeProfile"`)                                    | `LearnerProfile`                                                  |
+| Prisma accessor               | `prisma.consulteeProfile`, `tx.consulteeProfile`, `db.consulteeProfile`            | `prisma.learnerProfile`, `tx.learnerProfile`, `db.learnerProfile` |
+| Generated types               | `Prisma.ConsulteeProfileGetPayload`, the model type imported from `@prisma/client` | `Prisma.LearnerProfileGetPayload`, `LearnerProfile`               |
+
+Relation fields, foreign keys, the session, the role values, URLs and every JSON or query key keep their names, so nothing on the wire changes in this pull request. The relation fields keep the type `LearnerProfile`, so a reader sees `consulteeProfile: LearnerProfile` until pull request 2.
+
+### What stays old on purpose
+
+The database. Every sidecar, `$queryRaw` string and migration fixture that spells `"ConsulteeProfile"` keeps the old table name, because the shared database still has it.
+
+### Wire keys, vendor ids and copy
+
+None change in pull request 1. The interface already says "Learner" for the role, and no vendor-facing id carries the model name.
 
 ## Alternatives not chosen
 

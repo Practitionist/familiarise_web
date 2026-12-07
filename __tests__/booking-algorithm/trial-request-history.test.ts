@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => {
     },
     subscriptionPlan: { findUnique: jest.fn() },
     consultantProfile: { findUnique: jest.fn(async () => null) },
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     membership: { findFirst: jest.fn() },
   };
   // The create runs in the booking transaction.
@@ -176,7 +176,7 @@ beforeEach(() => {
       user: { id: "expert-1", name: "Expert" },
     },
   });
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
     id: CONSULTEE,
     user: { id: "user-1", name: "Learner", email: "l@x.com", image: null },
   });

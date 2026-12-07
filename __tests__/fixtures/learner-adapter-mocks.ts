@@ -45,7 +45,7 @@ export function learnerListPrismaModule(): object {
     __esModule: true,
     default: {
       appointment: { findMany: () => Promise.resolve([]) },
-      consulteeProfile: {
+      learnerProfile: {
         findUnique: () => Promise.resolve({ userId: "u-l" }),
       },
       consultation: { findMany: find("consultation") },

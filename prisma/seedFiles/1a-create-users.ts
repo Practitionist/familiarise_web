@@ -6,7 +6,7 @@ import {
   CareerStage,
   ConsultantProfile,
   ConsultantVerificationStatus,
-  ConsulteeProfile,
+  LearnerProfile,
   Gender,
   Prisma,
   ScheduleType,
@@ -52,7 +52,7 @@ const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 export type UserWithProfiles = User & {
   consultantProfile?: ConsultantProfile | null;
-  consulteeProfile?: ConsulteeProfile | null;
+  consulteeProfile?: LearnerProfile | null;
   staffProfile?: StaffProfile | null;
   adminProfile?: AdminProfile | null;
 };

@@ -21,7 +21,7 @@ export default async function PaymentDetailPage({
 }: Readonly<PageProps>) {
   const { consulteeId, paymentId } = await params;
   await requirePersonalProfileAccess("consultee", consulteeId);
-  const profile = await prisma.consulteeProfile.findUnique({
+  const profile = await prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   });

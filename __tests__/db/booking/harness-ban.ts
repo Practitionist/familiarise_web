@@ -11,7 +11,7 @@ export async function banLearner(userId: string) {
       where: { userId },
       select: { id: true },
     }),
-    prisma.consulteeProfile.findFirst({
+    prisma.learnerProfile.findFirst({
       where: { userId },
       select: { id: true },
     }),

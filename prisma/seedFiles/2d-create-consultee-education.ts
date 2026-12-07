@@ -23,7 +23,7 @@ export async function createConsulteeEducation(
       let currentEndYear = new Date().getFullYear();
 
       // Adjust based on career stage
-      const profile = await prisma.consulteeProfile.findUnique({
+      const profile = await prisma.learnerProfile.findUnique({
         where: { id: consultee.consulteeProfile.id },
       });
 

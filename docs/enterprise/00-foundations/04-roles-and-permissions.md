@@ -487,7 +487,7 @@ Learner and Expert roles. Remove the member and re-invite them with
 the new role instead."_
 
 The two roles wire the user up to different profile models
-(`ConsulteeProfile` vs `ConsultantProfile`) and different earnings
+(`LearnerProfile` vs `ConsultantProfile`) and different earnings
 flows, so flipping them in place would leave stale FKs. Removing +
 re-inviting forces a fresh Membership row with the right profile
 links and a clean audit trail. The pre-Arch-4 "apply to deliver"
@@ -499,7 +499,7 @@ rule; those columns are gone (see `expert-lifecycle`).
 
 Confusion recurs here because three layers share vocabulary, so this
 section records the model and the decision explicitly. The platform
-profiles (`ConsultantProfile`, `ConsulteeProfile`) are global, per-User
+profiles (`ConsultantProfile`, `LearnerProfile`) are global, per-User
 identities and are **not** mutually exclusive: one person can both
 deliver and consume on the platform, and each profile is unique per
 user. The workspace roles are the `MemberRole` enum on `Membership`,
@@ -517,7 +517,7 @@ at all. The following table states what is allowed across those layers.
 
 A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `UserRole` is a single nullable scalar on `User` holding one of CONSULTANT, CONSULTEE, ADMIN, STAFF or ORG_WORKSPACE, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `MemberRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `UserRole` names. A user whose `UserRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
 
-Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `ConsulteeProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
+Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `LearnerProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
 
 One consequence of that openness needed its own guard. Because the two profiles are independent, a member can hold a `ConsultantProfile` with plans of their own while holding a LEARNER membership in a sponsoring organization, and nothing about that combination is blocked or should be. What must be blocked is the specific act it enables: booking one's own plan. The same-org EXPERT/LEARNER rule in the table above does not reach it, because that rule governs a single `Membership` row and this needs no EXPERT membership at all — only a consultee profile and a plan. Left unguarded, a sponsored member could book their own session against the organization's credit pool and route the sponsor's money into their own payout account. `revalidateInsideLock` in `lib/payments/checkout/revalidate.ts` therefore refuses any checkout where the plan's owning `ConsultantProfile` is the booking user's own, under the same distributed lock that enforces the ADR 18 panel and exclusivity checks, and for every funding path rather than only the sponsored ones.
 
@@ -532,7 +532,7 @@ change into EXPERT through the members PATCH refuses with
 `NOT_A_CONSULTANT` when the person has no expert profile yet, because an
 org admin's click must never mint a platform identity for somebody else.
 Invitation accept is the user's own consenting click, so it lazy-creates
-the lightweight `ConsulteeProfile` for LEARNER (this is one of the
+the lightweight `LearnerProfile` for LEARNER (this is one of the
 sanctioned creation points named in `lib/auth.ts`) but still refuses
 EXPERT when no `ConsultantProfile` exists, because a consultant identity
 carries domain, rate, verification, and payout prerequisites that no

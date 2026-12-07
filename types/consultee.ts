@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 /**
- * Represents a ConsulteeProfile with specific included relations.
+ * Represents a LearnerProfile with specific included relations.
  * This type uses Prisma's generated types to ensure type safety and consistency with the database schema.
  *
  * @typedef {Object} TConsulteeProfile
@@ -11,7 +11,7 @@ import { Prisma } from "@prisma/client";
  * @property {Object[]} occurrences - Appointment slots booked by the consultee.
  * @property {Object[]} consultantReviews - Reviews given by the consultee to consultants.
  */
-export type TConsulteeProfile = Prisma.ConsulteeProfileGetPayload<{
+export type TConsulteeProfile = Prisma.LearnerProfileGetPayload<{
   include: {
     user: true;
     consultationRequests: true;
@@ -21,8 +21,8 @@ export type TConsulteeProfile = Prisma.ConsulteeProfileGetPayload<{
   };
 }>;
 
-// By using Prisma.ConsulteeProfileGetPayload, we ensure that the type
-// exactly matches what Prisma will return when querying a ConsulteeProfile
+// By using Prisma.LearnerProfileGetPayload, we ensure that the type
+// exactly matches what Prisma will return when querying a LearnerProfile
 // with these specific relations included. This helps prevent type mismatches
 // and provides better autocomplete and type checking in our application.
 
@@ -31,7 +31,7 @@ export type TConsulteeProfile = Prisma.ConsulteeProfileGetPayload<{
  * Includes the user's education and work experience relations that the base
  * TConsulteeProfile omits.
  */
-export type TConsulteeProfileWithBackground = Prisma.ConsulteeProfileGetPayload<{
+export type TConsulteeProfileWithBackground = Prisma.LearnerProfileGetPayload<{
   include: {
     user: {
       include: {

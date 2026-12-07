@@ -32,7 +32,7 @@ export default async function RebookAppointmentPage({
 }: Readonly<PageProps>) {
   const { consulteeId, appointmentId } = await params;
   await requirePersonalProfileAccess("consultee", consulteeId);
-  const profile = await prisma.consulteeProfile.findUnique({
+  const profile = await prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   });

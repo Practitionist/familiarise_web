@@ -87,7 +87,7 @@ export async function calculateAmountAndValidate(
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
-    // Lazy-create ConsulteeProfile if this is the user's first
+    // Lazy-create LearnerProfile if this is the user's first
     // consumer action. ORG_WORKSPACE / CONSULTANT users who also book
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
@@ -181,7 +181,7 @@ export async function calculateAmountAndValidate(
           validatedData.endsAt,
         );
 
-        // #1463 — the buyer's User id, not their ConsulteeProfile id: the
+        // The buyer's User id, not their LearnerProfile id: the
         // duplicate-hold step compares it to `Payment.userId`.
         await validateSlotAvailability(
           tx,
@@ -216,7 +216,7 @@ export async function calculateAmountAndValidate(
 
         assertPlanPurchasable(plan, "This subscription");
 
-        // #1463 — the buyer's User id; see the consultation arm above.
+        // The buyer's User id; see the consultation arm above.
         await validateSlotAvailability(
           tx,
           validatedData,
