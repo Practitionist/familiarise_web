@@ -239,7 +239,7 @@ single Prisma transaction that:
    they're schema-only and inert in v1 (see
    [hierarchy](06-hierarchy.md)).
 3. If `canSponsor=true`, creates the `BillingAccount` with the chosen
-   `fundingSource`. `walletBalance = 0` is set when the source is
+   `fundingSource`. `walletBalancePaise = 0` is set when the source is
    `WALLET`, and `null` otherwise.
 4. Creates an `OWNER` `Membership` row.
 5. Upserts an `OrgWorkspaceProfile` for the creator (one row per user who

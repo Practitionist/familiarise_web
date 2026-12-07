@@ -151,7 +151,7 @@ export async function GET(request: NextRequest) {
     if (maxPrice !== undefined) priceRange.lte = maxPrice;
     if (priceRange.gte !== undefined || priceRange.lte !== undefined) {
       const planInRange = {
-        some: { price: priceRange, ...oneOnOnePlanDiscoverableWhere() },
+        some: { pricePaise: priceRange, ...oneOnOnePlanDiscoverableWhere() },
       };
       conditions.push({
         OR: [

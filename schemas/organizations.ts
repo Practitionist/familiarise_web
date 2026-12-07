@@ -13,6 +13,14 @@
 
 import { z } from "zod";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
+
+/** The credit limit's old body key: refused, so a stale client never has its limit silently dropped. */
+export const RetiredCreditLimitKeySchema = z
+  .undefined({
+    message:
+      "Send the credit limit as creditLimitPaise (paise; null = unlimited).",
+  })
+  .optional();
 import {
   HostInvitableMemberRoleSchema,
   MemberRoleSchema,

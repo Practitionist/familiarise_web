@@ -3,7 +3,7 @@ import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { ConsultationPlanSchema } from "@/schemas/plans";
+import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import {
   claimPlanTerms,
@@ -137,7 +137,8 @@ export async function PUT(
     const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult = ConsultationPlanSchema.partial().safeParse(body);
+    const validationResult =
+      ConsultationPlanBodySchema.partial().safeParse(body);
     if (!validationResult.success) {
       return NextResponse.json(
         { error: "Validation failed", details: validationResult.error.issues },
@@ -149,20 +150,20 @@ export async function PUT(
 
     // Only an edit that changes the stored price or length is held to the floor.
     const storedTerms = {
-      price: existingPlan.price,
+      pricePaise: existingPlan.pricePaise,
       durationInHours: existingPlan.durationInHours,
     };
     const { terms, changed } = editedTerms(storedTerms, {
-      price:
-        validatedData.price === undefined
+      pricePaise:
+        validatedData.pricePaise === undefined
           ? undefined
-          : Math.round(validatedData.price),
+          : Math.round(validatedData.pricePaise),
       durationInHours: validatedData.durationInHours,
     });
     if (changed) {
       assertPlanPriceWithinBounds({
         kind: "SESSION",
-        pricePaise: terms.price,
+        pricePaise: terms.pricePaise,
         durationInHours: terms.durationInHours,
       });
     }
@@ -178,7 +179,7 @@ export async function PUT(
 
     const consultationPlan = await prisma.$transaction(async (tx) => {
       // Requests made before the column keep the price they were made at.
-      if (terms.price !== storedTerms.price) {
+      if (terms.pricePaise !== storedTerms.pricePaise) {
         await freezeConsultationPrice(tx, consultationPlanId);
       }
       // Save only against the price and length this edit was validated on.
@@ -194,9 +195,9 @@ export async function PUT(
           title: validatedData.title,
           description: validatedData.description,
           durationInHours: validatedData.durationInHours,
-          price:
-            validatedData.price !== undefined
-              ? Math.round(validatedData.price)
+          pricePaise:
+            validatedData.pricePaise !== undefined
+              ? Math.round(validatedData.pricePaise)
               : undefined,
           priceCurrency: validatedData.priceCurrency,
           language: validatedData.language,

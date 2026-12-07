@@ -204,7 +204,7 @@ const floorPatch = () =>
     new NextRequest("http://test/api/admin/trial-pricing", {
       method: "PATCH",
       body: JSON.stringify({
-        minTrialPriceInPaise: 9_900,
+        minTrialPricePaise: 9_900,
         reason: "Raise the floor for launch",
       }),
     }),

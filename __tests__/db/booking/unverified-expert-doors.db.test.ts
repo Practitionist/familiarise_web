@@ -178,7 +178,7 @@ async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
   return prisma.subscriptionPlan.create({
     data: {
       title: "Trial plan",
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -186,7 +186,7 @@ async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
       totalSessions: 4,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(trialPricePaise),
+      trialPricePaise: BigInt(trialPricePaise),
     },
   });
 }
@@ -235,7 +235,7 @@ async function postRequest(
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Requestable consultation",
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },
@@ -353,7 +353,7 @@ describe("an expert who is not verified takes no new booking", () => {
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Direct consultation",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: host.consultantProfileId,
         durationInHours: 1,
       },
@@ -443,7 +443,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
       const plan = await prisma.consultationPlan.create({
         data: {
           title: "Direct consultation",
-          price: BigInt(price),
+          pricePaise: BigInt(price),
           consultantProfileId: host.consultantProfileId,
           durationInHours: 1,
         },

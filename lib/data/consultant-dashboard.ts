@@ -337,7 +337,7 @@ const appointmentSelect = {
           id: true,
           title: true,
           trialDurationMinutes: true,
-          trialPriceInPaise: true,
+          trialPricePaise: true,
         },
       },
       consulteeProfile: {

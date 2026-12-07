@@ -42,7 +42,7 @@ type EntryWhere = {
 
 async function makeWorld(topUpPaise: number) {
   const txns: Txn[] = [];
-  const account = { walletBalance: 0 as number | null, ownerOrgId: ORG };
+  const account = { walletBalancePaise: 0 as number | null, ownerOrgId: ORG };
   const tx = {
     ...memLedgerJournals(txns),
     ledgerEntry: {
@@ -74,10 +74,11 @@ async function makeWorld(topUpPaise: number) {
         async ({
           data,
         }: {
-          data: { walletBalance: { increment: number } };
+          data: { walletBalancePaise: { increment: number } };
         }) => {
-          account.walletBalance =
-            (account.walletBalance ?? 0) + data.walletBalance.increment;
+          account.walletBalancePaise =
+            (account.walletBalancePaise ?? 0) +
+            data.walletBalancePaise.increment;
           return { ...account, currency: "INR" };
         },
       ),
@@ -146,7 +147,7 @@ describe("a top-up settles the org's open receivable first", () => {
       balanceAfter: 75_000,
       receivableSettledPaise: 25_000,
     });
-    expect(world.account.walletBalance).toBe(75_000);
+    expect(world.account.walletBalancePaise).toBe(75_000);
     expect(world.net(WALLET)).toBe(75_000);
     expect(world.net(RECEIVABLE)).toBe(-40_000);
   });
@@ -178,7 +179,7 @@ describe("a top-up settles the org's open receivable first", () => {
     const result = await world.confirm();
 
     expect(result.receivableSettledPaise).toBe(20_000);
-    expect(world.account.walletBalance).toBe(0);
+    expect(world.account.walletBalancePaise).toBe(0);
     expect(world.net(WALLET)).toBe(0);
     expect(world.net(RECEIVABLE)).toBe(-45_000);
   });

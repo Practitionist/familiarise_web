@@ -23,7 +23,7 @@ export interface PlanFaqPayload {
 export interface CreateWebinarPayload {
   title: string;
   description?: string;
-  price: number;
+  pricePaise: number;
   priceCurrency?: string;
   durationInHours: number;
   maxParticipants: number;
@@ -48,7 +48,7 @@ export interface CreateWebinarPayload {
 export interface CreateClassPayload {
   title: string;
   description: string;
-  price: number;
+  pricePaise: number;
   priceCurrency?: string;
   durationInMonths: number;
   sessionsPerWeek: number;

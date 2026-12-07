@@ -1,11 +1,11 @@
 /**
  * Wallet balance helpers. The wallet is a prepaid liability we owe an org,
- * cached on `BillingAccount.walletBalance` and authoritatively recorded in
+ * cached on `BillingAccount.walletBalancePaise` and authoritatively recorded in
  * the double-entry journal (the org's WALLET LedgerAccount). #772 B3 removed
  * the old per-row WalletEntry log; balance movements ARE journal postings.
  *
  * Atomicity: the `walletDebit` helper uses a raw SQL
- *   `UPDATE ... WHERE walletBalance >= :amount`
+ *   `UPDATE ... WHERE "walletBalance" >= :amount`
  * conditional update to prevent overdraft under concurrent transactions —
  * the same pattern the old seat-helpers.ts used for acquireSeat.
  *
@@ -16,7 +16,7 @@
  *   3. Webhook calls `confirmTopUp(providerOrderId, providerPaymentId)`.
  *   4. `confirmTopUp` atomically: flips the WalletTopUp PENDING → CONFIRMED
  *      (idempotent claim), settles the org's open shortfall receivable first,
- *      bumps walletBalance by the rest, and posts one txn (Dr GATEWAY_CLEARING /
+ *      bumps walletBalancePaise by the rest, and posts one txn (Dr GATEWAY_CLEARING /
  *      Cr ORG_RECEIVABLE / Cr WALLET) — all in one transaction.
  *
  * Booking debit flow (at checkout):
@@ -69,7 +69,7 @@ export class WalletInsufficientFundsError extends Error {
 }
 
 /**
- * #1459 — a `walletBalance` of NULL means "no cached balance was ever written",
+ * A `walletBalancePaise` of NULL means "no cached balance was ever written",
  * not "zero", and arithmetic against it yields NULL rather than the new figure.
  * Only the still-NULL row matches, so this is a no-op on every account that
  * already carries a number and cannot clobber a concurrent writer's value. The
@@ -81,8 +81,8 @@ async function seedNullWalletBalance(
   billingAccountId: string,
 ): Promise<void> {
   await tx.billingAccount.updateMany({
-    where: { id: billingAccountId, walletBalance: null },
-    data: { walletBalance: 0 },
+    where: { id: billingAccountId, walletBalancePaise: null },
+    data: { walletBalancePaise: 0 },
   });
 }
 
@@ -94,14 +94,14 @@ async function seedNullWalletBalance(
  */
 function readCachedBalance(
   billingAccountId: string,
-  acct: { walletBalance: number | null },
+  acct: { walletBalancePaise: number | null },
 ): number {
-  if (acct.walletBalance === null) {
+  if (acct.walletBalancePaise === null) {
     throw new Error(
       `Billing account ${billingAccountId} still has a NULL cached wallet balance after the mutation`,
     );
   }
-  return acct.walletBalance;
+  return acct.walletBalancePaise;
 }
 
 /**
@@ -136,9 +136,9 @@ export async function walletDebit(
   const updated = await tx.billingAccount.updateMany({
     where: {
       id: params.billingAccountId,
-      walletBalance: { gte: params.amountPaise },
+      walletBalancePaise: { gte: params.amountPaise },
     },
-    data: { walletBalance: { decrement: params.amountPaise } },
+    data: { walletBalancePaise: { decrement: params.amountPaise } },
   });
   if (updated.count === 0) {
     throw new WalletInsufficientFundsError(
@@ -148,7 +148,7 @@ export async function walletDebit(
   }
   const acct = await tx.billingAccount.findUniqueOrThrow({
     where: { id: params.billingAccountId },
-    select: { walletBalance: true, ownerOrgId: true },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
   // Every caller must post the matching Dr WALLET line, against ownerOrgId, in this same transaction.
@@ -214,8 +214,8 @@ export async function walletCredit(
   // throws P2025 if the account is missing (a real error, like the old guard).
   const acct = await tx.billingAccount.update({
     where: { id: params.billingAccountId },
-    data: { walletBalance: { increment: params.amountPaise } },
-    select: { walletBalance: true, currency: true, ownerOrgId: true },
+    data: { walletBalancePaise: { increment: params.amountPaise } },
+    select: { walletBalancePaise: true, currency: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
 
@@ -298,11 +298,11 @@ export async function adjustWallet(
   if (!posted.created) {
     const acct = await tx.billingAccount.findUniqueOrThrow({
       where: { id: billingAccountId },
-      select: { walletBalance: true },
+      select: { walletBalancePaise: true },
     });
     return {
       replayed: true,
-      balanceAfter: acct.walletBalance ?? 0,
+      balanceAfter: acct.walletBalancePaise ?? 0,
       ownerOrgId,
     };
   }
@@ -311,9 +311,9 @@ export async function adjustWallet(
   const moved = await tx.billingAccount.updateMany({
     where: isCredit
       ? { id: billingAccountId }
-      : { id: billingAccountId, walletBalance: { gte: magnitude } },
+      : { id: billingAccountId, walletBalancePaise: { gte: magnitude } },
     data: {
-      walletBalance: isCredit
+      walletBalancePaise: isCredit
         ? { increment: magnitude }
         : { decrement: magnitude },
     },
@@ -323,7 +323,7 @@ export async function adjustWallet(
   }
   const acct = await tx.billingAccount.findUniqueOrThrow({
     where: { id: billingAccountId },
-    select: { walletBalance: true },
+    select: { walletBalancePaise: true },
   });
   return {
     replayed: false,
@@ -460,11 +460,11 @@ export async function confirmTopUp(
       }
       const ba = await tx.billingAccount.findUniqueOrThrow({
         where: { id: existing.billingAccountId },
-        select: { walletBalance: true },
+        select: { walletBalancePaise: true },
       });
       return {
         confirmed: false,
-        balanceAfter: ba.walletBalance ?? 0,
+        balanceAfter: ba.walletBalancePaise ?? 0,
         refund: null,
       };
     }
@@ -492,7 +492,7 @@ export async function confirmTopUp(
     // A no-op write row-locks the account, so concurrent top-ups settle the receivable one at a time.
     const { ownerOrgId } = await tx.billingAccount.update({
       where: { id: topUp.billingAccountId },
-      data: { walletBalance: { increment: 0 } },
+      data: { walletBalancePaise: { increment: 0 } },
       select: { ownerOrgId: true },
     });
     const refundReason = lateCapture
@@ -550,11 +550,11 @@ export async function confirmTopUp(
     if (walletPaise === 0) {
       const ba = await tx.billingAccount.findUniqueOrThrow({
         where: { id: topUp.billingAccountId },
-        select: { walletBalance: true },
+        select: { walletBalancePaise: true },
       });
       return {
         confirmed: true,
-        balanceAfter: ba.walletBalance ?? 0,
+        balanceAfter: ba.walletBalancePaise ?? 0,
         receivableSettledPaise,
         refund,
       };
@@ -651,7 +651,7 @@ export async function assertWalletFundingSwitchable(
   // A no-op write row-locks the account, as confirmTopUp does, before the reads below.
   const { ownerOrgId } = await tx.billingAccount.update({
     where: { id: billingAccountId },
-    data: { walletBalance: { increment: 0 } },
+    data: { walletBalancePaise: { increment: 0 } },
     select: { ownerOrgId: true },
   });
   if ((await openShortfallReceivablePaise(tx, ownerOrgId)) > 0) {
@@ -694,7 +694,7 @@ export async function assertWalletFundingSwitchable(
  * view is the whole-journal balance minus every delta newer than this page.
  * Walking backwards from there is what makes page 2 agree with page 1.
  *
- * Derived from the journal rather than `BillingAccount.walletBalance`: that
+ * Derived from the journal rather than `BillingAccount.walletBalancePaise`: that
  * column is a cache the reconciler checks against exactly this sum, so
  * anchoring on it would let a drift hide instead of showing up as a ledger
  * whose oldest row does not land where it should.

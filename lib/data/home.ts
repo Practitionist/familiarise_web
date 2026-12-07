@@ -33,6 +33,7 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
  * on-demand purges at the write sites, not from a short interval.
  */
 
+// The "v2" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
     const consultants = await prisma.consultantProfile.findMany({
@@ -68,7 +69,7 @@ export const getHomeExperts = unstable_cache(
           select: {
             id: true,
             title: true,
-            price: true,
+            pricePaise: true,
             priceCurrency: true,
             durationInMonths: true,
             sessionsPerWeek: true,
@@ -77,10 +78,10 @@ export const getHomeExperts = unstable_cache(
             // Same shape as lib/data/explore-experts.ts — both feed
             // IConsultantCardData, so both must carry the trial fields.
             trialEnabled: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
           },
           // Cheapest-first like lib/data/explore-experts.ts, so the take of five is deterministic.
-          orderBy: { price: "asc" },
+          orderBy: { pricePaise: "asc" },
           take: 5,
         },
       },
@@ -102,7 +103,7 @@ export const getHomeExperts = unstable_cache(
       }),
     );
   },
-  ["home-experts"],
+  ["home-experts", "v2"],
   { revalidate: 3600, tags: ["experts", "home"] },
 );
 

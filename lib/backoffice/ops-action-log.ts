@@ -165,6 +165,8 @@ interface OpsActionOptions<B> {
     body: B & { reason: string };
     actor: OpsActor;
   }) => Promise<void>;
+  /** Old body key → current key, applied only to a stored proposal's body before its replay re-parses it. */
+  renamedBodyKeys?: Readonly<Record<string, keyof B & string>>;
 }
 
 const SERIALIZABLE_TX = {
@@ -382,7 +384,9 @@ export function withOpsAction<S extends z.ZodRawShape>(
         403,
       );
     }
-    const body = schema.safeParse(proposal.requestBody);
+    const body = schema.safeParse(
+      withRenamedKeys(proposal.requestBody, options.renamedBodyKeys),
+    );
     const params = routeParamsSchema.safeParse(proposal.routeParams);
     if (!body.success || !params.success) {
       throw new OpsRefusal(
@@ -528,6 +532,21 @@ async function runGatewayDoor<B>(
     reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
   );
   return result;
+}
+
+/** Moves each old key's value (null included) to its current key unless the body already names it. */
+function withRenamedKeys(
+  stored: Prisma.JsonValue,
+  renames: Readonly<Record<string, string>> | undefined,
+): unknown {
+  if (!renames || !isJsonObject(stored)) return stored;
+  const body: Record<string, unknown> = { ...stored };
+  for (const [oldKey, newKey] of Object.entries(renames)) {
+    if (!(oldKey in body)) continue;
+    if (!(newKey in body)) body[newKey] = body[oldKey];
+    delete body[oldKey];
+  }
+  return body;
 }
 
 function isJsonObject(v: unknown): v is Prisma.InputJsonObject {

@@ -209,7 +209,7 @@ export async function handleSubscriptionCheckout(
     appointment,
     subscription,
     plan,
-    amount: plan.price,
+    amount: plan.pricePaise,
     isSchedulingPeriodRequest: !!isSchedulingPeriodRequest,
   };
 }

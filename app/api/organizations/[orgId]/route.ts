@@ -258,10 +258,10 @@ async function verifyCanDisableSponsor(
   tx: TxClient,
   orgId: string,
   bodyCanSponsor: boolean | undefined,
-  walletBalance: number,
+  walletBalancePaise: number,
 ): Promise<void> {
   if (bodyCanSponsor !== false) return;
-  if (walletBalance > 0) {
+  if (walletBalancePaise > 0) {
     throw Object.assign(
       new Error(
         "Cannot disable canSponsor while wallet has a non-zero balance",
@@ -628,7 +628,9 @@ export async function PATCH(
           const current = await tx.organization.findUnique({
             where: { id: orgId },
             include: {
-              billingAccount: { select: { id: true, walletBalance: true } },
+              billingAccount: {
+                select: { id: true, walletBalancePaise: true },
+              },
             },
           });
           previousSlug = current?.slug;
@@ -660,7 +662,7 @@ export async function PATCH(
             tx,
             orgId,
             body.canSponsor,
-            current.billingAccount?.walletBalance ?? 0,
+            current.billingAccount?.walletBalancePaise ?? 0,
           );
           await verifyCanDisableHost(tx, orgId, body.canHost);
           await verifySlugAvailable(tx, orgId, body.slug, current.slug);
@@ -729,7 +731,7 @@ async function assertNoLiveOrgObligations(
     where: { id: orgId },
     select: {
       deletedAt: true,
-      billingAccount: { select: { walletBalance: true } },
+      billingAccount: { select: { walletBalancePaise: true } },
       _count: {
         select: {
           contracts: { where: { status: { in: ["DRAFT", "ACTIVE"] } } },
@@ -799,7 +801,7 @@ async function assertNoLiveOrgObligations(
       `${current._count.earnings} unsettled earning(s)`,
     current._count.payouts > 0 &&
       `${current._count.payouts} in-flight payout(s)`,
-    (current.billingAccount?.walletBalance ?? 0) !== 0 &&
+    (current.billingAccount?.walletBalancePaise ?? 0) !== 0 &&
       "a non-zero wallet balance",
     unbilledAccruals > 0 && `${unbilledAccruals} unbilled invoice accrual(s)`,
     openOverages > 0 && `${openOverages} unsettled overage charge(s)`,

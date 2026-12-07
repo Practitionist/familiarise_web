@@ -843,7 +843,7 @@ async function checkConsultationPayment(
     where: { id: consultationId },
     include: {
       consultationPlan: {
-        select: { price: true },
+        select: { pricePaise: true },
       },
       appointment: {
         include: {

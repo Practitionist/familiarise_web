@@ -258,7 +258,7 @@ ALTER TABLE "Collaborator" ADD CONSTRAINT "collaborator_plan_xor"
 
 -- SPLIT
 -- The wallet's only overdraft guard is an ORM conditional updateMany
--- (`where: { walletBalance: { gte: amount } }` in lib/api/organizations/wallet.ts).
+-- (`where: { walletBalancePaise: { gte: amount } }` in lib/api/organizations/wallet.ts).
 -- That is correct but it is the ONLY line of defence: any other writer, or a
 -- decrement that skips the guard, can drive an org's prepaid balance negative —
 -- money the platform would then owe out of its own pocket. NULL is admitted

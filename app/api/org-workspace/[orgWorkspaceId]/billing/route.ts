@@ -4,7 +4,7 @@
  * Cross-org billing roll-up for an OrgWorkspace operator. Aggregates:
  *   - Outstanding invoice paise across all orgs the caller OWNS
  *     (status ∈ {ISSUED, OVERDUE} — i.e. issued but not paid)
- *   - Wallet balance across all orgs (BillingAccount.walletBalance)
+ *   - Wallet balance across all orgs (BillingAccount.walletBalancePaise)
  *   - Active member count across all orgs (informational, drives the
  *     home stats row)
  *   - Per-org breakdown so the dashboard table can list each org's

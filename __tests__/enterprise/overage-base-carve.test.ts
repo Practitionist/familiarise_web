@@ -315,7 +315,7 @@ describe("recarveOverageBase", () => {
     // The account row is locked before the open shortfall is read.
     expect(accountLock).toHaveBeenCalledWith({
       where: { id: "ba1" },
-      data: { walletBalance: { increment: 0 } },
+      data: { walletBalancePaise: { increment: 0 } },
       select: { ownerOrgId: true },
     });
     expect(accountLock.mock.invocationCallOrder[0]).toBeLessThan(

@@ -189,7 +189,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               consultationPlan: {
                 id: "plan-1",
                 title: "System Design",
-                price: 1000,
+                pricePaise: 1000,
                 priceCurrency: "INR",
                 durationInHours: 1,
                 consultantProfile: {
@@ -232,7 +232,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               subscriptionPlan: {
                 id: "sub-plan-1",
                 title: "Mentorship",
-                price: 5000,
+                pricePaise: 5000,
                 priceCurrency: "INR",
                 freeTrial: false,
                 trialPrice: 500,

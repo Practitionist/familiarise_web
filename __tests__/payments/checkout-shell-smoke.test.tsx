@@ -120,7 +120,7 @@ const consultantProfile = {
 const basePlan = {
   id: "plan1",
   title: "Plan title",
-  price: 99950,
+  pricePaise: 99950,
   consultantProfile,
   language: "English",
   level: "ALL_LEVELS",
@@ -253,7 +253,7 @@ describe("shared plan checkout", () => {
 
   it("a free consultation offers one confirm button and no payer, method or refund copy", async () => {
     PLANS["/api/plans/consultations/free"] = {
-      data: { ...basePlan, price: 0 },
+      data: { ...basePlan, pricePaise: 0 },
     };
     renderPage(
       <ConsultationCheckoutPage
@@ -278,7 +278,7 @@ describe("shared plan checkout", () => {
 
   it("a free order the server prices stops, shows the new price and asks again", async () => {
     PLANS["/api/plans/consultations/stale"] = {
-      data: { ...basePlan, price: 0 },
+      data: { ...basePlan, pricePaise: 0 },
     };
     renderPage(
       <ConsultationCheckoutPage

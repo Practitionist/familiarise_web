@@ -198,7 +198,7 @@ export async function resolveOrgFunding(
   // Enterprise (Arch 4-Modified): resolve org + Program context up-front.
   //
   //   fundingSource=PERSONAL → org is tagged for reporting only; learner pays.
-  //   fundingSource=WALLET   → debit BillingAccount.walletBalance atomically.
+  //   fundingSource=WALLET   → debit BillingAccount.walletBalancePaise atomically.
   //   fundingSource=INVOICE  → accrue to the org's monthly invoice.
   //   fundingSource=LICENSE  → absorbed by a LICENSED_SEAT program, amount=0.
   //
@@ -233,8 +233,8 @@ export async function resolveOrgFunding(
           select: {
             id: true,
             fundingSource: true,
-            creditLimit: true,
-            walletBalance: true,
+            creditLimitPaise: true,
+            walletBalancePaise: true,
           },
         },
       },
@@ -349,9 +349,9 @@ export async function resolveOrgFunding(
       referralCreditsDropped = true;
     }
 
-    // INVOICE fundingSource: enforce creditLimit. PR-1d (#687):
+    // INVOICE fundingSource: enforce creditLimitPaise:
     // unverified orgs (PENDING_VERIFICATION) get an automatic
-    // governance credit-limit even when the BillingAccount.creditLimit
+    // governance credit-limit even when the BillingAccount.creditLimitPaise
     // column is null — the default ₹50k starter blocks the
     // book-everything-then-ghost abuse pattern. The cap auto-lifts
     // once the org is verified OR pays its first invoice.
@@ -362,7 +362,7 @@ export async function resolveOrgFunding(
       // gate governance.ts documents for INVOICE funding but had no caller.
       await assertVerifiedDomainOrThrow(prisma, org.id, "INVOICE_FUNDING");
 
-      const explicitLimit = org.billingAccount?.creditLimit ?? null;
+      const explicitLimit = org.billingAccount?.creditLimitPaise ?? null;
       const isVerified = org.status === "ACTIVE";
       const governanceLimit = isVerified ? null : getInvoiceCreditLimitPaise();
       const effectiveLimit =

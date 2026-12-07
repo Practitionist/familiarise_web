@@ -117,8 +117,8 @@ export class ConsultationService {
         title: plan.title,
         description: plan.description,
         durationInHours: plan.durationInHours,
-        // The form edits rupees; the DB stores paise (#780 money model).
-        price: priceToPaise(plan.price),
+        // The form edits rupees; the API takes paise.
+        pricePaise: priceToPaise(plan.price),
         priceCurrency: plan.priceCurrency,
         language: plan.language,
         level: plan.level,

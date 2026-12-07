@@ -85,6 +85,22 @@ Verify eventual domain effects and execution history, not only the response stat
 
 Record observed traffic RTO, worker recovery time, missing capabilities and any ambiguous vendor outcomes. Reconcile before restoring the former primary clock.
 
+### 5. Clear credit-limit proposals a newer build stored
+
+Do this only when the build now serving is older than the one that stored pending proposals, for example a failback to a standby SHA that predates the active host's deploy, or a published-deploy rollback. A build from before the `…Paise` rename of `BillingAccount` reads a stored credit-limit proposal by its old key, `creditLimit`, so it ignores `creditLimitPaise`. If that build approves a proposal the newer build stored, it switches the organisation to INVOICE funding but keeps the previous credit limit, which is unlimited when that limit is null.
+
+Before anyone approves anything on the older build, open the Approvals tab in the back-office money area and find every pending proposal on the `/api/admin/organizations/[orgId]/billing-account` door. Proposals expire after 24 hours, so only those created in the last 24 hours matter. Reject each one with a reason, then re-propose it on the build now serving. The read-only check below lists them:
+
+```sql
+SELECT id, "targetId", "requestBody", "createdAt"
+FROM ops_action_proposals
+WHERE surface = '/api/admin/organizations/[orgId]/billing-account'
+  AND status = 'PROPOSED'
+  AND "createdAt" > now() - interval '24 hours';
+```
+
+This is accepted on purpose. Stored proposals carry only the current key: writing the old key beside it would be an alias, and the rename's decision record rules aliases out ([money fields end in `Paise`](../decisions/2026-12-07-money-fields-paise-suffix.md)).
+
 ## Sources and boundaries
 
 The fleet behavior above is checked against `otherActivePlatform` in the current Netlify ticker; revalidate it when changing the adapter. The [deployment guide](README.md) describes portability requirements; [Netlify schedules](https://docs.netlify.com/build/functions/scheduled-functions/) and [function limits](https://docs.netlify.com/build/functions/configuration/) describe the scheduler/runtime boundaries. Redis preference, job lease and traffic routing are separate controls.

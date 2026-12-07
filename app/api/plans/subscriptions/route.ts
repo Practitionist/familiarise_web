@@ -3,7 +3,7 @@ import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { NextRequest, NextResponse } from "next/server";
-import { SubscriptionPlanSchema } from "@/schemas/plans";
+import { SubscriptionPlanBodySchema } from "@/schemas/plans";
 import { planPublishFeasibility } from "@/lib/booking/feasibility";
 import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import {
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate input with Zod schema
-    const validationResult = SubscriptionPlanSchema.safeParse(planData);
+    const validationResult = SubscriptionPlanBodySchema.safeParse(planData);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -177,7 +177,7 @@ export async function POST(request: NextRequest) {
       });
 
     assertSubscriptionPlanFloor({
-      pricePaise: Math.round(validatedData.price),
+      pricePaise: Math.round(validatedData.pricePaise),
       sessionDurationInHours,
       totalSessions,
       durationInWeeks,
@@ -201,11 +201,11 @@ export async function POST(request: NextRequest) {
     // checkout is wired (the wiring PR flips the default to ₹100).
     const trialEnabled = validatedData.trialEnabled ?? false;
     const trialDurationMinutes = validatedData.trialDurationMinutes ?? 30;
-    const trialPriceInPaise = validatedData.trialPriceInPaise ?? 0;
+    const trialPricePaise = validatedData.trialPricePaise ?? 0;
 
     if (trialEnabled) {
       const floor = await getMinTrialPriceInPaise();
-      if (trialPriceInPaise < floor) {
+      if (trialPricePaise < floor) {
         return NextResponse.json(
           { error: `Trial price must be at least ₹${floor / 100}` },
           { status: 400 },
@@ -233,7 +233,7 @@ export async function POST(request: NextRequest) {
         description: validatedData.description,
         durationInMonths,
         durationInWeeks,
-        price: Math.round(validatedData.price),
+        pricePaise: Math.round(validatedData.pricePaise),
         priceCurrency: validatedData.priceCurrency,
         sessionsPerWeek: validatedData.sessionsPerWeek,
         sessionDurationInHours,
@@ -254,7 +254,7 @@ export async function POST(request: NextRequest) {
         status: validatedData.status,
         trialEnabled,
         trialDurationMinutes,
-        trialPriceInPaise,
+        trialPricePaise,
         consultantProfile: { connect: { id: consultantProfileId } },
         topics:
           topicIds.length > 0
