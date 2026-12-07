@@ -24,8 +24,6 @@ const EXEMPT: Record<string, string> = {
     "Validates a code and writes nothing; the checkout that spends it is blocked.",
   "POST /api/incidents/remedies/[remedyId]/refund-now":
     "Only moves the remedy's due date forward; the refund runs in the settle job, which DEGRADED and OFFLINE hold.",
-  "PATCH /api/organizations/[orgId]/billing-account":
-    "Account settings (billing email, lower credit limit, funding source); moves no money, and the checkout a funding source drives is blocked.",
 };
 
 function routeFiles(dir: string): string[] {

@@ -303,6 +303,10 @@ describe("standalone-sale and payout-account money writes", () => {
     ["POST", "/api/consultant/payout-accounts/freeze"],
     ["POST", "/api/consultant/payout-accounts/reverse-penny-drop"],
     ["PATCH", "/api/organizations/org_1/expert-payout-routing"],
+    ["PATCH", "/api/organizations/org_1/billing-account"],
+    ["POST", "/api/organizations/org_1/billing-account/wallet/top-ups"],
+    ["POST", "/api/organizations/org_1/billing-account/invoices/inv_1/pay"],
+    ["DELETE", "/api/organizations/org_1/billing-account/purchase-orders/po_1"],
   ];
 
   it.each(writes)(
