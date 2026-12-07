@@ -13,7 +13,7 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
 }));
 jest.mock("../../lib/redis", () => ({
   __esModule: true,
-  default: { mset: jest.fn(async () => "OK") },
+  default: { eval: jest.fn(async () => 1) },
   withCircuitBreaker: jest.fn(),
 }));
 
@@ -27,6 +27,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: async (fn: (tx: unknown) => Promise<void>) =>
       fn({
         $executeRaw: jest.fn(),
+        $queryRaw: jest.fn(async () => [{ revision: "1" }]),
         maintenanceWindow: { findFirst, update, updateMany, create },
       }),
   },

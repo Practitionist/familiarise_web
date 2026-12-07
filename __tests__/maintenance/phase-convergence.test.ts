@@ -18,6 +18,12 @@ const mockStore = new Map<string, string>();
 const mockRedisDown = { value: false };
 const mockDbDown = { value: false };
 const mockCommands: string[] = [];
+// A held mirror write applies only when the test releases it, like a reply lost past the deadline.
+const mockHold: { gate: Promise<void> | null; landed: Promise<void> | null } = {
+  gate: null,
+  landed: null,
+};
+const mockWriteError = { value: null as Error | null };
 
 type Row = {
   id: string;
@@ -37,6 +43,16 @@ function mockActive(): Row | null {
       .reverse()
       .find((w) => w.organizationId === null && w.phase !== "OFF") ?? null
   );
+}
+
+async function mockMirrorWrite<T>(apply: () => T): Promise<T> {
+  if (mockWriteError.value) throw mockWriteError.value;
+  const gate = mockHold.gate;
+  if (!gate) return apply();
+  mockHold.gate = null;
+  const landed = gate.then(apply);
+  mockHold.landed = landed.then(() => undefined);
+  return landed;
 }
 
 function mockRedisCall(name: string): void {
@@ -89,7 +105,12 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     maintenanceWindow: mockWindowModel,
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({ maintenanceWindow: mockWindowModel, $executeRaw: async () => 0 }),
+      fn({
+        maintenanceWindow: mockWindowModel,
+        $executeRaw: async () => 0,
+        // The database clock, in milliseconds, as text.
+        $queryRaw: async () => [{ revision: String(Date.now()) }],
+      }),
   },
 }));
 
@@ -111,9 +132,22 @@ jest.mock("../../lib/redis", () => ({
     },
     mset: async (values: Record<string, string>) => {
       mockRedisCall("mset");
-      for (const [key, value] of Object.entries(values))
-        mockStore.set(key, String(value));
-      return "OK";
+      return mockMirrorWrite(() => {
+        for (const [key, value] of Object.entries(values))
+          mockStore.set(key, String(value));
+        return "OK";
+      });
+    },
+    // The guarded publish script: apply phase, config and revision only above the stored revision.
+    eval: async (script: string, keys: string[], args: string[]) => {
+      mockRedisCall("eval");
+      if (!script.includes("-- maintenance-mirror-publish"))
+        throw new Error("unexpected script");
+      return mockMirrorWrite(() => {
+        if (Number(args[2]) <= Number(mockStore.get(keys[2]) ?? "0")) return 0;
+        keys.forEach((key, i) => mockStore.set(key, args[i]));
+        return 1;
+      });
     },
   },
 }));
@@ -178,6 +212,9 @@ beforeEach(() => {
   mockCommands.length = 0;
   mockRedisDown.value = false;
   mockDbDown.value = false;
+  mockHold.gate = null;
+  mockHold.landed = null;
+  mockWriteError.value = null;
   nowMs = T0;
   jest.spyOn(Date, "now").mockImplementation(() => nowMs);
   jest
@@ -308,9 +345,9 @@ it("publishes phase and configuration together, and the edge reads them in one c
     actor,
     reason: "Payments provider upgrade",
   });
-  expect(mockCommands.filter((c) => c === "mset" || c === "set")).toEqual([
-    "mset",
-  ]);
+  expect(
+    mockCommands.filter((c) => c === "mset" || c === "set" || c === "eval"),
+  ).toEqual(["eval"]);
 
   mockCommands.length = 0;
   await expect(edge.getMaintenanceState()).resolves.toMatchObject({
@@ -318,4 +355,53 @@ it("publishes phase and configuration together, and the edge reads them in one c
     reason: "Payments provider upgrade",
   });
   expect(mockCommands).toEqual(["edge"]);
+});
+
+it("a mirror write that times out and lands late cannot replace a newer publish", async () => {
+  const edge = loadEdge();
+  const writer = loadNode();
+  let release: () => void = () => undefined;
+  mockHold.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  nowMs = T0;
+  await expect(
+    writer.maintenance.setMaintenanceState("DEGRADED", {
+      actor,
+      reason: "Payments provider upgrade",
+    }),
+  ).rejects.toThrow();
+
+  nowMs = T0 + 5_000;
+  await writer.maintenance.setMaintenanceState("OFFLINE", {
+    actor,
+    reason: "Database upgrade",
+  });
+  release();
+  await mockHold.landed;
+
+  expect(mockStore.get(PHASE_KEY)).toBe("OFFLINE");
+  expect(await phasesAt(T0 + 5_000 + BOUND_MS, [edge], [])).toEqual([
+    "OFFLINE",
+  ]);
+});
+
+it("a failed mirror write never reports the bypass secret", async () => {
+  const writer = loadNode();
+  // Upstash echoes the failed command, config and its bypass secret included.
+  mockWriteError.value = Object.assign(
+    new Error("ERR, command was: bypass-secret-123"),
+    { name: "UpstashError" },
+  );
+
+  const error = await writer.maintenance
+    .setMaintenanceState("OFFLINE", {
+      actor,
+      reason: "Database upgrade",
+      bypassSecret: "bypass-secret-123",
+    })
+    .catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(Error);
+  expect(String((error as Error).message)).not.toContain("bypass-secret-123");
 });

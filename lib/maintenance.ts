@@ -97,22 +97,47 @@ export function mirrorMatchesWindow(
   );
 }
 
+// Applies phase, config and revision only above the stored revision, so a late write never replaces a newer one.
+const MIRROR_PUBLISH_SCRIPT = `-- maintenance-mirror-publish
+local current = tonumber(redis.call("GET", KEYS[3]) or "0")
+if tonumber(ARGV[3]) <= current then return 0 end
+redis.call("MSET", KEYS[1], ARGV[1], KEYS[2], ARGV[2], KEYS[3], ARGV[3])
+return 1`;
+
+const revisionRowsSchema = z
+  .array(z.object({ revision: z.string().regex(/^\d+$/) }))
+  .length(1);
+
 /**
- * Copy the committed platform window to the Redis mirror the edge reads, in one
- * MSET under the transition lock, so a slower publisher cannot leave an older window there.
+ * Copy the committed platform window to the Redis mirror the edge reads. The window
+ * and a database-clock revision are read under the transition lock, so a later copy
+ * always carries a higher revision and the script refuses an older one that lands late.
  */
 export async function publishMaintenanceMirror(): Promise<void> {
   if (!mayWriteProductionState(REDIS_KEYS.PHASE)) return;
-  await prisma.$transaction(async (tx) => {
+  const { state, revision } = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
-    const state = await readPlatformWindow(tx);
-    await withRedisDeadline(
-      redis.mset({
-        [REDIS_KEYS.PHASE]: state.phase,
-        [REDIS_KEYS.CONFIG]: JSON.stringify(mirrorConfigOf(state)),
-      }),
-    );
+    const rows = await tx.$queryRaw<unknown[]>`
+      SELECT (extract(epoch from clock_timestamp()) * 1000)::bigint::text AS revision`;
+    return {
+      state: await readPlatformWindow(tx),
+      revision: revisionRowsSchema.parse(rows)[0].revision,
+    };
   });
+  try {
+    await withRedisDeadline(
+      redis.eval(
+        MIRROR_PUBLISH_SCRIPT,
+        [REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG, REDIS_KEYS.REVISION],
+        [state.phase, JSON.stringify(mirrorConfigOf(state)), revision],
+      ),
+    );
+  } catch (error) {
+    // Upstash errors echo the command, and the config carries the bypass secret.
+    throw new Error(
+      `Maintenance mirror write failed (${error instanceof Error ? error.name : "unknown error"})`,
+    );
+  }
 }
 
 /**
