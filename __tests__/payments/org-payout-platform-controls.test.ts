@@ -90,6 +90,20 @@ jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
   reportPayoutBalance: jest.fn(),
 }));
 const createPayout = jest.fn(async () => ({ id: "pout_1" }));
+let onProxyAgent: () => void = () => {};
+const egressFetch = jest.fn();
+jest.mock(
+  "undici",
+  () => ({
+    ProxyAgent: class {
+      constructor() {
+        onProxyAgent();
+      }
+    },
+    fetch: (...a: unknown[]) => egressFetch(...a),
+  }),
+  { virtual: true },
+);
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
@@ -190,6 +204,7 @@ import {
   processPendingOrgPayouts,
 } from "../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
+import { RazorpayPayoutsService } from "../../lib/payments/payouts/razorpay-payouts";
 
 const req = (body: unknown) =>
   new NextRequest("https://x.test/api", {
@@ -448,4 +463,34 @@ it("a stuck org payout whose lease is lost during the reference lookup is not re
   expect(retryStagedOrgPayout).not.toHaveBeenCalled();
   expect(createPayout).not.toHaveBeenCalled();
   expect(payout).toEqual(before);
+});
+
+it("the RazorpayX transport checks the run's lease after its egress setup: a takeover found while it loads sends nothing", async () => {
+  process.env.RAZORPAYX_EGRESS_PROXY_URL = "http://proxy.test:3128";
+  const lease = new AbortController();
+  onProxyAgent = () => lease.abort();
+  let stopped: unknown;
+  try {
+    await new RazorpayPayoutsService({
+      keyId: "rzp_live_x",
+      keySecret: "s",
+      accountNumber: "acc",
+    })
+      .createPayout({
+        fundAccountId: "fa_1",
+        amount: 10_000,
+        currency: "INR",
+        mode: "IMPS",
+        purpose: "payout",
+        idempotencyKey: "idem_op_1",
+        signal: lease.signal,
+      })
+      .catch((error: unknown) => (stopped = error));
+  } finally {
+    onProxyAgent = () => {};
+    delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+  }
+  expect(lease.signal.aborted).toBe(true);
+  expect(stopped).toBe(lease.signal.reason);
+  expect(egressFetch).not.toHaveBeenCalled();
 });

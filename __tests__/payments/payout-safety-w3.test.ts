@@ -76,7 +76,6 @@ jest.mock("../../lib/novu/service", () => ({
   notifyPayoutProcessed: jest.fn(),
 }));
 const proxyAgents: string[] = [];
-let onProxyAgent: () => void = () => {};
 const undiciFetch = jest.fn(async (_url: string, _init: Row) => ({
   ok: true,
   status: 200,
@@ -89,7 +88,6 @@ jest.mock(
     ProxyAgent: class {
       constructor(url: string) {
         proxyAgents.push(url);
-        onProxyAgent();
       }
     },
     fetch: (url: string, init: Row) => undiciFetch(url, init),
@@ -335,31 +333,6 @@ describe("F1: RazorpayX static egress", () => {
       code: "RAZORPAYX_EGRESS_NOT_CONFIGURED",
     });
     expect(globalFetch).not.toHaveBeenCalled();
-    expect(undiciFetch).not.toHaveBeenCalled();
-  });
-
-  it("checks the run's lease after the egress setup: a takeover found while it loads sends nothing", async () => {
-    process.env.RAZORPAYX_EGRESS_PROXY_URL = "http://proxy.test:3128";
-    const lease = new AbortController();
-    onProxyAgent = () => lease.abort();
-    let stopped: unknown;
-    try {
-      await live()
-        .createPayout({
-          fundAccountId: "fa_1",
-          amount: 10_000,
-          currency: "INR",
-          mode: "IMPS",
-          purpose: "payout",
-          idempotencyKey: "idem_po_1",
-          signal: lease.signal,
-        })
-        .catch((error: unknown) => (stopped = error));
-    } finally {
-      onProxyAgent = () => {};
-    }
-    expect(lease.signal.aborted).toBe(true);
-    expect(stopped).toBe(lease.signal.reason);
     expect(undiciFetch).not.toHaveBeenCalled();
   });
 
