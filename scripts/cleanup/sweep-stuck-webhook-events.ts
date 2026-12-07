@@ -12,16 +12,22 @@ import { UNREADABLE_RAZORPAY_EVENT } from "@/schemas/webhooks/razorpay";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   gaveUpFailure,
+  isNewWebhookFailure,
   isTerminalWebhookError,
+  priorWebhookFailure,
+  SWEEP_FAILED_PREFIX,
   TERMINAL_ERROR_PREFIXES,
   type WebhookClaim,
+  webhookFailureKind,
 } from "@/lib/webhooks/event-log";
+import { BATCH_KINDS_EXTRA } from "@/lib/observability/batch-kinds";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 
 const DEFER_ALERT_THRESHOLD = 5;
 const ALERT_AGE_HOURS = 1;
 const PER_EVENT_TIMEOUT_MS = 15_000;
+const NEW_FAILURE_ID_LIMIT = 50;
 
 const streamEventPayloadSchema = z
   .object({
@@ -43,9 +49,14 @@ interface StuckWebhookRow {
 }
 
 interface SweepCounters {
+  redriven: number;
   recovered: number;
   stillFailing: number;
   stillFailingIds: string[];
+  /** Failing events whose failure is new: none stored before, or a different kind. */
+  newFailures: Array<{ eventId: string; error: string }>;
+  /** Re-drives that failed as they failed before; counted, never paged. */
+  repeatFailures: number;
   deferred: number;
   gaveUp: number;
   errors: string[];
@@ -91,6 +102,12 @@ async function withEventTimeout<T>(
 export interface SweepResult {
   success: boolean;
   scanned: number;
+  /** Events this run dispatched again. */
+  redriven: number;
+  /** Re-drives that failed the way they failed before (not paged). */
+  repeatFailures: number;
+  /** Events whose failure this run is new, paged in the run's one report. */
+  newFailures: number;
   recovered: number;
   stillFailing: number;
   deferred: number;
@@ -174,6 +191,10 @@ async function dispatchClaimedStuckEvent(
         ev.eventId,
         { call_cid: callCid },
         claim,
+        {
+          priorError: priorWebhookFailure(ev.error ?? null),
+          callerReports: true,
+        },
       ),
     );
     return;
@@ -204,6 +225,10 @@ async function dispatchClaimedStuckEvent(
       ev.eventId,
       claim,
       ev.receivedAt,
+      {
+        priorError: priorWebhookFailure(ev.error ?? null),
+        callerReports: true,
+      },
     ),
   );
 }
@@ -225,7 +250,7 @@ async function markWebhookEventFailed(
         processed: false,
         processedAt: null,
         claimedAt: rotatedClaimedAt,
-        error: `sweep-failed: ${msg}`,
+        error: `${SWEEP_FAILED_PREFIX}${msg}`,
         ...(ev.provider !== "razorpay" ? { deferCount: { increment: 1 } } : {}),
       },
     })
@@ -241,10 +266,13 @@ async function settleDispatchedEventOutcome(
 ): Promise<void> {
   const after = await prisma.webhookEvent.findUnique({
     where: { eventId: ev.eventId },
-    select: { error: true, processed: true },
+    select: { error: true, processed: true, claimedAt: true },
   });
+  // An attempt that wrote an outcome moved the claim; an untouched claim keeps only the prior failure.
+  const wroteOutcome =
+    after?.claimedAt?.getTime() !== claim.claimedAt?.getTime();
 
-  if (after?.error !== null && after?.error !== undefined) {
+  if (wroteOutcome && after?.error !== null && after?.error !== undefined) {
     if (ev.provider !== "razorpay" && !isTerminalWebhookError(after.error)) {
       await prisma.webhookEvent
         .updateMany({
@@ -256,9 +284,7 @@ async function settleDispatchedEventOutcome(
         })
         .catch(() => {});
     }
-    counts.stillFailing++;
-    counts.stillFailingIds.push(ev.eventId);
-    counts.errors.push(`${ev.eventId}: ${after.error}`);
+    noteStillFailing(ev, after.error, counts);
     return;
   }
 
@@ -311,6 +337,54 @@ async function settleDispatchedEventOutcome(
 }
 
 /**
+ * One Sentry error for the run's new failures. It lists their kinds, and the
+ * per-process throttle sends it when any of those kinds is new to the process.
+ */
+function reportNewFailures(counts: SweepCounters): void {
+  if (counts.newFailures.length === 0) return;
+  const sample = counts.newFailures.slice(0, NEW_FAILURE_ID_LIMIT);
+  reportSentryMessage(
+    `sweep-stuck-webhook-events: ${counts.newFailures.length} re-driven webhook event(s) failing in a new way`,
+    {
+      subsystem: "jobs",
+      op: "sweep-stuck-webhook-events",
+      level: "error",
+      expected: false,
+      fingerprint: ["sweep-stuck-webhook-events", "new-failures"],
+      extra: {
+        newFailures: counts.newFailures.length,
+        repeatFailures: counts.repeatFailures,
+        [BATCH_KINDS_EXTRA]: [
+          ...new Set(
+            counts.newFailures.map((f) => webhookFailureKind(f.error)),
+          ),
+        ].sort((a, b) => Number(a > b) - Number(a < b)),
+        ids: sample.map((f) => f.eventId),
+        errors: sample.slice(0, 20).map((f) => `${f.eventId}: ${f.error}`),
+      },
+    },
+  );
+}
+
+/** A failure the row already held is a repetition: counted, not paged again. */
+function noteStillFailing(
+  ev: StuckWebhookRow,
+  error: string,
+  counts: SweepCounters,
+): void {
+  counts.stillFailing++;
+  counts.stillFailingIds.push(ev.eventId);
+  counts.errors.push(`${ev.eventId}: ${error}`);
+  // A terminal stamp is paged by the dispatch that wrote it.
+  if (isTerminalWebhookError(error)) return;
+  if (isNewWebhookFailure(ev.error, error)) {
+    counts.newFailures.push({ eventId: ev.eventId, error });
+  } else {
+    counts.repeatFailures++;
+  }
+}
+
+/**
  * An event still failing at the retry cap is stamped terminal, keeping its
  * last error, instead of dropping out of the queue unmarked. A compare-and-set
  * on the claim and the error read; it is not re-driven again.
@@ -321,7 +395,7 @@ async function giveUpErroredEvent(
   counts: SweepCounters,
 ): Promise<boolean> {
   const error = gaveUpFailure(
-    `still failing after ${giveUpAfterHours}h: ${ev.error}`,
+    `still failing after ${giveUpAfterHours}h: ${priorWebhookFailure(ev.error)}`,
   );
   const stamped = await prisma.webhookEvent.updateMany({
     where: {
@@ -357,6 +431,7 @@ async function processOneStuckEvent(
   const { reclaimed, claim } = await reclaimStaleProcessingWebhookEvent(
     ev.eventId,
     ev.claimedAt,
+    ev.error ?? null,
   );
   if (!reclaimed) {
     console.log(
@@ -365,6 +440,7 @@ async function processOneStuckEvent(
     return false;
   }
 
+  counts.redriven++;
   try {
     await dispatchClaimedStuckEvent(ev, claim);
     await settleDispatchedEventOutcome(
@@ -375,10 +451,8 @@ async function processOneStuckEvent(
       counts,
     );
   } catch (e) {
-    counts.stillFailing++;
-    counts.stillFailingIds.push(ev.eventId);
     const msg = toErrorMessage(e);
-    counts.errors.push(`${ev.eventId}: ${msg}`);
+    noteStillFailing(ev, `${SWEEP_FAILED_PREFIX}${msg}`, counts);
     await markWebhookEventFailed(ev, claim, msg);
   }
 
@@ -444,9 +518,12 @@ async function sweepStuckWebhookEventsUnlocked(
   const giveUpOlderThan = new Date(startMs - giveUpAfterHours * 3_600_000);
 
   const counts: SweepCounters = {
+    redriven: 0,
     recovered: 0,
     stillFailing: 0,
     stillFailingIds: [],
+    newFailures: [],
+    repeatFailures: 0,
     deferred: 0,
     gaveUp: 0,
     errors: [],
@@ -454,66 +531,61 @@ async function sweepStuckWebhookEventsUnlocked(
   const alertState = { warnedAged: false, alertedStalling: false };
   let scanned = 0;
 
-  while (Date.now() - startMs < 15_000) {
-    const stuck = await prisma.webhookEvent.findMany({
-      where: stuckWebhookEventWhere(staleBefore),
-      orderBy: [
-        { claimedAt: { sort: "asc", nulls: "first" } },
-        { receivedAt: "asc" },
-      ],
-      take: BATCH_SIZE,
-    });
+  try {
+    while (Date.now() - startMs < 15_000) {
+      const stuck = await prisma.webhookEvent.findMany({
+        where: stuckWebhookEventWhere(staleBefore),
+        orderBy: [
+          { claimedAt: { sort: "asc", nulls: "first" } },
+          { receivedAt: "asc" },
+        ],
+        take: BATCH_SIZE,
+      });
 
-    if (stuck.length === 0) break;
-    scanned += stuck.length;
+      if (stuck.length === 0) break;
+      scanned += stuck.length;
 
-    await emitBatchWarningsIfNeeded(
-      stuck,
-      warnOlderThan,
-      warnAgeHours,
-      alertOlderThan,
-      alertState,
-    );
-
-    let passProgress = 0;
-    for (const ev of stuck) {
-      const claimed = await processOneStuckEvent(
-        ev,
-        giveUpOlderThan,
-        giveUpAfterHours,
-        counts,
+      await emitBatchWarningsIfNeeded(
+        stuck,
+        warnOlderThan,
+        warnAgeHours,
+        alertOlderThan,
+        alertState,
       );
-      if (claimed) passProgress++;
-    }
 
-    if (stuck.length < BATCH_SIZE || passProgress === 0) break;
+      let passProgress = 0;
+      for (const ev of stuck) {
+        const claimed = await processOneStuckEvent(
+          ev,
+          giveUpOlderThan,
+          giveUpAfterHours,
+          counts,
+        );
+        if (claimed) passProgress++;
+      }
+
+      if (stuck.length < BATCH_SIZE || passProgress === 0) break;
+    }
+  } finally {
+    // Sent even when a later pass throws: a stored failure is never paged by a later run.
+    reportNewFailures(counts);
   }
 
   if (counts.stillFailing > 0) {
-    const message = `sweep-stuck-webhook-events: ${counts.stillFailing} re-driven webhook event(s) still failing`;
-    await reportStandingFinding(
-      {
-        key: "sweep-stuck-webhook-events:still-failing",
-        ids: counts.stillFailingIds,
-        message,
-      },
-      () =>
-        reportSentryMessage(message, {
-          subsystem: "jobs",
-          op: "sweep-stuck-webhook-events",
-          level: "error",
-          expected: false,
-          extra: {
-            stillFailing: counts.stillFailing,
-            errors: counts.errors.slice(0, 20),
-          },
-        }),
-    );
+    // The console row for the backlog; Sentry heard only the new failures above.
+    await reportStandingFinding({
+      key: "sweep-stuck-webhook-events:still-failing",
+      ids: counts.stillFailingIds,
+      message: `sweep-stuck-webhook-events: ${counts.stillFailing} re-driven webhook event(s) still failing`,
+    });
   }
 
   return {
     success: true,
     scanned,
+    redriven: counts.redriven,
+    repeatFailures: counts.repeatFailures,
+    newFailures: counts.newFailures.length,
     recovered: counts.recovered,
     stillFailing: counts.stillFailing,
     deferred: counts.deferred,

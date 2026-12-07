@@ -2854,8 +2854,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           scanned: r.scanned,
+          redriven: r.redriven,
           recovered: r.recovered,
           stillFailing: r.stillFailing,
+          newFailures: r.newFailures,
+          repeatFailures: r.repeatFailures,
         }),
         status: (r) => (r.stillFailing > 0 ? 207 : 200),
         failureMessage: "Failed to sweep stuck webhook events",
