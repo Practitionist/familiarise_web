@@ -36,7 +36,7 @@ const tx = {
     }),
     findUniqueOrThrow: jest.fn(async () => ({ email: "owner@example.com" })),
   },
-  newsletterSubscriber: { upsert: jest.fn() },
+  newsletterMailingListMember: { upsert: jest.fn() },
   organization: {
     findUnique: jest.fn(async () => null),
     create: jest.fn(async (args: { data: { id: string; name: string } }) => {
