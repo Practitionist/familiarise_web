@@ -202,6 +202,35 @@ describe("sweepOrphanedTopupCaptures", () => {
     expect(mockReport).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["the account lookup", "findUnique"],
+    ["the audit insert", "create"],
+  ])(
+    "a parked row whose audit step fails at %s still counts as parked and reaches the one Sentry report",
+    async (_label, step) => {
+      mockFindMany.mockResolvedValue([orphan({ amountPaise: 100000 })]);
+      mockHolding.mockResolvedValue({
+        kind: "captured",
+        paymentId: "pay_1",
+        amountPaise: 80000,
+      });
+      mockUpdateMany.mockResolvedValue({ count: 1 });
+      (step === "findUnique"
+        ? db.billingAccount.findUnique
+        : mockAudit
+      ).mockRejectedValue(new Error("db blip"));
+
+      const r = await sweepOrphanedTopupCaptures();
+
+      expect(r).toMatchObject({ parked: 1, stillFailing: 0, recredited: 0 });
+      expect(mockConfirm).not.toHaveBeenCalled();
+      expect(mockReport).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mockReport.mock.calls[0][1].extra)).toContain(
+        "db blip",
+      );
+    },
+  );
+
   it("a lost park compare-and-set counts as stillFailing and reports nothing", async () => {
     mockFindMany.mockResolvedValue([orphan({ amountPaise: 100000 })]);
     mockHolding.mockResolvedValue({

@@ -115,6 +115,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
 
   const errors: string[] = [];
   const parkedOrders: string[] = [];
+  const auditFailures: string[] = [];
   let recredited = 0;
   let stillFailing = 0;
 
@@ -146,10 +147,18 @@ async function sweepOrphanedTopupCapturesUnlocked(
       }
       if (holding.amountPaise !== t.amountPaise) {
         if (await parkMismatch(t, holding)) {
+          // Once the note commits the row is parked; an audit failure rides the run's Sentry report.
           parkedOrders.push(t.providerOrderId);
           errors.push(
             `${t.providerOrderId}: captured ${holding.amountPaise} paise, authorised ${t.amountPaise}; parked`,
           );
+          try {
+            await auditMismatch(t, holding);
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            auditFailures.push(`${t.providerOrderId}: ${msg}`);
+            errors.push(`${t.providerOrderId}: mismatch audit failed: ${msg}`);
+          }
         } else {
           stillFailing++;
           errors.push(
@@ -184,7 +193,10 @@ async function sweepOrphanedTopupCapturesUnlocked(
       {
         subsystem: "payments",
         tags: { job: "sweep-orphaned-topup-captures" },
-        extra: { orders: parkedOrders.slice(0, 10) },
+        extra: {
+          orders: parkedOrders.slice(0, 10),
+          auditFailures: auditFailures.slice(0, 10),
+        },
         fingerprint: ["sweep-orphaned-topup-captures", "amount-mismatch"],
       },
     );
@@ -200,7 +212,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
   };
 }
 
-/** Notes the mismatch on the row (CAS on its notes) and audits it; false when the row changed. */
+/** Notes the mismatch on the row (CAS on its notes); false when the row changed. */
 async function parkMismatch(
   t: {
     id: string;
@@ -222,35 +234,33 @@ async function parkMismatch(
       notes: `${t.notes}; ${CAPTURE_MISMATCH_NOTE}: captured ${holding.amountPaise} paise as ${holding.paymentId}`,
     },
   });
-  if (parked.count !== 1) return false;
+  return parked.count === 1;
+}
 
+/** Writes the organisation's mismatch audit row; throws when it cannot. */
+async function auditMismatch(
+  t: { billingAccountId: string; providerOrderId: string; amountPaise: number },
+  holding: { paymentId: string; amountPaise: number },
+): Promise<void> {
   const account = await prisma.billingAccount.findUnique({
     where: { id: t.billingAccountId },
     select: { ownerOrgId: true },
   });
-  if (account) {
-    await prisma.orgAuditLog
-      .create({
-        data: {
-          organizationId: account.ownerOrgId,
-          actorMembershipId: null,
-          category: "WALLET",
-          action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
-          description: `Top-up amount mismatch: ${formatCurrencyAmount(t.amountPaise, "INR")} expected, ${formatCurrencyAmount(holding.amountPaise, "INR")} charged`,
-          details: {
-            walletEntryOrderId: t.providerOrderId,
-            providerPaymentId: holding.paymentId,
-            authorizedAmountPaise: t.amountPaise,
-            gatewayAmountPaise: holding.amountPaise,
-          },
-        },
-      })
-      .catch((err) =>
-        console.error(
-          `[sweep-orphaned-topup-captures] Failed to write the mismatch audit row for ${t.providerOrderId}:`,
-          err,
-        ),
-      );
-  }
-  return true;
+  if (!account)
+    throw new Error(`billing account ${t.billingAccountId} not found`);
+  await prisma.orgAuditLog.create({
+    data: {
+      organizationId: account.ownerOrgId,
+      actorMembershipId: null,
+      category: "WALLET",
+      action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
+      description: `Top-up amount mismatch: ${formatCurrencyAmount(t.amountPaise, "INR")} expected, ${formatCurrencyAmount(holding.amountPaise, "INR")} charged`,
+      details: {
+        walletEntryOrderId: t.providerOrderId,
+        providerPaymentId: holding.paymentId,
+        authorizedAmountPaise: t.amountPaise,
+        gatewayAmountPaise: holding.amountPaise,
+      },
+    },
+  });
 }
