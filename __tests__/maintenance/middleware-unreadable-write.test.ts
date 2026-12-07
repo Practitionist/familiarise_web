@@ -66,6 +66,42 @@ describe("drill (c): the maintenance mirror is unreadable with no last good stat
   });
 });
 
+it("lets a cleanup twin reach its route when a stale OFFLINE is unreadable, so Postgres decides", async () => {
+  fresh.mockResolvedValue({ ...OFF, phase: "OFFLINE", unreadable: true });
+
+  const res = await middleware(
+    new NextRequest("http://localhost/api/cleanup/release-earnings", {
+      method: "POST",
+    }),
+  );
+
+  expect(res.status).toBe(200);
+  expect(res.headers.get("x-middleware-next")).toBe("1");
+});
+
+it("still holds a cleanup twin at the edge when OFFLINE is readable", async () => {
+  fresh.mockResolvedValue({ ...OFF, phase: "OFFLINE" });
+
+  const res = await middleware(
+    new NextRequest("http://localhost/api/cleanup/release-earnings", {
+      method: "POST",
+    }),
+  );
+
+  expect(res.status).toBe(503);
+});
+
+it("answers the liveness probe without reading the maintenance state", async () => {
+  fresh.mockClear();
+
+  const res = await middleware(
+    new NextRequest("http://localhost/api/health/live"),
+  );
+
+  expect(res.headers.get("x-middleware-next")).toBe("1");
+  expect(fresh).not.toHaveBeenCalled();
+});
+
 it("refuses an anonymous notify-me write before it reaches the route", async () => {
   fresh.mockResolvedValue(OFF);
   const request = new NextRequest(
