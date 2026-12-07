@@ -81,7 +81,7 @@ const inFlight = {
     payment: [
       {
         id: "p-checkout",
-        amount: 150000,
+        amountPaise: 150000,
         originalAmount: 150000,
         taxAmount: 0,
         currency: "INR",

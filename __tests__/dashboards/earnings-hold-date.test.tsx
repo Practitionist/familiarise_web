@@ -69,7 +69,7 @@ const response = {
       sponsorOrgName: null,
       payment: {
         id: "pay_1",
-        amount: 1200,
+        amountPaise: 1200,
         originalAmount: 1200,
         currency: "INR",
         createdAt: AT,
