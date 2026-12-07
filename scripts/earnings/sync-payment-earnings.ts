@@ -564,13 +564,15 @@ async function syncPaymentEarningsUnlocked(
     );
   }
 
-  const { paged: pagedCount, known } = await pageUnaccruablePayments(
-    unaccruable,
-    now,
-  );
+  // A run that lost its lease leaves paging and retiring to the run that took over.
+  const { paged: pagedCount, known } = signal.aborted
+    ? { paged: 0, known: [] }
+    : await pageUnaccruablePayments(unaccruable, now);
   // Only a payment an operator has been told about leaves the cohort.
   const errorsBeforeRetire = errors.length;
-  const retiredCount = await retireUnaccruablePayments(known, errors);
+  const retiredCount = signal.aborted
+    ? 0
+    : await retireUnaccruablePayments(known, errors);
   errorCount += errors.length - errorsBeforeRetire;
 
   // One message per run, not per row: the excluded volume is what an operator

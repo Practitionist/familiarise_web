@@ -273,7 +273,9 @@ function untombstonedCancelledTrialWhere(): Prisma.TrialWhereInput {
   };
 }
 
-async function repairUntombstonedCancelledTrials(): Promise<number> {
+async function repairUntombstonedCancelledTrials(
+  signal: AbortSignal,
+): Promise<number> {
   const stale = await prisma.trial.findMany({
     where: untombstonedCancelledTrialWhere(),
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -282,6 +284,7 @@ async function repairUntombstonedCancelledTrials(): Promise<number> {
   });
   let repaired = 0;
   for (const row of stale) {
+    if (signal.aborted) break;
     if (!row.appointmentId) continue;
     if (await tombstoneHeldCall(row.id, row.appointmentId)) repaired += 1;
     else await rotateTrial(row.id);
@@ -369,9 +372,7 @@ async function expireUnpaidTrialsUnlocked(
   }
 
   try {
-    const repaired = signal.aborted
-      ? 0
-      : await repairUntombstonedCancelledTrials();
+    const repaired = await repairUntombstonedCancelledTrials(signal);
     if (repaired > 0) console.log(`   Held calls re-tombstoned: ${repaired}`);
   } catch (error) {
     errors.push(`Repair arm failed: ${describe(error)}`);

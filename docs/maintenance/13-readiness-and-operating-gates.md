@@ -59,8 +59,8 @@ build and the receipt skew; the claim answer is `owned`, `duplicate` or
 `uncertain`, and an uncertain claim still runs every target (the single-host
 fail-open policy) while saying so on the summary. After fan-out the tick writes its
 admitted, idle, deferred, ok, accepted, held and failed counts and `finishedAt` onto
-the claim row, so a claim row without that report is a tick that stopped before it
-finished. Before a second host may write, both hosts need one admission policy;
+the claim row, so a claim row without that report is a tick whose finish was not recorded
+(it stopped early, or the report itself failed). Before a second host may write, both hosts need one admission policy;
 until then interrupted work is recovered from durable due predicates on the next
 eligible tick.
 

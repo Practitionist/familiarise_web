@@ -400,8 +400,8 @@ async function freezeOrgEventChannels(
     eventTargets,
     STREAM_CONCURRENCY_LIMIT,
   ).entries()) {
-    assertRunBudget(failures);
     if (batchIdx > 0) await pause(STREAM_BATCH_PAUSE_MS);
+    assertRunBudget(failures);
     const stampedWebinarIds: string[] = [];
     const stampedClassIds: string[] = [];
 
@@ -515,8 +515,8 @@ async function freezeOrgDmChannels(
     dmChannelIds,
     STREAM_CONCURRENCY_LIMIT,
   ).entries()) {
-    assertRunBudget(failures);
     if (batchIdx > 0) await pause(STREAM_BATCH_PAUSE_MS);
+    assertRunBudget(failures);
     await Promise.all(
       batch.map(async (channelId) => {
         try {

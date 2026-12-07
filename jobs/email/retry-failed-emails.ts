@@ -343,6 +343,7 @@ export async function runEmailRetryTick(params: {
       }
 
       if (index > 0) await sleep(SEND_GAP_MS);
+      if (params.signal?.aborted) break;
 
       let refusal: string | null;
       try {
@@ -612,6 +613,7 @@ async function drainBatches(ctx: {
     }
 
     if (index > 0) await sleep(SEND_GAP_MS);
+    if (ctx.signal?.aborted) break;
 
     let refusal: string | null = null;
     try {

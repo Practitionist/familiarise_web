@@ -539,11 +539,12 @@ export function cleanupRoute<T extends object>(
         runOutcome: verdict.outcome,
       };
     } catch (error) {
+      if (isPoolExhaustion(error)) noteCounter("poolTimeout");
+      // Every CronLeaseLostError from withCronLock is counted on this run first.
       if (leaseLostInRun()) {
         console.warn(`${job} stopped early: its lease was taken over`);
         return leaseLostResult({ error: "CRON_LEASE_LOST" });
       }
-      if (isPoolExhaustion(error)) noteCounter("poolTimeout");
       const failure = cleanupFailure(error, job, failureMessage);
       const verdict = verdictOfError(error);
       // A held row carries the lock's own name, which a route core may spell differently.
