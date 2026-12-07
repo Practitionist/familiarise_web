@@ -39,10 +39,26 @@ Example: an `order.paid` with no payment entity names `order_X`, which no row ho
 - A failure, then a deferral, then the same failure pages once: the deferral leaves the stored failure in place. (A first cut cleared the error on every claim, which paged that sequence twice, and paged again after a worker died mid-attempt; review round 2 closed both.)
 - A row a dead worker left marked `in flight after:` is retried after the five-minute lease by a redelivery, or by the sweeper after its six-minute wait.
 - The first blocked confirmation used to send two events: a warning and the error captured with its finding. The owner chose the error (2026-12-07); the warning's context is now a breadcrumb on it.
-- `retry-auto-refunds` and the late-capture refund failures in `reconcile-payment-status` still page once per run while the same row keeps failing. They get the same once-per-failure rule in a separate change.
+- `retry-auto-refunds` and the late-capture refund failures in `reconcile-payment-status` follow the same rule since the follow-up change below.
+
+## Follow-up (2026-12-08): the refund sweeps
+
+`retry-auto-refunds` and the closed-order arm of `reconcile-payment-status` used to send one Sentry error per run while the same row kept failing. A pending auto-refund row whose drive throws (a ledger read timing out, say) is selected again every 15 minutes with no cap, because only a failed gateway refund counts towards its three attempts; a closed order whose capture fails before its commit is read again every run for 72 hours. Each now goes through `reportNewRowFailures` (`lib/observability/row-failures.ts`), the same once-per-failure rule:
+
+1. **The memory is the closest existing per-row fact.**
+   - An owed-refund drive has `Payment.refundOwedAttempts`, so a failure with attempts at 0 is new and a later attempt is a repeat; the attempt cap still pages its own stuck alert.
+   - A trial-hold stamp failure clears its marker first, so it cannot come round again and is always new.
+   - `Payment` has no error column for the other two (a thrown auto-refund drive and a closed order's refund), so their memory is the existing standing-finding ledger: `reportStandingFinding` records `<paymentId>|<failure kind>` under the key `<job>:row-failures` for 30 days (`ROW_FAILURE_MEMORY_MS`). `reportStandingFinding` now hands its callback the ids that were new.
+2. **One error per run, new failures only.** It carries fingerprint `<job>`/`new-failures`, the new ids and their errors in `extra`, and their kinds in `extra.failureKinds`, so the `beforeSend` throttle sends it when any kind is new. `retry-auto-refunds` sends one report for both cohorts, from a `finally` so an owed-cohort throw still pages the first cohort's failures.
+3. **The run row counts the rest.** `retry-auto-refunds` adds `newFailures` and `repeatFailures` to its summary; `reconcile-payment-status` adds `lateCaptureNewFailures` and `lateCaptureRepeatFailures`.
+
+Example: a ₹500 auto-refund whose ledger read times out on every run pages on the first run; the next two runs record `repeatFailures: 1` each and send nothing. If it then fails with "Query read timeout", that run pages once more. After 30 days of the same failure the ledger forgets it and it pages again, once.
+
+Known limit: an owed refund's second attempt cannot tell a new kind from the first's, because the attempt count holds no text; the cap of three attempts bounds it.
 
 ## Alternatives considered
 
+- **A reported-at or last-error column on `Payment` for the refund sweeps.** It would be the exact per-row memory, but it is a schema change for a reporting concern; the standing-finding ledger already holds per-id facts.
 - **A reported-at column on `WebhookEvent`.** It would remember a report even after the error text changes. Not adopted: the stored error already says what was reported, and a column needs a schema change for no extra fact.
 - **The standing-finding window alone.** `reportStandingFinding` remembers ids for 24 hours through `SystemEvent` rows, so a 168-hour re-drive would still page seven times, and a change of kind on a known id would not page at all.
 - **A Redis key per event.** Rejected by the root `AGENTS.md`: Redis holds rate limits and edge state, and it is often the thing that is down.

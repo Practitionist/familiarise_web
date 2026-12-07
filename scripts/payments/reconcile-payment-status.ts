@@ -43,6 +43,10 @@ import {
   recordSystemEvent,
 } from "@/lib/enterprise/system-events";
 import { reportSentryMessage } from "@/lib/observability/report";
+import {
+  reportNewRowFailures,
+  type RowFailure,
+} from "@/lib/observability/row-failures";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import {
   gatewayPaymentTime,
@@ -247,6 +251,10 @@ export interface PaymentReconciliationResult {
   closedOrdersRead: number;
   /** Closed orders found captured and sent to the late-capture refund. */
   lateCaptures: string[];
+  /** Closed orders whose capture failed to refund in a new way this run (paged). */
+  lateCaptureNewFailures: number;
+  /** Closed orders failing as they failed before; counted, not paged. */
+  lateCaptureRepeatFailures: number;
   errors: string[];
   timestamp: string;
 }
@@ -605,7 +613,7 @@ async function reconcilePaymentStatusUnlocked(
   );
   let closedOrdersRead = 0;
   const lateCaptures: string[] = [];
-  const lateCaptureRefundFailures: string[] = [];
+  const lateCaptureRefundFailures: RowFailure[] = [];
   let totalProcessed = 0;
 
   const razorpayConfigured = !!(
@@ -714,7 +722,7 @@ async function reconcilePaymentStatusUnlocked(
           errors.push(
             `Payment ${payment.id}: late capture not refunded: ${msg}`,
           );
-          lateCaptureRefundFailures.push(payment.id);
+          lateCaptureRefundFailures.push({ id: payment.id, error: err });
         }
         continue;
       }
@@ -1053,18 +1061,12 @@ async function reconcilePaymentStatusUnlocked(
     });
   }
 
-  // One report per run for late captures left unrefunded; `retry-auto-refunds` drives each marker.
-  if (lateCaptureRefundFailures.length > 0) {
-    reportSentryMessage(
-      `reconcile-payment-status: ${lateCaptureRefundFailures.length} late capture(s) on closed orders not refunded`,
-      {
-        subsystem: "payments",
-        op: "reconcile-payment-status",
-        level: "error",
-        extra: { paymentIds: lateCaptureRefundFailures },
-      },
-    );
-  }
+  // Paged once per closed order and failure kind: a pre-commit failure is read again every run for 72 hours.
+  const lateCaptureReport = await reportNewRowFailures({
+    job: "reconcile-payment-status",
+    subsystem: "payments",
+    failures: lateCaptureRefundFailures,
+  });
 
   // One expected warning per run listing the ids, never one per row (#1757).
   if (retiredCount > 0) {
@@ -1123,6 +1125,8 @@ async function reconcilePaymentStatusUnlocked(
     deadLettered: deadLetteredIds.length,
     closedOrdersRead,
     lateCaptures,
+    lateCaptureNewFailures: lateCaptureReport.newFailures,
+    lateCaptureRepeatFailures: lateCaptureReport.repeatFailures,
     errors,
     timestamp: new Date().toISOString(),
   };

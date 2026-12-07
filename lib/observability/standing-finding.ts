@@ -10,11 +10,11 @@ const MAX_PRIOR_ROWS = 50;
 const storedContext = z.object({ ids: z.array(z.string()) });
 
 /**
- * Records a `SystemEvent` and runs `report` only when `ids` holds an id not
- * already recorded under `key` inside the window, so a fresh process on the
- * next tick sees them. A failed lookup records (never swallows a fault). Omit
- * `report` for a business finding that belongs in the console, not Sentry.
- * Call it outside any `$transaction`.
+ * Records a `SystemEvent` and runs `report` with the new ids only when `ids`
+ * holds an id not already recorded under `key` inside the window, so a fresh
+ * process on the next tick sees them. A failed lookup records and treats every
+ * id as new (never swallows a fault). Omit `report` for a business finding
+ * that belongs in the console, not Sentry. Call it outside any `$transaction`.
  */
 export async function reportStandingFinding(
   args: {
@@ -23,7 +23,7 @@ export async function reportStandingFinding(
     message: string;
     windowMs?: number;
   },
-  report?: () => void,
+  report?: (newIds: string[]) => void,
 ): Promise<boolean> {
   const ids = [...new Set(args.ids)];
   if (ids.length === 0) return false;
@@ -48,14 +48,13 @@ export async function reportStandingFinding(
       return null;
     });
 
-  if (prior !== null) {
-    const known = new Set<string>();
-    for (const row of prior) {
-      const parsed = storedContext.safeParse(row.context);
-      if (parsed.success) parsed.data.ids.forEach((id) => known.add(id));
-    }
-    if (ids.every((id) => known.has(id))) return false;
+  const known = new Set<string>();
+  for (const row of prior ?? []) {
+    const parsed = storedContext.safeParse(row.context);
+    if (parsed.success) parsed.data.ids.forEach((id) => known.add(id));
   }
+  const newIds = ids.filter((id) => !known.has(id));
+  if (newIds.length === 0) return false;
 
   const hash = createHash("sha256")
     // Code-unit order, not localeCompare: a dedupe key must not vary by collation.
@@ -69,6 +68,6 @@ export async function reportStandingFinding(
     context: { ids },
     correlationId: `${prefix}${hash}`,
   });
-  report?.();
+  report?.(newIds);
   return true;
 }

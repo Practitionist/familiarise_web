@@ -1972,6 +1972,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           deadLettered: r.deadLettered,
           closedOrdersRead: r.closedOrdersRead,
           lateCaptures: r.lateCaptures,
+          lateCaptureNewFailures: r.lateCaptureNewFailures,
+          lateCaptureRepeatFailures: r.lateCaptureRepeatFailures,
           errors: r.errors.slice(0, 5),
         }),
         needsAttention: (r) =>
@@ -2191,6 +2193,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           stuck: r.stuck,
           errors: r.errors,
           owed: r.owed,
+          newFailures: r.newFailures,
+          repeatFailures: r.repeatFailures,
           hasMore: r.hasMore,
         }),
         // A failed owed attempt answers 207 too; the summary's `failed` keeps it partial, not attention.
