@@ -1,0 +1,283 @@
+# Migration tooling: a portable framework
+
+This is the generic recipe for shipping versioned SQL migrations safely from a
+pull request to a live database. It assumes PostgreSQL, an ORM that writes plain
+SQL migration folders (Prisma Migrate here), GitHub Actions, and a host that
+builds the application from a branch. Nothing in it depends on a particular host
+or database provider. This repository's wiring (Netlify, Supabase, the file
+paths) is in `ci-migrations.md`; the decision record behind it is
+`docs/decisions/2026-12-08-migration-cutover-tooling.md`.
+
+The framework has four parts:
+
+| Part                   | When it runs                         | What it stops                                                                                   |
+| ---------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| The history gate       | CI, on every pull request and push   | A migration that is not atomic, is destructive outside a contract, or disagrees with the schema |
+| The build check        | The host's build, before the build   | Code going live ahead of the schema it needs                                                    |
+| The migration workflow | By hand, per database, with approval | Contract migrations applied by accident, and migrations applied without a rebuild               |
+| Expand and contract    | How every change is written          | Any instant at which running code and the live schema disagree                                  |
+
+## 1. Expand and contract, and what `_contract` means
+
+Code and schema are deployed separately, so for a while the old release and the
+new release both run against the same database. Every schema change must
+therefore work with both. Changes fall into two kinds:
+
+- An **expand** migration only adds. It creates a table, adds a nullable column
+  or a column with a default, adds an index, relaxes a rule (`DROP NOT NULL`).
+  Code that does not know about the addition keeps working. Expand migrations
+  are safe to apply as soon as they merge, **before** the code that uses them.
+- A **contract** migration removes or narrows. It drops a table, column,
+  default, constraint or index, renames anything, changes a column's type, or
+  adds `NOT NULL`. Code that still uses the old shape breaks. A contract is safe
+  only **after** every running copy of the code has stopped using what it
+  removes: every host, every queued job, every instance that could still be
+  serving the previous release.
+
+So contracts run separately and later. A contract migration's folder name ends
+in `_contract`, for example `20270115090000_drop_customer_full_name_contract`.
+The suffix is the contract between the author and the tooling:
+
+- **The history gate** refuses every destructive statement in a folder without
+  the suffix. An ordinary folder is therefore provably expand-only.
+- **The migration workflow** applies expand folders on any run, but applies
+  pending `_contract` folders only when the person running it types every one of
+  their names. The migration tool applies everything pending in one go, so
+  naming one contract while another is pending would apply both; the workflow
+  refuses that.
+- **The build check** treats a pending contract like any other pending
+  migration: production waits for it. That is why a contract never ships in the
+  same pull request as the code change that makes it safe (step 3 below).
+
+### Worked example: renaming a column in three deploys
+
+Rename `customer.full_name` to `customer.display_name` while the site stays up.
+
+**Deploy 1, expand.** A pull request with an ordinary migration folder,
+`20270110090000_add_customer_display_name`:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE "customer" ADD COLUMN "display_name" text;
+COMMIT;
+```
+
+The same pull request changes the code to write **both** columns on every
+insert and update, and still read `full_name`. After it merges, the migration
+workflow applies the folder, then the build goes live. A batched backfill job
+(not the migration; one big `UPDATE` holds locks and bloats the log) copies
+`full_name` into `display_name` for existing rows, in chunks, restartably.
+
+**Deploy 2, switch reads.** No migration. The code reads `display_name` and
+keeps writing both. Rolling back to deploy 1 still works, because both columns
+stay current.
+
+**Deploy 3, contract**, in two pull requests:
+
+1. **Stop using the old column.** The code stops writing `full_name`, and the
+   ORM stops knowing about it (with Prisma, mark the field `@ignore`; the
+   client stops selecting it and `migrate diff` proposes no drop). No migration.
+   Deploy it everywhere and wait until nothing older is running: drained
+   queues, no stale instances, the hot standby rebuilt.
+2. **Drop it.** A pull request removes the field from the schema and adds
+   `20270120090000_drop_customer_full_name_contract`:
+
+   ```sql
+   BEGIN;
+   SET LOCAL lock_timeout = '3s';
+   ALTER TABLE "customer" DROP COLUMN "full_name";
+   ALTER TABLE "customer" ALTER COLUMN "display_name" SET NOT NULL;
+   COMMIT;
+   ```
+
+   After it merges, the build check holds production until the contract is
+   applied. The owner runs the migration workflow and types the folder name,
+   approves it, and the workflow applies the drop and fires the rebuild. This
+   is safe because the code that is live already ignores the column.
+
+`SET NOT NULL` sits in the contract because, before deploy 2, older code could
+still insert a row without the new column.
+
+## 2. The history gate (CI)
+
+One script reads every migration file and fails the job on any of these:
+
+**Shape (atomicity).** Every file is one transaction:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+-- statements
+COMMIT;
+```
+
+Some migration tools commit each statement on its own (Prisma 7.10 does), so a
+file that fails halfway leaves half its changes behind unless it is wrapped.
+`SET LOCAL` only takes effect inside a transaction, and a plain `SET` leaks into
+later files in the same run, so the gate refuses a session-level `SET`,
+`RESET` or `set_config(…, false)`. The lock timeout makes a statement that would
+queue behind a long transaction fail fast instead of blocking the site. The one
+exception is `CREATE INDEX CONCURRENTLY`, which cannot run in a transaction:
+such a file holds only that statement, unwrapped. If it fails it can leave an
+`INVALID` index (a unique one still rejects conflicting writes), which must be
+dropped before the retry.
+
+**Destructive DDL outside a `_contract` folder.**
+
+| Class                             | Examples                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `DROP`                            | a table, column, type, default, constraint, index, trigger, view, function, policy |
+| `RENAME`                          | a column, table, constraint, index, type, or enum value                            |
+| Type change                       | `ALTER COLUMN … TYPE`; narrowing cannot be told from the text                      |
+| `SET NOT NULL`                    | on a column or a domain                                                            |
+| Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                           |
+| `TRUNCATE`                        | removes rows                                                                       |
+| Dynamic SQL in a `DO` block       | `EXECUTE` hides the statement from the gate                                        |
+
+Three readings keep the gate usable:
+
+- `DROP NOT NULL` is an expand step: it relaxes a rule.
+- A file that drops an object and creates the same name again is replacing it
+  (the idempotent shape of a constraint or trigger migration). Only real DDL
+  counts as the re-creation, never a comment or a string.
+- Function bodies are not classified, because they run only when called; a
+  `DO` block runs at once, so its body is.
+
+**Reviewed exceptions.** A JSON list of `{ migration, statement, reason }`,
+validated by a schema, lets a provably safe destructive statement through (a
+widening type change such as `varchar(40)` to `text`). An entry that matches no
+statement fails the gate, so the list never goes stale.
+
+**Trigger functions pin `search_path`.** A `CREATE FUNCTION … RETURNS trigger`
+must say `SET search_path = …`, so it never resolves a name through the
+caller's path.
+
+**History against the base.** A new folder sorts after the base branch's newest
+one, and no folder the base already has is edited or deleted. The migration
+tool's own status command misses both. On a pull request the base is the target
+branch; on a push it is the previous tip; a base that is not a commit fails the
+gate.
+
+**History against the schema.** The ORM diffs "the database the history
+builds" against "the schema file" on a throwaway shadow database (always a
+local container, because the diff wipes it). Anything but the objects the schema
+language cannot express means a migration is missing.
+
+**What it cannot see.** A tightened `CHECK` predicate or a tightened guard
+function body is a re-creation under the same name. Review reads those.
+
+## 3. The build check and the preview policy
+
+Before the host builds, a read-only status command (`prisma migrate status`)
+asks the target database whether any migration is pending or failed. Its exit
+code means "pending", "failed" and "unreachable" alike, so the check reads the
+printed output, pinned by tests to the tool's version.
+
+What happens next depends on which kind of build it is:
+
+| Build                            | Pending or failed migration | Why                                                                                                                                                                                                                                   |
+| -------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Production                       | Refuse                      | Real users would hit code that reads a column the database lacks.                                                                                                                                                                     |
+| The integration branch (`dev`)   | Refuse                      | It is the shared environment the team tests on; it must match its database.                                                                                                                                                           |
+| A pull request preview           | Warn loudly, then build     | A pull request's own migration is applied only after it merges, so refusing would block every migration PR from ever being previewed. Expand migrations are additive, so only the pages that read the new schema fail on the preview. |
+| Unknown or missing build context | Refuse                      | Fail closed.                                                                                                                                                                                                                          |
+
+The check must be inert until the migration history exists: guard it in the
+build command on the presence of the tool's lock file, so nothing new runs
+before the cutover.
+
+## 4. The migration workflow
+
+A `workflow_dispatch` workflow with two jobs:
+
+1. **Preflight, with no environment.** Refuse unless the migration history
+   exists; pick the target from the branch it runs on (`prod` is production,
+   `dev` is development); refuse any other branch. Because this job has no
+   environment, nothing is created or touched before the cutover.
+2. **Migrate, in the picked environment.** Then, in order:
+   1. Check the database URL belongs to this environment: an environment secret
+      falls back to a repository secret of the same name, so a missing one
+      would silently reach another database. Compare the URL against an
+      identifier set as an environment variable (the provider's project id).
+   2. Install with install scripts disabled, so no dependency code runs with the
+      database secret in the environment.
+   3. Run the gate: only a pending-only history proceeds, and pending contracts
+      only when every one is named.
+   4. Apply the migrations.
+   5. Run the status command again; it must be clean.
+   6. Assert the hand-written database objects exist.
+   7. Fire the host's build hook for this branch, so the build that the build
+      check refused starts again.
+   8. On failure, notify a person. Never retry on its own: re-running a
+      half-applied migration can make it worse.
+
+Settings: `contents: read`, one concurrency group per database with
+`cancel-in-progress: false`, and a timeout.
+
+## 5. Approvals: environments, or dispatch only
+
+**Recommended: one environment per database.** Each environment has:
+
+- the owner, or a small group, as **required reviewers**;
+- a **deployment-branch rule** allowing only its branch;
+- its own database URL and build-hook secrets, under the same names, plus the
+  identifier variable used by step 2.1.
+
+Every run waits for approval and leaves an audit record (who approved which run,
+against which database). A dispatch from any other branch gets no secrets. On
+GitHub Free, required reviewers exist only on public repositories; on paid
+plans, on private ones too.
+
+**Alternative: dispatch only, no environments.** Keep the secrets at the
+repository level (one pair per database, for example `PROD_DATABASE_URL` and
+`DEV_DATABASE_URL`, picked by branch in the preflight job) and drop the
+`environment:` line.
+
+- **When to choose it.** A solo founder, who would only be approving their own
+  runs; or a private repository on GitHub Free, where required reviewers are not
+  available.
+- **The trade-off.** There is no approval step: anyone with write access can
+  dispatch, and the only record is the run log. The typed `_contract` names are
+  then the only deliberate act before a destructive change. Move to
+  environments as soon as a second person can merge or the repository allows
+  them.
+
+## 6. Ordering, end to end
+
+```mermaid
+sequenceDiagram
+  participant PR as Pull request
+  participant CI as CI
+  participant B as Branch (dev or prod)
+  participant H as Host build
+  participant W as Migration workflow
+  participant DB as Database
+  PR->>CI: history gate
+  PR->>B: merge
+  B->>H: build starts
+  H->>DB: status (read-only)
+  DB-->>H: pending
+  H-->>H: build refused
+  B->>W: dispatch (owner approves)
+  W->>DB: gate, deploy, status, object check
+  W->>H: build hook
+  H->>DB: status: up to date
+  H-->>H: build and publish
+```
+
+## 7. Adopting it in another repository
+
+1. Copy the gate, the status check and the workflow; keep their tests, and
+   re-pin the status strings to your migration tool's version.
+2. Point the gate at your migrations folder and schema file, and give CI a
+   throwaway Postgres for the shadow diff.
+3. Guard the build command on the lock file, and map your host's build-context
+   variable to the preview policy in section 3.
+4. Create the environments (or choose the dispatch-only alternative) and their
+   secrets: the database URL, the build hook, and the identifier variable.
+5. Write the first migration as the baseline of the existing schema, wrapped
+   like every other file.
+6. Re-run a rehearsal on a throwaway database on every migration-tool upgrade:
+   deploy from empty, a pending-only status, a failed migration and its
+   recovery, an unreachable database.

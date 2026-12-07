@@ -69,17 +69,22 @@ operational order.
    connecting role's own setting (`ALTER ROLE … SET timezone`, which must be
    absent or UTC), and `SHOW timezone` on a fresh session through the pooler.
    Record the three readings.
-10. **Add the secrets, then deploy the history. [O]** Create the
-    `database-production` and `database-dev` environments with required
-    reviewers (`ci-migrations.md`). Each holds its own `DIRECT_URL` (session
-    pooler, port 5432) and the `NETLIFY_BUILD_HOOK_URL` of its branch (`prod`
-    or `dev`). Then `db-migrate.yml` runs `migrate deploy` on the empty
-    production project. Then run `check-db-sidecars.ts` and `migrate status`,
-    which must say the database schema is up to date.
-11. **The Netlify ordering is decided.** Once the lock file exists, the build
-    refuses to run while a migration is pending (`migrate-gate.ts --build`), and
+10. **Create the two environments, then deploy the history. [O]** In the
+    repository settings, create `database-production` (deployment branch
+    `prod`) and `database-dev` (deployment branch `dev`), each with the owner as
+    required reviewer. Give each its own secrets `DIRECT_URL` (that project's
+    session pooler, port 5432) and `NETLIFY_BUILD_HOOK_URL` (that branch's
+    Netlify build hook), and the variable `DATABASE_PROJECT_REF` (that project's
+    ref); never set the variable at repository level. Then dispatch
+    `db-migrate.yml` from `prod` and approve it: it runs `migrate deploy` on the
+    empty production project, `migrate status`, `check-db-sidecars.ts`, and the
+    `prod` build hook (`ci-migrations.md`).
+11. **The Netlify ordering is decided.** Once the lock file exists, the
+    `production` and `branch-deploy` builds refuse to run while a migration is
+    pending, and a `deploy-preview` warns and builds (`migrate-gate.ts --build`);
     `db-migrate.yml` fires the build hook after a deploy. `DIRECT_URL` must be
-    set in every Netlify context's build environment.
+    set in every Netlify context's build environment: production at the
+    production project, the others at the development project.
 12. **Point previews, local and CI at the development project. [O]** That is
     today's shared project, per the table in `docs/deployment/db-split-plan.md`.
     It is rebuilt from the history at leisure.

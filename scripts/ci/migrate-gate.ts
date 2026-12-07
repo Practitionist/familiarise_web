@@ -4,8 +4,11 @@
  *
  * - Deploy mode (db-migrate.yml): only a pending-only history proceeds, and a pending
  *   `_contract` folder only when the workflow_dispatch input names every pending one.
- * - `--build` (the Netlify build): any pending migration refuses the build, so code
- *   never goes live ahead of its schema; db-migrate.yml's build hook rebuilds after.
+ * - `--build` (the Netlify build, by its CONTEXT): in `production` and `branch-deploy` a
+ *   pending or failed migration refuses the build, so code never goes live ahead of its
+ *   schema; db-migrate.yml's build hook rebuilds after. A `deploy-preview` warns and
+ *   builds, because a pull request's own migration is applied only after it merges.
+ *   Any other or missing context refuses.
  *
  * Both are inert until prisma/migrations/migration_lock.toml exists: deploy mode
  * refuses, build mode passes.
@@ -100,9 +103,42 @@ export function buildRefusal(verdict: StatusVerdict): string | null {
   return null;
 }
 
+export type BuildAction = {
+  action: "build" | "warn" | "refuse";
+  message?: string;
+};
+
+/** What the build does in Netlify `context` with this status: build, warn and build, or refuse. */
+export function buildAction(
+  context: string | undefined,
+  verdict: StatusVerdict,
+): BuildAction {
+  const refusal = buildRefusal(verdict);
+  if (!refusal) return { action: "build" };
+  if (context === "deploy-preview") return { action: "warn", message: refusal };
+  return { action: "refuse", message: refusal };
+}
+
 function fail(reason: string): never {
   console.error(`::error title=Migration gate::${reason}`);
   process.exit(1);
+}
+
+/** Runs the build check; false when a deploy preview was warned and the gate should stop here. */
+function buildMayProceed(verdict: StatusVerdict): boolean {
+  const decision = buildAction(process.env.CONTEXT, verdict);
+  if (decision.action === "refuse")
+    fail(
+      `${decision.message} (Netlify context: ${process.env.CONTEXT ?? "none"})`,
+    );
+  if (decision.action === "warn") {
+    const banner = "!".repeat(72);
+    console.warn(
+      `${banner}\nmigrate-gate: DEPLOY PREVIEW BUILT AHEAD OF ITS SCHEMA\n${decision.message}\nPages that read the new schema fail on this preview until db-migrate.yml applies it.\n${banner}`,
+    );
+    return false;
+  }
+  return true;
 }
 
 function main(build: boolean): void {
@@ -126,11 +162,15 @@ function main(build: boolean): void {
   console.log(output);
   const verdict = judgeStatus(run.status ?? 1, output);
 
+  if (build && !buildMayProceed(verdict)) return;
   if (!verdict.ok) fail(verdict.reason);
-  const refusal = build
-    ? buildRefusal(verdict)
-    : contractRefusal(verdict.pending, process.env.DISPATCH_MIGRATION ?? "");
-  if (refusal) fail(refusal);
+  if (!build) {
+    const refusal = contractRefusal(
+      verdict.pending,
+      process.env.DISPATCH_MIGRATION ?? "",
+    );
+    if (refusal) fail(refusal);
+  }
 
   const { pending } = verdict;
   console.log(

@@ -12,6 +12,7 @@ import {
   unexpectedDiff,
 } from "@/scripts/ci/check-migrations";
 import {
+  buildAction,
   buildRefusal,
   contractRefusal,
   judgeStatus,
@@ -115,6 +116,34 @@ describe("migrate status gate", () => {
     expect(
       buildRefusal(judgeStatus(0, "Database schema is up to date!")),
     ).toBeNull();
+  });
+});
+
+describe("build check by Netlify context", () => {
+  const pending = judgeStatus(1, PENDING);
+  const upToDate = judgeStatus(0, "Database schema is up to date!");
+
+  it("refuses production and dev branch builds while a migration is pending", () => {
+    expect(buildAction("production", pending).action).toBe("refuse");
+    expect(buildAction("branch-deploy", pending).action).toBe("refuse");
+  });
+
+  it("warns and builds a deploy preview while a migration is pending", () => {
+    const preview = buildAction("deploy-preview", pending);
+    expect(preview.action).toBe("warn");
+    expect(preview.message).toMatch(/20261210000000_add_x/);
+  });
+
+  it("refuses an unknown or missing context, and builds every context when up to date", () => {
+    expect(buildAction(undefined, pending).action).toBe("refuse");
+    expect(buildAction("dev", pending).action).toBe("refuse");
+    for (const context of [
+      "production",
+      "branch-deploy",
+      "deploy-preview",
+      undefined,
+    ])
+      expect(buildAction(context, upToDate).action).toBe("build");
   });
 });
 

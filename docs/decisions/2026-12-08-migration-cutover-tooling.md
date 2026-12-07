@@ -1,9 +1,9 @@
 # ADR: The migration cutover tooling lands first, inert, and the baseline comes last
 
-- **Status**: Accepted (owner decisions 2026-12-07). The tooling is built; it does nothing until `prisma/migrations/migration_lock.toml` exists.
+- **Status**: Accepted (owner decisions 2026-12-07; the open questions decided 2026-12-08). The tooling is built; it does nothing until `prisma/migrations/migration_lock.toml` exists.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: issue #3265 (the infrastructure tracker, Phase 4); issue #3257 (the infrastructure brief); pull request #2721 (the first cutover draft, whose tooling this rebuilds); `docs/prisma/02-schema-freeze-and-migration-cutover.md`; `.claude/skills/schema/references/ci-migrations.md`; `.claude/skills/schema/references/runbook-cutover.md`
+- **Related**: issue #3265 (the infrastructure tracker, Phase 4); issue #3257 (the infrastructure brief); pull request #2721 (the first cutover draft, whose tooling this rebuilds); `docs/prisma/02-schema-freeze-and-migration-cutover.md`; `.claude/skills/schema/references/migration-tooling-framework.md` (the portable recipe); `.claude/skills/schema/references/ci-migrations.md` (this repository's wiring); `.claude/skills/schema/references/runbook-cutover.md`
 - **Supersedes**: the folder-name-only contract gate and the push-triggered `db-migrate.yml` of #2721.
 
 ## Context
@@ -28,7 +28,7 @@ The first draft of the cutover enforced "expand only on an automatic run" throug
 | `TRUNCATE`                        | `TRUNCATE "t"`                                                                                                                                 | It removes data.                                                                       |
 | Dynamic SQL in a `DO` block       | `DO $$ … EXECUTE '…' … $$`                                                                                                                     | The gate cannot read what it runs.                                                     |
 
-Four interpretations are deliberate:
+Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
 - **`DROP NOT NULL` is allowed.** It relaxes a rule, and it is the expand step of every column removal.
 - **A same-file replacement is allowed.** A file that drops a constraint, index, trigger, view, function or policy and creates the same name again is replacing it. This is the idempotent shape of every guard migration, for example `DROP CONSTRAINT IF EXISTS "c", ADD CONSTRAINT "c" CHECK (…)`.
@@ -43,16 +43,35 @@ Four interpretations are deliberate:
 
 ### 2. Ordering: migrate first, then build, and the build refuses to run ahead
 
-- **The build.** Once the lock file exists, the Netlify build command runs `scripts/ci/migrate-gate.ts --build` before `npm run build`. It runs a read-only `prisma migrate status`, which needs `DIRECT_URL` in the build environment of every Netlify context. It refuses the build while any migration is pending or failed, or while the database cannot be reached.
-- **The migration.** `.github/workflows/db-migrate.yml` runs `migrate deploy` and checks `migrate status` again. It then runs `check-db-sidecars.ts` and fires `NETLIFY_BUILD_HOOK_URL`, so a build that was refused is started again against the migrated database.
-- **Expand and contract.** An empty dispatch input applies expand migrations only. Pending `_contract` folders apply only when the `workflow_dispatch` input names every one of them, because `migrate deploy` applies everything pending. The DDL gate guarantees that an ordinary folder is expand-only.
-- **Inert today.** The Netlify command tests for the lock file in shell before it runs anything. `db-migrate.yml` is `workflow_dispatch` only, runs only on `refs/heads/dev`, and refuses before installing anything while the lock file is absent.
-- **Approval environments, one per database.** The repository became public, and GitHub offers required reviewers on public repositories on every plan, including Free. The recommendation is two environments, created by the owner before the cutover PR. Each has the owner as required reviewer and the same two secret names, `DIRECT_URL` and `NETLIFY_BUILD_HOOK_URL`:
+- **The build.** Once the lock file exists, the Netlify build command runs `scripts/ci/migrate-gate.ts --build` before `npm run build`. It runs a read-only `prisma migrate status`, which needs `DIRECT_URL` in the build environment of every Netlify context, and reads Netlify's `CONTEXT` (owner decision of 2026-12-08):
 
-  - `database-dev` deploys only from `dev`. It holds the development project's pooler URL and the build hook of `dev`.
-  - `database-production` deploys only from `prod`. It holds the production project's pooler URL and the build hook of `prod`.
+  | `CONTEXT`        | Pending or failed migration      |
+  | ---------------- | -------------------------------- |
+  | `production`     | refuse the build                 |
+  | `branch-deploy`  | refuse the build (this is `dev`) |
+  | `deploy-preview` | log a loud warning, then build   |
+  | missing or other | refuse the build                 |
 
-  So a production migration rebuilds the production site, not `dev`. A dispatch from any other branch gets no secret, and every run, including a contract run, waits for approval. The cutover PR names the environment in `db-migrate.yml` and widens the job's branch rule, which allows only `dev` today. Nothing references them yet, because GitHub creates an unprotected environment on first use.
+  Previews warn because a pull request's own migration is applied only after it merges: refusing would mean no migration pull request could ever be previewed. Expand migrations only add, so on such a preview only the pages that read the new schema fail. Production and `dev` refuse because they serve users and the team, and must match their databases.
+
+- **The migration.** `.github/workflows/db-migrate.yml` runs by `workflow_dispatch` only. It has two jobs:
+  - A preflight job with no environment. It refuses while the lock file is absent, and picks the environment by ref: `prod` is `database-production`, `dev` is `database-dev`, and any other branch is refused.
+  - A migrate job in that environment. It checks that `DIRECT_URL` names the environment's `DATABASE_PROJECT_REF` variable, because an environment secret falls back to the repository secret of the same name. Then it runs the gate, `migrate deploy`, `migrate status`, `check-db-sidecars.ts`, and the environment's `NETLIFY_BUILD_HOOK_URL`, so the refused build starts again.
+
+- **Expand and contract.** An empty dispatch input applies expand migrations only. Pending `_contract` folders apply only when the input names every one of them, because `migrate deploy` applies everything pending (owner-confirmed 2026-12-08). The DDL gate guarantees that an ordinary folder is expand-only. The meaning of the suffix, and a rename worked through three deploys, are in `migration-tooling-framework.md`, section 1.
+
+- **Inert today.** The Netlify command tests for the lock file in shell before it runs anything. `db-migrate.yml`'s preflight job refuses before anything is installed. Because that job has no environment, GitHub never creates an unprotected environment before the cutover.
+
+- **Approval environments (owner decision of 2026-12-08).** There are two, each with the owner as required reviewer. The repository is public, and GitHub offers required reviewers on public repositories on every plan, including Free.
+
+  | Environment           | Deploys from | Secrets and variable                                                                                                  |
+  | --------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- |
+  | `database-production` | `prod`       | `DIRECT_URL` (production session pooler), `NETLIFY_BUILD_HOOK_URL` (the `prod` hook), variable `DATABASE_PROJECT_REF` |
+  | `database-dev`        | `dev`        | `DIRECT_URL` (development session pooler), `NETLIFY_BUILD_HOOK_URL` (the `dev` hook), variable `DATABASE_PROJECT_REF` |
+
+  The owner creates them on cutover day (`runbook-cutover.md`). A production migration then rebuilds production, every run waits for approval, and every run is recorded against its environment.
+
+  **The documented alternative** is dispatch only, with no environments: the secrets stay at repository level, one pair per database, chosen by branch. A team picks it when one person would only be approving their own runs (a solo founder), or when required reviewers are not available (a private repository on GitHub Free). Its trade-off is that there is no approval step and no audit trail beyond the run log. The details are in `migration-tooling-framework.md`, section 5.
 
 ### 3. Atomicity: every file is one transaction
 
@@ -109,11 +128,15 @@ These items belong to later cutover pull requests:
 ## Consequences
 
 - The cutover pull request adds SQL to a history whose checks already run in CI. A file that breaks a rule fails there before anyone rehearses it.
-- A deploy preview is refused by the build check while its pull request's migration is pending. Whether previews should only warn is an open owner question.
+- A deploy preview builds with a warning while its pull request's migration is pending, and the pages that read the new schema fail on it until the migration is applied.
+- Every merged migration waits for the owner to dispatch and approve `db-migrate.yml`; until then the `dev` or `prod` build is refused, and the build hook rebuilds it afterwards.
+- A contract never ships with the code that makes it safe. The code that stops using a column (Prisma `@ignore`) is deployed everywhere first, and the `_contract` drop follows in its own pull request.
+- The recipe is portable. `migration-tooling-framework.md` holds the generic part, so another repository can adopt it; `ci-migrations.md` holds this repository's wiring.
 - The Docker image and any other host get no build check; only Netlify runs one. A second host that serves traffic needs the same check before the cutover.
 
 ## Deprecated & Superseded Approaches
 
 - **pgfence as the risk gate.** The design in `ci-migrations.md` proposed `npx @flvmnt/pgfence analyze` on the pending folders. The repository's own classification replaces it. It is pinned by tests, needs no third-party binary in the job that holds the database secret, and its exceptions live in a reviewed file instead of inline ignores.
 - **The folder name as the only contract gate (#2721).** Superseded by rule 1.
-- **A push-triggered `db-migrate.yml` (#2721).** Superseded by `workflow_dispatch` only until the cutover PR decides the trigger.
+- **A push-triggered `db-migrate.yml` with one database secret (#2721).** Superseded by `workflow_dispatch` per database environment with the owner's approval, so a production migration rebuilds production.
+- **Refusing every build while a migration is pending (the first draft of this tooling).** Superseded for previews, which now warn, because a pull request's migration is applied only after it merges.
