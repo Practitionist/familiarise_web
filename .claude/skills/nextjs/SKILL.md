@@ -94,6 +94,7 @@ Rules:
 - **`fetch` defaults in 15.x.** A bare `fetch` is uncached (`no-store`), `GET` Route Handlers are no longer cached, and page segments in the client Router Cache default to 0 seconds ([Next.js 15](https://nextjs.org/blog/next-15)). Prisma reads bypass `fetch` entirely, so only `cache()`, `unstable_cache` and route segment config apply to them.
 - **Effective `revalidate` is the minimum.** A short `unstable_cache` window deep in the data layer caps the whole route. See "Step 2b" of the caching reference.
 - **Cache keys must include every closed-over variable.** `unstable_cache` keys by function arguments and `keyParts`. Pass the id as an argument.
+- **Version the key when the cached shape changes.** The Data Cache persists across deployments ([unstable_cache](https://nextjs.org/docs/15/app/api-reference/functions/unstable_cache)), and Next hashes the function's own text, which does not change when the rename happens in a shared `select` or constant it references. A rename or reshape of a field in a cached value therefore adds a shape version to that cache's `keyParts` (`["curated-experts", "v2"]`), and the next change bumps it again. Keep the `tags`, so every existing `revalidateTag` still purges. `__tests__/explore/data-cache-shape-version.test.ts` pins the card and program caches.
 
 ### Which tool reads, which tool writes
 
