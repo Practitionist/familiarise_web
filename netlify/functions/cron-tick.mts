@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  admitToTick,
+  capToTick,
   scheduledTargets,
   scheduleFor,
   slotOf,
@@ -839,7 +839,7 @@ export default async function cronTick(
     return jsonResponse({ duplicate: true, tickId }, 200);
   }
   const skippedIdle = scheduled.filter((name) => claim.idle.has(name));
-  const { admitted: targets, deferred } = admitToTick(
+  const { admitted: targets, deferred } = capToTick(
     scheduled.filter((name) => !claim.idle.has(name)),
   );
 

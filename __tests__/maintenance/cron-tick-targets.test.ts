@@ -14,7 +14,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 import {
-  admitToTick,
+  capToTick,
   dueTargets,
   TARGETS,
   targetRequest,
@@ -379,11 +379,11 @@ describe("cron-tick admission", () => {
       "reconcile-ledgers",
       ...TARGETS.filter((name) => name !== "reconcile-ledgers").slice(0, 13),
     ] as Target[];
-    const { admitted, deferred } = admitToTick(overflow);
+    const { admitted, deferred } = capToTick(overflow);
     expect(admitted).toHaveLength(MAX_TARGETS_PER_TICK);
     expect(admitted).not.toContain("reconcile-ledgers");
     expect(deferred).toEqual([overflow[13], "reconcile-ledgers"]);
-    expect(admitToTick(overflow.slice(0, 5))).toEqual({
+    expect(capToTick(overflow.slice(0, 5))).toEqual({
       admitted: overflow.slice(0, 5),
       deferred: [],
     });

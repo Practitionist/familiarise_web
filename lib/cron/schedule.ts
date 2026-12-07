@@ -600,7 +600,7 @@ export function scheduledTargets(now: Date): Target[] {
  * At most the cap is dispatched; the rest wait for their next due tick. The
  * ledger report persists its cursor, so it yields first, then the catalog's tail.
  */
-export function admitToTick(targets: readonly Target[]): {
+export function capToTick(targets: readonly Target[]): {
   admitted: Target[];
   deferred: Target[];
 } {
@@ -618,7 +618,7 @@ export function admitToTick(targets: readonly Target[]): {
 
 /** The targets due on this tick with no idle skips; exported so a test can pin the cadence. */
 export function dueTargets(now: Date): Target[] {
-  return admitToTick(scheduledTargets(now)).admitted;
+  return capToTick(scheduledTargets(now)).admitted;
 }
 
 /** Well under the 26 s Next function ceiling and the 30 s scheduled-function cap. */
