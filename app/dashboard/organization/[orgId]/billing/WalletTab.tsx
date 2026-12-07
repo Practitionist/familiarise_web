@@ -49,7 +49,7 @@ const walletResponseSchema = z.object({
   billingAccount: z.object({
     id: z.string(),
     currency: z.string(),
-    walletBalance: z.number(),
+    walletBalancePaise: z.number(),
     // #777 §C — balance-alert config.
     minBalancePaise: z.number().nullable(),
   }),
@@ -627,7 +627,7 @@ export function WalletTab({
             <StatCard
               title="Current balance"
               value={formatCurrencyAmount(
-                walletResponse.billingAccount.walletBalance,
+                walletResponse.billingAccount.walletBalancePaise,
                 walletResponse.billingAccount.currency,
               )}
               icon={Coins}

@@ -191,7 +191,7 @@ Reconcilers are set-based, and there are two families plus a third category that
 | `reconcile-document-storage`    | Supabase Storage objects against database rows                                                                                                                                |
 | `sweep-stuck-webhook-events`    | Inbound events left unprocessed or transiently failed                                                                                                                         |
 
-**Internal-cache reconcilers** re-derive a cached value from the system that authored it. `reconcile-ledgers` is the largest, covering about seventeen derivation families and writing a reconciliation report. `BillingAccount.walletBalance` exists only as a cache for an atomic debit guard, and this sweep asserts it against the ledger.
+**Internal-cache reconcilers** re-derive a cached value from the system that authored it. `reconcile-ledgers` is the largest, covering about seventeen derivation families and writing a reconciliation report. `BillingAccount.walletBalancePaise` exists only as a cache for an atomic debit guard, and this sweep asserts it against the ledger.
 
 **A reconciler must not re-verify a database invariant.** If a `CHECK` constraint, an exclusion index or a trigger already refuses the state at `COMMIT`, a sweep that re-checks it is waste. Write reconcilers only across a vendor boundary or against a cache.
 

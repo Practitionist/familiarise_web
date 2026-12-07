@@ -739,7 +739,7 @@ export const auth = betterAuth({
                 select: {
                   id: true,
                   fundingSource: true,
-                  walletBalance: true,
+                  walletBalancePaise: true,
                 },
               },
             },
@@ -764,7 +764,8 @@ export const auth = betterAuth({
           canSponsor: m.organization.canSponsor,
           canHost: m.organization.canHost,
           fundingSource: m.organization.billingAccount?.fundingSource ?? null,
-          walletBalance: m.organization.billingAccount?.walletBalance ?? null,
+          walletBalancePaise:
+            m.organization.billingAccount?.walletBalancePaise ?? null,
         }));
 
       // SSO enforcement is decided once, in `session.create.before`; this

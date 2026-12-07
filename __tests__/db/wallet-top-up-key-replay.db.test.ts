@@ -32,7 +32,7 @@ async function seedWalletOrg() {
       ownerOrgId: orgId,
       billingEmail: "finance@example.test",
       fundingSource: "WALLET",
-      walletBalance: 0,
+      walletBalancePaise: 0,
     },
   });
   await prisma.organization.create({

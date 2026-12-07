@@ -138,14 +138,14 @@ export function orgMember(
       billingAccount: {
         id: "ba-1",
         fundingSource,
-        creditLimit: null,
-        walletBalance: 0,
+        creditLimitPaise: null,
+        walletBalancePaise: 0,
       },
     }),
     "billingAccount.findFirst": () => ({
       id: "ba-1",
       fundingSource,
-      creditLimit: null,
+      creditLimitPaise: null,
     }),
     "membership.findUnique": () => ({
       id: "m-1",

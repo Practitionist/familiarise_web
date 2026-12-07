@@ -45,7 +45,11 @@ export async function GET(
         }),
         prisma.billingAccount.findFirst({
           where: { ownerOrgId: orgId },
-          select: { fundingSource: true, currency: true, creditLimit: true },
+          select: {
+            fundingSource: true,
+            currency: true,
+            creditLimitPaise: true,
+          },
         }),
         prisma.organizationTaxInfo.findUnique({
           where: { organizationId: orgId },
