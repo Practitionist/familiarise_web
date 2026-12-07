@@ -5,7 +5,7 @@ type: reference
 
 # Infrastructure research and scaling
 
-This folder holds the scaling roadmap and the research that backs the hosting and job-runtime decisions of 2026-10-31. The pages after the roadmap are research evidence, not decisions. The decisions are in [Ticker through launch, the scale path, the phase 2 queue and the database plan](../decisions/2026-10-31-ticker-scale-path-and-queue.md) and in [the job-runtime evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md). The measured evidence is in the [experiment reports](../maintenance/experiments/2026-10-31-job-runtime/README.md), and the explanation pages are [page 14](../maintenance/14-background-job-runtime-options.md), [page 15](../maintenance/15-job-runtime-layer-matrix.md) and [page 16](../maintenance/16-job-machinery-and-portability.md).
+This folder holds the scaling roadmap and the research that backs the hosting and job-runtime decisions of 2026-10-31. The pages after the roadmap are research evidence, not decisions. The decisions are in [Ticker through launch, the scale path, the phase 2 queue and the database plan](../decisions/2026-10-31-ticker-scale-path-and-queue.md) and in [the job-runtime evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md). The measured evidence is in the [experiment reports](../jobs/experiments/2026-10-31-job-runtime/README.md), and the explanation pages are [page 6](../jobs/06-background-job-runtime-options.md), [page 7](../jobs/07-job-runtime-layer-matrix.md) and [page 8](../jobs/08-job-machinery-and-portability.md).
 
 The files are numbered in reading order, and the numbering is contiguous. The table lists them.
 

@@ -4,7 +4,7 @@
 - **Status update (2026-10-31)**: The owner's decisions are recorded in [Ticker through launch, the scale path, the phase 2 queue and the database plan](2026-10-31-ticker-scale-path-and-queue.md). Phase 1's container option (web plus worker in a Mumbai container) is **superseded** by a Vercel Pro `bom1` trial with Netlify as hot standby. The phase 2 queue is a hand-written Prisma `Job` table. The database split moves to after launch.
 - **Date**: 2026-10-30
 - **Author**: Platform engineering
-- **Related**: [Launch sweep decisions (ADR-01 to ADR-13)](2026-10-26-launch-sweep-observability-and-money-holds.md), [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [Deployment and pooling](../deployment/README.md), [Observability system design](../observability/00-system-design.md), issues #2460 (runtime assumptions), #2466 (ticker and Sentry readiness), #2424 (operations console), #2095 (Mumbai worker)
+- **Related**: [Launch sweep decisions (ADR-01 to ADR-13)](2026-10-26-launch-sweep-observability-and-money-holds.md), [Job machinery catalog](../jobs/03-job-machinery-catalog.md), [Deployment and pooling](../deployment/README.md), [Observability system design](../observability/00-system-design.md), issues #2460 (runtime assumptions), #2466 (ticker and Sentry readiness), #2424 (operations console), #2095 (Mumbai worker)
 
 ## Context: what the system is today, measured
 

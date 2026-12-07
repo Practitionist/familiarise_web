@@ -2,7 +2,7 @@
 
 **Needs:** read [README.md](README.md) "How a sweep case runs". SW-33 and SW-37 need a **production** maintenance window (owner drill, as in 09-g); everything else runs with the owner's local `next dev` or reads only.
 **Personas:** B1, B2, H1, H2, ST, AD.
-**Docs under test:** `lib/maintenance-cron.ts`, `lib/cron/financial-jobs.ts`, `lib/cron/with-cron-lock.ts`, `app/api/admin/system-jobs/run/route.ts`, `lib/booking/platform-incidents.ts`, `lib/maintenance-remediation.ts`, `docs/maintenance/04-cron-jobs-reference.md`, `docs/maintenance/07-post-maintenance-recovery.md`.
+**Docs under test:** `lib/maintenance-cron.ts`, `lib/cron/financial-jobs.ts`, `lib/cron/with-cron-lock.ts`, `app/api/admin/system-jobs/run/route.ts`, `lib/booking/platform-incidents.ts`, `lib/maintenance-remediation.ts`, `docs/jobs/01-cron-jobs-reference.md`, `docs/maintenance/06-post-maintenance-recovery.md`.
 
 ## SW-33 — DEGRADED holds the money jobs and lets the calendar jobs run (owner drill) `[sweep]`
 
@@ -10,7 +10,7 @@
 
 **Setup (before the owner's DEGRADED window):** a QA class about to end with a never-placed session (SW-24 shape), a QA owed marker (MO-56 shape), a QA earning past its hold (SW-29 E1), a QA booking starting in 24 h + 5 min.
 
-**Steps (owner, during DEGRADED):** trigger `auto-complete-appointments`, `appointment-reminders`, `retry-auto-refunds`, `release-earnings`, `abandoned-payments`. After thaw, trigger the catch-up list from `docs/maintenance/07-post-maintenance-recovery.md` §4 in its order.
+**Steps (owner, during DEGRADED):** trigger `auto-complete-appointments`, `appointment-reminders`, `retry-auto-refunds`, `release-earnings`, `abandoned-payments`. After thaw, trigger the catch-up list from `docs/maintenance/06-post-maintenance-recovery.md` §4 in its order.
 
 **Expect:** during DEGRADED: reminders send; `auto-complete-appointments`, `retry-auto-refunds`, `release-earnings` and `abandoned-payments` refuse ("Maintenance mode is DEGRADED — <job> is a financial job and is unavailable until maintenance ends"), touching nothing. After thaw: `auto-complete-appointments` completes the class in its own short transaction (6 s) and stamps every seat's class-end marker with the flip (no class starts after 8 s of the run; a class not reached waits for the next run), its run record reports the slot tally and the class-end stamps, the markers drive once, the earning releases once, the reminder isn't re-sent. Run records show the refusals and the later successes.
 
@@ -19,7 +19,7 @@ SELECT "jobName", status, "startedAt", "itemsProcessed", "errorLog" FROM "System
 WHERE "startedAt" > :windowStart ORDER BY "startedAt";
 ```
 
-**Probe further:** compare the job list in `docs/maintenance/04-cron-jobs-reference.md` with `FINANCIAL_JOB_NAMES`; list any job the doc calls safe in DEGRADED that the code holds (or the reverse) as DOC-DRIFT.
+**Probe further:** compare the job list in `docs/jobs/01-cron-jobs-reference.md` with `FINANCIAL_JOB_NAMES`; list any job the doc calls safe in DEGRADED that the code holds (or the reverse) as DOC-DRIFT.
 
 ## SW-34 — Run doors refuse off production, and say why
 

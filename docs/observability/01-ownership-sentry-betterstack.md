@@ -9,7 +9,7 @@ last-reviewed: 2026-11-01
 
 # Who watches what: Sentry, Better Stack, Postgres and the console
 
-This page answers one question: when something goes wrong, which tool tells you, which tool explains it, and which place do you act in? It records the owner decisions of 2026-11-01 and separates what is built today from what is deferred. The whole-subsystem design is in [00-system-design.md](./00-system-design.md), the job-level facts are in the [job machinery catalog](../maintenance/11-job-machinery-catalog.md), and the evidence behind the choices is in [the research page](./02-research-per-item-history-and-vendors.md). The decision records are [2026-11-01 observability ownership](../decisions/2026-11-01-observability-ownership.md) and [2026-11-01 observability gaps and launch posture](../decisions/2026-11-01-observability-gaps-and-launch-posture.md), which amends the first on per-item history.
+This page answers one question: when something goes wrong, which tool tells you, which tool explains it, and which place do you act in? It records the owner decisions of 2026-11-01 and separates what is built today from what is deferred. The whole-subsystem design is in [00-system-design.md](./00-system-design.md), the job-level facts are in the [job machinery catalog](../jobs/03-job-machinery-catalog.md), and the evidence behind the choices is in [the research page](./02-research-per-item-history-and-vendors.md). The decision records are [2026-11-01 observability ownership](../decisions/2026-11-01-observability-ownership.md) and [2026-11-01 observability gaps and launch posture](../decisions/2026-11-01-observability-gaps-and-launch-posture.md), which amends the first on per-item history.
 
 ## 1. The layers
 
