@@ -424,7 +424,7 @@ erDiagram
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         float durationInHours
         PlanLevel level
         OrgPlanVisibility visibility
@@ -438,13 +438,13 @@ erDiagram
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         int sessionsPerWeek
         int durationInMonths
         int totalSessions
         boolean trialEnabled
         int trialDurationMinutes
-        int trialPriceInPaise
+        int trialPricePaise
         PlanLevel level
         OrgPlanVisibility visibility
         datetime archivedAt
@@ -457,7 +457,7 @@ erDiagram
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         int maxParticipants
         float durationInHours
         boolean certificateProvided
@@ -473,7 +473,7 @@ erDiagram
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         int sessionsPerWeek
         int durationInMonths
         int totalSessions
@@ -652,7 +652,7 @@ erDiagram
     ConsultationPlan {
         string id
         string consultantProfileId
-        int price
+        int pricePaise
     }
     Consultation {
         string id
@@ -669,9 +669,9 @@ erDiagram
     SubscriptionPlan {
         string id
         string consultantProfileId
-        int price
+        int pricePaise
         boolean trialEnabled
-        int trialPriceInPaise
+        int trialPricePaise
         int sessionsPerWeek
         int durationInMonths
     }
@@ -700,7 +700,7 @@ erDiagram
     }
     PlatformPricingConfig {
         string id
-        int minTrialPriceInPaise
+        int minTrialPricePaise
     }
     PlatformVideoConfig {
         string id
@@ -731,7 +731,7 @@ erDiagram
     WebinarPlan {
         string id
         string consultantProfileId
-        int price
+        int pricePaise
         int maxParticipants
         boolean certificateProvided
         boolean waitlistEnabled
@@ -746,7 +746,7 @@ erDiagram
     ClassPlan {
         string id
         string consultantProfileId
-        int price
+        int pricePaise
         int maxParticipants
         int totalSessions
         boolean certificateProvided

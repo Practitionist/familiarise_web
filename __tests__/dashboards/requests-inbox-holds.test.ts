@@ -59,7 +59,7 @@ const inFlight = {
     id: "plan-c",
     title: "Career call",
     durationInHours: 1,
-    price: 150000,
+    pricePaise: 150000,
     priceCurrency: "INR",
     consultantProfile: person(CP, "Asha Rao"),
   },

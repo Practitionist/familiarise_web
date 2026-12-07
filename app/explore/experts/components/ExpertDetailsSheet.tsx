@@ -78,21 +78,23 @@ export default function ExpertDetailsSheet({
   };
   const plans = consultant?.subscriptionPlans ?? [];
   const cheapest =
-    plans.length > 0 ? [...plans].sort((a, b) => a.price - b.price)[0] : null;
+    plans.length > 0
+      ? [...plans].sort((a, b) => a.pricePaise - b.pricePaise)[0]
+      : null;
   // Cheapest 1:1 session — one headline line so the drawer answers "what does
   // a single session cost" where the Book button lives. Full 1:1 catalog
   // stays on the profile page.
   const oneOnOne = consultant?.consultationPlans ?? [];
   const cheapestOneOnOne =
     oneOnOne.length > 0
-      ? [...oneOnOne].sort((a, b) => a.price - b.price)[0]
+      ? [...oneOnOne].sort((a, b) => a.pricePaise - b.pricePaise)[0]
       : null;
   // Cheapest trial across plans (mirrors ConsultantCard's trialOffer) — first
   // in array order is not the headline offer when plans are unsorted.
   const trialPlan =
     [...plans]
       .filter((p) => p.trialEnabled)
-      .sort((a, b) => a.trialPriceInPaise - b.trialPriceInPaise)[0] ?? null;
+      .sort((a, b) => a.trialPricePaise - b.trialPricePaise)[0] ?? null;
   const experiences = consultant?.user.workExperiences ?? [];
   // Recent-review sample (card query takes up to 10 ratings, no text) — an
   // average + distribution, honestly labelled as a sample.
@@ -351,7 +353,7 @@ export default function ExpertDetailsSheet({
                   {cheapestOneOnOne ? (
                     <>
                       <span className="font-semibold text-foreground">
-                        <BuyerPrice paise={cheapestOneOnOne.price} />
+                        <BuyerPrice paise={cheapestOneOnOne.pricePaise} />
                       </span>{" "}
                       / {cheapestOneOnOne.durationInHours}h
                     </>
@@ -366,7 +368,7 @@ export default function ExpertDetailsSheet({
                   {cheapest ? (
                     <>
                       <span className="font-semibold text-foreground">
-                        <BuyerPrice paise={cheapest.price} />
+                        <BuyerPrice paise={cheapest.pricePaise} />
                       </span>{" "}
                       / {cheapest.durationInMonths} mo
                     </>
@@ -378,8 +380,8 @@ export default function ExpertDetailsSheet({
                 </p>
                 {trialPlan && (
                   <p className="border-t border-border pt-2 text-sm text-muted-foreground">
-                    {trialPlan.trialPriceInPaise > 0
-                      ? `Trial available · ${formatBuyerPriceLabel(trialPlan.trialPriceInPaise)}`
+                    {trialPlan.trialPricePaise > 0
+                      ? `Trial available · ${formatBuyerPriceLabel(trialPlan.trialPricePaise)}`
                       : "Free intro call available"}
                   </p>
                 )}
@@ -403,8 +405,8 @@ export default function ExpertDetailsSheet({
                     className="h-10 rounded-xl text-sm"
                   >
                     <Link href={`${profileHref}?action=trial`}>
-                      {trialPlan.trialPriceInPaise > 0
-                        ? `Trial · ${formatBuyerPriceLabel(trialPlan.trialPriceInPaise)}`
+                      {trialPlan.trialPricePaise > 0
+                        ? `Trial · ${formatBuyerPriceLabel(trialPlan.trialPricePaise)}`
                         : "Free intro call"}
                     </Link>
                   </Button>

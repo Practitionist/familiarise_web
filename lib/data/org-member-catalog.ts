@@ -26,7 +26,7 @@ const CARD_SELECT = {
   title: true,
   subtitle: true,
   description: true,
-  price: true,
+  pricePaise: true,
   priceCurrency: true,
   visibility: true,
 } as const;
@@ -51,7 +51,7 @@ export type OrgCatalogEntry = {
   description: string | null;
   // Number, not bigint: the extended client returns plan prices as numbers
   // at runtime (#780). Still paise.
-  price: number;
+  pricePaise: number;
   priceCurrency: Currency;
   planType: CoveredPlanType;
   isMembersOnly: boolean;
@@ -90,7 +90,7 @@ export async function getOrgMemberCatalog(
       title: row.title,
       subtitle: row.subtitle,
       description: row.description,
-      price: row.price,
+      pricePaise: row.pricePaise,
       priceCurrency: row.priceCurrency,
       planType,
       // Worth surfacing: a member should know an offering is internal, so they

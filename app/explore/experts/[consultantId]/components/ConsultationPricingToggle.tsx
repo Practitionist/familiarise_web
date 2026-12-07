@@ -440,11 +440,13 @@ export default function ConsultationPricingToggle({
 
               <div className="flex items-end gap-2 my-5">
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatBuyerPrice(option.price)}
+                  {formatBuyerPrice(option.pricePaise)}
                 </span>
                 <span className="text-zinc-500 text-sm mb-1.5">
                   / session
-                  {noteFor(option.price) ? ` · ${noteFor(option.price)}` : ""}
+                  {noteFor(option.pricePaise)
+                    ? ` · ${noteFor(option.pricePaise)}`
+                    : ""}
                 </span>
               </div>
 
@@ -527,7 +529,7 @@ export default function ConsultationPricingToggle({
                         theme="dark"
                         audience="buyer"
                         purpose={requestMode ? "request" : "book"}
-                        settled={Number(option.price ?? 0) <= 0}
+                        settled={Number(option.pricePaise ?? 0) <= 0}
                         consulteeUserId={consulteeUserId}
                         heldStarts={heldStarts}
                         notifyPlan={{

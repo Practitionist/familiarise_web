@@ -3,7 +3,7 @@ import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { NextRequest, NextResponse } from "next/server";
-import { ConsultationPlanSchema } from "@/schemas/plans";
+import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
 import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate input with Zod schema
-    const validationResult = ConsultationPlanSchema.safeParse(planData);
+    const validationResult = ConsultationPlanBodySchema.safeParse(planData);
     if (!validationResult.success) {
       return NextResponse.json(
         { error: "Validation failed", details: validationResult.error.issues },
@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
     const validatedData = validationResult.data;
     assertPlanPriceWithinBounds({
       kind: "SESSION",
-      pricePaise: Math.round(validatedData.price),
+      pricePaise: Math.round(validatedData.pricePaise),
       durationInHours: validatedData.durationInHours,
     });
 
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
         title: validatedData.title,
         description: validatedData.description,
         durationInHours: validatedData.durationInHours,
-        price: Math.round(validatedData.price),
+        pricePaise: Math.round(validatedData.pricePaise),
         priceCurrency: validatedData.priceCurrency,
         language: validatedData.language,
         level: validatedData.level,

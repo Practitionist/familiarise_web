@@ -77,7 +77,7 @@ export async function handleConsultationCheckout(
       requestedById: consulteeProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
-      agreedPricePaise: plan.price,
+      agreedPricePaise: plan.pricePaise,
     },
   });
 
@@ -125,5 +125,5 @@ export async function handleConsultationCheckout(
     { appointmentId: appointment.id, actorUserId: userId, organizationId },
   );
 
-  return { appointment, plan, amount: plan.price };
+  return { appointment, plan, amount: plan.pricePaise };
 }

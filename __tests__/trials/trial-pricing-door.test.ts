@@ -57,17 +57,17 @@ const reason = "Raise the floor for launch";
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockConfig.upsert.mockResolvedValue({ minTrialPriceInPaise: 4_900 });
+  mockConfig.upsert.mockResolvedValue({ minTrialPricePaise: 4_900 });
   mockConfig.updateMany.mockResolvedValue({ count: 1 });
 });
 
 it("sets the floor by CAS and records it before and after in paise", async () => {
-  const res = await patch({ minTrialPriceInPaise: 9_900, reason });
+  const res = await patch({ minTrialPricePaise: 9_900, reason });
   expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ minTrialPriceInPaise: 9_900 });
+  expect(await res.json()).toMatchObject({ minTrialPricePaise: 9_900 });
   expect(mockConfig.updateMany).toHaveBeenCalledWith({
-    where: { id: "singleton", minTrialPriceInPaise: 4_900 },
-    data: { minTrialPriceInPaise: 9_900 },
+    where: { id: "singleton", minTrialPricePaise: 4_900 },
+    data: { minTrialPricePaise: 9_900 },
   });
   expect(mockOpsLog.create).toHaveBeenCalledTimes(1);
   expect(mockOpsLog.create).toHaveBeenCalledWith(
@@ -80,15 +80,15 @@ it("sets the floor by CAS and records it before and after in paise", async () =>
         targetKind: "PlatformPricingConfig",
         targetId: "singleton",
         reason,
-        before: { minTrialPriceInPaise: 4_900 },
-        after: { minTrialPriceInPaise: 9_900 },
+        before: { minTrialPricePaise: 4_900 },
+        after: { minTrialPricePaise: 9_900 },
       }),
     }),
   );
 });
 
 it("refuses without a reason and writes nothing", async () => {
-  const res = await patch({ minTrialPriceInPaise: 9_900 });
+  const res = await patch({ minTrialPricePaise: 9_900 });
   expect(res.status).toBe(400);
   expect((await res.json()).error).toBe(
     "Give a reason of at least 5 characters.",
@@ -98,40 +98,36 @@ it("refuses without a reason and writes nothing", async () => {
 });
 
 it("refuses a negative or fractional floor", async () => {
-  expect((await patch({ minTrialPriceInPaise: -1, reason })).status).toBe(400);
-  expect((await patch({ minTrialPriceInPaise: 10.5, reason })).status).toBe(
-    400,
-  );
+  expect((await patch({ minTrialPricePaise: -1, reason })).status).toBe(400);
+  expect((await patch({ minTrialPricePaise: 10.5, reason })).status).toBe(400);
   expect(mockConfig.updateMany).not.toHaveBeenCalled();
 });
 
 it("409 FLOOR_CHANGED when another admin moved the floor first", async () => {
   mockConfig.updateMany.mockResolvedValue({ count: 0 });
-  const res = await patch({ minTrialPriceInPaise: 9_900, reason });
+  const res = await patch({ minTrialPricePaise: 9_900, reason });
   expect(res.status).toBe(409);
   expect((await res.json()).code).toBe("FLOOR_CHANGED");
   expect(mockOpsLog.create).not.toHaveBeenCalled();
 });
 
 it("409 FLOOR_UNCHANGED with no write and no audit row for the current value", async () => {
-  const res = await patch({ minTrialPriceInPaise: 4_900, reason });
+  const res = await patch({ minTrialPricePaise: 4_900, reason });
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({
     code: "FLOOR_UNCHANGED",
-    minTrialPriceInPaise: 4_900,
+    minTrialPricePaise: 4_900,
   });
   expect(mockConfig.updateMany).not.toHaveBeenCalled();
   expect(mockOpsLog.create).not.toHaveBeenCalled();
 });
 
 it("a retried change after it landed records nothing more", async () => {
-  expect((await patch({ minTrialPriceInPaise: 9_900, reason })).status).toBe(
-    200,
-  );
+  expect((await patch({ minTrialPricePaise: 9_900, reason })).status).toBe(200);
   expect(mockOpsLog.create).toHaveBeenCalledTimes(1);
   // The floor now reads the value the first request set.
-  mockConfig.upsert.mockResolvedValue({ minTrialPriceInPaise: 9_900 });
-  const retry = await patch({ minTrialPriceInPaise: 9_900, reason });
+  mockConfig.upsert.mockResolvedValue({ minTrialPricePaise: 9_900 });
+  const retry = await patch({ minTrialPricePaise: 9_900, reason });
   expect(retry.status).toBe(409);
   expect((await retry.json()).code).toBe("FLOOR_UNCHANGED");
   expect(mockConfig.updateMany).toHaveBeenCalledTimes(1);

@@ -116,7 +116,7 @@ it("a free checkout takes over the HELD seat a lapsed card order left, and recor
   });
   await prisma.webinarPlan.update({
     where: { id: webinar.planId },
-    data: { price: BigInt(0) },
+    data: { pricePaise: BigInt(0) },
   });
 
   await handleCheckout(
@@ -185,7 +185,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Free trial plan",
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -193,7 +193,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
       totalSessions: 4,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(0),
+      trialPricePaise: BigInt(0),
     },
   });
   const buyer = await seedBuyer();

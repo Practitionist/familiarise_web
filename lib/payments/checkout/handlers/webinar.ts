@@ -174,7 +174,7 @@ export async function handleWebinarCheckout(
   return {
     appointment,
     plan,
-    amount: plan.price,
+    amount: plan.pricePaise,
     priorSeat,
     heldAt,
     sessionStartsAt,

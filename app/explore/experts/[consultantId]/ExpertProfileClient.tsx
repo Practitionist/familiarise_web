@@ -159,7 +159,7 @@ export function ExpertProfileClient({
       option: {
         id: string;
         title: string;
-        price: number;
+        pricePaise: number;
         duration: string;
         durationInMonths?: number;
       },

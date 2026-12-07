@@ -4,7 +4,7 @@
 - **Date**: 2026-11-01
 - **Amended**: 2026-11-29: linked verification documents are deleted 180 days after the decision (section 10). 2026-11-02 by the owner: `EmailEvent` and `WebhookEvent` use calendar-year cutoffs, and `archive-webhook-events` deletes in whole batches (section 4). Also 2026-11-02: the CERT-In session trail moves to a `SessionAccessLog` row per session, and expired `Session` rows are deleted at expiry again; an app revocation inside a transaction stamps the log only after that transaction commits (section 7, issue #2506).
 - **Author**: Platform engineering
-- **Related**: [DPDP and privacy](../compliance/02-dpdp-and-privacy.md#retention-windows) (the retention table), [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md), [Admin background runs are durable requests](2026-11-01-admin-run-requests.md), issue #2496 (retention audit)
+- **Related**: [DPDP and privacy](../compliance/02-dpdp-and-privacy.md#retention-windows) (the retention table), [Job machinery catalog](../jobs/03-job-machinery-catalog.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md), [Admin background runs are durable requests](2026-11-01-admin-run-requests.md), issue #2496 (retention audit)
 
 ## Context
 

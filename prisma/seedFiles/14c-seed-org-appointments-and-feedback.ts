@@ -270,10 +270,10 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       where: {
         consultantProfileId,
         organizationId: organizationId ?? null,
-        price: pricePaise,
+        pricePaise,
         archivedAt: null,
       },
-      select: { id: true, price: true },
+      select: { id: true, pricePaise: true },
     });
     if (existing) return existing;
     return await prisma.consultationPlan.create({
@@ -283,13 +283,13 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         title,
         description: "Enterprise coaching consultation session.",
         durationInHours: 1,
-        price: pricePaise,
+        pricePaise,
         priceCurrency: Currency.INR,
         language: "English",
         level: "ADVANCED",
         visibility: organizationId ? "ORG_AND_PUBLIC" : "PUBLIC",
       },
-      select: { id: true, price: true },
+      select: { id: true, pricePaise: true },
     });
   }
 

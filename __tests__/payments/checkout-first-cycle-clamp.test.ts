@@ -151,7 +151,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
     subscriptionPlan: {
       findUnique: jest.fn().mockResolvedValue({
         id: "plan-1",
-        price: 240_000,
+        pricePaise: 240_000,
         durationInMonths: 3,
         durationInWeeks: null,
         sessionsPerWeek: 2,

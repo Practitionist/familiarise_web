@@ -1,6 +1,6 @@
 /**
  * Platform-wide trial pricing controls (single-row config). The floor sits
- * UNDER every plan's trialPriceInPaise: consultants price their own trials,
+ * UNDER every plan's trialPricePaise: consultants price their own trials,
  * and admin raises the floor platform-wide. 0 = free trials allowed.
  */
 
@@ -16,7 +16,7 @@ export async function getMinTrialPriceInPaise(
     where: { id: PRICING_CONFIG_ID },
     create: { id: PRICING_CONFIG_ID },
     update: {},
-    select: { minTrialPriceInPaise: true },
+    select: { minTrialPricePaise: true },
   });
-  return config.minTrialPriceInPaise;
+  return config.minTrialPricePaise;
 }

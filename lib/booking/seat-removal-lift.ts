@@ -52,13 +52,13 @@ const SEAT_SELECT = {
       webinar: {
         select: {
           id: true,
-          webinarPlan: { select: { id: true, title: true, price: true } },
+          webinarPlan: { select: { id: true, title: true, pricePaise: true } },
         },
       },
       class: {
         select: {
           id: true,
-          classPlan: { select: { id: true, title: true, price: true } },
+          classPlan: { select: { id: true, title: true, pricePaise: true } },
         },
       },
     },
@@ -97,7 +97,7 @@ function rejoinPathOf(seat: RemovedSeat): RejoinPath {
       amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmount),
     }) &&
-    Number(plan?.price ?? 0) === 0
+    Number(plan?.pricePaise ?? 0) === 0
     ? "REGISTER"
     : "SUPPORT";
 }

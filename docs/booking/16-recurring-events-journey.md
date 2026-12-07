@@ -48,7 +48,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 **UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForSubscription.tsx`
 **Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/plans/subscription-service.ts`
 **API:** `POST /api/plans/subscriptions` (`app/api/plans/subscriptions/route.ts`)
-**Schema validation:** `SubscriptionPlanSchema` in `schemas/plans.ts`
+**Schema validation:** `SubscriptionPlanBodySchema` in `schemas/plans.ts` (the form edits rupees under `SubscriptionPlanSchema`)
 
 **What the consultant fills in:**
 
@@ -56,13 +56,13 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | -------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
 | `title`                                                  | String        | Plan name (uniqueness checked via `checkDuplicateTitle()`)          |
 | `description`                                            | Text          | Plan description                                                    |
-| `price`                                                  | Int (paise)   | Total subscription price (e.g., 50000 = Rs 500)                     |
+| `pricePaise`                                             | Int (paise)   | Total subscription price (e.g., 50000 = Rs 500)                     |
 | `durationInMonths`                                       | Int (1-24)    | How many months the subscription runs                               |
 | `sessionsPerWeek`                                        | Int (0-7)     | How many sessions per week                                          |
 | `sessionDurationInHours`                                 | Float (0.5-4) | Duration of each individual session                                 |
 | `trialEnabled`                                           | Boolean       | Whether to offer a trial first                                      |
 | `trialDurationMinutes`                                   | 30 or 60      | Trial session length                                                |
-| `trialPriceInPaise`                                      | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
+| `trialPricePaise`                                        | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
 | `subscriptionContents[]`                                 | Array         | Session-by-session curriculum (title, description, order)           |
 | `topics[]`                                               | Array         | Topic tags for discoverability                                      |
 | `learningOutcomes[]`                                     | Array         | What the consultee will learn                                       |
@@ -84,7 +84,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 **UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForClass.tsx`
 **Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/events/class-service.ts`
 **API:** `POST /api/plans/classes` (`app/api/plans/classes/route.ts`)
-**Schema validation:** `ClassPlanSchema` in `schemas/plans.ts`
+**Schema validation:** `ClassPlanBodySchema` in `schemas/plans.ts`
 
 **Additional class-specific fields:**
 
@@ -508,7 +508,7 @@ Recurring events depend on these automated jobs:
 | `transfer-recordings`        | Every 15 min            | Queue one READY Stream recording copy to R2                                    | `netlify/functions/recording-transfer-background.mts`                                      |
 | `expire-recordings`          | 00:05, 01:05, 02:05 UTC | Queue bounded retention and asset cleanup                                      | `netlify/functions/stream-maintenance-background.ts` → `lib/stream/recording-retention.ts` |
 
-The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../maintenance/04-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
+The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../jobs/01-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
 
 ---
 

@@ -4013,7 +4013,7 @@ model ConsultationPlan {
   subtitle        String?  @db.VarChar(160)
   description     String?  @db.Text
   durationInHours Float    @default(1)
-  price           BigInt // in paise (smallest currency unit, e.g. 50000 = ₹500)
+  pricePaise      BigInt   @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
   priceCurrency   Currency @default(INR)
 
   // #1134 P1-6 — 1:1 recording was structurally impossible: isAppointmentOwner
@@ -4145,7 +4145,7 @@ model SubscriptionPlan {
   /// Plan length in weeks (1..52) for plans created with the weeks picker;
   /// null = durationInMonths × 4 weeks. CHECK lives in prisma/sql.
   durationInWeeks  Int?
-  price            BigInt // in paise (smallest currency unit, e.g. 50000 = ₹500)
+  pricePaise       BigInt   @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
   priceCurrency    Currency @default(INR)
 
   // #1134 P1-6 — 1:1 recording was structurally impossible: isAppointmentOwner
@@ -4178,10 +4178,10 @@ model SubscriptionPlan {
   // wired (booking rejects paid trials today); the wiring PR flips the
   // default to 10000 (₹100) and removes that gate together. ₹0 stays
   // allowed after the flip but the UI adds friction. Admin floor lives in
-  // PlatformPricingConfig.minTrialPriceInPaise.
+  // PlatformPricingConfig.minTrialPricePaise.
   trialEnabled         Boolean @default(false)
   trialDurationMinutes Int     @default(30) // 30 or 60 minutes
-  trialPriceInPaise    BigInt  @default(0) // 0 = free trial
+  trialPricePaise      BigInt  @default(0) @map("trialPriceInPaise") // 0 = free trial
 
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
@@ -4475,7 +4475,7 @@ model WebinarPlan {
   subtitle                        String?   @db.VarChar(160)
   topics                          Topic[]   @relation("TopicToWebinarPlan")
   description                     String?   @db.Text
-  price                           BigInt // in paise (smallest currency unit, e.g. 50000 = ₹500)
+  pricePaise                      BigInt    @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
   priceCurrency                   Currency  @default(INR)
   certificateProvided             Boolean   @default(false)
   waitlistEnabled                 Boolean   @default(true)
@@ -4607,7 +4607,7 @@ model ClassPlan {
   description                  String?          @db.Text
   topics                       Topic[]          @relation("TopicToClassPlan")
   classContents                ClassContent[]
-  price                        BigInt // in paise (smallest currency unit, e.g. 50000 = ₹500)
+  pricePaise                   BigInt           @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
   priceCurrency                Currency         @default(INR)
   certificateProvided          Boolean          @default(false)
   waitlistEnabled              Boolean          @default(true)
@@ -7430,19 +7430,19 @@ model WebhookEvent {
 }
 
 model DiscountCode {
-  id            String       @id @default(uuid())
-  code          String       @unique
-  description   String
-  discountType  DiscountType
-  discountValue Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
-  currency      Currency     @default(INR) // Currency for FIXED_AMOUNT discounts
-  isActive      Boolean      @default(true)
-  expiresAt     DateTime?
-  maxUses       Int?
-  currentUses   Int          @default(0)
+  id               String       @id @default(uuid())
+  code             String       @unique
+  description      String
+  discountType     DiscountType
+  discountValue    Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
+  currency         Currency     @default(INR) // Currency for FIXED_AMOUNT discounts
+  isActive         Boolean      @default(true)
+  expiresAt        DateTime?
+  maxUses          Int?
+  currentUses      Int          @default(0)
   /// In paise. Caps a PERCENTAGE discount only; FIXED_AMOUNT is capped by the
   /// base price in derive-checkout-amount.ts (#1584 P1-FX01b).
-  maxDiscount   BigInt?
+  maxDiscountPaise BigInt?      @map("maxDiscount")
 
   Payment Payment[]
 
@@ -7700,13 +7700,13 @@ enum ConsultantFeeWaiverReason {
 
 // Single-row platform pricing config (fixed id), mirroring
 // ReferralProgramConfig. Admin/staff-editable floor under every plan's
-// trialPriceInPaise: 0 keeps free trials allowed; raising it forces a
+// minTrialPricePaise: 0 keeps free trials allowed; raising it forces a
 // minimum paid trial platform-wide without touching existing plans.
 model PlatformPricingConfig {
-  id                   String   @id @default("singleton")
-  minTrialPriceInPaise BigInt   @default(0)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                 String   @id @default("singleton")
+  minTrialPricePaise BigInt   @default(0) @map("minTrialPriceInPaise")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 // Staff-editable video quality applied to every call at creation. Values are

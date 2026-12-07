@@ -162,7 +162,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   };
 
   // The Prisma client extension at lib/prisma.ts:121-124 converts BigInt
-  // `price` → Number for all four plan models. But the rows returned by
+  // `pricePaise` → Number for all four plan models. But the rows returned by
   // the extended client are Proxy-wrapped; Next.js's RSC serializer
   // flags them as "objects with symbol properties (nodejs.util.inspect.custom)".
   // JSON round-trip strips every non-serializable artifact (Proxies,

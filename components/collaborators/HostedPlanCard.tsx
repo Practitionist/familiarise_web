@@ -120,9 +120,9 @@ export function HostedPlanCard({
           <h3 className="text-base font-semibold tracking-tight text-foreground">
             {plan.title}
           </h3>
-          {plan.price > 0 && (
+          {plan.pricePaise > 0 && (
             <p className="mt-0.5 text-sm text-muted-foreground">
-              {formatCurrencyAmount(plan.price, "INR")} a seat
+              {formatCurrencyAmount(plan.pricePaise, "INR")} a seat
             </p>
           )}
         </div>
@@ -182,7 +182,7 @@ export function HostedPlanCard({
           <InviteDialog
             planRef={planRef}
             planTitle={plan.title}
-            planPricePaise={plan.price}
+            planPricePaise={plan.pricePaise}
             team={team}
           />
         </div>

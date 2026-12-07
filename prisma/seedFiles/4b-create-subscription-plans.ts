@@ -36,7 +36,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             description:
               "Perfect for beginners. Get 1 call per week for 1 month to establish foundational knowledge and skills.",
             durationInMonths: 1,
-            price: faker.number.int({ min: 990000, max: 1990000 }), // ₹9900-₹19900 in paise
+            pricePaise: faker.number.int({ min: 990000, max: 1990000 }), // ₹9900-₹19900 in paise
             priceCurrency: "INR",
             sessionsPerWeek: 1,
             sessionDurationInHours: 1.0,
@@ -63,7 +63,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             ],
             trialEnabled: true,
             trialDurationMinutes: 30,
-            trialPriceInPaise: basicTrialPriceInPaise,
+            trialPricePaise: basicTrialPriceInPaise,
           },
           {
             consultantProfileId: consultant.consultantProfile.id,
@@ -71,7 +71,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             description:
               "Comprehensive learning program with 2 calls per week for 6 months. Ideal for intermediate learners seeking deeper expertise.",
             durationInMonths: 6,
-            price: faker.number.int({ min: 3990000, max: 7990000 }), // ₹39900-₹79900 in paise
+            pricePaise: faker.number.int({ min: 3990000, max: 7990000 }), // ₹39900-₹79900 in paise
             priceCurrency: "INR",
             sessionsPerWeek: 2,
             sessionDurationInHours: 1.0,
@@ -100,7 +100,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             ],
             trialEnabled: true,
             trialDurationMinutes: 45,
-            trialPriceInPaise: extendedTrialPriceInPaise,
+            trialPricePaise: extendedTrialPriceInPaise,
           },
           {
             consultantProfileId: consultant.consultantProfile.id,
@@ -108,7 +108,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             description:
               "Intensive program with 3 calls per week for 12 months. Designed for advanced learners and professionals seeking mastery.",
             durationInMonths: 12,
-            price: faker.number.int({ min: 5990000, max: 9990000 }), // ₹59900-₹99900 in paise
+            pricePaise: faker.number.int({ min: 5990000, max: 9990000 }), // ₹59900-₹99900 in paise
             priceCurrency: "INR",
             sessionsPerWeek: 3,
             sessionDurationInHours: 1.0,
@@ -138,7 +138,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             ],
             trialEnabled: true,
             trialDurationMinutes: 60,
-            trialPriceInPaise: 20000, // ₹200 — premium plan, premium trial
+            trialPricePaise: 20000, // ₹200 — premium plan, premium trial
           },
         ],
       });
@@ -161,7 +161,11 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
           data: {
             subscriptionContents: {
               create: SUBSCRIPTION_ROADMAP.slice(0, sessionCount).map(
-                (item, index) => ({ ...item, order: index + 1, hoursAllotted: 1 }),
+                (item, index) => ({
+                  ...item,
+                  order: index + 1,
+                  hoursAllotted: 1,
+                }),
               ),
             },
             faqs: {

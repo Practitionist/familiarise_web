@@ -130,7 +130,7 @@ Technically viable, not attractive.
 
 ## Where this lands in the ranking
 
-Cloudflare beats Netlify on raw HTTP latency (2–4 ms when pinned); it also looks cheaper, but that is owner judgment, because section 7 estimates only Cloudflare's cost and sets no Netlify figure beside it. It loses overall, for three reasons. Running the Next.js app there needs the OpenNext Workers runtime (Node API gaps, bundle limits, Prisma driver adapters, TLS to Supabase only through Hyperdrive), which makes it the largest migration of any option; an earlier evaluation scored it 60 out of 100 and eliminated it. Jobs pay a `fetch` hop on every step. And a removed cron kept firing for about 9 minutes. The ranking is Vercel `bom1` with Workflows or a Mumbai DBOS worker first, then Netlify, then Cloudflare. Page 14 section 9.12 holds the owner-facing version of this answer.
+Cloudflare beats Netlify on raw HTTP latency (2–4 ms when pinned); it also looks cheaper, but that is owner judgment, because section 7 estimates only Cloudflare's cost and sets no Netlify figure beside it. It loses overall, for three reasons. Running the Next.js app there needs the OpenNext Workers runtime (Node API gaps, bundle limits, Prisma driver adapters, TLS to Supabase only through Hyperdrive), which makes it the largest migration of any option; an earlier evaluation scored it 60 out of 100 and eliminated it. Jobs pay a `fetch` hop on every step. And a removed cron kept firing for about 9 minutes. The ranking is Vercel `bom1` with Workflows or a Mumbai DBOS worker first, then Netlify, then Cloudflare. Page 6 section 9.12 holds the owner-facing version of this answer.
 
 ## Cleanup proof (MEASURED, 2026-11-01 07:38–07:40Z)
 

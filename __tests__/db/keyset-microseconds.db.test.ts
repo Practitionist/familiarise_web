@@ -39,7 +39,7 @@ async function seedRequests() {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Keyset consultation",
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       consultantProfileId: host.consultantProfileId,
     },
   });

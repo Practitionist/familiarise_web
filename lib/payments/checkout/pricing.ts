@@ -191,7 +191,7 @@ export async function calculateAmountAndValidate(
           organizationId,
           plan.consultantProfile.id,
         );
-        amount = plan.price;
+        amount = plan.pricePaise;
         priceCurrency = plan.priceCurrency;
         break;
 
@@ -237,7 +237,7 @@ export async function calculateAmountAndValidate(
             ),
           },
         );
-        amount = plan.price;
+        amount = plan.pricePaise;
         priceCurrency = plan.priceCurrency;
         break;
 
@@ -307,7 +307,7 @@ export async function calculateAmountAndValidate(
           throw alreadyHeldSeatError("WEBINAR");
         }
 
-        amount = plan.price;
+        amount = plan.pricePaise;
         priceCurrency = plan.priceCurrency;
         break;
       }
@@ -378,7 +378,7 @@ export async function calculateAmountAndValidate(
         // #1819 — a late joiner pays for the sessions left; the tx re-derives this.
         const enrolment = assertClassEnrolmentOpen(
           classEnrolmentFrom({
-            pricePaise: plan.price,
+            pricePaise: plan.pricePaise,
             N: plan.totalSessions,
             lateJoinUntilSession: plan.lateJoinUntilSession,
             sessions: classInstance.appointment?.occurrences ?? [],
@@ -465,7 +465,7 @@ export async function calculateAmountAndValidate(
         appliedDiscount = {
           discountType: discount.discountType,
           discountValue: discount.discountValue,
-          maxDiscount: discount.maxDiscount,
+          maxDiscountPaise: discount.maxDiscountPaise,
         };
 
         // NOTE: currentUses increment is done in the payment transaction

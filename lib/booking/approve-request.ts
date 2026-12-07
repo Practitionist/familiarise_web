@@ -34,7 +34,7 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
     },
     // Free at the price agreed at request; an older row reads the plan.
     { agreedPricePaise: 0 },
-    { agreedPricePaise: null, consultationPlan: { price: 0 } },
+    { agreedPricePaise: null, consultationPlan: { pricePaise: 0 } },
   ],
 };
 export const UNPAID_CONSULTATION = {
@@ -51,7 +51,7 @@ export const SETTLED_SUBSCRIPTION: Prisma.SubscriptionWhereInput = {
         },
       },
     },
-    { subscriptionPlan: { price: 0 } },
+    { subscriptionPlan: { pricePaise: 0 } },
   ],
 };
 // #1554 — a subscription may have no wrapper yet; then nothing is paid.

@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
       title,
       description,
       durationInHours,
-      price,
+      pricePaise,
       maxParticipants,
       language,
       level,
@@ -153,14 +153,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Input validation
-    if (!title || !durationInHours || !price || !maxParticipants) {
+    if (!title || !durationInHours || !pricePaise || !maxParticipants) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 },
       );
     }
 
-    if (durationInHours <= 0 || price <= 0 || maxParticipants <= 0) {
+    if (durationInHours <= 0 || pricePaise <= 0 || maxParticipants <= 0) {
       return NextResponse.json(
         { error: "Invalid numeric values" },
         { status: 400 },
@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
         title,
         description,
         durationInHours,
-        price,
+        pricePaise,
         maxParticipants,
         language,
         level,

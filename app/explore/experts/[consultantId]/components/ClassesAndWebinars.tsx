@@ -13,13 +13,13 @@ import {
   type WebinarPlanProgram,
 } from "@/lib/explore/programs";
 
-// price is number at runtime via the extended client (#780)
-type ClassPlanRow = Omit<ClassPlan, "price"> & {
-  price: number;
+// pricePaise is number at runtime via the extended client
+type ClassPlanRow = Omit<ClassPlan, "pricePaise"> & {
+  pricePaise: number;
   /** The next scheduled batch, which the card names as the start date. */
   classes: ClassInstance[];
 };
-type WebinarPlanRow = Omit<WebinarPlan, "price"> & { price: number };
+type WebinarPlanRow = Omit<WebinarPlan, "pricePaise"> & { pricePaise: number };
 
 interface ClassesAndWebinarsProps {
   classPlans: ClassPlanRow[];

@@ -46,7 +46,7 @@ export interface ConsultantTrialLike {
   subscriptionPlan: {
     id: string;
     title: string;
-    trialPriceInPaise?: number | null;
+    trialPricePaise?: number | null;
   };
   appointment: {
     id: string;
@@ -446,7 +446,7 @@ function mapTrial(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
-    meta: trialMeta(t.subscriptionPlan.trialPriceInPaise ?? null, null),
+    meta: trialMeta(t.subscriptionPlan.trialPricePaise ?? null, null),
     organizationId: null,
     pendingPaymentUrl: null,
     collaborators: [],

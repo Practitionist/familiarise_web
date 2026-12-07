@@ -125,8 +125,8 @@ export class SubscriptionService {
         durationInWeeks: plan.durationInWeeks ?? null,
         sessionDurationInHours: plan.sessionDurationInHours,
         sessionsPerWeek: plan.sessionsPerWeek,
-        // The form edits rupees; the DB stores paise (#780 money model).
-        price: priceToPaise(plan.price),
+        // The form edits rupees; the API takes paise.
+        pricePaise: priceToPaise(plan.price),
         priceCurrency: plan.priceCurrency,
         emailSupport: plan.emailSupport,
         language: plan.language,
@@ -137,8 +137,8 @@ export class SubscriptionService {
         topics: plan.topics ?? [],
         trialEnabled: plan.trialEnabled ?? false,
         trialDurationMinutes: plan.trialDurationMinutes ?? 30,
-        // Edited in rupees like `price` (#1527); stored in paise.
-        trialPriceInPaise: priceToPaise(plan.trialPriceInPaise),
+        // Edited in rupees like `price`; sent in paise.
+        trialPricePaise: priceToPaise(plan.trialPrice),
         subscriptionContents: plan.subscriptionContents ?? [],
         ...positioningPayload(plan),
         ...recordingPayload(plan),

@@ -200,17 +200,17 @@ Neither family re-verifies a database invariant. A reconciler that did so would 
 
 ## Where to read next
 
-| Question                                         | Document                                                                                                         |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| How the booking pipeline works end to end        | [01-booking-system-hld.md](./01-booking-system-hld.md)                                                           |
-| How the money pipeline works end to end          | [02-money-system-hld.md](./02-money-system-hld.md)                                                               |
-| Worked examples with real numbers                | [03-booking-and-money-machinery.md](./03-booking-and-money-machinery.md)                                         |
-| Every scheduled job, lock mode and response code | [../maintenance/10-cron-and-reconciliation-reference.md](../maintenance/10-cron-and-reconciliation-reference.md) |
-| Entity relationship diagrams                     | [../prisma/00-schema-map.md](../prisma/00-schema-map.md)                                                         |
-| Why the scheduler is shaped this way             | [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md)                           |
-| Why Postgres does the concurrency work           | [ADR 13](../enterprise/70-design-decisions/13-postgres-native-concurrency.md)                                    |
-| Why GitHub Actions still exists                  | [ADR 05](../enterprise/70-design-decisions/05-github-actions-crons.md)                                           |
-| Redis locking and caching posture                | [../architecture/distributed-systems-explained.md](../architecture/distributed-systems-explained.md)             |
+| Question                                         | Document                                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| How the booking pipeline works end to end        | [01-booking-system-hld.md](./01-booking-system-hld.md)                                               |
+| How the money pipeline works end to end          | [02-money-system-hld.md](./02-money-system-hld.md)                                                   |
+| Worked examples with real numbers                | [03-booking-and-money-machinery.md](./03-booking-and-money-machinery.md)                             |
+| Every scheduled job, lock mode and response code | [../jobs/02-cron-and-reconciliation-reference.md](../jobs/02-cron-and-reconciliation-reference.md)   |
+| Entity relationship diagrams                     | [../prisma/00-schema-map.md](../prisma/00-schema-map.md)                                             |
+| Why the scheduler is shaped this way             | [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md)               |
+| Why Postgres does the concurrency work           | [ADR 13](../enterprise/70-design-decisions/13-postgres-native-concurrency.md)                        |
+| Why GitHub Actions still exists                  | [ADR 05](../enterprise/70-design-decisions/05-github-actions-crons.md)                               |
+| Redis locking and caching posture                | [../architecture/distributed-systems-explained.md](../architecture/distributed-systems-explained.md) |
 
 Related issues: the infrastructure and maintenance audit tracked as issue 2157, and the booking productionization programme tracked as issue 2137.
 

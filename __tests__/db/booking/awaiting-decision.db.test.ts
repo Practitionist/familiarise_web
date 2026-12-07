@@ -189,7 +189,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const plan = await prisma.webinarPlan.create({
       data: {
         title: `Parked webinar ${randomUUID().slice(0, 8)}`,
-        price: BigInt(50_000),
+        pricePaise: BigInt(50_000),
         maxParticipants: 10,
         consultantProfileId: host.consultantProfileId,
       },
@@ -221,7 +221,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const plan = await prisma.classPlan.create({
       data: {
         title: `Parked class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(10_000),
+        pricePaise: BigInt(10_000),
         totalSessions: 1,
         consultantProfileId: host.consultantProfileId,
       },
@@ -272,7 +272,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Parked plan",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         totalSessions: 1,
         sessionsPerWeek: 1,
         durationInMonths: 1,
@@ -319,7 +319,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Parked trial plan",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: host.consultantProfileId,
       },
     });
