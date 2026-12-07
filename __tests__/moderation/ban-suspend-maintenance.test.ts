@@ -202,9 +202,14 @@ describe("Team page suspension", () => {
       banExpires: null,
     });
 
-    await team("reactivate");
+    const res = await team("reactivate");
 
-    expect(mockTransaction).toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(mockDb.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { banned: false, banReason: null, banExpires: null },
+      }),
+    );
     expect(mockPhase).not.toHaveBeenCalled();
   });
 });
