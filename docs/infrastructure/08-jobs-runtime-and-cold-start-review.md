@@ -55,9 +55,25 @@ Reopen it on any one of these, observed and not predicted:
 
 - a flow with three or more external, non-repeatable steps that an idempotency key cannot make safe;
 - waits of hours or days per item in volume, where a five-minute poll is too coarse;
-- a backlog whose oldest item keeps ageing between ticks, read from the pending-age gauges the ticker already records.
+- a backlog whose oldest item keeps ageing between ticks, read from the pending-age gauges the ticker already records, for the queues those gauges cover (below), or from the separate recording measurement (below).
 
 "A job needs more than 25 s" is not a sufficient trigger on its own, because a Background Function already runs for up to 15 minutes.
+
+**Which queues have a pending-age gauge.** `readPendingAges()` in `lib/cron/pending-ages.ts` reads eight gauges, each the age in seconds of the oldest item past its due point (0 when nothing is waiting): owed refunds (`refundsOwed`), approved or processing payouts to consultants and organisations (`payoutsStuck`), invoice dunning notices (`dunningNotices`), disputes due for a response (`disputesDue`), unprocessed webhook events (`webhookEvents`), failed-email retries (`emailRetries`), notification retries (`notificationRetries`) and parked payment captures (`parkedCaptures`). The ticker's idle probe records them, and the daily ops digest reads them. **Recording transfers are not among them**, and recording copies are the one workload this review names as having a known throughput ceiling (#2492). A flat set of gauges therefore says nothing about a growing recording backlog.
+
+**How to measure the oldest pending recording copy.** No gauge or saved query for this exists today (checked 2026-12-07). The nearest existing views answer different questions. The "Needs attention" filter on the back-office recordings page (`lib/backoffice/recordings-read.ts`, `needsAttentionWhere`) lists failed recordings, copies whose Stream source lapses within three days and copies at 10 or more attempts of the 12-attempt cap (`MAX_TRANSFER_ATTEMPTS` in `lib/stream/recording-transfer-service.ts`). That is a threshold list, not an age. The worker's own risk alarm is, in the worker documentation's words, "an alarm sample, not a complete backlog count" ([the recording worker doc](../stream/recording-background-worker.md)). To read the age, run this read-only query against the database. It was not run for this review, and it is the shape to use; the row's `createdAt` is when Stream reported the recording ready, so it is the start of the wait.
+
+```sql
+SELECT count(*)                                         AS waiting,
+       EXTRACT(EPOCH FROM now() - min("createdAt"))::int AS oldest_wait_seconds,
+       min("streamUrlExpiresAt")                          AS nearest_source_expiry
+FROM "Recording"
+WHERE "storageType" = 'STREAM_S3'
+  AND status IN ('READY', 'TRANSFERRING')
+  AND "transferAttempts" < 12;
+```
+
+A rising `oldest_wait_seconds` across several readings is the "oldest item keeps ageing" trigger for recordings. `nearest_source_expiry` is the deadline that matters most, because Stream deletes its copy 14 days after the recording ends and a copy that misses it is lost. The literal 12 is `MAX_TRANSFER_ATTEMPTS`; rows at the cap are retried no more and need a person. Turning this query into a gauge is not decided here; #2492 is where the recording throughput question lives.
 
 ### 2.4 Where this differs from the recorded decisions
 
