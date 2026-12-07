@@ -18,6 +18,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { stripSqlComments } from "../db/sidecar-objects";
+import { gitBin } from "./git-bin";
 
 const ROOT = path.join(__dirname, "..", "..");
 export const MIGRATIONS_DIR = path.join(ROOT, "prisma", "migrations");
@@ -338,6 +339,9 @@ export function lintHistory(
 }
 
 /** Migration folders in the order `prisma migrate deploy` applies them. */
+/** Byte order, the order `migrate deploy` applies folders in; never locale order. */
+const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 export function migrationFolders(dir: string = MIGRATIONS_DIR): string[] {
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -348,12 +352,12 @@ export function migrationFolders(dir: string = MIGRATIONS_DIR): string[] {
         fs.existsSync(path.join(dir, d.name, "migration.sql")),
     )
     .map((d) => d.name)
-    .sort();
+    .sort(byCodePoint);
 }
 
 /** Folders a branch adds that do not sort after the newest folder on its base. */
 export function outOfOrder(baseFolders: string[], added: string[]): string[] {
-  const newest = [...baseFolders].sort().at(-1);
+  const newest = [...baseFolders].sort(byCodePoint).at(-1);
   return newest ? added.filter((name) => name <= newest) : [];
 }
 
@@ -390,17 +394,27 @@ export function unexpectedDiff(plan: string, owned: Set<string>): string[] {
 }
 
 function git(args: string[]): string {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
+  return execFileSync(gitBin(), args, { cwd: ROOT, encoding: "utf8" });
 }
 
 function historyErrors(base: string): string[] {
   const errors: string[] = [];
   // A base without prisma/migrations (the cutover itself) has nothing applied to protect.
-  const hasHistory = git(["ls-tree", "--name-only", base, "prisma/"]).includes(
-    "prisma/migrations",
-  );
+  const hasHistory = git([
+    "ls-tree",
+    "--name-only",
+    "--end-of-options",
+    base,
+    "prisma/",
+  ]).includes("prisma/migrations");
   const baseFolders = hasHistory
-    ? git(["ls-tree", "-d", "--name-only", `${base}:prisma/migrations`])
+    ? git([
+        "ls-tree",
+        "-d",
+        "--name-only",
+        "--end-of-options",
+        `${base}:prisma/migrations`,
+      ])
         .split("\n")
         .filter(Boolean)
     : [];
@@ -408,6 +422,7 @@ function historyErrors(base: string): string[] {
     "diff",
     "--name-status",
     "--no-renames",
+    "--end-of-options",
     `${base}...HEAD`,
     "--",
     "prisma/migrations",
@@ -499,7 +514,13 @@ function main(base: string | undefined): void {
       process.exit(1);
     }
     try {
-      git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+      git([
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        `${base}^{commit}`,
+      ]);
       errors.push(...historyErrors(base));
     } catch {
       errors.push(
