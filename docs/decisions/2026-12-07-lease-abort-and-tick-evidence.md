@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-12-07. Ships in the pull request that adds this record.
 - **Date**: 2026-12-07
 - **Author**: Platform engineering
-- **Related**: [Job machinery catalog, sections 1.1 and 2.1](../maintenance/11-job-machinery-catalog.md#21-the-lease-time-to-live-renewal-and-takeover), [Worker recovery](../maintenance/12-worker-recovery.md), [Readiness and operating gates](../maintenance/13-readiness-and-operating-gates.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md)
+- **Related**: [Job machinery catalog, sections 1.1 and 2.1](../jobs/03-job-machinery-catalog.md#21-the-lease-time-to-live-renewal-and-takeover), [Worker recovery](../jobs/04-worker-recovery.md), [Readiness and operating gates](../jobs/05-readiness-and-operating-gates.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md)
 
 ## Context
 
